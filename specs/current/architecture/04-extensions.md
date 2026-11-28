@@ -682,7 +682,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   `work_artifact_inspect | work_artifact_author | work_artifact_validate |
 work_artifact_deliver` typed tools，不拥有第二套 serializer。profile registry 是格式、操作、Skill
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
-  的新 PPTX、`office.document@1` 的新 DOCX 段落文档和 `office.spreadsheet@1` 的新 XLSX
+  的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
   字面值工作表 authoring，不声明 transform。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
@@ -703,10 +703,21 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   唯一原生检查器与实际新渲染仍确定可交付的排版结果。
   不再维护独立SVG/Pango文字光栅器。三格式最终重渲染的完整、有序PNG必须与实际审阅收据
   逐项绑定相同规范引用及内容身份；变化时返回重新校验/审阅错误，不交付未经新审阅页图。
-  DOCX 通过有序 title/heading/paragraph 计划写入；title/heading 明确写入原生 keepNext、
+  DOCX 通过当前唯一 paragraphs 有序条目计划写入 title/heading/paragraph/table；title/heading 明确写入原生 keepNext、
   keepLines，使标题与下段同页并保留标题自身行，普通正文允许自然跨页。
   同一条目text里的LF/CRLF/CR规范为同段软换行，在唯一OfficeCLI适配边界编码为其VT协议，
   原生读回解码为LF后仍逐段完整核对；TAB、字面反斜杠与Unicode原文保留，不靠模型拆段重试。
+  table 的 columns 为重复表头，rows 为矩形字面字符串单元格，保留作者的金额精度和前导零；
+  每行写入原生 cantSplit，单元格通过原生段落写入，首行加粗/淡底。表格可跨页，行保持完整。
+  profile registry 统一限定60块、每表8列/40数据行、全篇480格（含表头）、每格2000字符。
+  作者核对实际顶层块顺序，再用原生 get 深度3逐格读回段落文本、维度及表头/行标记；
+  inspect 返回同一真实表格内容。复用现有包检查、校验、分页渲染、收据和交付重校验。
+  DOCX 校验从同一源的原生表格读回取得 header/cantSplit，渲染前核对表/行数量并投影为
+  标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
+  colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
+  DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
+  当前组合工具声明修订为 work-artifact-office@2；paragraphs 中新增 table 变体，纯段落输入字段保持，
+  没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过有界工作表、列标题和显式字符串/数字/布尔/空单元格计划写入，不接受公式、宏或原始命令；
   同一 batch 在全部单元格完成后按实际内容 autofit 原生列宽。逐表 PNG 按内容宽度包含工作表名称，
   保持真实列宽与渲染限额，不把省略号或空白画布视为可读性通过。

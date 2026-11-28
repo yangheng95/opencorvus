@@ -1,0 +1,13 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-native-lifecycle.test.ts:
+Warning: TT: undefined function: 3
+Warning: TT: undefined function: 3
+(pass) office.document@1 native author, inspect, validate and receipt-authorized delivery [115905.56ms]
+(skip) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery
+
+ 1 pass
+ 1 skip
+ 0 fail
+ 74 expect() calls
+Ran 2 tests across 1 file. [117.26s]

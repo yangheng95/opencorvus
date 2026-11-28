@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [Word 交接单原生表格](2026-11-28-document-tables.md)
 - [工作文件完整原生错误证据](2026-11-28-office-diagnostic-evidence.md)
 - [演示文本排版的物理尺寸合同](2026-11-28-presentation-text-geometry.md)
 - [演示初始阅读播报随内容更新](2026-11-28-presentation-announcement.md)

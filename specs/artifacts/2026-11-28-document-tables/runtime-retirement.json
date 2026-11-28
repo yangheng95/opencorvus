@@ -1,0 +1,83 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run178",
+      "originalExecHandle": 38636,
+      "joinedExitCode": 0,
+      "requests": 9,
+      "providerDrain": {
+        "startedAt": 1795873308036,
+        "settledAt": 1795873318061,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    },
+    {
+      "label": "run179",
+      "originalExecHandle": 2865,
+      "joinedExitCode": 0,
+      "requests": 15,
+      "providerDrain": {
+        "startedAt": 1795875509055,
+        "settledAt": 1795875509055,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    }
+  ],
+  "totalExactSolStreams": 24,
+  "port51776": "retired",
+  "ownedTabs": {
+    "closedAndFreshlyAbsent": [
+      "241805536",
+      "241805543"
+    ],
+    "remaining": [
+      {
+        "id": "241805546",
+        "title": "about:blank",
+        "url": "about:blank"
+      },
+      {
+        "id": "241805540",
+        "title": "OpenCorvus",
+        "url": "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNilsOazzZGOzD6v8c&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work"
+      }
+    ],
+    "reason": "Original download listener detached debugger; both native rebind and documented browser tab binding reject before close. No user tabs/processes touched."
+  },
+  "validation": {
+    "nativeLifecycle": "original44572joined0;1case74assertions;5pages personally seen",
+    "backendTypes": "original2806joined0",
+    "planFilename": "27cases27assertions",
+    "deviceFilename": "7cases16assertions",
+    "normalPage": "same normal frontend;no frontend source change"
+  },
+  "protection": {
+    "projectFiles": 23,
+    "oldRows": 4168,
+    "oldPublicArtifacts": 74,
+    "oldSpreadsheets": 6,
+    "oldInputs": 8,
+    "completedTasks": 2,
+    "taskReferenceRows": 23,
+    "originalCSVBytes": 59
+  },
+  "limitations": [
+    "One real baseline and one candidate business case, not a statistical success rate.",
+    "Native Word XML/readback and browser preview/download verified; Microsoft Word desktop editing, mobile and release acceptance not claimed.",
+    "Two owned stale tabs could not be rebound for cleanup; recorded precisely; user tabs untouched.",
+    "Existing native presentation chart label clipping remains outside this change."
+  ]
+}

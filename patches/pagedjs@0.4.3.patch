@@ -1,7 +1,97 @@
+diff --git a/dist/paged.esm.js b/dist/paged.esm.js
+index c5851c95aa1618697c571c201c7232f716c560a5..c23568fd7e25d2b73f0df61ebddd3e25181c9bab 100644
+--- a/dist/paged.esm.js
++++ b/dist/paged.esm.js
+@@ -352,6 +352,17 @@ function rebuildAncestors(node) {
+ 	for (var i = 0; i < ancestors.length; i++) {
+ 		ancestor = ancestors[i];
+ 		parent = ancestor.cloneNode(false);
++		// Preserve the source grid and repeating header before the continuation
++		// body is measured by the same pagination engine.
++		if (parent.nodeName === "TABLE") {
++		    var continuation = ancestors[i + 1] || node;
++		    Array.from(ancestor.children).forEach(function (part) {
++		        if ((part.nodeName === "COLGROUP" && continuation.nodeName !== "COLGROUP") ||
++		            (part.nodeName === "THEAD" && continuation.nodeName !== "THEAD")) {
++		            parent.appendChild(part.cloneNode(true));
++		        }
++		    });
++		}
+ 	
+ 		parent.setAttribute("data-split-from", parent.getAttribute("data-ref"));
+ 		// ancestor.setAttribute("data-split-to", parent.getAttribute("data-ref"));
+diff --git a/dist/paged.js b/dist/paged.js
+index a04c7ce6d78d81485b509cc53a23d8c5926ab3e8..7727be3ad2c2b3d5573f95430a757a38d774241e 100644
+--- a/dist/paged.js
++++ b/dist/paged.js
+@@ -358,6 +358,17 @@
+ 		for (var i = 0; i < ancestors.length; i++) {
+ 			ancestor = ancestors[i];
+ 			parent = ancestor.cloneNode(false);
++			// Preserve the source grid and repeating header before the continuation
++			// body is measured by the same pagination engine.
++			if (parent.nodeName === "TABLE") {
++			    var continuation = ancestors[i + 1] || node;
++			    Array.from(ancestor.children).forEach(function (part) {
++			        if ((part.nodeName === "COLGROUP" && continuation.nodeName !== "COLGROUP") ||
++			            (part.nodeName === "THEAD" && continuation.nodeName !== "THEAD")) {
++			            parent.appendChild(part.cloneNode(true));
++			        }
++			    });
++			}
+ 		
+ 			parent.setAttribute("data-split-from", parent.getAttribute("data-ref"));
+ 			// ancestor.setAttribute("data-split-to", parent.getAttribute("data-ref"));
+diff --git a/dist/paged.polyfill.js b/dist/paged.polyfill.js
+index 3100799fcbf1c0af966a3307f8f53f6099412a3d..9a6198b6c3e45dae962c03587b45b072ce38d1ab 100644
+--- a/dist/paged.polyfill.js
++++ b/dist/paged.polyfill.js
+@@ -818,6 +818,17 @@
+ 		for (var i = 0; i < ancestors.length; i++) {
+ 			ancestor = ancestors[i];
+ 			parent = ancestor.cloneNode(false);
++			// Preserve the source grid and repeating header before the continuation
++			// body is measured by the same pagination engine.
++			if (parent.nodeName === "TABLE") {
++			    var continuation = ancestors[i + 1] || node;
++			    Array.from(ancestor.children).forEach(function (part) {
++			        if ((part.nodeName === "COLGROUP" && continuation.nodeName !== "COLGROUP") ||
++			            (part.nodeName === "THEAD" && continuation.nodeName !== "THEAD")) {
++			            parent.appendChild(part.cloneNode(true));
++			        }
++			    });
++			}
+ 		
+ 			parent.setAttribute("data-split-from", parent.getAttribute("data-ref"));
+ 			// ancestor.setAttribute("data-split-to", parent.getAttribute("data-ref"));
+diff --git a/lib/utils/dom.cjs b/lib/utils/dom.cjs
+index a1105ef609bd528de774ce1844fa63278138c12d..469a7fc9ea5f27a11141e0e14e5111ebfbb7fcc4 100644
+--- a/lib/utils/dom.cjs
++++ b/lib/utils/dom.cjs
+@@ -245,6 +245,17 @@ function rebuildAncestors(node) {
+   for (var i = 0; i < ancestors.length; i++) {
+     ancestor = ancestors[i];
+     parent = ancestor.cloneNode(false);
++    // Preserve the source grid and repeating header before the continuation
++    // body is measured by the same pagination engine.
++    if (parent.nodeName === "TABLE") {
++        var continuation = ancestors[i + 1] || node;
++        Array.from(ancestor.children).forEach(function (part) {
++            if ((part.nodeName === "COLGROUP" && continuation.nodeName !== "COLGROUP") ||
++                (part.nodeName === "THEAD" && continuation.nodeName !== "THEAD")) {
++                parent.appendChild(part.cloneNode(true));
++            }
++        });
++    }
+     parent.setAttribute("data-split-from", parent.getAttribute("data-ref"));
+     // ancestor.setAttribute("data-split-to", parent.getAttribute("data-ref"));
+ 
 diff --git a/package.json b/package.json
+index 4ca70bc7b187ab97a93677ab4141471f7d3af4a9..b7c81ceedc0b89ec6152bf15815bb388a7fc9c17 100644
 --- a/package.json
 +++ b/package.json
-@@ -10,9 +10,14 @@
+@@ -9,11 +9,16 @@
+   "browser": "dist/paged.js",
    "type": "module",
    "exports": {
 -    "import": "./src/index.js",
@@ -21,3 +111,26 @@ diff --git a/package.json b/package.json
 +    "./LICENSE.md": "./LICENSE.md"
    },
    "dependencies": {
+     "@babel/polyfill": "^7.10.1",
+diff --git a/src/utils/dom.js b/src/utils/dom.js
+index 2c0e50d908bda98eea1daa1d721384075b84ebdc..a559a70e9a004db4de20281621257bbf0231f27a 100644
+--- a/src/utils/dom.js
++++ b/src/utils/dom.js
+@@ -185,6 +185,17 @@ export function rebuildAncestors(node) {
+ 	for (var i = 0; i < ancestors.length; i++) {
+ 		ancestor = ancestors[i];
+ 		parent = ancestor.cloneNode(false);
++		// Preserve the source grid and repeating header before the continuation
++		// body is measured by the same pagination engine.
++		if (parent.nodeName === "TABLE") {
++		    var continuation = ancestors[i + 1] || node;
++		    Array.from(ancestor.children).forEach(function (part) {
++		        if ((part.nodeName === "COLGROUP" && continuation.nodeName !== "COLGROUP") ||
++		            (part.nodeName === "THEAD" && continuation.nodeName !== "THEAD")) {
++		            parent.appendChild(part.cloneNode(true));
++		        }
++		    });
++		}
+ 	
+ 		parent.setAttribute("data-split-from", parent.getAttribute("data-ref"));
+ 		// ancestor.setAttribute("data-split-to", parent.getAttribute("data-ref"));

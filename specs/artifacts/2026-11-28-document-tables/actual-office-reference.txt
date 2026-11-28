@@ -1,0 +1,41 @@
+<skill_file name="work-artifacts" path="references/office-document.md">
+1: # Qualified office.document@1 profile
+2:
+3: Create a new editable DOCX from `filename`, `locale`, and 1–60 ordered
+4: entries in `paragraphs`. A text entry has `kind` (`title`, `heading`, `paragraph`) and plain
+5: `text`. A native editable table block has `kind: "table"`, nonempty `columns`
+6: for its header, and rectangular `rows` of literal text cells. Entries appear in
+7: their supplied order. Use the user's language and requested filename.
+8: Line endings within one entry become soft line breaks in that same paragraph;
+9: LF, CRLF and CR are accepted. Tabs and literal backslashes stay as authored.
+10: Use separate text blocks for separate paragraphs. The same line-ending, tab
+11: and backslash rules apply within a table cell. Keep leading zeros, negative
+12: signs and decimal precision in the cell text; for amounts use the requested
+13: two-decimal strings, including `0.00`. Do not align cells with padding spaces.
+14: Tables have up to 8 columns and 40 data rows each, with at most 480 cells in
+15: the entire document including headers. Each cell has at most 2000 characters.
+16: The first row repeats as a header and individual rows stay together across
+17: pages. Tables can continue across pages; inspect every fresh page and confirm
+18: all rows, repeated headers and final content remain readable.
+19: `title` and `heading` keep their own lines together and stay with the following
+20: paragraph in both the editable DOCX and the paginated preview. Ordinary body
+21: paragraphs can continue across pages. These semantics are built in; the plan
+22: does not need a separate pagination property.
+23: For a new version based on existing content, read the original and author its
+24: complete ordered blocks as a new file with the requested new filename.
+25: This creates a new source without modifying the original file.
+26: Do not pass Markdown markup, raw commands, XML, paths, or remote resources.
+27: Images, nested/merged tables, templates and editing existing files are outside
+28: this profile. Never substitute a Markdown table or an image for a native table.
+29:
+30: Inspect the canonical source, validate it, and review every returned PNG page.
+31: Check wording, numeric totals, coverage, readable typography and pagination.
+32: Repair by reauthoring a complete plan, then repeat inspect and validate.
+33:
+34: Deliver the exact source URL and completed validation receipt with a localized
+35: title. The editable DOCX is primary; the derived PDF is a review preview, not a
+36: replacement. The renderer uses OfficeCLI HTML, Paged.js and local browser fonts; do not
+37: claim Microsoft Word pixel fidelity.
+
+(End of file - total 37 lines)
+</skill_file>

@@ -1,0 +1,37 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\filename.test.ts:
+(pass) pptx author preserves the portable filename 销售经理简报 [1.66ms]
+(pass) pptx author preserves the portable filename Résumé - 核对 [0.05ms]
+(pass) pptx author preserves the portable filename sales-review [0.10ms]
+(pass) pptx author maps CON to its explicit filename error [0.91ms]
+(pass) pptx author maps COM¹ to its explicit filename error [0.13ms]
+(pass) pptx author maps LPT² to its explicit filename error [0.06ms]
+(pass) pptx author maps 报告:原文 to its explicit filename error [0.06ms]
+(pass) pptx author maps ../报告 to its explicit filename error [0.09ms]
+(pass) docx author preserves the portable filename 销售经理简报 [1.45ms]
+(pass) docx author preserves the portable filename Résumé - 核对 [0.09ms]
+(pass) docx author preserves the portable filename sales-review [0.03ms]
+(pass) docx author maps CON to its explicit filename error [0.08ms]
+(pass) docx author maps COM¹ to its explicit filename error [0.05ms]
+(pass) docx author maps LPT² to its explicit filename error [0.03ms]
+(pass) docx author maps 报告:原文 to its explicit filename error [0.03ms]
+(pass) docx author maps ../报告 to its explicit filename error [0.03ms]
+(pass) xlsx author preserves the portable filename 销售经理简报 [0.88ms]
+(pass) xlsx author preserves the portable filename Résumé - 核对 [0.09ms]
+(pass) xlsx author preserves the portable filename sales-review [0.92ms]
+(pass) xlsx author maps CON to its explicit filename error [0.19ms]
+(pass) xlsx author maps COM¹ to its explicit filename error [0.16ms]
+(pass) xlsx author maps LPT² to its explicit filename error [0.11ms]
+(pass) xlsx author maps 报告:原文 to its explicit filename error [0.07ms]
+(pass) xlsx author maps ../报告 to its explicit filename error [0.11ms]
+
+test\work-artifact\office-document-plan.test.ts:
+(pass) the current document plan preserves ordered text and native table literal cells [1.28ms]
+(pass) a rectangular table mismatch returns the exact current row validation contract [0.40ms]
+(pass) the whole-document table budget returns its explicit cell-count validation contract [2.20ms]
+
+ 27 pass
+ 0 fail
+ 27 expect() calls
+Ran 27 tests across 2 files. [1345.00ms]

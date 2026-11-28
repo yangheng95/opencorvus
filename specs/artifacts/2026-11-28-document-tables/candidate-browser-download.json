@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "method": "actual native desktop menu click, downloaded artifact read from its exact path",
+  "path": "C:\\Users\\hengu\\Downloads\\北仓结算交接单.docx",
+  "bytes": 7033,
+  "equalsCanonicalSource": true,
+  "toolingIncident": "download event listener timed out and detached original tab; new owned tab543 completed native click; chrome downloads URL rejected, no bypass"
+}

@@ -116,14 +116,46 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             })
             expect(sheets[1]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1", C2: "TRUE" })
           } else {
-            const document = data as { elements: Array<{ text: string }> }
-            expect(document.elements.map((element) => element.text)).toEqual([
+            const document = data as {
+              elements: Array<{ type: string; text: string }>
+              tables: Array<{
+                columns: number
+                rows: Array<{ header: boolean; keepTogether: boolean; cells: string[] }>
+              }>
+            }
+            expect(document.elements.slice(0, 6).map((element) => element.text)).toEqual([
               "工时周报",
               "本周进展",
               "四模块进展：设计完成、实现完成、验证进行中、交付待确认。",
               "计划36小时，实际25小时，差值−11小时。",
               "来源 sales.csv，净金额35.60；退款金额-2.05。",
               "换行首行\v第二行\v\v第三行\t制表符\v",
+            ])
+            expect(document.elements.slice(6).map((element) => ({ type: element.type, text: element.text }))).toEqual([
+              { type: "paragraph", text: "原生单元格核对" },
+              { type: "table", text: "[Table: 4 rows]" },
+              { type: "paragraph", text: "两表之间的原始正文。" },
+              { type: "table", text: "[Table: 3 rows]" },
+              { type: "paragraph", text: "表后原始内容完整结束。" },
+            ])
+            expect(document.tables.map((table) => ({ columns: table.columns, rows: table.rows }))).toEqual([
+              {
+                columns: 3,
+                rows: [
+                  { header: true, keepTogether: true, cells: ["记录编号", "类型与原文", "金额"] },
+                  { header: false, keepTogether: true, cells: ["001", '中文逗号,分号;与"引号"', "-4.85"] },
+                  { header: false, keepTogether: true, cells: ["N03", "首行\n第二行\t制表符\\原文", "0.00"] },
+                  { header: false, keepTogether: true, cells: ["N04", "", "6.35"] },
+                ],
+              },
+              {
+                columns: 2,
+                rows: [
+                  { header: true, keepTogether: true, cells: ["核对项", "字面值"] },
+                  { header: false, keepTogether: true, cells: ["免费样品", "0.00"] },
+                  { header: false, keepTogether: true, cells: ["退款", "-4.85"] },
+                ],
+              },
             ])
             const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.docx`)!
             const zip = new ZipReader(new Uint8ArrayReader(Uint8Array.from(await fs.readFile(sourcePath))))
@@ -138,6 +170,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               }
               expect(paragraphs[5]!.match(/<w:br\s*\/>/g)?.length).toBe(4)
               expect(paragraphs[5]!.match(/<w:tab\s*\/>/g)?.length).toBe(1)
+              expect(xml.match(/<w:tbl\b/g)?.length).toBe(2)
+              expect(xml.match(/<w:tblHeader\s*\/>/g)?.length).toBe(2)
             } finally {
               await zip.close()
             }
@@ -213,7 +247,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@1")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@2")
               const details = pages.find((page) => page.includes("Review details"))!
               expect(details).toContain("Continuous heading")
               expect(details).toContain("Entry 1:")
@@ -221,6 +255,81 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(closing).toContain("The final body ends here")
             } finally {
               await pdf.destroy()
+            }
+            const tableRows = Array.from({ length: 40 }, (_, index) => [
+              `R${String(index + 1).padStart(2, "0")}`,
+              `Evidence ${index + 1}: Every supplied sentence remains editable in the native cell. Wrapped text keeps the row together while the complete table can continue on another page.`,
+              index === 0 ? "-4.85" : "0.00",
+            ])
+            const tableBlocks = [
+              { kind: "title", text: "Native table pagination" },
+              { kind: "table", columns: ["Record", "Evidence", "Amount"], rows: tableRows },
+              { kind: "heading", text: "Closing verification" },
+              { kind: "paragraph", text: "All 40 original rows precede this final paragraph." },
+            ]
+            const tableSource = await authorOfficeArtifact({
+              ...operation,
+              raw: { profile, filename: "table-pagination.docx", locale: "en-US", paragraphs: tableBlocks },
+            })
+            const tableValidation = await validateOfficeArtifact({
+              ...operation,
+              raw: { profile, source_url: tableSource.reference.url },
+            })
+            const tablePDF = await pdfjs.getDocument({
+              data: new Uint8Array(
+                await fs.readFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, `${tableValidation.preview.sha}.pdf`)!,
+                ),
+              ),
+            }).promise
+            try {
+              const pages: string[] = []
+              for (let page = 1; page <= tablePDF.numPages; page++) {
+                const content = await (await tablePDF.getPage(page)).getTextContent()
+                pages.push(content.items.map((item: { str?: string }) => item.str ?? "").join(""))
+              }
+              const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
+              if (evidenceDirectory) {
+                await fs.mkdir(evidenceDirectory, { recursive: true })
+                await fs.copyFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(tableSource.reference.url))!,
+                  path.join(evidenceDirectory, "table-pagination.docx"),
+                )
+                await fs.copyFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(tableValidation.preview.url))!,
+                  path.join(evidenceDirectory, "table-pagination.pdf"),
+                )
+                for (const render of tableValidation.renders)
+                  await fs.copyFile(
+                    AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(render.url))!,
+                    path.join(evidenceDirectory, `table-page-${render.page}.png`),
+                  )
+                await fs.writeFile(
+                  path.join(evidenceDirectory, "native-table-pagination.json"),
+                  JSON.stringify({ pages, rows: tableRows, receipt: tableValidation.receipt.payload }, null, 2) + "\n",
+                )
+              }
+              const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, "")
+              expect(tablePDF.numPages).toBeGreaterThan(1)
+              expect(tableValidation.renders.length).toBe(tablePDF.numPages)
+              const body = pages
+                .map(normalize)
+                .map((text) => text.replaceAll("RecordEvidenceAmount", ""))
+                .join("")
+              expect(body).toBe(
+                normalize(
+                  "Native table pagination" +
+                    tableRows.flat().join("") +
+                    "Closing verification" +
+                    "All 40 original rows precede this final paragraph.",
+                ),
+              )
+              for (const page of pages.filter((text) => /R\d{2}/.test(text)))
+                expect(normalize(page)).toContain("RecordEvidenceAmount")
+              for (const row of tableRows)
+                expect(pages.filter((page) => normalize(page).includes(normalize(row.join(""))))).toHaveLength(1)
+            } finally {
+              await tablePDF.destroy()
             }
           }
         },

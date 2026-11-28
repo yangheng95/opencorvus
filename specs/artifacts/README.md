@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Word 原生表格证据](2026-11-28-document-tables/README.md)
 - [工作文件诊断证据](2026-11-28-office-diagnostic-evidence/README.md)
 - [演示文本物理尺寸证据](2026-11-28-presentation-text-geometry/README.md)
 - [演示阅读播报证据](2026-11-28-presentation-announcement/README.md)

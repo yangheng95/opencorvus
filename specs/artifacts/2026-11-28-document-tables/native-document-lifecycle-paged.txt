@@ -1,0 +1,26 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-native-lifecycle.test.ts:
+Warning: TT: undefined function: 3
+Warning: TT: undefined function: 3
+323 |                     "Closing verification" +
+324 |                     "All 40 original rows precede this final paragraph.",
+325 |                 ),
+326 |               )
+327 |               for (const page of pages.filter((text) => /R\d{2}/.test(text)))
+328 |                 expect(normalize(page)).toContain("RecordEvidenceAmount")
+                                              ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "RecordEvidenceAmount"
+Received: "R09Evidence9:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R10Evidence10:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R11Evidence11:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R12Evidence12:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R13Evidence13:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R14Evidence14:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R15Evidence15:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R16Evidence16:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00R17Evidence17:Everysuppliedsentenceremainseditableinthenativecell.Wrappedtextkeepstherowtogetherwhilethecompletetablecancontinueonanotherpage.0.00"
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\office-native-lifecycle.test.ts:328:41)
+(fail) office.document@1 native author, inspect, validate and receipt-authorized delivery [104174.56ms]
+(skip) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery
+
+ 0 pass
+ 1 skip
+ 1 fail
+ 31 expect() calls
+Ran 2 tests across 1 file. [105.46s]

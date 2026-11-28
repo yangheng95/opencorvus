@@ -5,7 +5,7 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
-import { WorkArtifactProfileRegistry } from "./profile-registry"
+import { OFFICE_DOCUMENT_PLAN_LIMITS, WorkArtifactProfileRegistry } from "./profile-registry"
 import {
   defaultWorkArtifactPresentationDependencies,
   inspectOfficePackage,
@@ -19,6 +19,7 @@ import {
   RuntimeReceiptIdentity,
   withOfficeWorkspace,
   WORK_ARTIFACT_VALIDATION_RECEIPT_MIME,
+  WorkArtifactRuntimeError,
   type WorkArtifactPresentationDependencies,
 } from "./presentation"
 import { renderOfficeHtml } from "./office-html-render"
@@ -34,24 +35,50 @@ const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
   .default("en-US")
+const DocumentParagraph = z.object({ kind: z.enum(["title", "heading", "paragraph"]), text: Text.min(1) }).strict()
+const DocumentCellText = Text.max(OFFICE_DOCUMENT_PLAN_LIMITS.cellCharacters)
+const DocumentTable = z
+  .object({
+    kind: z.literal("table"),
+    columns: z.array(DocumentCellText.min(1)).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns),
+    rows: z
+      .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
+      .min(1)
+      .max(OFFICE_DOCUMENT_PLAN_LIMITS.tableRows),
+  })
+  .strict()
+  .superRefine((table, ctx) => {
+    table.rows.forEach((row, index) => {
+      if (row.length !== table.columns.length)
+        ctx.addIssue({ code: "custom", path: ["rows", index], message: "each table row must match the column count" })
+    })
+  })
 export const AuthorOfficeDocumentInput = z
   .object({
     profile: z.literal("office.document@1"),
     filename: workArtifactFilename("docx"),
     locale: Locale,
     paragraphs: z
-      .array(
-        z
-          .object({
-            kind: z.enum(["title", "heading", "paragraph"]),
-            text: Text.min(1),
-          })
-          .strict(),
-      )
+      .array(z.discriminatedUnion("kind", [DocumentParagraph, DocumentTable]))
       .min(1)
-      .max(60),
+      .max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
+      .describe(
+        "Ordered title, heading, body paragraph and native editable table blocks. Table columns are its repeating header row; rows are literal text cells, including supplied decimal precision and leading zeros.",
+      ),
   })
   .strict()
+  .superRefine((plan, ctx) => {
+    const cells = plan.paragraphs.reduce(
+      (count, block) => count + (block.kind === "table" ? (block.rows.length + 1) * block.columns.length : 0),
+      0,
+    )
+    if (cells > OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells)
+      ctx.addIssue({
+        code: "custom",
+        path: ["paragraphs"],
+        message: `document tables exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells} cells including headers`,
+      })
+  })
 const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null()])
 export const AuthorOfficeSpreadsheetInput = z
   .object({
@@ -179,6 +206,45 @@ function runner(input: Operation, directory: string, deadline: number, outputLim
   }
 }
 
+async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filename: string, tablePath: string) {
+  const result = await native.json(["get", filename, tablePath, "--depth", "3", "--json"])
+  const table = z
+    .object({
+      results: z
+        .array(
+          z.object({
+            type: z.literal("table"),
+            format: z.object({ rows: z.string(), cols: z.string() }),
+            children: z.array(
+              z.object({
+                type: z.literal("row"),
+                format: z.object({ header: z.boolean().optional(), cantSplit: z.boolean().optional() }).optional(),
+                children: z.array(
+                  z.object({
+                    type: z.literal("cell"),
+                    children: z.array(z.object({ type: z.literal("paragraph"), text: z.string() })),
+                  }),
+                ),
+              }),
+            ),
+          }),
+        )
+        .length(1),
+    })
+    .parse(result.data).results[0]!
+  const rows = table.children.map((row) => ({
+    header: row.format?.header ?? false,
+    keepTogether: row.format?.cantSplit ?? false,
+    cells: row.children.map((cell) => cell.children.map((paragraph) => documentText(paragraph.text)).join("\n")),
+  }))
+  if (String(rows.length) !== table.format.rows || rows.some((row) => String(row.cells.length) !== table.format.cols))
+    throw new WorkArtifactRuntimeError(
+      `Office document table readback has inconsistent native dimensions at ${tablePath}`,
+      { table: result.data },
+    )
+  return { path: tablePath, columns: Number(table.format.cols), rows }
+}
+
 export async function authorOfficeArtifact(input: Operation) {
   const plan = AuthorOfficeInput.parse(input.raw),
     profile = WorkArtifactProfileRegistry.require(plan.profile)
@@ -194,7 +260,7 @@ export async function authorOfficeArtifact(input: Operation) {
       if (plan.profile === "office.document@1") {
         for (const style of new Set(
           plan.paragraphs
-            .filter((paragraph) => paragraph.kind !== "paragraph")
+            .filter((paragraph) => paragraph.kind === "title" || paragraph.kind === "heading")
             .map((paragraph) => (paragraph.kind === "title" ? "Title" : "Heading1")),
         )) {
           commands.push({
@@ -204,7 +270,48 @@ export async function authorOfficeArtifact(input: Operation) {
             props: { id: style, type: "paragraph", basedOn: "Normal" },
           })
         }
+        let tableIndex = 0
         for (const paragraph of plan.paragraphs) {
+          if (paragraph.kind === "table") {
+            const tablePath = `/body/tbl[${++tableIndex}]`
+            const rows = [paragraph.columns, ...paragraph.rows]
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "table",
+              props: {
+                rows: String(rows.length),
+                cols: String(paragraph.columns.length),
+                width: "100%",
+                layout: "fixed",
+                padding: "80",
+              },
+            })
+            rows.forEach((row, rowIndex) => {
+              const rowPath = `${tablePath}/tr[${rowIndex + 1}]`
+              commands.push({
+                command: "set",
+                path: rowPath,
+                props: { cantSplit: "true", ...(rowIndex === 0 ? { header: "true" } : {}) },
+              })
+              row.forEach((text, columnIndex) => {
+                const cellPath = `${rowPath}/tc[${columnIndex + 1}]`
+                commands.push({
+                  command: "set",
+                  path: `${cellPath}/p[1]`,
+                  props: {
+                    text: documentText(text).replaceAll("\n", "\v"),
+                    size: "11pt",
+                    bold: String(rowIndex === 0),
+                    firstLineIndent: "0pt",
+                    spaceAfter: "0pt",
+                  },
+                })
+                if (rowIndex === 0) commands.push({ command: "set", path: cellPath, props: { shd: "E8EEF8" } })
+              })
+            })
+            continue
+          }
           const props: Record<string, string> = {
             text: documentText(paragraph.text).replaceAll("\n", "\v"),
             style: paragraph.kind === "title" ? "Title" : paragraph.kind === "heading" ? "Heading1" : "Normal",
@@ -257,12 +364,42 @@ export async function authorOfficeArtifact(input: Operation) {
       })
       const readback = await native.json(["view", output, "text", "--json"])
       if (plan.profile === "office.document@1") {
-        const content = z.object({ elements: z.array(z.object({ text: z.string() })) }).parse(readback.data)
+        const content = z
+          .object({
+            elements: z.array(z.object({ type: z.enum(["paragraph", "table"]), path: z.string(), text: z.string() })),
+          })
+          .parse(readback.data)
         if (
-          JSON.stringify(content.elements.map((element) => documentText(element.text))) !==
-          JSON.stringify(plan.paragraphs.map((paragraph) => documentText(paragraph.text)))
+          JSON.stringify(
+            content.elements.map((element) =>
+              element.type === "table" ? { type: "table" } : { type: "paragraph", text: documentText(element.text) },
+            ),
+          ) !==
+          JSON.stringify(
+            plan.paragraphs.map((block) =>
+              block.kind === "table" ? { type: "table" } : { type: "paragraph", text: documentText(block.text) },
+            ),
+          )
         )
-          throw new Error("Office document readback does not match the complete paragraph plan")
+          throw new WorkArtifactRuntimeError(
+            "Office document readback does not match the complete ordered block plan",
+            { plan: plan.paragraphs, actual: content },
+          )
+        for (const [index, block] of plan.paragraphs.entries()) {
+          if (block.kind !== "table") continue
+          const table = await readOfficeDocumentTable(native, output, content.elements[index]!.path)
+          const rows = [block.columns, ...block.rows]
+          const expected = rows.map((row, index) => ({
+            header: index === 0,
+            keepTogether: true,
+            cells: row.map(documentText),
+          }))
+          if (JSON.stringify(table.rows) !== JSON.stringify(expected))
+            throw new WorkArtifactRuntimeError(
+              `Office document readback differs from the complete table at block ${index + 1}`,
+              { expected, actual: table },
+            )
+        }
       } else {
         const content = z
           .object({
@@ -319,12 +456,18 @@ export async function inspectOfficeArtifact(input: Operation) {
     async (directory) => {
       const sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
-      return runner(input, directory, deadline, limits.outputBytes, limits.wallClockMs).json([
-        "view",
-        sourcePath,
-        "text",
-        "--json",
-      ])
+      const native = runner(input, directory, deadline, limits.outputBytes, limits.wallClockMs)
+      const content = await native.json(["view", sourcePath, "text", "--json"])
+      if (parsed.profile === "office.document@1") {
+        const elements = z
+          .object({ elements: z.array(z.object({ type: z.string(), path: z.string() })) })
+          .parse(content.data).elements
+        const tables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
+        for (const element of elements)
+          if (element.type === "table") tables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
+        return { ...content, data: { ...(content.data as Record<string, unknown>), tables } }
+      }
+      return content
     },
   )
   return {
@@ -364,10 +507,22 @@ export async function validateOfficeArtifact(input: Operation) {
       assertZeroWorkArtifactRuntimeIssueCount(validation, "OfficeCLI validation")
       const issues = await native.json(["view", sourcePath, "issues", "--json"])
       assertWorkArtifactRuntimeIssues(issues, "OfficeCLI issue inspection")
+      const documentTables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
+      if (parsed.profile === "office.document@1") {
+        const content = await native.json(["view", sourcePath, "text", "--json"])
+        const elements = z
+          .object({ elements: z.array(z.object({ type: z.string(), path: z.string() })) })
+          .parse(content.data).elements
+        for (const element of elements)
+          if (element.type === "table")
+            documentTables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
+      }
       const html = await native.run(["view", sourcePath, "html"])
       const rendered = await renderOfficeHtml({
         html: html.stdout.toString("utf8"),
-        format: format(parsed.profile),
+        ...(parsed.profile === "office.document@1"
+          ? { format: "docx" as const, documentTables }
+          : { format: "xlsx" as const }),
         directory,
         executionAuthority: input.executionAuthority,
         abort: input.abort,

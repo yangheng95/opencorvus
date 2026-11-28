@@ -1,0 +1,16 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\windows-device-entry-contracts.test.ts:
+(pass) new Office inputs return the validation error for device alias COM¹ [4.34ms]
+(pass) new Office inputs return the validation error for device alias com² [0.71ms]
+(pass) new Office inputs return the validation error for device alias COM³ [0.25ms]
+(pass) new Office inputs return the validation error for device alias LPT¹ [0.23ms]
+(pass) new Office inputs return the validation error for device alias lpt² [0.11ms]
+(pass) new Office inputs return the validation error for device alias LPT³ [0.13ms]
+(pass) ordinary author inputs and runtime identities retain their exact public outputs [0.64ms]
+
+ 7 pass
+ 25 filtered out
+ 0 fail
+ 16 expect() calls
+Ran 7 tests across 1 file. [1.92s]

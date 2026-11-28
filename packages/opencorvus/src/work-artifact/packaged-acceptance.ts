@@ -93,6 +93,26 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               { kind: "paragraph", text: "计划36小时，实际25小时，差值−11小时。" },
               { kind: "paragraph", text: "来源 sales.csv，净金额35.60；退款金额-2.05。" },
               { kind: "paragraph", text: "换行首行\n第二行\r\n\r第三行\t制表符\n" },
+              { kind: "heading", text: "原生单元格核对" },
+              {
+                kind: "table",
+                columns: ["记录编号", "类型与原文", "金额"],
+                rows: [
+                  ["001", '中文逗号,分号;与"引号"', "-4.85"],
+                  ["N03", "首行\n第二行\t制表符\\原文", "0.00"],
+                  ["N04", "", "6.35"],
+                ],
+              },
+              { kind: "paragraph", text: "两表之间的原始正文。" },
+              {
+                kind: "table",
+                columns: ["核对项", "字面值"],
+                rows: [
+                  ["免费样品", "0.00"],
+                  ["退款", "-4.85"],
+                ],
+              },
+              { kind: "paragraph", text: "表后原始内容完整结束。" },
             ],
           }
         : input.profile === "office.spreadsheet@1"

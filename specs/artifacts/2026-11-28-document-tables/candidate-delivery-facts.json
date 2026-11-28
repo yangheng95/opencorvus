@@ -1,0 +1,116 @@
+{
+  "status": "passed",
+  "sessionID": "ses_-zUNilsOazzZGOzD6v8c",
+  "artifactID": "art_g0VcHFRsX00pkPPKyh18",
+  "finish": "stop",
+  "messageCount": 13,
+  "source": {
+    "sha": "0feec6cbda65591601a1c9cdaf6c0f54d91406b18a77c31058a122bce1aabd04",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/0feec6cbda65591601a1c9cdaf6c0f54d91406b18a77c31058a122bce1aabd04.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 7033,
+    "filename": "北仓结算交接单.docx"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "6493dbe81f8546c17cac472bd677edb709f268557308ba405e96ca68bf2e952e",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6493dbe81f8546c17cac472bd677edb709f268557308ba405e96ca68bf2e952e.png",
+      "mime": "image/png",
+      "size": 106736,
+      "filename": "docx-page-1.png"
+    }
+  ],
+  "preview": {
+    "sha": "bb4d73ecabc878ade0a50b3ee69a5acbbae168e275ec1269eaab642855a7b7a0",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/bb4d73ecabc878ade0a50b3ee69a5acbbae168e275ec1269eaab642855a7b7a0.pdf",
+    "mime": "application/pdf",
+    "size": 75738,
+    "filename": "北仓结算交接单-preview.pdf"
+  },
+  "rowCount": 6,
+  "net": "17.65",
+  "groups": {
+    "普通订单": {
+      "count": 3,
+      "amount": "23.65"
+    },
+    "退款": {
+      "count": 2,
+      "amount": "-6.00"
+    },
+    "免费样品": {
+      "count": 1,
+      "amount": "0.00"
+    }
+  },
+  "nativeTables": [
+    [
+      [
+        "订单编号",
+        "类型",
+        "金额"
+      ],
+      [
+        "N01",
+        "普通订单",
+        "15.20"
+      ],
+      [
+        "N02",
+        "退款",
+        "-4.85"
+      ],
+      [
+        "N03",
+        "免费样品",
+        "0.00"
+      ],
+      [
+        "N04",
+        "普通订单",
+        "6.35"
+      ],
+      [
+        "N05",
+        "退款",
+        "-1.15"
+      ],
+      [
+        "N06",
+        "普通订单",
+        "2.10"
+      ]
+    ],
+    [
+      [
+        "类型",
+        "记录数",
+        "带符号净额"
+      ],
+      [
+        "普通订单",
+        "3",
+        "23.65"
+      ],
+      [
+        "退款",
+        "2",
+        "-6.00"
+      ],
+      [
+        "免费样品",
+        "1",
+        "0.00"
+      ],
+      [
+        "总计",
+        "6",
+        "17.65"
+      ]
+    ]
+  ],
+  "schemaRequests": 12,
+  "authorAttempts": 1,
+  "scope": "Actual native DOCX cells/header/keepTogether, public artifact and source bytes; separate native desktop visual review."
+}

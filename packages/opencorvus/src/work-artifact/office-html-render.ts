@@ -52,6 +52,32 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     if (input.format === 'xlsx') await page.addStyleTag({ content:
       '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:normal !important; overflow:visible !important; max-width:100% !important; }' });
     if (input.format === 'docx') {
+      // OfficeCLI's HTML keeps the source header marker, while its interactive
+      // pager owns row splitting. Project the canonical native row semantics
+      // into standard paged-media markup before the single Paged.js pass.
+      await page.evaluate(documentTables => {
+        const tables = Array.from(document.querySelectorAll('.page-body > table'));
+        if (tables.length !== documentTables.length)
+          throw new Error('Office document table render count differs from the canonical source');
+        tables.forEach((table, index) => {
+          const rows = Array.from(table.rows);
+          const sourceRows = documentTables[index].rows;
+          if (rows.length !== sourceRows.length)
+            throw new Error('Office document table render row count differs from the canonical source at table ' + (index + 1));
+          rows.forEach((row, rowIndex) => {
+            row.style.breakInside = sourceRows[rowIndex].keepTogether ? 'avoid' : 'auto';
+          });
+          const header = document.createElement('thead');
+          const body = document.createElement('tbody');
+          let headerEnd = 0;
+          while (headerEnd < sourceRows.length && sourceRows[headerEnd].header) headerEnd++;
+          for (const group of Array.from(table.children)) if (group.matches('thead,tbody,tfoot')) group.remove();
+          header.append(...rows.slice(0, headerEnd));
+          body.append(...rows.slice(headerEnd));
+          if (headerEnd) table.append(header);
+          table.append(body);
+        });
+      }, input.documentTables);
       const sections = await page.evaluate(() => {
         const pages = Array.from(document.querySelectorAll('.page'));
         const sections = pages.map((page, index) => {
@@ -147,7 +173,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@1' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : ''),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {
@@ -177,16 +203,20 @@ const Result = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), error: z.string() }),
 ])
 
-export async function renderOfficeHtml(input: {
-  html: string
-  format: "pptx" | "docx" | "xlsx"
-  directory: string
-  executionAuthority: SessionExecutionAuthority | BrowserNodeSidecarAuthority
-  abort: AbortSignal
-  timeoutMs: number
-  maxBytes: number
-  maxUnits: number
-}) {
+export async function renderOfficeHtml(
+  input: {
+    html: string
+    directory: string
+    executionAuthority: SessionExecutionAuthority | BrowserNodeSidecarAuthority
+    abort: AbortSignal
+    timeoutMs: number
+    maxBytes: number
+    maxUnits: number
+  } & (
+    | { format: "docx"; documentTables: readonly { rows: readonly { header: boolean; keepTogether: boolean }[] }[] }
+    | { format: "pptx" | "xlsx" }
+  ),
+) {
   const authority =
     input.executionAuthority.kind === "task"
       ? { kind: "task" as const, taskID: input.executionAuthority.taskID, cwd: input.directory }
