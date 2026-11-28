@@ -1,0 +1,130 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run173",
+      "originalExecHandle": 53406,
+      "joinedExitCode": 0,
+      "requests": 2,
+      "providerDrain": {
+        "startedAt": 1795870013193,
+        "settledAt": 1795870013193,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    },
+    {
+      "label": "run174",
+      "originalExecHandle": 99853,
+      "joinedExitCode": 0,
+      "requests": 19,
+      "providerDrain": {
+        "startedAt": 1795870489253,
+        "settledAt": 1795870489253,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    },
+    {
+      "label": "run175",
+      "originalExecHandle": 38910,
+      "joinedExitCode": 0,
+      "requests": 16,
+      "providerDrain": {
+        "startedAt": 1795870939163,
+        "settledAt": 1795870939163,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    },
+    {
+      "label": "run176",
+      "originalExecHandle": 47554,
+      "joinedExitCode": 0,
+      "requests": 15,
+      "providerDrain": {
+        "startedAt": 1795871302075,
+        "settledAt": 1795871302076,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    }
+  ],
+  "totalExactSolStreams": 52,
+  "port51776": "retired",
+  "ownedTabs": {
+    "ownedIDs": [
+      "241805528"
+    ],
+    "remaining": [],
+    "scope": "Only the native tab created for this batch;user and unbound old tabs unchanged."
+  },
+  "validation": {
+    "nativeLifecycle": "original86235joined0;1case7assertions",
+    "backendTypes": "original95692and36206joined0",
+    "normalPage": "unchanged normal frontend build from956e9886;no frontend source change",
+    "rounds": [
+      {
+        "label": "run174",
+        "messageCount": 17,
+        "authorAttempts": 3,
+        "reportedIssueCounts": [
+          24,
+          1
+        ],
+        "loadedReferenceLines": 40
+      },
+      {
+        "label": "run175",
+        "messageCount": 14,
+        "authorAttempts": 2,
+        "reportedIssueCounts": [
+          2
+        ],
+        "loadedReferenceLines": 72
+      },
+      {
+        "label": "run176",
+        "messageCount": 13,
+        "authorAttempts": 1,
+        "reportedIssueCounts": [],
+        "loadedReferenceLines": 76
+      }
+    ]
+  },
+  "protection": {
+    "projectFiles": 23,
+    "oldRows": 3895,
+    "oldPublicArtifacts": 71,
+    "oldSpreadsheets": 6,
+    "oldInputs": 8,
+    "completedTasks": 2,
+    "taskReferenceRows": 23,
+    "originalCSVBytes": 59
+  },
+  "limitations": [
+    "One real business case per context revision;not a statistical success-rate estimate.",
+    "No UI automation,screen-reader speech,PowerPoint desktop editing,mobile or release acceptance.",
+    "Existing horizontal chart labels remain outside this change."
+  ]
+}

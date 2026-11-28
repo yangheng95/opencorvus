@@ -1,0 +1,2032 @@
+[
+  {
+    "file": "baseline-1.pptx",
+    "bytes": 11480,
+    "actualAuthorInput": {
+      "profile": "office.presentation@1",
+      "filename": "北仓接班复核卡.pptx",
+      "locale": "zh-CN",
+      "aspect_ratio": "16:9",
+      "slides": [
+        {
+          "title": "北仓接班复核卡",
+          "background": "#FFFFFF",
+          "elements": [
+            {
+              "x": 1.2,
+              "y": 0.8,
+              "width": 30.8,
+              "height": 1.4,
+              "kind": "text",
+              "text": "北仓接班复核卡",
+              "font_size": 32,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 2.35,
+              "width": 30.8,
+              "height": 0.9,
+              "kind": "text",
+              "text": "6 条原始记录完整保留 · 逐条与分类汇总核对一致",
+              "font_size": 18,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 3.7,
+              "width": 18.9,
+              "height": 1.1,
+              "kind": "shape",
+              "geometry": "rect",
+              "fill": "#EAF0F7",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 21,
+              "y": 3.7,
+              "width": 11.6,
+              "height": 1.1,
+              "kind": "shape",
+              "geometry": "rect",
+              "fill": "#EAF0F7",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 1.5,
+              "y": 3.85,
+              "width": 4,
+              "height": 0.8,
+              "kind": "text",
+              "text": "记录编号",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 3.85,
+              "width": 6,
+              "height": 0.8,
+              "kind": "text",
+              "text": "原始类型",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 3.85,
+              "width": 6.7,
+              "height": 0.8,
+              "kind": "text",
+              "text": "原带符号金额",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 3.85,
+              "width": 10.9,
+              "height": 0.8,
+              "kind": "text",
+              "text": "分类核对｜记录数 / 金额小计",
+              "font_size": 17,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 5.3,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N01",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 5.3,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "普通订单",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 5.3,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "15.20",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 6.65,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N02",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 6.65,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "退款",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 6.65,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "-4.85",
+              "font_size": 21,
+              "color": "#A33131",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 8,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N03",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 8,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "免费样品",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 8,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "0.00",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 9.35,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N04",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 9.35,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "普通订单",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 9.35,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "6.35",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 10.7,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N05",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 10.7,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "退款",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 10.7,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "-1.15",
+              "font_size": 21,
+              "color": "#A33131",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 12.05,
+              "width": 4,
+              "height": 0.9,
+              "kind": "text",
+              "text": "N06",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 12.05,
+              "width": 6,
+              "height": 0.9,
+              "kind": "text",
+              "text": "普通订单",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 12.05,
+              "width": 6.7,
+              "height": 0.9,
+              "kind": "text",
+              "text": "2.10",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 5.3,
+              "width": 10.8,
+              "height": 0.9,
+              "kind": "text",
+              "text": "普通订单    3 条    23.65",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 7.05,
+              "width": 10.8,
+              "height": 0.9,
+              "kind": "text",
+              "text": "退款           2 条     -6.00",
+              "font_size": 21,
+              "color": "#A33131",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 8.8,
+              "width": 10.8,
+              "height": 0.9,
+              "kind": "text",
+              "text": "免费样品    1 条      0.00",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 10.65,
+              "width": 10.8,
+              "height": 2.4,
+              "kind": "text",
+              "text": "退款按负数计入净额；\n零金额样品仍计为 1 条记录。",
+              "font_size": 18,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 13.8,
+              "width": 31.4,
+              "height": 2.3,
+              "kind": "shape",
+              "geometry": "roundRect",
+              "fill": "#142D4E",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 1.7,
+              "y": 14.2,
+              "width": 14,
+              "height": 1.1,
+              "kind": "text",
+              "text": "全量记录数  6 条",
+              "font_size": 26,
+              "color": "#FFFFFF",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 17,
+              "y": 14.2,
+              "width": 15,
+              "height": 1.1,
+              "kind": "text",
+              "text": "带符号净额  17.65",
+              "font_size": 26,
+              "color": "#FFFFFF",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.3,
+              "y": 16.55,
+              "width": 31.1,
+              "height": 0.85,
+              "kind": "text",
+              "text": "核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条加总一致。",
+              "font_size": 17,
+              "color": "#33465E",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.3,
+              "y": 17.55,
+              "width": 31.1,
+              "height": 0.85,
+              "kind": "text",
+              "text": "来源：settlement-review.csv｜币种、成本未提供；不推断币种，带符号净额不等于利润。",
+              "font_size": 16,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            }
+          ]
+        }
+      ]
+    },
+    "actualFailure": {
+      "kind": "tool-execution",
+      "name": "Error",
+      "message": "OfficeCLI issue inspection reported Office issues: {\"count\":31,\"issues\":[{\"id\":\"O1\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100000]\",\"message\":\"text overflow: 1 lines at 32.0pt need 42pt, usable 32pt. suggest.height=1.75cm\"},{\"id\":\"O2\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100001]\",\"message\":\"text overflow: 1 lines at 18.0pt need 24pt, usable 18pt. suggest.height=1.1cm\"},{\"id\":\"O3\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100004]\",\"message\":\"text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm\"},{\"id\":\"O4\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100005]\",\"message\":\"text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm\"},{\"id\":\"O5\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100006]\",\"message\":\"text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm\"},{\"id\":\"O6\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100007]\",\"message\":\"text overflow: 1 lines at 17.0pt need 22pt, usable 15pt. suggest.height=1.05cm\"},{\"id\":\"O7\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100008]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O8\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100009]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O9\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100010]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O10\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100011]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O11\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100012]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O12\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100013]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O13\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100014]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O14\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100015]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O15\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100016]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O16\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100017]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O17\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100018]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O18\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100019]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O19\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100020]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O20\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100021]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O21\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100022]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O22\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100023]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O23\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100024]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O24\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100025]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O25\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100026]\",\"message\":\"text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm\"},{\"id\":\"O26\",…",
+      "originSite": "session.processor.tool-error",
+      "classification": "tool-execution",
+      "data": {
+        "toolCallId": "call_a50faf79397a40e1a0291c3cf563efb4",
+        "toolName": "work_artifact_validate"
+      }
+    },
+    "nativeShapes": [
+      {
+        "nativeID": "100000",
+        "text": "北仓接班复核卡",
+        "extentEMU": {
+          "cx": "11088000",
+          "cy": "504000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "3200",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100001",
+        "text": "6 条原始记录完整保留 · 逐条与分类汇总核对一致",
+        "extentEMU": {
+          "cx": "11088000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100002",
+        "text": "",
+        "extentEMU": {
+          "cx": "6804000",
+          "cy": "396000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100003",
+        "text": "",
+        "extentEMU": {
+          "cx": "4176000",
+          "cy": "396000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100004",
+        "text": "记录编号",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "288000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100005",
+        "text": "原始类型",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "288000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100006",
+        "text": "原带符号金额",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "288000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100007",
+        "text": "分类核对｜记录数 / 金额小计",
+        "extentEMU": {
+          "cx": "3924000",
+          "cy": "288000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100008",
+        "text": "N01",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100009",
+        "text": "普通订单",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100010",
+        "text": "15.20",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100011",
+        "text": "N02",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100012",
+        "text": "退款",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100013",
+        "text": "-4.85",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100014",
+        "text": "N03",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100015",
+        "text": "免费样品",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100016",
+        "text": "0.00",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100017",
+        "text": "N04",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100018",
+        "text": "普通订单",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100019",
+        "text": "6.35",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100020",
+        "text": "N05",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100021",
+        "text": "退款",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100022",
+        "text": "-1.15",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100023",
+        "text": "N06",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100024",
+        "text": "普通订单",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100025",
+        "text": "2.10",
+        "extentEMU": {
+          "cx": "2412000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100026",
+        "text": "普通订单    3 条    23.65",
+        "extentEMU": {
+          "cx": "3888000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100027",
+        "text": "退款           2 条     -6.00",
+        "extentEMU": {
+          "cx": "3888000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100028",
+        "text": "免费样品    1 条      0.00",
+        "extentEMU": {
+          "cx": "3888000",
+          "cy": "324000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100029",
+        "text": "退款按负数计入净额；\n零金额样品仍计为 1 条记录。",
+        "extentEMU": {
+          "cx": "3888000",
+          "cy": "864000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100030",
+        "text": "",
+        "extentEMU": {
+          "cx": "11304000",
+          "cy": "828000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100031",
+        "text": "全量记录数  6 条",
+        "extentEMU": {
+          "cx": "5040000",
+          "cy": "396000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2600",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100032",
+        "text": "带符号净额  17.65",
+        "extentEMU": {
+          "cx": "5400000",
+          "cy": "396000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2600",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100033",
+        "text": "核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条加总一致。",
+        "extentEMU": {
+          "cx": "11196000",
+          "cy": "306000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100034",
+        "text": "来源：settlement-review.csv｜币种、成本未提供；不推断币种，带符号净额不等于利润。",
+        "extentEMU": {
+          "cx": "11196000",
+          "cy": "306000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1600",
+            "b": "0"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "baseline-2.pptx",
+    "bytes": 11220,
+    "actualAuthorInput": {
+      "profile": "office.presentation@1",
+      "filename": "北仓接班复核卡.pptx",
+      "locale": "zh-CN",
+      "aspect_ratio": "16:9",
+      "slides": [
+        {
+          "title": "北仓接班复核卡",
+          "background": "#FFFFFF",
+          "elements": [
+            {
+              "x": 1.2,
+              "y": 0.65,
+              "width": 31,
+              "height": 1.9,
+              "kind": "text",
+              "text": "北仓接班复核卡",
+              "font_size": 32,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 2.55,
+              "width": 31,
+              "height": 1.2,
+              "kind": "text",
+              "text": "6 条原始记录完整保留 · 逐条与分类汇总核对一致",
+              "font_size": 18,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 4,
+              "width": 18.8,
+              "height": 1.3,
+              "kind": "shape",
+              "geometry": "rect",
+              "fill": "#EAF0F7",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 21,
+              "y": 4,
+              "width": 11.6,
+              "height": 1.3,
+              "kind": "shape",
+              "geometry": "rect",
+              "fill": "#EAF0F7",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 1.5,
+              "y": 4.05,
+              "width": 4,
+              "height": 1.2,
+              "kind": "text",
+              "text": "记录编号",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 4.05,
+              "width": 6,
+              "height": 1.2,
+              "kind": "text",
+              "text": "原始类型",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 4.05,
+              "width": 6.6,
+              "height": 1.2,
+              "kind": "text",
+              "text": "原带符号金额",
+              "font_size": 18,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 4.05,
+              "width": 11,
+              "height": 1.2,
+              "kind": "text",
+              "text": "分类核对｜记录数 / 金额小计",
+              "font_size": 17,
+              "color": "#142D4E",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.5,
+              "y": 5.65,
+              "width": 4,
+              "height": 7.5,
+              "kind": "text",
+              "text": "N01\nN02\nN03\nN04\nN05\nN06",
+              "font_size": 23,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 6,
+              "y": 5.65,
+              "width": 6,
+              "height": 7.5,
+              "kind": "text",
+              "text": "普通订单\n退款\n免费样品\n普通订单\n退款\n普通订单",
+              "font_size": 23,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 13,
+              "y": 5.65,
+              "width": 6.6,
+              "height": 7.5,
+              "kind": "text",
+              "text": "15.20\n-4.85\n0.00\n6.35\n-1.15\n2.10",
+              "font_size": 23,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 5.65,
+              "width": 11,
+              "height": 1.4,
+              "kind": "text",
+              "text": "普通订单    3 条    23.65",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 7.4,
+              "width": 11,
+              "height": 1.4,
+              "kind": "text",
+              "text": "退款           2 条     -6.00",
+              "font_size": 21,
+              "color": "#A33131",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 9.15,
+              "width": 11,
+              "height": 1.4,
+              "kind": "text",
+              "text": "免费样品    1 条      0.00",
+              "font_size": 21,
+              "color": "#202C3C",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 21.3,
+              "y": 11,
+              "width": 11,
+              "height": 2.3,
+              "kind": "text",
+              "text": "退款按负数计入净额；\n零金额样品仍计为 1 条记录。",
+              "font_size": 17,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.2,
+              "y": 13.7,
+              "width": 31.4,
+              "height": 2.3,
+              "kind": "shape",
+              "geometry": "roundRect",
+              "fill": "#142D4E",
+              "line": "none",
+              "opacity": 1,
+              "font_size": 18,
+              "color": "#111827",
+              "bold": false,
+              "align": "center",
+              "valign": "middle"
+            },
+            {
+              "x": 1.7,
+              "y": 14.05,
+              "width": 14,
+              "height": 1.6,
+              "kind": "text",
+              "text": "全量记录数  6 条",
+              "font_size": 26,
+              "color": "#FFFFFF",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 17,
+              "y": 14.05,
+              "width": 15,
+              "height": 1.6,
+              "kind": "text",
+              "text": "带符号净额  17.65",
+              "font_size": 26,
+              "color": "#FFFFFF",
+              "font": "Microsoft YaHei",
+              "bold": true,
+              "align": "right",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.3,
+              "y": 16.2,
+              "width": 31.1,
+              "height": 1.15,
+              "kind": "text",
+              "text": "核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条加总一致。",
+              "font_size": 17,
+              "color": "#33465E",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            },
+            {
+              "x": 1.3,
+              "y": 17.45,
+              "width": 31.1,
+              "height": 1.15,
+              "kind": "text",
+              "text": "来源：settlement-review.csv｜币种、成本未提供；不推断币种，带符号净额不等于利润。",
+              "font_size": 16,
+              "color": "#526277",
+              "font": "Microsoft YaHei",
+              "bold": false,
+              "align": "left",
+              "valign": "top",
+              "fill": "none",
+              "line": "none",
+              "geometry": "rect"
+            }
+          ]
+        }
+      ]
+    },
+    "actualFailure": {
+      "kind": "tool-execution",
+      "name": "Error",
+      "message": "OfficeCLI issue inspection reported Office issues: {\"count\":1,\"issues\":[{\"id\":\"O1\",\"type\":0,\"severity\":1,\"path\":\"/slide[1]/shape[@id=100012]\",\"message\":\"text overflow: 2 lines at 21.0pt need 55pt, usable 32pt. suggest.height=2.25cm\"}]}",
+      "originSite": "session.processor.tool-error",
+      "classification": "tool-execution",
+      "data": {
+        "toolCallId": "call_cb5a84b519484a4f8139f8e961d81fb4",
+        "toolName": "work_artifact_validate"
+      }
+    },
+    "nativeShapes": [
+      {
+        "nativeID": "100000",
+        "text": "北仓接班复核卡",
+        "extentEMU": {
+          "cx": "11160000",
+          "cy": "684000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "3200",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100001",
+        "text": "6 条原始记录完整保留 · 逐条与分类汇总核对一致",
+        "extentEMU": {
+          "cx": "11160000",
+          "cy": "432000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100002",
+        "text": "",
+        "extentEMU": {
+          "cx": "6768000",
+          "cy": "468000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100003",
+        "text": "",
+        "extentEMU": {
+          "cx": "4176000",
+          "cy": "468000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100004",
+        "text": "记录编号",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "432000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100005",
+        "text": "原始类型",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "432000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100006",
+        "text": "原带符号金额",
+        "extentEMU": {
+          "cx": "2376000",
+          "cy": "432000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1800",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100007",
+        "text": "分类核对｜记录数 / 金额小计",
+        "extentEMU": {
+          "cx": "3960000",
+          "cy": "432000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100008",
+        "text": "N01\nN02\nN03\nN04\nN05\nN06",
+        "extentEMU": {
+          "cx": "1440000",
+          "cy": "2700000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100009",
+        "text": "普通订单\n退款\n免费样品\n普通订单\n退款\n普通订单",
+        "extentEMU": {
+          "cx": "2160000",
+          "cy": "2700000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100010",
+        "text": "15.20\n-4.85\n0.00\n6.35\n-1.15\n2.10",
+        "extentEMU": {
+          "cx": "2376000",
+          "cy": "2700000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "2300",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100011",
+        "text": "普通订单    3 条    23.65",
+        "extentEMU": {
+          "cx": "3960000",
+          "cy": "504000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100012",
+        "text": "退款           2 条     -6.00",
+        "extentEMU": {
+          "cx": "3960000",
+          "cy": "504000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100013",
+        "text": "免费样品    1 条      0.00",
+        "extentEMU": {
+          "cx": "3960000",
+          "cy": "504000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2100",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100014",
+        "text": "退款按负数计入净额；\n零金额样品仍计为 1 条记录。",
+        "extentEMU": {
+          "cx": "3960000",
+          "cy": "828000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "0"
+          },
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100015",
+        "text": "",
+        "extentEMU": {
+          "cx": "11304000",
+          "cy": "828000"
+        },
+        "bodyProperties": {
+          "anchor": "ctr"
+        },
+        "runProperties": []
+      },
+      {
+        "nativeID": "100016",
+        "text": "全量记录数  6 条",
+        "extentEMU": {
+          "cx": "5040000",
+          "cy": "576000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2600",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100017",
+        "text": "带符号净额  17.65",
+        "extentEMU": {
+          "cx": "5400000",
+          "cy": "576000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "2600",
+            "b": "1"
+          }
+        ]
+      },
+      {
+        "nativeID": "100018",
+        "text": "核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条加总一致。",
+        "extentEMU": {
+          "cx": "11196000",
+          "cy": "414000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1700",
+            "b": "0"
+          }
+        ]
+      },
+      {
+        "nativeID": "100019",
+        "text": "来源：settlement-review.csv｜币种、成本未提供；不推断币种，带符号净额不等于利润。",
+        "extentEMU": {
+          "cx": "11196000",
+          "cy": "414000"
+        },
+        "bodyProperties": {
+          "anchor": "t"
+        },
+        "runProperties": [
+          {
+            "lang": "en-US",
+            "sz": "1600",
+            "b": "0"
+          }
+        ]
+      }
+    ]
+  }
+]

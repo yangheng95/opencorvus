@@ -1,0 +1,7 @@
+Browser tab: 241805528, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNj2QUXzzal18andds&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 188
++								193 container
++									194 button Description: 停止对话活动, ID: btnTaskInterrupt
++									195 button (disabled) Description: 发送, Help: 正在处理你的消息。, ID: chatSend
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNj2QUXzzal18andds&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

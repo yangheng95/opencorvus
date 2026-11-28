@@ -110,6 +110,12 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
           }, {
             kind: "picture", x: 29.5, y: 0.5, width: 2, height: 2,
             source_url: picture.url, alt: "Qualification blue square",
+          }, {
+            kind: "text", x: 2, y: 0.05, width: 26, height: 1.9,
+            text: "中文标题与 Latin caption", font_size: 32, font: "Microsoft YaHei", color: "#142D4E",
+          }, {
+            kind: "shape", x: 2, y: 16.3, width: 29, height: 2.25, geometry: "rect",
+            fill: "none", text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", font_size: 18,
           }],
         }],
       }, context))
@@ -124,6 +130,19 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         "dataLabels": "value", "labelPos": "inEnd", "dataLabels.numFmt": "0.00", "series1": "Value:28.25,7.35",
         "labelFont.size": "18pt", "axisFont": "16",
       })
+      const textGeometry = []
+      for (const index of [1, 2]) {
+        const result = await dependencies.runOfficeCli({
+          executionAuthority: authority, args: ["get", sourcePath, `/slide[1]/shape[${index}]`, "--json"],
+          cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+        })
+        const shape = JSON.parse(result.stdout.toString()).data.results[0]
+        textGeometry.push({ code: result.code, text: shape.text, format: shape.format })
+      }
+      expect(textGeometry).toMatchObject([
+        { code: 0, text: "中文标题与 Latin caption", format: { size: "32pt", width: "26cm", height: "1.9cm" } },
+        { code: 0, text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", format: { size: "18pt", width: "29cm", height: "2.25cm" } },
+      ])
       const inspected = await tools.inspect.init().then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
       const validated = await tools.validate.init().then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
       const validation = JSON.parse(validated.output)

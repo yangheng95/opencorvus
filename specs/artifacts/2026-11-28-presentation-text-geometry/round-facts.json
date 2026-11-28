@@ -1,0 +1,626 @@
+{
+  "status": "passed",
+  "scope": "Actual model Tool results and outgoing streaming declarations;source/native numeric contracts,not UI assertions. One case per round is not a statistical success-rate claim.",
+  "rounds": [
+    {
+      "label": "run174",
+      "sessionID": "ses_-zUNj5oPazzsZNOVyaKI",
+      "messageCount": 17,
+      "authorAttempts": 3,
+      "validationAttempts": 3,
+      "reportedIssueCounts": [
+        24,
+        1
+      ],
+      "lastValidation": {
+        "structuralErrors": 0,
+        "issues": 0
+      },
+      "loadedReferenceLines": 40,
+      "actualReferenceEqualsCurrentCanonical": false,
+      "actualAuthorDeclarations": 16,
+      "firstTextFrames": [
+        {
+          "text": "北仓交接核对板",
+          "widthCM": 31.4,
+          "heightCM": 1.8,
+          "fontSizePT": 32
+        },
+        {
+          "text": "六条原始记录逐项保留 · 退款按负数计入 · 零金额样品计入记录数",
+          "widthCM": 30.9,
+          "heightCM": 1,
+          "fontSizePT": 16
+        },
+        {
+          "text": "记录编号",
+          "widthCM": 4,
+          "heightCM": 0.95,
+          "fontSizePT": 18
+        },
+        {
+          "text": "原始类型",
+          "widthCM": 6.5,
+          "heightCM": 0.95,
+          "fontSizePT": 18
+        },
+        {
+          "text": "原带符号金额",
+          "widthCM": 6.2,
+          "heightCM": 0.95,
+          "fontSizePT": 18
+        },
+        {
+          "text": "N01",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "15.20",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N02",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "-4.85",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N03",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "免费样品",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "0.00",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N04",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "6.35",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N05",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "-1.15",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N06",
+          "widthCM": 4,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6.5,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "2.10",
+          "widthCM": 6.2,
+          "heightCM": 1,
+          "fontSizePT": 21
+        },
+        {
+          "text": "分类复核｜记录数 / 金额小计",
+          "widthCM": 10.9,
+          "heightCM": 1,
+          "fontSizePT": 18
+        },
+        {
+          "text": "普通订单  ·  3 条\n23.65",
+          "widthCM": 10.8,
+          "heightCM": 2.15,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款  ·  2 条\n-6.00",
+          "widthCM": 10.8,
+          "heightCM": 2.15,
+          "fontSizePT": 21
+        },
+        {
+          "text": "免费样品  ·  1 条\n0.00",
+          "widthCM": 10.8,
+          "heightCM": 2.15,
+          "fontSizePT": 21
+        },
+        {
+          "text": "全量 6 条  |  带符号净额\n17.65",
+          "widthCM": 10.6,
+          "heightCM": 2,
+          "fontSizePT": 21
+        },
+        {
+          "text": "核对通过：逐条合计 = 分类小计合计；3 + 2 + 1 = 6 条",
+          "widthCM": 19.2,
+          "heightCM": 1.1,
+          "fontSizePT": 15
+        },
+        {
+          "text": "来源：settlement-review.csv（按原文件顺序列示，未改动原始记录）",
+          "widthCM": 31.2,
+          "heightCM": 0.85,
+          "fontSizePT": 15
+        },
+        {
+          "text": "结论边界：原文件未提供币种、成本；净额仅为原金额带符号求和，不代表利润。",
+          "widthCM": 31.2,
+          "heightCM": 1,
+          "fontSizePT": 15
+        }
+      ]
+    },
+    {
+      "label": "run175",
+      "sessionID": "ses_-zUNj4Bv8zzd4c4jRrkh",
+      "messageCount": 14,
+      "authorAttempts": 2,
+      "validationAttempts": 2,
+      "reportedIssueCounts": [
+        2
+      ],
+      "lastValidation": {
+        "structuralErrors": 0,
+        "issues": 0
+      },
+      "loadedReferenceLines": 72,
+      "actualReferenceEqualsCurrentCanonical": false,
+      "actualAuthorDeclarations": 13,
+      "firstTextFrames": [
+        {
+          "text": "北仓交接清单板",
+          "widthCM": 29,
+          "heightCM": 1.9,
+          "fontSizePT": 32
+        },
+        {
+          "text": "六条原记录完整保留 · 退款按负数计入 · 零金额样品计入记录数",
+          "widthCM": 29,
+          "heightCM": 1.2,
+          "fontSizePT": 18
+        },
+        {
+          "text": "记录编号",
+          "widthCM": 4,
+          "heightCM": 1.2,
+          "fontSizePT": 20
+        },
+        {
+          "text": "原始类型",
+          "widthCM": 6,
+          "heightCM": 1.2,
+          "fontSizePT": 20
+        },
+        {
+          "text": "原带符号金额",
+          "widthCM": 6.3,
+          "heightCM": 1.2,
+          "fontSizePT": 20
+        },
+        {
+          "text": "N01",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "15.20",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "N02",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "退款",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "-4.85",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "N03",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "免费样品",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "0.00",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "N04",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "6.35",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "N05",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "退款",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "-1.15",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "N06",
+          "widthCM": 4,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 6,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "2.10",
+          "widthCM": 6.3,
+          "heightCM": 1.3,
+          "fontSizePT": 22
+        },
+        {
+          "text": "分类核对",
+          "widthCM": 10.2,
+          "heightCM": 1.4,
+          "fontSizePT": 23
+        },
+        {
+          "text": "普通订单  3 条     23.65",
+          "widthCM": 10.2,
+          "heightCM": 1.3,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款         2 条      -6.00",
+          "widthCM": 10.2,
+          "heightCM": 1.3,
+          "fontSizePT": 21
+        },
+        {
+          "text": "免费样品  1 条       0.00",
+          "widthCM": 10.2,
+          "heightCM": 1.3,
+          "fontSizePT": 21
+        },
+        {
+          "text": "全量 6 条｜带符号净额",
+          "widthCM": 10.2,
+          "heightCM": 1.3,
+          "fontSizePT": 20
+        },
+        {
+          "text": "17.65",
+          "widthCM": 10.2,
+          "heightCM": 1.7,
+          "fontSizePT": 30
+        },
+        {
+          "text": "核对一致：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65",
+          "widthCM": 30.2,
+          "heightCM": 1.2,
+          "fontSizePT": 19
+        },
+        {
+          "text": "来源：settlement-review.csv｜按原文件顺序列示，金额均保留两位小数。",
+          "widthCM": 30.2,
+          "heightCM": 1,
+          "fontSizePT": 16
+        },
+        {
+          "text": "结论边界：原文件未提供币种、成本；净额仅为原金额带符号合计，不代表利润。",
+          "widthCM": 30.2,
+          "heightCM": 1,
+          "fontSizePT": 16
+        }
+      ]
+    },
+    {
+      "label": "run176",
+      "sessionID": "ses_-zUNj2QUXzzal18andds",
+      "messageCount": 13,
+      "authorAttempts": 1,
+      "validationAttempts": 1,
+      "reportedIssueCounts": [],
+      "lastValidation": {
+        "structuralErrors": 0,
+        "issues": 0
+      },
+      "loadedReferenceLines": 76,
+      "actualReferenceEqualsCurrentCanonical": true,
+      "actualAuthorDeclarations": 12,
+      "firstTextFrames": [
+        {
+          "text": "北仓结算复核单",
+          "widthCM": 30,
+          "heightCM": 1.9,
+          "fontSizePT": 32
+        },
+        {
+          "text": "6 条原记录完整保留  ·  退款按负数计入，零金额样品计入记录数",
+          "widthCM": 31.5,
+          "heightCM": 1.2,
+          "fontSizePT": 18
+        },
+        {
+          "text": "记录编号",
+          "widthCM": 4,
+          "heightCM": 1.35,
+          "fontSizePT": 20
+        },
+        {
+          "text": "原始类型",
+          "widthCM": 7,
+          "heightCM": 1.35,
+          "fontSizePT": 20
+        },
+        {
+          "text": "原带符号金额",
+          "widthCM": 6.3,
+          "heightCM": 1.35,
+          "fontSizePT": 20
+        },
+        {
+          "text": "N01",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "15.20",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N02",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "-4.85",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N03",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "免费样品",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "0.00",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N04",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "6.35",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N05",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "-1.15",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "N06",
+          "widthCM": 4,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "普通订单",
+          "widthCM": 7,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "2.10",
+          "widthCM": 6.3,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "分类复核｜记录数 / 金额小计",
+          "widthCM": 11.6,
+          "heightCM": 1.35,
+          "fontSizePT": 20
+        },
+        {
+          "text": "普通订单    3 条 / 23.65",
+          "widthCM": 11.6,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "退款           2 条 / -6.00",
+          "widthCM": 11.6,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "免费样品    1 条 / 0.00",
+          "widthCM": 11.6,
+          "heightCM": 1.4,
+          "fontSizePT": 21
+        },
+        {
+          "text": "全量 6 条｜带符号净额",
+          "widthCM": 10.6,
+          "heightCM": 1.3,
+          "fontSizePT": 20
+        },
+        {
+          "text": "17.65",
+          "widthCM": 10.6,
+          "heightCM": 1.85,
+          "fontSizePT": 32
+        },
+        {
+          "text": "交叉核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条金额合计一致。",
+          "widthCM": 31.5,
+          "heightCM": 1.1,
+          "fontSizePT": 16
+        },
+        {
+          "text": "来源：settlement-review.csv（按原文件顺序列示全部记录）。\n结论边界：原文件未提供币种和成本；仅核对记录数与带符号金额，不推断币种，净额不等于利润。",
+          "widthCM": 31.5,
+          "heightCM": 1.95,
+          "fontSizePT": 16
+        }
+      ]
+    }
+  ]
+}

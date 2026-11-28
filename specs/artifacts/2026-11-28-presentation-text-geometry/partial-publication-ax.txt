@@ -1,0 +1,21 @@
+Browser tab: 241805528, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNj5oPazzsZNOVyaKI&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+~									201 text 4 分 14 秒
+~									230 button (collapsed) Description: 交付工作文件 · 北仓交接核对板, Secondary Actions: Expand
+~										233 image
++									234 container 北仓交接核对板
++										235 container
++											236 text 演示文稿
++											237 heading 北仓交接核对板, Value: 3
++												238 text 北仓交接核对板
++											239 button 复制文件名
++											240 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-621-trigger, Secondary Actions: Expand
++											241 button (collapsed) Description: 在应用内窗口展开 北仓交接核对板, Secondary Actions: Expand
++										242 container 北仓交接核对板
++											243 container 北仓交接核对板
++												244 button 打开图片预览：北仓交接核对板
++													245 image 北仓交接核对板
++											246 link Description: 第 1 页，共 1 页, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNj5oPazzsZNOVyaKI&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#/
++											247 text 北仓交接核对板.
++									248 text [下载可编辑 PowerPoint：北仓交接核对板.pptx](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/840a8f903699af7987b260b
+The focused UI element is 0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNj5oPazzsZNOVyaKI&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

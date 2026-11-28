@@ -1,0 +1,252 @@
+{
+  "runtime": "1.0.158",
+  "verifiedManagedFiles": 5,
+  "results": [
+    {
+      "file": "baseline-1.pptx",
+      "report": {
+        "success": true,
+        "data": {
+          "count": 31,
+          "issues": [
+            {
+              "id": "O1",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100000]",
+              "message": "text overflow: 1 lines at 32.0pt need 42pt, usable 32pt. suggest.height=1.75cm"
+            },
+            {
+              "id": "O2",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100001]",
+              "message": "text overflow: 1 lines at 18.0pt need 24pt, usable 18pt. suggest.height=1.1cm"
+            },
+            {
+              "id": "O3",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100004]",
+              "message": "text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm"
+            },
+            {
+              "id": "O4",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100005]",
+              "message": "text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm"
+            },
+            {
+              "id": "O5",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100006]",
+              "message": "text overflow: 1 lines at 18.0pt need 24pt, usable 15pt. suggest.height=1.1cm"
+            },
+            {
+              "id": "O6",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100007]",
+              "message": "text overflow: 1 lines at 17.0pt need 22pt, usable 15pt. suggest.height=1.05cm"
+            },
+            {
+              "id": "O7",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100008]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O8",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100009]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O9",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100010]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O10",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100011]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O11",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100012]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O12",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100013]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O13",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100014]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O14",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100015]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O15",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100016]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O16",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100017]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O17",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100018]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O18",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100019]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O19",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100020]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O20",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100021]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O21",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100022]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O22",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100023]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O23",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100024]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O24",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100025]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O25",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100026]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O26",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100027]",
+              "message": "text overflow: 2 lines at 21.0pt need 55pt, usable 18pt. suggest.height=2.25cm"
+            },
+            {
+              "id": "O27",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100028]",
+              "message": "text overflow: 1 lines at 21.0pt need 28pt, usable 18pt. suggest.height=1.25cm"
+            },
+            {
+              "id": "O28",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100031]",
+              "message": "text overflow: 1 lines at 26.0pt need 34pt, usable 24pt. suggest.height=1.5cm"
+            },
+            {
+              "id": "O29",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100032]",
+              "message": "text overflow: 1 lines at 26.0pt need 34pt, usable 24pt. suggest.height=1.5cm"
+            },
+            {
+              "id": "O30",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100033]",
+              "message": "text overflow: 1 lines at 17.0pt need 22pt, usable 17pt. suggest.height=1.05cm"
+            },
+            {
+              "id": "O31",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100034]",
+              "message": "text overflow: 1 lines at 16.0pt need 21pt, usable 17pt. suggest.height=1cm"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "file": "baseline-2.pptx",
+      "report": {
+        "success": true,
+        "data": {
+          "count": 1,
+          "issues": [
+            {
+              "id": "O1",
+              "type": 0,
+              "severity": 1,
+              "path": "/slide[1]/shape[@id=100012]",
+              "message": "text overflow: 2 lines at 21.0pt need 55pt, usable 32pt. suggest.height=2.25cm"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

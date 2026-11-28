@@ -1,0 +1,16 @@
+{
+  "changes": [
+    {
+      "skill": "work-artifacts",
+      "file": "references/office-document.md",
+      "oldBytes": 1460,
+      "newBytes": 1664
+    },
+    {
+      "skill": "work-artifacts",
+      "file": "references/office-presentation.md",
+      "oldBytes": 2525,
+      "newBytes": 4813
+    }
+  ]
+}

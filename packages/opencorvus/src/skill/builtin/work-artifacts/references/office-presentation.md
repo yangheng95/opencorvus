@@ -44,3 +44,33 @@ qualified.
   The fixed upstream chart renderer uses its own SVG font units; previews do not
   establish Microsoft PowerPoint pixel fidelity. Do not inflate source sizes to
   compensate for that renderer's unit conversion.
+
+## Budget text before placing it
+
+- `font_size` is in points: 72pt equals 2.54cm. A glyph's point size is smaller
+  than the full line pitch. Plan with the font's actual line height, then leave
+  breathing room; do not treat a 32pt font as a 32pt-high line box.
+- Text and text-bearing shapes use the native frame insets. With the current
+  defaults, subtract 0.254cm from each horizontal side and 0.127cm from each
+  vertical side before budgeting content. For rectangular frames, the outer
+  height is the full content line height plus 0.254cm. Non-rectangular geometry
+  has a smaller inscribed text area; use a rectangle for dense record tables.
+- Count explicit newlines and automatic wrapping. A short Chinese category can
+  wrap in a narrow column even when adjacent numeric cells stay on one line.
+  Give the category enough usable width, and reserve height for the longest
+  cell in that row. Align the other cells to the same row rhythm.
+- Lay out independent row fields with separate `x`/`width` frames and `align`.
+  Padding between fields with spaces consumes real proportional-font width and
+  can wrap a short amount or category. Preserve actual whitespace inside source
+  field values; use geometry to align columns instead of adding padding to them.
+- For orientation, the pinned runtime measured Microsoft YaHei at about 1.32
+  times the font size for single spacing. Its real checks required about
+  1.75cm for one 32pt line, 1.25cm for one 21pt line, and 2.25cm for two 21pt
+  lines, including default vertical insets. Start with additional room, such as
+  1.9cm, 1.4cm, and 2.4cm respectively, and budget the whole slide accordingly.
+  These examples are planning aids; the actual font, wrapping, shape geometry,
+  validation and fresh rendering determine fit.
+- When validation reports a shape path and `suggest.height`, locate that shape
+  in the authored plan, inspect its text and usable column width, then revise
+  the layout. Do not shrink readable type, remove records, or suppress warnings
+  to make a dense plan pass. Inspect the complete new render after each revision.

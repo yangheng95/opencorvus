@@ -105,6 +105,9 @@ const NonEmptySafeText = z
   .refine((value) => !value.includes("\u0000"), "text must not contain NUL")
 const Position = z.number().finite().nonnegative()
 const Dimension = z.number().finite().positive()
+const PresentationTextFontSize = z.number().finite().min(8).max(72).describe(
+  "Text font size in points (72pt = 2.54cm); frame coordinates and dimensions are centimeters. Reserve the full font line pitch plus default 0.127cm top/bottom insets, and 0.254cm left/right insets. Include explicit line breaks and width-driven wrapping. With Microsoft YaHei, a 32pt single line needs about 1.75cm height and 21pt two lines about 2.25cm before extra layout breathing room. Inspect the actual render.",
+)
 const BaseElement = z.object({
   x: Position.describe(`Horizontal position in centimeters from the left edge of the ${SLIDE_WIDTH_CM}cm slide`),
   y: Position.describe(`Vertical position in centimeters from the top edge of the ${SLIDE_HEIGHT_CM}cm slide`),
@@ -115,7 +118,7 @@ const BaseElement = z.object({
 const TextElement = BaseElement.extend({
   kind: z.literal("text"),
   text: NonEmptySafeText,
-  font_size: z.number().finite().min(8).max(72),
+  font_size: PresentationTextFontSize,
   color: Color,
   font: z.string().trim().min(1).max(120).default("Arial"),
   bold: z.boolean().default(false),
@@ -133,7 +136,7 @@ const ShapeElement = BaseElement.extend({
   line: z.union([Color, z.literal("none")]).default("none"),
   opacity: z.number().finite().min(0).max(1).default(1),
   text: SafeText.optional(),
-  font_size: z.number().finite().min(8).max(72).default(18),
+  font_size: PresentationTextFontSize.default(18),
   color: Color.default("#111827"),
   bold: z.boolean().default(false),
   align: z.enum(["left", "center", "right", "justify"]).default("center"),

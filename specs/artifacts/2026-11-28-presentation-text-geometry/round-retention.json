@@ -1,0 +1,26 @@
+{
+  "status": "passed",
+  "rounds": [
+    {
+      "round": "live",
+      "sessionID": "ses_-zUNj5oPazzsZNOVyaKI",
+      "messages": "exact snapshot",
+      "publicArtifact": "exact snapshot",
+      "sourceBytes": 11217
+    },
+    {
+      "round": "candidate",
+      "sessionID": "ses_-zUNj4Bv8zzd4c4jRrkh",
+      "messages": "exact snapshot",
+      "publicArtifact": "exact snapshot",
+      "sourceBytes": 11307
+    },
+    {
+      "round": "final",
+      "sessionID": "ses_-zUNj2QUXzzal18andds",
+      "messages": "exact snapshot",
+      "publicArtifact": "exact snapshot",
+      "sourceBytes": 11468
+    }
+  ]
+}
