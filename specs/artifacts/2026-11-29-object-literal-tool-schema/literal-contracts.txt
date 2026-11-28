@@ -1,0 +1,18 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\provider-tool-literal-schema.test.ts:
+(pass) projects the exact JSON type of finite scalar domains and captures their real values [70.25ms]
+(pass) preserves complete object and array literals and their schema-like business keys [21.78ms]
+(pass) preserves distinct literal business descriptions when merging root union value domains [13.45ms]
+(pass) projects schema map entries named after keywords with original-root references [15.85ms]
+(pass) projects finite values at standard 2019 and 2020 schema positions [13.85ms]
+(pass) authors an exact object tree through the real prepared tool and its original payload contract [16.79ms]
+(pass) materializes an optional object placeholder while keeping real null leaves [12.81ms]
+(pass) captures a root object literal including its exact empty object [0.91ms]
+(pass) keeps a reference into literal business data at its original schema location [14.10ms]
+(pass) keeps other constraints on a constant in the same declaration [16.96ms]
+
+ 10 pass
+ 0 fail
+ 23 expect() calls
+Ran 10 tests across 1 file. [2.53s]

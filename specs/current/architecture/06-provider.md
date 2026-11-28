@@ -691,3 +691,17 @@ when their event metadata fails SDK validation. Other value validation retains
 the ordinary Unknown error contract. SDK validation noise does not replace the
 Provider message or its structurally redacted diagnostic packet; stored historic
 Unknown strings remain original evidence.
+
+Within the existing OpenAI-family Tool schema projection, a reference-free schema
+can express an object-tree `const` as an equivalent closed property tree. The
+constant node may contain its object type and ordinary schema annotations, but
+no other constraints. Every object key remains required, additional properties
+are false, and scalar leaves retain their exact type and constant, including real
+nulls; empty objects are closed. Arrays and composite enums retain their original
+declarations. Reference or scope keywords at actual schema positions keep all
+original literal locations, since references can target data below `const`.
+Business keys inside literal data do not become schema instructions. Optional
+null placeholders still use the existing original-root materialization, and
+canonical Tool/StructuredOutput validation remains authoritative. This changes
+only the Provider expression of that proven subset, with no alternate Tool ABI,
+execution path, persistent format or claim of arbitrary Provider schema support.

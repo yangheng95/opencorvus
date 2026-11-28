@@ -1,0 +1,77 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run186",
+      "originalHandle": 92777,
+      "joinedExitCode": 0,
+      "port": 50561,
+      "retired": true,
+      "requests": 9,
+      "pairedCleanup": "passed",
+      "drain": {
+        "startedAt": 1795882677051,
+        "settledAt": 1795882677051,
+        "allReadersSettled": true
+      }
+    },
+    {
+      "label": "run187",
+      "originalHandle": 95399,
+      "joinedExitCode": 0,
+      "port": 65044,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed",
+      "drain": {
+        "startedAt": 1795882872812,
+        "settledAt": 1795882872812,
+        "allReadersSettled": true
+      }
+    },
+    {
+      "label": "run188",
+      "originalHandle": 1319,
+      "joinedExitCode": 0,
+      "port": 60294,
+      "retired": true,
+      "requests": 8,
+      "pairedCleanup": "passed",
+      "drain": {
+        "startedAt": 1795883146008,
+        "settledAt": 1795883197101,
+        "allReadersSettled": true
+      }
+    }
+  ],
+  "requests": 19,
+  "memoryAfterDrain": {
+    "revision": 45,
+    "status": "idle",
+    "pendingInboxRows": 0,
+    "droppedPendingCount": 0
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "business": "two actual original-const requests,3messages each stop,canonical StructuredOutput completed;6records17.65;four exact actual outbound strict schemas",
+  "checks": {
+    "focusedCases": 32,
+    "assertions": 58,
+    "coreTypecheckHandle": 67508,
+    "coreTypecheckExitCode": 0
+  },
+  "protection": {
+    "files": 23,
+    "oldRows": 4546,
+    "artifacts": 76,
+    "spreadsheets": 6,
+    "businessInputs": 8,
+    "preservedCode": 3,
+    "completedTasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  }
+}

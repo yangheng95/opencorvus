@@ -1,0 +1,60 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\provider-tool-literal-schema.test.ts:
+(pass) projects the exact JSON type of finite scalar domains and captures their real values [63.46ms]
+(pass) preserves complete object and array literals and their schema-like business keys [18.49ms]
+(pass) preserves distinct literal business descriptions when merging root union value domains [16.39ms]
+(pass) projects schema map entries named after keywords with original-root references [16.38ms]
+(pass) projects finite values at standard 2019 and 2020 schema positions [12.73ms]
+(pass) authors an exact object tree through the real prepared tool and its original payload contract [12.10ms]
+(pass) materializes an optional object placeholder while keeping real null leaves [10.29ms]
+(pass) captures a root object literal including its exact empty object [0.69ms]
+(pass) keeps a reference into literal business data at its original schema location [8.35ms]
+(pass) keeps other constraints on a constant in the same declaration [10.31ms]
+
+test\provider-tool-null-values.test.ts:
+(pass) captures real null values accepted by const, enum, unrestricted and boolean schemas [28.20ms]
+(pass) materializes a provider optional placeholder according to all canonical constraints [20.93ms]
+(pass) applies complete compound constraints and original-root references to optional null values [33.01ms]
+(pass) materializes referenced MCP input using its declared http://json-schema.org/draft-07/schema# dialect [17.43ms]
+(pass) materializes referenced MCP input using its declared https://json-schema.org/draft/2019-09/schema dialect [41.87ms]
+(pass) materializes referenced MCP input using its declared https://json-schema.org/draft/2020-12/schema dialect [45.38ms]
+(pass) preserves canonical nullable data with a shared discriminator, nullable first=%s [28.64ms]
+(pass) preserves canonical nullable data with a shared discriminator, nullable first=%s [28.85ms]
+(pass) preserves real extra data authorized by an open object branch [30.61ms]
+(pass) returns the typed canonical input error for an active foreign field in a closed constant branch [13.62ms]
+(pass) preserves real null while materializing a separate optional placeholder across shared-constant branches [26.26ms]
+(pass) returns the canonical typed error for incomparable null interpretations [35.43ms]
+(pass) materializes a recognized foreign null placeholder for the selected closed branch [13.45ms]
+(pass) materializes referenced branches while preserving the complete outer constraint [33.38ms]
+(pass) returns the structured output error when materialized candidates violate oneOf exclusivity [30.78ms]
+
+test\provider-tool-structural-union.test.ts:
+(pass) materializes both uniquely shaped object branches through the root Provider envelope [30.09ms]
+(pass) retains canonical union validation for conflicting active fields [11.52ms]
+(pass) preserves a real nullable value in a nested discriminated object branch [17.68ms]
+94 |     },
+95 |   }
+96 |   const validate = new Ajv({ allErrors: true, strict: false, formats: { "date-time": true } }).compile(
+97 |     prepared.jsonSchema,
+98 |   )
+99 |   expect(validate(providerInput), JSON.stringify(validate.errors)).toBe(true)
+                                                                        ^
+error: [{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/0/required","keyword":"required","params":{"missingProperty":"aspect_ratio"},"message":"must have required property 'aspect_ratio'"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/0/required","keyword":"required","params":{"missingProperty":"slides"},"message":"must have required property 'slides'"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/0/additionalProperties","keyword":"additionalProperties","params":{"additionalProperty":"sheets"},"message":"must NOT have additional properties"},{"instancePath":"/operation/profile","schemaPath":"#/properties/operation/anyOf/0/properties/profile/const","keyword":"const","params":{"allowedValue":"office.presentation@1"},"message":"must be equal to constant"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/1/oneOf/0/required","keyword":"required","params":{"missingProperty":"paragraphs"},"message":"must have required property 'paragraphs'"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/1/oneOf/0/additionalProperties","keyword":"additionalProperties","params":{"additionalProperty":"sheets"},"message":"must NOT have additional properties"},{"instancePath":"/operation/profile","schemaPath":"#/properties/operation/anyOf/1/oneOf/0/properties/profile/const","keyword":"const","params":{"allowedValue":"office.document@1"},"message":"must be equal to constant"},{"instancePath":"/operation/sheets/0","schemaPath":"#/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/required","keyword":"required","params":{"missingProperty":"column_number_formats"},"message":"must have required property 'column_number_formats'"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf/1/oneOf","keyword":"oneOf","params":{"passingSchemas":null},"message":"must match exactly one schema in oneOf"},{"instancePath":"/operation","schemaPath":"#/properties/operation/anyOf","keyword":"anyOf","params":{},"message":"must match a schema in anyOf"}]
+
+Expected: true
+Received: false
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\provider-tool-structural-union.test.ts:99:68)
+(fail) materializes the production Office author default locale and literal blank cells [109.35ms]
+(pass) resolves nested object leaves and their payload references from the original schema root [12.56ms]
+(pass) returns the explicit schema error for a union recurring at the same input location [0.17ms]
+(pass) materializes a recursive union that advances to child input values [8.61ms]
+
+1 tests failed:
+(fail) materializes the production Office author default locale and literal blank cells [109.35ms]
+
+ 31 pass
+ 1 fail
+ 57 expect() calls
+Ran 32 tests across 3 files. [3.04s]

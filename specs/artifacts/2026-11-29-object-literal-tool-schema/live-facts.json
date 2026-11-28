@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "originalRequestModelFormatParts": "exact original;only new message/session identity",
+  "baselineMessages": "all 3 full original message histories unchanged",
+  "source": {
+    "records": 6,
+    "net": "17.65"
+  },
+  "cases": [
+    {
+      "case": "candidate-original",
+      "sessionID": "ses_-zUNiEECNzzFsNIaXs9C",
+      "messages": 3,
+      "finish": "stop",
+      "structured": {
+        "source": "settlement-review.csv",
+        "recordCount": 6,
+        "netAmount": 17.65,
+        "marker": {
+          "source": "settlement-review.csv",
+          "currency": null,
+          "description": "按原符号核对"
+        }
+      },
+      "tools": [
+        {
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "name": "StructuredOutput",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "case": "candidate-nested",
+      "sessionID": "ses_-zUNiEED3zztc11NICZQ",
+      "messages": 3,
+      "finish": "stop",
+      "structured": {
+        "source": "settlement-review.csv",
+        "recordCount": 6,
+        "netAmount": 17.65,
+        "marker": {
+          "布尔~/": false,
+          "count": 0,
+          "config": {
+            "source": "settlement-review.csv",
+            "currency": null,
+            "description": "按原符号核对"
+          },
+          "empty": {}
+        }
+      },
+      "tools": [
+        {
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "name": "StructuredOutput",
+          "status": "completed"
+        }
+      ]
+    }
+  ],
+  "actualOutboundDeclarations": {
+    "count": 4,
+    "exactEquivalentSchemasPerCase": [
+      2,
+      2
+    ],
+    "strict": true,
+    "model": "gpt-6.1-sol",
+    "streaming": true
+  },
+  "preservedCodeFiles": 3
+}

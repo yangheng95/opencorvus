@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [对象字面量工具声明](2026-11-29-object-literal-tool-schema.md)
 - [流式过载错误与恢复](2026-11-28-stream-overload-recovery.md)
 - [Excel金额精度与数值类型](2026-11-28-spreadsheet-number-formats.md)
 - [对话搜索与附件预览体验](2026-11-28-search-preview-usability.md)

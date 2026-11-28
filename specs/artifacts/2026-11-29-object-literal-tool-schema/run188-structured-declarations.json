@@ -1,0 +1,254 @@
+[
+  {
+    "requestIndex": 3,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "netAmount": {
+          "type": "number"
+        },
+        "marker": {
+          "type": "object",
+          "properties": {
+            "config": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "const": "settlement-review.csv"
+                },
+                "currency": {
+                  "type": "null",
+                  "const": null
+                },
+                "description": {
+                  "type": "string",
+                  "const": "按原符号核对"
+                }
+              },
+              "required": [
+                "source",
+                "currency",
+                "description"
+              ],
+              "additionalProperties": false
+            },
+            "empty": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "布尔~/": {
+              "type": "boolean",
+              "const": false
+            },
+            "count": {
+              "type": "number",
+              "const": 0
+            }
+          },
+          "required": [
+            "config",
+            "empty",
+            "布尔~/",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source",
+        "recordCount",
+        "netAmount",
+        "marker"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "requestIndex": 4,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "netAmount": {
+          "type": "number"
+        },
+        "marker": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "const": "settlement-review.csv"
+            },
+            "currency": {
+              "type": "null",
+              "const": null
+            },
+            "description": {
+              "type": "string",
+              "const": "按原符号核对"
+            }
+          },
+          "required": [
+            "source",
+            "currency",
+            "description"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source",
+        "recordCount",
+        "netAmount",
+        "marker"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "requestIndex": 5,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "netAmount": {
+          "type": "number"
+        },
+        "marker": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "const": "settlement-review.csv"
+            },
+            "currency": {
+              "type": "null",
+              "const": null
+            },
+            "description": {
+              "type": "string",
+              "const": "按原符号核对"
+            }
+          },
+          "required": [
+            "source",
+            "currency",
+            "description"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source",
+        "recordCount",
+        "netAmount",
+        "marker"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "requestIndex": 6,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "netAmount": {
+          "type": "number"
+        },
+        "marker": {
+          "type": "object",
+          "properties": {
+            "config": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "const": "settlement-review.csv"
+                },
+                "currency": {
+                  "type": "null",
+                  "const": null
+                },
+                "description": {
+                  "type": "string",
+                  "const": "按原符号核对"
+                }
+              },
+              "required": [
+                "source",
+                "currency",
+                "description"
+              ],
+              "additionalProperties": false
+            },
+            "empty": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "布尔~/": {
+              "type": "boolean",
+              "const": false
+            },
+            "count": {
+              "type": "number",
+              "const": 0
+            }
+          },
+          "required": [
+            "config",
+            "empty",
+            "布尔~/",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source",
+        "recordCount",
+        "netAmount",
+        "marker"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

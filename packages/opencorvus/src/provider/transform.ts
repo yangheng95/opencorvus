@@ -1424,7 +1424,16 @@ export namespace ProviderTransform {
 
   function normalizeOpenAIStrictToolSchema(schema: JSONSchema7): JSONSchema7 {
     const omittedNulls = new Map<string, Set<string>>()
+    let hasReferenceScope = false
     visitSchemaObjects(schema, (node, pointer) => {
+      // A reference can target literal data below /const. Preserve every original
+      // location when reference resolution or a declared scope is involved.
+      if (
+        ["$ref", "$id", "$anchor", "$dynamicRef", "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor"].some((key) =>
+          Object.hasOwn(node, key),
+        )
+      )
+        hasReferenceScope = true
       const properties = node.properties
       if (!properties || typeof properties !== "object" || Array.isArray(properties)) return
       const required = new Set(
@@ -1441,6 +1450,21 @@ export namespace ProviderTransform {
     })
     const output = structuredClone(schema)
     visitSchemaObjects(output, (node, pointer) => {
+      if (
+        !hasReferenceScope &&
+        Object.hasOwn(node, "const") &&
+        node.const !== null &&
+        typeof node.const === "object" &&
+        !Array.isArray(node.const) &&
+        (node.type === undefined || node.type === "object") &&
+        Object.keys(node).every((key) => key === "const" || key === "type" || JSON_SCHEMA_ANNOTATION_KEYS.has(key))
+      ) {
+        const literal = exactObjectLiteralSchema(node.const)
+        if (literal) {
+          delete node.const
+          Object.assign(node, literal)
+        }
+      }
       if (node.type === undefined) {
         const values = Object.hasOwn(node, "const") ? [node.const] : Array.isArray(node.enum) ? node.enum : []
         const types = unique(values.map(jsonLiteralType))
@@ -1461,6 +1485,34 @@ export namespace ProviderTransform {
       if (node.additionalProperties === undefined) node.additionalProperties = false
     })
     return output
+  }
+
+  /** A closed property tree denotes exactly one JSON object, including null leaves.
+   * Arrays need positional constraints and remain outside this proven subset. */
+  function exactObjectLiteralSchema(value: unknown, active = new Set<object>()): Record<string, unknown> | undefined {
+    const type = jsonLiteralType(value)
+    if (type === undefined || type === "array") return undefined
+    if (type !== "object") return { type, const: value }
+    if (!value || typeof value !== "object" || active.has(value)) return undefined
+    const prototype = Object.getPrototypeOf(value)
+    if (prototype !== Object.prototype && prototype !== null) return undefined
+    active.add(value)
+    try {
+      const entries: Array<[string, Record<string, unknown>]> = []
+      for (const [key, child] of Object.entries(value)) {
+        const property = exactObjectLiteralSchema(child, active)
+        if (!property) return undefined
+        entries.push([key, property])
+      }
+      return {
+        type: "object",
+        properties: Object.fromEntries(entries),
+        required: entries.map(([key]) => key),
+        additionalProperties: false,
+      }
+    } finally {
+      active.delete(value)
+    }
   }
 
   function jsonLiteralType(value: unknown): string | undefined {

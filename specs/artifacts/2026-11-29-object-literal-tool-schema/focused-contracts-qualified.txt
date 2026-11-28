@@ -1,0 +1,44 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\provider-tool-literal-schema.test.ts:
+(pass) projects the exact JSON type of finite scalar domains and captures their real values [99.51ms]
+(pass) preserves complete object and array literals and their schema-like business keys [20.37ms]
+(pass) preserves distinct literal business descriptions when merging root union value domains [24.05ms]
+(pass) projects schema map entries named after keywords with original-root references [17.61ms]
+(pass) projects finite values at standard 2019 and 2020 schema positions [15.66ms]
+(pass) authors an exact object tree through the real prepared tool and its original payload contract [21.45ms]
+(pass) materializes an optional object placeholder while keeping real null leaves [13.43ms]
+(pass) captures a root object literal including its exact empty object [0.82ms]
+(pass) keeps a reference into literal business data at its original schema location [13.73ms]
+(pass) keeps other constraints on a constant in the same declaration [9.86ms]
+
+test\provider-tool-null-values.test.ts:
+(pass) captures real null values accepted by const, enum, unrestricted and boolean schemas [26.31ms]
+(pass) materializes a provider optional placeholder according to all canonical constraints [22.11ms]
+(pass) applies complete compound constraints and original-root references to optional null values [33.91ms]
+(pass) materializes referenced MCP input using its declared http://json-schema.org/draft-07/schema# dialect [24.35ms]
+(pass) materializes referenced MCP input using its declared https://json-schema.org/draft/2019-09/schema dialect [47.29ms]
+(pass) materializes referenced MCP input using its declared https://json-schema.org/draft/2020-12/schema dialect [49.81ms]
+(pass) preserves canonical nullable data with a shared discriminator, nullable first=%s [30.24ms]
+(pass) preserves canonical nullable data with a shared discriminator, nullable first=%s [42.34ms]
+(pass) preserves real extra data authorized by an open object branch [36.65ms]
+(pass) returns the typed canonical input error for an active foreign field in a closed constant branch [21.05ms]
+(pass) preserves real null while materializing a separate optional placeholder across shared-constant branches [36.09ms]
+(pass) returns the canonical typed error for incomparable null interpretations [36.68ms]
+(pass) materializes a recognized foreign null placeholder for the selected closed branch [19.24ms]
+(pass) materializes referenced branches while preserving the complete outer constraint [34.13ms]
+(pass) returns the structured output error when materialized candidates violate oneOf exclusivity [26.45ms]
+
+test\provider-tool-structural-union.test.ts:
+(pass) materializes both uniquely shaped object branches through the root Provider envelope [26.24ms]
+(pass) retains canonical union validation for conflicting active fields [10.73ms]
+(pass) preserves a real nullable value in a nested discriminated object branch [15.71ms]
+(pass) materializes the production Office author default locale and literal blank cells [144.16ms]
+(pass) resolves nested object leaves and their payload references from the original schema root [10.67ms]
+(pass) returns the explicit schema error for a union recurring at the same input location [0.19ms]
+(pass) materializes a recursive union that advances to child input values [9.35ms]
+
+ 32 pass
+ 0 fail
+ 58 expect() calls
+Ran 32 tests across 3 files. [3.03s]
