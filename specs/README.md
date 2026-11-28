@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [归档工作簿阅读](records/2026-11/2026-11-29-archived-workbook-reading.md)
 - [分类条件汇总](records/2026-11/2026-11-29-conditional-spreadsheet-totals.md)
 - [原生工作簿公式](records/2026-11/2026-11-29-native-spreadsheet-formulas.md)
 - [结构化搜索结果定位](records/2026-11/2026-11-29-structured-search-reveal.md)

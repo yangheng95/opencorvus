@@ -1,5 +1,10 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
+import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
+import { commonmarkLanguage } from "@codemirror/lang-markdown"
+import { Lexer } from "marked"
+import { decodeHTMLStrict } from "entities"
 import { artifactFilename } from "./artifact-export"
+import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
 export { ConversationExportError } from "./conversation-snapshot"
@@ -47,9 +52,35 @@ function originalData(label: string, value: unknown): string {
   return `<details>\n<summary>${htmlText(label)}</summary>\n\n${fence}json\n${json}\n${fence}\n\n</details>`
 }
 
+/** Resolve actual Markdown destinations without rewriting prose or code examples. */
+function exportedMessageText(text: string, serverUrl: string): string {
+  const edits: Array<{ from: number; to: number; text: string }> = []
+  commonmarkLanguage.parser.parse(text).iterate({
+    enter(node) {
+      if (node.name !== "URL") return
+      const destination = text.slice(node.from, node.to)
+      const link = Lexer.lexInline(`[resource](${destination})`)[0]
+      if (link?.type !== "link") return
+      const href = decodeHTMLStrict(link.href)
+      if (!isStoredAttachmentUrl(href)) return
+      const url = joinServerBaseUrl(serverUrl, href).href
+      edits.push({ from: node.from, to: node.to, text: `<${url}>` })
+    },
+  })
+  let end = text.length
+  const pieces: string[] = []
+  for (const edit of edits.reverse()) {
+    pieces.push(text.slice(edit.to, end), edit.text)
+    end = edit.from
+  }
+  pieces.push(text.slice(0, end))
+  return pieces.reverse().join("")
+}
+
 /** Both downloads are projections of the same complete server snapshot. */
 export function conversationExport(exported: ExportSessionResponse, options: {
   sessionID: string
+  serverUrl: string
   format: ConversationExportFormat
   locale: string
   timeZone?: string
@@ -78,7 +109,7 @@ export function conversationExport(exported: ExportSessionResponse, options: {
   if (messages.length === 0) sections.push(labels.empty)
   for (const message of messages) {
     sections.push(`## ${heading(message.author)}\n\n**${heading(labels.messageID)}:** ${code(message.id)}\n\n**${heading(labels.created)}:** ${date.format(message.created)}`)
-    for (const part of message.parts) if (part.type === "text") sections.push(part.text as string)
+    for (const part of message.parts) if (part.type === "text") sections.push(exportedMessageText(part.text as string, options.serverUrl))
     const structured = assistantStructuredResponseText(message.info)
     if (structured !== undefined) {
       const fence = ticks(structured, 3)

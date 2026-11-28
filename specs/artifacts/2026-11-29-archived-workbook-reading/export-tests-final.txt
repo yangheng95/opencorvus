@@ -1,0 +1,42 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\conversation-export.test.ts:
+(pass) Markdown preserves actual authors, original text and round-trippable session/message records [19.75ms]
+(pass) JSON returns the complete original snapshot and current canonical title filename [0.17ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](/attachment/prj/source.xlsx "原件") [2.29ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: > ![图](</attachment/prj/pic%20one.png>) [1.02ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [原件][file]
+
+[file]: /attachment/prj/book.xlsx "下载" [1.02ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: - **[账本](/attachment/prj/账本\(1\).xlsx)** [1.48ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](&#47;attachment/prj/source.xlsx) [1.17ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [外部](https://files.example.test/a.xlsx)
+
+`[示例](/attachment/prj/a.xlsx)`
+
+```md
+[示例](/attachment/prj/a.xlsx)
+```
+
+<div>[示例](/attachment/prj/a.xlsx)</div>
+
+[原件](/attachment/prj/a.xlsx) [2.18ms]
+(pass) attachment export uses the exact local server root and rejects credentials in a server URL [3.93ms]
+(pass) structured response files round-trip the canonical result and original record: null [0.97ms]
+(pass) structured response files round-trip the canonical result and original record: false [0.53ms]
+(pass) structured response files round-trip the canonical result and original record: 0 [5.85ms]
+(pass) structured response files round-trip the canonical result and original record: {} [0.62ms]
+(pass) structured response files round-trip the canonical result and original record: {"netAmount":17.65,"marker":{"currency":null,"text":"原文 ```json\n**金额** 🙂","empty":{}}} [0.50ms]
+(pass) both download names retain each segment of a title with path separators [0.88ms]
+(pass) overlong download titles fit at a Unicode boundary and preserve the actual session identity [0.29ms]
+(pass) a conversation beyond a history page preserves every original message in order [18.73ms]
+(pass) an empty conversation exports its original session metadata and localized empty state [1.41ms]
+(pass) a source snapshot belonging to another session returns the explicit identity error [0.18ms]
+(pass) an invalid text Part returns its exact data field error [0.13ms]
+(pass) a message from another session returns its exact ownership error [0.08ms]
+(pass) duplicate message identities return the precise snapshot contract error [0.06ms]
+
+ 22 pass
+ 0 fail
+ 55 expect() calls
+Ran 22 tests across 1 file. [460.00ms]

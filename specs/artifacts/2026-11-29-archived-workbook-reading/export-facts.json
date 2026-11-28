@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+  "messages": 16,
+  "continuationMessages": 4,
+  "continuationTools": [
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    }
+  ],
+  "finish": "stop",
+  "markdownBytes": 114929,
+  "jsonBytes": 115659,
+  "exactSnapshot": true,
+  "originalRecords": 17,
+  "links": [
+    {
+      "href": "http://127.0.0.1:51463/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+      "label": "下载可编辑 Excel《北仓分类公式结算.xlsx》"
+    },
+    {
+      "href": "http://127.0.0.1:51463/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+      "label": "下载本会话原 Excel《北仓分类公式结算.xlsx》"
+    },
+    {
+      "href": "http://127.0.0.1:51463/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+      "label": "下载本会话原 PDF 预览"
+    }
+  ],
+  "resources": [
+    {
+      "url": "http://127.0.0.1:51463/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+      "bytes": 5043,
+      "immutablePublishedIdentity": "verified",
+      "exactPreviousFile": true,
+      "httpStatus": 200
+    },
+    {
+      "url": "http://127.0.0.1:51463/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+      "bytes": 118175,
+      "immutablePublishedIdentity": "verified",
+      "exactPreviousFile": false,
+      "httpStatus": 200
+    }
+  ],
+  "archiveDownloadedOriginalBytes": 5043,
+  "nativeFormulaCells": 10
+}

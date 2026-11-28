@@ -72,6 +72,7 @@
     "d3-time-format": "4.1.0",
     "decimal.js": "10.5.0",
     "diff": "catalog:",
+    "entities": "6.0.1",
     "fuzzysort": "catalog:",
     "github-slugger": "2.0.0",
     "highlight.js": "^11.11.1",

@@ -8,7 +8,7 @@ const labels: ConversationExportLabels = {
   stopped: "Stopped", failed: "Response incomplete", structuredResponse: "Structured response",
 }
 const now = Date.UTC(2026, 9, 28, 4)
-const options = { sessionID: "ses_export", locale: "en-US", timeZone: "UTC", labels }
+const options = { sessionID: "ses_export", serverUrl: "https://review.example.test/corvus", locale: "en-US", timeZone: "UTC", labels }
 const original = {
   session: { id: "ses_export", title: "交接 *说明* <draft>", time: { created: now, updated: now + 60000 } },
   messages: [
@@ -38,6 +38,34 @@ test("JSON returns the complete original snapshot and current canonical title fi
   expect(conversationExport(original, { ...options, format: "json" })).toEqual({
     filename: "交接 _说明_ _draft_ - ses_export.json", mime: "application/json;charset=utf-8", text: JSON.stringify(original, null, 2) + "\n",
   })
+})
+
+test.each([
+  ['[账本](/attachment/prj/source.xlsx "原件")', '[账本](<https://review.example.test/corvus/attachment/prj/source.xlsx> "原件")'],
+  ['> ![图](</attachment/prj/pic%20one.png>)', '> ![图](<https://review.example.test/corvus/attachment/prj/pic%20one.png>)'],
+  ['[原件][file]\n\n[file]: /attachment/prj/book.xlsx "下载"', '[原件][file]\n\n[file]: <https://review.example.test/corvus/attachment/prj/book.xlsx> "下载"'],
+  ['- **[账本](/attachment/prj/账本\\(1\\).xlsx)**', '- **[账本](<https://review.example.test/corvus/attachment/prj/%E8%B4%A6%E6%9C%AC(1).xlsx>)**'],
+  ['[账本](&#47;attachment/prj/source.xlsx)', '[账本](<https://review.example.test/corvus/attachment/prj/source.xlsx>)'],
+  ['[外部](https://files.example.test/a.xlsx)\n\n`[示例](/attachment/prj/a.xlsx)`\n\n```md\n[示例](/attachment/prj/a.xlsx)\n```\n\n<div>[示例](/attachment/prj/a.xlsx)</div>\n\n[原件](/attachment/prj/a.xlsx)', '[外部](https://files.example.test/a.xlsx)\n\n`[示例](/attachment/prj/a.xlsx)`\n\n```md\n[示例](/attachment/prj/a.xlsx)\n```\n\n<div>[示例](/attachment/prj/a.xlsx)</div>\n\n[原件](<https://review.example.test/corvus/attachment/prj/a.xlsx>)'],
+])("Markdown resolves stored attachment destinations and preserves the exact original record: %s", (text, expected) => {
+  const message = { ...original.messages[0], parts: [{ type: "text", text }] }
+  const snapshot = { session: original.session, messages: [message] }
+  const file = conversationExport(snapshot, { ...options, format: "markdown" })
+  const detail = file.text.indexOf('<details>\n<summary>Original message data</summary>')
+  const body = file.text.slice(file.text.indexOf('**Created:** Oct 28, 2026, 4:00 AM', file.text.indexOf('## goal'))).split('\n\n').slice(1).join('\n\n')
+  expect(body.slice(0, body.indexOf('<details>'))).toBe(expected + '\n\n')
+  expect(JSON.parse(lexer(file.text.slice(detail)).find(token => token.type === "code" && token.lang === "json")!.text)).toEqual(message)
+  expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
+})
+
+test("attachment export uses the exact local server root and rejects credentials in a server URL", () => {
+  const text = '[原件](/attachment/prj/a.xlsx)'
+  const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: [{ type: "text", text }] }] }
+  const file = conversationExport(snapshot, { ...options, serverUrl: 'http://127.0.0.1:53710/', format: "markdown" })
+  expect(lexer(file.text).flatMap(token => token.type === "paragraph" ? token.tokens : []).filter(token => token.type === "link").map(token => token.href))
+    .toEqual(['http://127.0.0.1:53710/attachment/prj/a.xlsx'])
+  expect(() => conversationExport(snapshot, { ...options, serverUrl: 'https://user:password@review.example.test/', format: "markdown" }))
+    .toThrow(expect.objectContaining({ name: "ServerBaseUrlError", reason: "user_info" }))
 })
 
 test.each([null, false, 0, {}, { netAmount: 17.65, marker: { currency: null, text: "原文 ```json\n**金额** 🙂", empty: {} } }])(

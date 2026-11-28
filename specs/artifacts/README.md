@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [归档工作簿阅读证据](2026-11-29-archived-workbook-reading/README.md)
 - [分类条件汇总证据](2026-11-29-conditional-spreadsheet-totals/README.md)
 - [原生工作簿公式证据](2026-11-29-native-spreadsheet-formulas/README.md)
 - [结构化搜索定位证据](2026-11-29-structured-search-reveal/README.md)

@@ -31,7 +31,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { ArchiveStateUnconfirmedError } from "../services/archive-state"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, getServerUrl, isApiAuthorityCurrent } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import { activeDirectory } from "../services/workspace"
 import { downloadBlob } from "../services/file-download"
@@ -238,6 +238,7 @@ function ChatViewTitle(props: {
     const row = props.item()
     if (row?.kind !== "chat" || exporting()) return
     const authority = captureApiAuthority()
+    const serverUrl = getServerUrl()
     const epoch = boardStore.selectEpoch
     const request = { kind: "reading", controller: new AbortController() } as const
     const ownsExport = () => {
@@ -252,7 +253,7 @@ function ChatViewTitle(props: {
       const exported = await loadConversationSessionExport(row.sessionID, row.directory, { authority, signal: request.controller.signal })
       if (!ownsExport()) return
       const file = conversationExport(exported, {
-        sessionID: row.sessionID, format, locale: getLocale(), labels: {
+        sessionID: row.sessionID, serverUrl, format, locale: getLocale(), labels: {
           sessionID: t("chat.export.session_id"), messageID: t("chat.export.message_id"),
           created: t("chat.export.created"), updated: t("chat.export.updated"),
           sessionData: t("chat.export.session_data"), messageData: t("chat.export.message_data"),

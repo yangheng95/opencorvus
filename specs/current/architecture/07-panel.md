@@ -7323,6 +7323,15 @@ within a 200-byte UTF-8 filename budget, reserving the Session identity and
 longer format extension in both formats. The exported content preserves the
 complete source title.
 
+Markdown message bodies resolve stored attachment link, image and reference
+destinations against the export's captured API server base, including its base
+path. The existing Markdown syntax tree supplies exact destination positions;
+prose, code examples, labels and formatting retain their original text. Original
+message detail records and the JSON snapshot retain their original values. The
+links continue to require the original server and its normal access permissions;
+the export embeds no credentials or attachment bytes. Connection and selection
+ownership apply to the same export operation.
+
 The request captures API authority, selection lifetime and original Session/
 directory. Scope changes and disposal abort it; only the same current target
 can initiate the download or show its localized busy/result feedback. The shared
