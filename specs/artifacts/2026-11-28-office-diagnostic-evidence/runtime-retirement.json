@@ -1,0 +1,109 @@
+{
+  "status": "passed",
+  "run": "run177",
+  "originalExecHandle": 61399,
+  "joinedExitCode": 0,
+  "exactSolStreams": 9,
+  "providerDrain": {
+    "startedAt": 1795872605226,
+    "settledAt": 1795872605226,
+    "allReadersSettled": true
+  },
+  "credentialCleanup": "passed",
+  "officePackageVerification": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "port51776": "retired",
+  "ownedTab": {
+    "ownedTab": "241805532",
+    "closed": true,
+    "otherTabsUntouched": true
+  },
+  "validation": {
+    "focusedContracts": "20 pass;0 fail;22 assertions;formatted rerun exit0",
+    "backendTypes": "original57935joined0",
+    "normalPage": "unchanged normal frontend build;no UI automation",
+    "realTask": {
+      "status": "passed",
+      "sessionID": "ses_-zUNixdWzzz6uOez66Ta",
+      "messages": 7,
+      "finish": "stop",
+      "nativeIssues": 31,
+      "completePersistedReport": "exact native report",
+      "actualModelToolOutputs": [
+        {
+          "requestIndex": 7,
+          "callID": "call_ad9a0ee3fbce4970af76fbeb0e5e704d",
+          "fullReport": "exact native report",
+          "characters": 9454
+        },
+        {
+          "requestIndex": 8,
+          "callID": "call_ad9a0ee3fbce4970af76fbeb0e5e704d",
+          "fullReport": "exact native report",
+          "characters": 9454
+        }
+      ],
+      "answerRows": 31,
+      "matchedFieldsPerRow": [
+        "issueID",
+        "nativeShapePath",
+        "lineCount",
+        "fontPt",
+        "needPt",
+        "usablePt",
+        "suggestHeightCm"
+      ],
+      "sourceBytes": 11480,
+      "source": "exact unchanged original",
+      "tools": [
+        {
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "name": "work_artifact_validate",
+          "status": "error"
+        },
+        {
+          "name": "work_artifact_inspect",
+          "status": "completed"
+        }
+      ],
+      "lastIssue": {
+        "id": "O31",
+        "type": 0,
+        "severity": 1,
+        "path": "/slide[1]/shape[@id=100034]",
+        "message": "text overflow: 1 lines at 16.0pt need 21pt, usable 17pt. suggest.height=1cm"
+      },
+      "oldTruncatedMessageCharacters": 4148,
+      "currentSummaryCharacters": 4174
+    }
+  },
+  "protection": {
+    "files": 23,
+    "oldRows": 4135,
+    "publicArtifacts": 74,
+    "spreadsheets": 6,
+    "inputs": 8,
+    "completedTasks": 2,
+    "taskReferenceRows": 23,
+    "originalCSVBytes": 59
+  },
+  "limitations": [
+    "Real Provider business task covered PPTX;DOCX/XLSX share the same audited guards and focused contracts.",
+    "The existing source was diagnosed,not edited or published.",
+    "No screen-reader speech,desktop PowerPoint editing,mobile or release acceptance."
+  ]
+}

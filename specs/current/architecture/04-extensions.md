@@ -723,8 +723,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   OfficeCLI 的结构 `validate` 结果要求错误计数为零；`view issues` 使用同一共享诊断合同，
   要求完整计数/数组及固定 runtime 的明确 severity。Error/Warning 阻断，Info 保留原始路径、
   正文和建议交给模型审阅，并继续生成实际渲染；不按消息关键词、文件名或格式放行。
-  不完整报告和未知 severity 仍返回有界原生证据错误。PPTX、DOCX、XLSX 和包资格共用此合同，
+  不完整报告和未知 severity 仍返回有界摘要及完整原生证据的错误。PPTX、DOCX、XLSX 和包资格共用此合同，
   原始 issues 完整出现在既有 Tool 结果，不合成消息或改写收据。
+  运行时失败、未完成批次和结构/issues 拒绝通过现有 NamedError 保留原生 evidence；
+  有界 message 只作摘要。完整对象经同一 canonical_error_metadata 进入持久化 Tool failure、
+  模型错误输出和界面原始详情，不从摘要重建诊断。现有原生解析/输出/操作预算继续适用。
   DOCX/XLSX 复用既有 Browser Runtime 的 Node sidecar，在独立 headless 页面阻断外部资源，
   从固定 OfficeCLI HTML 输出派生逐页/逐表 PNG 与 PDF 预览，禁止直接启动用户 Office 或连接
   用户浏览器。HTML 以私有输入文件传给 sidecar，避免 Windows 命令行容量限制。

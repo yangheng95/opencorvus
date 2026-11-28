@@ -1,0 +1,30 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\batch-result.test.ts:
+(pass) a complete native batch authorizes the entire typed plan [4.94ms]
+(pass) a partial native batch returns the explicit authoring error with repair evidence [1.40ms]
+(pass) native exit diagnostics retain actual standard output, error output and the original cause [0.12ms]
+(pass) all native issue paths and repair suggestions survive persistence and the actual model error renderer [2.50ms]
+(pass) structural validation preserves its complete current error report in the shared failure contract [0.36ms]
+(pass) an incomplete native batch keeps every command outcome and the complete execution summary [1.81ms]
+(pass) native process failure keeps complete standard streams and its original cause [0.46ms]
+(pass) a JSON runtime failure returns its current error class and actual diagnostic [0.18ms]
+
+test\work-artifact\task-workspace-authority.test.ts:
+(pass) Task and conversation Work Artifact workspaces map to their project-scoped runtime roots [1.08ms]
+(pass) Task Work Artifact runtime workspace is admitted by the immutable native process authority [2674.74ms]
+(pass) Work Artifact runtime issues retain informational diagnostics [0.22ms]
+(pass) Work Artifact runtime issues return a complete empty report [0.06ms]
+(pass) Work Artifact runtime issues return repair evidence for error [0.20ms]
+(pass) Work Artifact runtime issues return repair evidence for warning [0.08ms]
+(pass) Work Artifact runtime issues return repair evidence for mixed warning and information [0.08ms]
+(pass) Work Artifact runtime issues return repair evidence for unknown severity [0.51ms]
+(pass) Work Artifact runtime issues return repair evidence for missing severity [0.10ms]
+(pass) Work Artifact runtime issues return repair evidence for incomplete count [0.04ms]
+(pass) Work Artifact runtime issues return repair evidence for missing issue list [0.04ms]
+(pass) qualified presentation authoring schema declares centimeter coordinates [4.29ms]
+
+ 20 pass
+ 0 fail
+ 22 expect() calls
+Ran 20 tests across 2 files. [3.92s]

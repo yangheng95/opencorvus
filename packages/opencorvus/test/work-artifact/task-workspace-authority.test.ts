@@ -9,6 +9,7 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Database } from "../../src/storage/db"
 import { Process } from "../../src/util/process"
 import { assertWorkArtifactRuntimeIssues, workArtifactWorkspaceRoot } from "../../src/work-artifact/presentation"
+import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-cause"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(async () => {
@@ -154,9 +155,21 @@ for (const [name, data] of [
   ["missing issue list", { count: 0 }],
 ] as const) {
   test(`Work Artifact runtime issues return repair evidence for ${name}`, () => {
-    expect(() => assertWorkArtifactRuntimeIssues({ data }, "OfficeCLI issue inspection")).toThrow(
-      `OfficeCLI issue inspection reported Office issues: ${JSON.stringify(data)}`,
-    )
+    let error: unknown
+    try {
+      assertWorkArtifactRuntimeIssues({ data }, "OfficeCLI issue inspection")
+    } catch (cause) {
+      error = cause
+    }
+    const failure = toolFailureCauseFromUnknown({
+      error,
+      originSite: "work-artifact.issue-inspection",
+      classification: "tool-execution",
+    })
+    expect({ name: failure.name, data: failure.data }).toEqual({
+      name: "WorkArtifactRuntimeError",
+      data: { canonical_error_metadata: { evidence: { report: data } } },
+    })
   })
 }
 

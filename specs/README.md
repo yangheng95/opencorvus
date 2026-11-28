@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [工作文件完整原生错误证据](records/2026-11/2026-11-28-office-diagnostic-evidence.md)
 - [演示文本排版的物理尺寸合同](records/2026-11/2026-11-28-presentation-text-geometry.md)
 - [演示初始阅读播报随内容更新](records/2026-11/2026-11-28-presentation-announcement.md)
 - [北仓结算演示文稿真实交付](records/2026-11/2026-11-28-north-settlement-pptx.md)

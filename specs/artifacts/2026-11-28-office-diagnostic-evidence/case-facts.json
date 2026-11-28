@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "sessionID": "ses_-zUNixdWzzz6uOez66Ta",
+  "messages": 7,
+  "finish": "stop",
+  "nativeIssues": 31,
+  "completePersistedReport": "exact native report",
+  "actualModelToolOutputs": [
+    {
+      "requestIndex": 7,
+      "callID": "call_ad9a0ee3fbce4970af76fbeb0e5e704d",
+      "fullReport": "exact native report",
+      "characters": 9454
+    },
+    {
+      "requestIndex": 8,
+      "callID": "call_ad9a0ee3fbce4970af76fbeb0e5e704d",
+      "fullReport": "exact native report",
+      "characters": 9454
+    }
+  ],
+  "answerRows": 31,
+  "matchedFieldsPerRow": [
+    "issueID",
+    "nativeShapePath",
+    "lineCount",
+    "fontPt",
+    "needPt",
+    "usablePt",
+    "suggestHeightCm"
+  ],
+  "sourceBytes": 11480,
+  "source": "exact unchanged original",
+  "tools": [
+    {
+      "name": "skill",
+      "status": "completed"
+    },
+    {
+      "name": "skill",
+      "status": "completed"
+    },
+    {
+      "name": "skill",
+      "status": "completed"
+    },
+    {
+      "name": "work_artifact_validate",
+      "status": "error"
+    },
+    {
+      "name": "work_artifact_inspect",
+      "status": "completed"
+    }
+  ],
+  "lastIssue": {
+    "id": "O31",
+    "type": 0,
+    "severity": 1,
+    "path": "/slide[1]/shape[@id=100034]",
+    "message": "text overflow: 1 lines at 16.0pt need 21pt, usable 17pt. suggest.height=1cm"
+  },
+  "oldTruncatedMessageCharacters": 4148,
+  "currentSummaryCharacters": 4174
+}

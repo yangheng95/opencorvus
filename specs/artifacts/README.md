@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [工作文件诊断证据](2026-11-28-office-diagnostic-evidence/README.md)
 - [演示文本物理尺寸证据](2026-11-28-presentation-text-geometry/README.md)
 - [演示阅读播报证据](2026-11-28-presentation-announcement/README.md)
 - [北仓结算演示交付证据](2026-11-28-north-settlement-pptx/README.md)

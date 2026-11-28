@@ -6,6 +6,7 @@ import { sessionBelongsToTask, type SessionExecutionAuthority } from "@/engine/t
 import { Session } from "@/session"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Process } from "@/util/process"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { isCompiledBinaryRuntime } from "@/runtime/compiled-binary"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { OFFICE_PRESENTATION_PROFILE_LIMITS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
@@ -757,11 +758,16 @@ async function authorCommands(
   return commands
 }
 
-export class WorkArtifactRuntimeError extends Error {
+const WorkArtifactErrorData = z.object({ message: z.string(), evidence: z.unknown() })
+
+function workArtifactErrorMessage(label: string, evidence: unknown): string {
+  const detail = JSON.stringify(evidence ?? null)
+  return `${label}: ${detail.length > 4096 ? `${detail.slice(0, 4096)}…` : detail}`
+}
+
+export class WorkArtifactRuntimeError extends NamedError.create("WorkArtifactRuntimeError", WorkArtifactErrorData) {
   constructor(label: string, evidence: Readonly<Record<string, unknown>>, cause?: unknown) {
-    const detail = JSON.stringify(evidence)
-    super(`${label}: ${detail.length > 4096 ? `${detail.slice(0, 4096)}…` : detail}`, { cause })
-    this.name = "WorkArtifactRuntimeError"
+    super({ message: workArtifactErrorMessage(label, evidence), evidence }, { cause })
   }
 }
 
@@ -783,13 +789,12 @@ function parseJsonResult(result: Process.Result, label: string): Record<string, 
   return parseWorkArtifactRuntimeJson(result.stdout, label)
 }
 
-export class WorkArtifactBatchError extends Error {
+export class WorkArtifactBatchError extends NamedError.create("WorkArtifactBatchError", WorkArtifactErrorData) {
   constructor(evidence: unknown) {
-    const detail = JSON.stringify(evidence)
-    super(
-      `OfficeCLI batch did not complete the entire authoring plan: ${detail.length > 4096 ? `${detail.slice(0, 4096)}…` : detail}`,
-    )
-    this.name = "WorkArtifactBatchError"
+    super({
+      message: workArtifactErrorMessage("OfficeCLI batch did not complete the entire authoring plan", evidence),
+      evidence: evidence ?? null,
+    })
   }
 }
 
@@ -821,10 +826,7 @@ export function assertCompleteWorkArtifactBatch(result: Record<string, unknown>,
 }
 
 function workArtifactRuntimeIssueError(result: Record<string, unknown>, label: string): Error {
-  const evidence = JSON.stringify(result.data ?? null)
-  return new Error(
-    `${label} reported Office issues: ${evidence.length > 4096 ? `${evidence.slice(0, 4096)}…` : evidence}`,
-  )
+  return new WorkArtifactRuntimeError(`${label} reported Office issues`, { report: result.data ?? null })
 }
 
 export function assertZeroWorkArtifactRuntimeIssueCount(result: Record<string, unknown>, label: string): void {
