@@ -100,9 +100,23 @@ export const AuthorOfficeSpreadsheetInput = z
               ),
             columns: z.array(Text.min(1).max(120)).min(1).max(12),
             rows: z.array(z.array(Cell).min(1).max(12)).min(1).max(40),
+            column_number_formats: z
+              .array(z.enum(["0", "0.00"]).nullable())
+              .min(1)
+              .max(12)
+              .optional()
+              .describe(
+                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies only to numeric data cells; headings, strings, booleans and blanks keep their original types.",
+              ),
           })
           .strict()
           .superRefine((sheet, ctx) => {
+            if (sheet.column_number_formats && sheet.column_number_formats.length !== sheet.columns.length)
+              ctx.addIssue({
+                code: "custom",
+                path: ["column_number_formats"],
+                message: "column number formats must match the column count",
+              })
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length)
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
@@ -204,6 +218,42 @@ function runner(input: Operation, directory: string, deadline: number, outputLim
       return parseWorkArtifactRuntimeJson((await this.run(args)).stdout, "OfficeCLI")
     },
   }
+}
+
+async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, filename: string, sheetName: string) {
+  const result = await native.json(["get", filename, `/${sheetName}`, "--depth", "1", "--json"])
+  const sheet = z
+    .object({
+      results: z
+        .array(
+          z.object({
+            type: z.literal("sheet"),
+            children: z.array(
+              z.object({
+                type: z.literal("row"),
+                children: z.array(
+                  z.object({
+                    type: z.literal("cell"),
+                    path: z.string(),
+                    text: z.string(),
+                    format: z.object({ type: z.string(), numberformat: z.string().optional() }),
+                  }),
+                ),
+              }),
+            ),
+          }),
+        )
+        .length(1),
+    })
+    .parse(result.data).results[0]!
+  return sheet.children.flatMap((row) =>
+    row.children.map((cell) => ({
+      address: cell.path.slice(`/${sheetName}/`.length),
+      value: cell.text,
+      type: cell.format.type,
+      numberFormat: cell.format.numberformat ?? "General",
+    })),
+  )
 }
 
 async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filename: string, tablePath: string) {
@@ -342,6 +392,9 @@ export async function authorOfficeArtifact(input: Operation) {
                   type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
                   "font.size": "11pt",
                   ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
+                  ...(rowIndex > 0 && typeof value === "number" && sheet.column_number_formats?.[columnIndex]
+                    ? { numberFormat: sheet.column_number_formats[columnIndex] }
+                    : {}),
                 },
               })
             }),
@@ -413,10 +466,13 @@ export async function authorOfficeArtifact(input: Operation) {
           .parse(readback.data)
         if (content.sheets.length !== plan.sheets.length)
           throw new Error("Office spreadsheet readback does not match the worksheet count")
-        plan.sheets.forEach((sheet, index) => {
+        for (const [index, sheet] of plan.sheets.entries()) {
           const actual = content.sheets[index]!
           if (actual.name !== sheet.name)
             throw new Error("Office spreadsheet readback does not match the worksheet order and names")
+          const cells = new Map(
+            (await readOfficeSpreadsheetCells(native, output, sheet.name)).map((cell) => [cell.address, cell]),
+          )
           ;[sheet.columns, ...sheet.rows].forEach((row, rowIndex) =>
             row.forEach((value, columnIndex) => {
               const expected =
@@ -426,9 +482,22 @@ export async function authorOfficeArtifact(input: Operation) {
                 throw new Error(
                   `Office spreadsheet readback differs from the typed plan at sheet ${index + 1} cell ${address}`,
                 )
+              if (value === null || value === "") return
+              const expectedType =
+                typeof value === "number" ? "Number" : typeof value === "boolean" ? "Boolean" : "String"
+              const expectedFormat =
+                rowIndex > 0 && typeof value === "number"
+                  ? (sheet.column_number_formats?.[columnIndex] ?? "General")
+                  : "General"
+              const cell = cells.get(address)
+              if (cell?.value !== expected || cell.type !== expectedType || cell.numberFormat !== expectedFormat)
+                throw new WorkArtifactRuntimeError(
+                  `Office spreadsheet cell readback differs from the typed and formatted plan at sheet ${index + 1} cell ${address}`,
+                  { expected: { value: expected, type: expectedType, numberFormat: expectedFormat }, actual: cell },
+                )
             }),
           )
-        })
+        }
       }
       const reference = await AttachmentStore.write(currentProjectID, bytes, mime(plan.profile), plan.filename)
       requireOperationBudget(deadline, profile.limits.wallClockMs, input.abort)
@@ -467,7 +536,14 @@ export async function inspectOfficeArtifact(input: Operation) {
           if (element.type === "table") tables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
         return { ...content, data: { ...(content.data as Record<string, unknown>), tables } }
       }
-      return content
+      const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
+      const sheets: Array<{
+        name: string
+        cells: Awaited<ReturnType<typeof readOfficeSpreadsheetCells>>
+      }> = []
+      for (const sheet of data.sheets)
+        sheets.push({ ...sheet, cells: await readOfficeSpreadsheetCells(native, sourcePath, sheet.name) })
+      return { ...content, data: { ...(content.data as Record<string, unknown>), sheets } }
     },
   )
   return {

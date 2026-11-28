@@ -1,0 +1,273 @@
+{
+  "runtime": "1.0.158",
+  "managedFiles": 5,
+  "calls": [
+    {
+      "args": [
+        "create",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "--type",
+        "xlsx",
+        "--locale",
+        "zh-CN",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": "Created: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "message": "Created: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx"
+      }
+    },
+    {
+      "args": [
+        "batch",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "--input",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\batch.json",
+        "--stop-on-error",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "results": [
+            {
+              "index": 0,
+              "success": true,
+              "output": "Updated /Sheet1: name=格式核对"
+            },
+            {
+              "index": 1,
+              "success": true,
+              "output": "Updated /格式核对/A1: value=15.2, type=number, numberFormat=0.00"
+            },
+            {
+              "index": 2,
+              "success": true,
+              "output": "Updated /格式核对/A2: value=-6, type=number, numberFormat=0.00"
+            },
+            {
+              "index": 3,
+              "success": true,
+              "output": "Updated /格式核对/A3: value=0, type=number, numberFormat=0.00"
+            },
+            {
+              "index": 4,
+              "success": true,
+              "output": "Updated /格式核对/B1: value=001, type=string, numberFormat=0.00"
+            },
+            {
+              "index": 5,
+              "success": true,
+              "output": "Updated /格式核对/C1: value=3, type=number, numberFormat=0"
+            },
+            {
+              "index": 6,
+              "success": true,
+              "output": "Updated /格式核对: autofit=true"
+            }
+          ],
+          "summary": {
+            "total": 7,
+            "executed": 7,
+            "succeeded": 7,
+            "failed": 0,
+            "skipped": 0
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "get",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "/格式核对/A1:C3",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "matches": 1,
+          "results": [
+            {
+              "path": "/格式核对/A1:C3",
+              "type": "range",
+              "preview": "A1:C3",
+              "childCount": 9,
+              "format": {},
+              "children": [
+                {
+                  "path": "/格式核对/A1",
+                  "type": "cell",
+                  "text": "15.2",
+                  "preview": "A1",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "numFmtId": 2,
+                    "numberformat": "0.00"
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/B1",
+                  "type": "cell",
+                  "text": "001",
+                  "preview": "B1",
+                  "childCount": 0,
+                  "format": {
+                    "type": "String",
+                    "numFmtId": 2,
+                    "numberformat": "0.00"
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/C1",
+                  "type": "cell",
+                  "text": "3",
+                  "preview": "C1",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "numFmtId": 1,
+                    "numberformat": "0"
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/A2",
+                  "type": "cell",
+                  "text": "-6",
+                  "preview": "A2",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "numFmtId": 2,
+                    "numberformat": "0.00"
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/B2",
+                  "type": "cell",
+                  "text": "",
+                  "preview": "B2",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "empty": true
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/C2",
+                  "type": "cell",
+                  "text": "",
+                  "preview": "C2",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "empty": true
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/A3",
+                  "type": "cell",
+                  "text": "0",
+                  "preview": "A3",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "numFmtId": 2,
+                    "numberformat": "0.00"
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/B3",
+                  "type": "cell",
+                  "text": "",
+                  "preview": "B3",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "empty": true
+                  },
+                  "children": []
+                },
+                {
+                  "path": "/格式核对/C3",
+                  "type": "cell",
+                  "text": "",
+                  "preview": "C3",
+                  "childCount": 0,
+                  "format": {
+                    "type": "Number",
+                    "empty": true
+                  },
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "view",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "text",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "sheets": [
+            {
+              "name": "格式核对",
+              "rows": [
+                {
+                  "row": 1,
+                  "cells": {
+                    "A1": "15.2",
+                    "B1": "001",
+                    "C1": "3"
+                  }
+                },
+                {
+                  "row": 2,
+                  "cells": {
+                    "A2": "-6"
+                  }
+                },
+                {
+                  "row": 3,
+                  "cells": {
+                    "A3": "0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "validate",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "count": 0,
+          "errors": []
+        }
+      }
+    }
+  ]
+}

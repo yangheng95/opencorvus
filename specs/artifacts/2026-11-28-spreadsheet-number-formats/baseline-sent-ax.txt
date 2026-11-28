@@ -1,0 +1,197 @@
+Browser tab: 241805564, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/
+	1 container overlayAppHost
+		2 container titlebar
+			3 button (expanded) Description: 收起侧边栏, Secondary Actions: Collapse
+			4 menu bar Description: OpenCorvus, ID: menubar-cl-1
+				5 (collapsed) Description: 文件, ID: menubar-cl-1-menubar-menu-cl-176-trigger, Secondary Actions: Expand
+				6 (collapsed) Description: 编辑, ID: menubar-cl-1-menubar-menu-cl-178-trigger, Secondary Actions: Expand
+				7 (collapsed) Description: 视图, ID: menubar-cl-1-menubar-menu-cl-180-trigger, Secondary Actions: Expand
+				8 (collapsed) Description: 帮助, ID: menubar-cl-1-menubar-menu-cl-182-trigger, Secondary Actions: Expand
+		9 container panelBody
+			10 container Description: 对话快捷入口, ID: workspaceNavigation
+				11 container 对话快捷入口
+					12 button 对话
+					13 button 任务
+					14 button 定时
+					15 button 专家团
+					16 pop up button (collapsed) Description: 更多, ID: dropdownmenu-cl-142-trigger, Secondary Actions: Expand
+					17 button 设置
+				18 button 关于
+				19 pop up button (collapsed) Description: OpenCorvus 菜单, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+			20 container workspacePageStack
+				21 container leftActivityShell
+					22 container workspaceContextbar
+						23 link Description: OpenCorvus 官网, Value: opencorvus.com/zh-cn/
+						24 button 搜索项目、对话、工作或命令
+						25 button (collapsed) Description: 收件箱, Secondary Actions: Expand
+					26 container sidebar
+						27 container workLedgerPanel
+							28 container 对话导航
+								29 button 新对话
+							30 container workLedgerProjectsScroll
+								31 heading 项目, Value: 2
+									32 text 项目
+								33 button 定位当前工作
+								34 pop up button (collapsed) Description: 整理侧边栏, ID: dropdownmenu-cl-22-trigger, Secondary Actions: Expand
+								35 pop up button (collapsed) Description: 创建项目, ID: dropdownmenu-cl-25-trigger, Secondary Actions: Expand
+								36 container
+									37 container
+										38 button (expanded) Description: 收起 匿名项目 92d526, Secondary Actions: Collapse
+										39 button 打开项目: 匿名项目 92d526
+									40 container
+										41 container 在当前项目中直接与助手完成工作。
+										42 button 181. Reply with OK.
+										43 pop up button (collapsed, opacity: 0) Description: 181. Reply with OK.的更多操作, ID: dropdownmenu-cl-257-trigger, Secondary Actions: Expand
+									44 container
+										45 button (expanded) Description: 收起 匿名项目 ef128e, Secondary Actions: Collapse
+										46 button 打开项目: 匿名项目 ef128e
+									47 container
+										48 container 在当前项目中直接与助手完成工作。
+										49 button 180. Reply with OK.
+										50 pop up button (collapsed, opacity: 0) Description: 180. Reply with OK.的更多操作, ID: dropdownmenu-cl-271-trigger, Secondary Actions: Expand
+									51 container
+										52 button (expanded) Description: 收起 匿名项目 103040, Secondary Actions: Collapse
+										53 button 打开项目: 匿名项目 103040
+									54 container
+										55 container 在当前项目中直接与助手完成工作。
+										56 button 179. Reply with OK.
+										57 pop up button (collapsed, opacity: 0) Description: 179. Reply with OK.的更多操作, ID: dropdownmenu-cl-285-trigger, Secondary Actions: Expand
+									58 container
+										59 button (expanded) Description: 收起 memory-handoff-north, Secondary Actions: Collapse
+										60 button 打开项目: memory-handoff-north
+										61 pop up button (collapsed) Description: 项目操作：memory-handoff-north, ID: dropdownmenu-cl-291-trigger, Secondary Actions: Expand
+										62 button 在 memory-handoff-north 中开始工作
+									63 container cl-288
+										64 container
+											65 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											66 button 北仓分类净额横向图
+											67 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-299-trigger, Secondary Actions: Expand
+										68 container
+											69 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											70 button 北仓结算表格交接单
+											71 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-305-trigger, Secondary Actions: Expand
+										72 container
+											73 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											74 button 北仓结算 Word 原生表格
+											75 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-311-trigger, Secondary Actions: Expand
+										76 container
+											77 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											78 button 北仓旧稿排版诊断
+											79 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-317-trigger, Secondary Actions: Expand
+										80 container
+											81 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											82 button 北仓结算复核单
+											83 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-323-trigger, Secondary Actions: Expand
+										84 button (collapsed) Description: 再显示 32 项 · memory-handoff-north, Secondary Actions: Expand
+									85 container
+										86 button (expanded) Description: 收起 匿名项目 2c283a, Secondary Actions: Collapse
+										87 button 打开项目: 匿名项目 2c283a
+									88 container
+										89 container 在当前项目中直接与助手完成工作。
+										90 button 178. Reply with OK.
+										91 pop up button (collapsed, opacity: 0) Description: 178. Reply with OK.的更多操作, ID: dropdownmenu-cl-337-trigger, Secondary Actions: Expand
+									92 container
+										93 button (expanded) Description: 收起 匿名项目 ec8b93, Secondary Actions: Collapse
+										94 button 打开项目: 匿名项目 ec8b93
+									95 container
+										96 container 在当前项目中直接与助手完成工作。
+										97 button 177. Reply with OK.
+										98 pop up button (collapsed, opacity: 0) Description: 177. Reply with OK.的更多操作, ID: dropdownmenu-cl-351-trigger, Secondary Actions: Expand
+									99 container
+										100 button (expanded) Description: 收起 匿名项目 46e259, Secondary Actions: Collapse
+										101 button 打开项目: 匿名项目 46e259
+									102 container
+										103 container 在当前项目中直接与助手完成工作。
+										104 button 176. Reply with OK.
+										105 pop up button (collapsed, opacity: 0) Description: 176. Reply with OK.的更多操作, ID: dropdownmenu-cl-365-trigger, Secondary Actions: Expand
+									106 container
+										107 button (expanded) Description: 收起 匿名项目 402a71, Secondary Actions: Collapse
+										108 button 打开项目: 匿名项目 402a71
+									109 container
+										110 container 在当前项目中直接与助手完成工作。
+										111 button 175. Reply with OK.
+										112 pop up button (collapsed, opacity: 0) Description: 175. Reply with OK.的更多操作, ID: dropdownmenu-cl-379-trigger, Secondary Actions: Expand
+									113 container
+										114 button (expanded) Description: 收起 匿名项目 3b64ca, Secondary Actions: Collapse
+										115 button 打开项目: 匿名项目 3b64ca
+									116 container
+										117 container 在当前项目中直接与助手完成工作。
+										118 button 174. Reply with OK.
+										119 pop up button (collapsed, opacity: 0) Description: 174. Reply with OK.的更多操作, ID: dropdownmenu-cl-393-trigger, Secondary Actions: Expand
+									120 container
+										121 button (expanded) Description: 收起 匿名项目 dfe9df, Secondary Actions: Collapse
+										122 button 打开项目: 匿名项目 dfe9df
+									123 container
+										124 container 在当前项目中直接与助手完成工作。
+										125 button 173. Reply with OK.
+										126 pop up button (collapsed, opacity: 0) Description: 173. Reply with OK.的更多操作, ID: dropdownmenu-cl-407-trigger, Secondary Actions: Expand
+									127 button (collapsed) 再显示 174 个项目, Secondary Actions: Expand
+								128 container 最近
+									129 text 最近
+									130 container
+										131 container 在当前项目中直接与助手完成工作。
+										132 button 181. Reply with OK.
+										133 pop up button (collapsed, opacity: 0) Description: 181. Reply with OK.的更多操作, ID: dropdownmenu-cl-413-trigger, Secondary Actions: Expand
+									134 container
+										135 container 在当前项目中直接与助手完成工作。
+										136 button 180. Reply with OK.
+										137 pop up button (collapsed, opacity: 0) Description: 180. Reply with OK.的更多操作, ID: dropdownmenu-cl-419-trigger, Secondary Actions: Expand
+									138 container
+										139 container 在当前项目中直接与助手完成工作。
+										140 button 179. Reply with OK.
+										141 pop up button (collapsed, opacity: 0) Description: 179. Reply with OK.的更多操作, ID: dropdownmenu-cl-425-trigger, Secondary Actions: Expand
+									142 container
+										143 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										144 button 北仓分类净额横向图
+										145 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-431-trigger, Secondary Actions: Expand
+									146 container
+										147 container 在当前项目中直接与助手完成工作。
+										148 button 178. Reply with OK.
+										149 pop up button (collapsed, opacity: 0) Description: 178. Reply with OK.的更多操作, ID: dropdownmenu-cl-437-trigger, Secondary Actions: Expand
+									150 container
+										151 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										152 button 北仓结算表格交接单
+										153 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-443-trigger, Secondary Actions: Expand
+									154 container
+										155 container 在当前项目中直接与助手完成工作。
+										156 button 177. Reply with OK.
+										157 pop up button (collapsed, opacity: 0) Description: 177. Reply with OK.的更多操作, ID: dropdownmenu-cl-449-trigger, Secondary Actions: Expand
+									158 container
+										159 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										160 button 北仓结算 Word 原生表格
+										161 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-455-trigger, Secondary Actions: Expand
+						162 container 连接诊断
+							163 container Description: 连接诊断 · 在线 · 端口 51776, ID: connBadge
+								164 text 在线 · 端口 51776
+				165 splitter Description: 调整左侧面板大小, Value: 240, ID: leftPaneResizer
+				166 container
+					167 container Description: 对话, ID: chatScroll
+					168 container chatHomeComposition
+						169 container solidChatHomePromptMount
+							170 heading 在 memory-handoff-north 中开始工作, Value: 1
+								171 text 在 memory-handoff-north 中开始工作
+							172 text 直接发送消息即可开始；需要跨轮自动继续推进时，设置持续目标。
+							173 button 设置持续目标
+							174 button 浏览文件
+						175 container chatForm
+							176 splitter Description: 拖拽调整消息输入框大小, Value: 42
+							177 text entry area (disabled) Description: 支持拖拽文件 · 拖动上边缘调整输入框大小, ID: chatTextarea, Value: 请根据当前项目 settlement-review.csv 制作并交付可编辑的“北仓结算金额复核.xlsx”，供下一班在 Excel 中继续计算。工作表按顺序为“逐笔明细”“分类汇总”“说明”。保留全部原始记录、编号、类型、顺序；分类汇总含记录数、带符号净额和总计，说明来源与统计边界。
+
+关键要求：所有金额单元格必须是可计算的数值类型，并用原生 Excel 数字格式统一显示两位小数，包括负数和零；记录数显示整数，编号保留文本。不要以金额字符串代替数值，也不要为了版式丢失负号、零金额或原记录。不要求公式、图表或编辑已有文件。
+
+先读取当前工具定义和参考并核对实际源数据；生成后检查规范源的数值类型、格式与逐表真实渲染，再交付。如果当前能力确实不能同时满足数值类型和两位小数格式，请明确说明具体限制，不发布不符合要求的替代文件。你本人完成，不委派、不创建任务或专家团、不执行项目脚本，不修改源CSV和此前交付的文件。
+							178 pop up button (disabled, collapsed) Description: 更多操作, ID: dropdownmenu-cl-41-trigger, Secondary Actions: Expand
+							179 pop up button (disabled, collapsed) Description: 通用 · 对话, Secondary Actions: Expand
+							180 pop up button (disabled, collapsed) Description: 授权模式，当前为 完全访问, Help: 授权模式：完全访问, ID: dropdownmenu-cl-46-trigger, Secondary Actions: Expand
+							181 pop up button (collapsed) Description: OpenCorvus 模型 openai/gpt-6.1-sol，点击切换, Help: OpenCorvus 模型：openai/gpt-6.1-sol, Secondary Actions: Expand
+								182 text openai/gpt-6.1-sol
+							183 button (disabled) Description: 发送, Help: 正在处理你的消息。, ID: chatSend
+						184 container 建议的聊天起点
+							185 button 做网页
+							186 button 创建专家团
+							187 button 修复问题
+							188 pop up button (collapsed) 更多, ID: dropdownmenu-cl-151-trigger, Secondary Actions: Expand
+						189 container 持续目标
+
+The focused UI element is 0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/

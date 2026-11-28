@@ -1,0 +1,50 @@
+Browser tab: 241805568, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_h8KC4nM9krJkSaTnZKHm&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 852-863
+~												703 button 上一页
+~												704 text field (settable) Description: 页码，共 3 页, Value: 2
+~												709 text 100%
+~												712 container 北仓结算金额复核，第 2 页，共 3 页
+~															810 text 分
+~															811 text 类
+~															812 text 汇
+~															813 text 总
+~															814 text 类
+~															815 text 型
+~															816 text 记
+~															817 text 录
+~															818 text 数
+~															819 text 带
+~															820 text 符
+~															821 text 号
+~															822 text 净
+~															823 text 额
+~															824 text 普
+~															825 text 通
+~															826 text 订
+~															827 text 单
+~															828 text 3
+~															829 text 23.65
+~															830 text 退
+~															831 text 款
+~															832 text 2
+~															833 text -6.00
+~															834 text 免
+~															835 text 费
+~															836 text 样
+~															837 text 品
+~															838 text 1
+~															839 text 0.00
+~															840 text 总
+~															841 text 计
+~															842 text 6
+~															843 text 17.65
+~															844 text 1
+~															845 text 2
+~															846 text 3
+~															847 text 4
+~															848 text 5
+~															849 text A
+~															850 text B
+~															851 text C
+The focused UI element is 705 button 下一页

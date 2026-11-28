@@ -1,0 +1,1 @@
+{"status":"native format commands completed","calls":5,"output":"C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx"}

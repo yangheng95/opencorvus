@@ -716,9 +716,13 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@2；paragraphs 中新增 table 变体，纯段落输入字段保持，
+  当前组合工具声明修订为 work-artifact-office@3；paragraphs 中已有 table 变体，纯段落输入字段保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过有界工作表、列标题和显式字符串/数字/布尔/空单元格计划写入，不接受公式、宏或原始命令；
+  可选 column_number_formats 与列标题等长，每项 null/0/0.00，仅对该列数据数值投影原生 General/整数/两位小数格式。
+  表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者用原生 get 工作表深度1稀疏读回，
+  核对完整字面值、非空格类型及数值格式，空字符串/null按原空格合同核对，再写规范附件；inspect 返回同一源的 rows 和 cells，
+  cells 提供 address/value/type/numberFormat，原生 raw value 与显示补零分别核验。没有另一套数值或布局实现。
   同一 batch 在全部单元格完成后按实际内容 autofit 原生列宽。逐表 PNG 按内容宽度包含工作表名称，
   保持真实列宽与渲染限额，不把省略号或空白画布视为可读性通过。
   XLSX 审阅图片在既有列宽内换行并按内容增长行高，不沿用交互 HTML 的单元格省略号裁切；

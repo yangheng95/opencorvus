@@ -1,0 +1,28 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-native-lifecycle.test.ts:
+(skip) office.document@1 native author, inspect, validate and receipt-authorized delivery
+489 |                 rowIndex > 0 && typeof value === "number"
+490 |                   ? (sheet.column_number_formats?.[columnIndex] ?? "General")
+491 |                   : "General"
+492 |               const cell = cells.get(address)
+493 |               if (cell?.value !== expected || cell.type !== expectedType || cell.numberFormat !== expectedFormat)
+494 |                 throw new WorkArtifactRuntimeError(
+                            ^
+WorkArtifactRuntimeError: WorkArtifactRuntimeError: Office spreadsheet cell readback differs from the typed and formatted plan at sheet 3 cell E5: {"expected":{"value":"","type":"String","numberFormat":"General"}}
+ data: {
+  message: "Office spreadsheet cell readback differs from the typed and formatted plan at sheet 3 cell E5: {\"expected\":{\"value\":\"\",\"type\":\"String\",\"numberFormat\":\"General\"}}",
+  evidence: [Object ...],
+},
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\work-artifact\office-document.ts:494:23)
+      at forEach (1:11)
+      at forEach (1:11)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\work-artifact\office-document.ts:476:43)
+      at async withOfficeWorkspace (D:\myhexin-local\opencorvus\packages\opencorvus\src\work-artifact\presentation.ts:569:18)
+(fail) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [15404.31ms]
+
+ 0 pass
+ 1 skip
+ 1 fail
+Ran 2 tests across 1 file. [16.29s]

@@ -1,0 +1,91 @@
+{
+  "status": "passed",
+  "sourceBytes": 5933,
+  "sheets": [
+    "工时汇总",
+    "类型",
+    "金额"
+  ],
+  "numericAndTextCells": [
+    {
+      "address": "A2",
+      "value": "001",
+      "type": "s",
+      "numberFormat": "General"
+    },
+    {
+      "address": "C2",
+      "value": 15.2,
+      "type": "n",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "D2",
+      "value": 3,
+      "type": "n",
+      "numberFormat": "0"
+    },
+    {
+      "address": "A3",
+      "value": "002",
+      "type": "s",
+      "numberFormat": "General"
+    },
+    {
+      "address": "C3",
+      "value": -6,
+      "type": "n",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "D3",
+      "value": 2,
+      "type": "n",
+      "numberFormat": "0"
+    },
+    {
+      "address": "A4",
+      "value": "003",
+      "type": "s",
+      "numberFormat": "General"
+    },
+    {
+      "address": "C4",
+      "value": 0,
+      "type": "n",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "D4",
+      "value": 1,
+      "type": "n",
+      "numberFormat": "0"
+    },
+    {
+      "address": "A5",
+      "value": "004",
+      "type": "s",
+      "numberFormat": "General"
+    },
+    {
+      "address": "C5",
+      "value": 2.1,
+      "type": "n",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "D5",
+      "value": 0,
+      "type": "n",
+      "numberFormat": "0"
+    }
+  ],
+  "emptyStringInputBlankCell": {
+    "address": "E5",
+    "value": null,
+    "numberFormat": "General"
+  },
+  "literalFormulaText": "=1+1",
+  "boolean": true,
+  "actualNativePNGsPersonallyReviewed": 3
+}

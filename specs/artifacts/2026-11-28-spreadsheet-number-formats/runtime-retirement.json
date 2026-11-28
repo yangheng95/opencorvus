@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run183",
+      "originalHandle": 40471,
+      "joinedExitCode": 0,
+      "port": 51776,
+      "retired": true,
+      "requests": 11,
+      "pairedCleanup": "passed"
+    },
+    {
+      "label": "run184",
+      "originalHandle": 27477,
+      "joinedExitCode": 0,
+      "port": 51776,
+      "retired": true,
+      "requests": 15,
+      "pairedCleanup": "passed"
+    }
+  ],
+  "requests": 26,
+  "providerOverload": "one original streamed APIError retained;original-session continuation completed",
+  "business": "22realmessages;first native author;6441byte source and actual desktop download equal;3sheets/6records/10numeric amounts0.00/4counts0/6textIDs;net17.65",
+  "native": "original98520 joined0;1case8assertions;3actualPNGs personally reviewed;5933byte source independently checked",
+  "coreTypecheck": "original26898 joined0",
+  "protected": {
+    "files": 23,
+    "rows": 4357,
+    "artifacts": 75,
+    "spreadsheets": 6,
+    "inputs": 8,
+    "tasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  },
+  "nativeRuntimeAfter": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  }
+}

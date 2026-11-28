@@ -1,0 +1,11 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-native-lifecycle.test.ts:
+(skip) office.document@1 native author, inspect, validate and receipt-authorized delivery
+(pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [58256.20ms]
+
+ 1 pass
+ 1 skip
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [59.07s]

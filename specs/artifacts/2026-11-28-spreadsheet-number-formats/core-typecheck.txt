@@ -1,0 +1,2 @@
+$ node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit
+src/work-artifact/office-document.ts(542,21): error TS2345: Argument of type '{ cells: { address: string; value: string; type: string; numberFormat: string; }[]; name: string; }' is not assignable to parameter of type 'never'.

@@ -1,0 +1,35 @@
+<skill_file name="work-artifacts" path="references/office-spreadsheet.md">
+1: # Qualified office.spreadsheet@1 profile
+2:
+3: Create a new editable XLSX from `filename`, `locale`, and 1–8 ordered `sheets`.
+4: Each sheet has a unique Excel `name`, 1–12 column headings, and 1–40 data rows.
+5: Every row must have exactly one value per column: string, finite number,
+6: boolean, or null for a blank cell. Strings remain strings, including leading
+7: zeros and text starting with `=`. Formulas, charts, macros, external links,
+8: templates and editing existing workbooks are outside this profile.
+9:
+10: For numeric display precision, supply optional `column_number_formats` with
+11: exactly one entry per column: `"0"` for integers, `"0.00"` for two decimal
+12: places, or `null` for General. The format applies only to numeric data cells;
+13: headings, text, booleans and blank cells retain their types. For example,
+14: `columns: ["编号", "金额", "记录数"]` can use
+15: `column_number_formats: [null, "0.00", "0"]` and
+16: `rows: [["001", 15.2, 3], ["002", -6, 2], ["003", 0, 1]]`.
+17: The amounts remain numbers while displaying `15.20`, `-6.00` and `0.00`.
+18: Do not turn amounts into strings to preserve trailing zeros. This profile does
+19: not accept arbitrary number-format codes, dates or currency assumptions.
+20:
+21: Keep totals numeric and label their units. Calculate requested totals from the
+22: actual source data before authoring. Inspect and validate the exact canonical
+23: source. Inspection returns each sheet's original rows and native `cells` with
+24: `address`, raw `value`, `type` and `numberFormat`; raw numeric values do not
+25: include display padding. Check their types and formats separately, then review
+26: every worksheet PNG for complete rows, headings, numeric
+27: values, totals and readable widths. Reauthor the full plan when needed.
+28:
+29: Deliver the source URL, exact completed validation receipt and localized title.
+30: XLSX is the primary deliverable; the derived PDF is a review preview. Do not
+31: claim Microsoft Excel pixel fidelity or formula recalculation support.
+
+(End of file - total 31 lines)
+</skill_file>

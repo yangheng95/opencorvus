@@ -1,0 +1,27 @@
+{
+  "id": "art_g0VcHVn8000gcMzR0dsr",
+  "sessionID": "ses_h8KC4nM9krJkSaTnZKHm",
+  "messageID": "msg_g0VcHVg8000CQBQvFyPf",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "北仓结算金额复核",
+    "renderer": "file-preview@1",
+    "kind": "pdf",
+    "source": {
+      "sha": "c7057fc53c725679b5f408fb0893ed8366fd30c7e6c9b3e482a05450efd48e76",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c7057fc53c725679b5f408fb0893ed8366fd30c7e6c9b3e482a05450efd48e76.pdf",
+      "mime": "application/pdf",
+      "size": 366142,
+      "filename": "北仓结算金额复核-preview.pdf"
+    }
+  },
+  "downloads": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4951b026f29c1bbfd6745573bbc1c474df1ed271d7520dbbc36109202d11449c.xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "filename": "北仓结算金额复核.xlsx"
+    }
+  ],
+  "timeCreated": 1795879125452,
+  "timeUpdated": 1795879125452
+}

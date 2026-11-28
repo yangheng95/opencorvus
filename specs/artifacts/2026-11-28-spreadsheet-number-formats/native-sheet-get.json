@@ -1,0 +1,118 @@
+[
+  {
+    "args": [
+      "get",
+      "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-spreadsheet-number-formats\\native-format-probe\\probe.xlsx",
+      "/格式核对",
+      "--depth",
+      "1",
+      "--json"
+    ],
+    "result": {
+      "success": true,
+      "data": {
+        "matches": 1,
+        "results": [
+          {
+            "path": "/格式核对",
+            "type": "sheet",
+            "preview": "格式核对",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/格式核对/row[1]",
+                "type": "row",
+                "childCount": 3,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/格式核对/A1",
+                    "type": "cell",
+                    "text": "15.2",
+                    "preview": "A1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/格式核对/B1",
+                    "type": "cell",
+                    "text": "001",
+                    "preview": "B1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String",
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/格式核对/C1",
+                    "type": "cell",
+                    "text": "3",
+                    "preview": "C1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "numFmtId": 1,
+                      "numberformat": "0"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/格式核对/row[2]",
+                "type": "row",
+                "childCount": 1,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/格式核对/A2",
+                    "type": "cell",
+                    "text": "-6",
+                    "preview": "A2",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/格式核对/row[3]",
+                "type": "row",
+                "childCount": 1,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/格式核对/A3",
+                    "type": "cell",
+                    "text": "0",
+                    "preview": "A3",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+]

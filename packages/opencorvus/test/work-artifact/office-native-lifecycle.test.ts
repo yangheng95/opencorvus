@@ -8,7 +8,11 @@ import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { Process } from "../../src/util/process"
 import { runPackagedWorkArtifactAcceptance } from "../../src/work-artifact/packaged-acceptance"
-import { authorOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
+import {
+  authorOfficeArtifact,
+  validateOfficeArtifact,
+  OfficeValidationReceiptPayload,
+} from "../../src/work-artifact/office-document"
 import {
   prepareWorkArtifactRuntimeEnvironment,
   type WorkArtifactPresentationDependencies,
@@ -107,7 +111,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             const sheets = (
               data as { sheets: Array<{ name: string; rows: Array<{ row: number; cells: Record<string, string> }> }> }
             ).sheets
-            expect(sheets.map((sheet) => sheet.name)).toEqual(["工时汇总", "类型"])
+            expect(sheets.map((sheet) => sheet.name)).toEqual(["工时汇总", "类型", "金额"])
             expect(sheets[0]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
               B6: "36",
@@ -115,6 +119,50 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               D6: "-11",
             })
             expect(sheets[1]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1", C2: "TRUE" })
+            const amountCells = (
+              data as {
+                sheets: Array<{ cells: Array<{ address: string; value: string; type: string; numberFormat: string }> }>
+              }
+            ).sheets[2]!.cells
+            expect(amountCells.filter((cell) => cell.address.startsWith("C"))).toEqual([
+              { address: "C1", value: "金额", type: "String", numberFormat: "General" },
+              { address: "C2", value: "15.2", type: "Number", numberFormat: "0.00" },
+              { address: "C3", value: "-6", type: "Number", numberFormat: "0.00" },
+              { address: "C4", value: "0", type: "Number", numberFormat: "0.00" },
+              { address: "C5", value: "2.1", type: "Number", numberFormat: "0.00" },
+            ])
+            expect(amountCells.filter((cell) => ["A2", "D2", "D5", "E2", "E3"].includes(cell.address))).toEqual([
+              { address: "A2", value: "001", type: "String", numberFormat: "General" },
+              { address: "D2", value: "3", type: "Number", numberFormat: "0" },
+              { address: "E2", value: "=1+1", type: "String", numberFormat: "General" },
+              { address: "E3", value: "TRUE", type: "Boolean", numberFormat: "General" },
+              { address: "D5", value: "0", type: "Number", numberFormat: "0" },
+            ])
+            const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
+            if (evidenceDirectory) {
+              const receipt = OfficeValidationReceiptPayload.parse(
+                JSON.parse(
+                  await fs.readFile(
+                    AttachmentStore.resolveAbsolute(Instance.project.id, `${result.receipt_sha}.json`)!,
+                    "utf8",
+                  ),
+                ),
+              )
+              await fs.mkdir(evidenceDirectory, { recursive: true })
+              for (const [url, filename] of [
+                [receipt.source_url, "native-formats.xlsx"],
+                [receipt.preview.url, "native-formats.pdf"],
+                ...receipt.renders.map((render) => [render.url, `native-sheet-${render.page}.png`]),
+              ])
+                await fs.copyFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(url!))!,
+                  path.join(evidenceDirectory, filename!),
+                )
+              await fs.writeFile(
+                path.join(evidenceDirectory, "native-readback.json"),
+                JSON.stringify({ data, receipt }, null, 2) + "\n",
+              )
+            }
           } else {
             const document = data as {
               elements: Array<{ type: string; text: string }>

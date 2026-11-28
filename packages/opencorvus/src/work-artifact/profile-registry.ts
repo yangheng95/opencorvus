@@ -24,7 +24,7 @@ export const WORK_ARTIFACT_INSPECT_TOOL_ID = "work_artifact_inspect" as const
 export const WORK_ARTIFACT_DELIVER_TOOL_ID = "work_artifact_deliver" as const
 
 export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as const
-export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@2" as const
+export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@3" as const
 export const OFFICE_DOCUMENT_PLAN_LIMITS = Object.freeze({
   blocks: 60,
   tableColumns: 8,

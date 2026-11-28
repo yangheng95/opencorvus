@@ -1,0 +1,548 @@
+{
+  "data": {
+    "sheets": [
+      {
+        "name": "工时汇总",
+        "rows": [
+          {
+            "row": 1,
+            "cells": {
+              "A1": "模块",
+              "B1": "计划",
+              "C1": "实际",
+              "D1": "差值"
+            }
+          },
+          {
+            "row": 2,
+            "cells": {
+              "A2": "登录与注册",
+              "B2": "8",
+              "C2": "6",
+              "D2": "-2"
+            }
+          },
+          {
+            "row": 3,
+            "cells": {
+              "A3": "实现",
+              "B3": "12",
+              "C3": "10",
+              "D3": "-2"
+            }
+          },
+          {
+            "row": 4,
+            "cells": {
+              "A4": "验证",
+              "B4": "10",
+              "C4": "5",
+              "D4": "-5"
+            }
+          },
+          {
+            "row": 5,
+            "cells": {
+              "A5": "交付",
+              "B5": "6",
+              "C5": "4",
+              "D5": "-2"
+            }
+          },
+          {
+            "row": 6,
+            "cells": {
+              "A6": "合计",
+              "B6": "36",
+              "C6": "25",
+              "D6": "-11"
+            }
+          }
+        ],
+        "cells": [
+          {
+            "address": "A1",
+            "value": "模块",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B1",
+            "value": "计划",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C1",
+            "value": "实际",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D1",
+            "value": "差值",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A2",
+            "value": "登录与注册",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B2",
+            "value": "8",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C2",
+            "value": "6",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D2",
+            "value": "-2",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A3",
+            "value": "实现",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B3",
+            "value": "12",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C3",
+            "value": "10",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D3",
+            "value": "-2",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A4",
+            "value": "验证",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B4",
+            "value": "10",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C4",
+            "value": "5",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D4",
+            "value": "-5",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A5",
+            "value": "交付",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B5",
+            "value": "6",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C5",
+            "value": "4",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D5",
+            "value": "-2",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A6",
+            "value": "合计",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B6",
+            "value": "36",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C6",
+            "value": "25",
+            "type": "Number",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D6",
+            "value": "-11",
+            "type": "Number",
+            "numberFormat": "General"
+          }
+        ]
+      },
+      {
+        "name": "类型",
+        "rows": [
+          {
+            "row": 1,
+            "cells": {
+              "A1": "编号",
+              "B1": "字面文本",
+              "C1": "完成",
+              "D1": "空值"
+            }
+          },
+          {
+            "row": 2,
+            "cells": {
+              "A2": "001",
+              "B2": "=1+1",
+              "C2": "TRUE"
+            }
+          },
+          {
+            "row": 3,
+            "cells": {
+              "A3": "002",
+              "B3": "工时",
+              "C3": "FALSE",
+              "D3": "正常"
+            }
+          }
+        ],
+        "cells": [
+          {
+            "address": "A1",
+            "value": "编号",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B1",
+            "value": "字面文本",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C1",
+            "value": "完成",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D1",
+            "value": "空值",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A2",
+            "value": "001",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B2",
+            "value": "=1+1",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C2",
+            "value": "TRUE",
+            "type": "Boolean",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A3",
+            "value": "002",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B3",
+            "value": "工时",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C3",
+            "value": "FALSE",
+            "type": "Boolean",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D3",
+            "value": "正常",
+            "type": "String",
+            "numberFormat": "General"
+          }
+        ]
+      },
+      {
+        "name": "金额",
+        "rows": [
+          {
+            "row": 1,
+            "cells": {
+              "A1": "编号",
+              "B1": "类型",
+              "C1": "金额",
+              "D1": "记录数",
+              "E1": "原文"
+            }
+          },
+          {
+            "row": 2,
+            "cells": {
+              "A2": "001",
+              "B2": "普通订单",
+              "C2": "15.2",
+              "D2": "3",
+              "E2": "=1+1"
+            }
+          },
+          {
+            "row": 3,
+            "cells": {
+              "A3": "002",
+              "B3": "退款",
+              "C3": "-6",
+              "D3": "2",
+              "E3": "TRUE"
+            }
+          },
+          {
+            "row": 4,
+            "cells": {
+              "A4": "003",
+              "B4": "免费样品",
+              "C4": "0",
+              "D4": "1"
+            }
+          },
+          {
+            "row": 5,
+            "cells": {
+              "A5": "004",
+              "B5": "普通订单",
+              "C5": "2.1",
+              "D5": "0"
+            }
+          }
+        ],
+        "cells": [
+          {
+            "address": "A1",
+            "value": "编号",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B1",
+            "value": "类型",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C1",
+            "value": "金额",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "D1",
+            "value": "记录数",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "E1",
+            "value": "原文",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A2",
+            "value": "001",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B2",
+            "value": "普通订单",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C2",
+            "value": "15.2",
+            "type": "Number",
+            "numberFormat": "0.00"
+          },
+          {
+            "address": "D2",
+            "value": "3",
+            "type": "Number",
+            "numberFormat": "0"
+          },
+          {
+            "address": "E2",
+            "value": "=1+1",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A3",
+            "value": "002",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B3",
+            "value": "退款",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C3",
+            "value": "-6",
+            "type": "Number",
+            "numberFormat": "0.00"
+          },
+          {
+            "address": "D3",
+            "value": "2",
+            "type": "Number",
+            "numberFormat": "0"
+          },
+          {
+            "address": "E3",
+            "value": "TRUE",
+            "type": "Boolean",
+            "numberFormat": "General"
+          },
+          {
+            "address": "A4",
+            "value": "003",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B4",
+            "value": "免费样品",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C4",
+            "value": "0",
+            "type": "Number",
+            "numberFormat": "0.00"
+          },
+          {
+            "address": "D4",
+            "value": "1",
+            "type": "Number",
+            "numberFormat": "0"
+          },
+          {
+            "address": "A5",
+            "value": "004",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "B5",
+            "value": "普通订单",
+            "type": "String",
+            "numberFormat": "General"
+          },
+          {
+            "address": "C5",
+            "value": "2.1",
+            "type": "Number",
+            "numberFormat": "0.00"
+          },
+          {
+            "address": "D5",
+            "value": "0",
+            "type": "Number",
+            "numberFormat": "0"
+          }
+        ]
+      }
+    ]
+  },
+  "receipt": {
+    "schema_version": 1,
+    "profile": "office.spreadsheet@1",
+    "source_url": "/attachment/prj_hOd6d6gPlhxwWcTSZ3VQ/dba1886f0d96f7378ced553c4a4baa1a5ea35494fddd234f7151f30f21d93819.xlsx",
+    "source_sha": "dba1886f0d96f7378ced553c4a4baa1a5ea35494fddd234f7151f30f21d93819",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "renderer": {
+      "id": "officecli-html-browser@1",
+      "version": "157.0.8103.38",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0"
+    },
+    "resource_usage": {
+      "input_bytes": 5933,
+      "runtime_output_bytes": 17963,
+      "render_bytes": 214093,
+      "wall_clock_ms": 14540
+    },
+    "renders": [
+      {
+        "page": 1,
+        "url": "/attachment/prj_hOd6d6gPlhxwWcTSZ3VQ/a84290d298771dc9898832a3796f83de971a0aedd0fb874a1cc4fbab942a28ee.png",
+        "sha": "a84290d298771dc9898832a3796f83de971a0aedd0fb874a1cc4fbab942a28ee"
+      },
+      {
+        "page": 2,
+        "url": "/attachment/prj_hOd6d6gPlhxwWcTSZ3VQ/844b6bb30435cd37e05fd23523d5c909101c6a0448f23be7326d0da57cd22482.png",
+        "sha": "844b6bb30435cd37e05fd23523d5c909101c6a0448f23be7326d0da57cd22482"
+      },
+      {
+        "page": 3,
+        "url": "/attachment/prj_hOd6d6gPlhxwWcTSZ3VQ/333fde6df952df642472a423ab144dfd7ab145f08afc144f19b794a687e00109.png",
+        "sha": "333fde6df952df642472a423ab144dfd7ab145f08afc144f19b794a687e00109"
+      }
+    ],
+    "preview": {
+      "url": "/attachment/prj_hOd6d6gPlhxwWcTSZ3VQ/cc202b7713ec2d06d730efbd22e702a6754081082ef3ee47365fdd398a2f756b.pdf",
+      "sha": "cc202b7713ec2d06d730efbd22e702a6754081082ef3ee47365fdd398a2f756b"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-spreadsheet-plan.test.ts:
+(pass) a numeric-format plan retains signed numbers, zero, text, booleans and blanks [1.65ms]
+(pass) a mismatched format list returns its precise column-count error [0.71ms]
+
+test\work-artifact\filename.test.ts:
+(pass) pptx author preserves the portable filename 销售经理简报 [0.98ms]
+(pass) pptx author preserves the portable filename Résumé - 核对 [0.05ms]
+(pass) pptx author preserves the portable filename sales-review [0.11ms]
+(pass) pptx author maps CON to its explicit filename error [0.22ms]
+(pass) pptx author maps COM¹ to its explicit filename error [0.08ms]
+(pass) pptx author maps LPT² to its explicit filename error [0.04ms]
+(pass) pptx author maps 报告:原文 to its explicit filename error [0.03ms]
+(pass) pptx author maps ../报告 to its explicit filename error [0.03ms]
+(pass) docx author preserves the portable filename 销售经理简报 [1.05ms]
+(pass) docx author preserves the portable filename Résumé - 核对 [0.12ms]
+(pass) docx author preserves the portable filename sales-review [0.06ms]
+(pass) docx author maps CON to its explicit filename error [0.13ms]
+(pass) docx author maps COM¹ to its explicit filename error [0.09ms]
+(pass) docx author maps LPT² to its explicit filename error [0.07ms]
+(pass) docx author maps 报告:原文 to its explicit filename error [0.07ms]
+(pass) docx author maps ../报告 to its explicit filename error [0.08ms]
+(pass) xlsx author preserves the portable filename 销售经理简报 [0.14ms]
+(pass) xlsx author preserves the portable filename Résumé - 核对 [0.08ms]
+(pass) xlsx author preserves the portable filename sales-review [0.06ms]
+(pass) xlsx author maps CON to its explicit filename error [0.09ms]
+(pass) xlsx author maps COM¹ to its explicit filename error [0.07ms]
+(pass) xlsx author maps LPT² to its explicit filename error [0.07ms]
+(pass) xlsx author maps 报告:原文 to its explicit filename error [0.09ms]
+(pass) xlsx author maps ../报告 to its explicit filename error [0.07ms]
+
+ 26 pass
+ 0 fail
+ 26 expect() calls
+Ran 26 tests across 2 files. [956.00ms]

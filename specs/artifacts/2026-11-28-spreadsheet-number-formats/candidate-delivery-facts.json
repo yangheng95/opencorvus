@@ -1,0 +1,140 @@
+{
+  "status": "passed",
+  "sessionID": "ses_h8KC4nM9krJkSaTnZKHm",
+  "artifactID": "art_g0VcHVn8000gcMzR0dsr",
+  "finish": "stop",
+  "messageCount": 22,
+  "source": {
+    "sha": "4951b026f29c1bbfd6745573bbc1c474df1ed271d7520dbbc36109202d11449c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4951b026f29c1bbfd6745573bbc1c474df1ed271d7520dbbc36109202d11449c.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 6441,
+    "filename": "北仓结算金额复核.xlsx"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "05ce41b355e0da7bb1ca206ba11c19d58d86c2c7866c8d8c4ef64b991de71956",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/05ce41b355e0da7bb1ca206ba11c19d58d86c2c7866c8d8c4ef64b991de71956.png",
+      "mime": "image/png",
+      "size": 13675,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "019b0c03a2e3e34fe5ee9f484d09c9d6ac43a7bcbef26961abb21323c83c17ff",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/019b0c03a2e3e34fe5ee9f484d09c9d6ac43a7bcbef26961abb21323c83c17ff.png",
+      "mime": "image/png",
+      "size": 11453,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "2558deb8cc8b1e5371eba152a863c97fb07ee964e3d0655f22777e6dadf16b8c",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/2558deb8cc8b1e5371eba152a863c97fb07ee964e3d0655f22777e6dadf16b8c.png",
+      "mime": "image/png",
+      "size": 71073,
+      "filename": "xlsx-page-3.png"
+    }
+  ],
+  "preview": {
+    "sha": "c7057fc53c725679b5f408fb0893ed8366fd30c7e6c9b3e482a05450efd48e76",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c7057fc53c725679b5f408fb0893ed8366fd30c7e6c9b3e482a05450efd48e76.pdf",
+    "mime": "application/pdf",
+    "size": 366142,
+    "filename": "北仓结算金额复核-preview.pdf"
+  },
+  "rows": 6,
+  "net": "17.65",
+  "groups": {
+    "普通订单": {
+      "count": 3,
+      "amount": "23.65"
+    },
+    "退款": {
+      "count": 2,
+      "amount": "-6.00"
+    },
+    "免费样品": {
+      "count": 1,
+      "amount": "0.00"
+    }
+  },
+  "numericAmountCells": [
+    {
+      "sheet": "逐笔明细",
+      "address": "C2",
+      "value": 15.2,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "逐笔明细",
+      "address": "C3",
+      "value": -4.85,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "逐笔明细",
+      "address": "C4",
+      "value": 0,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "逐笔明细",
+      "address": "C5",
+      "value": 6.35,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "逐笔明细",
+      "address": "C6",
+      "value": -1.15,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "逐笔明细",
+      "address": "C7",
+      "value": 2.1,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "C2",
+      "value": 23.65,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "C3",
+      "value": -6,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "C4",
+      "value": 0,
+      "type": "Number",
+      "numberFormat": "0.00"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "C5",
+      "value": 17.65,
+      "type": "Number",
+      "numberFormat": "0.00"
+    }
+  ],
+  "schemaRequests": 12,
+  "authorAttempts": 1,
+  "sourceAndDownloadBytesEqual": true,
+  "visual": "manual desktop3pages and separate actual nativePNG review",
+  "providerOverload": "baseline original error preserved, followed by natural original-session continuation"
+}

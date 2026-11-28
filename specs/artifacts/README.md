@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Excel数值格式证据](2026-11-28-spreadsheet-number-formats/README.md)
 - [搜索与预览体验证据](2026-11-28-search-preview-usability/README.md)
 - [横向图分类呈现证据](2026-11-28-horizontal-chart-labels/README.md)
 - [Word 原生表格证据](2026-11-28-document-tables/README.md)
