@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "originalBaselineRows": {
+    "message": 6,
+    "part": 15,
+    "tool_part_request": 4,
+    "tool_part_outcome": 4
+  },
+  "schema": 15
+}

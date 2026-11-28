@@ -1,0 +1,92 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run211",
+      "originalExecHandle": 15764,
+      "originalJoinedExitCode": 0,
+      "port": 60821,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 8,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run212",
+      "originalExecHandle": 2464,
+      "originalJoinedExitCode": 0,
+      "port": 60685,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 14,
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "providerRequests": 22,
+  "desktop": {
+    "ownedTabs": [
+      "241805764",
+      "241805768"
+    ],
+    "remaining": 0
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run212",
+    "protectedFiles": 23,
+    "protectedOldRows": 4979,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 57,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "oldPublicArtifacts": 79,
+  "oldSpreadsheets": 6,
+  "protectedInputs": 9,
+  "preservedCodingFiles": 3,
+  "baselineRows": {
+    "message": 6,
+    "part": 15,
+    "tool_part_request": 4,
+    "tool_part_outcome": 4
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "appVersion": "0.1.56",
+  "databaseVersion": 15,
+  "toolSchemaRevision": "work-artifact-office@7",
+  "checks": {
+    "typecheck": {
+      "originalExec": 35900,
+      "joinedExitCode": 0
+    },
+    "focusedPositiveCases": 29,
+    "positiveAssertions": 29,
+    "focusedTests": "direct exec completed0",
+    "nativeContract": {
+      "originalExec": 69073,
+      "joinedExitCode": 0,
+      "pages": 3,
+      "path": "real author/inspect/validate;no Provider or synthetic user/assistant messages"
+    },
+    "catalog": "actual office.document@1 checker;not compiled-package or Provider acceptance",
+    "docs": "354 operations;26 groups",
+    "architecture": "20 documents",
+    "desktopPNGsPersonallyReviewed": 9,
+    "nativeAndPublishedPNGsPersonallyReviewed": 13
+  },
+  "limits": [
+    "Native first-block true creates a leading blank preview page;ordinary section starts follow existing content. This behavior is documented,not hidden by host routing.",
+    "PDF text extraction uses CJK radical glyph code points. Content coverage uses the official Unicode18.0.0 mapping plus NFKC/whitespace;canonical DOCX text/cells stay exact. PDF search/copy Unicode behavior remains a separate real-UI audit lead.",
+    "Microsoft Word client opening/editing/printing and pixel fidelity remain unverified.",
+    "No frontend or renderer change;existing completed ordinary UI bundle reused;no standalone Vite or UI automation.",
+    "Prior old721 binding failure remains recorded;current764/768 pages and both owned listeners fully retired."
+  ]
+}

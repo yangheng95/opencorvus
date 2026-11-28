@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "source": {
+    "sha": "e037e99e8b8478fbd117a255dc53ca3135cf1aa069b0e322d87e057187cee7ec",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e037e99e8b8478fbd117a255dc53ca3135cf1aa069b0e322d87e057187cee7ec.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 7485,
+    "filename": "北仓三页结算交接单.docx"
+  },
+  "originalRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "nativeOrderedBlocks": 10,
+  "nativeTable": "all original rows/columns/cells exact;blank and zero retained",
+  "nativePageBreaks": [
+    {
+      "block": 1,
+      "text": "北仓结算交接单",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 2,
+      "text": "交接范围：依据当前北仓项目 settlement-status.csv，交接全部原始结算明细、金额核验结果及后续核实边界；仅反映该文件所载信息。",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 3,
+      "text": "原始明细",
+      "pageBreakBefore": true
+    },
+    {
+      "block": 5,
+      "text": "核验与交接边界",
+      "pageBreakBefore": true
+    },
+    {
+      "block": 6,
+      "text": "核验来源：当前北仓项目 settlement-status.csv。明细条数为 8 条（不含表头）；数值笔数为 7 笔；空金额为 1 条；零金额为 2 笔。全明细带符号净额为 17.65，包含待结算及待处理记录，不等同于已结算金额。",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 7,
+      "text": "金额复核：15.20 − 4.85 + 0.00 + 6.35 − 1.15 + 2.10 + 0.00 = 17.65。按类型交叉核对：普通订单 4 条、数值 3 笔、净额 23.65；退款 3 条、数值 3 笔、净额 −6.00；免费样品 1 条、数值 1 笔、净额 0.00。条数 4 + 3 + 1 = 8；数值笔数 3 + 3 + 1 = 7；净额 23.65 − 6.00 + 0.00 = 17.65。",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 8,
+      "text": "空白与零规则：N07 的金额原值为空，表格保留空白，不替换为 0.00，也不计入数值笔数；该记录仍计入明细条数。N03、N08 的 0.00 为明确的数值零，各计入一次数值笔数。负数保留原符号；所有非空金额均保留源文件的两位小数。净额仅合计已提供的数值，不推定空白金额的实际数额。",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 9,
+      "text": "已验范围：已亲自读取源文件，核对四列表头、8 条原序明细、各列原值、空白位置及非空金额精度，并完成逐笔与分类的条数、数值笔数和带符号净额交叉核对。本交接单以原生可编辑 Word 表格承载明细，第二、三页由段前分页属性明确起页；交付前核查原生结构及全部页面实际截图。",
+      "pageBreakBefore": false
+    },
+    {
+      "block": 10,
+      "text": "未验边界：未与订单系统、银行流水、付款凭证或业务负责人核实交易真实性、状态准确性及 N07 空白金额的原因；未进行 Microsoft Word 客户端打开、编辑、保存或打印实测。PDF 为同一 Word 源文件的派生预览，不保证其他客户端逐像素一致。源文件未提供币种、成本或利润依据，不推定币种，不将净额解释为利润；本次不修改原 CSV 或旧产物。",
+      "pageBreakBefore": false
+    }
+  ],
+  "originalWordXML": "all ordered original authored text and table cells exact",
+  "scope": "real immutable authored source;final preview/delivery still verified separately"
+}

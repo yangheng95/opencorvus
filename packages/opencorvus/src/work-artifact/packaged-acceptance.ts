@@ -91,13 +91,13 @@ export async function runPackagedWorkArtifactAcceptance(input: {
             filename: "周报资格验证.docx",
             locale: "zh-CN",
             paragraphs: [
-              { kind: "title", text: "工时周报" },
+              { kind: "title", text: "工时周报", page_break_before: false },
               { kind: "heading", text: "本周进展" },
               { kind: "paragraph", text: "四模块进展：设计完成、实现完成、验证进行中、交付待确认。" },
               { kind: "paragraph", text: "计划36小时，实际25小时，差值−11小时。" },
               { kind: "paragraph", text: "来源 sales.csv，净金额35.60；退款金额-2.05。" },
               { kind: "paragraph", text: "换行首行\n第二行\r\n\r第三行\t制表符\n" },
-              { kind: "heading", text: "原生单元格核对" },
+              { kind: "heading", text: "原生单元格核对", page_break_before: true },
               {
                 kind: "table",
                 columns: ["记录编号", "类型与原文", "金额"],
@@ -116,7 +116,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                   ["退款", "-4.85"],
                 ],
               },
-              { kind: "paragraph", text: "表后原始内容完整结束。" },
+              { kind: "paragraph", text: "表后原始内容完整结束。", page_break_before: true },
             ],
           }
         : input.profile === "office.spreadsheet@1"

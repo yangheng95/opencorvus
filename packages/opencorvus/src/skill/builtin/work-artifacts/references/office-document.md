@@ -18,8 +18,18 @@ pages. Tables can continue across pages; inspect every fresh page and confirm
 all rows, repeated headers and final content remain readable.
 `title` and `heading` keep their own lines together and stay with the following
 paragraph in both the editable DOCX and the paginated preview. Ordinary body
-paragraphs can continue across pages. These semantics are built in; the plan
-does not need a separate pagination property.
+paragraphs can continue across pages. These automatic semantics are the default.
+For an explicit new page, set `page_break_before: true` on the `title`, `heading`
+or `paragraph` that begins the next page. For example, put it on the detail
+heading after a cover and on the closing section heading after the detail table.
+It is a native paragraph property, not a soft line break or content filler.
+Omit it for ordinary flow; explicit `false` keeps that property off. Setting
+`true` on the first block creates a leading blank page in the qualified preview,
+so put section starts after existing content when a cover is already page one.
+Inspect returns actual paragraph paths, original text and native
+`pageBreakBefore` values alongside the original elements and tables. Verify
+every physical page after validation; a declared break alone does not prove the
+requested page count, readable layout or Microsoft Word client fidelity.
 For a new version based on existing content, read the original and author its
 complete ordered blocks as a new file with the requested new filename.
 This creates a new source without modifying the original file.

@@ -26,6 +26,27 @@ test("the current document plan preserves ordered text and native table literal 
   })
 })
 
+test("explicit page starts preserve native true and false intent across ordered text kinds", () => {
+  const paragraphs = [
+    { kind: "title", text: "封面", page_break_before: false },
+    { kind: "heading", text: "原始明细", page_break_before: true },
+    { kind: "table", columns: ["编号", "金额"], rows: [["001", "0.00"]] },
+    { kind: "paragraph", text: "核验与交接边界", page_break_before: true },
+  ]
+  expect(AuthorOfficeDocumentInput.parse({
+    profile: "office.document@1", filename: "三页交接单.docx", locale: "zh-CN", paragraphs,
+  })).toEqual({ profile: "office.document@1", filename: "三页交接单.docx", locale: "zh-CN", paragraphs })
+})
+
+test("a nonboolean page start returns the explicit field type error", () => {
+  expect(AuthorOfficeDocumentInput.safeParse({
+    profile: "office.document@1", filename: "交接单.docx",
+    paragraphs: [{ kind: "heading", text: "原始明细", page_break_before: "true" }],
+  })).toMatchObject({ success: false, error: { issues: [{
+    code: "invalid_type", expected: "boolean", path: ["paragraphs", 0, "page_break_before"],
+  }] } })
+})
+
 test("a rectangular table mismatch returns the exact current row validation contract", () => {
   const parsed = AuthorOfficeDocumentInput.safeParse({
     profile: "office.document@1",

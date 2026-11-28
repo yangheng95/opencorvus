@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [Word显式分页](2026-11-29-docx-explicit-page-breaks.md)
 - [记忆标题召回](2026-11-29-memory-title-recall.md)
 - [记忆查询召回](2026-11-29-memory-query-recall.md)
 - [记忆工具摘要本地化](2026-11-29-memory-tool-localization.md)

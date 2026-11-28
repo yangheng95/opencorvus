@@ -1,0 +1,208 @@
+{
+  "status": "passed",
+  "kind": "direct real native contract; no Provider or synthetic user/assistant messages",
+  "runtime": "1.0.158",
+  "managedFiles": 5,
+  "plan": {
+    "profile": "office.document@1",
+    "filename": "明确分页资格.docx",
+    "locale": "zh-CN",
+    "paragraphs": [
+      {
+        "kind": "title",
+        "text": "明确分页资格",
+        "page_break_before": false
+      },
+      {
+        "kind": "heading",
+        "text": "第二页原生表格",
+        "page_break_before": true
+      },
+      {
+        "kind": "table",
+        "columns": [
+          "编号",
+          "金额",
+          "原文"
+        ],
+        "rows": [
+          [
+            "001",
+            "-4.85",
+            "第一行\n第二行"
+          ],
+          [
+            "N03",
+            "0.00",
+            "字面零"
+          ],
+          [
+            "N07",
+            "",
+            "空白"
+          ]
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "text": "第三页核验边界。完整结束。",
+        "page_break_before": true
+      }
+    ]
+  },
+  "source": {
+    "sha": "0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677",
+    "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 5948,
+    "filename": "明确分页资格.docx"
+  },
+  "inspection": {
+    "source": {
+      "sha": "0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677",
+      "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677.docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "size": 5948,
+      "filename": "明确分页资格.docx"
+    },
+    "content": {
+      "success": true,
+      "data": {
+        "totalElements": 5,
+        "elements": [
+          {
+            "path": "/body/p[@paraId=00100000]",
+            "type": "paragraph",
+            "text": "明确分页资格"
+          },
+          {
+            "path": "/body/p[@paraId=00100002]",
+            "type": "paragraph",
+            "text": "第二页原生表格"
+          },
+          {
+            "path": "/body/tbl[1]",
+            "type": "table",
+            "text": "[Table: 4 rows]"
+          },
+          {
+            "path": "/body/p[@paraId=00100028]",
+            "type": "paragraph",
+            "text": "第三页核验边界。完整结束。"
+          }
+        ],
+        "tables": [
+          {
+            "path": "/body/tbl[1]",
+            "columns": 3,
+            "rows": [
+              {
+                "header": true,
+                "keepTogether": true,
+                "cells": [
+                  "编号",
+                  "金额",
+                  "原文"
+                ]
+              },
+              {
+                "header": false,
+                "keepTogether": true,
+                "cells": [
+                  "001",
+                  "-4.85",
+                  "第一行\n第二行"
+                ]
+              },
+              {
+                "header": false,
+                "keepTogether": true,
+                "cells": [
+                  "N03",
+                  "0.00",
+                  "字面零"
+                ]
+              },
+              {
+                "header": false,
+                "keepTogether": true,
+                "cells": [
+                  "N07",
+                  "",
+                  "空白"
+                ]
+              }
+            ]
+          }
+        ],
+        "paragraphs": [
+          {
+            "path": "/body/p[@paraId=00100000]",
+            "text": "明确分页资格",
+            "pageBreakBefore": false
+          },
+          {
+            "path": "/body/p[@paraId=00100002]",
+            "text": "第二页原生表格",
+            "pageBreakBefore": true
+          },
+          {
+            "path": "/body/p[@paraId=00100028]",
+            "text": "第三页核验边界。完整结束。",
+            "pageBreakBefore": true
+          }
+        ]
+      }
+    },
+    "inspection": {
+      "entryCount": 11,
+      "uncompressedBytes": 14304
+    }
+  },
+  "pages": 3,
+  "receipt": {
+    "schema_version": 1,
+    "profile": "office.document@1",
+    "source_url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677.docx",
+    "source_sha": "0ca959b64cc214ecbff833cf94231dcd749337045efbe815155e536180a68677",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "renderer": {
+      "id": "officecli-html-browser@1",
+      "version": "157.0.8103.38; pagedjs@0.4.3; layout@2",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0"
+    },
+    "resource_usage": {
+      "input_bytes": 5948,
+      "runtime_output_bytes": 77910,
+      "render_bytes": 63708,
+      "wall_clock_ms": 13673
+    },
+    "renders": [
+      {
+        "page": 1,
+        "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/86c6de0863b60d273a51d5bf91499a8fd364d68b3ad7a70f0aaf594b969665fc.png",
+        "sha": "86c6de0863b60d273a51d5bf91499a8fd364d68b3ad7a70f0aaf594b969665fc"
+      },
+      {
+        "page": 2,
+        "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/ba54f5bc47ffed05bc40e7480f18c229b28b44dfd4c08f30003a2bebd977061e.png",
+        "sha": "ba54f5bc47ffed05bc40e7480f18c229b28b44dfd4c08f30003a2bebd977061e"
+      },
+      {
+        "page": 3,
+        "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/1c5095aa75110a0c1981b8d616f744942e9ffff2c96d453d4f98f76fd1cc7082.png",
+        "sha": "1c5095aa75110a0c1981b8d616f744942e9ffff2c96d453d4f98f76fd1cc7082"
+      }
+    ],
+    "preview": {
+      "url": "/attachment/prj_hTMgRDzOtA4b5cRFIYJV/c45f1a0eb965f240bf01ee9d14834f3bb6cf3a1e71c7bc635f5bfd25a2ea56e1.pdf",
+      "sha": "c45f1a0eb965f240bf01ee9d14834f3bb6cf3a1e71c7bc635f5bfd25a2ea56e1"
+    }
+  }
+}

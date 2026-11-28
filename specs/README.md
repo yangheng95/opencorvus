@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Word显式分页](records/2026-11/2026-11-29-docx-explicit-page-breaks.md)
 - [记忆标题召回](records/2026-11/2026-11-29-memory-title-recall.md)
 - [记忆查询召回](records/2026-11/2026-11-29-memory-query-recall.md)
 - [记忆工具摘要本地化](records/2026-11/2026-11-29-memory-tool-localization.md)

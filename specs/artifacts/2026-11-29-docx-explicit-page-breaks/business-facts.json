@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hDxoxIzH16GfiWOKBote",
+  "messages": 12,
+  "completedTools": 10,
+  "toolNames": [
+    "skill",
+    "read",
+    "skill",
+    "skill",
+    "work_artifact_author",
+    "work_artifact_inspect",
+    "work_artifact_validate",
+    "skill",
+    "read",
+    "work_artifact_deliver"
+  ],
+  "model": "openai/gpt-6.1-sol",
+  "finish": "stop",
+  "source": {
+    "sha": "e037e99e8b8478fbd117a255dc53ca3135cf1aa069b0e322d87e057187cee7ec",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e037e99e8b8478fbd117a255dc53ca3135cf1aa069b0e322d87e057187cee7ec.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 7485,
+    "filename": "北仓三页结算交接单.docx"
+  },
+  "preview": {
+    "sha": "de76270b267083db5b365e34ebe5982ff8995b76a9a0929f765d1030e904b38d",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/de76270b267083db5b365e34ebe5982ff8995b76a9a0929f765d1030e904b38d.pdf",
+    "mime": "application/pdf",
+    "size": 105040,
+    "filename": "北仓三页结算交接单-preview.pdf"
+  },
+  "artifactID": "art_g0VcJCQJ400hbUnkGmB7",
+  "pages": 3,
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "nativeParagraphs": 9,
+  "explicitNativeBreaks": [
+    "原始明细",
+    "核验与交接边界"
+  ],
+  "reviewedRenders": "all three original validation PNG attachments delivered in the actual tool result;final ordered immutable image identities exactly match",
+  "modelPDFRead": "actual read of same-source validation preview;final PDF has fresh immutable identity",
+  "finalPDF": "three physical pages;all intended paragraphs and original table cells occur on the intended page under official Unicode18.0.0 CJK radical mapping,NFKC and whitespace normalization;DOCX raw text remains exact",
+  "publicArtifact": "actual file-preview@1 source is the final PDF",
+  "fidelity": "Microsoft Word client remains unverified;actual final response states this boundary"
+}

@@ -705,6 +705,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   逐项绑定相同规范引用及内容身份；变化时返回重新校验/审阅错误，不交付未经新审阅页图。
   DOCX 通过当前唯一 paragraphs 有序条目计划写入 title/heading/paragraph/table；title/heading 明确写入原生 keepNext、
   keepLines，使标题与下段同页并保留标题自身行，普通正文允许自然跨页。
+  文字条目可选page_break_before布尔值沿唯一作者直接写原生pageBreakBefore；
+  明确起页使用现OfficeCLI HTML与Paged.js，不靠换行填充或另一分页实现。
+  author按真实段落路径核对已声明布尔值；inspect从同一原生get /body深度1 helper
+  返回paragraphs的原路径/原文/pageBreakBefore，与原elements/tables共同提供源事实。
+  首条目声明true在当前预览产生前导空页，不能据此伪称三页或客户端保真；
+  普通封面后章节在已有内容后设置明确起页，最终页数和正文必须实际重新验证/查看。
   同一条目text里的LF/CRLF/CR规范为同段软换行，在唯一OfficeCLI适配边界编码为其VT协议，
   原生读回解码为LF后仍逐段完整核对；TAB、字面反斜杠与Unicode原文保留，不靠模型拆段重试。
   table 的 columns 为重复表头，rows 为矩形字面字符串单元格，保留作者的金额精度和前导零；
@@ -716,7 +722,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@6；paragraphs 中已有 table 变体，纯段落输入字段保持，
+  当前组合工具声明修订为 work-artifact-office@7；paragraphs 的文字条目增加可选page_break_before，table 变体保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
   限定公式格使用{formula:{function:SUM|COUNT,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，

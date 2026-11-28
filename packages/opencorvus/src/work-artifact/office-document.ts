@@ -39,7 +39,18 @@ const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
   .default("en-US")
-const DocumentParagraph = z.object({ kind: z.enum(["title", "heading", "paragraph"]), text: Text.min(1) }).strict()
+const DocumentParagraph = z
+  .object({
+    kind: z.enum(["title", "heading", "paragraph"]),
+    text: Text.min(1),
+    page_break_before: z
+      .boolean()
+      .optional()
+      .describe(
+        "Start this text block on a new physical page using the native paragraph property. Use at section starts after existing content; true on the first block creates a leading blank page in the qualified preview.",
+      ),
+  })
+  .strict()
 const DocumentCellText = Text.max(OFFICE_DOCUMENT_PLAN_LIMITS.cellCharacters)
 const DocumentTable = z
   .object({
@@ -428,6 +439,30 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
   )
 }
 
+async function readOfficeDocumentParagraphs(native: ReturnType<typeof runner>, filename: string) {
+  const result = await native.json(["get", filename, "/body", "--depth", "1", "--json"])
+  const body = z
+    .object({
+      results: z
+        .array(z.object({
+          type: z.literal("body"),
+          children: z.array(z.object({
+            type: z.string(),
+            path: z.string(),
+            text: z.string().optional(),
+            format: z.object({ pageBreakBefore: z.boolean().optional() }).optional(),
+          })),
+        }))
+        .length(1),
+    })
+    .parse(result.data).results[0]!
+  return body.children.filter((child) => child.type === "paragraph").map((paragraph) => ({
+    path: paragraph.path,
+    text: documentText(paragraph.text ?? ""),
+    pageBreakBefore: paragraph.format?.pageBreakBefore ?? false,
+  }))
+}
+
 async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filename: string, tablePath: string) {
   const result = await native.json(["get", filename, tablePath, "--depth", "3", "--json"])
   const table = z
@@ -541,6 +576,7 @@ export async function authorOfficeArtifact(input: Operation) {
             spaceAfter: paragraph.kind === "paragraph" ? "8pt" : "12pt",
             firstLineIndent: paragraph.kind === "paragraph" ? "22pt" : "0pt",
             bold: String(paragraph.kind !== "paragraph"),
+            ...(paragraph.page_break_before === undefined ? {} : { pageBreakBefore: String(paragraph.page_break_before) }),
             ...(paragraph.kind !== "paragraph" ? { keepNext: "true", keepLines: "true" } : {}),
           }
           commands.push({ command: "add", parent: "/body", type: "p", props })
@@ -624,8 +660,23 @@ export async function authorOfficeArtifact(input: Operation) {
             "Office document readback does not match the complete ordered block plan",
             { plan: plan.paragraphs, actual: content },
           )
+        const paragraphReadback = plan.paragraphs.some(
+          (block) => block.kind !== "table" && block.page_break_before !== undefined,
+        )
+          ? new Map((await readOfficeDocumentParagraphs(native, output)).map((paragraph) => [paragraph.path, paragraph]))
+          : undefined
         for (const [index, block] of plan.paragraphs.entries()) {
-          if (block.kind !== "table") continue
+          if (block.kind !== "table") {
+            if (block.page_break_before !== undefined) {
+              const actual = paragraphReadback!.get(content.elements[index]!.path)
+              if (!actual || actual.pageBreakBefore !== block.page_break_before)
+                throw new WorkArtifactRuntimeError(
+                  `Office document paragraph pagination differs from the typed plan at block ${index + 1}`,
+                  { path: content.elements[index]!.path, expected: block.page_break_before, actual },
+                )
+            }
+            continue
+          }
           const table = await readOfficeDocumentTable(native, output, content.elements[index]!.path)
           const rows = [block.columns, ...block.rows]
           const expected = rows.map((row, index) => ({
@@ -780,7 +831,8 @@ export async function inspectOfficeArtifact(input: Operation) {
         const tables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
         for (const element of elements)
           if (element.type === "table") tables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
-        return { ...content, data: { ...(content.data as Record<string, unknown>), tables } }
+        const paragraphs = await readOfficeDocumentParagraphs(native, sourcePath)
+        return { ...content, data: { ...(content.data as Record<string, unknown>), tables, paragraphs } }
       }
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
       const sheets: Array<{
