@@ -1,6 +1,6 @@
 ---
 name: work-artifacts
-description: Produce editable PPTX presentations, DOCX documents and XLSX spreadsheets through the single OpenCorvus Work Artifact Harness. Use the exact mounted typed profile. DOCX supports ordered title, heading, body and native editable table blocks, with repeating table headers and titles/headings kept with following content; a complete block plan can create a new version while preserving the original. XLSX supports bounded worksheets and literal cells. Fresh PNG review and derived PDF previews accompany DOCX/XLSX delivery. Does not edit existing files or author formulas, macros, PDF source, OCR, archives or media.
+description: Produce editable PPTX presentations, DOCX documents and XLSX spreadsheets through the single OpenCorvus Work Artifact Harness. Use the exact mounted typed profile. DOCX supports ordered title, heading, body and native editable table blocks, with repeating table headers and titles/headings kept with following content; a complete block plan can create a new version while preserving the original. XLSX supports bounded worksheets, literal cells and explicit native SUM/COUNT objects over earlier literal numbers or blanks in the same sheet. Fresh PNG review and derived PDF previews accompany DOCX/XLSX delivery. Does not edit existing files or author arbitrary formula strings, macros, PDF source, OCR, archives or media.
 aliases:
   - structured artifact production
   - presentation authoring

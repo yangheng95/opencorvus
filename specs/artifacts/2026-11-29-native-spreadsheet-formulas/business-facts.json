@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hOJ4Khupnv1JirhHxL5J",
+  "messages": 13,
+  "lastFinish": "stop",
+  "toolSequence": [
+    "skill",
+    "read",
+    "skill",
+    "skill",
+    "work_artifact_author",
+    "work_artifact_inspect",
+    "work_artifact_validate",
+    "read",
+    "skill",
+    "read",
+    "work_artifact_deliver"
+  ],
+  "source": {
+    "sha": "02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 4842,
+    "filename": "北仓原生公式结算.xlsx"
+  },
+  "desktopDownloadBytesEqualCanonical": true,
+  "rows": 6,
+  "netAmount": "17.65",
+  "formulaCells": [
+    {
+      "address": "C8",
+      "value": "17.65",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUM(C2:C7)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "evaluated": true
+    },
+    {
+      "address": "D8",
+      "value": "6",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "COUNT(C2:C7)",
+      "computedValue": "6",
+      "cachedValue": "6",
+      "evaluated": true
+    }
+  ],
+  "validationReceipt": {
+    "sha": "461536e4886f09168e58c28b4058c52f4e883671d7bfa41e356a226f82a17002",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/461536e4886f09168e58c28b4058c52f4e883671d7bfa41e356a226f82a17002.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1113,
+    "filename": "work-artifact-validation-receipt.json"
+  },
+  "actualModelFormulaDeclarations": 12,
+  "sourceInputBytesRetained": 150
+}

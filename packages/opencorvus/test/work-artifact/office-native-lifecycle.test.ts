@@ -111,7 +111,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             const sheets = (
               data as { sheets: Array<{ name: string; rows: Array<{ row: number; cells: Record<string, string> }> }> }
             ).sheets
-            expect(sheets.map((sheet) => sheet.name)).toEqual(["工时汇总", "类型", "金额"])
+            expect(sheets.map((sheet) => sheet.name)).toEqual(["工时汇总", "类型", "金额", "原生汇总"])
             expect(sheets[0]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
               B6: "36",
@@ -137,6 +137,75 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               { address: "E2", value: "=1+1", type: "String", numberFormat: "General" },
               { address: "E3", value: "TRUE", type: "Boolean", numberFormat: "General" },
               { address: "D5", value: "0", type: "Number", numberFormat: "0" },
+            ])
+            expect(sheets[3]!.rows.find((row) => row.row === 8)?.cells).toEqual({
+              B8: "17.65",
+              C8: "6",
+              D8: "0",
+              E8: "0",
+            })
+            const formulaCells = (
+              data as {
+                sheets: Array<{
+                  cells: Array<{
+                    address: string
+                    value: string
+                    type: string
+                    numberFormat: string
+                    formula?: string
+                    computedValue?: string
+                    evaluated?: boolean
+                  }>
+                }>
+              }
+            ).sheets[3]!.cells.filter((cell) => cell.formula !== undefined)
+            expect(
+              formulaCells.map(({ address, value, type, numberFormat, formula, computedValue, evaluated }) => ({
+                address,
+                value,
+                type,
+                numberFormat,
+                formula,
+                computedValue,
+                evaluated,
+              })),
+            ).toEqual([
+              {
+                address: "B8",
+                value: "17.65",
+                type: "Number",
+                numberFormat: "0.00",
+                formula: "SUM(A2:A7)",
+                computedValue: "17.65",
+                evaluated: true,
+              },
+              {
+                address: "C8",
+                value: "6",
+                type: "Number",
+                numberFormat: "0",
+                formula: "COUNT(A2:A7)",
+                computedValue: "6",
+                evaluated: true,
+              },
+              {
+                address: "D8",
+                value: "0",
+                type: "Number",
+                numberFormat: "0.00",
+                formula: "SUM(D2:D7)",
+                computedValue: "0",
+                evaluated: true,
+              },
+              {
+                address: "E8",
+                value: "0",
+                type: "Number",
+                numberFormat: "0",
+                formula: "COUNT(E2:E7)",
+                computedValue: "0",
+                evaluated: true,
+              },
             ])
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {

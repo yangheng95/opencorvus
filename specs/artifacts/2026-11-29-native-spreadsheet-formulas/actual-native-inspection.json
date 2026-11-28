@@ -1,0 +1,253 @@
+{
+  "source": {
+    "sha": "02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 4842,
+    "filename": "北仓原生公式结算.xlsx"
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "sheets": [
+        {
+          "name": "结算",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "记录编号",
+                "B1": "类型",
+                "C1": "金额",
+                "D1": "记录数"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "N01",
+                "B2": "普通订单",
+                "C2": "15.2"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "N02",
+                "B3": "退款",
+                "C3": "-4.85"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "N03",
+                "B4": "免费样品",
+                "C4": "0"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "N04",
+                "B5": "普通订单",
+                "C5": "6.35"
+              }
+            },
+            {
+              "row": 6,
+              "cells": {
+                "A6": "N05",
+                "B6": "退款",
+                "C6": "-1.15"
+              }
+            },
+            {
+              "row": 7,
+              "cells": {
+                "A7": "N06",
+                "B7": "普通订单",
+                "C7": "2.1"
+              }
+            },
+            {
+              "row": 8,
+              "cells": {
+                "A8": "合计",
+                "C8": "17.65",
+                "D8": "6"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "记录编号",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "类型",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "金额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "记录数",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "N01",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "15.2",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A3",
+              "value": "N02",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "-4.85",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A4",
+              "value": "N03",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "免费样品",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A5",
+              "value": "N04",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "6.35",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A6",
+              "value": "N05",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B6",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C6",
+              "value": "-1.15",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A7",
+              "value": "N06",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B7",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C7",
+              "value": "2.1",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A8",
+              "value": "合计",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C8",
+              "value": "17.65",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUM(C2:C7)",
+              "computedValue": "17.65",
+              "cachedValue": "17.65",
+              "evaluated": true
+            },
+            {
+              "address": "D8",
+              "value": "6",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "COUNT(C2:C7)",
+              "computedValue": "6",
+              "cachedValue": "6",
+              "evaluated": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "inspection": {
+    "entryCount": 10,
+    "uncompressedBytes": 9152,
+    "sheetCount": 1
+  },
+  "profile": "office.spreadsheet@1",
+  "next": "Validate this exact source URL before delivery."
+}

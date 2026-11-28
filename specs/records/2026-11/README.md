@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [原生工作簿公式](2026-11-29-native-spreadsheet-formulas.md)
 - [结构化搜索结果定位](2026-11-29-structured-search-reveal.md)
 - [结构化回复结果呈现](2026-11-29-structured-result-reading.md)
 - [对象字面量工具声明](2026-11-29-object-literal-tool-schema.md)

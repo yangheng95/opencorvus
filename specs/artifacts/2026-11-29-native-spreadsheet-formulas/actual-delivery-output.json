@@ -1,0 +1,70 @@
+{
+  "artifactID": "art_g0VcI7UNc00l2jdAJi19",
+  "source": {
+    "sha": "02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 4842,
+    "filename": "北仓原生公式结算.xlsx"
+  },
+  "preview": {
+    "sha": "3f997689b5a2fad35b7d79e790d9ec652fb597407b1c8957aa17fc2e342ce18c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/3f997689b5a2fad35b7d79e790d9ec652fb597407b1c8957aa17fc2e342ce18c.pdf",
+    "mime": "application/pdf",
+    "size": 85475,
+    "filename": "北仓原生公式结算-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "751a01f653068035644fc535a9f7908bc5a5c99a2a8cf5be488c2275d58a6857",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/751a01f653068035644fc535a9f7908bc5a5c99a2a8cf5be488c2275d58a6857.png",
+      "mime": "image/png",
+      "size": 15018,
+      "filename": "xlsx-page-1.png"
+    }
+  ],
+  "final_validation_receipt": {
+    "sha": "14a0646f46b819a296b7a6dde6d4acf602efc80e5ea010e10bc34ffe42a72a2c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/14a0646f46b819a296b7a6dde6d4acf602efc80e5ea010e10bc34ffe42a72a2c.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1113,
+    "filename": "work-artifact-validation-receipt.json"
+  },
+  "final_validation_receipt_payload": {
+    "schema_version": 1,
+    "profile": "office.spreadsheet@1",
+    "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048.xlsx",
+    "source_sha": "02b628ce5a3565a16e7a58e7d285b649df90082d8050b778728afa28ab631048",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "renderer": {
+      "id": "officecli-html-browser@1",
+      "version": "157.0.8103.38",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0"
+    },
+    "resource_usage": {
+      "input_bytes": 4842,
+      "runtime_output_bytes": 12365,
+      "render_bytes": 100493,
+      "wall_clock_ms": 10795
+    },
+    "renders": [
+      {
+        "page": 1,
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/751a01f653068035644fc535a9f7908bc5a5c99a2a8cf5be488c2275d58a6857.png",
+        "sha": "751a01f653068035644fc535a9f7908bc5a5c99a2a8cf5be488c2275d58a6857"
+      }
+    ],
+    "preview": {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/3f997689b5a2fad35b7d79e790d9ec652fb597407b1c8957aa17fc2e342ce18c.pdf",
+      "sha": "3f997689b5a2fad35b7d79e790d9ec652fb597407b1c8957aa17fc2e342ce18c"
+    }
+  },
+  "fidelity": "OfficeCLI package validation and local browser-derived review; Microsoft Office pixel fidelity is not claimed."
+}

@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [原生工作簿公式证据](2026-11-29-native-spreadsheet-formulas/README.md)
 - [结构化搜索定位证据](2026-11-29-structured-search-reveal/README.md)
 - [结构化回复呈现证据](2026-11-29-structured-result-reading/README.md)
 - [对象字面量声明证据](2026-11-29-object-literal-tool-schema/README.md)

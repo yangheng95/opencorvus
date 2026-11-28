@@ -1,0 +1,96 @@
+{
+  "status": "passed",
+  "service": {
+    "label": "run194",
+    "originalExecHandle": 36040,
+    "joinedExitCode": 0,
+    "requests": 15,
+    "port": 64994,
+    "pairedCredentialCatalogCleanup": "passed",
+    "portRetired": true
+  },
+  "desktop": {
+    "closedTab": "241805687",
+    "remaining": 0
+  },
+  "business": {
+    "sessionID": "ses_hOJ4Khupnv1JirhHxL5J",
+    "messages": 13,
+    "finish": "stop",
+    "sourceBytes": 4842,
+    "records": 6,
+    "netAmount": "17.65",
+    "originalInputBytes": 150,
+    "nativeFormulas": [
+      "SUM(C2:C7)",
+      "COUNT(C2:C7)"
+    ],
+    "downloadEqualsCanonical": true
+  },
+  "nativeRecalculationOnOwnedCopy": [
+    {
+      "step": "business-before-edit",
+      "formula": "SUM(C2:C7)",
+      "computedValue": "17.65",
+      "readRetainedSourceBytes": true,
+      "cache": "17.65"
+    },
+    {
+      "step": "business-after-edit",
+      "formula": "SUM(C2:C7)",
+      "computedValue": "18.65",
+      "readRetainedSourceBytes": true,
+      "cache": null
+    },
+    {
+      "step": "business-count-after-edit",
+      "formula": "COUNT(C2:C7)",
+      "computedValue": "6",
+      "readRetainedSourceBytes": true,
+      "cache": "6"
+    }
+  ],
+  "memoryAfterDrain": {
+    "revision": 47,
+    "status": "idle",
+    "pendingInboxRows": 0,
+    "droppedPendingCount": 0
+  },
+  "protection": {
+    "oldRows": 4620,
+    "originalFiles": 23,
+    "publicArtifacts": 76,
+    "oldSpreadsheets": 6,
+    "businessInputs": 8,
+    "oldCodeFiles": 3,
+    "completedTasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  },
+  "checks": {
+    "planCases": 9,
+    "planAssertions": 9,
+    "coreTypecheckOriginalHandle": 57377,
+    "nativeCheckerOriginalHandle": 21442,
+    "joinedExitCode": 0,
+    "nativeProfile": "office.spreadsheet@1",
+    "schemaRevision": "work-artifact-office@4",
+    "nativeSheetPNGsPersonallyReviewed": 4,
+    "businessPNGPersonallyReviewed": 1,
+    "desktop": "native interactions and personally viewed screenshots only",
+    "docs": "354operations/26groups",
+    "architecture": "20documents"
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "limits": [
+    "only same-sheet earlier literal number/null SUM/COUNT ranges qualified",
+    "Microsoft Excel client behavior untested",
+    "native horizontal Chinese chart clipping unresolved",
+    "child transcript structured card projection unresolved",
+    "precise system clipboard bytes unverified"
+  ]
+}

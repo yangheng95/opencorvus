@@ -683,7 +683,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
 work_artifact_deliver` typed tools，不拥有第二套 serializer。profile registry 是格式、操作、Skill
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
-  字面值工作表 authoring，不声明 transform。
+  字面值及限定原生汇总公式工作表 authoring，不声明 transform。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
   在私有workspace写入前返回原schema校验错误；既有产物清单与源文件身份不改写。
@@ -716,12 +716,17 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@3；paragraphs 中已有 table 变体，纯段落输入字段保持，
+  当前组合工具声明修订为 work-artifact-office@4；paragraphs 中已有 table 变体，纯段落输入字段保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
-  XLSX 通过有界工作表、列标题和显式字符串/数字/布尔/空单元格计划写入，不接受公式、宏或原始命令；
-  可选 column_number_formats 与列标题等长，每项 null/0/0.00，仅对该列数据数值投影原生 General/整数/两位小数格式。
+  XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
+  限定公式格使用{formula:{function:SUM|COUNT,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
+  只引用同表当前格上方、从第2行开始的字面数字/null闭合区域。唯一适配器写原生formula，原生引擎计算；
+  不接受任意公式文本、公式引用、跨表/外部引用、宏或原始命令，原以=开头文本仍为文本。
+  可选 column_number_formats 与列标题等长，每项 null/0/0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
   表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者用原生 get 工作表深度1稀疏读回，
-  核对完整字面值、非空格类型及数值格式，空字符串/null按原空格合同核对，再写规范附件；inspect 返回同一源的 rows 和 cells，
+  核对完整字面值、非空格类型及数值格式，公式格核对formula身份、evaluated、有限computedValue及同一原生view结果；
+  可缺省cachedValue存在时核对数值一致，不手填缓存或另建计算器。空字符串/null按原空格合同核对，再写规范附件；
+  inspect 返回同一源的 rows 和 cells，公式格附原生formula/computedValue/evaluated及可缺省cachedValue，
   cells 提供 address/value/type/numberFormat，原生 raw value 与显示补零分别核验。没有另一套数值或布局实现。
   同一 batch 在全部单元格完成后按实际内容 autofit 原生列宽。逐表 PNG 按内容宽度包含工作表名称，
   保持真实列宽与渲染限额，不把省略号或空白画布视为可读性通过。

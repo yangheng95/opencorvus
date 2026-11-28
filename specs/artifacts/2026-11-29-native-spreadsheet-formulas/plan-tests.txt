@@ -1,0 +1,17 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\office-spreadsheet-plan.test.ts:
+(pass) a numeric-format plan retains signed numbers, zero, text, booleans and blanks [2.77ms]
+(pass) a mismatched format list returns its precise column-count error [0.98ms]
+(pass) native aggregate cells retain their explicit operation and earlier numeric or blank range [0.92ms]
+(pass) aggregate range returns its precise field error: formula column must belong to this worksheet, 15.2 [0.27ms]
+(pass) aggregate range returns its precise field error: formula range must be ordered and strictly above its cell, 15.2 [0.14ms]
+(pass) aggregate range returns its precise field error: formula range must be ordered and strictly above its cell, 15.2 [0.17ms]
+(pass) aggregate range returns its precise field error: formula range must contain only literal numbers or blanks, 15.20 [0.13ms]
+(pass) aggregate range returns its precise field error: formula range must contain only literal numbers or blanks, true [0.11ms]
+(pass) a reference to an earlier aggregate returns the literal-range error [0.22ms]
+
+ 9 pass
+ 0 fail
+ 9 expect() calls
+Ran 9 tests across 1 file. [1200.00ms]

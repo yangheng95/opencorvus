@@ -1,0 +1,80 @@
+{
+  "profile": "office.spreadsheet@1",
+  "filename": "北仓原生公式结算.xlsx",
+  "locale": "zh-CN",
+  "sheets": [
+    {
+      "name": "结算",
+      "columns": [
+        "记录编号",
+        "类型",
+        "金额",
+        "记录数"
+      ],
+      "rows": [
+        [
+          "N01",
+          "普通订单",
+          15.2,
+          null
+        ],
+        [
+          "N02",
+          "退款",
+          -4.85,
+          null
+        ],
+        [
+          "N03",
+          "免费样品",
+          0,
+          null
+        ],
+        [
+          "N04",
+          "普通订单",
+          6.35,
+          null
+        ],
+        [
+          "N05",
+          "退款",
+          -1.15,
+          null
+        ],
+        [
+          "N06",
+          "普通订单",
+          2.1,
+          null
+        ],
+        [
+          "合计",
+          null,
+          {
+            "formula": {
+              "function": "SUM",
+              "column": 3,
+              "start_row": 2,
+              "end_row": 7
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "column": 3,
+              "start_row": 2,
+              "end_row": 7
+            }
+          }
+        ]
+      ],
+      "column_number_formats": [
+        null,
+        null,
+        "0.00",
+        "0"
+      ]
+    }
+  ]
+}

@@ -5,7 +5,11 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
-import { OFFICE_DOCUMENT_PLAN_LIMITS, WorkArtifactProfileRegistry } from "./profile-registry"
+import {
+  OFFICE_DOCUMENT_PLAN_LIMITS,
+  OFFICE_SPREADSHEET_PLAN_LIMITS,
+  WorkArtifactProfileRegistry,
+} from "./profile-registry"
 import {
   defaultWorkArtifactPresentationDependencies,
   inspectOfficePackage,
@@ -79,7 +83,45 @@ export const AuthorOfficeDocumentInput = z
         message: `document tables exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells} cells including headers`,
       })
   })
-const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null()])
+const AggregateCell = z
+  .object({
+    formula: z
+      .object({
+        function: z.enum(["SUM", "COUNT"]),
+        column: z
+          .number()
+          .int()
+          .min(1)
+          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
+          .describe(
+            "One-based source column: 1=A, 2=B, 3=C. Source cells must be literal numbers or blanks in this worksheet.",
+          ),
+        start_row: z
+          .number()
+          .int()
+          .min(2)
+          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
+        end_row: z
+          .number()
+          .int()
+          .min(2)
+          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+          .describe("Inclusive Excel row; must be at least start_row and strictly above this formula cell."),
+      })
+      .strict(),
+  })
+  .strict()
+const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null(), AggregateCell])
+
+function isAggregateCell(value: z.output<typeof Cell>): value is z.output<typeof AggregateCell> {
+  return typeof value === "object" && value !== null
+}
+
+function aggregateFormula(value: z.output<typeof AggregateCell>): string {
+  const { function: operation, column, start_row, end_row } = value.formula
+  const letter = String.fromCharCode(64 + column)
+  return `${operation}(${letter}${start_row}:${letter}${end_row})`
+}
 export const AuthorOfficeSpreadsheetInput = z
   .object({
     profile: z.literal("office.spreadsheet@1"),
@@ -98,15 +140,18 @@ export const AuthorOfficeSpreadsheetInput = z
                 (value) => !/[\[\]:*?/\\\u0000-\u001f]/.test(value) && !/^'|'$/.test(value),
                 "sheet name must be an Excel tab name",
               ),
-            columns: z.array(Text.min(1).max(120)).min(1).max(12),
-            rows: z.array(z.array(Cell).min(1).max(12)).min(1).max(40),
+            columns: z.array(Text.min(1).max(120)).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
+            rows: z
+              .array(z.array(Cell).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns))
+              .min(1)
+              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
             column_number_formats: z
               .array(z.enum(["0", "0.00"]).nullable())
               .min(1)
-              .max(12)
+              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
               .describe(
-                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies only to numeric data cells; headings, strings, booleans and blanks keep their original types.",
+                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numeric data and native SUM/COUNT results; headings, strings, booleans and blanks keep their original types.",
               ),
           })
           .strict()
@@ -118,13 +163,46 @@ export const AuthorOfficeSpreadsheetInput = z
                 message: "column number formats must match the column count",
               })
             sheet.rows.forEach((row, index) => {
-              if (row.length !== sheet.columns.length)
+              if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
+                return
+              }
+              row.forEach((value, columnIndex) => {
+                if (!isAggregateCell(value)) return
+                const formula = value.formula
+                const field = ["rows", index, columnIndex, "formula"]
+                if (formula.column > sheet.columns.length) {
+                  ctx.addIssue({
+                    code: "custom",
+                    path: [...field, "column"],
+                    message: "formula column must belong to this worksheet",
+                  })
+                  return
+                }
+                if (formula.end_row < formula.start_row || formula.end_row >= index + 2) {
+                  ctx.addIssue({
+                    code: "custom",
+                    path: [...field, "end_row"],
+                    message: "formula range must be ordered and strictly above its cell",
+                  })
+                  return
+                }
+                for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
+                  const source = sheet.rows[sourceRow - 2]?.[formula.column - 1]
+                  if (source === null || typeof source === "number") continue
+                  ctx.addIssue({
+                    code: "custom",
+                    path: field,
+                    message: "formula range must contain only literal numbers or blanks",
+                  })
+                  break
+                }
+              })
             })
           }),
       )
       .min(1)
-      .max(8),
+      .max(OFFICE_SPREADSHEET_PLAN_LIMITS.sheets),
   })
   .strict()
   .superRefine((plan, ctx) => {
@@ -236,7 +314,14 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
                     type: z.literal("cell"),
                     path: z.string(),
                     text: z.string(),
-                    format: z.object({ type: z.string(), numberformat: z.string().optional() }),
+                    format: z.object({
+                      type: z.string(),
+                      numberformat: z.string().optional(),
+                      formula: z.string().optional(),
+                      computedValue: z.string().optional(),
+                      cachedValue: z.string().optional(),
+                      evaluated: z.boolean().optional(),
+                    }),
                   }),
                 ),
               }),
@@ -252,6 +337,14 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
       value: cell.text,
       type: cell.format.type,
       numberFormat: cell.format.numberformat ?? "General",
+      ...(cell.format.formula !== undefined
+        ? {
+            formula: cell.format.formula,
+            computedValue: cell.format.computedValue,
+            cachedValue: cell.format.cachedValue,
+            evaluated: cell.format.evaluated,
+          }
+        : {}),
     })),
   )
 }
@@ -388,11 +481,17 @@ export async function authorOfficeArtifact(input: Operation) {
                 command: "set",
                 path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
                 props: {
-                  value: String(value),
-                  type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
+                  ...(isAggregateCell(value)
+                    ? { formula: aggregateFormula(value) }
+                    : {
+                        value: String(value),
+                        type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
+                      }),
                   "font.size": "11pt",
                   ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
-                  ...(rowIndex > 0 && typeof value === "number" && sheet.column_number_formats?.[columnIndex]
+                  ...(rowIndex > 0 &&
+                  (typeof value === "number" || isAggregateCell(value)) &&
+                  sheet.column_number_formats?.[columnIndex]
                     ? { numberFormat: sheet.column_number_formats[columnIndex] }
                     : {}),
                 },
@@ -475,21 +574,51 @@ export async function authorOfficeArtifact(input: Operation) {
           )
           ;[sheet.columns, ...sheet.rows].forEach((row, rowIndex) =>
             row.forEach((value, columnIndex) => {
-              const expected =
-                value === null ? "" : typeof value === "boolean" ? String(value).toUpperCase() : String(value)
               const address = `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`
+              const cell = cells.get(address)
+              const formula = isAggregateCell(value) ? aggregateFormula(value) : undefined
+              const expectedFormat =
+                rowIndex > 0 && (typeof value === "number" || formula !== undefined)
+                  ? (sheet.column_number_formats?.[columnIndex] ?? "General")
+                  : "General"
+              if (
+                formula !== undefined &&
+                (cell?.formula !== formula ||
+                  cell.evaluated !== true ||
+                  cell.type !== "Number" ||
+                  !cell.computedValue?.trim() ||
+                  !Number.isFinite(Number(cell.computedValue)) ||
+                  cell.value !== cell.computedValue ||
+                  cell.numberFormat !== expectedFormat ||
+                  (cell.cachedValue !== undefined &&
+                    (!cell.cachedValue.trim() || Number(cell.cachedValue) !== Number(cell.computedValue))))
+              )
+                throw new WorkArtifactRuntimeError(
+                  `Office spreadsheet formula readback differs from the native plan at sheet ${index + 1} cell ${address}`,
+                  {
+                    expected: { formula, evaluated: true, type: "Number", numberFormat: expectedFormat },
+                    actual: cell,
+                  },
+                )
+              const expected =
+                formula !== undefined
+                  ? cell!.computedValue!
+                  : value === null
+                    ? ""
+                    : typeof value === "boolean"
+                      ? String(value).toUpperCase()
+                      : String(value)
               if ((actual.rows.find((row) => row.row === rowIndex + 1)?.cells[address] ?? "") !== expected)
                 throw new Error(
                   `Office spreadsheet readback differs from the typed plan at sheet ${index + 1} cell ${address}`,
                 )
               if (value === null || value === "") return
               const expectedType =
-                typeof value === "number" ? "Number" : typeof value === "boolean" ? "Boolean" : "String"
-              const expectedFormat =
-                rowIndex > 0 && typeof value === "number"
-                  ? (sheet.column_number_formats?.[columnIndex] ?? "General")
-                  : "General"
-              const cell = cells.get(address)
+                typeof value === "number" || formula !== undefined
+                  ? "Number"
+                  : typeof value === "boolean"
+                    ? "Boolean"
+                    : "String"
               if (cell?.value !== expected || cell.type !== expectedType || cell.numberFormat !== expectedFormat)
                 throw new WorkArtifactRuntimeError(
                   `Office spreadsheet cell readback differs from the typed and formatted plan at sheet ${index + 1} cell ${address}`,

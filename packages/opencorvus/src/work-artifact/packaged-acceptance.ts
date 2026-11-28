@@ -151,6 +151,26 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                     ["004", "普通订单", 2.1, 0, ""],
                   ],
                 },
+                {
+                  name: "原生汇总",
+                  columns: ["金额", "合计", "笔数", "空白求和", "空白计数"],
+                  column_number_formats: ["0.00", "0.00", "0", "0.00", "0"],
+                  rows: [
+                    [15.2, null, null, null, null],
+                    [-4.85, null, null, null, null],
+                    [0, null, null, null, null],
+                    [6.35, null, null, null, null],
+                    [-1.15, null, null, null, null],
+                    [2.1, null, null, null, null],
+                    [
+                      null,
+                      { formula: { function: "SUM", column: 1, start_row: 2, end_row: 7 } },
+                      { formula: { function: "COUNT", column: 1, start_row: 2, end_row: 7 } },
+                      { formula: { function: "SUM", column: 4, start_row: 2, end_row: 7 } },
+                      { formula: { function: "COUNT", column: 5, start_row: 2, end_row: 7 } },
+                    ],
+                  ],
+                },
               ],
             }
           : {
