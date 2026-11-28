@@ -482,6 +482,17 @@ remain on the attachment used by preview, download and ACP replay.
 FilePart's PDF content loads the same PdfPreview on demand, including canonical
 attachments; they do not depend on a host PDF plugin. The composer's constrained
 body scrolls independently of its header and footer, keeping Close visible.
+The shared PDF reader provides document-wide find in attachments, file editing
+panes and file-preview artifacts. Its local Ctrl/Cmd+F opens the same visible find
+bar instead of the outer conversation search. PDF.js PDFFindController owns text
+extraction, normalization, original offsets, result counts and cross-page selection;
+the existing page navigation adapts its selected page. Enter/Shift+Enter and the
+previous/next match actions navigate results with localized pending, count, empty
+and wrapped feedback. Matches map to the existing public TextLayer items and
+browser CSS Custom Highlight ranges, retaining original text and selection.
+Each reader owns its controller, event bus and highlight registrations; source
+replacement/unmount retires them. Only its own PDF viewport scrolls to a selected
+match. Closing find clears its presentation and returns focus to the reading area.
 Draft text review uses the content-sized reading layout of message attachments.
 Short text fits its content. Long text scrolls in the viewport-bounded editor
 with the complete document and keyboard navigation available.

@@ -1,0 +1,69 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run213",
+      "originalExecHandle": 10581,
+      "originalJoinedExitCode": 0,
+      "port": 50561,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run214",
+      "originalExecHandle": 25140,
+      "originalJoinedExitCode": 0,
+      "port": 59595,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run215",
+      "originalExecHandle": 59952,
+      "originalJoinedExitCode": 0,
+      "port": 56098,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "ownTabs": {
+    "ids": [
+      "241805772",
+      "241805776",
+      "241805780"
+    ],
+    "closed": true,
+    "freshInventoryRemaining": 0
+  },
+  "checks": {
+    "focusedPositiveCases": 4,
+    "assertions": 9,
+    "typecheckOriginalHandle": 4204,
+    "typecheckJoinedExitCode": 0,
+    "buildOriginalHandles": [
+      98047,
+      49961
+    ],
+    "buildJoinedExitCodes": [
+      0,
+      0
+    ],
+    "locales": 2,
+    "localeKeys": 3455,
+    "docsOperations": 354,
+    "docsGroups": 26,
+    "architectureDocuments": 20
+  },
+  "limits": [
+    "Original PDF encodes visible 页 as U+2EDA; native query 页 has zero matches and ⻚ has four. Next batch investigates source/export mapping.",
+    "CSS Custom Highlight exercised in real desktop Chrome; no claim of separate Microsoft Word client or other browser acceptance.",
+    "Six requests are real streaming preflights; no new business model task or UI automation test is claimed."
+  ],
+  "uiReview": "25 screenshots personally viewed; three production reader entries; initial sidebar clipping corrected and rebuilt/reviewed; transitional frames preserved separately from stable final evidence"
+}

@@ -1,6 +1,6 @@
 import * as pdfjs from "pdfjs-dist"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
-import { EventBus, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
+import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
 import { Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { captureApiAuthority, fetchResourceAsObjectUrl } from "../services/api"
 import { localeTag, t } from "../utils/i18n"
@@ -8,6 +8,7 @@ import { formatErrorDetails } from "../utils/error-details"
 import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../utils/animation-frame"
 import { externalUrl } from "../utils/external-url"
 import { PDF_MIN_ZOOM, PDF_MAX_ZOOM, PdfDestinationError, pdfDestinationView, pdfFitZoom } from "../utils/pdf-destination"
+import { pdfMatchRange } from "../utils/pdf-match-range"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { TextField } from "./ui/TextField"
@@ -31,6 +32,19 @@ export function PdfPreview(props: {
   let textHost: HTMLDivElement | undefined
   let viewportHost: HTMLDivElement | undefined
   let resizeObserver: ResizeObserver | undefined
+  let findInput: HTMLInputElement | undefined
+  const [findOpen, setFindOpen] = createSignal(false)
+  const [findQuery, setFindQuery] = createSignal("")
+  const [findState, setFindState] = createSignal(FindState.FOUND)
+  const [findCount, setFindCount] = createSignal({ current: 0, total: 0 })
+  const [findError, setFindError] = createSignal<unknown>()
+  const [findRevision, setFindRevision] = createSignal(0)
+  const [paintedText, setPaintedText] = createSignal<{ layer: pdfjs.TextLayer; page: number }>()
+  const [findDocument, setFindDocument] = createSignal<{ controller: PDFFindController; events: EventBus }>()
+  const findStatusID = createUniqueId()
+  const highlightID = `pdf-find-${createUniqueId().replace(/[^a-zA-Z0-9_-]/g, "")}`
+  const selectedHighlightID = `${highlightID}-selected`
+  let revealFindMatch = false
   const [page, setPage] = createSignal(1)
   const [pageCount, setPageCount] = createSignal(0)
   const [pageDraft, setPageDraft] = createSignal<{ value: string; invalid: boolean }>()
@@ -44,6 +58,16 @@ export function PdfPreview(props: {
   const [error, setError] = createSignal<unknown>()
   const [navigationError, setNavigationError] = createSignal<unknown>()
   const [currentDocument, setCurrentDocument] = createSignal<pdfjs.PDFDocumentProxy>()
+  const findStatus = () => {
+    if (!findQuery()) return t("artifact.file.find_hint")
+    if (findState() === FindState.PENDING) return t("artifact.file.find_pending")
+    if (!findCount().total) return t("artifact.file.find_empty")
+    const format = pageNumberFormat()
+    const count = t("artifact.file.find_count", {
+      current: format.format(findCount().current), total: format.format(findCount().total),
+    })
+    return findState() === FindState.WRAPPED ? `${count} · ${t("artifact.file.find_wrapped")}` : count
+  }
   const [currentPage] = createResource(
     () => {
       const document = currentDocument()
@@ -131,6 +155,130 @@ export function PdfPreview(props: {
       setNavigationRender(navigationSequence)
     })
   }
+
+  function openFind() {
+    if (!currentDocument()) return
+    setFindOpen(true)
+    queueMicrotask(() => { findInput?.focus(); findInput?.select() })
+  }
+
+  function find(value: string, again = false, previous = false) {
+    setFindQuery(value)
+    setFindError(undefined)
+    const target = findDocument()
+    if (!target) return
+    revealFindMatch = Boolean(value)
+    target.events.dispatch("find", {
+      source: target.controller, type: again ? "again" : "", query: value,
+      caseSensitive: false, entireWord: false, highlightAll: true,
+      findPrevious: previous, matchDiacritics: false,
+    })
+  }
+
+  function closeFind() {
+    findDocument()?.events.dispatch("findbarclose", { source: findDocument()?.controller })
+    setFindOpen(false)
+    setFindQuery("")
+    setFindCount({ current: 0, total: 0 })
+    setFindError(undefined)
+    revealFindMatch = false
+    viewportHost?.focus({ preventScroll: true })
+  }
+
+  createEffect(() => {
+    const loaded = currentDocument()
+    setFindQuery("")
+    setFindOpen(false)
+    setFindState(FindState.FOUND)
+    setFindCount({ current: 0, total: 0 })
+    setFindError(undefined)
+    if (!loaded) return
+    const events = new EventBus()
+    const links = new PDFLinkService({ eventBus: events })
+    links.setDocument(loaded)
+    let active = true
+    const owns = () => active && currentDocument() === loaded
+    links.setViewer({
+      get currentPageNumber() { return page() },
+      set currentPageNumber(value: number) {
+        if (!owns()) return
+        revealFindMatch = true
+        if (value !== page()) changePage(value)
+      },
+    })
+    const controller = new PDFFindController({ linkService: links, eventBus: events })
+    controller.onIsPageVisible = (value: number) => value === page()
+    const updateCount = (event: { matchesCount: { current: number; total: number } }) => {
+      if (owns()) setFindCount(event.matchesCount)
+    }
+    const updateState = (event: { state: number; matchesCount: { current: number; total: number } }) => {
+      if (!owns()) return
+      setFindState(event.state)
+      updateCount(event)
+    }
+    const updateMatches = () => { if (owns()) setFindRevision(value => value + 1) }
+    events.on("updatefindmatchescount", updateCount)
+    events.on("updatefindcontrolstate", updateState)
+    events.on("updatetextlayermatches", updateMatches)
+    controller.setDocument(loaded)
+    setFindDocument({ controller, events })
+    onCleanup(() => {
+      active = false
+      // PDF.js accepts null to reset/cancel the document; its generated type omits null.
+      controller.setDocument(null!)
+      events.off("updatefindmatchescount", updateCount)
+      events.off("updatefindcontrolstate", updateState)
+      events.off("updatetextlayermatches", updateMatches)
+      setFindDocument(undefined)
+    })
+  })
+
+  createEffect(() => {
+    const target = findDocument()
+    const painted = paintedText()
+    const query = findQuery()
+    const opened = findOpen()
+    findRevision()
+    if (!target || !painted || !opened || !query || !target.controller.highlightMatches) return
+    const index = painted.page - 1
+    try {
+      const matches = target.controller.pageMatches?.[index] as number[] | undefined
+      const lengths = target.controller.pageMatchesLength?.[index] as number[] | undefined
+      if (!matches?.length || !lengths) return
+      const { layer } = painted
+      const ranges = matches.map((start, item) => {
+        const points = pdfMatchRange(layer.textContentItemsStr, start, lengths[item]!)
+        const range = new Range()
+        range.setStart(layer.textDivs[points.begin.item]!.firstChild!, points.begin.offset)
+        range.setEnd(layer.textDivs[points.end.item]!.firstChild!, points.end.offset)
+        return range
+      })
+      CSS.highlights.set(highlightID, new Highlight(...ranges))
+      const selected = target.controller.selected
+      const range = selected?.pageIdx === index ? ranges[selected.matchIdx] : undefined
+      if (range) {
+        const highlight = new Highlight(range)
+        highlight.priority = 1
+        CSS.highlights.set(selectedHighlightID, highlight)
+        if (revealFindMatch && viewportHost) {
+          const rect = range.getBoundingClientRect()
+          const viewport = viewportHost.getBoundingClientRect()
+          readingPosition = { kind: "scroll",
+            top: Math.max(0, viewportHost.scrollTop + rect.top - viewport.top - 72),
+            left: Math.max(0, viewportHost.scrollLeft + rect.left - viewport.left - 32) }
+          restorePending = true
+          revealFindMatch = false
+          restoreReading.schedule()
+        }
+      }
+    } catch (reason) {
+      setFindError(() => reason)
+    }
+    onCleanup(() => {
+      CSS.highlights.delete(highlightID)
+      CSS.highlights.delete(selectedHighlightID)
+    })
+  })
 
   function submitPageDraft() {
     const draft = pageDraft()
@@ -268,6 +416,7 @@ export function PdfPreview(props: {
     restorePending = false
     renderedPage = 0
     paintedSize = undefined
+    setPaintedText(undefined)
     restoreReading.cancel()
     setCurrentDocument(undefined)
     setPage(1)
@@ -358,7 +507,7 @@ export function PdfPreview(props: {
       frame.style.height = target.style.height = `${Math.ceil(displayViewport.height)}px`
       textTarget.style.setProperty("--total-scale-factor", String(displayScale * pdfPage.userUnit))
       textLayer = new pdfjs.TextLayer({
-        textContentSource: pdfPage.streamTextContent(),
+        textContentSource: pdfPage.streamTextContent({ disableNormalization: true }),
         container: textTarget,
         viewport: displayViewport,
       })
@@ -393,6 +542,7 @@ export function PdfPreview(props: {
       frame.append(annotationTarget)
       target.dataset.ready = "true"
       paintedSize = size
+      setPaintedText({ layer: textLayer, page: pageNumber })
       if (navigationControls?.isConnected) props.onNavigationReady?.(navigationControls)
       if (navigation && navigation === pendingNavigation && navigation.sequence === navigationSequence) {
         navigation.events.dispatch("textlayerrendered", { pageNumber, source: { textLayer: { div: textTarget } } })
@@ -420,6 +570,7 @@ export function PdfPreview(props: {
       renderTask?.cancel()
       textLayer?.cancel()
       annotationTarget.remove()
+      setPaintedText(undefined)
       textTarget.replaceChildren()
     })
   })
@@ -434,7 +585,23 @@ export function PdfPreview(props: {
         </Feedback>
       }
     >
-      <div class={["msg-artifact-file__pdf-preview", props.class].filter(Boolean).join(" ")}>
+      <div class={["msg-artifact-file__pdf-preview", props.class].filter(Boolean).join(" ")}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.isComposing) return
+          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+            event.preventDefault()
+            event.stopPropagation()
+            openFind()
+          } else if (event.key === "Escape" && findOpen()) {
+            event.preventDefault()
+            event.stopPropagation()
+            closeFind()
+          }
+        }}>
+        <style>{`
+          ::highlight(${highlightID}) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent; }
+          ::highlight(${selectedHighlightID}) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: transparent; }
+        `}</style>
         <div>
           <div class="msg-artifact-file__toolbar" ref={navigationControls}
             role={props.onNavigationReady ? "group" : undefined}
@@ -488,6 +655,10 @@ export function PdfPreview(props: {
               </Button>
             </div>
             <div class="msg-artifact-file__zoom-controls">
+              <Button variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+                aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
+                {t("artifact.file.find")}
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -529,6 +700,30 @@ export function PdfPreview(props: {
               )}
             </Show>
           </div>
+          <Show when={findOpen()}>
+            <div class="msg-artifact-file__find" role="search" aria-label={t("artifact.file.find")}>
+              <TextField.Root size="sm" variant="search" class="msg-artifact-file__find-input">
+                <TextField.Input ref={findInput} value={findQuery()} aria-label={t("artifact.file.find_query")}
+                  placeholder={t("artifact.file.find_query")} aria-describedby={findStatusID}
+                  onInput={event => find(event.currentTarget.value)}
+                  onKeyDown={event => {
+                    if (event.isComposing || event.key !== "Enter") return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    find(findQuery(), true, event.shiftKey)
+                  }} />
+              </TextField.Root>
+              <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+                onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
+              <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+                onClick={() => find(findQuery(), true)}>{t("artifact.file.find_next")}</Button>
+              <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
+              <Button variant="ghost" size="sm" tone="neutral" onClick={closeFind}>{t("artifact.file.find_close")}</Button>
+            </div>
+          </Show>
+          <Show when={findError()}>
+            <Feedback tone="error" details={formatErrorDetails(findError())}>{t("artifact.file.find_failed")}</Feedback>
+          </Show>
           <Show when={pageDraft()?.invalid}>
             <Feedback id={pageErrorID} tone="error">
               {t("artifact.file.page_number_error", { total: totalPages() })}

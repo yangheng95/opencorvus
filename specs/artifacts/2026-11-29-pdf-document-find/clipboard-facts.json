@@ -1,0 +1,5 @@
+{
+  "baseline": "北仓结算交接单",
+  "candidate": "北仓结算交接单",
+  "method": "native drag selection and Control+C; browser session clipboard read"
+}

@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "sources": [
+    {
+      "filename": "final-preview.pdf",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/de76270b267083db5b365e34ebe5982ff8995b76a9a0929f765d1030e904b38d.pdf",
+      "bytes": 105040,
+      "immutableAttachmentIdentity": "verified exact original"
+    },
+    {
+      "filename": "validation-preview.pdf",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/324b955b0e1618eba2ea9bca127f24da93d876c72a42e6034de0680c8f7ceaed.pdf",
+      "bytes": 105040,
+      "immutableAttachmentIdentity": "verified exact original"
+    }
+  ],
+  "protectedCodeFiles": 3,
+  "dependencies": "unchanged",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeCLI": "1.0.158/5 managed files",
+  "ui": "real desktop native AX/actions and 25 personally viewed screenshots; no DOM or UI automation tests",
+  "positiveContracts": {
+    "cases": 4,
+    "assertions": 9
+  },
+  "provider": "six exact streaming preflight requests across 213/214/215; original business production was run212, no new model business task claimed",
+  "knownLimit": "Source PDF U+2EDA matches four native occurrences; normal U+9875 has zero. Original source Unicode mapping investigation is next batch; no viewer keyword replacement."
+}
