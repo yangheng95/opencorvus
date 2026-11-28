@@ -35,7 +35,7 @@ test("typed nested and flat stream events expose Provider message and code", () 
 test("actual overload maps to a readable APIError with its diagnostic body", () => {
   expect(Message.fromError(overload, { providerID: "openai" })).toEqual({
     name: "APIError",
-    data: { message: overload.error.message, isRetryable: false, responseBody: JSON.stringify(overload) },
+    data: { message: overload.error.message, isRetryable: true, responseBody: JSON.stringify(overload) },
   })
 })
 
@@ -49,7 +49,7 @@ test("SDK stream overload retains its typed Provider diagnostic and redacted sou
     data: original,
   })
   const canonical = Message.fromError(error, { providerID: "openai" })
-  expect(canonical).toMatchObject({ name: "APIError", data: { message: overload.error.message, isRetryable: false } })
+  expect(canonical).toMatchObject({ name: "APIError", data: { message: overload.error.message, isRetryable: true } })
   if (canonical.name !== "APIError") throw new Error("Expected the canonical APIError")
   expect(JSON.parse(canonical.data.responseBody!)).toEqual({
     type: "error",
@@ -169,7 +169,7 @@ for (const outputStarted of [false, true]) test(`real SDK HTTP errors ${outputSt
       classification: DefaultLLMActivityPolicy.classify(error, {}),
     }))).toMatchObject([{
       errorType: outputStarted ? "stream" : "api-call",
-      canonical: { name: "APIError", data: { message: overload.error.message, isRetryable: !outputStarted,
+      canonical: { name: "APIError", data: { message: overload.error.message, isRetryable: true,
         ...(outputStarted ? {} : { statusCode: 503 }),
       } },
       classification: outputStarted ? "provider_stream_error" : "server_5xx",
@@ -180,7 +180,7 @@ for (const outputStarted of [false, true]) test(`real SDK HTTP errors ${outputSt
 test("stream diagnostics use structured redaction and retain ordinary coordinates", () => {
   const input = { ...overload, password: "SYNTHETIC TWO WORDS", request_id: "req_stream" }
   expect(ProviderError.parseStreamError(input)).toEqual({
-    type: "api_error", message: overload.error.message, isRetryable: false,
+    type: "api_error", message: overload.error.message, isRetryable: true,
     responseBody: JSON.stringify({ ...input, password: "<redacted>" }),
   })
 })

@@ -1,0 +1,39 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\stream-overload-recovery.test.ts:
+48 |         abortSignal: run.signal, onError: () => {},
+49 |       }).fullStream }),
+50 |     })
+51 |     expect(text).toBe("Recovered complete answer.")
+52 |     expect(requests).toEqual([{ model: "overload-contract", stream: true }, { model: "overload-contract", stream: true }])
+53 |     expect(events.filter(event => event.type === "retry")).toMatchObject([{ attempt: 1, cls: "provider_overload" }])
+                                                                ^
+error: expect(received).toMatchObject(expected)
+
+  [
+    {
+      "attempt": 1,
+-     "cls": "provider_overload",
++     "backoffMs": 0,
++     "cls": "server_5xx",
++     "id": "act_g0VcHcdHI00L0ot9sLS1",
++     "lastHeartbeat": {
++       "kind": "first-byte",
++       "ts": 1795880755893,
++     },
++     "reason": "AI_APICallError: Model capacity is temporarily unavailable.",
++     "ts": 1795880755908,
++     "type": "retry",
+    },
+  ]
+
+- Expected  - 1
++ Received  + 10
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\stream-overload-recovery.test.ts:53:60)
+(fail) a metadata-started SDK overload recovers through one activity and two streaming requests [36.47ms]
+
+ 0 pass
+ 1 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [8.39s]

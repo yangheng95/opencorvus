@@ -18,6 +18,7 @@ import { CompactionOverflow } from "./compaction-overflow"
 import {
   withLLMActivity,
   chunkHeartbeatKind,
+  chunkRequiresReplayProtection,
   reasoningDeltaHasSemanticContent,
   DefaultLLMActivityPolicy,
   LLMActivityError,
@@ -968,6 +969,7 @@ export namespace SessionProcessor {
                           ...definition,
                           execute: (...args: Parameters<typeof execute>) => {
                             run.signal.throwIfAborted()
+                            run.markReplayUnsafe()
                             // The SDK can execute a Tool before the consumer admits its Tool-call event.
                             markToolExecutionStarted(run.attempt)
                             const toolCallID = args[1].toolCallId
@@ -1042,6 +1044,7 @@ export namespace SessionProcessor {
                   let heartbeatEligible = false
                   try {
                     run.bump("first-byte")
+                    if (chunkRequiresReplayProtection(value as unknown as Record<string, unknown>)) run.markReplayUnsafe()
                     await streamInput.stream?.onChunk?.({ chunk: value } as never)
                     observation.hookFinished()
                     run.signal.throwIfAborted()

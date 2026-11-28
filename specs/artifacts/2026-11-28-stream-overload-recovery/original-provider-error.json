@@ -1,0 +1,36 @@
+{
+  "source": "actual run183 baseline message object",
+  "messageID": "msg_g0VcHSKdU0083SOKzFx7",
+  "sessionID": "ses_h8KC4nM9krJkSaTnZKHm",
+  "error": {
+    "name": "APIError",
+    "message": "Our servers are currently overloaded. Please try again later.",
+    "isRetryable": false,
+    "statusCode": null,
+    "originalStructuredDiagnostic": {
+      "type": "error",
+      "error": {
+        "type": "service_unavailable_error",
+        "code": "server_is_overloaded",
+        "message": "Our servers are currently overloaded. Please try again later."
+      },
+      "data": {
+        "type": "error",
+        "sequence_number": 3,
+        "error": {
+          "type": "service_unavailable_error",
+          "code": "server_is_overloaded",
+          "message": "Our servers are currently overloaded. Please try again later.",
+          "param": null
+        }
+      }
+    }
+  },
+  "parts": [
+    {
+      "id": "prt_g0VcHSKt6006JAHCbV2b",
+      "type": "step-start"
+    }
+  ],
+  "observationBoundary": "published original Message/Parts only;full physical pre-error frames not retained in this file"
+}

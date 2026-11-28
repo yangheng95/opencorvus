@@ -1,0 +1,69 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\provider-stream-error.test.ts:
+(pass) typed nested and flat stream events expose Provider message and code [2.79ms]
+(pass) actual overload maps to a readable APIError with its diagnostic body [1.51ms]
+(pass) SDK stream overload retains its typed Provider diagnostic and redacted source payload [1.37ms]
+(pass) SDK context code reaches the current overflow recovery classification [0.42ms]
+(pass) SDK validation wrappers retain typed Provider diagnostics with structural redaction [0.73ms]
+(pass) ordinary SDK value validation retains its explicit Unknown error contract [0.21ms]
+(pass) SDK-wrapped context errors retain overflow classification and diagnostic body [0.22ms]
+(pass) actual SDK preserves nested error packets without sequence metadata before output [48.47ms]
+(pass) actual SDK preserves nested error packets without sequence metadata after output [11.10ms]
+(pass) actual SDK preserves flat error packets without sequence metadata before output [7.03ms]
+(pass) actual SDK preserves flat error packets without sequence metadata after output [7.82ms]
+(pass) real SDK HTTP errors before output enter the canonical Provider error contract [9.25ms]
+(pass) real SDK HTTP errors after output enter the canonical Provider error contract [8.14ms]
+177 |   } finally { await server.stop(true) }
+178 | })
+179 |
+180 | test("stream diagnostics use structured redaction and retain ordinary coordinates", () => {
+181 |   const input = { ...overload, password: "SYNTHETIC TWO WORDS", request_id: "req_stream" }
+182 |   expect(ProviderError.parseStreamError(input)).toEqual({
+                                                      ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "isRetryable": false,
++   "isRetryable": true,
+    "message": "Our servers are currently overloaded. Please try again later.",
+    "responseBody": "{"type":"error","sequence_number":2,"error":{"type":"service_unavailable_error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later.","param":null},"password":"<redacted>","request_id":"req_stream"}",
+    "type": "api_error",
+  }
+
+- Expected  - 1
++ Received  + 1
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\provider-stream-error.test.ts:182:49)
+(fail) stream diagnostics use structured redaction and retain ordinary coordinates [0.72ms]
+(pass) flat quota and context failures retain their explicit contracts [0.27ms]
+(pass) consumed output followed by a raw Provider error settles as an explicit failed activity [3.16ms]
+(pass) consumed output followed by a SDK Provider error settles as an explicit failed activity [0.35ms]
+(pass) consumed output followed by a SDK validation Provider error settles as an explicit failed activity [0.21ms]
+
+test\llm\activity.test.ts:
+(pass) LLM semantic activity > collects streamed helper text through one semantic activity lifecycle [0.59ms]
+(pass) LLM semantic activity > restarts a helper stream once after a bounded first-byte stall [23.88ms]
+(pass) LLM semantic activity > settles a non-replayable helper stream on its first bounded timeout [21.06ms]
+(pass) LLM semantic activity > recovers through the observed idle, network, idle transient sequence [46.54ms]
+(pass) LLM semantic activity > settles transport-only idle after the first-byte retry budget [47.73ms]
+(pass) LLM semantic activity > settles bracket-only reasoning framing through the semantic idle contract [53.59ms]
+(pass) LLM semantic activity > settles repeated first-byte stalls after its one retry budget [42.53ms]
+(pass) LLM semantic activity > terminates a typed missing Provider credential after one attempt [0.32ms]
+(pass) LLM semantic activity > lets the idle authority preempt an immediately resolving no-op provider stream [31.93ms]
+(pass) LLM semantic activity > retries an attempt whose transport emits only repeated no-op first-byte observations [31.34ms]
+(pass) LLM semantic activity > keeps one attempt alive while nonempty semantic deltas arrive inside the idle window [55.54ms]
+(pass) LLM semantic activity > classifies the observed OpenAI socket closure as network and recovers on the next attempt [0.74ms]
+(pass) LLM semantic activity > preserves the explicit failure contract through SDK response wrappers [1.11ms]
+(pass) LLM semantic activity > classifies only accepted nonempty chunk payloads as semantic progress [0.14ms]
+
+test\stream-overload-recovery.test.ts:
+(pass) a metadata-started SDK overload recovers through one activity and two streaming requests [116.73ms]
+
+1 tests failed:
+(fail) stream diagnostics use structured redaction and retain ordinary coordinates [0.72ms]
+
+ 32 pass
+ 1 fail
+ 92 expect() calls
+Ran 33 tests across 3 files. [1.61s]

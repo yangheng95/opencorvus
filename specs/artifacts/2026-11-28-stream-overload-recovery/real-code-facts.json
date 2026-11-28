@@ -1,0 +1,127 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hVYtfOy07LweHRbtXreD",
+  "scope": "actual new code executed independently; no UI automation",
+  "unitRun": {
+    "command": [
+      "python",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "reconciliation_tool",
+      "-p",
+      "test_reconcile.py",
+      "-v"
+    ],
+    "exitCode": 0,
+    "stdout": "",
+    "stderr": "test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\r\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\r\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\r\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\r\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\r\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\r\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\r\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\r\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\r\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 10 tests in 2.364s\r\n\r\nOK\r\n"
+  },
+  "realSourceRun": {
+    "command": [
+      "python",
+      "-B",
+      "reconciliation_tool/reconcile.py",
+      "settlement-review.csv"
+    ],
+    "exitCode": 0,
+    "stdout": "{\"record_count\": 6, \"net_amount\": \"17.65\", \"groups\": [{\"type\": \"普通订单\", \"record_count\": 3, \"net_amount\": \"23.65\"}, {\"type\": \"退款\", \"record_count\": 2, \"net_amount\": \"-6.00\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n",
+    "stderr": ""
+  },
+  "realSourceResult": {
+    "record_count": 6,
+    "net_amount": "17.65",
+    "groups": [
+      {
+        "type": "普通订单",
+        "record_count": 3,
+        "net_amount": "23.65"
+      },
+      {
+        "type": "退款",
+        "record_count": 2,
+        "net_amount": "-6.00"
+      },
+      {
+        "type": "免费样品",
+        "record_count": 1,
+        "net_amount": "0.00"
+      }
+    ]
+  },
+  "additionalPositiveContracts": [
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\BOM引号.csv"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"record_count\": 4, \"net_amount\": \"0.27\", \"groups\": [{\"type\": \"华北,普通\", \"record_count\": 2, \"net_amount\": \"0.30\"}, {\"type\": \"退款\", \"record_count\": 1, \"net_amount\": \"-0.03\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\错误合同.csv"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 3, \"field\": \"金额\"}\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\错误合同.csv"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额必须为有限十进制数，实际值为 'abc'\", \"row\": 3, \"field\": \"金额\"}\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\错误合同.csv"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额必须为有限十进制数，实际值为 'NaN'\", \"row\": 3, \"field\": \"金额\"}\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\错误合同.csv"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额必须为有限十进制数，实际值为 'Infinity'\", \"row\": 3, \"field\": \"金额\"}\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-B",
+        "reconciliation_tool/reconcile.py",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-code-contract-eixii7r8\\错误合同.csv"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额必须为有限十进制数，实际值为 '-Infinity'\", \"row\": 3, \"field\": \"金额\"}\r\n"
+    }
+  ],
+  "newFiles": [
+    "README.md",
+    "reconcile.py",
+    "test_reconcile.py"
+  ]
+}

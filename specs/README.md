@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [流式过载错误与恢复](records/2026-11/2026-11-28-stream-overload-recovery.md)
 - [Excel金额精度与数值类型](records/2026-11/2026-11-28-spreadsheet-number-formats.md)
 - [对话搜索与附件预览体验](records/2026-11/2026-11-28-search-preview-usability.md)
 - [横向图中文分类完整呈现](records/2026-11/2026-11-28-horizontal-chart-labels.md)

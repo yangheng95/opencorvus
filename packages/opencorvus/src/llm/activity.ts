@@ -52,6 +52,7 @@ export type ErrorClass =
   | "server_5xx"
   | "stream_protocol"
   | "provider_stream_error"
+  | "provider_overload"
   | "client_4xx"
   | "request_timeout"
   | "payload_too_large"
@@ -134,6 +135,12 @@ export function chunkHeartbeatKind(chunk: Record<string, unknown>): HeartbeatKin
   }
 }
 
+/** Replay safety is distinct from semantic liveness: source and unknown frames
+ * can already reach consumers without refreshing the semantic idle monitor. */
+export function chunkRequiresReplayProtection(chunk: Record<string, unknown>): boolean {
+  return chunk.type !== "start" && chunk.type !== "start-step" && chunk.type !== "error"
+}
+
 /** Any of these counts as "first byte received" for the monitor handoff. */
 const HEARTBEAT_FIRST_BYTE: ReadonlySet<HeartbeatKind> = new Set([
   "first-byte",
@@ -192,6 +199,8 @@ export interface ClassifyContext {
   httpStatus?: number
   bodyHead?: string
   abortReason?: unknown
+  /** A current attempt's conservative output/side-effect observation. */
+  replayUnsafe?: boolean
 }
 
 export interface LLMActivityPolicy {
@@ -258,6 +267,8 @@ export interface LLMActivityRun {
   signal: AbortSignal
   /** Refresh liveness on every real upstream event. */
   bump(kind: HeartbeatKind): void
+  /** Record actual or potentially published output without inventing a heartbeat. */
+  markReplayUnsafe(): void
   /** Suspend idle monitoring (e.g. while a long synchronous tool call runs).
    *  Distinct owners nest; acquiring the same owner again is idempotent.
    *  Pair each owner with one matching resume(). */
@@ -304,10 +315,13 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   if (isHostProcessingFault(err)) return "host_fault"
   if (ProviderAuthRequiredError.isInstance(err)) return "auth_required"
 
-  // Semantic failures delivered inside a stream are not HTTP failures. Replaying
-  // them may repeat already consumed output, so retain a distinct terminal class.
+  // Stream errors are not HTTP failures. A declared temporary overload can
+  // recover only when this attempt has not exposed output or side effects.
   const streamError = ProviderError.parseStreamError(err)
-  if (streamError) return streamError.type === "context_overflow" ? "context_overflow" : "provider_stream_error"
+  if (streamError) {
+    if (streamError.type === "context_overflow") return "context_overflow"
+    return streamError.isRetryable && ctx.replayUnsafe === false ? "provider_overload" : "provider_stream_error"
+  }
 
   // HTTP status — APICallError carries it directly; ctx.httpStatus is the
   // explicit override path for callers that already extracted it.
@@ -396,6 +410,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
 const RETRYABLE_CLASSES: ReadonlySet<ErrorClass> = new Set<ErrorClass>([
   "rate_limit",
   "server_5xx",
+  "provider_overload",
   "network",
   "tls",
   "stream_protocol",
@@ -413,6 +428,7 @@ function backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number): 
     tls: 1_000,
     network: 1_000,
     server_5xx: 2_000,
+    provider_overload: 2_000,
     stream_protocol: 1_500,
     idle: 1_000,
     first_byte: 1_000,
@@ -644,6 +660,7 @@ export async function withLLMActivity<T>(
         firstByteCtrl.abort(makeAbortReason("first_byte", `LLMActivity first byte > ${policy.firstByteMs}ms`))
       }, policy.firstByteMs)
       let firstByteSeen = false
+      let replayUnsafe = false
 
       // Held in a 1-element holder so TypeScript narrowing inside the inner
       // closures (bump/pause/resume) doesn't collapse the type to null after
@@ -693,6 +710,9 @@ export async function withLLMActivity<T>(
         id,
         signal: composed,
         attempt,
+        markReplayUnsafe() {
+          if (!terminalEmitted) replayUnsafe = true
+        },
         bump: (kind: HeartbeatKind) => {
           if (terminalEmitted) return
           if (kind === "first-byte" && firstByteSeen) return
@@ -779,6 +799,7 @@ export async function withLLMActivity<T>(
           httpStatus: apiErr?.statusCode,
           bodyHead: typeof apiErr?.responseBody === "string" ? apiErr.responseBody.slice(0, 1024) : undefined,
           abortReason: composedReason,
+          replayUnsafe,
         })
 
         const remain = remainingTotalMs()
@@ -885,6 +906,7 @@ export function collectLLMText(input: CollectLLMTextInput): Promise<string> {
         run.bump("first-byte")
         run.signal.throwIfAborted()
         if (chunk.type === "error") throw chunk.error
+        if (chunkRequiresReplayProtection(chunk)) run.markReplayUnsafe()
         const heartbeat = chunkHeartbeatKind(chunk)
         if (heartbeat) run.bump(heartbeat)
         if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue

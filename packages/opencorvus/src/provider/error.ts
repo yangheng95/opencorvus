@@ -400,7 +400,7 @@ export namespace ProviderError {
     | {
         type: "api_error"
         message: string
-        isRetryable: false
+        isRetryable: boolean
         responseBody: string
       }
 
@@ -452,7 +452,11 @@ export namespace ProviderError {
     return {
       type: "api_error",
       message: redactSensitiveProviderText(decoded.message ?? decoded.code ?? decoded.type!),
-      isRetryable: false,
+      // This is a declared protocol code, not a match on the human message.
+      // The activity owner still decides whether its attempt can be replayed.
+      isRetryable:
+        decoded.code === "server_is_overloaded" &&
+        (decoded.type === undefined || decoded.type === "service_unavailable_error"),
       responseBody,
     }
   }

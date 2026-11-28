@@ -1,0 +1,65 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\provider-stream-error.test.ts:
+(pass) typed nested and flat stream events expose Provider message and code [3.18ms]
+(pass) actual overload maps to a readable APIError with its diagnostic body [1.86ms]
+(pass) SDK stream overload retains its typed Provider diagnostic and redacted source payload [1.39ms]
+(pass) SDK context code reaches the current overflow recovery classification [0.44ms]
+(pass) SDK validation wrappers retain typed Provider diagnostics with structural redaction [0.88ms]
+(pass) ordinary SDK value validation retains its explicit Unknown error contract [0.25ms]
+(pass) SDK-wrapped context errors retain overflow classification and diagnostic body [0.26ms]
+(pass) actual SDK preserves nested error packets without sequence metadata before output [47.14ms]
+(pass) actual SDK preserves nested error packets without sequence metadata after output [8.71ms]
+(pass) actual SDK preserves flat error packets without sequence metadata before output [5.63ms]
+(pass) actual SDK preserves flat error packets without sequence metadata after output [5.57ms]
+(pass) real SDK HTTP errors before output enter the canonical Provider error contract [8.29ms]
+(pass) real SDK HTTP errors after output enter the canonical Provider error contract [5.80ms]
+(pass) stream diagnostics use structured redaction and retain ordinary coordinates [0.23ms]
+(pass) flat quota and context failures retain their explicit contracts [0.19ms]
+(pass) consumed output followed by a raw Provider error settles as an explicit failed activity [3.34ms]
+(pass) consumed output followed by a SDK Provider error settles as an explicit failed activity [0.59ms]
+(pass) consumed output followed by a SDK validation Provider error settles as an explicit failed activity [0.35ms]
+
+test\llm\activity.test.ts:
+(pass) LLM semantic activity > collects streamed helper text through one semantic activity lifecycle [0.52ms]
+(pass) LLM semantic activity > restarts a helper stream once after a bounded first-byte stall [21.69ms]
+(pass) LLM semantic activity > settles a non-replayable helper stream on its first bounded timeout [21.12ms]
+(pass) LLM semantic activity > recovers through the observed idle, network, idle transient sequence [43.23ms]
+(pass) LLM semantic activity > settles transport-only idle after the first-byte retry budget [63.10ms]
+(pass) LLM semantic activity > settles bracket-only reasoning framing through the semantic idle contract [44.84ms]
+(pass) LLM semantic activity > settles repeated first-byte stalls after its one retry budget [42.94ms]
+(pass) LLM semantic activity > terminates a typed missing Provider credential after one attempt [0.46ms]
+(pass) LLM semantic activity > lets the idle authority preempt an immediately resolving no-op provider stream [30.98ms]
+(pass) LLM semantic activity > retries an attempt whose transport emits only repeated no-op first-byte observations [31.92ms]
+(pass) LLM semantic activity > keeps one attempt alive while nonempty semantic deltas arrive inside the idle window [55.33ms]
+(pass) LLM semantic activity > classifies the observed OpenAI socket closure as network and recovers on the next attempt [0.65ms]
+(pass) LLM semantic activity > preserves the explicit failure contract through SDK response wrappers [0.40ms]
+(pass) LLM semantic activity > classifies only accepted nonempty chunk payloads as semantic progress [0.08ms]
+
+test\stream-overload-recovery.test.ts:
+(pass) a metadata-started SDK overload recovers through one activity and two streaming requests [65.34ms]
+(pass) consumed text-delta retains its original Provider failure and one terminal occurrence [0.79ms]
+(pass) consumed reasoning-start retains its original Provider failure and one terminal occurrence [0.26ms]
+(pass) consumed source retains its original Provider failure and one terminal occurrence [0.22ms]
+(pass) consumed file retains its original Provider failure and one terminal occurrence [0.15ms]
+(pass) consumed tool-input-start retains its original Provider failure and one terminal occurrence [0.22ms]
+(pass) consumed raw retains its original Provider failure and one terminal occurrence [0.21ms]
+(pass) consumed future-provider-frame retains its original Provider failure and one terminal occurrence [0.19ms]
+(pass) the declared overload settles with its exact two-attempt budget [0.66ms]
+(pass) an external cancellation during overload backoff retains its initiating cause [0.52ms]
+(pass) a non-replayable caller settles the transient code under its original zero-retry policy [0.32ms]
+(pass) an executor's real side-effect proof protects its unique completed effect [0.27ms]
+(pass) parallel activities retain independent retry boundaries and original text [0.72ms]
+
+test\session\processor-llm-activity-retry.test.ts:
+(pass) SessionProcessor semantic LLM activity retry > retries a text start whose committed publication outlives its physical owner [3647.19ms]
+(pass) SessionProcessor semantic LLM activity retry > retries a reasoning start whose committed publication outlives its physical owner [2751.78ms]
+(pass) SessionProcessor semantic LLM activity retry > persists one recovered answer after the observed idle, network, idle sequence [1861.92ms]
+(pass) SessionProcessor semantic LLM activity retry > retries after Tool input chunks that do not mutate the pending draft [2753.28ms]
+(pass) SessionProcessor semantic LLM activity retry > recovers a parked stream after reasoning-end under the Session subscriber set [3196.55ms]
+(pass) SessionProcessor semantic LLM activity retry > an aborted reasoning stream settles its delayed delta publication and durable reasoning part [2438.77ms]
+
+ 51 pass
+ 0 fail
+ 140 expect() calls
+Ran 51 tests across 4 files. [21.99s]

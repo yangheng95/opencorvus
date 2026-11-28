@@ -1,0 +1,24 @@
+{
+  "status": "read actual immutable activity receipts",
+  "failedMessage": "msg_g0VcHSKdU0083SOKzFx7",
+  "failedActivity": [
+    {
+      "id": "act_g0VcHSKsv00McqrDbTyK",
+      "assistant_message_id": "msg_g0VcHSKdU0083SOKzFx7",
+      "time_created": 1795878301901,
+      "outcome_id": "prt_hksh0YEmJkog8TbOmWk5",
+      "data": {
+        "outcome": "failed",
+        "attempt_count": 1,
+        "error_class": "provider_stream_error",
+        "error": {
+          "name": "AI_StreamProviderError",
+          "message": "Our servers are currently overloaded. Please try again later."
+        }
+      }
+    }
+  ],
+  "originalSessionActivityRequests": 19,
+  "settledOriginalSessionActivities": 19,
+  "scope": "one actual standalone conversation occurrence;not fresh Task/Mission/restart acceptance"
+}

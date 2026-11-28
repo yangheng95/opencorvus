@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "service": {
+    "label": "run185",
+    "originalExecHandle": 2874,
+    "originalJoinedExitCode": 0,
+    "processReceipt": {
+      "pid": 30416,
+      "label": "run185",
+      "state": "exited",
+      "startedAt": 1795881351175,
+      "exitCode": 0,
+      "finishedAt": 1795881849763
+    },
+    "port": 51776,
+    "retired": true,
+    "pairedCleanup": "passed",
+    "providerDrain": {
+      "startedAt": 1795881849531,
+      "settledAt": 1795881849532,
+      "allReadersSettled": true
+    }
+  },
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  },
+  "requests": 17,
+  "page": {
+    "tabId": "241805578",
+    "remaining": []
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "checks": {
+    "focused": {
+      "originalHandle": 78939,
+      "exitCode": 0,
+      "cases": 51,
+      "assertions": 140
+    },
+    "coreTypecheck": {
+      "originalHandle": 73324,
+      "exitCode": 0
+    }
+  },
+  "boundary": "no natural external overload in the new real coding task; backend SDK overload recovery verified separately"
+}

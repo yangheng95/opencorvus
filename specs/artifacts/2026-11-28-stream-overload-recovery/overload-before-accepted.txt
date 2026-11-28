@@ -1,0 +1,45 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\stream-overload-recovery.test.ts:
+786 |         //   1. cls was never granted retryability (client_4xx, context_overflow, unknown, …)
+787 |         //   2. we've exhausted maxRetries[cls] / .default
+788 |         //   3. total deadline has 0 budget left → upgrade cls to total_timeout
+789 |         if (!policy.isRetryable(cls)) {
+790 |           emitTerminal("failed", cls, err)
+791 |           throw new LLMActivityError(cls, attempt, err)
+                      ^
+LLMActivityError: LLMActivity failed cls=provider_stream_error attempts=0
+      cls: "provider_stream_error",
+ attempts: 0,
+
+      at withLLMActivity (D:\myhexin-local\opencorvus\packages\opencorvus\src\llm\activity.ts:791:17)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\stream-overload-recovery.test.ts:57:24)
+
+8068 | 	const code = getStringOrNumber(details.code) ?? getStringOrNumber(outer.code);
+8069 | 	const explicitStatusCode = getHttpStatusCode(details.statusCode) ?? getHttpStatusCode(outer.statusCode) ?? getHttpStatusCode(details.status_code) ?? getHttpStatusCode(outer.status_code) ?? getHttpStatusCode(details.status) ?? getHttpStatusCode(outer.status) ?? getHttpStatusCode(details.code) ?? getHttpStatusCode(outer.code);
+8070 | 	const messageMetadata = inferExactMessageMetadata(details.message);
+8071 | 	const statusCode = explicitStatusCode ?? messageMetadata?.statusCode;
+8072 | 	const explicitRetryability = getBoolean(details.isRetryable) ?? getBoolean(outer.isRetryable) ?? getBoolean(details.is_retryable) ?? getBoolean(outer.is_retryable);
+8073 | 	return new StreamProviderError({
+               ^
+AI_StreamProviderError: Model capacity is temporarily unavailable.
+      cause: undefined,
+       type: "service_unavailable_error",
+ statusCode: 503,
+ isRetryable: true,
+       data: {
+  type: "error",
+  sequence_number: 2,
+  error: [Object ...],
+},
+ vercel.ai.error: true,
+ vercel.ai.error.AI_StreamProviderError: true,
+       code: "server_is_overloaded"
+
+      at normalizeStreamProviderError (D:\myhexin-local\opencorvus\node_modules\.bun\ai@7.0.138+fd89d974ba0fd62b\node_modules\ai\dist\index.js:8073:9)
+      at transform (D:\myhexin-local\opencorvus\node_modules\.bun\ai@7.0.138+fd89d974ba0fd62b\node_modules\ai\dist\index.js:8286:13)
+(fail) a metadata-started SDK overload recovers through one activity and two streaming requests [138.44ms]
+
+ 0 pass
+ 1 fail
+Ran 1 test across 1 file. [925.00ms]
