@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "trigger": "native desktop menu item 北仓接班复核卡.pptx",
+  "path": "C:\\Users\\hengu\\Downloads\\北仓接班复核卡.pptx",
+  "bytes": 11213,
+  "canonicalSource": "byte for byte equal",
+  "observation": "CUA download event wait timed out; actual native download completed and original bytes verified from browser download destination."
+}

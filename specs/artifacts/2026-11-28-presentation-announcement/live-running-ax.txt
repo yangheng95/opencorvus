@@ -1,0 +1,22 @@
+Browser tab: 241805520, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
++											189 image 执行中
++										190 image 执行中
+~						169 container Description: 执行中, ID: taskStatus
+~							170 text 执行中
++							191 container
++								192 container
++									193 text 用户
++									194 container
++										195 text 请只读当前项目的 settlement-review.csv，为接班同事制作一页中文、16:9、可编辑 PowerPoint 文件“北仓接班核对.pptx”。这页需要清楚列出全部六条原记录的编号、类型和原带符号金额，并显示普通订单、退款、免费样品各类记录数与金额小计，以及全量记录数和净额。金额保留两位小数、负号和零；用简洁清楚的版面，注明原文件来源和币种、成本未提供的结论边界。检查实际渲染后交付可下载源文件。 你本人直接完成，不创建任务或专家团，不委派，不执行项目脚本，不修改原始文件或以前交付的文件。
++									196 button 复制消息
++									197 text 11月28日 20:15
++								198 container
++									199 text work
++									200 text 8 秒
++									201 text 我会先读取原始 CSV，逐条核对六条记录及分类、全量合计，再制作一页可编辑 PowerPoint，检查实际渲染后交付；不会修改源文件或以前交付的文件。
++									202 button (collapsed) Description: 2 次操作 · 加载技能 · 1 个正在接收参数, Secondary Actions: Expand
++										203 text 2 次操作
++										204 text 加载技能
++										205 text 1 个正在接收参数
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

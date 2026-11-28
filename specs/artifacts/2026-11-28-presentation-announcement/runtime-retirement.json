@@ -1,0 +1,72 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run171",
+      "originalExecHandle": 8071,
+      "joinedExitCode": 0,
+      "requests": 16,
+      "providerDrain": {
+        "startedAt": 1795868778479,
+        "settledAt": 1795868778479,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    },
+    {
+      "label": "run172",
+      "originalExecHandle": 94728,
+      "joinedExitCode": 0,
+      "requests": 19,
+      "providerDrain": {
+        "startedAt": 1795869312124,
+        "settledAt": 1795869312124,
+        "allReadersSettled": true
+      },
+      "credentialCleanup": "passed",
+      "officePackageVerification": {
+        "status": "passed",
+        "managedFiles": 5,
+        "runtimeVersion": "1.0.158"
+      }
+    }
+  ],
+  "port51776": "retired",
+  "ownedTabs": {
+    "ownedIDs": [
+      "241805520",
+      "241805523"
+    ],
+    "remaining": [],
+    "scope": "Only this batch owned tabs;unbound old tabs unchanged."
+  },
+  "validation": {
+    "overlayTypes": "original91447joined0",
+    "normalBuild": "original53513joined0;7524modules;1m19;renderer public surface passed",
+    "language": "2locales3432keys",
+    "docs": "354ops26groups",
+    "architecture": "20documents",
+    "business": "baseline14messages11365B;candidate17messages11213B;bothstop",
+    "actualDownload": "11213B exact canonical bytes;CUA event timed out but real browser file completed"
+  },
+  "protection": {
+    "projectFiles": 23,
+    "oldRows": 3727,
+    "oldPublicArtifacts": 69,
+    "oldSpreadsheets": 6,
+    "oldInputs": 8,
+    "completedTasks": 2,
+    "taskReferenceRows": 23,
+    "originalCSVBytes": 59
+  },
+  "limits": [
+    "Actual screen reader speech and media playback were not exercised.",
+    "Existing horizontal native chart crowded labels and semantic-body scrolling remain existing limitations.",
+    "Initial text height required natural author revisions;not single-attempt authoring."
+  ]
+}

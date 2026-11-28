@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "sessionID": "ses_-zUNjB4HKzzbE7ur9gJb",
+  "artifactID": "art_g0VcGq5SI00ho6rjj2UR",
+  "finish": "stop",
+  "messageCount": 17,
+  "source": {
+    "sha": "f3b15f56f9177febc454c735fd2c3dffa05538a791dab5a02154cf18060ad028",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f3b15f56f9177febc454c735fd2c3dffa05538a791dab5a02154cf18060ad028.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 11213,
+    "filename": "北仓接班复核卡.pptx"
+  },
+  "renders": [
+    {
+      "sha": "f8c0dbf41346fd8d6575e8bd39eb67bc333b774b1f89d07c16cca27f0077f8be",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f8c0dbf41346fd8d6575e8bd39eb67bc333b774b1f89d07c16cca27f0077f8be.png",
+      "mime": "image/png",
+      "size": 129631,
+      "filename": "slide-1.png"
+    }
+  ],
+  "rowCount": 6,
+  "net": "17.65",
+  "groups": {
+    "普通订单": {
+      "count": 3,
+      "amount": "23.65"
+    },
+    "退款": {
+      "count": 2,
+      "amount": "-6.00"
+    },
+    "免费样品": {
+      "count": 1,
+      "amount": "0.00"
+    }
+  },
+  "nativeTexts": [
+    "北仓接班复核卡",
+    "6 条原始记录完整保留 · 逐条与分类汇总核对一致",
+    "记录编号",
+    "原始类型",
+    "原带符号金额",
+    "分类核对｜记录数 / 金额小计",
+    "N01",
+    "N02",
+    "N03",
+    "N04",
+    "N05",
+    "N06",
+    "普通订单",
+    "退款",
+    "免费样品",
+    "普通订单",
+    "退款",
+    "普通订单",
+    "15.20",
+    "-4.85",
+    "0.00",
+    "6.35",
+    "-1.15",
+    "2.10",
+    "普通订单  3 条 / 23.65",
+    "退款  2 条 / -6.00",
+    "免费样品  1 条 / 0.00",
+    "退款按负数计入净额；",
+    "零金额样品仍计为 1 条记录。",
+    "全量记录数  6 条",
+    "带符号净额  17.65",
+    "核对：3 + 2 + 1 = 6 条；23.65 - 6.00 + 0.00 = 17.65，与逐条加总一致。",
+    "来源：settlement-review.csv｜币种、成本未提供；不推断币种，带符号净额不等于利润。"
+  ],
+  "scope": "Real candidate business/source/public payload; native UI personally reviewed separately."
+}

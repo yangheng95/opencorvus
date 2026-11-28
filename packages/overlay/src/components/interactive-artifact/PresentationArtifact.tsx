@@ -5,6 +5,7 @@ import "./PresentationArtifact.css"
 import { createEffect, createSignal, For, Show, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
+import { createAnimationFrameScheduler, type AnimationFrameScheduler } from "../../utils/animation-frame"
 import { FilePart } from "../FilePart"
 import { StaticTextPart } from "../TextPart"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -43,6 +44,8 @@ export function PresentationArtifact(props: {
   let deck: RevealApi | undefined
   let observer: ResizeObserver | undefined
   let labelObserver: MutationObserver | undefined
+  let contentObserver: MutationObserver | undefined
+  let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   const [initialized, setInitialized] = createSignal(false)
   const [notesVisible, setNotesVisible] = createSignal(false)
@@ -146,6 +149,11 @@ export function PresentationArtifact(props: {
       margin: 0.06,
     })
     deck = currentDeck
+    const syncContent = createAnimationFrameScheduler(() => {
+      if (deck !== currentDeck || !initialized() || !host?.isConnected) return
+      currentDeck.syncSlideAccessibility()
+    })
+    contentSync = syncContent
     currentDeck.on("slidechanged", resetNotesScroll)
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
@@ -154,6 +162,12 @@ export function PresentationArtifact(props: {
       setInitialized(true)
       host.dataset.ready = "true"
       localizeDeck()
+      contentObserver = new MutationObserver((records) => {
+        const slide = currentDeck.getCurrentSlide()
+        if (slide && records.some((record) => slide.contains(record.target))) syncContent.schedule()
+      })
+      contentObserver.observe(currentDeck.getSlidesElement(), { childList: true, subtree: true, characterData: true })
+      syncContent.schedule()
       // Native jump/help panels are appended here; slide navigation replaces
       // only the number link. Descendant text/attribute writes are not watched.
       labelObserver = new MutationObserver(localizeDeck)
@@ -166,6 +180,10 @@ export function PresentationArtifact(props: {
 
   onCleanup(() => {
     setInitialized(false)
+    contentObserver?.disconnect()
+    contentObserver = undefined
+    contentSync?.cancel()
+    contentSync = undefined
     labelObserver?.disconnect()
     labelObserver = undefined
     observer?.disconnect()

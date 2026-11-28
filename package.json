@@ -212,6 +212,7 @@
     "@codemirror/search@6.7.1": "patches/@codemirror%2Fsearch@6.7.1.patch",
     "vega-scale@8.1.2": "patches/vega-scale@8.1.2.patch",
     "vega-scenegraph@5.2.1": "patches/vega-scenegraph@5.2.1.patch",
-    "vega-embed@7.1.0": "patches/vega-embed@7.1.0.patch"
+    "vega-embed@7.1.0": "patches/vega-embed@7.1.0.patch",
+    "reveal.js@6.0.1": "patches/reveal.js@6.0.1.patch"
   }
 }

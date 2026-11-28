@@ -1,0 +1,14 @@
+Browser tab: 241805520, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 226-227
+~									200 text 4 分 14 秒
+~									223 button (collapsed) Description: 7 次操作 · 加载技能 · 1 次失败, Secondary Actions: Expand
+~										225 text 7 次操作
+~										224 text 加载技能
++										229 text work-artifacts · references/review.md
++									230 text 最终版本已通过校验。我已检查实际渲染：六条明细、负数与零金额、分类小计、全量净额及来源说明均清晰完整，没有文字溢出。现在交付一页 16:9 的可编辑 PowerPoint 源文件。
++									231 button (collapsed) Description: 交付工作文件 · 北仓接班复核卡 · 1 个执行中, Secondary Actions: Expand
++										232 text 交付工作文件
++										233 text 北仓接班复核卡
++										234 text 1 个执行中
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

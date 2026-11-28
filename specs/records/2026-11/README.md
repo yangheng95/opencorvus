@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [演示初始阅读播报随内容更新](2026-11-28-presentation-announcement.md)
 - [北仓结算演示文稿真实交付](2026-11-28-north-settlement-pptx.md)
 - [有限复合值的真实模型声明](2026-11-28-finite-composite-domain.md)
 - [PDF整页阅读与缩放](2026-11-28-pdf-fit-page.md)

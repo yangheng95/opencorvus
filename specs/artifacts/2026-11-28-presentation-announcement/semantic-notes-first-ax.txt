@@ -1,0 +1,9 @@
+Browser tab: 241805523, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_hWAXx5CQRhEtgAADNtfz&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cproject&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 270
+~												247 checkbox 讲者备注, Value: 1
++												310 link Description: 第 1 页，共 3 页, Value: 127.0.0.1:51776/ui/?sessionID=ses_hWAXx5CQRhEtgAADNtfz&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cproject&experience=work#/
++												311 container 讲者备注
++													312 text 讲者备注
++													313 text 这一页先统一交接双方的统计口径。本次完整读取了当前的 sales.csv、summary.json 和销售报告.md。CSV 有五条数据记录，金额依次为10.10、20.20、负2.05、0.00和7.35，相加得到35.60，与JSON和报告一致。五笔指五条记录，不是去重后的订单编号数。A003备注为退款，负金额抵减合计，但仍计一笔；A004备注为免费样品，金额为零，不增加净金额，也仍计一笔。报告记载使用Decimal精确累加，并在总计和区域输出时分别按ROUND_HALF_UP保留两位；这里是在复述报告，不代表检查了脚本实现。报告表头虽写元，但未明确具体币种，三个文件也没有业务期间，因此讲解时不补写人民币、月份或年度。
+The focused UI element is 247 checkbox 讲者备注, Value: 1

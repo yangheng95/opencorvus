@@ -1,0 +1,44 @@
+Browser tab: 241805520, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 189-193
++											189 image 执行中
++										190 image 执行中
+~						169 container Description: 执行中, ID: taskStatus
+~							170 text 执行中
++							191 container
++								192 container
++									193 text 用户
++									194 container
++										195 text 请只读当前项目的 settlement-review.csv，为接班同事制作一页中文、16:9、可编辑 PowerPoint 文件“北仓接班复核卡.pptx”。这页需要清楚列出全部六条原记录的编号、类型和原带符号金额，并显示普通订单、退款、免费样品各类记录数与金额小计，以及全量记录数和净额。金额保留两位小数、负号和零；用简洁清楚的版面，注明原文件来源和币种、成本未提供的结论边界。检查实际渲染后交付可下载源文件。 你本人直接完成，不创建任务或专家团，不委派，不执行项目脚本，不修改原始文件或以前交付的文件。
++									196 button 复制消息
++									197 text 11月28日 20:28
++								198 container
++									199 text work
++									200 text 2 分 20 秒
++									201 container
++										202 text 我会先只读  settlement-review.csv ，核对逐条记录、分类小计和全量净额，再制作一页可编辑复核卡，检查实际渲染后交付源文件。
++									203 button (collapsed) Description: 加载技能 · work-artifacts, Secondary Actions: Expand
++										204 text 加载技能
++										205 text work-artifacts
++										206 image
++									207 button (collapsed) Description: 3 次操作 · 加载技能, Secondary Actions: Expand
++										208 text 3 次操作
++										209 text 加载技能
++										210 text work-artifacts · references/office-presentation.md
++										211 image
++									212 container 来源
++										213 button 打开来源文件: settlement-review.csv
++										214 button 查看保存摘录：settlement-review.csv
++										215 button 复制来源位置：settlement-review.csv
++									216 text 原文件确有六条记录：普通订单 3 条、小计 23.65；退款 2 条、小计 -6.00；免费样品 1 条、小计 0.00。逐条加总与分类小计加总均为 17.65。接下来将六条明细与分类汇总并排排版，并注明净额不代表利润。
++									217 button (collapsed) Description: 3 次操作 · 校验文件与预览 · 1 次失败, Secondary Actions: Expand
++										218 text 3 次操作
++										219 text 校验文件与预览
++										220 text 工具操作未完成
++										221 text 1 次失败
++									222 text 初次校验发现文本框高度不足，尚未进入渲染检查。我会扩大文本框、调整排版留白，再重新校验和检查预览；数据内容保持不变。
++									223 button (collapsed) Description: 生成工作文件 · 北仓接班复核卡.pptx, Secondary Actions: Expand
++										224 text 生成工作文件
++										225 text 北仓接班复核卡.pptx
++										226 image
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

@@ -1,0 +1,305 @@
+Browser tab: 241805523, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_hWAXx5CQRhEtgAADNtfz&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cproject&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_hWAXx5CQRhEtgAADNtfz&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cproject&experience=work
+	1 container
+		2 container overlayAppHost
+			3 container titlebar
+				4 button (expanded) Description: Hide sidebar, Secondary Actions: Collapse
+				7 menu bar Description: OpenCorvus, ID: menubar-cl-1
+					64 (collapsed) Description: File, ID: menubar-cl-1-menubar-menu-cl-599-trigger, Secondary Actions: Expand
+					65 (collapsed) Description: Edit, ID: menubar-cl-1-menubar-menu-cl-601-trigger, Secondary Actions: Expand
+					66 (collapsed) Description: View, ID: menubar-cl-1-menubar-menu-cl-603-trigger, Secondary Actions: Expand
+					67 (collapsed) Description: Help, ID: menubar-cl-1-menubar-menu-cl-605-trigger, Secondary Actions: Expand
+			12 container panelBody
+				13 container Description: Chat shortcuts, ID: workspaceNavigation
+					14 container Chat shortcuts
+						15 button Chats
+						16 button Tasks
+						17 button Scheduled
+						18 button Expert Squads
+						19 pop up button (collapsed) Description: More, ID: dropdownmenu-cl-142-trigger, Secondary Actions: Expand
+						20 button Settings
+					21 button About
+					22 pop up button (collapsed) Description: OpenCorvus menu, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+				68 container workspacePageStack
+					69 container leftActivityShell
+						70 container workspaceContextbar
+							71 link Description: OpenCorvus homepage, Value: opencorvus.com/
+							72 button Search projects, chats, work, or commands
+							73 button (collapsed) Description: Mailbox, Secondary Actions: Expand
+						74 container sidebar
+							75 container workLedgerPanel
+								76 container Chat navigation
+									77 button New chat
+								78 container workLedgerProjectsScroll
+									79 heading Projects, Value: 2
+										80 text Projects
+									81 button Locate current work
+									82 pop up button (collapsed) Description: Organize sidebar, ID: dropdownmenu-cl-22-trigger, Secondary Actions: Expand
+									83 pop up button (collapsed) Description: Create project, ID: dropdownmenu-cl-25-trigger, Secondary Actions: Expand
+									84 container
+										85 container
+											86 button (expanded) Description: Collapse memory-handoff-north, Secondary Actions: Collapse
+											87 button Open project: memory-handoff-north
+										88 container cl-248
+											89 container
+												90 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+												91 button 北仓接班复核卡
+												92 image Running
+												93 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-260-trigger, Secondary Actions: Expand
+											94 container
+												95 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+												96 button 北仓接班核对
+												97 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-266-trigger, Secondary Actions: Expand
+											98 container
+												99 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+												100 button 北仓结算内侧标签图
+												101 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-272-trigger, Secondary Actions: Expand
+											102 container
+												103 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+												104 button 北仓结算交接简报
+												105 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-278-trigger, Secondary Actions: Expand
+											106 container
+												107 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+												108 button 结算说明停止操作复核
+												109 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-284-trigger, Secondary Actions: Expand
+											110 button (collapsed) Description: Show 25 more · memory-handoff-north, Secondary Actions: Expand
+										111 container
+											112 button (expanded) Description: Collapse Anonymous 7acefb, Secondary Actions: Collapse
+											113 button Open project: Anonymous 7acefb
+										114 container
+											115 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											116 button 170. Reply with OK.
+											117 pop up button (collapsed, opacity: 0) Description: More actions for 170. Reply with OK., ID: dropdownmenu-cl-298-trigger, Secondary Actions: Expand
+										118 container
+											119 button (expanded) Description: Collapse Anonymous 19975b, Secondary Actions: Collapse
+											120 button Open project: Anonymous 19975b
+										121 container
+											122 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											123 button 169. Reply with OK.
+											124 pop up button (collapsed, opacity: 0) Description: More actions for 169. Reply with OK., ID: dropdownmenu-cl-312-trigger, Secondary Actions: Expand
+										125 container
+											126 button (expanded) Description: Collapse Anonymous 800818, Secondary Actions: Collapse
+											127 button Open project: Anonymous 800818
+										128 container
+											129 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											130 button 168. Reply with OK.
+											131 pop up button (collapsed, opacity: 0) Description: More actions for 168. Reply with OK., ID: dropdownmenu-cl-326-trigger, Secondary Actions: Expand
+										132 container
+											133 button (expanded) Description: Collapse Anonymous 50fd01, Secondary Actions: Collapse
+											134 button Open project: Anonymous 50fd01
+										135 container
+											136 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											137 button 167. Reply with OK.
+											138 pop up button (collapsed, opacity: 0) Description: More actions for 167. Reply with OK., ID: dropdownmenu-cl-340-trigger, Secondary Actions: Expand
+										139 container
+											140 button (expanded) Description: Collapse Anonymous 970ad7, Secondary Actions: Collapse
+											141 button Open project: Anonymous 970ad7
+										142 container
+											143 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											144 button 166. Reply with OK.
+											145 pop up button (collapsed, opacity: 0) Description: More actions for 166. Reply with OK., ID: dropdownmenu-cl-354-trigger, Secondary Actions: Expand
+										146 container
+											147 button (expanded) Description: Collapse Anonymous be11f0, Secondary Actions: Collapse
+											148 button Open project: Anonymous be11f0
+										149 container
+											150 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											151 button 165. Reply with OK.
+											152 pop up button (collapsed, opacity: 0) Description: More actions for 165. Reply with OK., ID: dropdownmenu-cl-368-trigger, Secondary Actions: Expand
+										153 container
+											154 button (expanded) Description: Collapse Anonymous 81fd57, Secondary Actions: Collapse
+											155 button Open project: Anonymous 81fd57
+										156 container
+											157 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											158 button 164. Reply with OK.
+											159 pop up button (collapsed, opacity: 0) Description: More actions for 164. Reply with OK., ID: dropdownmenu-cl-382-trigger, Secondary Actions: Expand
+										160 container
+											161 button (expanded) Description: Collapse Anonymous 9c8a80, Secondary Actions: Collapse
+											162 button Open project: Anonymous 9c8a80
+										163 container
+											164 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											165 button 163. Reply with OK.
+											166 pop up button (collapsed, opacity: 0) Description: More actions for 163. Reply with OK., ID: dropdownmenu-cl-396-trigger, Secondary Actions: Expand
+										167 container
+											168 button (expanded) Description: Collapse Anonymous ef9c81, Secondary Actions: Collapse
+											169 button Open project: Anonymous ef9c81
+										170 container
+											171 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											172 button 162. Reply with OK.
+											173 pop up button (collapsed, opacity: 0) Description: More actions for 162. Reply with OK., ID: dropdownmenu-cl-410-trigger, Secondary Actions: Expand
+										174 button (collapsed) Show 163 more projects, Secondary Actions: Expand
+									175 container Recents
+										176 text Recents
+										177 container
+											178 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+											179 button 北仓接班复核卡
+											180 image Running
+											181 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-417-trigger, Secondary Actions: Expand
+										182 container
+											183 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											184 button 170. Reply with OK.
+											185 pop up button (collapsed, opacity: 0) Description: More actions for 170. Reply with OK., ID: dropdownmenu-cl-423-trigger, Secondary Actions: Expand
+										186 container
+											187 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+											188 button 北仓接班核对
+											189 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-429-trigger, Secondary Actions: Expand
+										190 container
+											191 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											192 button 169. Reply with OK.
+											193 pop up button (collapsed, opacity: 0) Description: More actions for 169. Reply with OK., ID: dropdownmenu-cl-435-trigger, Secondary Actions: Expand
+										194 container
+											195 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+											196 button 北仓结算内侧标签图
+											197 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-441-trigger, Secondary Actions: Expand
+										198 container
+											199 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											200 button 168. Reply with OK.
+											201 pop up button (collapsed, opacity: 0) Description: More actions for 168. Reply with OK., ID: dropdownmenu-cl-447-trigger, Secondary Actions: Expand
+										202 container
+											203 container A longer, multi-step conversation for research, analysis, and review-ready interactive deliverables.
+											204 button 北仓结算交接简报
+											205 pop up button (collapsed, opacity: 0) Description: More actions, ID: dropdownmenu-cl-453-trigger, Secondary Actions: Expand
+										206 container
+											207 container A direct conversation for interactive work in one project; it does not coordinate child Tasks.
+											208 button 167. Reply with OK.
+											209 pop up button (collapsed, opacity: 0) Description: More actions for 167. Reply with OK., ID: dropdownmenu-cl-459-trigger, Secondary Actions: Expand
+							210 container Connection Diagnostics
+								211 container Description: Connection Diagnostics · Online · Port 51776, ID: connBadge
+									212 text Online · Port 51776
+					213 splitter Description: Resize left panel, Value: 240, ID: leftPaneResizer
+					214 container chatSection
+						215 container
+							216 text 请本人只读完整查看当前 project 的 sales.csv、summary.json 和 销售报告.md，为接手销售核对的同事制作一份三页16:9原生...
+							217 pop up button (collapsed) Description: More actions, ID: dropdownmenu-cl-492-trigger, Secondary Actions: Expand
+							218 container Description: Idle, ID: taskStatus
+								219 text Idle
+							220 button Set a continuous goal
+							221 button Side chat
+							222 container solidChatHeaderRuntimeActions
+								223 pop up button (collapsed) Description: Environment information, Secondary Actions: Expand
+								224 checkbox Description: Open right dock, Value: 0
+						225 container Continuous goal
+						226 container
+							227 container Description: Conversation, ID: chatScroll
+								228 container
+									229 container
+										230 text User
+										231 text 请本人只读完整查看当前 project 的 sales.csv、summary.json 和 销售报告.md，为接手销售核对的同事制作一份三页16:9原生 presentation@1，标题“销售交接讲解稿｜五条订单复核”。每页正文要适合投影，简短且有重点；每页同时填写约200至350字的真实讲者备注，供讲解者逐页阅读：第一页说明当前汇总、退款和零金额的统计口径；第二页讲清区域金额/笔数比较及这些数值能证明和不能证明的结论；第三页给出可执行的交接核对顺序，区分已知事实与待补信息。数值和引用以你实际读取的当前文件为准，币种、业务期间、目标、成本等缺失事实不能猜测。使用当前原生交互演示交付即可，不创建PPTX或其他文件；不改项目、缓存或历史，不安装依赖，不创建Task/Mission或分派，不提交推送示例项目。完成后简要说明实际读取与交付范围。
+										232 button Copy message
+										233 text Nov 28, 02:35 AM
+									234 container
+										235 text work
+										236 text 49s
+										237 container
+											238 text 我会完整读取这三个当前文件，核对订单、汇总和报告中的数值与口径，再制作三页原生演示；每页配简短投影正文及约200至350字讲者备注，不创建或修改文件。
+											239 button (collapsed) Description: Read file · sales.csv · 6 lines, Secondary Actions: Expand
+												240 text Read file
+												241 text sales.csv · 6 lines
+												242 image
+											243 container Sources
+												244 button Open source file: sales.csv
+												245 button View saved excerpt: sales.csv
+												246 button Copy source location: sales.csv
+										247 container
+											248 button (collapsed) Description: 2 actions · Read file, Secondary Actions: Expand
+												249 text 2 actions
+												250 text Read file
+												251 text 销售报告.md · 24 lines
+												252 image
+											253 container Sources
+												254 button Open source file: summary.json
+													255 text 1
+													256 text summary.json
+												257 button View saved excerpt: summary.json
+												258 button Copy source location: summary.json
+												259 button (collapsed) Show 1 more source, Secondary Actions: Expand
+													260 text Show 1 more source
+										261 container
+											262 text 三个文件均已完整读完，订单数、总金额及区域汇总一致。报告表头写有“元”，但 CSV 和 JSON 未说明币种，演示中会保留这一来源差异，不推断具体币种；脚本精度及异常行为仅作为报告记载说明，不声称已验证实现。
+											263 button (collapsed) Description: Save interactive deliverable · 销售交接讲解稿｜五条订单复核, Secondary Actions: Expand
+												264 text Save interactive deliverable
+												265 text 销售交接讲解稿｜五条订单复核
+												266 image
+											267 container 销售交接讲解稿｜五条订单复核
+												268 container
+													269 text Presentation
+													270 heading 销售交接讲解稿｜五条订单复核, Value: 3
+														271 text 销售交接讲解稿｜五条订单复核
+													272 button Copy text
+													273 pop up button (collapsed) Description: Download, ID: dropdownmenu-cl-497-trigger, Secondary Actions: Expand
+													274 checkbox Speaker notes, Value: 1
+													275 button (collapsed) Description: Expand 销售交接讲解稿｜五条订单复核 in an in-app window, Secondary Actions: Expand
+												276 container 销售交接讲解稿｜五条订单复核
+													277 container 03｜交接顺序：先明细，再汇总，后补信息
+														278 heading 03｜交接顺序：先明细，再汇总，后补信息, Value: 4
+															279 text 03｜交接顺序：先明细，再汇总，后补信息
+														280 heading 按四步完成核对, Value: 2
+															281 text 按四步完成核对
+														282 content list
+															283 container
+																284 AXListMarker 1.
+																285 text 锁定来源 ：确认三个文件属于同一批数据及其业务范围。
+															286 container
+																287 AXListMarker 2.
+																288 text 逐条核对 ：编号、区域、金额、备注；重点看 A003、A004。
+															289 container
+																290 AXListMarker 3.
+																291 text 重算对照 ：五条合计 → 两区分组 → JSON → 报告。
+															292 container
+																293 AXListMarker 4.
+																294 text 记录差异 ：保留原值，标明位置、责任人和确认结果。
+														295 container
+															296 text 已知 ：当前三文件的笔数、总金额及区域数值一致。
+														297 container
+															298 text 待补 ：币种、业务期间、完整性、目标、成本；退款及样品业务凭据。
+														299 text 边界：本次仅文件内容复核，未运行脚本或验证业务凭据。
+													300 link Description: Slide 3 of 3, Value: 127.0.0.1:51776/ui/?sessionID=ses_hWAXx5CQRhEtgAADNtfz&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cproject&experience=work#/2
+													301 button Previous slide
+													302 container Speaker notes
+														303 text Speaker notes
+														304 text 交接时建议严格按顺序进行，而不是先看报告结论。第一步确认三个文件对应同一批业务数据，向提供方补问业务期间、具体币种和是否包含全部记录；数值一致并不能证明生成时间或数据血缘一致。第二步逐条核对CSV中的编号、区域、金额和备注，特别确认A003的退款凭据以及A004免费样品的业务依据，不因负数或零值而删除记录。第三步独立累加五条金额并按原区域分组，再逐项对照JSON和报告，保留负号、零值及两位小数展示。第四步如有差异，记录原文件位置、原值、期望值的依据和负责确认的人，先留痕再处理。本次已知的是三文件在笔数和金额上吻合；币种、期间、完整性、目标、成本及业务凭据仍待补，不能把建议核对的事项说成已经完成。本次没有执行脚本，也没有改写任何文件。
+													305 text 03｜交接顺序：先明细，再汇总，后补信息. 按四步完成核对. 锁定来源 ：确认三个文件属于同一批数据及其业务范围。. 逐条核对 ：编号、区域、金额、备注；重点看 A003、A004。. 重算对照 ：五条合计 → 两区分组 → JSON → 报告。. 记录差异 ：保留原值，标明位置、责任人和确认结果。. 已知 ：当前三文件的笔数、总金额及区域数值一致。. 待补 ：币种、业务期间、完整性、目标、成本；退款及样品业务凭据。. 边界：本次仅文件内容复核，未运行脚本或验证业务凭据。.
+										306 container
+											307 text 已交付原生三页
+											308 text 16:9
+											309 text  演示
+											310 text 《销售交接讲解稿｜五条订单复核》
+											311 text ，可逐页切换，并查看每页约200至350字的讲者备注。
+											312 content list
+												313 container
+													314 AXListMarker •
+													315 text 第一页 ：当前汇总及退款、零金额统计口径。
+												316 container
+													317 AXListMarker •
+													318 text 第二页 ：区域金额与笔数比较，以及结论边界。
+												319 container
+													320 AXListMarker •
+													321 text 第三页 ：可执行的交接核对顺序，区分已知事实与待补信息。
+											322 text 已完整读取当前
+											323 text sales.csv
+											324 text 、
+											325 text summary.json
+											326 text 、
+											327 text 销售报告.md
+											328 text ：五条记录、净金额
+											329 text 35.60
+											330 text ，区域笔数与金额三文件一致。未推断具体币种、业务期间、目标或成本；未运行脚本，未创建 PPTX 或其他文件，未修改项目、缓存或历史。
+										331 button Copy message
+										332 pop up button (collapsed) Description: View model usage for this turn: 231,124 Token, Secondary Actions: Expand
+										333 text Nov 28, 02:35 AM
+							334 container chatHomeComposition
+								335 container solidChatComposer
+									336 container chatForm
+										337 splitter Description: Drag to resize the message input, Value: 42
+										338 text entry area (settable) Description: Drag files here · Drag the top edge to resize, ID: chatTextarea
+										339 pop up button (collapsed) Description: More actions, ID: dropdownmenu-cl-41-trigger, Secondary Actions: Expand
+										340 pop up button (collapsed) Description: Work · Chat, Secondary Actions: Expand
+										341 pop up button (collapsed) Description: Authorization mode, currently Full access, Help: Authorization mode: Full access, ID: dropdownmenu-cl-46-trigger, Secondary Actions: Expand
+										342 pop up button (collapsed) Description: OpenCorvus model openai/gpt-6.1-sol. Click to change., Help: OpenCorvus model: openai/gpt-6.1-sol, Secondary Actions: Expand
+											343 text openai/gpt-6.1-sol
+										344 button (disabled) Description: Send, Help: Type a message to enable Send., ID: chatSend
+									345 button Scroll to bottom
+		346 container Settings Configure appearance, model providers, connections, and shared resources., ID: tooltip-cl-145-content
+			347 text Settings
+			348 text Configure appearance, model providers, connections, and shared resources.
+
+The focused UI element is 20 button Settings

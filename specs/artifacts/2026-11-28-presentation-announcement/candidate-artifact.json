@@ -1,0 +1,35 @@
+{
+  "id": "art_g0VcGq5SI00ho6rjj2UR",
+  "sessionID": "ses_-zUNjB4HKzzbE7ur9gJb",
+  "messageID": "msg_g0VcGpyDN00TO4n1oC6H",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "北仓接班复核卡",
+    "renderer": "presentation@1",
+    "aspectRatio": "16:9",
+    "slides": [
+      {
+        "id": "slide-1",
+        "title": "北仓接班复核卡",
+        "markdown": "六条原始记录完整列示；普通订单 3 条 / 23.65，退款 2 条 / -6.00，免费样品 1 条 / 0.00；合计 6 条，带符号净额 17.65。来源 settlement-review.csv；币种、成本未提供，净额不等于利润。",
+        "image": {
+          "sha": "f8c0dbf41346fd8d6575e8bd39eb67bc333b774b1f89d07c16cca27f0077f8be",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f8c0dbf41346fd8d6575e8bd39eb67bc333b774b1f89d07c16cca27f0077f8be.png",
+          "mime": "image/png",
+          "size": 129631,
+          "filename": "slide-1.png"
+        },
+        "imageAlt": "北仓接班复核卡"
+      }
+    ]
+  },
+  "downloads": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f3b15f56f9177febc454c735fd2c3dffa05538a791dab5a02154cf18060ad028.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "filename": "北仓接班复核卡.pptx"
+    }
+  ],
+  "timeCreated": 1795869186126,
+  "timeUpdated": 1795869186126
+}

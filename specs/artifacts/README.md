@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [演示阅读播报证据](2026-11-28-presentation-announcement/README.md)
 - [北仓结算演示交付证据](2026-11-28-north-settlement-pptx/README.md)
 - [有限复合值声明证据](2026-11-28-finite-composite-domain/README.md)
 - [PDF整页阅读证据](2026-11-28-pdf-fit-page/README.md)

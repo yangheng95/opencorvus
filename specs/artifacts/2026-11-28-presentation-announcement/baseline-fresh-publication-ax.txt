@@ -1,0 +1,67 @@
+Browser tab: 241805520, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 189-190, 202-205
+~						169 container Description: 空闲, ID: taskStatus
+~							170 text 空闲
+~									200 text 3 分 14 秒
+~									201 container
++										202 text 我会先读取原始 CSV，逐条核对六条记录及分类、全量合计，再制作一页可编辑 PowerPoint，检查实际渲染后交付；不会修改源文件或以前交付的文件。
++										203 button (collapsed) Description: 3 次操作 · 加载技能, Secondary Actions: Expand
++											204 text 3 次操作
++											205 text 加载技能
++											206 text work-artifacts · references/office-presentation.md
++											207 image
++									208 container
++										209 button (collapsed) Description: 2 次操作 · 加载技能, Secondary Actions: Expand
++											210 text 2 次操作
++											211 text 加载技能
++											212 text work-artifacts · references/review.md
++											213 image
++										214 container 来源
++											215 button 打开来源文件: settlement-review.csv
++											216 button 查看保存摘录：settlement-review.csv
++											217 button 复制来源位置：settlement-review.csv
++									218 container
++										219 text 已核对六条原记录：普通订单 3 条、小计 23.65；退款 2 条、小计 -6.00；免费样品 1 条、小计 0.00。逐行加总与分类小计相加均为 17.65，记录数均为 6。接下来将原记录和分类汇总并排列出，并注明币种、成本未提供，净额不等于利润。
++										220 button (collapsed) Description: 3 次操作 · 校验文件与预览 · 1 次失败, Secondary Actions: Expand
++											221 text 3 次操作
++											222 text 校验文件与预览
++											223 text 工具操作未完成
++											224 text 1 次失败
++									225 container
++										226 text 初版检查发现文本框高度不足，暂不能交付。我会去掉行间空白、增加文本框高度，保持字号清楚，再重新验证和查看实际渲染。
++										227 button (collapsed) Description: 3 次操作 · 校验文件与预览, Secondary Actions: Expand
++											228 text 3 次操作
++											229 text 校验文件与预览
++											230 text PowerPoint 演示文稿
++											231 image
++									232 container
++										233 text 修订版已通过格式检查，并已查看实际渲染：六条记录、分类小计、全量记录数和净额均完整显示，负号、零值及两位小数保留正确，来源与结论边界清楚可读。现在交付可编辑源文件。
++										234 button (collapsed) Description: 交付工作文件 · 北仓接班核对, Secondary Actions: Expand
++											235 text 交付工作文件
++											236 text 北仓接班核对
++											237 image
++										238 container 北仓接班核对
++											239 container
++												240 text 演示文稿
++												241 heading 北仓接班核对, Value: 3
++													242 text 北仓接班核对
++												243 button 复制文件名
++												244 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-614-trigger, Secondary Actions: Expand
++												245 button (collapsed) Description: 在应用内窗口展开 北仓接班核对, Secondary Actions: Expand
++											246 container 北仓接班核对
++												247 container 北仓接班核对
++													248 button 打开图片预览：北仓接班核对
++														249 image 北仓接班核对
++												250 link Description: 第 1 页，共 1 页, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#/
++												251 text 加载中….
++									252 container
++										253 link Description: 下载可编辑 PowerPoint：北仓接班核对.pptx, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
++										254 text 已完成一页中文、16:9 幻灯片，并检查实际渲染。包含全部六条原记录、各类记录数与金额小计，以及全量
++										255 text 6 条、带符号净额 17.65
++										256 text ；金额保留两位小数、负号和零值。 页内已注明来源及“币种、成本未提供，净额不代表利润”的边界。未修改原始文件或以前交付的文件，未创建任务、委派或执行项目脚本。
++									257 button 复制消息
++									258 pop up button (collapsed) Description: 查看本轮模型用量：620,119 令牌, Secondary Actions: Expand
++									259 text 11月28日 20:15
+~								188 button (disabled) Description: 发送, Help: 输入消息后即可发送。, ID: chatSend
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

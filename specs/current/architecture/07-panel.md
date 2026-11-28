@@ -6237,6 +6237,16 @@ facts and locale number formatting. A local observer watches only direct native
 panel additions and number-link replacements, while locale changes update the
 same mounted instance. Its observer retires before deck destruction, and a late
 initialization result cannot attach it to a retired owner.
+The managed Reveal patch exposes `syncSlideAccessibility()` on its typed public
+API, retaining Reveal's single current-slide text reader and native announcement
+node. It refreshes from the actual current content, skips identical text and
+disconnected owners, and does not navigate, reload media or rebuild notes.
+Presentation observes child and text changes within the slide tree and batches
+current-slide updates through the existing animation-frame scheduler. An initial
+refresh covers content completed during initialization; later image loading,
+failure or retry content follows its real DOM. The announcement and sibling
+controls/notes are outside that observation. Observer and pending frame retire
+before deck destruction; author text and the underlying message remain original.
 An explicit Speaker notes action configures Reveal's own inline notes view when
 the authored deck contains notes. The same native instance owns the active slide,
 notes content, keyboard scrolling and disposal; its initialized signal also owns

@@ -1,0 +1,7 @@
+{
+  "sessionID": "ses_-zUNjEalYzz51teOQ4OA",
+  "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+  "uiURL": "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjEalYzz51teOQ4OA&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work",
+  "request": "请只读当前项目的 settlement-review.csv，为接班同事制作一页中文、16:9、可编辑 PowerPoint 文件“北仓接班核对.pptx”。这页需要清楚列出全部六条原记录的编号、类型和原带符号金额，并显示普通订单、退款、免费样品各类记录数与金额小计，以及全量记录数和净额。金额保留两位小数、负号和零；用简洁清楚的版面，注明原文件来源和币种、成本未提供的结论边界。检查实际渲染后交付可下载源文件。\n\n你本人直接完成，不创建任务或专家团，不委派，不执行项目脚本，不修改原始文件或以前交付的文件。\n",
+  "submission": "actual native desktop composer on tab241805520"
+}

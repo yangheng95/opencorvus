@@ -1,0 +1,10 @@
+Browser tab: 241805523, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjOe8szzoLJNsOpK7&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 370-372
+~												365 container 交接核对与待补信息
+~													366 button 打开图片预览：交接核对与待补信息
+~														367 image 交接核对与待补信息
+~												368 link Description: 第 3 页，共 3 页, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjOe8szzoLJNsOpK7&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#/2
+~												369 button 上一页
++												370 text 交接核对与待补信息.
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjOe8szzoLJNsOpK7&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work

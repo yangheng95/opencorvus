@@ -1,0 +1,35 @@
+{
+  "id": "art_g0VcGmKTu00kRgsTRvrY",
+  "sessionID": "ses_-zUNjEalYzz51teOQ4OA",
+  "messageID": "msg_g0VcGmDOp00WQ70wXaOJ",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "北仓接班核对",
+    "renderer": "presentation@1",
+    "aspectRatio": "16:9",
+    "slides": [
+      {
+        "id": "slide-1",
+        "title": "北仓接班核对",
+        "markdown": "全部六条原记录、分类记录数与金额小计、全量记录数及带符号净额；附来源和币种、成本未提供的结论边界。",
+        "image": {
+          "sha": "a3b242733788e67a3ad0a8f060de0aacc5f0cddc5f8b700a3b98db2dcaa8dfd9",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/a3b242733788e67a3ad0a8f060de0aacc5f0cddc5f8b700a3b98db2dcaa8dfd9.png",
+          "mime": "image/png",
+          "size": 125124,
+          "filename": "slide-1.png"
+        },
+        "imageAlt": "北仓接班核对"
+      }
+    ]
+  },
+  "downloads": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/9c7d15399a5cd043014b662e7259d8869ad0ffdfdede87c7a28a1bf28af46d1a.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "filename": "北仓接班核对.pptx"
+    }
+  ],
+  "timeCreated": 1795868290574,
+  "timeUpdated": 1795868290574
+}

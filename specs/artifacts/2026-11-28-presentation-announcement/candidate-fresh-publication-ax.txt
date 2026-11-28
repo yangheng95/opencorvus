@@ -1,0 +1,21 @@
+Browser tab: 241805520, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+~									200 text 4 分 26 秒
+~									231 button (collapsed) Description: 交付工作文件 · 北仓接班复核卡, Secondary Actions: Expand
+~										234 image
++									235 container 北仓接班复核卡
++										236 container
++											237 text 演示文稿
++											238 heading 北仓接班复核卡, Value: 3
++												239 text 北仓接班复核卡
++											240 button 复制文件名
++											241 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-617-trigger, Secondary Actions: Expand
++											242 button (collapsed) Description: 在应用内窗口展开 北仓接班复核卡, Secondary Actions: Expand
++										243 container 北仓接班复核卡
++											244 container 北仓接班复核卡
++												245 button 打开图片预览：北仓接班复核卡
++													246 image 北仓接班复核卡
++											247 link Description: 第 1 页，共 1 页, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#/
++											248 text 北仓接班复核卡.
++									249 link Description: 下载可编辑源文件：北仓接班复核卡.pptx, Value: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+The focused UI element is 1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNjB4HKzzbE7ur9gJb&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
