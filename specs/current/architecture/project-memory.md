@@ -360,7 +360,9 @@ candidate window admits one matching passage per stored file before either limit
 so a long note cannot consume another note's result slot. Each file result still
 carries the selected original passage, score and exact file identity for opening
 its full text. Its preview uses that same passage and query's native matching
-range, preserving the original source spelling. Chunk-level tool and
+range, preserving the original source spelling. Title-only matches preview the
+actual matched original title; a body match takes precedence for the excerpt.
+Chunk-level tool and
 context searches retain their passage contract.
 The sole derived full-text index inserts deterministic boundaries around Unicode
 Han code points. Each original query term uses the same transformation inside
@@ -369,8 +371,17 @@ retains SQLite's case and diacritic rules. Short Chinese terms and Han/Latin
 adjacency are searchable without altering canonical chunks or requiring model
 query retries. Version 14 upgrades existing index content under the normal
 backup and transaction, preserving indexed identities and eligibility.
+Version 15 adds the canonical owning file's title as a separate fourth column
+of that same derived index. Title and body participate in the same conjunctive
+query, while a phrase remains within one native column. The migration retains
+existing rowids, indexed chunks, projects and normalized body text, deriving
+titles from their actual owners under the same backup and transaction. A missing
+or mismatched owner is an explicit migration error. The sole writer reads the
+current file title when replacing chunks, including keyed file updates and
+direct chunk writes. Canonical file/chunk contents and search result identities
+remain unchanged; no parallel index or extra search path supplies title matches.
 File excerpts map the first complete native highlighted match to its original
-chunk, with up to eighty UTF-16 code units of original context on each side and
+chunk or title, with up to eighty UTF-16 code units of original context on each side and
 intact surrogate pairs. Per-query transient UUID delimiters identify native
 matches and stay outside persisted or displayed content. A marker collision or
 unmappable source raises MemorySearchExcerptError; fixed token windows and a

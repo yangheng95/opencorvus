@@ -1,0 +1,148 @@
+{
+  "status": "passed",
+  "schema": 15,
+  "protectedOriginalMemory": {
+    "memory_file": 217,
+    "memory_chunk": 223
+  },
+  "indexedIdentitiesAndBodyTextPreserved": 14,
+  "backup": {
+    "from": 14,
+    "to": 15,
+    "count": 1,
+    "bytes": 177274880,
+    "originalMemoryAndFTS": "exact original"
+  },
+  "integrity": "both ok",
+  "formalQueries": {
+    "类型状态结算工作簿已核验交付": {
+      "chunk": {
+        "fileIds": [
+          "mem_g0VcIpKOx00WSw7ffvj9",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.574293589672041,
+          "timeCreated": 1795896957208
+        }
+      },
+      "file": {
+        "fileIds": [
+          "mem_g0VcIpKOx00WSw7ffvj9",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "excerpt": "类型状态结算工作簿已核验交付",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.574293589672041,
+          "timeCreated": 1795896957208
+        }
+      }
+    },
+    "工作簿 北仓": {
+      "chunk": {
+        "fileIds": [
+          "mem_g0VcHVrRR00vV98wKQCH",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.6081145360561784,
+          "timeCreated": 1795896957208
+        }
+      },
+      "file": {
+        "fileIds": [
+          "mem_g0VcHVrRR00vV98wKQCH",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "excerpt": "…普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，…",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.6081145360561784,
+          "timeCreated": 1795896957208
+        }
+      }
+    },
+    "北仓类型状态结算.xlsx 交付 最终 PDF": {
+      "chunk": {
+        "fileIds": [
+          "mem_g0VcIpKOx00WSw7ffvj9",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.9431797488798247,
+          "timeCreated": 1795896957208
+        }
+      },
+      "file": {
+        "fileIds": [
+          "mem_g0VcIpKOx00WSw7ffvj9",
+          "mem_g0VcIibyx00Z7o5Tp1F4"
+        ],
+        "original": {
+          "chunkId": "mck_g0VcIibyy003jnjjJIQh",
+          "fileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+          "fileTitle": "类型状态结算工作簿已核验交付",
+          "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+          "excerpt": "…07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C…",
+          "scope": "project",
+          "source": "agent",
+          "kind": "episode",
+          "key": "settlement-status-workbook-delivered",
+          "importance": 52,
+          "confidence": 68,
+          "score": 0.9431797488798247,
+          "timeCreated": 1795896957208
+        }
+      }
+    }
+  }
+}

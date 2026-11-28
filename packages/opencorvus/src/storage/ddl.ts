@@ -1134,7 +1134,8 @@ END;
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   content,
   chunk_id UNINDEXED,
-  project_id UNINDEXED
+  project_id UNINDEXED,
+  title
 );
 
 -- Completion output identity follows actual workers, independently of optional

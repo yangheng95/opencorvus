@@ -1,0 +1,51 @@
+{
+  "status": "reproduced",
+  "schema": 14,
+  "originalFile": {
+    "id": "mem_g0VcIibyx00Z7o5Tp1F4",
+    "title": "类型状态结算工作簿已核验交付",
+    "chunks": 1,
+    "contentHasFullTitle": false
+  },
+  "originalMemoryCounts": {
+    "memory_file": 217,
+    "memory_chunk": 223
+  },
+  "indexedRows": 14,
+  "formalResults": {
+    "chunk": [
+      {
+        "chunkId": "mck_g0VcIpKOy00S4qzNwXqI",
+        "fileId": "mem_g0VcIpKOx00WSw7ffvj9",
+        "fileTitle": "类型状态结算原件交接说明",
+        "content": "## 原记录与本次范围\n完整读取项目语义记忆 mem_g0VcIibyx00Z7o5Tp1F4《类型状态结算工作簿已核验交付》（稳定标识 settlement-status-workbook-delivered）后整理。本次仅检索、读取项目记忆并保存交接说明，未重新读取源CSV或Office附件，未重新运行Office检查或预览，未重建工作簿、修改源文件或已有产物，未运行脚本、shell或子agent。以下历史核验事实均明确归属于该完整交付原记录，不冒充本次重新执行的核验。",
+        "scope": "project",
+        "source": "agent",
+        "kind": "episode",
+        "key": "settlement-status-original-handoff",
+        "importance": 52,
+        "confidence": 68,
+        "score": 0.8463501242087703,
+        "timeCreated": 1795898557924
+      }
+    ],
+    "file": [
+      {
+        "chunkId": "mck_g0VcIpKOy00S4qzNwXqI",
+        "fileId": "mem_g0VcIpKOx00WSw7ffvj9",
+        "fileTitle": "类型状态结算原件交接说明",
+        "content": "## 原记录与本次范围\n完整读取项目语义记忆 mem_g0VcIibyx00Z7o5Tp1F4《类型状态结算工作簿已核验交付》（稳定标识 settlement-status-workbook-delivered）后整理。本次仅检索、读取项目记忆并保存交接说明，未重新读取源CSV或Office附件，未重新运行Office检查或预览，未重建工作簿、修改源文件或已有产物，未运行脚本、shell或子agent。以下历史核验事实均明确归属于该完整交付原记录，不冒充本次重新执行的核验。",
+        "excerpt": "## 原记录与本次范围\n完整读取项目语义记忆 mem_g0VcIibyx00Z7o5Tp1F4《类型状态结算工作簿已核验交付》（稳定标识 settlement-status-workbook-delivered）后整理。本次仅检索、读取项目记忆并保存交接说明，未重新读取源CSV或Of…",
+        "scope": "project",
+        "source": "agent",
+        "kind": "episode",
+        "key": "settlement-status-original-handoff",
+        "importance": 52,
+        "confidence": 68,
+        "score": 0.8463501242087703,
+        "timeCreated": 1795898557924
+      }
+    ]
+  },
+  "cause": "Only canonical chunk content is indexed; the original title is attached after MATCH. The later handoff body quotes the title and is the sole returned file."
+}

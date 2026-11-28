@@ -134,7 +134,11 @@ export namespace MemorySearch {
           SELECT highlight(memory_fts, 0, ${excerptMarkers!.start}, ${excerptMarkers!.end})
           FROM memory_fts
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
-        ) AS excerpt`
+        ) AS excerpt, (
+          SELECT highlight(memory_fts, 3, ${excerptMarkers!.start}, ${excerptMarkers!.end})
+          FROM memory_fts
+          WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
+        ) AS title_excerpt`
       : sql``
     const rows = Database.use((db) =>
       db.all<ScoredCandidateRow>(sql`
@@ -157,11 +161,19 @@ export namespace MemorySearch {
       `),
     )
 
-    const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) =>
-      result.excerpt === undefined
-        ? result
-        : { ...result, excerpt: memorySourceExcerpt(result.content, result.excerpt, excerptMarkers!) },
-    )
+    const titleExcerpts = fileResults ? new Map(rows.map((row) => [row.chunk_id, row.title_excerpt!])) : undefined
+    const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) => {
+      if (result.excerpt === undefined) return result
+      const bodyMatch = result.excerpt.includes(excerptMarkers!.start)
+      return {
+        ...result,
+        excerpt: memorySourceExcerpt(
+          bodyMatch ? result.content : result.fileTitle,
+          bodyMatch ? result.excerpt : titleExcerpts!.get(result.chunkId)!,
+          excerptMarkers!,
+        ),
+      }
+    })
     log.info("full-text search", {
       query: input.query,
       projectId: input.projectId,
@@ -200,6 +212,7 @@ export namespace MemorySearch {
     time_created: number
     rank: number
     excerpt?: string
+    title_excerpt?: string
   }
 
   /**

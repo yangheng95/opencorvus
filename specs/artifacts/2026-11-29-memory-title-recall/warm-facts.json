@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "warmVersion": 15,
+  "indexRows": 14,
+  "bodyTitleAndIdentity": "exact post-upgrade snapshot",
+  "automatic14to15Backups": 1,
+  "query": "类型状态结算工作簿已核验交付",
+  "originalFileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+  "originalExcerpt": "类型状态结算工作簿已核验交付",
+  "httpStatus": 200,
+  "modelTask": "none;warm preflight only"
+}

@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run208",
+      "originalExecHandle": 87182,
+      "originalJoinedExitCode": 0,
+      "port": 58171,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run209",
+      "originalExecHandle": 57695,
+      "originalJoinedExitCode": 0,
+      "port": 59816,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 7,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run210",
+      "originalExecHandle": 20620,
+      "originalJoinedExitCode": 0,
+      "port": 50770,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "providerRequests": 11,
+  "desktop": {
+    "ownedTabs": [
+      "241805756",
+      "241805760"
+    ],
+    "remaining": 0
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run210",
+    "protectedFiles": 23,
+    "protectedOldRows": 4957,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 55,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "oldPublicArtifacts": 79,
+  "protectedInputs": 9,
+  "preservedCodingFiles": 3,
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "databaseVersion": 15,
+  "checks": {
+    "typecheck": {
+      "originalExec": 34509,
+      "joinedExitCode": 0
+    },
+    "focusedContracts": 27,
+    "focusedTestOriginalExec": 2251,
+    "focusedTestJoinedExitCode": 0,
+    "positiveAssertions": 95,
+    "migrationRegistry": "target15 checked",
+    "docs": "354 ops;26 groups",
+    "architecture": "20 documents",
+    "imagesPersonallyReviewed": 7
+  },
+  "limits": [
+    "Native full-text title/body matching;not semantic vector retrieval.",
+    "Original title-only matches preview the original title;body matches retain their original body excerpt. Native relevance changes naturally when the title column is added.",
+    "The automatic 14-to15 backup and full protected-memory snapshots remain private;no credentials,catalogs or private config were archived.",
+    "This task reads historical Office delivery memory;Microsoft Excel client and actual model-side attachment reopening remain unverified. An independent checker confirmed original published attachment bytes.",
+    "Prior old721 page binding failure remains recorded;current756/760 pages and three owned listeners fully retired."
+  ]
+}

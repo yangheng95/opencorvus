@@ -140,6 +140,12 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 当前新写入与查询使用同一版本化文本转换；原生命中映射回同一原chunk的准确区间。
 已交付的版本14转换合同不得暗改；后续文本格式演进须追加迁移，不能重新执行旧转换。
 
+版本 15 将原file标题投影到同一memory_fts的独立第四列，正文和标题共同参与原生查询。
+迁移保留已有rowid、chunk/project与派生content、索引资格，标题从同项目真实所属file
+读取并沿版本14文本规范派生；原file/chunk任何字段均保持。缺失或项目错配的原owner
+返回明确迁移错误，不丢弃索引行。虚拟表替换、填充和版本提交在同一既有备份与事务内，
+新writer读取当前原标题，file更新及chunk替换沿同一事务；暖启动不重复迁移。
+
 所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
 EXCLUSIVE 物理锁后进入 `BEGIN IMMEDIATE`，排除持旧语义的空闲只读连接；仅 writer 锁

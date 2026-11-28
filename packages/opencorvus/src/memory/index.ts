@@ -94,9 +94,9 @@ export namespace Memory {
     return chunks.length > 0 ? chunks : [markdown.trim()]
   }
 
-  function ftsInsert(db: Database.TxOrDb, chunkId: string, projectId: string, content: string) {
+  function ftsInsert(db: Database.TxOrDb, chunkId: string, projectId: string, content: string, title: string) {
     db.run(
-      sql`INSERT INTO memory_fts (content, chunk_id, project_id) VALUES (${memoryIndexTextV1(content)}, ${chunkId}, ${projectId})`,
+      sql`INSERT INTO memory_fts (content, chunk_id, project_id, title) VALUES (${memoryIndexTextV1(content)}, ${chunkId}, ${projectId}, ${memoryIndexTextV1(title)})`,
     )
   }
 
@@ -368,7 +368,7 @@ export namespace Memory {
 
     Database.transaction((db) => {
       const file = db
-        .select({ kind: MemoryFileTable.kind })
+        .select({ kind: MemoryFileTable.kind, title: MemoryFileTable.title })
         .from(MemoryFileTable)
         .where(and(eq(MemoryFileTable.id, fileId), eq(MemoryFileTable.project_id, projectId)))
         .get()
@@ -407,7 +407,7 @@ export namespace Memory {
           timeCreated: now,
           timeUpdated: now,
         })
-        ftsInsert(db, id, projectId, text)
+        ftsInsert(db, id, projectId, text, file.title)
       }
       db.update(MemoryFileTable)
         .set({ time_updated: now })

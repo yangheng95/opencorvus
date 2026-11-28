@@ -14,6 +14,8 @@ import globalConversationCreation from "./0011-global-conversation-creation.sql"
 import missionDraftCreation from "./0012-mission-draft-creation.sql" with { type: "text" }
 import taskOperatorMessageRequest from "./0013-task-operator-request.sql" with { type: "text" }
 import { normalizeHistoricalMemorySearchText } from "./0014-memory-search-text"
+import memorySearchTitles from "./0015-memory-search-titles.sql" with { type: "text" }
+import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
 import type { SchemaMigration } from "../schema-migration"
 
 /** Published entries are immutable. Append a revision for every schema or stored-data change. */
@@ -38,4 +40,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 12, name: "Durable manual Mission draft creation binding", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}` },
   { version: 13, name: "Durable Task operator follow-up binding", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}` },
   { version: 14, name: "Unicode Han boundaries in the canonical memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}`, migrate: normalizeHistoricalMemorySearchText },
+  { version: 15, name: "Canonical file titles in the single memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}`, migrate: indexHistoricalMemoryTitles },
 ]

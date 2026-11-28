@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [记忆标题召回调查证据](2026-11-29-memory-title-recall/README.md)
 - [记忆查询召回调查证据](2026-11-29-memory-query-recall/README.md)
 - [记忆工具摘要本地化证据](2026-11-29-memory-tool-localization/README.md)
 - [类型与状态结算调查证据](2026-11-29-multi-condition-settlement/README.md)
