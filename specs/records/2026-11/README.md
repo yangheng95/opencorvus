@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [记忆查询召回](2026-11-29-memory-query-recall.md)
 - [记忆工具摘要本地化](2026-11-29-memory-tool-localization.md)
 - [按类型与状态核对结算](2026-11-29-multi-condition-settlement.md)
 - [对话与引用附件归档](2026-11-29-conversation-attachment-bundle.md)

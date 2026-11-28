@@ -2,6 +2,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
+import { memoryExcerptMarkers, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -112,6 +113,7 @@ export namespace MemorySearch {
         ${sourceFilter}
     `
     const fileResults = input.resultUnit === "file"
+    const excerptMarkers = fileResults ? memoryExcerptMarkers() : undefined
     const candidateWindow = fileResults
       ? sql`
           WITH matches AS MATERIALIZED (${matches}), ranked AS (
@@ -129,7 +131,7 @@ export namespace MemorySearch {
       : sql`${matches} ORDER BY memory_fts.rank LIMIT ${candidates}`
     const excerptColumn = fileResults
       ? sql`, (
-          SELECT snippet(memory_fts, 0, '', '', '…', 12)
+          SELECT highlight(memory_fts, 0, ${excerptMarkers!.start}, ${excerptMarkers!.end})
           FROM memory_fts
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
         ) AS excerpt`
@@ -155,7 +157,11 @@ export namespace MemorySearch {
       `),
     )
 
-    const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit })
+    const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) =>
+      result.excerpt === undefined
+        ? result
+        : { ...result, excerpt: memorySourceExcerpt(result.content, result.excerpt, excerptMarkers!) },
+    )
     log.info("full-text search", {
       query: input.query,
       projectId: input.projectId,
@@ -258,6 +264,6 @@ export namespace MemorySearch {
   function buildFtsQuery(raw: string) {
     const tokens = raw.match(/[\p{L}\p{N}_]+/gu)
     if (!tokens || tokens.length === 0) return ""
-    return tokens.map((token) => `"${token}"`).join(" ")
+    return tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" ")
   }
 }

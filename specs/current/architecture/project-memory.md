@@ -359,9 +359,23 @@ The panel requests file results from the project-scoped note search. The full-te
 candidate window admits one matching passage per stored file before either limit,
 so a long note cannot consume another note's result slot. Each file result still
 carries the selected original passage, score and exact file identity for opening
-its full text. Its preview shows the full-text engine's plain excerpt from that
-same passage and query, preserving the source spelling. Chunk-level tool and
+its full text. Its preview uses that same passage and query's native matching
+range, preserving the original source spelling. Chunk-level tool and
 context searches retain their passage contract.
+The sole derived full-text index inserts deterministic boundaries around Unicode
+Han code points. Each original query term uses the same transformation inside
+its native phrase; separate terms retain conjunctive matching and Latin text
+retains SQLite's case and diacritic rules. Short Chinese terms and Han/Latin
+adjacency are searchable without altering canonical chunks or requiring model
+query retries. Version 14 upgrades existing index content under the normal
+backup and transaction, preserving indexed identities and eligibility.
+File excerpts map the first complete native highlighted match to its original
+chunk, with up to eighty UTF-16 code units of original context on each side and
+intact surrogate pairs. Per-query transient UUID delimiters identify native
+matches and stay outside persisted or displayed content. A marker collision or
+unmappable source raises MemorySearchExcerptError; fixed token windows and a
+substitute head excerpt do not replace the complete match. Authored spacing,
+Unicode spelling and original content remain canonical.
 Up and Down move among enabled note buttons in the full list or the accepted
 search results of the current project. Page Up and Page Down use the settings
 content viewport and measure the row containing the note button and its sibling

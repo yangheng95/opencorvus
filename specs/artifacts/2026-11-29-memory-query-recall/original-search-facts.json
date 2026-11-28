@@ -1,0 +1,667 @@
+{
+  "sqliteVersion": "3.50.4",
+  "database": "original attached in mode=ro;only a temporary vocabulary reader was created",
+  "ftsDDL": "CREATE VIRTUAL TABLE memory_fts USING fts5(\n  content,\n  chunk_id UNINDEXED,\n  project_id UNINDEXED\n)",
+  "file": {
+    "id": "mem_g0VcIibyx00Z7o5Tp1F4",
+    "title": "类型状态结算工作簿已核验交付",
+    "kind": "episode",
+    "source": "agent",
+    "project_id": "prj_hZ6Mj0J1wZUIfIIkFSeE"
+  },
+  "chunks": 1,
+  "indexRow": {
+    "rowid": 7,
+    "content": "本次亲自read settlement-status.csv：N01 普通订单 已结算15.20；N02退款已处理-4.85；N03免费样品已结算0；N04普通订单待结算6.35；N05退款待处理-1.15；N06普通订单已结算2.10；N07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C9，金额N/计数ISNUMBER)，G16 SUM(D2:D9)、H16 COUNT(D2:D9)。原生computedValue全部核对，组金额/数值笔数17.30/2、6.35/1、-4.85/2、-1.15/1、0/1、0/0，总17.65/7。金额数值0.00格式，计数0格式；完整PNG与单页PDF均查看无裁切。未运行shell/脚本/子代理，无源或旧产物修改。Excel /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx；最终交付PDF /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf；最终PNG /attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png。正式工具where.and可表达两个同时条件，不继承旧的能力限制结论。未实际启动Microsoft Excel，不宣称该客户端验证。",
+    "chunk_id": "mck_g0VcIibyy003jnjjJIQh",
+    "project_id": "prj_hZ6Mj0J1wZUIfIIkFSeE"
+  },
+  "terms": [
+    {
+      "term": "本次亲自read",
+      "col": "content",
+      "offset": 0
+    },
+    {
+      "term": "settlement",
+      "col": "content",
+      "offset": 1
+    },
+    {
+      "term": "status",
+      "col": "content",
+      "offset": 2
+    },
+    {
+      "term": "csv",
+      "col": "content",
+      "offset": 3
+    },
+    {
+      "term": "n01",
+      "col": "content",
+      "offset": 4
+    },
+    {
+      "term": "普通订单",
+      "col": "content",
+      "offset": 5
+    },
+    {
+      "term": "已结算15",
+      "col": "content",
+      "offset": 6
+    },
+    {
+      "term": "20",
+      "col": "content",
+      "offset": 7
+    },
+    {
+      "term": "n02退款已处理",
+      "col": "content",
+      "offset": 8
+    },
+    {
+      "term": "4",
+      "col": "content",
+      "offset": 9
+    },
+    {
+      "term": "85",
+      "col": "content",
+      "offset": 10
+    },
+    {
+      "term": "n03免费样品已结算0",
+      "col": "content",
+      "offset": 11
+    },
+    {
+      "term": "n04普通订单待结算6",
+      "col": "content",
+      "offset": 12
+    },
+    {
+      "term": "35",
+      "col": "content",
+      "offset": 13
+    },
+    {
+      "term": "n05退款待处理",
+      "col": "content",
+      "offset": 14
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 15
+    },
+    {
+      "term": "15",
+      "col": "content",
+      "offset": 16
+    },
+    {
+      "term": "n06普通订单已结算2",
+      "col": "content",
+      "offset": 17
+    },
+    {
+      "term": "10",
+      "col": "content",
+      "offset": 18
+    },
+    {
+      "term": "n07普通订单已结算金额空",
+      "col": "content",
+      "offset": 19
+    },
+    {
+      "term": "n08退款已处理0",
+      "col": "content",
+      "offset": 20
+    },
+    {
+      "term": "已通过正式office",
+      "col": "content",
+      "offset": 21
+    },
+    {
+      "term": "spreadsheet",
+      "col": "content",
+      "offset": 22
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 23
+    },
+    {
+      "term": "author",
+      "col": "content",
+      "offset": 24
+    },
+    {
+      "term": "inspect",
+      "col": "content",
+      "offset": 25
+    },
+    {
+      "term": "validate",
+      "col": "content",
+      "offset": 26
+    },
+    {
+      "term": "deliver交付北仓类型状态结算",
+      "col": "content",
+      "offset": 27
+    },
+    {
+      "term": "xlsx",
+      "col": "content",
+      "offset": 28
+    },
+    {
+      "term": "一张类型状态表",
+      "col": "content",
+      "offset": 29
+    },
+    {
+      "term": "8条原序明细a2",
+      "col": "content",
+      "offset": 30
+    },
+    {
+      "term": "d9",
+      "col": "content",
+      "offset": 31
+    },
+    {
+      "term": "d8空",
+      "col": "content",
+      "offset": 32
+    },
+    {
+      "term": "g10",
+      "col": "content",
+      "offset": 33
+    },
+    {
+      "term": "h15十二个原生双条件sumproduct公式",
+      "col": "content",
+      "offset": 34
+    },
+    {
+      "term": "类型b2",
+      "col": "content",
+      "offset": 35
+    },
+    {
+      "term": "b9",
+      "col": "content",
+      "offset": 36
+    },
+    {
+      "term": "状态c2",
+      "col": "content",
+      "offset": 37
+    },
+    {
+      "term": "c9",
+      "col": "content",
+      "offset": 38
+    },
+    {
+      "term": "金额n",
+      "col": "content",
+      "offset": 39
+    },
+    {
+      "term": "计数isnumber",
+      "col": "content",
+      "offset": 40
+    },
+    {
+      "term": "g16",
+      "col": "content",
+      "offset": 41
+    },
+    {
+      "term": "sum",
+      "col": "content",
+      "offset": 42
+    },
+    {
+      "term": "d2",
+      "col": "content",
+      "offset": 43
+    },
+    {
+      "term": "d9",
+      "col": "content",
+      "offset": 44
+    },
+    {
+      "term": "h16",
+      "col": "content",
+      "offset": 45
+    },
+    {
+      "term": "count",
+      "col": "content",
+      "offset": 46
+    },
+    {
+      "term": "d2",
+      "col": "content",
+      "offset": 47
+    },
+    {
+      "term": "d9",
+      "col": "content",
+      "offset": 48
+    },
+    {
+      "term": "原生computedvalue全部核对",
+      "col": "content",
+      "offset": 49
+    },
+    {
+      "term": "组金额",
+      "col": "content",
+      "offset": 50
+    },
+    {
+      "term": "数值笔数17",
+      "col": "content",
+      "offset": 51
+    },
+    {
+      "term": "30",
+      "col": "content",
+      "offset": 52
+    },
+    {
+      "term": "2",
+      "col": "content",
+      "offset": 53
+    },
+    {
+      "term": "6",
+      "col": "content",
+      "offset": 54
+    },
+    {
+      "term": "35",
+      "col": "content",
+      "offset": 55
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 56
+    },
+    {
+      "term": "4",
+      "col": "content",
+      "offset": 57
+    },
+    {
+      "term": "85",
+      "col": "content",
+      "offset": 58
+    },
+    {
+      "term": "2",
+      "col": "content",
+      "offset": 59
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 60
+    },
+    {
+      "term": "15",
+      "col": "content",
+      "offset": 61
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 62
+    },
+    {
+      "term": "0",
+      "col": "content",
+      "offset": 63
+    },
+    {
+      "term": "1",
+      "col": "content",
+      "offset": 64
+    },
+    {
+      "term": "0",
+      "col": "content",
+      "offset": 65
+    },
+    {
+      "term": "0",
+      "col": "content",
+      "offset": 66
+    },
+    {
+      "term": "总17",
+      "col": "content",
+      "offset": 67
+    },
+    {
+      "term": "65",
+      "col": "content",
+      "offset": 68
+    },
+    {
+      "term": "7",
+      "col": "content",
+      "offset": 69
+    },
+    {
+      "term": "金额数值0",
+      "col": "content",
+      "offset": 70
+    },
+    {
+      "term": "00格式",
+      "col": "content",
+      "offset": 71
+    },
+    {
+      "term": "计数0格式",
+      "col": "content",
+      "offset": 72
+    },
+    {
+      "term": "完整png与单页pdf均查看无裁切",
+      "col": "content",
+      "offset": 73
+    },
+    {
+      "term": "未运行shell",
+      "col": "content",
+      "offset": 74
+    },
+    {
+      "term": "脚本",
+      "col": "content",
+      "offset": 75
+    },
+    {
+      "term": "子代理",
+      "col": "content",
+      "offset": 76
+    },
+    {
+      "term": "无源或旧产物修改",
+      "col": "content",
+      "offset": 77
+    },
+    {
+      "term": "excel",
+      "col": "content",
+      "offset": 78
+    },
+    {
+      "term": "attachment",
+      "col": "content",
+      "offset": 79
+    },
+    {
+      "term": "prj",
+      "col": "content",
+      "offset": 80
+    },
+    {
+      "term": "hz6mj0j1wzuifiikfsee",
+      "col": "content",
+      "offset": 81
+    },
+    {
+      "term": "7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23",
+      "col": "content",
+      "offset": 82
+    },
+    {
+      "term": "xlsx",
+      "col": "content",
+      "offset": 83
+    },
+    {
+      "term": "最终交付pdf",
+      "col": "content",
+      "offset": 84
+    },
+    {
+      "term": "attachment",
+      "col": "content",
+      "offset": 85
+    },
+    {
+      "term": "prj",
+      "col": "content",
+      "offset": 86
+    },
+    {
+      "term": "hz6mj0j1wzuifiikfsee",
+      "col": "content",
+      "offset": 87
+    },
+    {
+      "term": "335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540",
+      "col": "content",
+      "offset": 88
+    },
+    {
+      "term": "pdf",
+      "col": "content",
+      "offset": 89
+    },
+    {
+      "term": "最终png",
+      "col": "content",
+      "offset": 90
+    },
+    {
+      "term": "attachment",
+      "col": "content",
+      "offset": 91
+    },
+    {
+      "term": "prj",
+      "col": "content",
+      "offset": 92
+    },
+    {
+      "term": "hz6mj0j1wzuifiikfsee",
+      "col": "content",
+      "offset": 93
+    },
+    {
+      "term": "d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7",
+      "col": "content",
+      "offset": 94
+    },
+    {
+      "term": "png",
+      "col": "content",
+      "offset": 95
+    },
+    {
+      "term": "正式工具where",
+      "col": "content",
+      "offset": 96
+    },
+    {
+      "term": "and可表达两个同时条件",
+      "col": "content",
+      "offset": 97
+    },
+    {
+      "term": "不继承旧的能力限制结论",
+      "col": "content",
+      "offset": 98
+    },
+    {
+      "term": "未实际启动microsoft",
+      "col": "content",
+      "offset": 99
+    },
+    {
+      "term": "excel",
+      "col": "content",
+      "offset": 100
+    },
+    {
+      "term": "不宣称该客户端验证",
+      "col": "content",
+      "offset": 101
+    }
+  ],
+  "observations": [
+    {
+      "raw": "北仓类型状态结算.xlsx 交付 最终 PDF",
+      "fts": "\"北仓类型状态结算\" \"xlsx\" \"交付\" \"最终\" \"PDF\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "北仓类型状态结算",
+          "matches": 0
+        },
+        {
+          "term": "xlsx",
+          "matches": 1
+        },
+        {
+          "term": "交付",
+          "matches": 0
+        },
+        {
+          "term": "最终",
+          "matches": 0
+        },
+        {
+          "term": "PDF",
+          "matches": 1
+        }
+      ]
+    },
+    {
+      "raw": "北仓类型状态结算.xlsx",
+      "fts": "\"北仓类型状态结算\" \"xlsx\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "北仓类型状态结算",
+          "matches": 0
+        },
+        {
+          "term": "xlsx",
+          "matches": 1
+        }
+      ]
+    },
+    {
+      "raw": "北仓类型状态结算",
+      "fts": "\"北仓类型状态结算\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "北仓类型状态结算",
+          "matches": 0
+        }
+      ]
+    },
+    {
+      "raw": "交付",
+      "fts": "\"交付\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "交付",
+          "matches": 0
+        }
+      ]
+    },
+    {
+      "raw": "最终",
+      "fts": "\"最终\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "最终",
+          "matches": 0
+        }
+      ]
+    },
+    {
+      "raw": "PDF",
+      "fts": "\"PDF\"",
+      "targetMatches": [
+        {
+          "rowid": 7,
+          "rank": -1.205490425802876
+        }
+      ],
+      "individualTerms": [
+        {
+          "term": "PDF",
+          "matches": 1
+        }
+      ]
+    },
+    {
+      "raw": "结算",
+      "fts": "\"结算\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "结算",
+          "matches": 0
+        }
+      ]
+    },
+    {
+      "raw": "settlement-status",
+      "fts": "\"settlement\" \"status\"",
+      "targetMatches": [
+        {
+          "rowid": 7,
+          "rank": -1.4064237236512567
+        }
+      ],
+      "individualTerms": [
+        {
+          "term": "settlement",
+          "matches": 1
+        },
+        {
+          "term": "status",
+          "matches": 1
+        }
+      ]
+    },
+    {
+      "raw": "类型状态结算工作簿已核验交付",
+      "fts": "\"类型状态结算工作簿已核验交付\"",
+      "targetMatches": [],
+      "individualTerms": [
+        {
+          "term": "类型状态结算工作簿已核验交付",
+          "matches": 0
+        }
+      ]
+    }
+  ],
+  "pipeline": "query and target full-text match inspected before kind/source/candidate/minScore filtering"
+}

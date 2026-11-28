@@ -1,0 +1,39 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hfnTMglQy41IsTE2jJD2",
+  "messages": 5,
+  "completedTools": 3,
+  "actions": [
+    "search",
+    "get",
+    "get"
+  ],
+  "finish": "stop",
+  "firstExactQuery": "北仓类型状态结算.xlsx 交付 最终 PDF",
+  "originalMemory": "mem_g0VcIibyx00Z7o5Tp1F4",
+  "handoffMemory": "mem_g0VcIpKOx00WSw7ffvj9",
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx",
+      "bytes": 5281,
+      "httpStatus": 200,
+      "identity": "exact unchanged published original"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf",
+      "bytes": 144380,
+      "httpStatus": 200,
+      "identity": "exact unchanged published original"
+    }
+  ],
+  "semanticMemoryRowsPreserved": {
+    "memory_file": 8,
+    "memory_chunk": 14
+  },
+  "originalFullText": "both full reads exact original data",
+  "boundary": "historical native/preview checks separated from Microsoft Excel client unverified;manually reviewed actual answer",
+  "hostContext": "normal user-input capture and automatic Project MEMORY.MD organization are distinct from this agents read-only semantic-memory tools"
+}

@@ -1,0 +1,86 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run205",
+      "originalExecHandle": 91873,
+      "originalJoinedExitCode": 0,
+      "port": 54706,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run206",
+      "originalExecHandle": 27490,
+      "originalJoinedExitCode": 0,
+      "port": 55068,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 7,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run207",
+      "originalExecHandle": 72133,
+      "originalJoinedExitCode": 0,
+      "port": 58148,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "providerRequests": 11,
+  "desktop": {
+    "pages": [
+      "241805748",
+      "241805752"
+    ],
+    "remaining": 0
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run207",
+    "protectedFiles": 23,
+    "protectedOldRows": 4935,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 54,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "oldPublicArtifacts": 79,
+  "protectedInputs": 9,
+  "preservedCodingFiles": 3,
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "databaseVersion": 14,
+  "checks": {
+    "typecheck": {
+      "originalExec": 75733,
+      "joinedExitCode": 0
+    },
+    "focusedContracts": 30,
+    "testEvidence": "27 current cases passed in focused-tests-final;corrected migration and delimiter check passed in migration-and-excerpt-tests-final;final10 pure cases including both surrogate edges passed in excerpt-tests-final;unique cases counted once",
+    "migrationRegistry": "target14 checked",
+    "docs": "354 ops;26 groups",
+    "architecture": "20 documents",
+    "imagesPersonallyReviewed": 7
+  },
+  "limits": [
+    "Unicode Han boundaries only;other scripts retain their existing native tokenizer contract;full-text search is not semantic embedding retrieval.",
+    "The complete first native match plus bounded original context is the file excerpt;raw chunks and full reads stay canonical.",
+    "Real automatic version13-to14 backup remains private in the isolated data directory;no database or full protected-memory snapshots were archived.",
+    "Microsoft Excel client remains unverified;this batch is memory retrieval,not another Office authoring run.",
+    "Cached card-tree preview locale,default autofit,horizontal Chinese chart labels,child structured projection and exact system clipboard remain separate leads.",
+    "Prior old page721 binding failure remains recorded;current pages748/752 and all owned listeners fully retired."
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "rows": 10000,
+  "returned": 200,
+  "queryBytes": 12,
+  "nativeMatchAndCurrentOriginalProjectionMs": [
+    11.84060000000001,
+    11.253500000000003,
+    11.063199999999995
+  ],
+  "scope": "owned native SQLite capability/performance check with actual product text functions;not a model or desktop acceptance"
+}

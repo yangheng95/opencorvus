@@ -134,6 +134,12 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 现 Task 根输入交付移动到 Orchestrator，会保留业务绑定和所有用户内容。迁移保留旧行，
 不为历史消息补配请求键，沿现备份和事务升级。
 
+版本 14 为已有记忆全文索引内容加入确定性汉字码点边界，保留原FTS（Full-Text Search，
+全文检索）rowid、chunk/project引用及索引资格。现自动备份与事务只转换派生content，
+原memory_file/chunk、用户正文、标题、身份、时间及受保护记忆均保持。
+当前新写入与查询使用同一版本化文本转换；原生命中映射回同一原chunk的准确区间。
+已交付的版本14转换合同不得暗改；后续文本格式演进须追加迁移，不能重新执行旧转换。
+
 所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
 EXCLUSIVE 物理锁后进入 `BEGIN IMMEDIATE`，排除持旧语义的空闲只读连接；仅 writer 锁

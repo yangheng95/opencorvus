@@ -4,6 +4,7 @@ import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { MemorySearch } from "./search"
+import { memoryIndexTextV1 } from "./search-text"
 import { isHostOwnedMemoryKind } from "./types"
 import type {
   MemoryChunk as MemoryChunkRecord,
@@ -94,7 +95,9 @@ export namespace Memory {
   }
 
   function ftsInsert(db: Database.TxOrDb, chunkId: string, projectId: string, content: string) {
-    db.run(sql`INSERT INTO memory_fts (content, chunk_id, project_id) VALUES (${content}, ${chunkId}, ${projectId})`)
+    db.run(
+      sql`INSERT INTO memory_fts (content, chunk_id, project_id) VALUES (${memoryIndexTextV1(content)}, ${chunkId}, ${projectId})`,
+    )
   }
 
   function ftsDeleteInProject(db: Database.TxOrDb, chunkId: string, projectId: string) {

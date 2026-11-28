@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "warmVersion": 14,
+  "indexRows": 14,
+  "indexContentAndIdentity": "exact original post-upgrade snapshot;normalization applied once",
+  "automatic13to14Backups": 1,
+  "query": "北仓类型状态结算.xlsx 交付 最终 PDF",
+  "originalFileId": "mem_g0VcIibyx00Z7o5Tp1F4",
+  "originalExcerpt": "…07普通订单已结算金额空；N08退款已处理0。已通过正式office.spreadsheet@1 author/inspect/validate/deliver交付北仓类型状态结算.xlsx，一张类型状态表，8条原序明细A2:D9，D8空，G10:H15十二个原生双条件SUMPRODUCT公式(类型B2:B9、状态C2:C…",
+  "httpStatus": 200,
+  "modelTask": "none;warm-run preflight only"
+}
