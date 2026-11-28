@@ -1,0 +1,65 @@
+{
+  "lockedTag": "v1.0.158",
+  "commit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "latestRelease": {
+    "tag": "v1.0.163",
+    "publishedAt": "2026-11-20T06:21:34Z",
+    "url": "https://github.com/iOfficeAI/OfficeCLI/releases/tag/v1.0.163",
+    "assets": [
+      {
+        "name": "officecli-linux-alpine-arm64",
+        "bytes": 34979979
+      },
+      {
+        "name": "officecli-linux-alpine-x64",
+        "bytes": 35567163
+      },
+      {
+        "name": "officecli-linux-arm64",
+        "bytes": 34939443
+      },
+      {
+        "name": "officecli-linux-x64",
+        "bytes": 35549841
+      },
+      {
+        "name": "officecli-mac-arm64",
+        "bytes": 33961904
+      },
+      {
+        "name": "officecli-mac-x64",
+        "bytes": 34938656
+      },
+      {
+        "name": "officecli-win-arm64.exe",
+        "bytes": 34021300
+      },
+      {
+        "name": "officecli-win-x64.exe",
+        "bytes": 33583016
+      },
+      {
+        "name": "SHA256SUMS",
+        "bytes": 710
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "src/officecli/Core/Chart/ChartSvgRenderer.cs",
+      "bytes": 335296
+    },
+    {
+      "path": "src/officecli/Core/Chart/ChartHelper.Setter.cs",
+      "bytes": 263163
+    },
+    {
+      "path": "src/officecli/Handlers/PowerPoint/PowerPointHandler.HtmlPreview.Charts.cs",
+      "error": "HTTP Error 404: Not Found"
+    },
+    {
+      "path": "src/officecli/officecli.csproj",
+      "bytes": 2697
+    }
+  ]
+}

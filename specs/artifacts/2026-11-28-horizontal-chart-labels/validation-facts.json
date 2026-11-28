@@ -1,0 +1,137 @@
+[
+  {
+    "validation": 1,
+    "source": {
+      "sha": "97127f18832d013110991fb0521cadcf5f246c760331930dfec259aa2ab86ded",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/97127f18832d013110991fb0521cadcf5f246c760331930dfec259aa2ab86ded.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size": 11817,
+      "filename": "北仓分类净额横向图.pptx"
+    },
+    "issues": {
+      "success": true,
+      "data": {
+        "count": 0,
+        "issues": []
+      }
+    },
+    "charts": [
+      {
+        "part": "ppt/slides/charts/chart1.xml",
+        "categories": [
+          "普通订单",
+          "退款",
+          "免费样品"
+        ],
+        "values": [
+          "23.65",
+          "-6",
+          "0"
+        ],
+        "direction": [
+          "bar"
+        ]
+      }
+    ],
+    "renders": [
+      {
+        "slide": 1,
+        "sha": "e1eb2c982eef332545a48d5c3854d9b6b764bbbe8570611b8ff66ed93b599119",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e1eb2c982eef332545a48d5c3854d9b6b764bbbe8570611b8ff66ed93b599119.png",
+        "mime": "image/png",
+        "size": 84261,
+        "filename": "slide-1.png"
+      }
+    ]
+  },
+  {
+    "validation": 2,
+    "source": {
+      "sha": "c215f7cf2e77cfd427df943b1ac681ac65a3218a40d19fd4f9d620c22ee1e228",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c215f7cf2e77cfd427df943b1ac681ac65a3218a40d19fd4f9d620c22ee1e228.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size": 11813,
+      "filename": "北仓分类净额横向图.pptx"
+    },
+    "issues": {
+      "success": true,
+      "data": {
+        "count": 0,
+        "issues": []
+      }
+    },
+    "charts": [
+      {
+        "part": "ppt/slides/charts/chart1.xml",
+        "categories": [
+          "普通订单",
+          "退款",
+          "免费样品"
+        ],
+        "values": [
+          "23.65",
+          "-6",
+          "0"
+        ],
+        "direction": [
+          "bar"
+        ]
+      }
+    ],
+    "renders": [
+      {
+        "slide": 1,
+        "sha": "9de8d617a308291cb28ad5808202deec0a223b985fde48f6eb52f126eac19025",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/9de8d617a308291cb28ad5808202deec0a223b985fde48f6eb52f126eac19025.png",
+        "mime": "image/png",
+        "size": 84687,
+        "filename": "slide-1.png"
+      }
+    ]
+  },
+  {
+    "validation": 3,
+    "source": {
+      "sha": "ccb2e31f9f00a81924064440c7b5843771851143640267566a05f750a9e7b9c6",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ccb2e31f9f00a81924064440c7b5843771851143640267566a05f750a9e7b9c6.pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size": 11822,
+      "filename": "北仓分类净额横向图.pptx"
+    },
+    "issues": {
+      "success": true,
+      "data": {
+        "count": 0,
+        "issues": []
+      }
+    },
+    "charts": [
+      {
+        "part": "ppt/slides/charts/chart1.xml",
+        "categories": [
+          "普通订单",
+          "退款",
+          "免费样品"
+        ],
+        "values": [
+          "23.65",
+          "-6",
+          "0"
+        ],
+        "direction": [
+          "bar"
+        ]
+      }
+    ],
+    "renders": [
+      {
+        "slide": 1,
+        "sha": "365f0fbca72101c8d85e4621fdad79c5cbc57fa01a22c75af6ac38fca69c0555",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/365f0fbca72101c8d85e4621fdad79c5cbc57fa01a22c75af6ac38fca69c0555.png",
+        "mime": "image/png",
+        "size": 83782,
+        "filename": "slide-1.png"
+      }
+    ]
+  }
+]

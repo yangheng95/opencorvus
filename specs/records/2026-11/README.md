@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [横向图中文分类完整呈现](2026-11-28-horizontal-chart-labels.md)
 - [Word 交接单原生表格](2026-11-28-document-tables.md)
 - [工作文件完整原生错误证据](2026-11-28-office-diagnostic-evidence.md)
 - [演示文本排版的物理尺寸合同](2026-11-28-presentation-text-geometry.md)

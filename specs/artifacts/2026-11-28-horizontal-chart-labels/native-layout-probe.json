@@ -1,0 +1,113 @@
+{
+  "runtime": "1.0.158",
+  "managedFiles": 5,
+  "calls": [
+    {
+      "args": [
+        "set",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-horizontal-chart-labels\\native-layout-probe\\probe.pptx",
+        "/slide[1]/chart[1]",
+        "--prop",
+        "plotArea.x=0.2",
+        "--prop",
+        "plotArea.y=0.05",
+        "--prop",
+        "plotArea.w=0.75",
+        "--prop",
+        "plotArea.h=0.85",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": "Updated /slide[1]/chart[1]: plotArea.x=0.2, plotArea.y=0.05, plotArea.w=0.75, plotArea.h=0.85",
+        "message": "Updated /slide[1]/chart[1]: plotArea.x=0.2, plotArea.y=0.05, plotArea.w=0.75, plotArea.h=0.85"
+      }
+    },
+    {
+      "args": [
+        "get",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-horizontal-chart-labels\\native-layout-probe\\probe.pptx",
+        "/slide[1]/chart[1]",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "matches": 1,
+          "results": [
+            {
+              "path": "/slide[1]/chart[@id=100001]",
+              "type": "chart",
+              "preview": "按类型汇总带符号金额",
+              "childCount": 1,
+              "format": {
+                "name": "按类型汇总带符号金额",
+                "id": 100001,
+                "x": "3.8cm",
+                "y": "3cm",
+                "width": "20cm",
+                "height": "12.6cm",
+                "zorder": 2,
+                "chartType": "bar",
+                "title": "按类型汇总带符号金额",
+                "title.size": "14pt",
+                "title.bold": "true",
+                "title.lang": "en-US",
+                "legend": "none",
+                "dataLabels": "value",
+                "labelPos": "inEnd",
+                "plotArea.x": "0.2",
+                "plotArea.y": "0.05",
+                "plotArea.w": "0.75",
+                "plotArea.h": "0.85",
+                "gridlines": "true",
+                "gapwidth": "150",
+                "axisFont": "20",
+                "majorTickMark": "out",
+                "minorTickMark": "none",
+                "tickLabelPos": "nextTo",
+                "crosses": "autoZero",
+                "crossBetween": "between",
+                "dispBlanksAs": "gap",
+                "varyColors": "false",
+                "dataLabels.numFmt": "0.00",
+                "labelFont.size": "20pt",
+                "seriesCount": 1,
+                "series1": "带符号净额:23.65,-6,0",
+                "categories": "普通订单,退款,免费样品"
+              },
+              "children": [
+                {
+                  "path": "/slide[1]/chart[@id=100001]/series[1]",
+                  "type": "series",
+                  "text": "带符号净额",
+                  "childCount": 0,
+                  "format": {
+                    "name": "带符号净额",
+                    "values": "23.65,-6,0",
+                    "color": "#A9D6E5"
+                  },
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "validate",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-horizontal-chart-labels\\native-layout-probe\\probe.pptx",
+        "--json"
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "count": 0,
+          "errors": []
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "before": {
+    "svg": [
+      {
+        "viewbox": "0 0 720 433",
+        "style": "width:100%;flex:1;min-height:0",
+        "preserveaspectratio": "xMidYMin meet"
+      }
+    ],
+    "categories": [
+      {
+        "attributes": {
+          "x": "45",
+          "y": "76.3",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "免费样品"
+      },
+      {
+        "attributes": {
+          "x": "45",
+          "y": "209",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "退款"
+      },
+      {
+        "attributes": {
+          "x": "45",
+          "y": "341.7",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "普通订单"
+      }
+    ]
+  },
+  "after": {
+    "svg": [
+      {
+        "viewbox": "0 0 720 433",
+        "style": "width:100%;flex:1;min-height:0",
+        "preserveaspectratio": "xMidYMin meet"
+      }
+    ],
+    "categories": [
+      {
+        "attributes": {
+          "x": "45",
+          "y": "82.5",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "免费样品"
+      },
+      {
+        "attributes": {
+          "x": "45",
+          "y": "205.5",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "退款"
+      },
+      {
+        "attributes": {
+          "x": "45",
+          "y": "328.5",
+          "fill": "#000000",
+          "font-size": "20",
+          "text-anchor": "end",
+          "dominant-baseline": "middle"
+        },
+        "text": "普通订单"
+      }
+    ]
+  },
+  "nativeManualLayout": {
+    "layoutTarget": "inner",
+    "xMode": "edge",
+    "yMode": "edge",
+    "x": "0.2",
+    "y": "0.05",
+    "w": "0.75",
+    "h": "0.85"
+  },
+  "conclusion": "Native manual layout x is written to the true chart, yet horizontal category label x remains identical. Renderer internally replaces marginLeft with 5."
+}

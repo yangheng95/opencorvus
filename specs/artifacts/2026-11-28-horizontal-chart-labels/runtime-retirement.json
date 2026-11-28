@@ -1,0 +1,23 @@
+{
+  "status": "investigation complete;native defect unresolved",
+  "originalServiceHandle": 4857,
+  "joinedExitCode": 0,
+  "providerRequests": 18,
+  "streams": "all exact Sol streaming HTTP200/EOF",
+  "pairedCleanup": "passed",
+  "port51776": "retired",
+  "ownedTab": "552 closed and freshly absent",
+  "productChanges": 0,
+  "positiveRuntimeProbe": "copy of actual source, native set/get/validate and before/after real HTML; managed files verified before/after;exit0",
+  "unmet": "Full Chinese category readability and qualified horizontal PPTX delivery;no patched official runtime available",
+  "protection": {
+    "files": 23,
+    "oldRows": 4271,
+    "oldArtifacts": 75,
+    "oldSpreadsheets": 6,
+    "businessInputs": 8,
+    "completedTasks": 2,
+    "referenceRows": 23,
+    "snapshotCSVBytes": 59
+  }
+}

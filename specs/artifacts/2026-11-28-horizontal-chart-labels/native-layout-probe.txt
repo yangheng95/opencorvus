@@ -1,0 +1,1 @@
+{"status":"native commands completed","output":"C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261128-horizontal-chart-labels\\native-layout-probe\\probe.pptx","calls":3}
