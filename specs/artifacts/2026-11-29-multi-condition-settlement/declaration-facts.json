@@ -1,0 +1,200 @@
+{
+  "status": "passed",
+  "declarations": [
+    {
+      "requestIndex": 3,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 4,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 5,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 6,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 7,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 8,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 9,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 10,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 11,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 13,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    },
+    {
+      "requestIndex": 14,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "primaryFields": [
+        "column",
+        "equals",
+        "and"
+      ],
+      "andFields": [
+        "column",
+        "equals"
+      ],
+      "sameRowEquality": "projected to actual request",
+      "secondCondition": "bounded object plus strict optional placeholder"
+    }
+  ],
+  "actualBusinessInput": "12 two-condition aggregates and 2 ordinary totals accepted by the same current tool",
+  "singleConditionABI": "shared ProviderSchema.materializeInput → materializeToolExecutionInput removes only the new optional null placeholder, preserving literal null cells; focused positive contract passes",
+  "toolSchemaRevision": "work-artifact-office@6"
+}

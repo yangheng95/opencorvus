@@ -242,6 +242,44 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                     ]),
                   ],
                 },
+                {
+                  name: "类型状态",
+                  columns: ["编号", "类型", "状态", "金额", "汇总类型", "汇总状态", "汇总金额", "数值笔数"],
+                  column_number_formats: [null, null, null, "0.00", null, null, "0.00", "0"],
+                  column_widths: [14, 18, 18, 14, 18, 18, 16, 14],
+                  rows: [
+                    ...([
+                      ["N01", "普通订单", "已结算", 15.2],
+                      ["N02", "退款", "已处理", -4.85],
+                      ["N03", "免费样品", "已结算", 0],
+                      ["N04", "普通订单", "待结算", 6.35],
+                      ["N05", "退款", "待处理", -1.15],
+                      ["N06", "普通订单", "已结算", 2.1],
+                      ["N07", "普通订单", "已结算", null],
+                      ["N08", "退款", "已处理", 0],
+                    ] as Array<[string, string, string, number | null]>).map((row) => [...row, null, null, null, null]),
+                    ...([
+                      ["普通订单", "已结算"],
+                      ["普通订单", "待结算"],
+                      ["退款", "已处理"],
+                      ["退款", "待处理"],
+                      ["免费样品", "已结算"],
+                      ["未出现", "已结算"],
+                    ] as const).map(([category, status]) => [
+                      null, null, null, null, category, status,
+                      ...(["SUM", "COUNT"] as const).map((operation) => ({
+                        formula: {
+                          function: operation, column: 4, start_row: 2, end_row: 9,
+                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                        },
+                      })),
+                    ]),
+                    [null, null, null, null, "总计", null,
+                      { formula: { function: "SUM", column: 4, start_row: 2, end_row: 9 } },
+                      { formula: { function: "COUNT", column: 4, start_row: 2, end_row: 9 } },
+                    ],
+                  ],
+                },
               ],
             }
           : {

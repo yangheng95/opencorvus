@@ -83,6 +83,19 @@ export const AuthorOfficeDocumentInput = z
         message: `document tables exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells} cells including headers`,
       })
   })
+const TextEqualityCondition = z
+  .object({
+    column: z
+      .number()
+      .int()
+      .min(1)
+      .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
+      .describe("One-based column containing literal text or blanks, over the same start_row/end_row range."),
+    equals: Text.min(1)
+      .max(120)
+      .describe("Literal text equality, ignoring case. Spaces, quotes, *, ? and ~ remain literal characters."),
+  })
+  .strict()
 const AggregateCell = z
   .object({
     formula: z
@@ -107,19 +120,11 @@ const AggregateCell = z
           .min(2)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
           .describe("Inclusive Excel row; must be at least start_row and strictly above this formula cell."),
-        where: z
-          .object({
-            column: z
-              .number()
-              .int()
-              .min(1)
-              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
-              .describe("One-based column containing literal text or blanks, over the same start_row/end_row range."),
-            equals: Text.min(1)
-              .max(120)
-              .describe("Literal text equality, ignoring case. Spaces, quotes, *, ? and ~ remain literal characters."),
+        where: TextEqualityCondition
+          .extend({
+            and: TextEqualityCondition.optional()
+              .describe("A second literal text equality condition; both conditions must match the same row."),
           })
-          .strict()
           .optional(),
       })
       .strict(),
@@ -131,15 +136,23 @@ function isAggregateCell(value: z.output<typeof Cell>): value is z.output<typeof
   return typeof value === "object" && value !== null
 }
 
+function aggregateConditions(formula: z.output<typeof AggregateCell>["formula"]) {
+  const where = formula.where
+  return where ? [where, ...(where.and ? [where.and] : [])] : []
+}
+
 function aggregateFormula(value: z.output<typeof AggregateCell>): string {
-  const { function: operation, column, start_row, end_row, where } = value.formula
+  const { function: operation, column, start_row, end_row } = value.formula
   const letter = String.fromCharCode(64 + column)
   const range = `${letter}${start_row}:${letter}${end_row}`
-  if (!where) return `${operation}(${range})`
-  const matchColumn = String.fromCharCode(64 + where.column)
-  const matchRange = `${matchColumn}${start_row}:${matchColumn}${end_row}`
-  const literal = where.equals.replaceAll('"', '""')
-  const selection = `--(${matchRange}="${literal}")`
+  const conditions = aggregateConditions(value.formula)
+  if (conditions.length === 0) return `${operation}(${range})`
+  const selection = conditions.map((condition) => {
+    const matchColumn = String.fromCharCode(64 + condition.column)
+    const matchRange = `${matchColumn}${start_row}:${matchColumn}${end_row}`
+    const literal = condition.equals.replaceAll('"', '""')
+    return `--(${matchRange}="${literal}")`
+  }).join(",")
   // Native element-wise conversion preserves blank positions; COUNT includes
   // numeric zero while excluding blanks. The native engine does all arithmetic.
   return `SUMPRODUCT(${selection},${operation === "SUM" ? `N(${range})` : `--ISNUMBER(${range})`})`
@@ -230,10 +243,12 @@ export const AuthorOfficeSpreadsheetInput = z
                   })
                   return
                 }
-                if (formula.where && formula.where.column > sheet.columns.length) {
+                const conditions = aggregateConditions(formula)
+                const invalidColumn = conditions.findIndex((condition) => condition.column > sheet.columns.length)
+                if (invalidColumn >= 0) {
                   ctx.addIssue({
                     code: "custom",
-                    path: [...field, "where", "column"],
+                    path: [...field, "where", ...(invalidColumn === 1 ? ["and"] : []), "column"],
                     message: "formula condition column must belong to this worksheet",
                   })
                   return
@@ -248,16 +263,17 @@ export const AuthorOfficeSpreadsheetInput = z
                     })
                     break
                   }
-                  if (formula.where) {
-                    const match = sheet.rows[sourceRow - 2]?.[formula.where.column - 1]
-                    if (match !== null && typeof match !== "string") {
-                      ctx.addIssue({
-                        code: "custom",
-                        path: [...field, "where"],
-                        message: "formula condition range must contain only literal text or blanks",
-                      })
-                      break
-                    }
+                  const invalidMatch = conditions.findIndex((condition) => {
+                    const match = sheet.rows[sourceRow - 2]?.[condition.column - 1]
+                    return match !== null && typeof match !== "string"
+                  })
+                  if (invalidMatch >= 0) {
+                    ctx.addIssue({
+                      code: "custom",
+                      path: [...field, "where", ...(invalidMatch === 1 ? ["and"] : [])],
+                      message: "formula condition range must contain only literal text or blanks",
+                    })
+                    break
                   }
                 }
               })

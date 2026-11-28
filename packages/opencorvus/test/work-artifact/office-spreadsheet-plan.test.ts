@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
+import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
 test("a numeric-format plan retains signed numbers, zero, text, booleans and blanks", () => {
   const sheets = [
@@ -315,6 +316,54 @@ test("a formula in the condition range returns the literal-text range error", ()
       ],
     },
   })
+})
+
+const twoConditionPlan = {
+  profile: "office.spreadsheet@1",
+  filename: "状态结算.xlsx",
+  locale: "zh-CN",
+  sheets: [{
+    name: "状态", columns: ["类型", "状态", "金额", "汇总"],
+    rows: [
+      ["退款", "已处理", -4.85, null],
+      ["退款", null, 0, null],
+      [null, null, null, { formula: {
+        function: "SUM", column: 3, start_row: 2, end_row: 3,
+        where: { column: 1, equals: "退款", and: { column: 2, equals: "已处理" } },
+      } }],
+    ],
+  }],
+}
+
+test("two same-row text conditions retain their complete typed plan and literal blank inputs", () => {
+  expect(AuthorOfficeSpreadsheetInput.parse(twoConditionPlan)).toEqual(twoConditionPlan)
+})
+
+test("a strict-provider single condition materializes its optional placeholder and preserves literal blanks", () => {
+  const single = structuredClone(twoConditionPlan)
+  const cell = single.sheets[0]!.rows[2]![3] as { formula: { where: Record<string, unknown> } }
+  cell.formula.where = { column: 1, equals: "退款" }
+  const provider = structuredClone(single)
+  ;(provider.sheets[0]!.rows[2]![3] as { formula: { where: Record<string, unknown> } }).formula.where.and = null
+  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(single)
+})
+
+test("a second condition outside the sheet returns its exact column error", () => {
+  const plan = structuredClone(twoConditionPlan)
+  ;(plan.sheets[0]!.rows[2]![3] as { formula: { where: { and: { column: number } } } }).formula.where.and.column = 5
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 2, 3, "formula", "where", "and", "column"],
+    message: "formula condition column must belong to this worksheet",
+  }] } })
+})
+
+test.each([42, true])("a second condition with a non-text source returns its exact range error: %s", (value) => {
+  const plan = structuredClone(twoConditionPlan)
+  ;(plan.sheets[0]!.rows[1] as unknown[])[1] = value
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 2, 3, "formula", "where", "and"],
+    message: "formula condition range must contain only literal text or blanks",
+  }] } })
 })
 
 test("explicit native column widths retain fractional values and automatic columns", () => {

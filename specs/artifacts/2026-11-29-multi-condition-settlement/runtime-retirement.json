@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run201",
+      "originalExecHandle": 29126,
+      "originalJoinedExitCode": 0,
+      "receiptExitCode": 0,
+      "port": 61381,
+      "listener": "retired",
+      "credentialsAndCatalog": "passed",
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run202",
+      "originalExecHandle": 29349,
+      "originalJoinedExitCode": 0,
+      "receiptExitCode": 0,
+      "port": 59006,
+      "listener": "retired",
+      "credentialsAndCatalog": "passed",
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "providerRequests": 23,
+  "desktop": {
+    "ownedPages": [
+      "241805732",
+      "241805736"
+    ],
+    "remaining": []
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run202",
+    "protectedFiles": 23,
+    "protectedOldRows": 4807,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 52,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "sourceInputBytes": 271,
+  "preservedCodingFiles": 3,
+  "limits": [
+    "Two same-row case-insensitive literal text equalities only; arbitrary formulas, numeric/wildcard criteria and nested expressions remain outside the profile.",
+    "Microsoft Excel client unverified: actual native managed engine performed the recalculation.",
+    "Existing default autofit, horizontal Chinese chart labels, child structured projection and exact system clipboard issues remain.",
+    "Current Chinese memory tool summary visibly retains host-generated Saved:; captured for next batch root/impact analysis, not claimed fixed here.",
+    "Previous batch old page721 attachment failure remains recorded there; current pages732/736 and current listeners fully retired."
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "status": "passed",
+  "runtime": "OfficeCLI1.0.158",
+  "managedFiles": 5,
+  "nativeBatchCommands": 70,
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "conditionalFormulaCells": [
+    {
+      "address": "G11",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "17.30",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H11",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "2",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "G12",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"待结算\"),N(D2:D9))",
+      "computedValue": "6.35",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H12",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"待结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "G13",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"已处理\"),N(D2:D9))",
+      "computedValue": "-4.85",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H13",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"已处理\"),--ISNUMBER(D2:D9))",
+      "computedValue": "2",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "G14",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"待处理\"),N(D2:D9))",
+      "computedValue": "-1.15",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H14",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"待处理\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "G15",
+      "formula": "SUMPRODUCT(--(B2:B9=\"免费样品\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "0.00",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H15",
+      "formula": "SUMPRODUCT(--(B2:B9=\"免费样品\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "G16",
+      "formula": "SUMPRODUCT(--(B2:B9=\"未出现\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "0",
+      "type": "Number",
+      "evaluated": true
+    },
+    {
+      "address": "H16",
+      "formula": "SUMPRODUCT(--(B2:B9=\"未出现\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "0",
+      "type": "Number",
+      "evaluated": true
+    }
+  ],
+  "nativeFormulaCells": 14,
+  "sourceBytesRetained": true,
+  "oracle": "Python Decimal independently reads actual source CSV; no host-calculated value enters workbook"
+}

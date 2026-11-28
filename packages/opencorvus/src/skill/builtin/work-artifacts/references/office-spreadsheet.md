@@ -23,14 +23,18 @@ For a category subtotal, add `where: {column: 2, equals: "退款"}` inside the
 same formula object. The condition column is one-based and uses the same row
 range; its cells must be literal text or null. Equality ignores case and
 preserves literal spaces, quotes, `*`, `?`, `~` and leading `=` or `>` characters.
+For a second condition on the same row, add `and` inside `where`, such as
+`where: {column: 2, equals: "退款", and: {column: 3, equals: "已处理"}}`.
+Both conditions must match; the second column has the same text/null and range
+constraints. There are at most two conditions; `and` has only column and equals.
 For example, `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7,
 where: {column: 2, equals: "退款"}}}` sums only amounts whose type equals 退款.
 Use COUNT with the same condition to count matching numeric amounts: zero
 counts and a blank amount does not. No matching numeric cells returns zero.
-The adapter writes one bounded native SUMPRODUCT expression with an equality
+The adapter writes one bounded native SUMPRODUCT expression with one or two equality
 array and native N/ISNUMBER conversion, preserving blank positions and original
 text. Inspection exposes that actual formula. Arbitrary formula strings,
-wildcard criteria, numeric comparisons and multiple conditions are outside
+wildcard criteria, numeric comparisons and nested condition expressions are outside
 this profile; wildcard characters in `equals` are literal text.
 
 For numeric display precision, supply optional `column_number_formats` with

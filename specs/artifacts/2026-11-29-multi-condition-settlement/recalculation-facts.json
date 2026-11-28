@@ -1,0 +1,51 @@
+{
+  "status": "passed",
+  "edit": "only owned downloaded workbook copy C5:待结算→已结算",
+  "allCells": 128,
+  "nativeFormulaCells": 14,
+  "computedValues": {
+    "G10": "23.65",
+    "H10": "3",
+    "G11": "0",
+    "H11": "0",
+    "G12": "-4.85",
+    "H12": "2",
+    "G13": "-1.15",
+    "H13": "1",
+    "G14": "0.00",
+    "H14": "1",
+    "G15": "0",
+    "H15": "0",
+    "G16": "17.65",
+    "H16": "7"
+  },
+  "ordinarySettled": {
+    "amount": "23.65",
+    "numericCount": 3
+  },
+  "ordinaryPending": {
+    "amount": "0",
+    "numericCount": 0
+  },
+  "total": {
+    "amount": "17.65",
+    "numericCount": 7
+  },
+  "sourceAndInput": "exact original bytes",
+  "originalDownload": "5281 bytes",
+  "formulaTypesFormatsWidths": "original identities preserved",
+  "downloads": [
+    {
+      "filename": "北仓类型状态结算.xlsx",
+      "bytes": 5281,
+      "exactCanonicalBytes": true
+    },
+    {
+      "filename": "北仓类型状态结算-preview.pdf",
+      "bytes": 144380,
+      "exactCanonicalBytes": true
+    }
+  ],
+  "readSourceBytesRetained": true,
+  "MicrosoftExcelClient": "unverified: native managed engine used"
+}

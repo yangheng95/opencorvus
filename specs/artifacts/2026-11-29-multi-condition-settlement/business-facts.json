@@ -1,0 +1,186 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hGpiHkEoMQ0Od5VVAJ6C",
+  "messages": 13,
+  "finish": "stop",
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    },
+    {
+      "tool": "memory",
+      "status": "completed"
+    }
+  ],
+  "source": {
+    "sha": "7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5281,
+    "filename": "北仓类型状态结算.xlsx"
+  },
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "formulaCells": [
+    {
+      "address": "G10",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "17.30",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H10",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "2",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G11",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"待结算\"),N(D2:D9))",
+      "computedValue": "6.35",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H11",
+      "formula": "SUMPRODUCT(--(B2:B9=\"普通订单\"),--(C2:C9=\"待结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G12",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"已处理\"),N(D2:D9))",
+      "computedValue": "-4.85",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H12",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"已处理\"),--ISNUMBER(D2:D9))",
+      "computedValue": "2",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G13",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"待处理\"),N(D2:D9))",
+      "computedValue": "-1.15",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H13",
+      "formula": "SUMPRODUCT(--(B2:B9=\"退款\"),--(C2:C9=\"待处理\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G14",
+      "formula": "SUMPRODUCT(--(B2:B9=\"免费样品\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "0.00",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H14",
+      "formula": "SUMPRODUCT(--(B2:B9=\"免费样品\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G15",
+      "formula": "SUMPRODUCT(--(B2:B9=\"未出现\"),--(C2:C9=\"已结算\"),N(D2:D9))",
+      "computedValue": "0",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H15",
+      "formula": "SUMPRODUCT(--(B2:B9=\"未出现\"),--(C2:C9=\"已结算\"),--ISNUMBER(D2:D9))",
+      "computedValue": "0",
+      "numberFormat": "0"
+    },
+    {
+      "address": "G16",
+      "formula": "SUM(D2:D9)",
+      "computedValue": "17.65",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "H16",
+      "formula": "COUNT(D2:D9)",
+      "computedValue": "7",
+      "numberFormat": "0"
+    }
+  ],
+  "nativeFormulaCells": 14,
+  "columnWidths": [
+    14,
+    16,
+    13,
+    14,
+    20,
+    14,
+    16,
+    14
+  ],
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx",
+      "name": "北仓类型状态结算.xlsx",
+      "bytes": 5281,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf",
+      "name": "final-preview.pdf",
+      "bytes": 144380,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d6e6f8fae9d7b08cc37af973a230b867359778feaffb3c7a5807873e619d3de7.png",
+      "name": "final-page-1.png",
+      "bytes": 50006,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    }
+  ],
+  "sourceInput": "exact original 271 bytes",
+  "baselineConversation": "exact original six messages",
+  "independentWorkbook": "openpyxl original source values, types, formulas, number formats and widths verified",
+  "fileChooser": "not used: input is an owned project file"
+}
