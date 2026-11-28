@@ -1,6 +1,6 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
 import { artifactFilename } from "./artifact-export"
-import { assistantMessageFailure } from "../utils/message-part"
+import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
 export { ConversationExportError } from "./conversation-snapshot"
 
@@ -12,6 +12,7 @@ export type ConversationExportLabels = {
   updated: string
   sessionData: string
   messageData: string
+  structuredResponse: string
   empty: string
   stopped: string
   failed: string
@@ -78,6 +79,11 @@ export function conversationExport(exported: ExportSessionResponse, options: {
   for (const message of messages) {
     sections.push(`## ${heading(message.author)}\n\n**${heading(labels.messageID)}:** ${code(message.id)}\n\n**${heading(labels.created)}:** ${date.format(message.created)}`)
     for (const part of message.parts) if (part.type === "text") sections.push(part.text as string)
+    const structured = assistantStructuredResponseText(message.info)
+    if (structured !== undefined) {
+      const fence = ticks(structured, 3)
+      sections.push(`### ${heading(labels.structuredResponse)}\n\n${fence}json\n${structured}\n${fence}`)
+    }
     const failure = assistantMessageFailure(message.info)
     if (failure) sections.push(`> **${heading(failure.cancelled ? labels.stopped : labels.failed)}**\n> ${failure.reason.split(/\r?\n/).join("\n> ")}`)
     sections.push(originalData(labels.messageData, message.original))

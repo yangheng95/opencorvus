@@ -88,7 +88,7 @@ function ChatBubbleAgentChildBody(props: {
       <Show when={props.child.reviewStream}>
         <ReviewStreamSection reviewStream={props.child.reviewStream!} />
       </Show>
-      <Show when={props.child.parts.length > 0}>
+      <Show when={props.child.parts.length > 0 || props.child.structuredResponses?.length}>
         <CardParts
           parts={props.child.parts}
           collapsedContextMessageIDs={props.child.collapsedContextMessageIDs}
@@ -97,6 +97,7 @@ function ChatBubbleAgentChildBody(props: {
           collapseWorkDetails
           turnArtifacts={props.child.turnArtifacts}
           messageFailures={props.child.messageFailures}
+          structuredResponses={props.child.structuredResponses}
           renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}
         />
       </Show>
@@ -169,6 +170,7 @@ function ChatBubbleChild(props: {
             collapseWorkDetails
             turnArtifacts={child().turnArtifacts}
             messageFailures={child().messageFailures}
+            structuredResponses={child().structuredResponses}
             renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}
           />
         </Match>
@@ -258,6 +260,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
       collapseWorkDetails
       turnArtifacts={props.node.turnArtifacts}
       messageFailures={props.node.messageFailures}
+      structuredResponses={props.node.structuredResponses}
       renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}
     />
   )
@@ -338,7 +341,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     </For>
                   </div>
                 </Show>
-                <Show when={userPartPartition().body.length > 0}>{renderBodyParts()}</Show>
+                <Show when={userPartPartition().body.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>
                 <Show when={props.node.reviewStream}>
                   <ReviewStreamSection reviewStream={props.node.reviewStream!} />
                 </Show>

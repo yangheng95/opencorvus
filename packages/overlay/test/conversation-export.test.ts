@@ -5,7 +5,7 @@ import { conversationExport, ConversationExportError, type ConversationExportLab
 const labels: ConversationExportLabels = {
   sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated",
   sessionData: "Original session data", messageData: "Original message data", empty: "This conversation has no messages.",
-  stopped: "Stopped", failed: "Response incomplete",
+  stopped: "Stopped", failed: "Response incomplete", structuredResponse: "Structured response",
 }
 const now = Date.UTC(2026, 9, 28, 4)
 const options = { sessionID: "ses_export", locale: "en-US", timeZone: "UTC", labels }
@@ -39,6 +39,17 @@ test("JSON returns the complete original snapshot and current canonical title fi
     filename: "交接 _说明_ _draft_ - ses_export.json", mime: "application/json;charset=utf-8", text: JSON.stringify(original, null, 2) + "\n",
   })
 })
+
+test.each([null, false, 0, {}, { netAmount: 17.65, marker: { currency: null, text: "原文 ```json\n**金额** 🙂", empty: {} } }])(
+  "structured response files round-trip the canonical result and original record: %j", (structured) => {
+    const message = { info: { id: "msg_result", sessionID: "ses_export", role: "assistant", author: "chat", time: { created: now }, structured }, parts: [] }
+    const snapshot = { session: original.session, messages: [message] }
+    const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
+    const records = lexer(markdown.text).filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))
+    expect(records).toEqual([snapshot.session, structured, message])
+    expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
+  },
+)
 
 test("both download names retain each segment of a title with path separators", () => {
   const snapshot = { ...original, session: { ...original.session, title: "Finance / Budget \\ Q4 report" } }

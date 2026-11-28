@@ -7289,6 +7289,19 @@ Support ZIP exports exact retained raw files, canonical-time formatted records a
 
 ## Conversation downloads
 
+An assistant's canonical `Message.structured`, when defined, is a response on
+that original Message. The shared message projection retains its lossless JSON
+reading text, including null, false, zero and empty objects. Card message runs
+bind it to the original message ID and order, outside execution details; delegated
+context retains its existing disclosure. The current ToolPayload reader supplies
+bounded reading, nested values, raw JSON and exact copying with localized labels.
+This creates no Message, Part, participant, execution or persisted result copy.
+Live updates, history hydration and moved bundles use the same message facts.
+Conversation search reads the same JSON text and locates the original message.
+Message copying includes results in original message order. Markdown downloads
+include safely fenced result JSON in the readable body and still retain original
+records; JSON downloads remain the complete original snapshot.
+
 The main Chat/Work conversation menu exports the selected Session through the
 existing Project-scoped `GET /export/session/:sessionID` reader. This read uses
 Project identity independently of execution-model availability and retains the

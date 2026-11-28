@@ -1,5 +1,5 @@
 import { normalizeSearchText } from "./text-search"
-import { assistantMessageFailure } from "../utils/message-part"
+import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import type { ConversationSearchSnapshot } from "./conversation-snapshot"
 import { conversationSourceLocation, isConversationSourcePart } from "../utils/conversation-source"
 import { markdownPreviewText } from "../utils/markdown-preview"
@@ -53,6 +53,8 @@ export function createConversationSearch(
       ]
     })
     if (failure) segments.push({ text: failure.reason })
+    const structured = assistantStructuredResponseText(message.info)
+    if (structured !== undefined) segments.push({ text: structured })
     const visibleSegments = segments
       .map((segment) => ({ ...segment, text: collapseSearchWhitespace(segment.text) }))
       .filter((segment) => segment.text)

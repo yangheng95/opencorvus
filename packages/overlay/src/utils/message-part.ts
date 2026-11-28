@@ -72,9 +72,16 @@ export function assistantMessageFailure(info: any): { reason: string; details?: 
   throw new Error(`assistant message ${String(info.id || "")} has an error without a displayable reason`)
 }
 
+/** Read the canonical assistant result without inventing a message or Part. */
+export function assistantStructuredResponseText(info: any): string | undefined {
+  if (info?.role !== "assistant" || info.structured === undefined) return undefined
+  return JSON.stringify(info.structured, null, 2)
+}
+
 export function conversationMessageHasDisplayContent(message: { info?: unknown; parts?: unknown } | null | undefined): boolean {
   return Boolean(
     assistantMessageFailure(message?.info) ||
+      assistantStructuredResponseText(message?.info) !== undefined ||
       (Array.isArray(message?.parts) && message.parts.some(messagePartHasDisplayContent)),
   )
 }

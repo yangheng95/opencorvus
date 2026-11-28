@@ -40,7 +40,7 @@ import {
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
 import { acknowledgeChatRequestMessage } from "../store/messages"
 import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
-import { assistantMessageFailure, messageFailurePresentation, conversationMessageHasDisplayContent, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
+import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import { conversationMessageDisplayStage, isDelegatedContextMessage, type MessageOrigin } from "../utils/message-origin"
 import { stageAccent } from "../utils/card-color"
 import { t } from "../utils/i18n"
@@ -295,6 +295,7 @@ export interface ProjectedMessageFacts {
   readonly completed?: number
   readonly finish?: string
   readonly hasError?: boolean
+  readonly structuredResponse?: string
   readonly stepParts?: readonly ProjectedStepPartFacts[]
   readonly toolParts?: readonly ProjectedToolPartFacts[]
 }
@@ -396,7 +397,7 @@ function retireIncomingFullMessage(info: any): void {
 
 function actualMessageQualificationFacts(info: any): Pick<
   ProjectedMessageFacts,
-  "acceptedInputMessageIDs" | "completed" | "finish" | "hasError"
+  "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse"
 > {
   const accepted = info.acceptedInputMessageIDs
   const completed = info.time?.completed
@@ -408,6 +409,7 @@ function actualMessageQualificationFacts(info: any): Pick<
     completed: typeof completed === "number" && Number.isFinite(completed) && completed > 0 ? completed : undefined,
     finish: typeof info.finish === "string" ? info.finish : undefined,
     hasError: info.error !== undefined && info.error !== null,
+    structuredResponse: assistantStructuredResponseText(info),
   }
 }
 
@@ -1162,11 +1164,12 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
   // channel is a bridge bug, not a case we silently accommodate.
   const stage = deriveSessionStage(origin)
   const displayRole = displayRoleForResolvedRole(rawResolvedRole)
+  const qualification = actualMessageQualificationFacts(info)
   const nextMessageInfo: MessageInfo = {
-    ...actualMessageQualificationFacts(info),
+    ...qualification,
     stepParts: (existingMessage ?? pendingPartFirstMessage)?.stepParts,
     toolParts: (existingMessage ?? pendingPartFirstMessage)?.toolParts,
-    metadataOnly: options.metadataOnly ?? (existingMessage ?? pendingPartFirstMessage)?.metadataOnly,
+    metadataOnly: qualification.structuredResponse !== undefined ? false : options.metadataOnly ?? (existingMessage ?? pendingPartFirstMessage)?.metadataOnly,
     id,
     sessionID,
     sessionAgentID,
@@ -2921,6 +2924,7 @@ function projectedCardIsUnchanged(
     errorDetails: string | undefined
     collapsedContextMessageIDs: string[]
     messageFailures: NonNullable<CardNode["messageFailures"]>
+    structuredResponses: NonNullable<CardNode["structuredResponses"]>
   },
   parts: readonly any[],
 ): boolean {
@@ -2956,6 +2960,12 @@ function projectedCardIsUnchanged(
     if (current.messageID !== next.messageID || current.reason !== next.reason || current.details !== next.details || current.cancelled !== next.cancelled) return false
   }
   const currentParts = existing.parts ?? []
+  const responses = existing.structuredResponses ?? []
+  if (responses.length !== fields.structuredResponses.length) return false
+  for (let index = 0; index < responses.length; index += 1) {
+    const current = responses[index], next = fields.structuredResponses[index]
+    if (current.messageID !== next.messageID || current.text !== next.text) return false
+  }
   if (currentParts.length !== parts.length) return false
   for (let index = 0; index < currentParts.length; index += 1) {
     if (!projectedPartIsUnchanged(currentParts[index], parts[index])) return false
@@ -3186,6 +3196,10 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
         details: message.settlement.errorDetails,
         cancelled: message.settlement.terminalReason === "aborted",
       }] : []),
+      structuredResponses: displayMessages.flatMap(message => message.structuredResponse !== undefined ? [{
+        messageID: message.id,
+        text: message.structuredResponse,
+      }] : []),
     }
 
     // The part index is authoritative for live updates and was just cleared for
@@ -3193,7 +3207,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
     // changed. Only the store write below is conditional.
     const rebuiltParts: any[] = existing?.parts?.filter(isReviewStreamPart) ?? []
     for (const [index, message] of displayMessages.entries()) {
-      if (index > 0 || message.settlement?.errorReason) {
+      if (index > 0 || message.settlement?.errorReason || message.structuredResponse !== undefined) {
         const boundaryKey = `__boundary__:${segment.session.sessionID}:${message.id}`
         const boundary = {
           type: "boundary",

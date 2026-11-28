@@ -42,6 +42,7 @@ import { SourceParts } from "./SourceParts"
 import { isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
+import { ToolPayload } from "./ToolPayload"
 
 function unsupportedPartFallback(part: any) {
   const type = String(part?.type || "")
@@ -496,13 +497,27 @@ function PartCollection(props: PartCollectionProps) {
   )
 }
 
-function DelegatedContextParts(props: PartCollectionProps & { messageID: string }) {
+function StructuredResponses(props: { messageID: string; structuredResponses?: CardNode["structuredResponses"] }) {
+  return (
+    <Key each={(props.structuredResponses || []).filter((response) => response.messageID === props.messageID)} by="messageID">
+      {(response) => <ToolPayload
+        stateKey={JSON.stringify(["structured-response", response().messageID])}
+        messageID={response().messageID}
+        label={t("chat.structured_response")}
+        value={response().text}
+      />}
+    </Key>
+  )
+}
+
+function DelegatedContextParts(props: PartCollectionProps & { messageID: string; structuredResponses?: CardNode["structuredResponses"] }) {
   return (
     <DelegatedContextDisclosure
       id={`delegated-context:message:${props.messageID}`}
       kind={props.parts.some((part) => part.type === "text" && part.kind === "control") ? "control" : "message"}
     >
       <PartCollection {...props} />
+      <StructuredResponses {...props} />
     </DelegatedContextDisclosure>
   )
 }
@@ -513,6 +528,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
   attachmentParts?: CardNode["parts"]
   collapsedContextMessageIDs?: string[]
   messageFailures?: CardNode["messageFailures"]
+  structuredResponses?: CardNode["structuredResponses"]
 }) {
   const displayParts = createMemo(() => props.parts.filter((part) => !isNoActionDecisionToolPart(part)))
   const contextSources = createMemo(() => sourceParts(displayParts()))
@@ -521,7 +537,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
     partitionCardMessageRuns(
       displayParts(),
       props.collapsedContextMessageIDs || [],
-      [...(props.turnArtifacts || []), ...(props.messageFailures || [])].map((item) => item.messageID),
+      [...(props.turnArtifacts || []), ...(props.messageFailures || []), ...(props.structuredResponses || [])].map((item) => item.messageID),
     ),
   )
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
@@ -534,7 +550,8 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
         run.parts.some(isCollapsedExecutionMessagePart) &&
         run.parts.every((part) => isCollapsedExecutionMessagePart(part) || isConversationSourcePart(part)) &&
         !(props.turnArtifacts || []).some((item) => item.messageID === run.messageID) &&
-        !(props.messageFailures || []).some((item) => item.messageID === run.messageID)
+        !(props.messageFailures || []).some((item) => item.messageID === run.messageID) &&
+        !(props.structuredResponses || []).some((item) => item.messageID === run.messageID)
       const previous = groups.at(-1)
       if (execution && previous?.execution) previous.runs.push(run)
       else groups.push({ runs: [run], execution })
@@ -552,7 +569,10 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
                 <section class="card-message-run" data-message-ids={JSON.stringify(messageIDsForCardRuns([run()]))}>
                   <Show
                     when={run().collapsedContext}
-                    fallback={<PartCollection {...props} contextSources={contextSources()} attachmentLabel={attachmentLabel} parts={run().parts} streamingTextPart={streamingTextPart()} />}
+                    fallback={<>
+                      <PartCollection {...props} contextSources={contextSources()} attachmentLabel={attachmentLabel} parts={run().parts} streamingTextPart={streamingTextPart()} />
+                      <StructuredResponses messageID={run().messageID} structuredResponses={props.structuredResponses} />
+                    </>}
                   >
                     <DelegatedContextParts
                       {...props}

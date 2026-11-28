@@ -256,6 +256,7 @@ function ChatViewTitle(props: {
           sessionID: t("chat.export.session_id"), messageID: t("chat.export.message_id"),
           created: t("chat.export.created"), updated: t("chat.export.updated"),
           sessionData: t("chat.export.session_data"), messageData: t("chat.export.message_data"),
+          structuredResponse: t("chat.structured_response"),
           empty: t("chat.export.empty"), stopped: t("card.cancelled_reason_title"), failed: t("card.response_failed_title"),
         },
       })

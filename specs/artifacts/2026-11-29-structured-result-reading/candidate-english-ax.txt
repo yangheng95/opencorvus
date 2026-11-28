@@ -1,0 +1,33 @@
+Browser tab: 241805663, Title: "OpenCorvus", URL: "http://127.0.0.1:54614/ui/?sessionID=ses_-zUNiEECNzzFsNIaXs9C&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 258, 274-276
+~												255 button Raw Structured response
++												274 container
++													275 button (expanded) 4 fields, Secondary Actions: Collapse
++														276 text 4 fields
++													277 definition list
++														278 container source
++															279 text source
++														280 text settlement-review.csv
++														281 container recordCount
++															282 text recordCount
++														283 text 6
++														284 container netAmount
++															285 text netAmount
++														286 text 17.65
++														287 container marker
++															288 text marker
++														289 container
++															290 button (expanded) 3 fields, Secondary Actions: Collapse
++																291 text 3 fields
++															292 definition list
++																293 container source
++																	294 text source
++																295 text settlement-review.csv
++																296 container currency
++																	297 text currency
++																298 text null
++																299 container description
++																	300 text description
++																301 text 按原符号核对
+The focused UI element is 255 button Raw Structured response

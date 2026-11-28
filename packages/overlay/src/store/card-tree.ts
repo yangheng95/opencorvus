@@ -151,6 +151,8 @@ export interface CardNode {
   /** Failures from the canonical assistant messages in a continuous transcript.
    * These stay beside their message instead of overriding the latest execution. */
   messageFailures?: Array<{ messageID: string; reason: string; details?: string; cancelled?: boolean }>
+  /** Reading projection of each original assistant Message.structured. */
+  structuredResponses?: Array<{ messageID: string; text: string }>
   /** Terminal artifacts authored for the exact user/assistant turn represented
    * by this card. The backend resolves immutable completion locators; the
    * renderer never infers ownership from the currently selected Task. */

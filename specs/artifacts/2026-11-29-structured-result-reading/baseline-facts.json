@@ -1,0 +1,21 @@
+{
+  "messages": 3,
+  "results": [
+    {
+      "id": "msg_g0VcHlnSS00s3nS9oPpF",
+      "role": "assistant",
+      "author": "work",
+      "structured": {
+        "source": "settlement-review.csv",
+        "recordCount": 6,
+        "netAmount": 17.65,
+        "marker": {
+          "source": "settlement-review.csv",
+          "currency": null,
+          "description": "按原符号核对"
+        }
+      },
+      "finish": "stop"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run189",
+      "originalHandle": 50769,
+      "joinedExitCode": 0,
+      "port": 51907,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    },
+    {
+      "label": "run190",
+      "originalHandle": 36331,
+      "joinedExitCode": 0,
+      "port": 54614,
+      "retired": true,
+      "requests": 5,
+      "pairedCleanup": "passed"
+    }
+  ],
+  "exactSolStreamingRequests": 7,
+  "terminal": "all 200 EOF",
+  "memoryAfterDrain": {
+    "revision": 46,
+    "status": "idle",
+    "pendingInboxRows": 0,
+    "droppedPendingCount": 0
+  },
+  "managedFiles": 5,
+  "protection": {
+    "oldRows": 4606,
+    "originalFiles": 23,
+    "publicArtifacts": 76,
+    "oldSpreadsheets": 6,
+    "businessInputs": 8,
+    "oldCodeFiles": 3,
+    "completedTasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  },
+  "checks": {
+    "backendCanonicalCases": 5,
+    "backendAssertions": 15,
+    "exportFileCases": 15,
+    "exportAssertions": 35,
+    "coreTypecheckOriginalHandle": 95630,
+    "overlayTypecheckOriginalHandle": 98264,
+    "candidateBuildOriginalHandle": 54194,
+    "joinedExitCode": 0,
+    "i18n": "2 locales/3433keys",
+    "docs": "354operations/26groups",
+    "architecture": "20documents"
+  }
+}

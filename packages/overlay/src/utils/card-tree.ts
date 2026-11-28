@@ -19,6 +19,7 @@ import { extractTodos, summarizeTodos, type TodoSummary } from "./todos"
 import { isBoundaryMessagePart, isCardBodyMessagePart, isNoActionDecisionToolPart } from "./message-part"
 import { normalizeAgentRole } from "./message"
 import { timelineOrderKeyTime } from "./timeline-order"
+import { partitionCardMessageRuns } from "./card-message-run"
 
 export type { CardNode, CardKind, CardStatus, BoundaryPart } from "../store/card-tree"
 
@@ -69,6 +70,8 @@ export function defaultExpandedForNode(
   // its sole renderer mounted when the turn finishes; cardExpanded still owns
   // and preserves any explicit operator collapse.
   if ((node.kind === "agent" || node.kind === "message") && ownsInteractivePresentation(node)) return true
+  // A canonical structured response is the answer, including after completion.
+  if ((node.kind === "agent" || node.kind === "message") && node.structuredResponses?.length) return true
   // Finished non-user conversation bodies default to their lightweight
   // summary projection. An explicit operator choice in conversation-ui remains
   // authoritative across this runtime status transition.
@@ -126,13 +129,18 @@ export function collapsedActivityPreviewText(text: string, title?: string): stri
   return preview
 }
 
+function cardMessageText(node: CardNode, textForPart: (part: any) => string): string[] {
+  const responses = node.structuredResponses ?? []
+  return partitionCardMessageRuns(node.parts ?? [], [], responses.map((response) => response.messageID))
+    .flatMap((run) => [
+      ...run.parts.map(textForPart).filter(Boolean),
+      ...responses.filter((response) => response.messageID === run.messageID).map((response) => response.text),
+    ])
+}
+
 export function collectCardText(node: CardNode): string {
   if (!node) return ""
-  const chunks: string[] = []
-  for (const part of node.parts || []) {
-    const text = partText(part)
-    if (text) chunks.push(text)
-  }
+  const chunks = cardMessageText(node, partText)
   // Store-backed cards reference children by id — dereference via the store.
   for (const cid of node.childIDs || []) {
     const child = cardTreeStore.cards[cid]
@@ -143,15 +151,10 @@ export function collectCardText(node: CardNode): string {
   return chunks.filter(Boolean).join("\n\n")
 }
 
-/** Collect only message prose that is visible when work details are collapsed. */
+/** Collect the actual prose and structured responses outside work details. */
 export function collectCardAnswerText(node: CardNode): string {
   if (!node) return ""
-  const chunks: string[] = []
-  for (const part of node.parts || []) {
-    if (part?.type !== "text") continue
-    const text = String(part.text || "").trim()
-    if (text) chunks.push(text)
-  }
+  const chunks = cardMessageText(node, (part) => part?.type === "text" ? String(part.text || "").trim() : "")
   for (const childID of node.childIDs || []) {
     const child = cardTreeStore.cards[childID]
     if (!child) continue

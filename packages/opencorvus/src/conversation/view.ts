@@ -300,7 +300,7 @@ export function conversationPartHasDisplay(part: any): boolean {
 }
 
 export function conversationMessageHasDisplay(message: any): boolean {
-  if (String(message?.info?.role || "") === "assistant" && message?.info?.error) return true
+  if (String(message?.info?.role || "") === "assistant" && (message?.info?.error || message?.info?.structured !== undefined)) return true
   return Array.isArray(message?.parts) && message.parts.some(conversationPartHasDisplay)
 }
 

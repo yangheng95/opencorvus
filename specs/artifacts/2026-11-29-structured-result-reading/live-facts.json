@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "sessionID": "ses_-zUNi6VZZzzPpwa1YYGG",
+  "messageID": "msg_g0VcHtaBG00rpIipDHsz",
+  "messages": 3,
+  "finish": "stop",
+  "provider": "openai",
+  "model": "gpt-6.1-sol",
+  "canonicalStructured": {
+    "source": "settlement-review.csv",
+    "recordCount": 6,
+    "netAmount": 17.65,
+    "marker": {
+      "布尔~/": false,
+      "count": 0,
+      "config": {
+        "source": "settlement-review.csv",
+        "currency": null,
+        "description": "按原符号核对"
+      },
+      "empty": {}
+    }
+  },
+  "tools": [
+    {
+      "id": "prt_g0VcHta0n00EYE9Ms6YJ",
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "id": "prt_g0VcHtb7V00qWPMh5iqy",
+      "tool": "StructuredOutput",
+      "status": "completed"
+    }
+  ],
+  "publicConversation": "original result message identity retained",
+  "downloadedMarkdownBytes": 13967,
+  "roundTrippedRecords": 5,
+  "oldCodeFilesPreserved": 3,
+  "desktop": "live-running.png is already completed/Idle, not an in-progress frame; page remained open across submission; history read personally seen",
+  "limits": [
+    "clipboard button success observed, virtual clipboard read returned empty; exact clipboard bytes unverified",
+    "Task/Mission-specific new model tasks not exercised"
+  ]
+}

@@ -223,7 +223,7 @@ export function Card(props: { node: CardNode; depth: number }) {
           </Show>
 
           {/* Generic parts */}
-          <Show when={!isTool() && bodyParts().length > 0}>
+          <Show when={!isTool() && (bodyParts().length > 0 || props.node.structuredResponses?.length)}>
             <CardParts
               parts={bodyParts()}
               collapsedContextMessageIDs={props.node.collapsedContextMessageIDs}
@@ -232,6 +232,7 @@ export function Card(props: { node: CardNode; depth: number }) {
               streaming={props.node.status === "running"}
               turnArtifacts={props.node.turnArtifacts}
               messageFailures={props.node.messageFailures}
+              structuredResponses={props.node.structuredResponses}
               renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}
             />
           </Show>
