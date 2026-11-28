@@ -1,0 +1,56 @@
+[
+  {
+    "file": "original-preview.pdf",
+    "actualTextCount": 46,
+    "actualTextExamples": [
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF6587>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>"
+    ]
+  },
+  {
+    "file": "render-baseline/office-preview.pdf",
+    "actualTextCount": 46,
+    "actualTextExamples": [
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF6587>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>"
+    ]
+  },
+  {
+    "file": "render-tagged-true/office-preview.pdf",
+    "actualTextCount": 46,
+    "actualTextExamples": [
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF6587>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF76EE>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>",
+      "/ActualText <FEFF91D1>",
+      "/ActualText <FEFF767D>"
+    ]
+  }
+]

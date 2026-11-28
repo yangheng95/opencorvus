@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "patch": "pdfjs-dist@5.4.394",
+  "application": "0.1.56",
+  "dependencyGraph": "exact existing versions and resolutions",
+  "overlayScript": "check:pdf-text"
+}

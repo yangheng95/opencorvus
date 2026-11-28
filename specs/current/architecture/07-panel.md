@@ -482,6 +482,14 @@ remain on the attachment used by preview, download and ACP replay.
 FilePart's PDF content loads the same PdfPreview on demand, including canonical
 attachments; they do not depend on a host PDF plugin. The composer's constrained
 body scrolls independently of its header and footer, keeping Close visible.
+The shared PDF reader's pinned PDF.js worker honors declared ActualText in
+its single text extraction path, so selection, streamed text layers and find
+consume the same original Unicode source while keeping glyph positioning.
+The dependency patch covers modern/legacy and minified/unminified workers;
+named properties, nested spans and Form XObjects share that contract. Original
+PDF bytes and font mappings stay intact. The non-UI `check:pdf-text` checker
+parses real PDFs through all four installed worker distributions.
+
 The shared PDF reader provides document-wide find in attachments, file editing
 panes and file-preview artifacts. Its local Ctrl/Cmd+F opens the same visible find
 bar instead of the outer conversation search. PDF.js PDFFindController owns text

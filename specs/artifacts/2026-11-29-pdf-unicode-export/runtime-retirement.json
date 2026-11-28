@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "run": "run216",
+  "originalExecHandle": 93139,
+  "originalJoinedExitCode": 0,
+  "port": 63824,
+  "listener": "retired",
+  "credentialsAndCatalog": "retired",
+  "providerReaders": "five streaming requests settled at EOF",
+  "ownTab": {
+    "id": "241805784",
+    "closed": true,
+    "freshInventoryRemaining": 0
+  },
+  "checks": {
+    "positivePdfCasesPerWorker": 12,
+    "assertionsPerWorker": 107,
+    "totalAssertions": 428,
+    "workerDistributions": 4,
+    "typecheckOriginalHandle": 32766,
+    "typecheckJoinedExitCode": 0,
+    "buildOriginalHandle": 44219,
+    "buildJoinedExitCode": 0,
+    "docsOperations": 354,
+    "docsGroups": 26,
+    "architectureDocuments": 20,
+    "localeKeys": 3455
+  },
+  "memory": {
+    "revision": 58,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "limits": [
+    "Fixed PDF.js 5.4.394 backport of an open upstream proposal; no claim of upstream merge or engine upgrade.",
+    "ActualText reading/selection/find corrected in existing PDFs; source files, font mappings and generated visual layout remain original.",
+    "Real model task re-read the PDF and verified content; no new export or Microsoft Word client acceptance claimed.",
+    "Desktop Chrome only; initial one-frame screenshot lag and one empty drag selection are preserved as intermediate evidence, separate from final native single-character copy."
+  ]
+}

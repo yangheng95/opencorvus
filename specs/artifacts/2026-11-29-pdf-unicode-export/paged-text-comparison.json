@@ -1,0 +1,48 @@
+[
+  {
+    "variant": "False",
+    "normalPage": [
+      0,
+      0,
+      4
+    ],
+    "radicalPage": [
+      0,
+      0,
+      0
+    ],
+    "fontFamilies": [
+      "Calibri",
+      "Calibri Light",
+      "Times New Roman",
+      "等线"
+    ],
+    "fontStatuses": [
+      "error",
+      "loaded"
+    ]
+  },
+  {
+    "variant": "True",
+    "normalPage": [
+      0,
+      0,
+      4
+    ],
+    "radicalPage": [
+      0,
+      0,
+      0
+    ],
+    "fontFamilies": [
+      "Calibri",
+      "Calibri Light",
+      "Times New Roman",
+      "等线"
+    ],
+    "fontStatuses": [
+      "error",
+      "loaded"
+    ]
+  }
+]

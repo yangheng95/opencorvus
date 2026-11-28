@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hDxoxIzH16GfiWOKBote",
+  "newMessages": 3,
+  "actualModel": "openai/gpt-6.1-sol",
+  "finish": "stop",
+  "actualTools": [
+    {
+      "requestID": "prt_g0VcJa1Lc00R1RyX856B",
+      "tool": "read",
+      "input": {
+        "filePath": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/de76270b267083db5b365e34ebe5982ff8995b76a9a0929f765d1030e904b38d.pdf"
+      },
+      "outcome": "completed",
+      "attachment": {
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/de76270b267083db5b365e34ebe5982ff8995b76a9a0929f765d1030e904b38d.pdf",
+        "mime": "application/pdf",
+        "bytes": 105040
+      }
+    }
+  ],
+  "originalAttachment": "exact immutable original",
+  "editableSource": "exact original locally inspected",
+  "paginationSentence": "本交接单以原生可编辑 Word 表格承载明细，第二、三页由段前分页属性明确起页；交付前核查原生结构及全部页面实际截图。",
+  "copiedCharacter": "页",
+  "copiedCodePoint": "U+9875",
+  "protectedCodeFiles": 3,
+  "taskScope": "actual read-only PDF review, not a new export or independent Word client test"
+}

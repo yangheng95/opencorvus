@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PDF原文语义映射调查证据](2026-11-29-pdf-unicode-export/README.md)
 - [PDF文档内查找调查证据](2026-11-29-pdf-document-find/README.md)
 - [Word显式分页调查证据](2026-11-29-docx-explicit-page-breaks/README.md)
 - [记忆标题召回调查证据](2026-11-29-memory-title-recall/README.md)

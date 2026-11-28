@@ -1,0 +1,33 @@
+{
+  "kind": "read-only embedded original DengXian font cmap; extracted font stays local",
+  "fontTools": "4.69.1",
+  "glyphCount": 28718,
+  "maps": [
+    {
+      "format": 4,
+      "platform": 0,
+      "encoding": 3,
+      "values": {
+        "U+2EDA": "uni2EDA",
+        "U+9875": "uni2EDA",
+        "U+2F00": "uni2F00",
+        "U+4E00": "uni2F00",
+        "U+2FA6": "uni2FA6",
+        "U+91D1": "uni2FA6"
+      }
+    },
+    {
+      "format": 4,
+      "platform": 3,
+      "encoding": 1,
+      "values": {
+        "U+2EDA": "uni2EDA",
+        "U+9875": "uni2EDA",
+        "U+2F00": "uni2F00",
+        "U+4E00": "uni2F00",
+        "U+2FA6": "uni2FA6",
+        "U+91D1": "uni2FA6"
+      }
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "pages": [
+    {
+      "page": 1,
+      "actualTextSpans": 3,
+      "declaredNormalPageCharacters": 0,
+      "rawFontExtraction": {
+        "normalPageCharacters": 0,
+        "radicalPageCharacters": 0
+      },
+      "actualText": [
+        "目",
+        "金",
+        "文"
+      ]
+    },
+    {
+      "page": 2,
+      "actualTextSpans": 1,
+      "declaredNormalPageCharacters": 0,
+      "rawFontExtraction": {
+        "normalPageCharacters": 0,
+        "radicalPageCharacters": 0
+      },
+      "actualText": [
+        "金"
+      ]
+    },
+    {
+      "page": 3,
+      "actualTextSpans": 42,
+      "declaredNormalPageCharacters": 4,
+      "rawFontExtraction": {
+        "normalPageCharacters": 0,
+        "radicalPageCharacters": 4
+      },
+      "actualText": [
+        "目",
+        "金",
+        "金",
+        "金",
+        "金",
+        "白",
+        "金",
+        "白",
+        "入",
+        "入",
+        "入",
+        "一",
+        "非",
+        "金",
+        "文",
+        "小",
+        "白",
+        "金",
+        "自",
+        "文",
+        "白",
+        "非",
+        "金",
+        "生",
+        "二",
+        "页",
+        "页",
+        "页",
+        "生",
+        "页",
+        "面",
+        "行",
+        "水",
+        "人",
+        "白",
+        "金",
+        "行",
+        "一",
+        "文",
+        "生",
+        "一",
+        "文"
+      ]
+    }
+  ],
+  "independentPdftotextNormalPageCharacters": 4,
+  "diagnosis": "original PDF preserves the declared Unicode; current reader must honor its ActualText",
+  "originalPdfBytes": 105040
+}
