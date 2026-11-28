@@ -1,0 +1,132 @@
+import { expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { BlobReader, TextWriter, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
+import { marked } from "marked"
+import { conversationAttachmentUrls, conversationExport } from "../src/services/conversation-export"
+import { CONVERSATION_BUNDLE_LIMITS, createConversationBundle } from "../src/services/conversation-export-bundle"
+import type { StoredAttachmentReference } from "../src/services/attachment-reference"
+
+const now = Date.UTC(2026, 10, 29, 4)
+const options = {
+  sessionID: "ses_bundle", locale: "en-US", timeZone: "UTC",
+  labels: { sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated", sessionData: "Original session data", messageData: "Original message data", structuredResponse: "Structured response", empty: "This conversation has no messages.", stopped: "Stopped", failed: "Response incomplete" },
+}
+function resource(filename: string, values: number[], mime = "application/octet-stream") {
+  const bytes = Uint8Array.from(values)
+  const sha = createHash("sha256").update(bytes).digest("hex")
+  const reference: StoredAttachmentReference = { sha, url: `/attachment/project/${sha}.bin`, size: bytes.length, filename, mime }
+  return { reference, blob: new Blob([bytes]) }
+}
+function snapshot(parts: Record<string, unknown>[]) {
+  return {
+    session: { id: options.sessionID, title: "交接 *原文*", time: { created: now, updated: now } },
+    messages: [{ info: { id: "msg_original", sessionID: options.sessionID, author: "user", role: "user", time: { created: now } }, parts }],
+  }
+}
+async function open(blob: Blob) {
+  const reader = new ZipReader(new BlobReader(blob), { useWebWorkers: false })
+  const entries = await reader.getEntries()
+  return {
+    names: entries.map((entry) => entry.filename),
+    text: (name: string) => entries.find((entry) => entry.filename === name)!.getData!(new TextWriter()),
+    bytes: (name: string) => entries.find((entry) => entry.filename === name)!.getData!(new Uint8ArrayWriter()),
+    close: () => reader.close(),
+  }
+}
+
+test("a real ZIP preserves files, relative Markdown references and every original record", async () => {
+  const workbook = resource("交接 #1 [计划]+.xlsx", [0, 1, 2, 255])
+  const image = resource("CON.png", [137, 80, 78, 71], "image/png")
+  const original = snapshot([
+    { type: "text", text: `[账本 [复核]](${workbook.reference.url})\n\n\`[示例](${workbook.reference.url})\`` },
+    { type: "file", url: image.reference.url, mime: "image/png", filename: "图 [#1] & work?.png" },
+    { type: "text", text: `![原图](${image.reference.url})\n\n[网站](https://example.test/reference)` },
+  ])
+  const resources = [workbook, image]
+  expect(conversationAttachmentUrls(original, options.sessionID)).toEqual(resources.map((entry) => entry.reference.url))
+  const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference), async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect({ filename: result.filename, mime: result.mime }).toEqual({ filename: "交接 _原文_ - ses_bundle.zip", mime: "application/zip" })
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/1-交接 #1 [计划]+.xlsx", "attachments/2-CON.png"])
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+    const manifest = JSON.parse(await zip.text("attachments.json"))
+    expect(manifest).toEqual({ schemaVersion: 1, sessionID: options.sessionID, files: resources.map((entry, index) => ({ ...entry.reference, path: zip.names[index + 3] })) })
+    for (let index = 0; index < resources.length; index++) expect(await zip.bytes(zip.names[index + 3]!)).toEqual(new Uint8Array(await resources[index]!.blob.arrayBuffer()))
+    const tokens = marked.lexer(await zip.text("conversation.md")), links: string[] = [], records: unknown[] = []
+    marked.walkTokens(tokens, (token) => {
+      if (token.type === "link" || token.type === "image") links.push(token.href)
+      if (token.type === "code" && token.lang === "json") records.push(JSON.parse(token.text))
+    })
+    expect(links).toEqual(["attachments/1-%E4%BA%A4%E6%8E%A5%20%231%20%5B%E8%AE%A1%E5%88%92%5D%2B.xlsx", "attachments/2-CON.png", "attachments/2-CON.png", "https://example.test/reference"])
+    expect(records).toEqual([original.session, ...original.messages])
+  } finally { await zip.close() }
+})
+
+test("archive member identities distinguish case-equal names and preserve Unicode and extensions", async () => {
+  const resources = [resource("same.txt", [1]), resource("SAME.TXT", [2]), resource("界".repeat(70) + ".xlsx", [3])]
+  const original = snapshot(resources.map((entry) => ({ type: "file", ...entry.reference })))
+  const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference), async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/1-same.txt", "attachments/2-SAME.TXT", `attachments/3-${"界".repeat(64)}.xlsx`])
+    expect(JSON.parse(await zip.text("attachments.json")).files.map((entry: StoredAttachmentReference) => entry.filename)).toEqual(resources.map((entry) => entry.reference.filename))
+  } finally { await zip.close() }
+})
+
+test("an empty conversation produces its three complete documents", async () => {
+  const original = { ...snapshot([]), messages: [] }
+  const result = await createConversationBundle(original, options, [], async () => new Blob([]), new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json"])
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+    expect(JSON.parse(await zip.text("attachments.json"))).toEqual({ schemaVersion: 1, sessionID: options.sessionID, files: [] })
+    expect((await zip.text("conversation.md")).split("\n\n").at(-1)).toBe(options.labels.empty + "\n")
+  } finally { await zip.close() }
+})
+
+test("the maximum declared attachment count produces a complete ZIP", async () => {
+  const resources = Array.from({ length: CONVERSATION_BUNDLE_LIMITS.attachments }, (_, index) => resource(`${index}.bin`, [index]))
+  const original = snapshot(resources.map((entry) => ({ type: "file", ...entry.reference })))
+  const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference), async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names.length).toBe(131)
+    expect(JSON.parse(await zip.text("attachments.json")).files.length).toBe(128)
+    expect(await zip.bytes("attachments/128-127.bin")).toEqual(Uint8Array.from([127]))
+  } finally { await zip.close() }
+})
+
+test.each([
+  ["count", "ATTACHMENT_COUNT_LIMIT"],
+  ["bytes", "ATTACHMENT_BYTES_LIMIT"],
+  ["metadata", "ATTACHMENT_REFERENCE_INVALID"],
+  ["missing", "ATTACHMENT_REFERENCE_INVALID"],
+  ["size", "ATTACHMENT_SIZE_MISMATCH"],
+] as const)("%s input returns the explicit bundle error contract", async (kind, code) => {
+  const entry = resource("original.bin", [1])
+  const resources = kind === "count" ? Array.from({ length: 129 }, (_, index) => resource(`${index}.bin`, [index])) : [entry]
+  const original = snapshot(resources.map((item) => ({ type: "file", ...item.reference })))
+  const references = kind === "missing" ? [] : resources.map((item) => ({ ...item.reference, ...(kind === "bytes" ? { size: CONVERSATION_BUNDLE_LIMITS.bytes + 1 } : kind === "metadata" ? { url: "/attachment/project/different.bin" } : {}) }))
+  await expect(createConversationBundle(original, options, references, async () => kind === "size" ? new Blob([]) : entry.blob, new AbortController().signal))
+    .rejects.toMatchObject({ name: "ConversationBundleError", code })
+})
+
+test.each(["before", "read"])("%s cancellation retains the original reason after ZIP cleanup", async (phase) => {
+  const entry = resource("original.bin", [1]), controller = new AbortController(), reason = new Error("owned cancellation")
+  if (phase === "before") controller.abort(reason)
+  const original = snapshot([{ type: "file", ...entry.reference }])
+  await expect(createConversationBundle(original, options, [entry.reference], async () => { controller.abort(reason); return entry.blob }, controller.signal)).rejects.toBe(reason)
+})
+
+test("a selected stored destination requires its exact bundle path", () => {
+  const entry = resource("original.bin", [1])
+  expect(() => conversationExport(snapshot([{ type: "file", ...entry.reference }]), { ...options, attachmentDestination: { kind: "bundle", paths: new Map() }, format: "markdown" }))
+    .toThrow(expect.objectContaining({ name: "ConversationExportError", code: "INVALID_CONVERSATION_EXPORT", field: "attachmentDestination.paths" }))
+})
+
+test("an invalid uploaded file returns its original snapshot field error", () => {
+  expect(() => conversationAttachmentUrls(snapshot([{ type: "file", url: 42, mime: "image/png" }]), options.sessionID))
+    .toThrow(expect.objectContaining({ name: "ConversationExportError", code: "INVALID_CONVERSATION_EXPORT", field: "messages[0].parts[0].url" }))
+})

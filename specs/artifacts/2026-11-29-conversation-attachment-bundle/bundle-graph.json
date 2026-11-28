@@ -1,0 +1,122 @@
+{
+  "status": "passed",
+  "label": "run200",
+  "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+  "messages": 23,
+  "canonicalHTTP": 200,
+  "exactSnapshot": true,
+  "rawRecords": 24,
+  "selected": [
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d15cd8ef9934afb57f9ee0717f44fe723dc36d01469092c6cae33fb7a3e8108e.csv",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8fcedec63c8039e62763684df834a19ea5aa639b7a8b63ed4c63e7a5955e2b54.png"
+  ],
+  "expectedReferences": [
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d15cd8ef9934afb57f9ee0717f44fe723dc36d01469092c6cae33fb7a3e8108e.csv",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d15cd8ef9934afb57f9ee0717f44fe723dc36d01469092c6cae33fb7a3e8108e.csv",
+    "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8fcedec63c8039e62763684df834a19ea5aa639b7a8b63ed4c63e7a5955e2b54.png"
+  ],
+  "links": [
+    {
+      "type": "link",
+      "href": "attachments/1-%E5%8C%97%E4%BB%93%E5%88%86%E7%B1%BB%E5%85%AC%E5%BC%8F%E7%BB%93%E7%AE%97.xlsx",
+      "label": "下载可编辑 Excel《北仓分类公式结算.xlsx》"
+    },
+    {
+      "type": "link",
+      "href": "attachments/1-%E5%8C%97%E4%BB%93%E5%88%86%E7%B1%BB%E5%85%AC%E5%BC%8F%E7%BB%93%E7%AE%97.xlsx",
+      "label": "下载本会话原 Excel《北仓分类公式结算.xlsx》"
+    },
+    {
+      "type": "link",
+      "href": "attachments/2-%E5%8C%97%E4%BB%93%E5%88%86%E7%B1%BB%E5%85%AC%E5%BC%8F%E7%BB%93%E7%AE%97-preview.pdf",
+      "label": "下载本会话原 PDF 预览"
+    },
+    {
+      "type": "link",
+      "href": "attachments/3-%E5%8C%97%E4%BB%93%20%231%20%5B%E5%A4%8D%E6%A0%B8%5D%2B.csv",
+      "label": "北仓 \\#1 [复核]\\+\\.csv"
+    },
+    {
+      "type": "link",
+      "href": "attachments/1-%E5%8C%97%E4%BB%93%E5%88%86%E7%B1%BB%E5%85%AC%E5%BC%8F%E7%BB%93%E7%AE%97.xlsx",
+      "label": "原 Excel《北仓分类公式结算.xlsx》下载"
+    },
+    {
+      "type": "link",
+      "href": "attachments/2-%E5%8C%97%E4%BB%93%E5%88%86%E7%B1%BB%E5%85%AC%E5%BC%8F%E7%BB%93%E7%AE%97-preview.pdf",
+      "label": "最终已发布 PDF 预览下载"
+    },
+    {
+      "type": "link",
+      "href": "attachments/3-%E5%8C%97%E4%BB%93%20%231%20%5B%E5%A4%8D%E6%A0%B8%5D%2B.csv",
+      "label": "本次交接摘要附件：北仓 #1 [复核]+.csv"
+    },
+    {
+      "type": "image",
+      "href": "attachments/4-xlsx-page-1.png",
+      "label": "北仓分类公式结算——原最终工作表"
+    }
+  ],
+  "ordinaryMarkdownBytes": 161047,
+  "ordinaryJSONBytes": 160785,
+  "ordinaryReferences": 8,
+  "source": {
+    "sha": "981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5043,
+    "filename": "北仓分类公式结算.xlsx"
+  },
+  "finalPublishedPreview": {
+    "sha": "b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5f98577443e1e6488837ab7858a88f3b37d0a461fe3d6f5304c694c558d60c8.pdf",
+    "mime": "application/pdf",
+    "size": 118175,
+    "filename": "北仓分类公式结算-preview.pdf"
+  },
+  "finalPublishedRenders": [
+    {
+      "page": 1,
+      "sha": "8fcedec63c8039e62763684df834a19ea5aa639b7a8b63ed4c63e7a5955e2b54",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8fcedec63c8039e62763684df834a19ea5aa639b7a8b63ed4c63e7a5955e2b54.png",
+      "mime": "image/png",
+      "size": 27466,
+      "filename": "xlsx-page-1.png"
+    }
+  ],
+  "continuationMessages": 7,
+  "tools": [
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    }
+  ],
+  "nativeFormulaCells": 10,
+  "detailRows": 6,
+  "summaryRows": 5,
+  "netCents": 1765,
+  "finish": "stop"
+}

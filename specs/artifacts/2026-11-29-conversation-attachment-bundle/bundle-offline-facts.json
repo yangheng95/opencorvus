@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "label": "run200",
+  "mode": "offline after service retirement",
+  "zipBytes": 475492,
+  "members": 7,
+  "crc": "valid",
+  "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+  "messages": 23,
+  "relativeReferences": 8,
+  "uniqueAttachments": 4,
+  "originalRecords": 24,
+  "originalWorkbookBytes": 5043,
+  "finalPublishedPDFBytes": 118175,
+  "files": [
+    {
+      "filename": "北仓分类公式结算.xlsx",
+      "bytes": 5043,
+      "path": "attachments/1-北仓分类公式结算.xlsx",
+      "publishedContentIdentity": "verified",
+      "exactHTTPOriginal": false
+    },
+    {
+      "filename": "北仓分类公式结算-preview.pdf",
+      "bytes": 118175,
+      "path": "attachments/2-北仓分类公式结算-preview.pdf",
+      "publishedContentIdentity": "verified",
+      "exactHTTPOriginal": false
+    },
+    {
+      "filename": "北仓 #1 [复核]+.csv",
+      "bytes": 51,
+      "path": "attachments/3-北仓 #1 [复核]+.csv",
+      "publishedContentIdentity": "verified",
+      "exactHTTPOriginal": false
+    },
+    {
+      "filename": "xlsx-page-1.png",
+      "bytes": 27466,
+      "path": "attachments/4-xlsx-page-1.png",
+      "publishedContentIdentity": "verified",
+      "exactHTTPOriginal": false
+    }
+  ],
+  "fileChooser": "unverified: browser extension restriction"
+}

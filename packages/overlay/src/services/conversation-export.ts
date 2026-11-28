@@ -1,15 +1,26 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
 import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
-import { commonmarkLanguage } from "@codemirror/lang-markdown"
+import { parse, postprocess, preprocess } from "micromark"
 import { Lexer } from "marked"
 import { decodeHTMLStrict } from "entities"
-import { artifactFilename } from "./artifact-export"
+import { artifactFilename, markdownResourceReference } from "./artifact-export"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
 export { ConversationExportError } from "./conversation-snapshot"
 
 export type ConversationExportFormat = "markdown" | "json"
+export type ConversationAttachmentDestination =
+  | { kind: "server"; url: string }
+  | { kind: "bundle"; paths: ReadonlyMap<string, string> }
+export type ConversationExportOptions = {
+  sessionID: string
+  attachmentDestination: ConversationAttachmentDestination
+  format: ConversationExportFormat
+  locale: string
+  timeZone?: string
+  labels: ConversationExportLabels
+}
 export type ConversationExportLabels = {
   sessionID: string
   messageID: string
@@ -24,7 +35,7 @@ export type ConversationExportLabels = {
 }
 
 // Leave space for the download directory, browser metadata, and duplicate names.
-const CONVERSATION_FILENAME_BYTE_LIMIT = 200
+export const CONVERSATION_FILENAME_BYTE_LIMIT = 200
 const UTF8_ENCODER = new TextEncoder()
 
 function htmlText(value: string): string {
@@ -52,20 +63,45 @@ function originalData(label: string, value: unknown): string {
   return `<details>\n<summary>${htmlText(label)}</summary>\n\n${fence}json\n${json}\n${fence}\n\n</details>`
 }
 
+function storedAttachmentDestinations(text: string) {
+  const destinations: Array<{ from: number; to: number; url: string }> = []
+  const events = postprocess(parse().document().write(preprocess()(text, undefined, true)))
+  for (const [phase, token] of events) {
+    if (phase !== "enter" || (token.type !== "resourceDestination" && token.type !== "definitionDestination")) continue
+    const from = token.start.offset, to = token.end.offset
+    const destination = text.slice(from, to)
+    const link = Lexer.lexInline(`[resource](${destination})`)[0]
+    if (link?.type !== "link") continue
+    const href = decodeHTMLStrict(link.href)
+    if (!isStoredAttachmentUrl(href)) continue
+    destinations.push({ from, to, url: href })
+  }
+  return destinations
+}
+
+function messageMarkdown(part: Record<string, unknown>): string | undefined {
+  if (part.type === "text") return part.text as string
+  if (part.type === "file" && isStoredAttachmentUrl(part.url as string)) {
+    const reference = markdownResourceReference((part.filename ?? part.url) as string, part.url as string)
+    return part.mime && (part.mime as string).startsWith("image/") ? `!${reference}` : reference
+  }
+  return undefined
+}
+
+export function conversationAttachmentUrls(exported: ExportSessionResponse, sessionID: string): string[] {
+  const { messages } = readConversationSnapshot(exported, sessionID)
+  return [...new Set(messages.flatMap((message) => message.parts.flatMap((part) => {
+    const text = messageMarkdown(part)
+    return text === undefined ? [] : storedAttachmentDestinations(text).map((entry) => entry.url)
+  })))]
+}
+
 /** Resolve actual Markdown destinations without rewriting prose or code examples. */
-function exportedMessageText(text: string, serverUrl: string): string {
-  const edits: Array<{ from: number; to: number; text: string }> = []
-  commonmarkLanguage.parser.parse(text).iterate({
-    enter(node) {
-      if (node.name !== "URL") return
-      const destination = text.slice(node.from, node.to)
-      const link = Lexer.lexInline(`[resource](${destination})`)[0]
-      if (link?.type !== "link") return
-      const href = decodeHTMLStrict(link.href)
-      if (!isStoredAttachmentUrl(href)) return
-      const url = joinServerBaseUrl(serverUrl, href).href
-      edits.push({ from: node.from, to: node.to, text: `<${url}>` })
-    },
+function exportedMessageText(text: string, destination: ConversationAttachmentDestination): string {
+  const edits = storedAttachmentDestinations(text).map((entry) => {
+    const url = destination.kind === "server" ? joinServerBaseUrl(destination.url, entry.url).href : destination.paths.get(entry.url)
+    if (url === undefined) throw new ConversationExportError("INVALID_CONVERSATION_EXPORT", "attachmentDestination.paths")
+    return { ...entry, text: `<${url}>` }
   })
   let end = text.length
   const pieces: string[] = []
@@ -78,14 +114,7 @@ function exportedMessageText(text: string, serverUrl: string): string {
 }
 
 /** Both downloads are projections of the same complete server snapshot. */
-export function conversationExport(exported: ExportSessionResponse, options: {
-  sessionID: string
-  serverUrl: string
-  format: ConversationExportFormat
-  locale: string
-  timeZone?: string
-  labels: ConversationExportLabels
-}): { filename: string; mime: string; text: string } {
+export function conversationExport(exported: ExportSessionResponse, options: ConversationExportOptions): { filename: string; mime: string; text: string } {
   if (options.format !== "json" && options.format !== "markdown") throw new ConversationExportError("INVALID_CONVERSATION_EXPORT", "format")
   const { session, sessionID, title, created, updated, messages } = readConversationSnapshot(exported, options.sessionID)
   const filenameTitle = (title || sessionID).replace(/[\\/]/g, "_")
@@ -109,7 +138,10 @@ export function conversationExport(exported: ExportSessionResponse, options: {
   if (messages.length === 0) sections.push(labels.empty)
   for (const message of messages) {
     sections.push(`## ${heading(message.author)}\n\n**${heading(labels.messageID)}:** ${code(message.id)}\n\n**${heading(labels.created)}:** ${date.format(message.created)}`)
-    for (const part of message.parts) if (part.type === "text") sections.push(exportedMessageText(part.text as string, options.serverUrl))
+    for (const part of message.parts) {
+      const text = messageMarkdown(part)
+      if (text !== undefined) sections.push(exportedMessageText(text, options.attachmentDestination))
+    }
     const structured = assistantStructuredResponseText(message.info)
     if (structured !== undefined) {
       const fence = ticks(structured, 3)

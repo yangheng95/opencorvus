@@ -234,7 +234,7 @@ function ChatViewTitle(props: {
     }
   }
 
-  async function exportConversation(format: ConversationExportFormat): Promise<void> {
+  async function exportConversation(format: ConversationExportFormat | "bundle"): Promise<void> {
     const row = props.item()
     if (row?.kind !== "chat" || exporting()) return
     const authority = captureApiAuthority()
@@ -252,17 +252,23 @@ function ChatViewTitle(props: {
     try {
       const exported = await loadConversationSessionExport(row.sessionID, row.directory, { authority, signal: request.controller.signal })
       if (!ownsExport()) return
-      const file = conversationExport(exported, {
-        sessionID: row.sessionID, serverUrl, format, locale: getLocale(), labels: {
+      const options = {
+        sessionID: row.sessionID, locale: getLocale(), labels: {
           sessionID: t("chat.export.session_id"), messageID: t("chat.export.message_id"),
           created: t("chat.export.created"), updated: t("chat.export.updated"),
           sessionData: t("chat.export.session_data"), messageData: t("chat.export.message_data"),
           structuredResponse: t("chat.structured_response"),
           empty: t("chat.export.empty"), stopped: t("card.cancelled_reason_title"), failed: t("card.response_failed_title"),
         },
-      })
+      }
+      const file = format === "bundle"
+        ? await (await import("../services/conversation-export-bundle")).exportConversationBundle(exported, options, {
+          authority, signal: request.controller.signal,
+        })
+        : conversationExport(exported, { ...options, attachmentDestination: { kind: "server", url: serverUrl }, format })
+      if (!ownsExport()) return
       downloadBlob(
-        new Blob([file.text], { type: file.mime }), file.filename,
+        "blob" in file ? file.blob : new Blob([file.text], { type: file.mime }), file.filename,
       )
       const downloaded = { kind: "downloaded" } as const
       setExportState(downloaded)
@@ -348,17 +354,18 @@ function ChatViewTitle(props: {
                   <span>{t("chat.search_action")}</span>
                 </DropdownMenu.Item>
                 <Show when={item().kind === "chat"}>
-                  <For each={["markdown", "json"] as const}>
+                  <For each={["markdown", "json", "bundle"] as const}>
                     {(format) => (
                       <DropdownMenu.Item
                         as="button"
                         type="button"
-                        data-ui={format === "json" ? "chat-title-export" : "chat-title-export-markdown"}
+                        data-ui={format === "json" ? "chat-title-export" : format === "bundle" ? "chat-title-export-bundle" : "chat-title-export-markdown"}
+                        title={format === "bundle" ? t("chat.export_bundle_description") : undefined}
                         disabled={exporting()}
                         onSelect={() => void exportConversation(format)}
                       >
                         <Icon name="download" size="medium" />
-                        <span>{t(exporting() ? "chat.exporting" : format === "json" ? "chat.export_action" : "chat.export_markdown_action")}</span>
+                        <span>{t(exporting() ? "chat.exporting" : format === "json" ? "chat.export_action" : format === "bundle" ? "chat.export_bundle_action" : "chat.export_markdown_action")}</span>
                       </DropdownMenu.Item>
                     )}
                   </For>

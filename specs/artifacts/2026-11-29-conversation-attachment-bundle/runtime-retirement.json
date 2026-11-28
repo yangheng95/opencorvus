@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run199",
+      "originalExecHandle": 40899,
+      "originalJoinedExitCode": 0,
+      "processReceiptExitCode": 0,
+      "runtimeReceiptExitCode": 0,
+      "port": 60998,
+      "listener": "retired",
+      "providerReaders": "settled at EOF",
+      "credentialAndCatalogCleanup": "passed"
+    },
+    {
+      "label": "run200",
+      "originalExecHandle": 97416,
+      "originalJoinedExitCode": 0,
+      "processReceiptExitCode": 0,
+      "runtimeReceiptExitCode": 0,
+      "port": 51428,
+      "listener": "retired",
+      "providerReaders": "settled at EOF",
+      "credentialAndCatalogCleanup": "passed"
+    }
+  ],
+  "credentialAndModelFiles": "paired copies retired",
+  "protectedCodingFiles": 3,
+  "desktop": {
+    "closedCurrentPages": [
+      "241805724",
+      "241805728"
+    ],
+    "remaining": [
+      {
+        "id": "241805721",
+        "providerTabId": "[\"dd0f61e7-a8f2-43fd-9912-5811f9bd05e6\",\"241805721\"]",
+        "title": "OpenCorvus",
+        "url": "http://127.0.0.1:60998/ui/?sessionID=ses_hHWyL8rhtczSRGNGYINh&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work",
+        "browserId": "3"
+      }
+    ],
+    "oldPageClose": "241805721: debugger unattached; no user window manipulation"
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run200",
+    "protectedFiles": 23,
+    "protectedOldRows": 4769,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 50,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "limits": [
+    "Browser file chooser unverified because extension file URL access is disabled; actual upload used formal product API and appeared naturally through SSE.",
+    "Old owned page 241805721 remains listed after debugger attachment failures; current pages 724 and 728 closed, both owned services and credentials/catalog retired.",
+    "Existing default column autofit, horizontal Chinese chart labels, child transcript structured projection, exact system clipboard and external Excel-client qualifications remain outside this batch."
+  ]
+}

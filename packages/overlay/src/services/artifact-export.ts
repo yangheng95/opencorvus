@@ -59,11 +59,12 @@ export function artifactCopyKind(
   return first && "url" in first && !isDecodableText(first.mime, first.filename) ? "filename" : "text"
 }
 
-function markdownMediaReference(label: string, filename: string): string {
+export function markdownResourceReference(label: string, destination: string): string {
   const text = label
     .replace(/[\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u007e]/g, "\\$&")
     .replace(/[\t\n\r]/g, (character) => `&#${character.charCodeAt(0)};`)
-  return `[${text}](<${encodeURIComponent(artifactFilename(filename))}>)`
+  const url = destination.replace(/[<>\u0000-\u0020]/g, (character) => encodeURIComponent(character))
+  return `[${text}](<${url}>)`
 }
 
 export function artifactCSV(rows: unknown[][]): string {
@@ -211,7 +212,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
                                     : output.kind === "markdown"
                                       ? { "text/markdown": output.markdown }
                                       : {
-                                          "text/markdown": markdownMediaReference(output.alt, filename(output.source.url)),
+                                          "text/markdown": markdownResourceReference(output.alt, encodeURIComponent(artifactFilename(filename(output.source.url)))),
                                         },
                               },
                         ),
@@ -247,7 +248,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
             payload.slides
               .map(
                 (slide) =>
-                  `# ${slide.title}\n\n${slide.markdown}${slide.image ? `\n\n!${markdownMediaReference(slide.imageAlt!, filename(slide.image.url))}` : ""}${slide.notes ? `\n\n${slide.notes}` : ""}`,
+                  `# ${slide.title}\n\n${slide.markdown}${slide.image ? `\n\n!${markdownResourceReference(slide.imageAlt!, encodeURIComponent(artifactFilename(filename(slide.image.url))))}` : ""}${slide.notes ? `\n\n${slide.notes}` : ""}`,
               )
               .join("\n\n---\n\n"),
           "text/markdown",

@@ -1,6 +1,6 @@
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
 import { installIconHtmlRenderer } from "../utils/icon-html"
-import { setLocale, setLocaleData } from "../utils/i18n"
+import { setLocale } from "../utils/i18n"
 import type { MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render"
 
 const scope = self as unknown as {
@@ -21,15 +21,11 @@ async function drain() {
     while (latest.size) {
       const request = latest.values().next().value!
       try {
-        setLocaleData(request.locale, {
-          "markdown.copy_code": request.copyLabel,
-          "markdown.code_block": request.codeBlockLabel,
-        })
         await setLocale(request.locale)
         copyIcon = request.copyIcon
         const tokens = lexMarkdown(request.text)
         const visible = tokens.filter((token) => token.type !== "space")
-        const context = JSON.stringify([request.locale, request.copyLabel, request.codeBlockLabel, request.copyIcon, tokens.links])
+        const context = JSON.stringify([request.locale, request.localeSeq, request.copyIcon, tokens.links])
         let start = 0
         let html: string[] = []
         let sliceStart = performance.now()

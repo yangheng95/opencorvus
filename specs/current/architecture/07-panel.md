@@ -3716,7 +3716,9 @@ owner, and stable blocks keep their DOM identity. Identical text, streaming mode
 locale and current locale-resource generation reuse the accepted owner input.
 Initial rendering status appears only before accepted HTML or a live tail is
 visible; resource-generation changes retire incompatible replies. The worker's
-block cache includes its actual copy label/icon and reference-link inputs.
+block cache includes the current locale/resource generation, icon and reference-link inputs.
+The worker loads the same complete published locale catalog through the shared
+locale loader; render requests do not install a separately enumerated partial catalog.
 Full document Markdown is
 not clipped at the trace-preview limit. Worker errors remain visible instead
 of starting a synchronous parser path. Transcript prewarming is removed.
@@ -7325,12 +7327,41 @@ complete source title.
 
 Markdown message bodies resolve stored attachment link, image and reference
 destinations against the export's captured API server base, including its base
-path. The existing Markdown syntax tree supplies exact destination positions;
+path. The micromark concrete CommonMark tokens supply exact destination positions,
+including labels with nested brackets;
 prose, code examples, labels and formatting retain their original text. Original
 message detail records and the JSON snapshot retain their original values. The
 links continue to require the original server and its normal access permissions;
 the export embeds no credentials or attachment bytes. Connection and selection
 ownership apply to the same export operation.
+
+Canonical stored File Parts also appear in the readable export in their original
+part order, as file links or image references with their original labels. Other
+File URL kinds remain in original records. The shared Markdown reference writer
+retains literal labels and serializes destinations; it also supplies existing
+artifact media exports.
+
+The same menu can export a ZIP with `conversation.md`, `conversation.json`,
+`attachments.json` (schema version 1, exact Session and resource-to-member map),
+and stored attachments selected from readable message links, images and File
+Parts. The existing syntax reader selects these references once per canonical
+URL; raw diagnostic JSON, code examples and external websites are retained as
+content rather than fetched. The original JSON and message detail records retain
+their original values. A file's canonical attachment reference supplies its name,
+media, size and identity. Member names use an ordinal prefix and the existing safe
+filename rules, retain the extension, and fit the shared 200-byte filename budget.
+Relative Markdown destinations encode the actual member names. The bundle needs
+no original service after extraction for those stored resources.
+
+The bundle service owns one limit policy: up to 128 distinct attachments and
+256 MiB of declared source bytes, checked before binary reads. The same authority
+and cancellation signal cover reference and blob reads, sequential ZIP writing,
+cleanup and final admission. Missing or inconsistent references, byte-size
+mismatches and read failures fail the export. ZIP cleanup preserves the original
+failure and any cleanup diagnostic; a partial archive is never a successful
+result. The pinned shared zip.js package is loaded on this format's action and
+uses its store writer without browser workers. It creates no host-specific
+archive code, durable state, second snapshot or model call.
 
 The request captures API authority, selection lifetime and original Session/
 directory. Scope changes and disposal abort it; only the same current target

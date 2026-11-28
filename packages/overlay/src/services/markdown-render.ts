@@ -1,5 +1,5 @@
 import { iconHtml } from "../utils/icon-html"
-import { localeTag, t } from "../utils/i18n"
+import { localeTag } from "../utils/i18n"
 
 export type MarkdownRenderRequest = {
   owner: number
@@ -8,8 +8,6 @@ export type MarkdownRenderRequest = {
   streaming: boolean
   locale: string
   localeSeq: number
-  copyLabel: string
-  codeBlockLabel: string
   copyIcon: string
 }
 
@@ -30,7 +28,7 @@ let completedCodeUnits = 0
 
 function completedResultKey(request: MarkdownRenderRequest): string {
   return JSON.stringify([
-    request.text, request.streaming, request.locale, request.localeSeq, request.copyLabel, request.codeBlockLabel, request.copyIcon,
+    request.text, request.streaming, request.locale, request.localeSeq, request.copyIcon,
   ])
 }
 
@@ -126,8 +124,6 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
         streaming,
         locale: localeTag(),
         localeSeq,
-        copyLabel: t("markdown.copy_code"),
-        codeBlockLabel: t("markdown.code_block"),
         copyIcon: iconHtml("copy", "compact"),
       }
       if (workerFailure) throw new Error(workerFailure)

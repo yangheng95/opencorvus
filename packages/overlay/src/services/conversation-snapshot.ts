@@ -94,6 +94,11 @@ function readSnapshotMessages(value: unknown, sessionID: string | null) {
       const part = record(value, `${field}.parts[${partIndex}]`)
       text(part.type, `${field}.parts[${partIndex}].type`)
       if (part.type === "text" && typeof part.text !== "string") return invalid(`${field}.parts[${partIndex}].text`)
+      if (part.type === "file") {
+        text(part.url, `${field}.parts[${partIndex}].url`)
+        text(part.mime, `${field}.parts[${partIndex}].mime`)
+        if (part.filename !== undefined && typeof part.filename !== "string") return invalid(`${field}.parts[${partIndex}].filename`)
+      }
       if (isConversationSourcePart(part)) {
         const sourceField = `${field}.parts[${partIndex}]`
         text(part.sourceId, `${sourceField}.sourceId`)

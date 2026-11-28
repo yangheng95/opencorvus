@@ -533,6 +533,8 @@
   "chat.search_locating": "Locating the original message…",
   "chat.search_unavailable": "Could not locate this message. Refresh the search and try again.",
   "chat.export_markdown_action": "Export conversation (Markdown)",
+  "chat.export_bundle_action": "Export conversation and referenced attachments (ZIP)",
+  "chat.export_bundle_description": "Save uploaded attachments and stored files and images referenced in the conversation for offline reading after extraction. External websites still require a connection.",
   "chat.export.session_id": "Session ID",
   "chat.export.message_id": "Message ID",
   "chat.export.created": "Created",

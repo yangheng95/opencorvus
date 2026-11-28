@@ -1,0 +1,107 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\artifact-export.test.ts:
+(pass) Declared application/octet-stream/source.py exports its original identity and text copy kind [0.81ms]
+(pass) Declared application/xml/source.xml exports its original identity and text copy kind [0.06ms]
+(pass) Declared application/schema+json/source.json exports its original identity and text copy kind [0.02ms]
+(pass) Declared application/javascript/source.js exports its original identity and text copy kind [0.02ms]
+(pass) Declared text/x-python/source.py exports its original identity and text copy kind [0.71ms]
+(pass) Declared application/json/source.json exports its original identity and text copy kind [0.02ms]
+(pass) Declared image/svg+xml/source.svg exports its original identity and text copy kind [0.05ms]
+(pass) Declared image/png/source.png exports its original identity and filename copy kind [0.02ms]
+(pass) Declared application/pdf/source.pdf exports its original identity and filename copy kind [0.02ms]
+(pass) Declared application/octet-stream/source.bin exports its original identity and filename copy kind [0.02ms]
+(pass) Copy metadata follows the first declared download and generated text [0.06ms]
+(pass) Current workbook filename collections use the shared allocation [0.19ms]
+(pass) A workbook exceeding the CSV cell limit returns its explicit export error [1.76ms]
+(pass) A live worksheet range exposes its exact sheet identity and export capacity [0.12ms]
+(pass) Notebook references use the final distinct names for plot.png and plot.png [0.44ms]
+(pass) Notebook references use the final distinct names for plot.png and Plot.PNG [0.08ms]
+(pass) Notebook references use the final distinct names for p:lot.png and p?lot.png [0.06ms]
+(pass) Presentation references match both distinct companion downloads [0.39ms]
+(pass) Media references retain the first canonical download name for a repeated URL [0.12ms]
+(pass) Export collision suffixes preserve names already declared by the delivery [0.11ms]
+(pass) Spreadsheet exports retain every sheet under distinct sanitized filenames [0.31ms]
+(pass) Spreadsheet value exports preserve literal blanks and cached formula results [0.11ms]
+(pass) Notebook media export preserves 图 #1 (& plan+.png and its plain label [0.15ms]
+(pass) Notebook media export preserves photo #1.png and its plain label [0.05ms]
+(pass) Notebook media export preserves literal%23.png and its plain label [0.04ms]
+(pass) Notebook media export preserves view(1).png and its plain label [0.04ms]
+(pass) Notebook media export preserves plain.png and its plain label [0.07ms]
+(pass) Presentation media export preserves 图 #1 (& plan+.png and its plain label [0.09ms]
+(pass) Presentation media export preserves photo #1.png and its plain label [0.05ms]
+(pass) Presentation media export preserves literal%23.png and its plain label [0.02ms]
+(pass) Presentation media export preserves view(1).png and its plain label [0.02ms]
+(pass) Presentation media export preserves plain.png and its plain label [0.02ms]
+(pass) documents and edited code export their actual text and useful filenames [0.07ms]
+(pass) CSV preserves multiline cells, quotes, numbers and literal formula-like text [0.12ms]
+(pass) attachment exports retain their canonical bytes locator and name [0.06ms]
+(pass) notebooks export a standard notebook with actual cells and outputs [0.11ms]
+(pass) notebook exports preserve declared standard streams and rich display outputs [0.15ms]
+(pass) MCP exports actual completed result text and data [0.11ms]
+(pass) terminal TXT exports the complete visible transcript for plain Unicode [0.07ms]
+(pass) terminal TXT exports the complete visible transcript for SGR colors [0.07ms]
+(pass) terminal TXT exports the complete visible transcript for BEL title [0.02ms]
+(pass) terminal TXT exports the complete visible transcript for ST title
+(pass) terminal TXT exports the complete visible transcript for ST hyperlink
+(pass) terminal TXT exports the complete visible transcript for BEL hyperlink [0.02ms]
+(pass) terminal TXT exports the complete visible transcript for 8-bit CSI [0.01ms]
+(pass) terminal TXT exports the complete visible transcript for empty transcript
+
+test\conversation-export-bundle.test.ts:
+(pass) a real ZIP preserves files, relative Markdown references and every original record [34.51ms]
+(pass) archive member identities distinguish case-equal names and preserve Unicode and extensions [4.60ms]
+(pass) an empty conversation produces its three complete documents [1.94ms]
+(pass) the maximum declared attachment count produces a complete ZIP [76.10ms]
+(pass) count input returns the explicit bundle error contract [18.71ms]
+(pass) bytes input returns the explicit bundle error contract [0.27ms]
+(pass) metadata input returns the explicit bundle error contract [0.17ms]
+(pass) missing input returns the explicit bundle error contract [0.16ms]
+(pass) size input returns the explicit bundle error contract [1.41ms]
+(pass) before cancellation retains the original reason after ZIP cleanup [0.15ms]
+(pass) read cancellation retains the original reason after ZIP cleanup [1.09ms]
+(pass) a selected stored destination requires its exact bundle path [0.48ms]
+(pass) an invalid uploaded file returns its original snapshot field error [0.09ms]
+
+test\conversation-export.test.ts:
+(pass) Markdown preserves actual authors, original text and round-trippable session/message records [1.95ms]
+(pass) JSON returns the complete original snapshot and current canonical title filename [0.17ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](/attachment/prj/source.xlsx "原件") [1.36ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: - [本次交接摘要附件：北仓 #1 [复核]+.csv](/attachment/prj/source.csv) [1.52ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: ![图 [一 [二]]](/attachment/prj/source.png) [0.55ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: > ![图](</attachment/prj/pic%20one.png>) [0.61ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [原件][file]
+
+[file]: /attachment/prj/book.xlsx "下载" [0.92ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: - **[账本](/attachment/prj/账本\(1\).xlsx)** [1.01ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](&#47;attachment/prj/source.xlsx) [0.94ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [外部](https://files.example.test/a.xlsx)
+
+`[示例](/attachment/prj/a.xlsx)`
+
+```md
+[示例](/attachment/prj/a.xlsx)
+```
+
+<div>[示例](/attachment/prj/a.xlsx)</div>
+
+[原件](/attachment/prj/a.xlsx) [1.19ms]
+(pass) attachment export uses the exact local server root and rejects credentials in a server URL [1.22ms]
+(pass) structured response files round-trip the canonical result and original record: null [0.55ms]
+(pass) structured response files round-trip the canonical result and original record: false [0.40ms]
+(pass) structured response files round-trip the canonical result and original record: 0 [0.35ms]
+(pass) structured response files round-trip the canonical result and original record: {} [0.34ms]
+(pass) structured response files round-trip the canonical result and original record: {"netAmount":17.65,"marker":{"currency":null,"text":"原文 ```json\n**金额** 🙂","empty":{}}} [0.40ms]
+(pass) both download names retain each segment of a title with path separators [0.86ms]
+(pass) overlong download titles fit at a Unicode boundary and preserve the actual session identity [0.25ms]
+(pass) a conversation beyond a history page preserves every original message in order [22.04ms]
+(pass) an empty conversation exports its original session metadata and localized empty state [1.09ms]
+(pass) a source snapshot belonging to another session returns the explicit identity error [0.13ms]
+(pass) an invalid text Part returns its exact data field error [0.08ms]
+(pass) a message from another session returns its exact ownership error [0.05ms]
+(pass) duplicate message identities return the precise snapshot contract error [0.05ms]
+
+ 83 pass
+ 0 fail
+ 139 expect() calls
+Ran 83 tests across 3 files. [448.00ms]

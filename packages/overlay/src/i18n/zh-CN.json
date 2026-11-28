@@ -533,6 +533,8 @@
   "chat.search_locating": "正在定位原消息…",
   "chat.search_unavailable": "无法定位这条消息，请刷新查找后重试。",
   "chat.export_markdown_action": "导出对话（Markdown）",
+  "chat.export_bundle_action": "导出对话与引用附件（ZIP）",
+  "chat.export_bundle_description": "同时保存上传附件和正文中已保存的文件、图片，解压后可离线阅读；外部网页仍需联网。",
   "chat.export.session_id": "会话 ID",
   "chat.export.message_id": "消息 ID",
   "chat.export.created": "创建时间",

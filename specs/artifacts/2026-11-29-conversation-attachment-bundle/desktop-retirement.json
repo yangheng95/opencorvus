@@ -1,0 +1,16 @@
+{
+  "closedCurrentPages": [
+    "241805724",
+    "241805728"
+  ],
+  "remaining": [
+    {
+      "id": "241805721",
+      "providerTabId": "[\"dd0f61e7-a8f2-43fd-9912-5811f9bd05e6\",\"241805721\"]",
+      "title": "OpenCorvus",
+      "url": "http://127.0.0.1:60998/ui/?sessionID=ses_hHWyL8rhtczSRGNGYINh&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work",
+      "browserId": "3"
+    }
+  ],
+  "oldPageClose": "241805721: debugger unattached; no user window manipulation"
+}

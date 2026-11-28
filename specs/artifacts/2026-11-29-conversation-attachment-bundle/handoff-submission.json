@@ -1,0 +1,17 @@
+{
+  "status": "completed",
+  "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+  "messageID": "msg_9d0c1a76-a459-4733-8465-370811e1d680",
+  "upload": {
+    "httpStatus": 200,
+    "bytes": 51,
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d15cd8ef9934afb57f9ee0717f44fe723dc36d01469092c6cae33fb7a3e8108e.csv",
+    "filename": "北仓 #1 [复核]+.csv",
+    "exactOriginalBytes": true
+  },
+  "submission": "formal POST session.message",
+  "fileChooser": "unverified: extension file URL access restriction",
+  "httpStatus": 200,
+  "finish": "stop",
+  "responseMessageID": "msg_g0VcIXtki001l1jNLojT"
+}
