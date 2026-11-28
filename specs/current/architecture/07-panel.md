@@ -7298,6 +7298,13 @@ bounded reading, nested values, raw JSON and exact copying with localized labels
 This creates no Message, Part, participant, execution or persisted result copy.
 Live updates, history hydration and moved bundles use the same message facts.
 Conversation search reads the same JSON text and locates the original message.
+An exact result-segment match retains that reading target. Selecting it reveals
+the original result in the existing raw, expanded ToolPayload view and asks the
+shared conversation navigator for that payload identity and original message ID.
+Main and child transcript scrolling retain their existing mount, ownership and
+reading-position mechanisms; ordinary prose and source matches keep their own
+targets. Payload navigation requires the original payload mounted within its
+owning message card; it creates no result store, message, renderer or model call.
 Message copying includes results in original message order. Markdown downloads
 include safely fenced result JSON in the readable body and still retain original
 records; JSON downloads remain the complete original snapshot.

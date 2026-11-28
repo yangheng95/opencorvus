@@ -13,7 +13,8 @@ import { requestConversationCardScroll } from "../services/conversation-scroll"
 import { boardStore } from "../store/board"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { isSubagentActivityRecord, subagentProgressCardID } from "../utils/subagent-presentation"
-import { setCardExpanded, setConversationDisclosureExpanded } from "../store/conversation-ui"
+import { setCardExpanded, setConversationDisclosureExpanded, setToolPayloadDisplayState } from "../store/conversation-ui"
+import { assistantStructuredResponseText, structuredResponseDisplayKey } from "../utils/message-part"
 import { parentIDChainForCard } from "../utils/card-tree"
 import { getLocale, t } from "../utils/i18n"
 import { userMessageAuthorLabel } from "../utils/message"
@@ -160,7 +161,12 @@ export function ConversationSearchDialog(props: {
       if (sourcePart && isConversationSourcePart(sourcePart) && sourcePart.type !== "source-file" && sourcePart.snippet) {
         setCardExpanded(conversationSourceExcerptKey(sourcePart), true)
       }
-      const found = await requestConversationCardScroll({ cardID: target.renderedCardID, messageID: hit.id, sourceIdentity: isConversationSourcePart(sourcePart) ? conversationSourceIdentity(sourcePart) : undefined, sessionID: target.sessionID, block: "start", highlight: true })
+      const payloadIdentity = hit.structuredResponse ? structuredResponseDisplayKey(hit.id) : undefined
+      if (payloadIdentity) {
+        if (assistantStructuredResponseText(message.info) === undefined) throw new Error("Original structured response is missing")
+        setToolPayloadDisplayState(payloadIdentity, { raw: true, expanded: true })
+      }
+      const found = await requestConversationCardScroll({ cardID: target.renderedCardID, messageID: hit.id, sourceIdentity: isConversationSourcePart(sourcePart) ? conversationSourceIdentity(sourcePart) : undefined, payloadIdentity, sessionID: target.sessionID, block: "start", highlight: true })
       if (!owns()) return
       if (!found) throw new Error("Original message could not be located")
       props.onClose()

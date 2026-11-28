@@ -78,6 +78,10 @@ export function assistantStructuredResponseText(info: any): string | undefined {
   return JSON.stringify(info.structured, null, 2)
 }
 
+export function structuredResponseDisplayKey(messageID: string): string {
+  return JSON.stringify(["structured-response", messageID])
+}
+
 export function conversationMessageHasDisplayContent(message: { info?: unknown; parts?: unknown } | null | undefined): boolean {
   return Boolean(
     assistantMessageFailure(message?.info) ||

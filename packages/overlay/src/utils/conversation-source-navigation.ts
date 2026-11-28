@@ -4,9 +4,15 @@ import type { ConversationCardScrollRequest } from "../services/conversation-scr
 /** Resolve original identities within the mounted card, including aggregated runs. */
 export function conversationNavigationTarget(
   container: HTMLElement,
-  request: Pick<ConversationCardScrollRequest, "messageID" | "sourceIdentity">,
+  request: Pick<ConversationCardScrollRequest, "messageID" | "sourceIdentity" | "payloadIdentity">,
 ): (() => HTMLElement | null) | null {
   if (!container.isConnected) return null
+  if (request.payloadIdentity) {
+    const identity = request.payloadIdentity
+    return () => container.isConnected && request.messageID
+      ? container.querySelector<HTMLElement>(`[data-tool-payload-identity="${CSS.escape(identity)}"][data-tool-message-id="${CSS.escape(request.messageID)}"]`)
+      : null
+  }
   if (request.sourceIdentity) {
     const identity = request.sourceIdentity
     for (const group of container.querySelectorAll<HTMLElement>("[data-source-group-key][data-source-identities]")) {

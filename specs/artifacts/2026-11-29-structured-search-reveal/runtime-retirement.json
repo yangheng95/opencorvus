@@ -1,0 +1,91 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run191",
+      "originalHandle": 21361,
+      "joinedExitCode": 0,
+      "port": 56099,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    },
+    {
+      "label": "run192",
+      "originalHandle": 72292,
+      "joinedExitCode": 0,
+      "port": 62093,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    },
+    {
+      "label": "run193",
+      "originalHandle": 12026,
+      "joinedExitCode": 0,
+      "port": 56561,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    }
+  ],
+  "exactSolStreamingRequests": 6,
+  "modelRequests": "credential/catalog preflights only; no new business or child agent execution",
+  "terminal": "all 200 EOF",
+  "originalBusiness": {
+    "sessionID": "ses_-zUNi6VZZzzPpwa1YYGG",
+    "messageID": "msg_g0VcHtaBG00rpIipDHsz",
+    "sourceBytes": 150,
+    "canonicalStructured": {
+      "source": "settlement-review.csv",
+      "recordCount": 6,
+      "netAmount": 17.65,
+      "marker": {
+        "布尔~/": false,
+        "count": 0,
+        "config": {
+          "source": "settlement-review.csv",
+          "currency": null,
+          "description": "按原符号核对"
+        },
+        "empty": {}
+      }
+    },
+    "state": "exact original persisted message"
+  },
+  "memoryAfterDrain": {
+    "revision": 46,
+    "status": "idle",
+    "pendingInboxRows": 0,
+    "droppedPendingCount": 0
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "protection": {
+    "oldRows": 4620,
+    "originalFiles": 23,
+    "publicArtifacts": 76,
+    "oldSpreadsheets": 6,
+    "businessInputs": 8,
+    "oldCodeFiles": 3,
+    "completedTasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  },
+  "checks": {
+    "overlayTypecheckOriginalHandle": 59487,
+    "finalBuildOriginalHandle": 86909,
+    "joinedExitCode": 0,
+    "docs": "354operations/26groups",
+    "architecture": "20documents",
+    "UI": "manual native page interactions and screenshots only"
+  },
+  "limits": [
+    "child transcript result projection remains unchanged and unresolved",
+    "precise clipboard bytes unverified",
+    "native horizontal Chinese chart clipping unresolved"
+  ]
+}

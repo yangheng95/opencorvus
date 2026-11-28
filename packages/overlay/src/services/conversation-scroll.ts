@@ -4,6 +4,7 @@ export interface ConversationCardScrollRequest {
   cardID: string
   messageID?: string
   sourceIdentity?: string
+  payloadIdentity?: string
   sessionID?: string
   surface?: "main" | "subagent"
   block?: ScrollLogicalPosition

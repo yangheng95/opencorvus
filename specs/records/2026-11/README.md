@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [结构化搜索结果定位](2026-11-29-structured-search-reveal.md)
 - [结构化回复结果呈现](2026-11-29-structured-result-reading.md)
 - [对象字面量工具声明](2026-11-29-object-literal-tool-schema.md)
 - [流式过载错误与恢复](2026-11-28-stream-overload-recovery.md)

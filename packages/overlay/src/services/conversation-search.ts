@@ -11,6 +11,7 @@ export type ConversationSearchHit = Pick<
 > & {
   preview: { before: string; match: string; after: string }
   sourceId?: string
+  structuredResponse?: true
 }
 
 function collapseSearchWhitespace(text: string): string {
@@ -27,7 +28,7 @@ export function createConversationSearch(
 ): (query: string) => ConversationSearchHit[] {
   const documents = snapshot.messages.map((message) => {
     const failure = assistantMessageFailure(message.info)
-    const segments = message.parts.flatMap((part): Array<{ text: string; sourceId?: string }> => {
+    const segments = message.parts.flatMap((part): Array<{ text: string; sourceId?: string; structuredResponse?: true }> => {
       if (part.type === "text") {
         const metadata = part.metadata as Record<string, unknown> | undefined
         const literalContext =
@@ -54,7 +55,7 @@ export function createConversationSearch(
     })
     if (failure) segments.push({ text: failure.reason })
     const structured = assistantStructuredResponseText(message.info)
-    if (structured !== undefined) segments.push({ text: structured })
+    if (structured !== undefined) segments.push({ text: structured, structuredResponse: true })
     const visibleSegments = segments
       .map((segment) => ({ ...segment, text: collapseSearchWhitespace(segment.text) }))
       .filter((segment) => segment.text)
@@ -69,13 +70,15 @@ export function createConversationSearch(
       if (index < 0) return []
       let offset = 0,
         sourceId: string | undefined,
+        structuredResponse: true | undefined,
         previewBody = body,
         previewIndex = index
       for (const segment of visibleSegments) {
         const segmentEnd = offset + segment.text.toLowerCase().length
         if (index < segmentEnd) {
-          if (segment.sourceId && index + needle.length <= segmentEnd) {
+          if ((segment.sourceId || segment.structuredResponse) && index + needle.length <= segmentEnd) {
             sourceId = segment.sourceId
+            structuredResponse = segment.structuredResponse
             previewBody = segment.text
             previewIndex = index - offset
           }
@@ -107,6 +110,7 @@ export function createConversationSearch(
             after: `${points.slice(matchEnd, end).join("")}${end < points.length ? "…" : ""}`,
           },
           ...(sourceId ? { sourceId } : {}),
+          ...(structuredResponse ? { structuredResponse } : {}),
         },
       ]
     })

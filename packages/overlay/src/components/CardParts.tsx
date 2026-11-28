@@ -28,6 +28,7 @@ import {
   isCollapsedExecutionMessagePart,
   executionDisclosureKey,
   partitionMessagePartRenderRuns,
+  structuredResponseDisplayKey,
   type MessagePartRenderRun,
 } from "../utils/message-part"
 import { Icon } from "./ui/Icon"
@@ -501,7 +502,7 @@ function StructuredResponses(props: { messageID: string; structuredResponses?: C
   return (
     <Key each={(props.structuredResponses || []).filter((response) => response.messageID === props.messageID)} by="messageID">
       {(response) => <ToolPayload
-        stateKey={JSON.stringify(["structured-response", response().messageID])}
+        stateKey={structuredResponseDisplayKey(response().messageID)}
         messageID={response().messageID}
         label={t("chat.structured_response")}
         value={response().text}
