@@ -66,5 +66,5 @@
     "rows": 2,
     "equalsProtectedOriginalFile": true
   },
-  "baselineTiming": "current batch project files, five-table rows and Task reference rows captured before run178; original completed public Task objects compared through current batch public API"
+  "baselineTiming": "project files and five-table snapshot captured by this batch's prepare.py before its first service launch; original completed public Task objects compared through the current batch public API"
 }

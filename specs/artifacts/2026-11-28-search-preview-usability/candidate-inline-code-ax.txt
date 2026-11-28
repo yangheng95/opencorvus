@@ -1,0 +1,24 @@
+Browser tab: 241805560, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNihID5zzHtIKWxbwD&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNihID5zzHtIKWxbwD&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container
+		13 container
+			14 text 有 4 个可选项 有 2 个可选项 有 1 个可选项
+		2 container 查找对话, ID: dialog-cl-33-content
+			3 container
+				4 heading 查找对话, Value: 2, ID: dialog-cl-33-title
+					5 text 查找对话
+				6 container combobox-cl-585
+					7 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: 15.20 - 4.85, ID: conversationSearchInput, Secondary Actions: Collapse
+					8 list Description: 候选项, ID: conversationSearchListbox
+						15 ID: combobox-cl-585-option-msg_g0VcHJb0e00v6fIlD1Lb, Value: work 2026年11月28日 22:30 …; 免费样品 · 1 · 0.00; 合计 · 6 · 17.65 逐条金额与分类汇总已核对一致： 15.20 - 4.85 + 0.00 + 6.35 - 1.15 + 2.10 = 17.65。 我已使用当前工作文件工具制作一页原生横向条形图，并完成结构检查、校验和三轮实际预览。退款标签重叠已修正，金额标签显示为 23…
+							16 container combobox-cl-585-option-msg_g0VcHJb0e00v6fIlD1Lb-label
+								17 text work
+								18 text 2026年11月28日 22:30
+								19 text …; 免费样品 · 1 · 0.00; 合计 · 6 · 17.65 逐条金额与分类汇总已核对一致：
+								20 text 15.20 - 4.85
+								21 text  + 0.00 + 6.35 - 1.15 + 2.10 = 17.65。 我已使用当前工作文件工具制作一页原生横向条形图，并完成结构检查、校验和三轮实际预览。退款标签重叠已修正，金额标签显示为 23…
+				10 text 1 条匹配消息
+				11 button 刷新
+				12 button 关闭
+
+The focused UI element is 7 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: 15.20 - 4.85, ID: conversationSearchInput, Secondary Actions: Collapse

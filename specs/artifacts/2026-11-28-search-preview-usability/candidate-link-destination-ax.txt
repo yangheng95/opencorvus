@@ -1,0 +1,24 @@
+Browser tab: 241805560, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNilsOazzZGOzD6v8c&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+1 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNilsOazzZGOzD6v8c&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	2 container
+		3 container
+			4 text 有 4 个可选项 有 3 个可选项 有 2 个可选项 有 1 个可选项
+		5 container 查找对话, ID: dialog-cl-33-content
+			6 container
+				7 heading 查找对话, Value: 2, ID: dialog-cl-33-title
+					8 text 查找对话
+				9 container combobox-cl-507
+					10 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: attachment/prj_, ID: conversationSearchInput, Secondary Actions: Collapse
+					11 list Description: 候选项, ID: conversationSearchListbox
+						12 ID: combobox-cl-507-option-msg_g0VcHFRvl00jc3iWZPpa, Value: work 2026年11月28日 22:13 已交付：北仓结算交接单.docx（可编辑 Word） (/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/0feec6cbda65591601a1c9cdaf6c0f54d91406b18a77c31058a122bce1aabd04.docx) 包含真正的 Wo…
+							13 container combobox-cl-507-option-msg_g0VcHFRvl00jc3iWZPpa-label
+								14 text work
+								15 text 2026年11月28日 22:13
+								16 text 已交付：北仓结算交接单.docx（可编辑 Word） (/
+								17 text attachment/prj_
+								18 text hZ6Mj0J1wZUIfIIkFSeE/0feec6cbda65591601a1c9cdaf6c0f54d91406b18a77c31058a122bce1aabd04.docx) 包含真正的 Wo…
+				19 text 1 条匹配消息
+				20 button 刷新
+				21 button 关闭
+
+The focused UI element is 10 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: attachment/prj_, ID: conversationSearchInput, Secondary Actions: Collapse

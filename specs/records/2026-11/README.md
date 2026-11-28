@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [对话搜索与附件预览体验](2026-11-28-search-preview-usability.md)
 - [横向图中文分类完整呈现](2026-11-28-horizontal-chart-labels.md)
 - [Word 交接单原生表格](2026-11-28-document-tables.md)
 - [工作文件完整原生错误证据](2026-11-28-office-diagnostic-evidence.md)

@@ -1,0 +1,45 @@
+Browser tab: 241805560, Title: "OpenCorvus", URL: "http://127.0.0.1:51776/ui/?sessionID=ses_-zUNihID5zzHtIKWxbwD&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:51776/ui/?sessionID=ses_-zUNihID5zzHtIKWxbwD&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container
+		2 text 有 4 个可选项
+		3 container 查找对话, ID: dialog-cl-33-content
+			4 container
+				5 heading 查找对话, Value: 2, ID: dialog-cl-33-title
+					6 text 查找对话
+				7 container combobox-cl-537
+					8 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: 免费样品, ID: conversationSearchInput, Secondary Actions: Collapse
+					9 list Description: 候选项, ID: conversationSearchListbox
+						10 ID: combobox-cl-537-option-msg_5e68f3de-cdb3-4e38-a0f0-e1097728dc31, Value: 用户 2026年11月28日 22:27 …保留源类型原文，不缩写、不删类别，不以竖向柱形图或图片替代。每项金额标签显示两位小数，保留退款负号和免费样品零值。图中类别、数值及刻度应完整可读，不能靠缩小到难以阅读的字号通过。旁边写明每类记录数、全部记录数和总净额，并说明文件来源、未提供币种/成本的边界。 请先核算源数据，使用当前工作文件工具完成作者、检…
+							11 container combobox-cl-537-option-msg_5e68f3de-cdb3-4e38-a0f0-e1097728dc31-label
+								12 text 用户
+								13 text 2026年11月28日 22:27
+								14 text …保留源类型原文，不缩写、不删类别，不以竖向柱形图或图片替代。每项金额标签显示两位小数，保留退款负号和
+								15 text 免费样品
+								16 text 零值。图中类别、数值及刻度应完整可读，不能靠缩小到难以阅读的字号通过。旁边写明每类记录数、全部记录数和总净额，并说明文件来源、未提供币种/成本的边界。 请先核算源数据，使用当前工作文件工具完成作者、检…
+						17 ID: combobox-cl-537-option-msg_g0VcHIscB00OLF8y6owo, Value: work 2026年11月28日 22:27 settlement-review.csv …ew.csv 记录编号,类型,金额 N01,普通订单,15.20 N02,退款,-4.85 N03,免费样品,0.00 N04,普通订单,6.35 N05,退款,-1.15 N06,普通订单,2.10
+							18 container combobox-cl-537-option-msg_g0VcHIscB00OLF8y6owo-label
+								19 text work
+								20 text 2026年11月28日 22:27
+								21 text settlement-review.csv
+								22 text …ew.csv 记录编号,类型,金额 N01,普通订单,15.20 N02,退款,-4.85 N03,
+								23 text 免费样品
+								24 text ,0.00 N04,普通订单,6.35 N05,退款,-1.15 N06,普通订单,2.10
+						25 ID: combobox-cl-537-option-msg_g0VcHIucN00y15yZE3nt, Value: work 2026年11月28日 22:27 源数据共 6 条：普通订单 3 条、净额 23.65；退款 2 条、净额 -6.00；免费样品 1 条、净额 0.00。分类合计与逐条金额求和均为 17.65。接下来会保留这三个类型的原文，以横向条形图呈现金额，将记录数和数据边界单独放在旁边。
+							26 container combobox-cl-537-option-msg_g0VcHIucN00y15yZE3nt-label
+								27 text work
+								28 text 2026年11月28日 22:27
+								29 text 源数据共 6 条：普通订单 3 条、净额 23.65；退款 2 条、净额 -6.00；
+								30 text 免费样品
+								31 text  1 条、净额 0.00。分类合计与逐条金额求和均为 17.65。接下来会保留这三个类型的原文，以横向条形图呈现金额，将记录数和数据边界单独放在旁边。
+						32 ID: combobox-cl-537-option-msg_g0VcHJb0e00v6fIlD1Lb, Value: work 2026年11月28日 22:30 … · 记录数 · 带符号净额; 普通订单 · 3 · 23.65; 退款 · 2 · -6.00; 免费样品 · 1 · 0.00; 合计 · 6 · 17.65 逐条金额与分类汇总已核对一致： 15.20 - 4.85 + 0.00 + 6.35 - 1.15 + 2.10 = 17.65。 我已使用当前…
+							33 container combobox-cl-537-option-msg_g0VcHJb0e00v6fIlD1Lb-label
+								34 text work
+								35 text 2026年11月28日 22:30
+								36 text … · 记录数 · 带符号净额; 普通订单 · 3 · 23.65; 退款 · 2 · -6.00;
+								37 text 免费样品
+								38 text  · 1 · 0.00; 合计 · 6 · 17.65 逐条金额与分类汇总已核对一致： 15.20 - 4.85 + 0.00 + 6.35 - 1.15 + 2.10 = 17.65。 我已使用当前…
+				39 text 4 条匹配消息
+				40 button 刷新
+				41 button 关闭
+
+The focused UI element is 8 combo box (expanded, settable) Description: 查找消息、来源或错误详情…, Value: 免费样品, ID: conversationSearchInput, Secondary Actions: Collapse

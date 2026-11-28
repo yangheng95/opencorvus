@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run181",
+      "originalHandle": 51123,
+      "joinedExitCode": 0,
+      "port": 51776,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    },
+    {
+      "label": "run182",
+      "originalHandle": 36750,
+      "joinedExitCode": 0,
+      "port": 51776,
+      "retired": true,
+      "requests": 2,
+      "pairedCleanup": "passed"
+    }
+  ],
+  "businessAcceptance": "existing real16/13message history;no new business model task",
+  "visual": "manual native page interactions and personally reviewed screenshots",
+  "protected": {
+    "files": 23,
+    "rows": 4357,
+    "artifacts": 75,
+    "spreadsheets": 6,
+    "inputs": 8,
+    "tasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  }
+}

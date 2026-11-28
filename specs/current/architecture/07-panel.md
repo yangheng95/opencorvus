@@ -4576,6 +4576,14 @@ Equivalent edits to the query's casing or whitespace preserve the focused match
 and list position while the input presents the operator's original text.
 Each result preview marks the matched phrase from the search projection,
 preserving the original excerpt text and its complete accessible name.
+The accepted snapshot projects ordinary Markdown text through the shared Marked
+plain-text traversal once, before per-query matching. Tables retain readable
+column and row separators, inline/fenced code retains literal symbols, and
+links/images retain their original destinations alongside their text. Captured
+local-file context, saved-source fields and original failure reasons remain
+literal. The existing memo replaces this query function with the accepted
+snapshot; there is no persistent or parallel raw-text search index. Original
+Messages, Parts, source identities, exports and navigation keep their own data.
 Refreshing the same conversation keeps the accepted results, focused match and
 scroll position visible during the read. The progress status stays active until
 the new snapshot is validated and the result count is available. A read failure

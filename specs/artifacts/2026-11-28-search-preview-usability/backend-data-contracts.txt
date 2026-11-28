@@ -1,0 +1,17 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\conversation-search.test.ts:
+(pass) the shared source location retains the exact path, range and parent identity [0.15ms]
+(pass) invalid source identity, address and line range return precise snapshot field errors [0.59ms]
+(pass) scroll and explicit navigation receive the same source-owned page promise [0.25ms]
+(pass) completion of an earlier source preserves the current source page owner [0.19ms]
+(pass) a failed page retains its original error and the same scope can read a new page [0.12ms]
+
+test\conversation-transcript.test.ts:
+(pass) Task transcript retains original participants, source records and producer order across Sessions [0.11ms]
+(pass) duplicate Task Message identity returns the named transcript integrity error [0.07ms]
+
+ 7 pass
+ 0 fail
+ 21 expect() calls
+Ran 7 tests across 2 files. [178.00ms]

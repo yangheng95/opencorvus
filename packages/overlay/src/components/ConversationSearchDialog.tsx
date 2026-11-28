@@ -6,7 +6,7 @@ import { Feedback } from "./ui/Feedback"
 import { SourceSearchContext, sourceLabel } from "./SourceParts"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { loadConversationSearchSnapshot, type ConversationSearchSnapshot, type ConversationSearchTarget } from "../services/conversation-snapshot"
-import { findConversationMessages, normalizeConversationSearchQuery, type ConversationSearchHit } from "../services/conversation-search"
+import { createConversationSearch, normalizeConversationSearchQuery, type ConversationSearchHit } from "../services/conversation-search"
 import { loadOlderConversationHistory, ownsConversationHistory } from "../services/conversation"
 import { renderedConversationCardTargetForMessage } from "../services/tree-writer"
 import { requestConversationCardScroll } from "../services/conversation-scroll"
@@ -44,10 +44,11 @@ export function ConversationSearchDialog(props: {
     if (current.kind === "loading") return current.retainedSnapshot
     return current.kind === "ready" ? current.snapshot : undefined
   })
-  const hits = createMemo(() => {
+  const search = createMemo(() => {
     const accepted = snapshot()
-    return accepted ? findConversationMessages(accepted, query()) : []
+    return accepted ? createConversationSearch(accepted) : undefined
   })
+  const hits = createMemo(() => search()?.(query()) ?? [])
   const readFailureDetails = (current: ConversationSearchRead) =>
     current.kind === "failed" ? current.details : current.kind === "loading" ? current.previousFailure : undefined
   const feedback = createMemo(() => {

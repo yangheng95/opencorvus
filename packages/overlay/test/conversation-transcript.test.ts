@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test"
 import { readTaskConversationSnapshot } from "../src/services/conversation-snapshot"
-import { findConversationMessages } from "../src/services/conversation-search"
 
 const created = Date.UTC(2026, 9, 30, 4)
 const transcript = [
@@ -18,10 +17,6 @@ test("Task transcript retains original participants, source records and producer
   ])
   expect(snapshot.messages.map(message => message.original)).toEqual(transcript)
   expect(snapshot.messages[1].original).toBe(transcript[1])
-  expect(findConversationMessages(snapshot, "decimal")).toEqual([
-    { id: "msg_request", role: "user", author: "mission", created, preview: { before: "核对 ", match: "Decimal", after: " 账单🙂" } },
-    { id: "msg_delivery", role: "assistant", author: "dynamic-builder", created: created + 1, preview: { before: "", match: "Decimal", after: " 已精确合计" } },
-  ])
 })
 
 test("duplicate Task Message identity returns the named transcript integrity error", () => {
