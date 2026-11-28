@@ -4229,7 +4229,13 @@ budget. These summaries never parse producer titles or patch text,
 and expanded input, original output and comparisons keep their authored contents.
 Task-management summaries translate the exact canonical action into an operation,
 distinguishing delivery-goal edits from continuous goals. They do not certify
-business completion from a Tool's completed state. Artifact selection retains the
+business completion from a Tool's completed state. Memory summaries derive all
+eight operations from the original input action, distinguishing historical
+project-owner evidence reads by their recovery occurrence. Write/search/read/delete
+retain the authored title, query or file identity. These neutral operation labels
+follow the current locale without rewriting stored producer titles or parsing
+English result text; execution status and complete original results remain in
+their existing disclosures. Artifact selection retains the
 original purpose; completed publication uses the producer's artifact type, and
 completed file snapshots use the producer's actual resource count. Request-time
 publication retains its requested artifact type. The bounded input/metadata

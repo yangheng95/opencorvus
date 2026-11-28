@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [记忆工具摘要本地化](records/2026-11/2026-11-29-memory-tool-localization.md)
 - [按类型与状态核对结算](records/2026-11/2026-11-29-multi-condition-settlement.md)
 - [对话与引用附件归档](records/2026-11/2026-11-29-conversation-attachment-bundle.md)
 - [归档工作簿阅读](records/2026-11/2026-11-29-archived-workbook-reading.md)

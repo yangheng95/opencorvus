@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run203",
+      "originalExecHandle": 69386,
+      "originalJoinedExitCode": 0,
+      "port": 57873,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "providerReaders": "settled at EOF"
+    },
+    {
+      "label": "run204",
+      "originalExecHandle": 51040,
+      "originalJoinedExitCode": 0,
+      "port": 60892,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 8,
+      "providerReaders": "settled at EOF"
+    }
+  ],
+  "providerRequests": 10,
+  "desktop": {
+    "pages": [
+      "241805740",
+      "241805744"
+    ],
+    "remaining": 0
+  },
+  "protection": {
+    "status": "passed",
+    "label": "run204",
+    "protectedFiles": 23,
+    "protectedOldRows": 4906,
+    "sqliteIntegrity": "ok",
+    "sampleGit": "f7bf091156c9b137c4eb3d5b822721294e9a8f24"
+  },
+  "memory": {
+    "revision": 53,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "oldPublicArtifacts": 79,
+  "protectedInputs": 9,
+  "preservedCodingFiles": 3,
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "uiChecks": {
+    "typecheck": {
+      "originalExec": 80293,
+      "joinedExitCode": 0
+    },
+    "build": {
+      "originalExec": 52877,
+      "joinedExitCode": 0
+    },
+    "i18n": "3444 keys;2 locales",
+    "docs": "354 ops;26 groups",
+    "architecture": "20 documents"
+  },
+  "limits": [
+    "Only real search/get/write and prior write were desktop exercised; other exact actions reviewed in current production code.",
+    "First broad natural memory query returned zero; narrower real query found original; investigate its search semantics separately.",
+    "Microsoft Excel client remains unverified; canonical Excel and final PDF exact bytes were downloaded from handoff links.",
+    "Cached card-tree preview locale behavior remains an investigation lead, not a claimed fix.",
+    "Prior old page721 binding failure remains recorded; current pages740/744 and listeners fully retired."
+  ]
+}

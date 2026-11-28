@@ -448,6 +448,17 @@ const MANAGE_TASK_ACTION_LABELS = new Map([
   ["delete_goal", "tool.manage_task.delete_goal"],
 ])
 
+const MEMORY_ACTION_LABELS = new Map([
+  ["session_read", "tool.memory.session_read"],
+  ["project_read", "tool.memory.project_read"],
+  ["project_organize", "tool.memory.project_organize"],
+  ["search", "tool.memory.search"],
+  ["get", "tool.memory.get"],
+  ["write", "tool.memory.write"],
+  ["list", "tool.memory.list"],
+  ["delete", "tool.memory.delete"],
+])
+
 export function displayToolIconName(name: string): IconName {
   return toolPresentations.get(toolNameKey(name))?.icon ?? "config-tool"
 }
@@ -532,6 +543,18 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (n === "memory") {
+    const action = firstNonEmptyString(safeInput.action)
+    const label = MEMORY_ACTION_LABELS.get(action)
+    if (!label) return statusLabel
+    const recovery = action === "project_read" ? firstNonEmptyString(safeInput.recoveryOccurrenceID) : ""
+    const target = recovery || (action === "write" ? firstNonEmptyString(safeInput.title)
+      : action === "search" ? firstNonEmptyString(safeInput.query)
+      : action === "get" || action === "delete" ? firstNonEmptyString(safeInput.fileId) : "")
+    return [t(recovery ? "tool.memory.read_recovery" : label), target]
+      .filter(Boolean)
+      .join(t("card.meta_separator"))
+  }
   if (n === "question") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     const detail = [

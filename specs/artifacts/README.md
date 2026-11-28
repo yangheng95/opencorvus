@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [记忆工具摘要本地化证据](2026-11-29-memory-tool-localization/README.md)
 - [类型与状态结算调查证据](2026-11-29-multi-condition-settlement/README.md)
 - [对话与引用附件归档证据](2026-11-29-conversation-attachment-bundle/README.md)
 - [归档工作簿阅读证据](2026-11-29-archived-workbook-reading/README.md)

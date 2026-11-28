@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hkZIc8BVwxAdUGCjj9FH",
+  "messages": 6,
+  "completedTools": 4,
+  "actions": [
+    "search",
+    "search",
+    "get",
+    "write"
+  ],
+  "finish": "stop",
+  "originalMemory": "mem_g0VcIibyx00Z7o5Tp1F4",
+  "savedMemory": {
+    "fileId": "mem_g0VcIpKOx00WSw7ffvj9",
+    "title": "类型状态结算原件交接说明",
+    "kind": "episode",
+    "key": "settlement-status-original-handoff",
+    "importance": 52,
+    "confidence": 68
+  },
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7ccfac6d10a844a45f9855660bba942bb5310ec74d9b1c86ff9e8ec03f58de23.xlsx",
+      "bytes": 5281,
+      "httpStatus": 200,
+      "identity": "exact original published bytes",
+      "desktopDownload": "C:\\Users\\hengu\\Downloads\\北仓类型状态结算 (1).xlsx"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/335a9c6ce6210666c585c213c07dca8153e461ddd827aa484c1a7cf4719a6540.pdf",
+      "bytes": 144380,
+      "httpStatus": 200,
+      "identity": "exact original published bytes",
+      "desktopDownload": "C:\\Users\\hengu\\Downloads\\北仓类型状态结算-preview (1).pdf"
+    }
+  ],
+  "savedContent": "exact original tool input persisted in project memory",
+  "limits": "historical evidence and Microsoft Excel client boundary manually reviewed; first broad search returned zero, narrower real query found original"
+}
