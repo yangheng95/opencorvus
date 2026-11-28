@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "editedOwnedCopy": "B3:退款 -> 普通订单",
+  "computed": [
+    {
+      "address": "E8",
+      "formula": "SUMPRODUCT(--(B2:B7=\"普通订单\"),N(C2:C7))",
+      "computedValue": "18.8",
+      "evaluated": true,
+      "cachedValue": null
+    },
+    {
+      "address": "F8",
+      "formula": "SUMPRODUCT(--(B2:B7=\"普通订单\"),--ISNUMBER(C2:C7))",
+      "computedValue": "4",
+      "evaluated": true,
+      "cachedValue": null
+    },
+    {
+      "address": "E9",
+      "formula": "SUMPRODUCT(--(B2:B7=\"退款\"),N(C2:C7))",
+      "computedValue": "-1.15",
+      "evaluated": true,
+      "cachedValue": null
+    },
+    {
+      "address": "F9",
+      "formula": "SUMPRODUCT(--(B2:B7=\"退款\"),--ISNUMBER(C2:C7))",
+      "computedValue": "1",
+      "evaluated": true,
+      "cachedValue": null
+    },
+    {
+      "address": "E10",
+      "formula": "SUMPRODUCT(--(B2:B7=\"免费样品\"),N(C2:C7))",
+      "computedValue": "0",
+      "evaluated": true,
+      "cachedValue": "0"
+    },
+    {
+      "address": "F10",
+      "formula": "SUMPRODUCT(--(B2:B7=\"免费样品\"),--ISNUMBER(C2:C7))",
+      "computedValue": "1",
+      "evaluated": true,
+      "cachedValue": "1"
+    },
+    {
+      "address": "E11",
+      "formula": "SUMPRODUCT(--(B2:B7=\"未出现\"),N(C2:C7))",
+      "computedValue": "0",
+      "evaluated": true,
+      "cachedValue": "0"
+    },
+    {
+      "address": "F11",
+      "formula": "SUMPRODUCT(--(B2:B7=\"未出现\"),--ISNUMBER(C2:C7))",
+      "computedValue": "0",
+      "evaluated": true,
+      "cachedValue": "0"
+    },
+    {
+      "address": "E12",
+      "formula": "SUM(C2:C7)",
+      "computedValue": "17.65",
+      "evaluated": true,
+      "cachedValue": "17.65"
+    },
+    {
+      "address": "F12",
+      "formula": "COUNT(C2:C7)",
+      "computedValue": "6",
+      "evaluated": true,
+      "cachedValue": "6"
+    }
+  ],
+  "otherOriginalCellsTypesFormatsRetained": true,
+  "columnWidthsRetained": [
+    14.5,
+    18,
+    14,
+    18,
+    16,
+    14
+  ],
+  "canonicalSourceAndDownloadRetained": {
+    "httpStatus": 200,
+    "bytes": 5043
+  }
+}

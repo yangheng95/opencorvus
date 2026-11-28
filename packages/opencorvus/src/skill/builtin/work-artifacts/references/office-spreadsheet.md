@@ -14,10 +14,24 @@ same object with `function: "COUNT"`. This writes native `SUM(C2:C7)` or
 `COUNT(C2:C7)`, not a text formula or a fixed result. The column is one-based
 and must belong to this sheet. Excel row 1 is the heading; the inclusive range
 must start at row 2 or later and end strictly above the formula cell. Every
-referenced cell must be a literal number or null. An all-blank range returns
-zero; COUNT includes numeric zero. References to text, booleans, other formulas,
+cell in the numeric source column must be a literal number or null. An all-blank range returns
+zero; COUNT includes numeric zero. Numeric references to text, booleans, other formulas,
 other sheets or external data and arbitrary formula strings are outside this
 profile. Do not put `=SUM(...)` in a string cell to request a calculation.
+
+For a category subtotal, add `where: {column: 2, equals: "退款"}` inside the
+same formula object. The condition column is one-based and uses the same row
+range; its cells must be literal text or null. Equality ignores case and
+preserves literal spaces, quotes, `*`, `?`, `~` and leading `=` or `>` characters.
+For example, `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7,
+where: {column: 2, equals: "退款"}}}` sums only amounts whose type equals 退款.
+Use COUNT with the same condition to count matching numeric amounts: zero
+counts and a blank amount does not. No matching numeric cells returns zero.
+The adapter writes one bounded native SUMPRODUCT expression with an equality
+array and native N/ISNUMBER conversion, preserving blank positions and original
+text. Inspection exposes that actual formula. Arbitrary formula strings,
+wildcard criteria, numeric comparisons and multiple conditions are outside
+this profile; wildcard characters in `equals` are literal text.
 
 For numeric display precision, supply optional `column_number_formats` with
 exactly one entry per column: `"0"` for integers, `"0.00"` for two decimal
@@ -29,6 +43,15 @@ headings, text, booleans and blank cells retain their types. For example,
 The amounts remain numbers while displaying `15.20`, `-6.00` and `0.00`.
 Do not turn amounts into strings to preserve trailing zeros. This profile does
 not accept arbitrary number-format codes, dates or currency assumptions.
+
+For layout control, optional `column_widths` has exactly one entry per column:
+a native Excel character width from 1 to 80, or null for native automatic width.
+For example, `[null, 12, null]` keeps automatic widths except for the second
+column. Explicit widths preserve all values, types, formulas and number formats.
+Native autofit can underestimate formatted amounts; if validation reports
+numeric overflow, set a suitable explicit width in the full plan and reauthor,
+then validate and inspect the new render. Do not change amounts or headings to
+force a wider column. The author verifies explicit widths by native readback.
 
 Keep totals numeric and label their units. Calculate requested totals from the
 actual source data before authoring. Inspect and validate the exact canonical
@@ -43,5 +66,5 @@ values, totals and readable widths. Reauthor the full plan when needed.
 Deliver the source URL, exact completed validation receipt and localized title.
 XLSX is the primary deliverable; the derived PDF is a review preview. Do not
 claim Microsoft Excel pixel fidelity or acceptance in an untested spreadsheet
-client. The native engine evaluates the qualified SUM/COUNT formulas; cached
+client. The native engine evaluates the qualified aggregate expressions; cached
 values can be absent after an edit and are not a replacement for computed values.

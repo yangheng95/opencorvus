@@ -1,0 +1,217 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+  "messages": 12,
+  "lastFinish": "stop",
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    }
+  ],
+  "source": {
+    "sha": "981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/981aebe0bee4762474657a61c7d5fadfda94cd6e200cc3b0f2ebe575fb98672a.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5043,
+    "filename": "北仓分类公式结算.xlsx"
+  },
+  "desktopDownloadEqualsCanonical": true,
+  "originalInputBytes": 150,
+  "records": 6,
+  "netAmount": "17.65",
+  "numericCount": 6,
+  "columnWidths": [
+    14.5,
+    18,
+    14,
+    18,
+    16,
+    14
+  ],
+  "summaries": [
+    {
+      "category": "普通订单",
+      "amount": "23.65",
+      "numericCount": 3,
+      "nativeFormulas": [
+        "SUMPRODUCT(--(B2:B7=\"普通订单\"),N(C2:C7))",
+        "SUMPRODUCT(--(B2:B7=\"普通订单\"),--ISNUMBER(C2:C7))"
+      ]
+    },
+    {
+      "category": "退款",
+      "amount": "-6.00",
+      "numericCount": 2,
+      "nativeFormulas": [
+        "SUMPRODUCT(--(B2:B7=\"退款\"),N(C2:C7))",
+        "SUMPRODUCT(--(B2:B7=\"退款\"),--ISNUMBER(C2:C7))"
+      ]
+    },
+    {
+      "category": "免费样品",
+      "amount": "0.00",
+      "numericCount": 1,
+      "nativeFormulas": [
+        "SUMPRODUCT(--(B2:B7=\"免费样品\"),N(C2:C7))",
+        "SUMPRODUCT(--(B2:B7=\"免费样品\"),--ISNUMBER(C2:C7))"
+      ]
+    },
+    {
+      "category": "未出现",
+      "amount": "0.00",
+      "numericCount": 0,
+      "nativeFormulas": [
+        "SUMPRODUCT(--(B2:B7=\"未出现\"),N(C2:C7))",
+        "SUMPRODUCT(--(B2:B7=\"未出现\"),--ISNUMBER(C2:C7))"
+      ]
+    }
+  ],
+  "formulaCells": [
+    {
+      "address": "E8",
+      "value": "23.65",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(--(B2:B7=\"普通订单\"),N(C2:C7))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65",
+      "evaluated": true
+    },
+    {
+      "address": "F8",
+      "value": "3",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(--(B2:B7=\"普通订单\"),--ISNUMBER(C2:C7))",
+      "computedValue": "3",
+      "cachedValue": "3",
+      "evaluated": true
+    },
+    {
+      "address": "E9",
+      "value": "-6",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(--(B2:B7=\"退款\"),N(C2:C7))",
+      "computedValue": "-6",
+      "cachedValue": "-6",
+      "evaluated": true
+    },
+    {
+      "address": "F9",
+      "value": "2",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(--(B2:B7=\"退款\"),--ISNUMBER(C2:C7))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "evaluated": true
+    },
+    {
+      "address": "E10",
+      "value": "0",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(--(B2:B7=\"免费样品\"),N(C2:C7))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "evaluated": true
+    },
+    {
+      "address": "F10",
+      "value": "1",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(--(B2:B7=\"免费样品\"),--ISNUMBER(C2:C7))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "evaluated": true
+    },
+    {
+      "address": "E11",
+      "value": "0",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(--(B2:B7=\"未出现\"),N(C2:C7))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "evaluated": true
+    },
+    {
+      "address": "F11",
+      "value": "0",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(--(B2:B7=\"未出现\"),--ISNUMBER(C2:C7))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E12",
+      "value": "17.65",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUM(C2:C7)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "evaluated": true
+    },
+    {
+      "address": "F12",
+      "value": "6",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "COUNT(C2:C7)",
+      "computedValue": "6",
+      "cachedValue": "6",
+      "evaluated": true
+    }
+  ],
+  "actualModelWhereDeclarations": 11,
+  "actualModelWidthDeclarations": 11,
+  "validationReceipt": {
+    "sha": "09b00d60d174c1639548be1966a0c95c7b7d96c4c7637b4d4b9f3afdbae32d45",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/09b00d60d174c1639548be1966a0c95c7b7d96c4c7637b4d4b9f3afdbae32d45.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1113,
+    "filename": "work-artifact-validation-receipt.json"
+  }
+}

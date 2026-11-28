@@ -1,0 +1,112 @@
+[
+  {
+    "address": "E11",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"退款\"),N(B2:B10))",
+    "cachedValue": "-6",
+    "computedValue": "-6",
+    "evaluated": true,
+    "numFmtId": 2,
+    "numberformat": "0.00",
+    "text": "-6"
+  },
+  {
+    "address": "F11",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"退款\"),--ISNUMBER(B2:B10))",
+    "cachedValue": "3",
+    "computedValue": "3",
+    "evaluated": true,
+    "numFmtId": 1,
+    "numberformat": "0",
+    "text": "3"
+  },
+  {
+    "address": "E12",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\" 退款 \"),N(B2:B10))",
+    "cachedValue": "3",
+    "computedValue": "3",
+    "evaluated": true,
+    "numFmtId": 2,
+    "numberformat": "0.00",
+    "text": "3"
+  },
+  {
+    "address": "F12",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\" 退款 \"),--ISNUMBER(B2:B10))",
+    "cachedValue": "1",
+    "computedValue": "1",
+    "evaluated": true,
+    "numFmtId": 1,
+    "numberformat": "0",
+    "text": "1"
+  },
+  {
+    "address": "E13",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"001\"),N(B2:B10))",
+    "cachedValue": "1",
+    "computedValue": "1",
+    "evaluated": true,
+    "numFmtId": 2,
+    "numberformat": "0.00",
+    "text": "1"
+  },
+  {
+    "address": "F13",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"001\"),--ISNUMBER(B2:B10))",
+    "cachedValue": "1",
+    "computedValue": "1",
+    "evaluated": true,
+    "numFmtId": 1,
+    "numberformat": "0",
+    "text": "1"
+  },
+  {
+    "address": "E14",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"1\"),N(B2:B10))",
+    "cachedValue": "2",
+    "computedValue": "2",
+    "evaluated": true,
+    "numFmtId": 2,
+    "numberformat": "0.00",
+    "text": "2"
+  },
+  {
+    "address": "F14",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"1\"),--ISNUMBER(B2:B10))",
+    "cachedValue": "1",
+    "computedValue": "1",
+    "evaluated": true,
+    "numFmtId": 1,
+    "numberformat": "0",
+    "text": "1"
+  },
+  {
+    "address": "E15",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"不存在\"),N(B2:B10))",
+    "cachedValue": "0",
+    "computedValue": "0",
+    "evaluated": true,
+    "numFmtId": 2,
+    "numberformat": "0.00",
+    "text": "0"
+  },
+  {
+    "address": "F15",
+    "type": "Number",
+    "formula": "SUMPRODUCT(--(A2:A10=\"不存在\"),--ISNUMBER(B2:B10))",
+    "cachedValue": "0",
+    "computedValue": "0",
+    "evaluated": true,
+    "numFmtId": 1,
+    "numberformat": "0",
+    "text": "0"
+  }
+]

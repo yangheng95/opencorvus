@@ -11,6 +11,10 @@ import type { WorkArtifactPresentationDependencies } from "./presentation"
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
+function conditionalAggregate(operation: "SUM" | "COUNT", equals: string, end_row: number) {
+  return { formula: { function: operation, column: 2, start_row: 2, end_row, where: { column: 1, equals } } }
+}
+
 export async function runPackagedWorkArtifactAcceptance(input: {
   profile: WorkArtifactProfileID
   dependencies?: WorkArtifactPresentationDependencies
@@ -169,6 +173,73 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       { formula: { function: "SUM", column: 4, start_row: 2, end_row: 7 } },
                       { formula: { function: "COUNT", column: 5, start_row: 2, end_row: 7 } },
                     ],
+                  ],
+                },
+                {
+                  name: "分类汇总",
+                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数"],
+                  column_number_formats: [null, "0.00", null, "0.00", "0"],
+                  rows: [
+                    ["普通订单", 15.2, null, null, null],
+                    ["退款", -4.85, null, null, null],
+                    ["免费样品", 0, null, null, null],
+                    ["普通订单", 6.35, null, null, null],
+                    ["退款", -1.15, null, null, null],
+                    ["普通订单", 2.1, null, null, null],
+                    ...["普通订单", "退款", "免费样品", "未出现"].map((category) => [
+                      null,
+                      null,
+                      category,
+                      conditionalAggregate("SUM", category, 7),
+                      conditionalAggregate("COUNT", category, 7),
+                    ]),
+                  ],
+                },
+                {
+                  name: "原文匹配",
+                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数"],
+                  column_number_formats: [null, "0.00", null, "0.00", "0"],
+                  column_widths: [null, 12, null, null, null],
+                  rows: [
+                    ...(
+                      [
+                        ["A*B", 1],
+                        ["AXXB", 2],
+                        ["A?B", 4],
+                        ["A~B", 8],
+                        ['含"引号', 16],
+                        [" 退款 ", 32],
+                        ["001", 64],
+                        ["1", 128],
+                        ["ABC", 256],
+                        ["abc", 512],
+                        ["退款", null],
+                        ["退款", 0],
+                        ["退款", -6],
+                        ["=退款", 1024],
+                        [">退款", 2048],
+                      ] as Array<[string, number | null]>
+                    ).map(([category, amount]) => [category, amount, null, null, null]),
+                    ...[
+                      "A*B",
+                      "A?B",
+                      "A~B",
+                      '含"引号',
+                      " 退款 ",
+                      "001",
+                      "1",
+                      "ABC",
+                      "退款",
+                      "=退款",
+                      ">退款",
+                      "不存在",
+                    ].map((category) => [
+                      null,
+                      null,
+                      category,
+                      conditionalAggregate("SUM", category, 16),
+                      conditionalAggregate("COUNT", category, 16),
+                    ]),
                   ],
                 },
               ],

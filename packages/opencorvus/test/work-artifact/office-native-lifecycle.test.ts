@@ -84,34 +84,47 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           })
           const data = (result.content as { data: unknown }).data
           if (profile === "office.spreadsheet@1") {
-            const column = JSON.parse(
-              (
-                await Process.runHost(
-                  [
-                    executable,
-                    "get",
-                    AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.xlsx`)!,
-                    "/工时汇总/col[A]",
-                    "--depth",
-                    "0",
-                    "--json",
-                  ],
-                  {
-                    cwd: project.path,
-                    env: await prepareWorkArtifactRuntimeEnvironment(project.path),
-                    timeoutMs: 30_000,
-                    maxOutputBytes: 100_000,
-                    inactivityTimeoutMs: 30_000,
-                  },
-                )
-              ).stdout.toString(),
-            )
-            expect(column.data.results[0].format.customWidth).toBe(true)
-            expect(column.data.results[0].format.width).toBeGreaterThan(10)
+            for (const [columnPath, expectedWidth] of [
+              ["/工时汇总/col[A]", undefined],
+              ["/原文匹配/col[B]", 12],
+            ] as const) {
+              const column = JSON.parse(
+                (
+                  await Process.runHost(
+                    [
+                      executable,
+                      "get",
+                      AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.xlsx`)!,
+                      columnPath,
+                      "--depth",
+                      "0",
+                      "--json",
+                    ],
+                    {
+                      cwd: project.path,
+                      env: await prepareWorkArtifactRuntimeEnvironment(project.path),
+                      timeoutMs: 30_000,
+                      maxOutputBytes: 100_000,
+                      inactivityTimeoutMs: 30_000,
+                    },
+                  )
+                ).stdout.toString(),
+              )
+              expect(column.data.results[0].format.customWidth).toBe(true)
+              if (expectedWidth === undefined) expect(column.data.results[0].format.width).toBeGreaterThan(10)
+              else expect(column.data.results[0].format.width).toBe(expectedWidth)
+            }
             const sheets = (
               data as { sheets: Array<{ name: string; rows: Array<{ row: number; cells: Record<string, string> }> }> }
             ).sheets
-            expect(sheets.map((sheet) => sheet.name)).toEqual(["工时汇总", "类型", "金额", "原生汇总"])
+            expect(sheets.map((sheet) => sheet.name)).toEqual([
+              "工时汇总",
+              "类型",
+              "金额",
+              "原生汇总",
+              "分类汇总",
+              "原文匹配",
+            ])
             expect(sheets[0]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
               B6: "36",
@@ -207,6 +220,50 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 evaluated: true,
               },
             ])
+            expect(
+              sheets[4]!.rows
+                .filter((row) => row.row >= 8)
+                .map(({ row, cells }) => [cells[`C${row}`], cells[`D${row}`], cells[`E${row}`]]),
+            ).toEqual([
+              ["普通订单", "23.65", "3"],
+              ["退款", "-6", "2"],
+              ["免费样品", "0", "1"],
+              ["未出现", "0", "0"],
+            ])
+            expect(
+              sheets[5]!.rows
+                .filter((row) => row.row >= 17)
+                .map(({ row, cells }) => [cells[`C${row}`], cells[`D${row}`], cells[`E${row}`]]),
+            ).toEqual([
+              ["A*B", "1", "1"],
+              ["A?B", "4", "1"],
+              ["A~B", "8", "1"],
+              ['含"引号', "16", "1"],
+              [" 退款 ", "32", "1"],
+              ["001", "64", "1"],
+              ["1", "128", "1"],
+              ["ABC", "768", "2"],
+              ["退款", "-6", "2"],
+              ["=退款", "1024", "1"],
+              [">退款", "2048", "1"],
+              ["不存在", "0", "0"],
+            ])
+            const literalCells = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[5]!.cells
+            for (const [address, value, formula, numberFormat] of [
+              ["D17", "1", 'SUMPRODUCT(--(A2:A16="A*B"),N(B2:B16))', "0.00"],
+              ["D20", "16", 'SUMPRODUCT(--(A2:A16="含""引号"),N(B2:B16))', "0.00"],
+              ["D25", "-6", 'SUMPRODUCT(--(A2:A16="退款"),N(B2:B16))', "0.00"],
+              ["E25", "2", 'SUMPRODUCT(--(A2:A16="退款"),--ISNUMBER(B2:B16))', "0"],
+            ])
+              expect(literalCells.find((cell) => cell.address === address)).toMatchObject({
+                address,
+                value,
+                computedValue: value,
+                formula,
+                numberFormat,
+                type: "Number",
+                evaluated: true,
+              })
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {
               const receipt = OfficeValidationReceiptPayload.parse(

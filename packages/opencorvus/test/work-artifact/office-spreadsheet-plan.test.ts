@@ -156,3 +156,218 @@ test("a reference to an earlier aggregate returns the literal-range error", () =
     },
   })
 })
+
+test("a text equality condition retains spaces, quotes and wildcard characters as literal input", () => {
+  const sheets = [
+    {
+      name: "分类",
+      columns: ["类型", "金额", "汇总"],
+      rows: [
+        [' 退款*?~" ', -4.85, null],
+        [null, 0, null],
+        [
+          null,
+          null,
+          {
+            formula: {
+              function: "SUM",
+              column: 2,
+              start_row: 2,
+              end_row: 3,
+              where: { column: 1, equals: ' 退款*?~" ' },
+            },
+          },
+        ],
+      ],
+    },
+  ]
+  expect(
+    AuthorOfficeSpreadsheetInput.parse({
+      profile: "office.spreadsheet@1",
+      filename: "分类.xlsx",
+      locale: "zh-CN",
+      sheets,
+    }),
+  ).toEqual({
+    profile: "office.spreadsheet@1",
+    filename: "分类.xlsx",
+    locale: "zh-CN",
+    sheets,
+  })
+})
+
+test("an out-of-sheet condition column returns its precise field error", () => {
+  expect(
+    AuthorOfficeSpreadsheetInput.safeParse({
+      profile: "office.spreadsheet@1",
+      filename: "分类.xlsx",
+      sheets: [
+        {
+          name: "分类",
+          columns: ["类型", "金额", "汇总"],
+          rows: [
+            ["退款", -4.85, null],
+            [
+              null,
+              null,
+              {
+                formula: { function: "SUM", column: 2, start_row: 2, end_row: 2, where: { column: 4, equals: "退款" } },
+              },
+            ],
+          ],
+        },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "custom",
+          path: ["sheets", 0, "rows", 1, 2, "formula", "where", "column"],
+          message: "formula condition column must belong to this worksheet",
+        },
+      ],
+    },
+  })
+})
+
+test.each([15.2, true])("a numeric or boolean condition source returns the literal-text range error: %s", (source) => {
+  expect(
+    AuthorOfficeSpreadsheetInput.safeParse({
+      profile: "office.spreadsheet@1",
+      filename: "分类.xlsx",
+      sheets: [
+        {
+          name: "分类",
+          columns: ["类型", "金额", "汇总"],
+          rows: [
+            [source, -4.85, null],
+            [
+              null,
+              null,
+              {
+                formula: {
+                  function: "COUNT",
+                  column: 2,
+                  start_row: 2,
+                  end_row: 2,
+                  where: { column: 1, equals: "退款" },
+                },
+              },
+            ],
+          ],
+        },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "custom",
+          path: ["sheets", 0, "rows", 1, 2, "formula", "where"],
+          message: "formula condition range must contain only literal text or blanks",
+        },
+      ],
+    },
+  })
+})
+
+test("a formula in the condition range returns the literal-text range error", () => {
+  expect(
+    AuthorOfficeSpreadsheetInput.safeParse({
+      profile: "office.spreadsheet@1",
+      filename: "分类.xlsx",
+      sheets: [
+        {
+          name: "分类",
+          columns: ["类型", "金额", "汇总"],
+          rows: [
+            ["退款", -4.85, null],
+            [{ formula: { function: "COUNT", column: 2, start_row: 2, end_row: 2 } }, 0, null],
+            [
+              null,
+              null,
+              {
+                formula: {
+                  function: "COUNT",
+                  column: 2,
+                  start_row: 2,
+                  end_row: 3,
+                  where: { column: 1, equals: "退款" },
+                },
+              },
+            ],
+          ],
+        },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "custom",
+          path: ["sheets", 0, "rows", 2, 2, "formula", "where"],
+          message: "formula condition range must contain only literal text or blanks",
+        },
+      ],
+    },
+  })
+})
+
+test("explicit native column widths retain fractional values and automatic columns", () => {
+  const sheets = [
+    {
+      name: "金额",
+      columns: ["金额", "类别", "备注"],
+      rows: [[2048, "普通订单", null]],
+      column_widths: [12.5, null, 80],
+    },
+  ]
+  expect(
+    AuthorOfficeSpreadsheetInput.parse({
+      profile: "office.spreadsheet@1",
+      filename: "金额.xlsx",
+      locale: "zh-CN",
+      sheets,
+    }),
+  ).toEqual({ profile: "office.spreadsheet@1", filename: "金额.xlsx", locale: "zh-CN", sheets })
+})
+
+test("a mismatched width list returns its precise column-count error", () => {
+  expect(
+    AuthorOfficeSpreadsheetInput.safeParse({
+      profile: "office.spreadsheet@1",
+      filename: "金额.xlsx",
+      sheets: [{ name: "金额", columns: ["金额", "备注"], rows: [[2048, null]], column_widths: [12] }],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        { code: "custom", path: ["sheets", 0, "column_widths"], message: "column widths must match the column count" },
+      ],
+    },
+  })
+})
+
+test.each([
+  { width: 0.5, code: "too_small", boundary: "minimum", value: 1 },
+  { width: 81, code: "too_big", boundary: "maximum", value: 80 },
+])(
+  "native width outside the qualified range returns the precise numeric boundary: $width",
+  ({ width, code, boundary, value }) => {
+    expect(
+      AuthorOfficeSpreadsheetInput.safeParse({
+        profile: "office.spreadsheet@1",
+        filename: "金额.xlsx",
+        sheets: [{ name: "金额", columns: ["金额"], rows: [[2048]], column_widths: [width] }],
+      }),
+    ).toMatchObject({
+      success: false,
+      error: { issues: [{ code, path: ["sheets", 0, "column_widths", 0], [boundary]: value, inclusive: true }] },
+    })
+  },
+)

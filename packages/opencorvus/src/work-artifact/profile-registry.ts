@@ -24,8 +24,14 @@ export const WORK_ARTIFACT_INSPECT_TOOL_ID = "work_artifact_inspect" as const
 export const WORK_ARTIFACT_DELIVER_TOOL_ID = "work_artifact_deliver" as const
 
 export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as const
-export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@4" as const
-export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({ sheets: 8, columns: 12, rows: 40 })
+export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@5" as const
+export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({
+  sheets: 8,
+  columns: 12,
+  rows: 40,
+  minColumnWidth: 1,
+  maxColumnWidth: 80,
+})
 export const OFFICE_DOCUMENT_PLAN_LIMITS = Object.freeze({
   blocks: 60,
   tableColumns: 8,

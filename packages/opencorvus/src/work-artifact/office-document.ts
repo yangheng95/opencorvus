@@ -107,6 +107,20 @@ const AggregateCell = z
           .min(2)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
           .describe("Inclusive Excel row; must be at least start_row and strictly above this formula cell."),
+        where: z
+          .object({
+            column: z
+              .number()
+              .int()
+              .min(1)
+              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
+              .describe("One-based column containing literal text or blanks, over the same start_row/end_row range."),
+            equals: Text.min(1)
+              .max(120)
+              .describe("Literal text equality, ignoring case. Spaces, quotes, *, ? and ~ remain literal characters."),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   })
@@ -118,9 +132,17 @@ function isAggregateCell(value: z.output<typeof Cell>): value is z.output<typeof
 }
 
 function aggregateFormula(value: z.output<typeof AggregateCell>): string {
-  const { function: operation, column, start_row, end_row } = value.formula
+  const { function: operation, column, start_row, end_row, where } = value.formula
   const letter = String.fromCharCode(64 + column)
-  return `${operation}(${letter}${start_row}:${letter}${end_row})`
+  const range = `${letter}${start_row}:${letter}${end_row}`
+  if (!where) return `${operation}(${range})`
+  const matchColumn = String.fromCharCode(64 + where.column)
+  const matchRange = `${matchColumn}${start_row}:${matchColumn}${end_row}`
+  const literal = where.equals.replaceAll('"', '""')
+  const selection = `--(${matchRange}="${literal}")`
+  // Native element-wise conversion preserves blank positions; COUNT includes
+  // numeric zero while excluding blanks. The native engine does all arithmetic.
+  return `SUMPRODUCT(${selection},${operation === "SUM" ? `N(${range})` : `--ISNUMBER(${range})`})`
 }
 export const AuthorOfficeSpreadsheetInput = z
   .object({
@@ -151,7 +173,22 @@ export const AuthorOfficeSpreadsheetInput = z
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
               .describe(
-                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numeric data and native SUM/COUNT results; headings, strings, booleans and blanks keep their original types.",
+                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numbers and native aggregate results, including optional text equality conditions; headings, strings, booleans and blanks keep their original types.",
+              ),
+            column_widths: z
+              .array(
+                z
+                  .number()
+                  .finite()
+                  .min(OFFICE_SPREADSHEET_PLAN_LIMITS.minColumnWidth)
+                  .max(OFFICE_SPREADSHEET_PLAN_LIMITS.maxColumnWidth)
+                  .nullable(),
+              )
+              .min(1)
+              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
+              .optional()
+              .describe(
+                "One entry per column: native Excel character width from 1 to 80, or null to retain native autofit. Use explicit widths to fit formatted amounts, then review the actual render.",
               ),
           })
           .strict()
@@ -161,6 +198,12 @@ export const AuthorOfficeSpreadsheetInput = z
                 code: "custom",
                 path: ["column_number_formats"],
                 message: "column number formats must match the column count",
+              })
+            if (sheet.column_widths && sheet.column_widths.length !== sheet.columns.length)
+              ctx.addIssue({
+                code: "custom",
+                path: ["column_widths"],
+                message: "column widths must match the column count",
               })
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
@@ -187,15 +230,35 @@ export const AuthorOfficeSpreadsheetInput = z
                   })
                   return
                 }
-                for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
-                  const source = sheet.rows[sourceRow - 2]?.[formula.column - 1]
-                  if (source === null || typeof source === "number") continue
+                if (formula.where && formula.where.column > sheet.columns.length) {
                   ctx.addIssue({
                     code: "custom",
-                    path: field,
-                    message: "formula range must contain only literal numbers or blanks",
+                    path: [...field, "where", "column"],
+                    message: "formula condition column must belong to this worksheet",
                   })
-                  break
+                  return
+                }
+                for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
+                  const source = sheet.rows[sourceRow - 2]?.[formula.column - 1]
+                  if (source !== null && typeof source !== "number") {
+                    ctx.addIssue({
+                      code: "custom",
+                      path: field,
+                      message: "formula range must contain only literal numbers or blanks",
+                    })
+                    break
+                  }
+                  if (formula.where) {
+                    const match = sheet.rows[sourceRow - 2]?.[formula.where.column - 1]
+                    if (match !== null && typeof match !== "string") {
+                      ctx.addIssue({
+                        code: "custom",
+                        path: [...field, "where"],
+                        message: "formula condition range must contain only literal text or blanks",
+                      })
+                      break
+                    }
+                  }
                 }
               })
             })
@@ -499,6 +562,14 @@ export async function authorOfficeArtifact(input: Operation) {
             }),
           )
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
+          sheet.column_widths?.forEach((width, column) => {
+            if (width === null) return
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`,
+              props: { width: String(width) },
+            })
+          })
         })
       }
       const batch = path.join(directory, "authoring.json")
@@ -572,6 +643,36 @@ export async function authorOfficeArtifact(input: Operation) {
           const cells = new Map(
             (await readOfficeSpreadsheetCells(native, output, sheet.name)).map((cell) => [cell.address, cell]),
           )
+          for (const [column, expectedWidth] of (sheet.column_widths ?? []).entries()) {
+            if (expectedWidth === null) continue
+            const columnPath = `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`
+            const read = await native.json(["get", output, columnPath, "--depth", "0", "--json"])
+            const actualColumn = z
+              .object({
+                results: z
+                  .array(
+                    z.object({
+                      path: z.string(),
+                      type: z.literal("column"),
+                      format: z.object({ width: z.number(), customWidth: z.boolean() }),
+                    }),
+                  )
+                  .length(1),
+              })
+              .parse(read.data).results[0]!
+            if (
+              actualColumn.path !== columnPath ||
+              actualColumn.format.width !== expectedWidth ||
+              actualColumn.format.customWidth !== true
+            )
+              throw new WorkArtifactRuntimeError(
+                `Office spreadsheet column width readback differs from the plan at sheet ${index + 1} column ${column + 1}`,
+                {
+                  expected: { path: columnPath, width: expectedWidth, customWidth: true },
+                  actual: actualColumn,
+                },
+              )
+          }
           ;[sheet.columns, ...sheet.rows].forEach((row, rowIndex) =>
             row.forEach((value, columnIndex) => {
               const address = `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`

@@ -1,0 +1,145 @@
+{
+  "status": "passed",
+  "services": [
+    {
+      "label": "run195",
+      "originalExecHandle": 50459,
+      "joinedExitCode": 0,
+      "requests": 2,
+      "port": 53471,
+      "pairedCleanup": "passed",
+      "portRetired": true
+    },
+    {
+      "label": "run196",
+      "originalExecHandle": 52175,
+      "joinedExitCode": 0,
+      "requests": 14,
+      "port": 57771,
+      "pairedCleanup": "passed",
+      "portRetired": true
+    }
+  ],
+  "exactSolStreamingRequests": 16,
+  "terminal": "all200/EOF",
+  "desktop": {
+    "closedTab": "241805699",
+    "remaining": 0
+  },
+  "business": {
+    "sessionID": "ses_hHWyL8rhtczSRGNGYINh",
+    "messages": 12,
+    "finish": "stop",
+    "sourceBytes": 5043,
+    "records": 6,
+    "netAmount": "17.65",
+    "nativeFormulaCells": 10,
+    "columnWidths": [
+      14.5,
+      18,
+      14,
+      18,
+      16,
+      14
+    ],
+    "sourceInputBytes": 150,
+    "downloadEqualsCanonical": true,
+    "summaries": [
+      {
+        "category": "普通订单",
+        "amount": "23.65",
+        "numericCount": 3,
+        "nativeFormulas": [
+          "SUMPRODUCT(--(B2:B7=\"普通订单\"),N(C2:C7))",
+          "SUMPRODUCT(--(B2:B7=\"普通订单\"),--ISNUMBER(C2:C7))"
+        ]
+      },
+      {
+        "category": "退款",
+        "amount": "-6.00",
+        "numericCount": 2,
+        "nativeFormulas": [
+          "SUMPRODUCT(--(B2:B7=\"退款\"),N(C2:C7))",
+          "SUMPRODUCT(--(B2:B7=\"退款\"),--ISNUMBER(C2:C7))"
+        ]
+      },
+      {
+        "category": "免费样品",
+        "amount": "0.00",
+        "numericCount": 1,
+        "nativeFormulas": [
+          "SUMPRODUCT(--(B2:B7=\"免费样品\"),N(C2:C7))",
+          "SUMPRODUCT(--(B2:B7=\"免费样品\"),--ISNUMBER(C2:C7))"
+        ]
+      },
+      {
+        "category": "未出现",
+        "amount": "0.00",
+        "numericCount": 0,
+        "nativeFormulas": [
+          "SUMPRODUCT(--(B2:B7=\"未出现\"),N(C2:C7))",
+          "SUMPRODUCT(--(B2:B7=\"未出现\"),--ISNUMBER(C2:C7))"
+        ]
+      }
+    ],
+    "actualWhereDeclarations": 11,
+    "actualWidthDeclarations": 11
+  },
+  "nativeCopyRecalculation": {
+    "changed": "B3:退款 -> 普通订单",
+    "ordinary": "18.80 / 4",
+    "refund": "-1.15 / 1",
+    "total": "17.65 / 6",
+    "originalCanonicalBytes": 5043,
+    "otherCellsAndWidthsRetained": true,
+    "changedFormulaCaches": "four optional caches absent, actual native computed values verified"
+  },
+  "memoryAfterDrain": {
+    "revision": 48,
+    "status": "idle",
+    "pendingInboxRows": 0,
+    "droppedPendingCount": 0
+  },
+  "protection": {
+    "oldRows": 4688,
+    "originalFiles": 23,
+    "publicArtifacts": 77,
+    "oldSpreadsheets": 6,
+    "businessInputs": 8,
+    "oldCodeFiles": 3,
+    "completedTasks": 2,
+    "references": 23,
+    "csvBytes": 59
+  },
+  "checks": {
+    "planCases": 18,
+    "planAssertions": 18,
+    "finalCoreTypecheckOriginalHandle": 70218,
+    "finalNativeCheckerOriginalHandle": 44470,
+    "joinedExitCode": 0,
+    "firstNativeCheckerHandle": 97328,
+    "firstNativeCheckerExitCode": 1,
+    "firstFailure": "retained 5 native numeric overflow reports; added explicit native width capability without lowering checks",
+    "profile": "office.spreadsheet@1",
+    "schemaRevision": "work-artifact-office@5",
+    "nativePNGsPersonallyReviewed": 6,
+    "businessPNGPersonallyReviewed": 1,
+    "desktop": "native interactions, screenshots and personally reviewed full-page artifact",
+    "docs": "354operations/26groups",
+    "architecture": "20documents"
+  },
+  "managedRuntime": {
+    "status": "passed",
+    "managedFiles": 5,
+    "version": "1.0.158"
+  },
+  "limits": [
+    "default native autofit can underestimate formatted numbers; explicit widths supported and verified, upstream algorithm not fixed",
+    "only one same-range literal text equality condition; no arbitrary formulas",
+    "native SUMIF wildcard/escape and bare SUMPRODUCT null alignment probes are unqualified; no product path added",
+    "Microsoft Excel client behavior untested",
+    "native horizontal Chinese chart clipping unresolved",
+    "child transcript structured card projection unresolved",
+    "precise system clipboard bytes unverified"
+  ]
+}

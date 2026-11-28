@@ -716,13 +716,20 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@4；paragraphs 中已有 table 变体，纯段落输入字段保持，
+  当前组合工具声明修订为 work-artifact-office@5；paragraphs 中已有 table 变体，纯段落输入字段保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
   限定公式格使用{formula:{function:SUM|COUNT,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   只引用同表当前格上方、从第2行开始的字面数字/null闭合区域。唯一适配器写原生formula，原生引擎计算；
+  可选where:{column:一基列号,equals:1–120字符原文}在同一start/end区域按字面文本等值筛选；
+  条件列仅字符串/null，比较忽略大小写但保留空格、引号与通配字符原意。唯一serializer对条件聚合生成
+  SUMPRODUCT的等值数组及N/ISNUMBER逐项数值转换，保留空格位置，COUNT计入数字0、空金额不计；
+  不开放任意SUMPRODUCT、SUMIF条件语言或多条件，也不在host计算结果或预填缓存。
   不接受任意公式文本、公式引用、跨表/外部引用、宏或原始命令，原以=开头文本仍为文本。
   可选 column_number_formats 与列标题等长，每项 null/0/0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
+  可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；
+  唯一作者在autofit之后写显式列宽，再用原生get核对width/customWidth。默认原生测量可能低估格式化金额，
+  不声称已修复该上游算法；模型可根据真实溢出报告重新author指定宽度的完整计划，原校验保持。
   表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者用原生 get 工作表深度1稀疏读回，
   核对完整字面值、非空格类型及数值格式，公式格核对formula身份、evaluated、有限computedValue及同一原生view结果；
   可缺省cachedValue存在时核对数值一致，不手填缓存或另建计算器。空字符串/null按原空格合同核对，再写规范附件；
