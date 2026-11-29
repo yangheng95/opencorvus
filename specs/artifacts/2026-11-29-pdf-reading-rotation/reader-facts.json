@@ -1,0 +1,98 @@
+{
+  "status": "passed",
+  "uiRun": "run223",
+  "resources": [
+    {
+      "filename": "侧向阅读手册.pdf",
+      "httpStatus": 200,
+      "encoding": "base64",
+      "mimeType": "application/pdf",
+      "bytes": 7261,
+      "content": "exact input bytes"
+    },
+    {
+      "filename": "fit-page-handbook.pdf",
+      "httpStatus": 200,
+      "encoding": "base64",
+      "mimeType": "application/pdf",
+      "bytes": 7355,
+      "content": "exact input bytes"
+    }
+  ],
+  "downloads": [
+    {
+      "phase": "baseline",
+      "filename": "侧向阅读手册.pdf",
+      "bytes": 7261,
+      "uiDownload": "exact original sideways bytes"
+    },
+    {
+      "phase": "candidate",
+      "filename": "侧向阅读手册 (1).pdf",
+      "bytes": 7261,
+      "uiDownload": "exact original sideways bytes"
+    }
+  ],
+  "clipboard": {
+    "originalSelection": "Handoff ",
+    "method": "native double-click on rotated text, Control+C, then own clipboard read"
+  },
+  "desktopScreenshots": [
+    "baseline-sideways-fit-page.png",
+    "baseline-sideways.png",
+    "candidate-artifact-before.png",
+    "candidate-artifact-rotated.png",
+    "candidate-cycle-find-sideways.png",
+    "candidate-english-fit-page.png",
+    "candidate-english-rotated.png",
+    "candidate-final-chinese.png",
+    "candidate-find-upright.png",
+    "candidate-link-hit-area.png",
+    "candidate-link-page7.png",
+    "candidate-next-page-rotation.png",
+    "candidate-offset0.png",
+    "candidate-offset180-keyboard.png",
+    "candidate-offset90.png",
+    "candidate-ordinary-source-reset.png",
+    "candidate-upright270.png"
+  ],
+  "personallyReviewed": true,
+  "checks": {
+    "geometryAndTextRange": {
+      "tests": 30,
+      "assertions": 64
+    },
+    "pdfCodec": {
+      "workers": 4,
+      "casesEach": 12,
+      "assertionsTotal": 428
+    },
+    "typecheck": {
+      "originalExecHandle": 24605,
+      "joinedExitCode": 0
+    },
+    "build": {
+      "originalExecHandle": 82254,
+      "joinedExitCode": 0,
+      "rendererSurface": "passed",
+      "duration": "72 seconds"
+    },
+    "locales": 3464,
+    "cssReferences": 9471,
+    "cssGlobalTokens": 269,
+    "cssStylesheets": 60,
+    "docsOperations": 354,
+    "docsGroups": 26,
+    "architectureDocuments": 20
+  },
+  "uiScope": [
+    "current FileEditorPane reader: four90-degree states, keyboard, full cycle, rotated find/highlight/copy, physical text-link click to page7, next/previous preserving offset, source reset, Chinese/English at compact380px",
+    "existing FilePreviewArtifact card: native rotation plus fit-page and independent simultaneous file reader; both restored",
+    "FilePart uses the same unchanged component contract; its rotation not individually exercised"
+  ],
+  "limits": [
+    "No new model business task: this batch changes only UI; the two own service preflights are not business acceptance.",
+    "No app UI automation, browser fixture, DOM, component or screenshot assertions.",
+    "No dependency, Office export, model, API, database or original-file mutation."
+  ]
+}

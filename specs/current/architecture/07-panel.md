@@ -690,6 +690,13 @@ restores them after the current-width page paint and layout animation settle.
 Changing the document or page resets that local position. PDF and CodeEditor
 share the existing finite ancestor-animation decision through the animation
 utility; no global PDF history or conversation-follow controller is introduced.
+The shared reader's localized Rotate control adds a document-local clockwise
+90-degree reading offset to each page's original rotation. Canvas, TextLayer,
+AnnotationLayer, fit geometry and internal-link coordinates use one PDF.js
+viewport factory. Turning the view retires pending navigation and old render
+layers, returns to the page origin and reveals an active selected find match
+through the existing reading-position scheduler. Page changes retain the offset;
+source changes reset it. Rotation never rewrites or persists the original file.
 The page field accepts a whole page number within the loaded document on Enter
 through the same page change as the previous and next controls. An invalid draft
 retains the current page and shows the available range. Escape or leaving the

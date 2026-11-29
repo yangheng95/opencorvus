@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run222",
+      "originalExecHandle": 28022,
+      "joinedExitCode": 0,
+      "processID": 22320,
+      "port": 56136,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run223",
+      "originalExecHandle": 20130,
+      "joinedExitCode": 0,
+      "processID": 18924,
+      "port": 59638,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 4,
+  "ownedTabs": [
+    {
+      "id": "241805804",
+      "closed": true,
+      "freshInventoryMatches": 0
+    },
+    {
+      "id": "241805808",
+      "closed": true,
+      "freshInventoryMatches": 0
+    }
+  ],
+  "ownedInput": "removed only after resolved parent, original absence and exact created-byte proof; evidence copy retained",
+  "originalHandbook": "exact7355 bytes",
+  "protectedRows": 5179,
+  "protectedFiles": 23,
+  "oldArtifacts": 81,
+  "memory": {
+    "revision": 60,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "limits": [
+    "No new model business task: this batch changes only UI; the two own service preflights are not business acceptance.",
+    "No app UI automation, browser fixture, DOM, component or screenshot assertions.",
+    "No dependency, Office export, model, API, database or original-file mutation.",
+    "FileEditorPane and FilePreviewArtifact native rotation exercised; FilePart shares the same component contract, without an individual rotation interaction."
+  ]
+}

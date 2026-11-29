@@ -61,6 +61,7 @@ export function PdfPreview(props: {
   const pageNumberFormat = createMemo(() => new Intl.NumberFormat(localeTag(), { useGrouping: false }))
   const totalPages = () => pageCount() ? pageNumberFormat().format(pageCount()) : "…"
   const [zoomIntent, setZoomIntent] = createSignal<number | "page">(1)
+  const [rotation, setRotation] = createSignal(0)
   const [viewportSize, setViewportSize] = createSignal({ width: 0, height: 0 }, {
     equals: (previous, next) => previous.width === next.width && previous.height === next.height,
   })
@@ -84,8 +85,11 @@ export function PdfPreview(props: {
     },
     (target) => target.document.getPage(target.page),
   )
-  const pageViewport = createMemo(() => currentPage.loading || currentPage.error
-    ? undefined : currentPage()?.getViewport({ scale: 1 }))
+  const pageViewport = createMemo(() => {
+    if (currentPage.loading || currentPage.error) return undefined
+    const pdfPage = currentPage()
+    return pdfPage && viewportFor(pdfPage, 1)
+  })
   const zoom = createMemo(() => {
     const intent = zoomIntent()
     if (intent !== "page") return intent
@@ -161,6 +165,24 @@ export function PdfPreview(props: {
     setNavigationError(undefined)
     batch(() => {
       setPage(value)
+      setNavigationRender(navigationSequence)
+    })
+  }
+
+  function viewportFor(pdfPage: pdfjs.PDFPageProxy, scale: number) {
+    return pdfPage.getViewport({ scale, rotation: (pdfPage.rotate + rotation()) % 360 })
+  }
+
+  function rotatePage() {
+    if (!currentDocument()) return
+    navigationSequence += 1
+    pendingNavigation = undefined
+    setNavigationError(undefined)
+    readingPosition = { kind: "scroll", left: 0, top: 0 }
+    restorePending = true
+    revealFindMatch = Boolean(findQuery())
+    batch(() => {
+      setRotation((value) => (value + 90) % 360)
       setNavigationRender(navigationSequence)
     })
   }
@@ -383,12 +405,12 @@ export function PdfPreview(props: {
           resolved = true
           void loaded.getPage(pageNumber).then((targetPage) => {
             if (!ownsNavigation() || !viewportHost || !pageHost) return
-            const natural = targetPage.getViewport({ scale: 1 })
+            const natural = viewportFor(targetPage, 1)
             const size = viewportSize()
             const fitScale = size.width / natural.width
             const offset = pageOffset()
             const currentPoint = pageNumber === page()
-              ? targetPage.getViewport({ scale: fitScale * zoom() }).convertToPdfPoint(
+              ? viewportFor(targetPage, fitScale * zoom()).convertToPdfPoint(
                 Math.max(0, viewportHost.scrollLeft - offset.left),
                 Math.max(0, viewportHost.scrollTop - offset.top),
               ) as [number, number]
@@ -457,6 +479,7 @@ export function PdfPreview(props: {
     setPage(1)
     setPageCount(0)
     setPageDraft(undefined)
+    setRotation(0)
     setError(undefined)
     if (passwordInput) passwordInput.value = ""
     setPasswordChallenge(undefined)
@@ -516,6 +539,7 @@ export function PdfPreview(props: {
     const pdfPage = currentPage.loading || currentPage.error ? undefined : currentPage()
     const zoomFactor = zoom()
     navigationRender()
+    rotation()
     const linkLabel = t("artifact.file.open_document_link")
     const navigation = pendingNavigation && pendingNavigation.document === loaded && pendingNavigation.pageNumber === pageNumber
       ? pendingNavigation : undefined
@@ -535,7 +559,7 @@ export function PdfPreview(props: {
     const ownsRender = () => !disposed && currentDocument() === loaded && page() === pageNumber
     void (async () => {
       if (!ownsRender()) return
-      const natural = pdfPage.getViewport({ scale: 1 })
+      const natural = viewportFor(pdfPage, 1)
       const contentWidth = size.width
       const destinationView = navigation && pdfDestinationView({
         destination: navigation.destination, viewport: natural, availableWidth: contentWidth,
@@ -550,9 +574,9 @@ export function PdfPreview(props: {
         return
       }
       const displayScale = (contentWidth / natural.width) * zoomFactor
-      const displayViewport = pdfPage.getViewport({ scale: displayScale })
+      const displayViewport = viewportFor(pdfPage, displayScale)
       const outputScale = Math.min(window.devicePixelRatio || 1, 2)
-      const viewport = pdfPage.getViewport({ scale: displayScale * outputScale })
+      const viewport = viewportFor(pdfPage, displayScale * outputScale)
       const context = target.getContext("2d")
       if (!context) throw new Error("PDF canvas context is unavailable")
       target.width = Math.ceil(viewport.width)
@@ -774,6 +798,11 @@ export function PdfPreview(props: {
                 }}
               >
                 {t("artifact.file.zoom_in")}
+              </Button>
+              <Button variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+                aria-label={t("artifact.file.rotate_clockwise")} title={t("artifact.file.rotate_clockwise")}
+                onClick={rotatePage}>
+                {t("artifact.file.rotate")}
               </Button>
             </div>
             <Show when={props.filename}>

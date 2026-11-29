@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PDF阅读旋转调查证据](2026-11-29-pdf-reading-rotation/README.md)
 - [跨表原生汇总调查证据](2026-11-29-cross-sheet-aggregates/README.md)
 - [PDF密码解锁调查证据](2026-11-29-pdf-password-unlock/README.md)
 - [PDF原文语义映射调查证据](2026-11-29-pdf-unicode-export/README.md)

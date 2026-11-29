@@ -1,0 +1,25 @@
+{
+  "status": "created",
+  "filename": "侧向阅读手册.pdf",
+  "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\侧向阅读手册.pdf",
+  "originalFile": "fit-page-handbook.pdf",
+  "originalBytes": 7355,
+  "inputBytes": 7261,
+  "pages": 8,
+  "rotations": [
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90
+  ],
+  "link": {
+    "sourcePage": 1,
+    "targetPage": 7
+  },
+  "textAndContentStreams": "exact original all eight pages",
+  "originalFilePreserved": "exact original bytes; owned new path was absent"
+}

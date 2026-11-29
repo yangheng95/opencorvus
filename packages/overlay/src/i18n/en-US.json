@@ -3194,6 +3194,8 @@
   "artifact.file.fit_width": "Fit width",
   "artifact.file.fit_page": "Fit page",
   "artifact.file.zoom_in": "Zoom in",
+  "artifact.file.rotate": "Rotate",
+  "artifact.file.rotate_clockwise": "Rotate clockwise by 90°",
   "artifact.file.open_document_link": "Open document link",
   "artifact.file.link_failed": "Could not open the document link",
   "artifact.file.find": "Find in document",

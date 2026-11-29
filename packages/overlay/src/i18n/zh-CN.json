@@ -3193,6 +3193,8 @@
   "artifact.file.fit_width": "适合宽度",
   "artifact.file.fit_page": "适合整页",
   "artifact.file.zoom_in": "放大",
+  "artifact.file.rotate": "旋转",
+  "artifact.file.rotate_clockwise": "顺时针旋转90°",
   "artifact.file.open_document_link": "打开文档链接",
   "artifact.file.link_failed": "无法打开文档链接",
   "artifact.file.find": "查找文档",
