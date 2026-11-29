@@ -1,0 +1,407 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hy9R4PBBweq8HyKiskvX",
+  "messages": 12,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "tools": {
+    "skill": 4,
+    "read": 2,
+    "work_artifact_author": 1,
+    "work_artifact_inspect": 1,
+    "work_artifact_validate": 1,
+    "work_artifact_deliver": 1
+  },
+  "sheets": [
+    "汇总",
+    "明细",
+    "说明"
+  ],
+  "sourceRecords": 8,
+  "numericAmounts": 7,
+  "sourceCsvBytes": 271,
+  "formulas": [
+    {
+      "group": "全部记录",
+      "address": "B2",
+      "function": "COUNTA",
+      "formula": "COUNTA('明细'!A2:A9)",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "independentExpected": "8"
+    },
+    {
+      "group": "全部记录",
+      "address": "C2",
+      "function": "COUNT",
+      "formula": "COUNT('明细'!D2:D9)",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "independentExpected": "7"
+    },
+    {
+      "group": "全部记录",
+      "address": "D2",
+      "function": "SUM",
+      "formula": "SUM('明细'!D2:D9)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "independentExpected": "17.65"
+    },
+    {
+      "group": "全部记录",
+      "address": "E2",
+      "function": "AVERAGE",
+      "formula": "AVERAGE('明细'!D2:D9)",
+      "computedValue": "2.52142857142857",
+      "cachedValue": "2.52142857142857",
+      "independentExpected": "2.521428571428571428571428571"
+    },
+    {
+      "group": "全部记录",
+      "address": "F2",
+      "function": "MIN",
+      "formula": "MIN('明细'!D2:D9)",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": "-4.85"
+    },
+    {
+      "group": "全部记录",
+      "address": "G2",
+      "function": "MAX",
+      "formula": "MAX('明细'!D2:D9)",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": "15.2"
+    },
+    {
+      "group": "金额大于0",
+      "address": "B3",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "3",
+      "cachedValue": "3",
+      "independentExpected": "3"
+    },
+    {
+      "group": "金额大于0",
+      "address": "C3",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "3",
+      "cachedValue": "3",
+      "independentExpected": "3"
+    },
+    {
+      "group": "金额大于0",
+      "address": "D3",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65",
+      "independentExpected": "23.65"
+    },
+    {
+      "group": "金额大于0",
+      "address": "E3",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "7.88333333333333",
+      "cachedValue": "7.88333333333333",
+      "independentExpected": "7.883333333333333333333333333"
+    },
+    {
+      "group": "金额大于0",
+      "address": "F3",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": "2.1"
+    },
+    {
+      "group": "金额大于0",
+      "address": "G3",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": "15.2"
+    },
+    {
+      "group": "金额等于0",
+      "address": "B4",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "金额等于0",
+      "address": "C4",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "金额等于0",
+      "address": "D4",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N('明细'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": "0.0"
+    },
+    {
+      "group": "金额等于0",
+      "address": "E4",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": "0.0"
+    },
+    {
+      "group": "金额等于0",
+      "address": "F4",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": "0.0"
+    },
+    {
+      "group": "金额等于0",
+      "address": "G4",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": "0.0"
+    },
+    {
+      "group": "金额小于0",
+      "address": "B5",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "金额小于0",
+      "address": "C5",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "金额小于0",
+      "address": "D5",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N('明细'!D2:D9))",
+      "computedValue": "-6",
+      "cachedValue": "-6",
+      "independentExpected": "-6.00"
+    },
+    {
+      "group": "金额小于0",
+      "address": "E5",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "-3",
+      "cachedValue": "-3",
+      "independentExpected": "-3.00"
+    },
+    {
+      "group": "金额小于0",
+      "address": "F5",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": "-4.85"
+    },
+    {
+      "group": "金额小于0",
+      "address": "G5",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": "-1.15"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "B6",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "C6",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "independentExpected": "2"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "D6",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))",
+      "computedValue": "17.3",
+      "cachedValue": "17.3",
+      "independentExpected": "17.3"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "E6",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.65",
+      "cachedValue": "8.65",
+      "independentExpected": "8.65"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "F6",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": "2.1"
+    },
+    {
+      "group": "已结算且金额大于0",
+      "address": "G6",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": "15.2"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "B7",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": "1"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "C7",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": "1"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "D7",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N('明细'!D2:D9))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": "6.35"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "E7",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": "6.35"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "F7",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": "6.35"
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "address": "G7",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": "6.35"
+    }
+  ],
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/07b1b3a02cc60e456e0d059203ac5145fd2d6205fe8ab14738973d879c88ce1a.xlsx",
+      "name": "北仓金额阈值核验.xlsx",
+      "bytes": 7839,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ed4b5724ca4fbde702da50718a92b3725efc8db248fe20c6055638e9a8dc55d7.pdf",
+      "name": "final-preview.pdf",
+      "bytes": 419393,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/587b68b2fdef305037f6ef9b2c0168ec401b80bf6da64439f7bc56772445bf82.png",
+      "name": "final-page-1.png",
+      "bytes": 24867,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/81d18f9463d14e902b5817108512d52f5a1016de9862213d352619151f3042c0.png",
+      "name": "final-page-2.png",
+      "bytes": 24611,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/858e4aaa47f0d819c43b5de50dce3f2f79fba90120652825260facae9d2f263e.png",
+      "name": "final-page-3.png",
+      "bytes": 82048,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    }
+  ],
+  "downloads": [
+    {
+      "name": "北仓金额阈值核验.xlsx",
+      "bytes": 7839,
+      "equalsCanonicalPublishedBytes": true
+    },
+    {
+      "name": "北仓金额阈值核验-preview.pdf",
+      "bytes": 419393,
+      "equalsCanonicalPublishedBytes": true
+    }
+  ],
+  "baselineMessages": "exactly preserved",
+  "sourceCsv": "exactly preserved",
+  "renderer": {
+    "id": "officecli-html-browser@1",
+    "version": "157.0.8103.38; xlsx-layout@1",
+    "playwright_version": "1.59.1",
+    "node_version": "25.7.0"
+  },
+  "limits": "Native managed author/inspection and independent OpenXML/cache checks; Microsoft Excel client editing not exercised."
+}

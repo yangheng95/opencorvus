@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [原生金额阈值条件证据](2026-11-29-spreadsheet-numeric-conditions/README.md)
 - [文本长行完整续读证据](2026-11-29-text-line-continuation/README.md)
 - [Office检查结果完整回读证据](2026-11-29-office-result-recovery/README.md)
 - [原生金额最值调查证据](2026-11-29-spreadsheet-extrema/README.md)

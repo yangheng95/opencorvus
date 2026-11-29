@@ -1,0 +1,1726 @@
+{
+  "status": "passed",
+  "sourceRows": 16,
+  "nativeFormulas": 90,
+  "finiteNumericResults": 88,
+  "explicitUndefinedMeanErrors": 2,
+  "nativeArrayFormulas": 30,
+  "sourceLiterals": "all exact original values, string identities and blank positions",
+  "nativeGetTextViewOpenXmlCache": "actual native computed, displayed and persisted values agree",
+  "metadataRelationship": {
+    "Type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata",
+    "Target": "/xl/metadata1.xml",
+    "Id": "Rb114ba6d7485418e"
+  },
+  "results": [
+    {
+      "label": "zero->",
+      "operation": "COUNTA",
+      "address": "F2",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->",
+      "operation": "COUNT",
+      "address": "F3",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->",
+      "operation": "SUM",
+      "address": "F4",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))",
+      "expected": "1000000000000000000043.650000",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->",
+      "operation": "AVERAGE",
+      "address": "F5",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "142857142857142857149.0928571",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1.4285714285714286E+20",
+      "cachedValue": "1.4285714285714286E+20",
+      "nativeTextView": "1.4285714285714286E+20",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->",
+      "operation": "MIN",
+      "address": "F6",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E-7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E-07",
+      "cachedValue": "1E-07",
+      "nativeTextView": "1E-07",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->",
+      "operation": "MAX",
+      "address": "F7",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "COUNTA",
+      "address": "F8",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "9",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "9",
+      "cachedValue": "9",
+      "nativeTextView": "9",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "COUNT",
+      "address": "F9",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "9",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "9",
+      "cachedValue": "9",
+      "nativeTextView": "9",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "SUM",
+      "address": "F10",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(D2:D17))",
+      "expected": "1000000000000000000043.650000",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "AVERAGE",
+      "address": "F11",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "111111111111111111115.9611111",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1.1111111111111111E+20",
+      "cachedValue": "1.1111111111111111E+20",
+      "nativeTextView": "1.1111111111111111E+20",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "MIN",
+      "address": "F12",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero->=",
+      "operation": "MAX",
+      "address": "F13",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "001",
+        "003",
+        "004",
+        "006",
+        "008",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "COUNTA",
+      "address": "F14",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "2",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "nativeTextView": "2",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "COUNT",
+      "address": "F15",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "2",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "nativeTextView": "2",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "SUM",
+      "address": "F16",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(D2:D17))",
+      "expected": "0",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "AVERAGE",
+      "address": "F17",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "0",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "MIN",
+      "address": "F18",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-=",
+      "operation": "MAX",
+      "address": "F19",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "003",
+        "008"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "COUNTA",
+      "address": "F20",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "12",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "12",
+      "cachedValue": "12",
+      "nativeTextView": "12",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "COUNT",
+      "address": "F21",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "12",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "12",
+      "cachedValue": "12",
+      "nativeTextView": "12",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "SUM",
+      "address": "F22",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(D2:D17))",
+      "expected": "1000000000000000000017.650000",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "AVERAGE",
+      "address": "F23",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "83333333333333333334.80416667",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "8.333333333333333E+19",
+      "cachedValue": "8.333333333333333E+19",
+      "nativeTextView": "8.333333333333333E+19",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "MIN",
+      "address": "F24",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "-15",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-15",
+      "cachedValue": "-15",
+      "nativeTextView": "-15",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<>",
+      "operation": "MAX",
+      "address": "F25",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "001",
+        "002",
+        "004",
+        "005",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "COUNTA",
+      "address": "F26",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "5",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "5",
+      "cachedValue": "5",
+      "nativeTextView": "5",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "COUNT",
+      "address": "F27",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)))",
+      "expected": "5",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "5",
+      "cachedValue": "5",
+      "nativeTextView": "5",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "SUM",
+      "address": "F28",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(D2:D17))",
+      "expected": "-26.0000001",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-26.0000001",
+      "cachedValue": "-26.0000001",
+      "nativeTextView": "-26.0000001",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "AVERAGE",
+      "address": "F29",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)))",
+      "expected": "-5.20000002",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-5.20000002",
+      "cachedValue": "-5.20000002",
+      "nativeTextView": "-5.20000002",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "MIN",
+      "address": "F30",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "-15",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-15",
+      "cachedValue": "-15",
+      "nativeTextView": "-15",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<",
+      "operation": "MAX",
+      "address": "F31",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "-1E-7",
+      "selectedIDs": [
+        "002",
+        "005",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-1E-07",
+      "cachedValue": "-1E-07",
+      "nativeTextView": "-1E-07",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "COUNTA",
+      "address": "F32",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "7",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "COUNT",
+      "address": "F33",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "7",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "SUM",
+      "address": "F34",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(D2:D17))",
+      "expected": "-26.0000001",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-26.0000001",
+      "cachedValue": "-26.0000001",
+      "nativeTextView": "-26.0000001",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "AVERAGE",
+      "address": "F35",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)))",
+      "expected": "-3.714285728571428571428571429",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-3.71428572857143",
+      "cachedValue": "-3.71428572857143",
+      "nativeTextView": "-3.71428572857143",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "MIN",
+      "address": "F36",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "-15",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "-15",
+      "cachedValue": "-15",
+      "nativeTextView": "-15",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "zero-<=",
+      "operation": "MAX",
+      "address": "F37",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "002",
+        "003",
+        "005",
+        "008",
+        "014",
+        "015",
+        "016"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17<=0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "COUNTA",
+      "address": "F38",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "2",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "nativeTextView": "2",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "COUNT",
+      "address": "F39",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)))",
+      "expected": "2",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "nativeTextView": "2",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "SUM",
+      "address": "F40",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(D2:D17))",
+      "expected": "11.35",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "11.35",
+      "cachedValue": "11.35",
+      "nativeTextView": "11.35",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "AVERAGE",
+      "address": "F41",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)))",
+      "expected": "5.675",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "5.675",
+      "cachedValue": "5.675",
+      "nativeTextView": "5.675",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "MIN",
+      "address": "F42",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "5",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "5",
+      "cachedValue": "5",
+      "nativeTextView": "5",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "bounded",
+      "operation": "MAX",
+      "address": "F43",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "6.35",
+      "selectedIDs": [
+        "004",
+        "009"
+      ],
+      "type": "Number",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "nativeTextView": "6.35",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=5)*N(ISNUMBER(D2:D17))*N(D2:D17<15)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "COUNTA",
+      "address": "F44",
+      "formula": "SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "6",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "6",
+      "cachedValue": "6",
+      "nativeTextView": "6",
+      "storedFormula": "=SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "COUNT",
+      "address": "F45",
+      "formula": "SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "6",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "6",
+      "cachedValue": "6",
+      "nativeTextView": "6",
+      "storedFormula": "=SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "SUM",
+      "address": "F46",
+      "formula": "SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))",
+      "expected": "1000000000000000000037.300000",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "AVERAGE",
+      "address": "F47",
+      "formula": "SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))/SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "expected": "166666666666666666672.8833333",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1.6666666666666666E+20",
+      "cachedValue": "1.6666666666666666E+20",
+      "nativeTextView": "1.6666666666666666E+20",
+      "storedFormula": "=SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(D2:D17))/SUMPRODUCT(N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "MIN",
+      "address": "F48",
+      "formula": "MIN(FILTER(D2:D17,N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E-7",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E-07",
+      "cachedValue": "1E-07",
+      "nativeTextView": "1E-07",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "text-numeric",
+      "operation": "MAX",
+      "address": "F49",
+      "formula": "MAX(FILTER(D2:D17,N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "001",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(C2:C17=\"已结算\")*N(ISNUMBER(D2:D17))*N(D2:D17>0)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "COUNTA",
+      "address": "F50",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(NOT(ISBLANK(A5))))",
+      "expected": "1",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(NOT(ISBLANK(A5))))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "COUNT",
+      "address": "F51",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)))",
+      "expected": "1",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "SUM",
+      "address": "F52",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(D5))",
+      "expected": "6.35",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "nativeTextView": "6.35",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(D5))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "AVERAGE",
+      "address": "F53",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(D5))/SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)))",
+      "expected": "6.35",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "nativeTextView": "6.35",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(D5))/SUMPRODUCT(N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "MIN",
+      "address": "F54",
+      "formula": "MIN(FILTER(D5:D5,N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)),0))",
+      "expected": "6.35",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "nativeTextView": "6.35",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D5:D5,N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-positive",
+      "operation": "MAX",
+      "address": "F55",
+      "formula": "MAX(FILTER(D5:D5,N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)),0))",
+      "expected": "6.35",
+      "selectedIDs": [
+        "004"
+      ],
+      "type": "Number",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "nativeTextView": "6.35",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D5:D5,N(ISNUMBER(D5))*N(D5>5)*N(ISNUMBER(D5)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "COUNTA",
+      "address": "F56",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(NOT(ISBLANK(A3))))",
+      "expected": "1",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(NOT(ISBLANK(A3))))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "COUNT",
+      "address": "F57",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)))",
+      "expected": "1",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "SUM",
+      "address": "F58",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(D3))",
+      "expected": "-4.85",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "nativeTextView": "-4.85",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(D3))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "AVERAGE",
+      "address": "F59",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(D3))/SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)))",
+      "expected": "-4.85",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "nativeTextView": "-4.85",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(D3))/SUMPRODUCT(N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "MIN",
+      "address": "F60",
+      "formula": "MIN(FILTER(D3:D3,N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)),0))",
+      "expected": "-4.85",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "nativeTextView": "-4.85",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D3:D3,N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-negative",
+      "operation": "MAX",
+      "address": "F61",
+      "formula": "MAX(FILTER(D3:D3,N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)),0))",
+      "expected": "-4.85",
+      "selectedIDs": [
+        "002"
+      ],
+      "type": "Number",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "nativeTextView": "-4.85",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D3:D3,N(ISNUMBER(D3))*N(D3<0)*N(ISNUMBER(D3)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "COUNTA",
+      "address": "F62",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(NOT(ISBLANK(A4))))",
+      "expected": "1",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(NOT(ISBLANK(A4))))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "COUNT",
+      "address": "F63",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)))",
+      "expected": "1",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "SUM",
+      "address": "F64",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(D4))",
+      "expected": "0",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(D4))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "AVERAGE",
+      "address": "F65",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(D4))/SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)))",
+      "expected": "0",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(D4))/SUMPRODUCT(N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "MIN",
+      "address": "F66",
+      "formula": "MIN(FILTER(D4:D4,N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D4:D4,N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-zero",
+      "operation": "MAX",
+      "address": "F67",
+      "formula": "MAX(FILTER(D4:D4,N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)),0))",
+      "expected": "0",
+      "selectedIDs": [
+        "003"
+      ],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D4:D4,N(ISNUMBER(D4))*N(D4=0)*N(ISNUMBER(D4)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "COUNTA",
+      "address": "F68",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(NOT(ISBLANK(A8))))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(NOT(ISBLANK(A8))))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "COUNT",
+      "address": "F69",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "SUM",
+      "address": "F70",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(D8))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(D8))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "AVERAGE",
+      "address": "F71",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(D8))/SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)))",
+      "expected": "#DIV/0!",
+      "selectedIDs": [],
+      "type": "Error",
+      "computedValue": "#DIV/0!",
+      "cachedValue": "#DIV/0!",
+      "nativeTextView": "#DIV/0!",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(D8))/SUMPRODUCT(N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "MIN",
+      "address": "F72",
+      "formula": "MIN(FILTER(D8:D8,N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)),0))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D8:D8,N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "singleton-blank",
+      "operation": "MAX",
+      "address": "F73",
+      "formula": "MAX(FILTER(D8:D8,N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)),0))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D8:D8,N(ISNUMBER(D8))*N(D8=0)*N(ISNUMBER(D8)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "COUNTA",
+      "address": "F74",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(NOT(ISBLANK(A2:A9))))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(NOT(ISBLANK(A2:A9))))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "COUNT",
+      "address": "F75",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "SUM",
+      "address": "F76",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(D2:D9))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(D2:D9))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "AVERAGE",
+      "address": "F77",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(D2:D9))/SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)))",
+      "expected": "#DIV/0!",
+      "selectedIDs": [],
+      "type": "Error",
+      "computedValue": "#DIV/0!",
+      "cachedValue": "#DIV/0!",
+      "nativeTextView": "#DIV/0!",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(D2:D9))/SUMPRODUCT(N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "MIN",
+      "address": "F78",
+      "formula": "MIN(FILTER(D2:D9,N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)),0))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D9,N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "empty-selection",
+      "operation": "MAX",
+      "address": "F79",
+      "formula": "MAX(FILTER(D2:D9,N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)),0))",
+      "expected": "0",
+      "selectedIDs": [],
+      "type": "Number",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "nativeTextView": "0",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D9,N(ISNUMBER(D2:D9))*N(D2:D9>100)*N(ISNUMBER(D2:D9)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "COUNTA",
+      "address": "F80",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "COUNT",
+      "address": "F81",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)))",
+      "expected": "7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "nativeTextView": "7",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "SUM",
+      "address": "F82",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(D2:D17))",
+      "expected": "1000000000000000000043.650000",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "AVERAGE",
+      "address": "F83",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)))",
+      "expected": "142857142857142857149.0928571",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1.4285714285714286E+20",
+      "cachedValue": "1.4285714285714286E+20",
+      "nativeTextView": "1.4285714285714286E+20",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "MIN",
+      "address": "F84",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E-7",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E-07",
+      "cachedValue": "1E-07",
+      "nativeTextView": "1E-07",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "small-threshold",
+      "operation": "MAX",
+      "address": "F85",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "001",
+        "004",
+        "006",
+        "009",
+        "010",
+        "012",
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e-07)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "COUNTA",
+      "address": "F86",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(NOT(ISBLANK(A2:A17))))",
+      "expected": "1",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(NOT(ISBLANK(A2:A17))))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "COUNT",
+      "address": "F87",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)))",
+      "expected": "1",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "nativeTextView": "1",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "SUM",
+      "address": "F88",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(D2:D17))",
+      "expected": "1000000000000000000000",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(D2:D17))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "AVERAGE",
+      "address": "F89",
+      "formula": "SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)))",
+      "expected": "1000000000000000000000",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(D2:D17))/SUMPRODUCT(N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "MIN",
+      "address": "F90",
+      "formula": "MIN(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    },
+    {
+      "label": "large-threshold",
+      "operation": "MAX",
+      "address": "F91",
+      "formula": "MAX(FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)),0))",
+      "expected": "1E+21",
+      "selectedIDs": [
+        "013"
+      ],
+      "type": "Number",
+      "computedValue": "1E+21",
+      "cachedValue": "1E+21",
+      "nativeTextView": "1E+21",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(D2:D17,N(ISNUMBER(D2:D17))*N(D2:D17>=1e+21)*N(ISNUMBER(D2:D17)),0))",
+      "evaluated": true
+    }
+  ],
+  "limits": [
+    "No Microsoft Excel client operated.",
+    "Undefined means retain the genuine native #DIV/0! contract; no host zero substitution.",
+    "The independent decimal checker allows ordinary native floating-point precision; no host arithmetic is used by the product."
+  ]
+}

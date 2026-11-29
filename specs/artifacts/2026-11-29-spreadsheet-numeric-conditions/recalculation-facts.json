@@ -1,0 +1,392 @@
+{
+  "status": "passed",
+  "originalBytes": 7839,
+  "nativeChanges": {
+    "D5": [
+      6.35,
+      8.35
+    ],
+    "C5": [
+      "待结算",
+      "已结算"
+    ],
+    "D6": [
+      -1.15,
+      -7.15
+    ]
+  },
+  "nativeFormulaResults": 36,
+  "results": [
+    {
+      "group": "全部记录",
+      "cell": "B2",
+      "function": "COUNTA",
+      "formula": "COUNTA('明细'!A2:A9)",
+      "computedValue": "8",
+      "expectedValue": "8",
+      "persistedCache": 8,
+      "evaluated": true
+    },
+    {
+      "group": "全部记录",
+      "cell": "C2",
+      "function": "COUNT",
+      "formula": "COUNT('明细'!D2:D9)",
+      "computedValue": "7",
+      "expectedValue": "7",
+      "persistedCache": 7,
+      "evaluated": true
+    },
+    {
+      "group": "全部记录",
+      "cell": "D2",
+      "function": "SUM",
+      "formula": "SUM('明细'!D2:D9)",
+      "computedValue": "13.65",
+      "expectedValue": "13.65",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "全部记录",
+      "cell": "E2",
+      "function": "AVERAGE",
+      "formula": "AVERAGE('明细'!D2:D9)",
+      "computedValue": "1.95",
+      "expectedValue": "1.95",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "全部记录",
+      "cell": "F2",
+      "function": "MIN",
+      "formula": "MIN('明细'!D2:D9)",
+      "computedValue": "-7.15",
+      "expectedValue": "-7.15",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "全部记录",
+      "cell": "G2",
+      "function": "MAX",
+      "formula": "MAX('明细'!D2:D9)",
+      "computedValue": "15.2",
+      "expectedValue": "15.2",
+      "persistedCache": 15.2,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "B3",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "3",
+      "expectedValue": "3",
+      "persistedCache": 3,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "C3",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "3",
+      "expectedValue": "3",
+      "persistedCache": 3,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "D3",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))",
+      "computedValue": "25.65",
+      "expectedValue": "25.65",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "E3",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.55",
+      "expectedValue": "8.55",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "F3",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "expectedValue": "2.1",
+      "persistedCache": 2.1,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于0",
+      "cell": "G3",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "expectedValue": "15.2",
+      "persistedCache": 15.2,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "B4",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "2",
+      "expectedValue": "2",
+      "persistedCache": 2,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "C4",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "2",
+      "expectedValue": "2",
+      "persistedCache": 2,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "D4",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N('明细'!D2:D9))",
+      "computedValue": "0",
+      "expectedValue": "0",
+      "persistedCache": 0,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "E4",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "0",
+      "expectedValue": "0",
+      "persistedCache": 0,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "F4",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "expectedValue": "0",
+      "persistedCache": 0,
+      "evaluated": true
+    },
+    {
+      "group": "金额等于0",
+      "cell": "G4",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9=0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "expectedValue": "0",
+      "persistedCache": 0,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "B5",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "2",
+      "expectedValue": "2",
+      "persistedCache": 2,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "C5",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "2",
+      "expectedValue": "2",
+      "persistedCache": 2,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "D5",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N('明细'!D2:D9))",
+      "computedValue": "-12",
+      "expectedValue": "-12.00",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "E5",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "-6",
+      "expectedValue": "-6.00",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "F5",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-7.15",
+      "expectedValue": "-7.15",
+      "persistedCache": -4.85,
+      "evaluated": true
+    },
+    {
+      "group": "金额小于0",
+      "cell": "G5",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "expectedValue": "-4.85",
+      "persistedCache": -1.15,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "B6",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "3",
+      "expectedValue": "3",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "C6",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "3",
+      "expectedValue": "3",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "D6",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))",
+      "computedValue": "25.65",
+      "expectedValue": "25.65",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "E6",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.55",
+      "expectedValue": "8.55",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "F6",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "expectedValue": "2.1",
+      "persistedCache": 2.1,
+      "evaluated": true
+    },
+    {
+      "group": "已结算且金额大于0",
+      "cell": "G6",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>0)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "expectedValue": "15.2",
+      "persistedCache": 15.2,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "B7",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(NOT(ISBLANK('明细'!A2:A9))))",
+      "computedValue": "1",
+      "expectedValue": "1",
+      "persistedCache": 1,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "C7",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "1",
+      "expectedValue": "1",
+      "persistedCache": 1,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "D7",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N('明细'!D2:D9))",
+      "computedValue": "8.35",
+      "expectedValue": "8.35",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "E7",
+      "function": "AVERAGE",
+      "formula": "SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N('明细'!D2:D9))/SUMPRODUCT(N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.35",
+      "expectedValue": "8.35",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "F7",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "8.35",
+      "expectedValue": "8.35",
+      "persistedCache": 6.35,
+      "evaluated": true
+    },
+    {
+      "group": "金额大于等于5且小于15",
+      "cell": "G7",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9>=5)*N(ISNUMBER('明细'!D2:D9))*N('明细'!D2:D9<15)*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "8.35",
+      "expectedValue": "8.35",
+      "persistedCache": 6.35,
+      "evaluated": true
+    }
+  ],
+  "originalAndDownloadedWorkbook": "unchanged exact bytes",
+  "formulaIdentity": "all36 retained",
+  "nativeEditStaleCaches": [
+    "F5",
+    "G5",
+    "F7",
+    "G7"
+  ],
+  "fullCalcOnLoad": true,
+  "cacheBehavior": "Pinned native save sweep leaves array caches to the client. Four edited-copy caches retain original values; all36 computedValue results reevaluate correctly. Original delivered caches remain current. No host cache writes.",
+  "limits": "Owned native recalculation copy only; Microsoft Excel client not exercised, profile remains create-only, edited probe not delivered."
+}

@@ -1,0 +1,1962 @@
+{
+  "status": "passed",
+  "sourceBytes": 14242,
+  "sheets": [
+    "跨表汇总",
+    "工时汇总",
+    "类型",
+    "金额",
+    "原生汇总",
+    "分类汇总",
+    "原文匹配",
+    "类型 状'态"
+  ],
+  "nativeFormulaCells": 264,
+  "independentlySelectedExtrema": 92,
+  "numericConditionExtrema": 28,
+  "nativeDynamicArrayCells": 84,
+  "metadataPart": "xl/metadata1.xml",
+  "formulas": [
+    {
+      "sheet": "跨表汇总",
+      "address": "C2",
+      "formula": "SUM('类型 状''态'!D2:D9)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D2",
+      "formula": "COUNT('类型 状''态'!D2:D9)",
+      "computedValue": "7",
+      "cachedValue": "7"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E2",
+      "formula": "COUNTA('类型 状''态'!A2:A9)",
+      "computedValue": "8",
+      "cachedValue": "8"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F2",
+      "formula": "AVERAGE('类型 状''态'!D2:D9)",
+      "computedValue": "2.52142857142857",
+      "cachedValue": "2.52142857142857"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G2",
+      "formula": "MIN('类型 状''态'!D2:D9)",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H2",
+      "formula": "MAX('类型 状''态'!D2:D9)",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C3",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "17.3",
+      "cachedValue": "17.3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D3",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E3",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F3",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "8.65",
+      "cachedValue": "8.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G3",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H3",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C4",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D4",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E4",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F4",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G4",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H4",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!C2:C9=\"待结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C5",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D5",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E5",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F5",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "-2.425",
+      "cachedValue": "-2.425"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G5",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H5",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"已处理\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C6",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D6",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E6",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F6",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G6",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": -1.15
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H6",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"退款\")*N('类型 状''态'!C2:C9=\"待处理\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": -1.15
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C7",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D7",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E7",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F7",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G7",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H7",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"免费样品\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C8",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"未出现\")*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D8",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"未出现\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E8",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"未出现\")*N('类型 状''态'!C2:C9=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G8",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"未出现\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H8",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"未出现\")*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F9",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!B2:B9=\"普通订单\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "7.88333333333333",
+      "cachedValue": "7.88333333333333"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G9",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H9",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!B2:B9=\"普通订单\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C10",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N('类型 状''态'!D2))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D10",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(ISNUMBER('类型 状''态'!D2)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E10",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A2))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F10",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N('类型 状''态'!D2))/SUMPRODUCT(N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(ISNUMBER('类型 状''态'!D2)))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G10",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D2,N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(ISNUMBER('类型 状''态'!D2)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H10",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D2,N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(ISNUMBER('类型 状''态'!D2)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C11",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"退款\")*N('类型 状''态'!C2=\"已处理\")*N('类型 状''态'!D2))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D11",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"退款\")*N('类型 状''态'!C2=\"已处理\")*N(ISNUMBER('类型 状''态'!D2)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E11",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B2=\"退款\")*N('类型 状''态'!C2=\"已处理\")*N(NOT(ISBLANK('类型 状''态'!A2))))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G11",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D2,N('类型 状''态'!B2=\"退款\")*N('类型 状''态'!C2=\"已处理\")*N(ISNUMBER('类型 状''态'!D2)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H11",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D2,N('类型 状''态'!B2=\"退款\")*N('类型 状''态'!C2=\"已处理\")*N(ISNUMBER('类型 状''态'!D2)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C12",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N('类型 状''态'!D4))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D12",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N(ISNUMBER('类型 状''态'!D4)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E12",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A4))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F12",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N('类型 状''态'!D4))/SUMPRODUCT(N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N(ISNUMBER('类型 状''态'!D4)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G12",
+      "formula": "MIN(FILTER('类型 状''态'!D4:D4,N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N(ISNUMBER('类型 状''态'!D4)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H12",
+      "formula": "MAX(FILTER('类型 状''态'!D4:D4,N('类型 状''态'!B4=\"免费样品\")*N('类型 状''态'!C4=\"已结算\")*N(ISNUMBER('类型 状''态'!D4)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C13",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N('类型 状''态'!D8))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D13",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N(ISNUMBER('类型 状''态'!D8)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E13",
+      "formula": "SUMPRODUCT(N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A8))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G13",
+      "formula": "MIN(FILTER('类型 状''态'!D8:D8,N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N(ISNUMBER('类型 状''态'!D8)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H13",
+      "formula": "MAX(FILTER('类型 状''态'!D8:D8,N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N(ISNUMBER('类型 状''态'!D8)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C14",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!D2:D9))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D14",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E14",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F14",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "7.88333333333333",
+      "cachedValue": "7.88333333333333"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G14",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H14",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C15",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N('类型 状''态'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D15",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E15",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F15",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G15",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H15",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9=0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C16",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N('类型 状''态'!D2:D9))",
+      "computedValue": "-6",
+      "cachedValue": "-6"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D16",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E16",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F16",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "-3",
+      "cachedValue": "-3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G16",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H16",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": -1.15
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C17",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N('类型 状''态'!D2:D9))",
+      "computedValue": "21.55",
+      "cachedValue": "21.55"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D17",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E17",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F17",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "10.775",
+      "cachedValue": "10.775"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G17",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H17",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=6.35)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C18",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N('类型 状''态'!D2:D9))",
+      "computedValue": "-6",
+      "cachedValue": "-6"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D18",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E18",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F18",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "-3",
+      "cachedValue": "-3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G18",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H18",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<=-1.15)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": -1.15
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C19",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N('类型 状''态'!D2:D9))",
+      "computedValue": "17.65",
+      "cachedValue": "17.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D19",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "5",
+      "cachedValue": "5"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E19",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "5",
+      "cachedValue": "5"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F19",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "3.53",
+      "cachedValue": "3.53"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G19",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H19",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C20",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N('类型 状''态'!D2:D9))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D20",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E20",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F20",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G20",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H20",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=5)*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9<15)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C21",
+      "formula": "SUMPRODUCT(N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!D2:D9))",
+      "computedValue": "17.3",
+      "cachedValue": "17.3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D21",
+      "formula": "SUMPRODUCT(N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E21",
+      "formula": "SUMPRODUCT(N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F21",
+      "formula": "SUMPRODUCT(N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "8.65",
+      "cachedValue": "8.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G21",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H21",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C22",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))",
+      "computedValue": "17.3",
+      "cachedValue": "17.3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D22",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E22",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F22",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "8.65",
+      "cachedValue": "8.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G22",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H22",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>0)*N('类型 状''态'!C2:C9=\"已结算\")*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C23",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N('类型 状''态'!D5))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D23",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N(ISNUMBER('类型 状''态'!D5)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E23",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N(NOT(ISBLANK('类型 状''态'!A5))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F23",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N('类型 状''态'!D5))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N(ISNUMBER('类型 状''态'!D5)))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G23",
+      "formula": "MIN(FILTER('类型 状''态'!D5:D5,N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N(ISNUMBER('类型 状''态'!D5)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H23",
+      "formula": "MAX(FILTER('类型 状''态'!D5:D5,N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)*N(ISNUMBER('类型 状''态'!D5)),0))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "independentExpected": 6.35
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C24",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N('类型 状''态'!D4))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D24",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N(ISNUMBER('类型 状''态'!D4)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E24",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N(NOT(ISBLANK('类型 状''态'!A4))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F24",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N('类型 状''态'!D4))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N(ISNUMBER('类型 状''态'!D4)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G24",
+      "formula": "MIN(FILTER('类型 状''态'!D4:D4,N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N(ISNUMBER('类型 状''态'!D4)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H24",
+      "formula": "MAX(FILTER('类型 状''态'!D4:D4,N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)*N(ISNUMBER('类型 状''态'!D4)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C25",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)*N('类型 状''态'!D8))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D25",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)*N(ISNUMBER('类型 状''态'!D8)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E25",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)*N(NOT(ISBLANK('类型 状''态'!A8))))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G25",
+      "formula": "MIN(FILTER('类型 状''态'!D8:D8,N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)*N(ISNUMBER('类型 状''态'!D8)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H25",
+      "formula": "MAX(FILTER('类型 状''态'!D8:D8,N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)*N(ISNUMBER('类型 状''态'!D8)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C26",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N('类型 状''态'!D2:D9))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D26",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E26",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "F26",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N('类型 状''态'!D2:D9))/SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "7.88333333333333",
+      "cachedValue": "7.88333333333333"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G26",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H26",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>=1e-7)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "C27",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>100)*N('类型 状''态'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "D27",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>100)*N(ISNUMBER('类型 状''态'!D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "E27",
+      "formula": "SUMPRODUCT(N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>100)*N(NOT(ISBLANK('类型 状''态'!A2:A9))))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "G27",
+      "formula": "MIN(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>100)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "跨表汇总",
+      "address": "H27",
+      "formula": "MAX(FILTER('类型 状''态'!D2:D9,N(ISNUMBER('类型 状''态'!D2:D9))*N('类型 状''态'!D2:D9>100)*N(ISNUMBER('类型 状''态'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "类型",
+      "address": "A4",
+      "formula": "COUNTA(A2:A3)",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "类型",
+      "address": "B4",
+      "formula": "COUNTA(B2:B3)",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "类型",
+      "address": "C4",
+      "formula": "COUNTA(C2:C3)",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "类型",
+      "address": "D4",
+      "formula": "COUNTA(D2:D3)",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型",
+      "address": "A5",
+      "formula": "SUMPRODUCT(N(B2:B3=\"工时\")*N(NOT(ISBLANK(C2:C3))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型",
+      "address": "B6",
+      "formula": "SUMPRODUCT(N(A2=\"001\")*N(NOT(ISBLANK(C2))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型",
+      "address": "C6",
+      "formula": "SUMPRODUCT(N(A3=\"002\")*N(NOT(ISBLANK(C3))))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型",
+      "address": "D6",
+      "formula": "SUMPRODUCT(N(A2=\"001\")*N(NOT(ISBLANK(D2))))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "B8",
+      "formula": "SUM(A2:A7)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "C8",
+      "formula": "COUNT(A2:A7)",
+      "computedValue": "6",
+      "cachedValue": "6"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "D8",
+      "formula": "SUM(D2:D7)",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "E8",
+      "formula": "COUNT(E2:E7)",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "F8",
+      "formula": "AVERAGE(A2:A7)",
+      "computedValue": "2.94166666666667",
+      "cachedValue": "2.94166666666667"
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "G8",
+      "formula": "MIN(A2:A7)",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "H8",
+      "formula": "MAX(A2:A7)",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "G9",
+      "formula": "MIN(D2:D7)",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "H9",
+      "formula": "MAX(D2:D7)",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "G10",
+      "formula": "MIN(A2:A2)",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "原生汇总",
+      "address": "H10",
+      "formula": "MAX(A3:A3)",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "D8",
+      "formula": "SUMPRODUCT(N(A2:A7=\"普通订单\")*N(B2:B7))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "E8",
+      "formula": "SUMPRODUCT(N(A2:A7=\"普通订单\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "3",
+      "cachedValue": "3"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "F8",
+      "formula": "SUMPRODUCT(N(A2:A7=\"普通订单\")*N(B2:B7))/SUMPRODUCT(N(A2:A7=\"普通订单\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "7.88333333333333",
+      "cachedValue": "7.88333333333333"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "G8",
+      "formula": "MIN(FILTER(B2:B7,N(A2:A7=\"普通订单\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "independentExpected": 2.1
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "H8",
+      "formula": "MAX(FILTER(B2:B7,N(A2:A7=\"普通订单\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "independentExpected": 15.2
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "D9",
+      "formula": "SUMPRODUCT(N(A2:A7=\"退款\")*N(B2:B7))",
+      "computedValue": "-6",
+      "cachedValue": "-6"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "E9",
+      "formula": "SUMPRODUCT(N(A2:A7=\"退款\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "F9",
+      "formula": "SUMPRODUCT(N(A2:A7=\"退款\")*N(B2:B7))/SUMPRODUCT(N(A2:A7=\"退款\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "-3",
+      "cachedValue": "-3"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "G9",
+      "formula": "MIN(FILTER(B2:B7,N(A2:A7=\"退款\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "independentExpected": -4.85
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "H9",
+      "formula": "MAX(FILTER(B2:B7,N(A2:A7=\"退款\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "independentExpected": -1.15
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "D10",
+      "formula": "SUMPRODUCT(N(A2:A7=\"免费样品\")*N(B2:B7))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "E10",
+      "formula": "SUMPRODUCT(N(A2:A7=\"免费样品\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "F10",
+      "formula": "SUMPRODUCT(N(A2:A7=\"免费样品\")*N(B2:B7))/SUMPRODUCT(N(A2:A7=\"免费样品\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "G10",
+      "formula": "MIN(FILTER(B2:B7,N(A2:A7=\"免费样品\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "H10",
+      "formula": "MAX(FILTER(B2:B7,N(A2:A7=\"免费样品\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "D11",
+      "formula": "SUMPRODUCT(N(A2:A7=\"未出现\")*N(B2:B7))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "E11",
+      "formula": "SUMPRODUCT(N(A2:A7=\"未出现\")*N(ISNUMBER(B2:B7)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "G11",
+      "formula": "MIN(FILTER(B2:B7,N(A2:A7=\"未出现\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "分类汇总",
+      "address": "H11",
+      "formula": "MAX(FILTER(B2:B7,N(A2:A7=\"未出现\")*N(ISNUMBER(B2:B7)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D17",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A*B\")*N(B2:B16))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E17",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A*B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F17",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A*B\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"A*B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G17",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"A*B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": 1
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H17",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"A*B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": 1
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D18",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A?B\")*N(B2:B16))",
+      "computedValue": "4",
+      "cachedValue": "4"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E18",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A?B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F18",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A?B\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"A?B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "4",
+      "cachedValue": "4"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G18",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"A?B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "4",
+      "cachedValue": "4",
+      "independentExpected": 4
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H18",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"A?B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "4",
+      "cachedValue": "4",
+      "independentExpected": 4
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D19",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A~B\")*N(B2:B16))",
+      "computedValue": "8",
+      "cachedValue": "8"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E19",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A~B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F19",
+      "formula": "SUMPRODUCT(N(A2:A16=\"A~B\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"A~B\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "8",
+      "cachedValue": "8"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G19",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"A~B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "independentExpected": 8
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H19",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"A~B\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "independentExpected": 8
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D20",
+      "formula": "SUMPRODUCT(N(A2:A16=\"含\"\"引号\")*N(B2:B16))",
+      "computedValue": "16",
+      "cachedValue": "16"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E20",
+      "formula": "SUMPRODUCT(N(A2:A16=\"含\"\"引号\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F20",
+      "formula": "SUMPRODUCT(N(A2:A16=\"含\"\"引号\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"含\"\"引号\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "16",
+      "cachedValue": "16"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G20",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"含\"\"引号\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "16",
+      "cachedValue": "16",
+      "independentExpected": 16
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H20",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"含\"\"引号\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "16",
+      "cachedValue": "16",
+      "independentExpected": 16
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D21",
+      "formula": "SUMPRODUCT(N(A2:A16=\" 退款 \")*N(B2:B16))",
+      "computedValue": "32",
+      "cachedValue": "32"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E21",
+      "formula": "SUMPRODUCT(N(A2:A16=\" 退款 \")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F21",
+      "formula": "SUMPRODUCT(N(A2:A16=\" 退款 \")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\" 退款 \")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "32",
+      "cachedValue": "32"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G21",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\" 退款 \")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "32",
+      "cachedValue": "32",
+      "independentExpected": 32
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H21",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\" 退款 \")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "32",
+      "cachedValue": "32",
+      "independentExpected": 32
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D22",
+      "formula": "SUMPRODUCT(N(A2:A16=\"001\")*N(B2:B16))",
+      "computedValue": "64",
+      "cachedValue": "64"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E22",
+      "formula": "SUMPRODUCT(N(A2:A16=\"001\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F22",
+      "formula": "SUMPRODUCT(N(A2:A16=\"001\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"001\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "64",
+      "cachedValue": "64"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G22",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"001\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "64",
+      "cachedValue": "64",
+      "independentExpected": 64
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H22",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"001\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "64",
+      "cachedValue": "64",
+      "independentExpected": 64
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D23",
+      "formula": "SUMPRODUCT(N(A2:A16=\"1\")*N(B2:B16))",
+      "computedValue": "128",
+      "cachedValue": "128"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E23",
+      "formula": "SUMPRODUCT(N(A2:A16=\"1\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F23",
+      "formula": "SUMPRODUCT(N(A2:A16=\"1\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"1\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "128",
+      "cachedValue": "128"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G23",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"1\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "128",
+      "cachedValue": "128",
+      "independentExpected": 128
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H23",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"1\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "128",
+      "cachedValue": "128",
+      "independentExpected": 128
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D24",
+      "formula": "SUMPRODUCT(N(A2:A16=\"ABC\")*N(B2:B16))",
+      "computedValue": "768",
+      "cachedValue": "768"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E24",
+      "formula": "SUMPRODUCT(N(A2:A16=\"ABC\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F24",
+      "formula": "SUMPRODUCT(N(A2:A16=\"ABC\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"ABC\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "384",
+      "cachedValue": "384"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G24",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"ABC\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "256",
+      "cachedValue": "256",
+      "independentExpected": 256
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H24",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"ABC\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "512",
+      "cachedValue": "512",
+      "independentExpected": 512
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D25",
+      "formula": "SUMPRODUCT(N(A2:A16=\"退款\")*N(B2:B16))",
+      "computedValue": "-6",
+      "cachedValue": "-6"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E25",
+      "formula": "SUMPRODUCT(N(A2:A16=\"退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F25",
+      "formula": "SUMPRODUCT(N(A2:A16=\"退款\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "-3",
+      "cachedValue": "-3"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G25",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "-6",
+      "cachedValue": "-6",
+      "independentExpected": -6
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H25",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D26",
+      "formula": "SUMPRODUCT(N(A2:A16=\"=退款\")*N(B2:B16))",
+      "computedValue": "1024",
+      "cachedValue": "1024"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E26",
+      "formula": "SUMPRODUCT(N(A2:A16=\"=退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F26",
+      "formula": "SUMPRODUCT(N(A2:A16=\"=退款\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\"=退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1024",
+      "cachedValue": "1024"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G26",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"=退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "1024",
+      "cachedValue": "1024",
+      "independentExpected": 1024
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H26",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"=退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "1024",
+      "cachedValue": "1024",
+      "independentExpected": 1024
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D27",
+      "formula": "SUMPRODUCT(N(A2:A16=\">退款\")*N(B2:B16))",
+      "computedValue": "2048",
+      "cachedValue": "2048"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E27",
+      "formula": "SUMPRODUCT(N(A2:A16=\">退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F27",
+      "formula": "SUMPRODUCT(N(A2:A16=\">退款\")*N(B2:B16))/SUMPRODUCT(N(A2:A16=\">退款\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "2048",
+      "cachedValue": "2048"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G27",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\">退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "2048",
+      "cachedValue": "2048",
+      "independentExpected": 2048
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H27",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\">退款\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "2048",
+      "cachedValue": "2048",
+      "independentExpected": 2048
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D28",
+      "formula": "SUMPRODUCT(N(A2:A16=\"不存在\")*N(B2:B16))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E28",
+      "formula": "SUMPRODUCT(N(A2:A16=\"不存在\")*N(ISNUMBER(B2:B16)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G28",
+      "formula": "MIN(FILTER(B2:B16,N(A2:A16=\"不存在\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H28",
+      "formula": "MAX(FILTER(B2:B16,N(A2:A16=\"不存在\")*N(ISNUMBER(B2:B16)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "independentExpected": 0
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "D29",
+      "formula": "SUMPRODUCT(N(A2=\"A*B\")*N(B2))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "E29",
+      "formula": "SUMPRODUCT(N(A2=\"A*B\")*N(ISNUMBER(B2)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "F29",
+      "formula": "SUMPRODUCT(N(A2=\"A*B\")*N(B2))/SUMPRODUCT(N(A2=\"A*B\")*N(ISNUMBER(B2)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "G29",
+      "formula": "MIN(FILTER(B2:B2,N(A2=\"A*B\")*N(ISNUMBER(B2)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": 1
+    },
+    {
+      "sheet": "原文匹配",
+      "address": "H29",
+      "formula": "MAX(FILTER(B2:B2,N(A2=\"A*B\")*N(ISNUMBER(B2)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "independentExpected": 1
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G10",
+      "formula": "SUMPRODUCT(N(B2:B9=\"普通订单\")*N(C2:C9=\"已结算\")*N(D2:D9))",
+      "computedValue": "17.3",
+      "cachedValue": "17.3"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H10",
+      "formula": "SUMPRODUCT(N(B2:B9=\"普通订单\")*N(C2:C9=\"已结算\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G11",
+      "formula": "SUMPRODUCT(N(B2:B9=\"普通订单\")*N(C2:C9=\"待结算\")*N(D2:D9))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H11",
+      "formula": "SUMPRODUCT(N(B2:B9=\"普通订单\")*N(C2:C9=\"待结算\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G12",
+      "formula": "SUMPRODUCT(N(B2:B9=\"退款\")*N(C2:C9=\"已处理\")*N(D2:D9))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H12",
+      "formula": "SUMPRODUCT(N(B2:B9=\"退款\")*N(C2:C9=\"已处理\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "2",
+      "cachedValue": "2"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G13",
+      "formula": "SUMPRODUCT(N(B2:B9=\"退款\")*N(C2:C9=\"待处理\")*N(D2:D9))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H13",
+      "formula": "SUMPRODUCT(N(B2:B9=\"退款\")*N(C2:C9=\"待处理\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G14",
+      "formula": "SUMPRODUCT(N(B2:B9=\"免费样品\")*N(C2:C9=\"已结算\")*N(D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H14",
+      "formula": "SUMPRODUCT(N(B2:B9=\"免费样品\")*N(C2:C9=\"已结算\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "1",
+      "cachedValue": "1"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G15",
+      "formula": "SUMPRODUCT(N(B2:B9=\"未出现\")*N(C2:C9=\"已结算\")*N(D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H15",
+      "formula": "SUMPRODUCT(N(B2:B9=\"未出现\")*N(C2:C9=\"已结算\")*N(ISNUMBER(D2:D9)))",
+      "computedValue": "0",
+      "cachedValue": "0"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "G16",
+      "formula": "SUM(D2:D9)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65"
+    },
+    {
+      "sheet": "类型 状'态",
+      "address": "H16",
+      "formula": "COUNT(D2:D9)",
+      "computedValue": "7",
+      "cachedValue": "7"
+    }
+  ],
+  "limits": "Native author/inspection/OpenXML cache verified; Microsoft Excel client not exercised."
+}

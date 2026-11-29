@@ -14,7 +14,7 @@ outside this profile.
 For an arithmetic mean, use the same native aggregate object with
 `function: "AVERAGE"`. It includes numeric zero and negative values and skips
 true blank amounts. Without conditions it writes `AVERAGE(range)`; with one or
-two existing literal text conditions it divides the native conditional sum by
+two bounded text or numeric conditions it divides the native conditional sum by
 the native conditional numeric count. The source must contain only literal
 numbers or blanks, and at least one matching numeric amount must exist.
 An empty numeric selection has no defined mean: the native error is returned,
@@ -25,7 +25,7 @@ the native formula and cached value retain the computed precision.
 For recalculable extrema, use the same aggregate object with `function: "MIN"`
 or `function: "MAX"`. Numeric zero and negative amounts participate; true blanks
 are skipped. Without conditions the native formula is MIN(range) or MAX(range).
-One or two literal text conditions use the same equality predicates and numeric
+One or two text or numeric conditions use the same selection predicates and numeric
 mask inside native FILTER, then MIN or MAX. Conditional extrema require a
 FILTER-capable Excel client (Excel 2021+ or Microsoft 365) for recalculation.
 The native writer stores the required future-function prefix and array metadata.
@@ -53,7 +53,7 @@ outside this COUNTA profile: the native writer stores an empty string as a blank
 cell, so that input returns an explicit range error. Use null for an actual blank.
 For example, a record with a non-empty identifier and a null amount contributes to
 COUNTA(identifier), but not COUNT(amount). Distinguish record totals from numeric
-amount counts. The same row bounds and optional text conditions apply.
+amount counts. The same row bounds and optional text or numeric conditions apply.
 
 For a separate summary worksheet, add optional `source_sheet` inside the same
 formula object, for example `{formula: {function: "SUM", source_sheet: "明细 北仓",
@@ -74,8 +74,8 @@ range; its cells must be literal text or null. Equality ignores case and
 preserves literal spaces, quotes, `*`, `?`, `~` and leading `=` or `>` characters.
 For a second condition on the same row, add `and` inside `where`, such as
 `where: {column: 2, equals: "退款", and: {column: 3, equals: "已处理"}}`.
-Both conditions must match; the second column has the same text/null and range
-constraints. There are at most two conditions; `and` has only column and equals.
+Both conditions must match; each text condition column has the same text/null and range
+constraints. There are at most two conditions, and the second condition has no nested `and`.
 For example, `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7,
 where: {column: 2, equals: "退款"}}}` sums only amounts whose type equals 退款.
 Use COUNT with the same condition to count matching numeric amounts: zero
@@ -86,8 +86,28 @@ N(NOT(ISBLANK(value))) for SUM, COUNT or COUNTA. A conditional one-cell range
 uses its cell reference; larger sources retain the full range. This preserves
 singleton values, blank positions and original text through the same expression.
 Inspection exposes that actual formula. Arbitrary formula strings,
-wildcard criteria, numeric comparisons and nested condition expressions are outside
+wildcard criteria and nested condition expressions are outside
 this profile; wildcard characters in `equals` are literal text.
+
+For a numeric threshold, use `where: {column: 4, compare: ">", value: 0}`.
+The six supported comparisons are `>`, `>=`, `=`, `<>`, `<` and `<=`; `value`
+is a finite number, not text. The condition column must contain only literal
+numbers or null. Every numeric predicate includes native ISNUMBER, so a true
+blank never matches, including `compare: "=", value: 0`. Numeric strings,
+booleans and formula sources are outside that condition contract.
+
+Combine either kind of condition with one further text or numeric condition in
+`and`. For example, `where: {column: 3, equals: "已结算", and: {column: 4,
+compare: ">", value: 0}}` selects settled positive amounts; `where: {column: 4,
+compare: ">=", value: 5, and: {column: 4, compare: "<", value: 15}}` selects
+the numeric interval from 5 inclusive to 15 exclusive. Both predicates use the
+same complete source rows, so changing an amount or status changes selection.
+COUNTA can count identifiers in those rows independently of COUNT(amount).
+The same shared native compiler writes numeric conditions as
+`N(ISNUMBER(reference))*N(reference comparison threshold)`, combined with the
+existing aggregate conversions. It does not preselect rows or precompute results
+in the host. The other aggregate, blank, source-sheet, client and receipt
+requirements above continue to apply.
 
 For numeric display precision, supply optional `column_number_formats` with
 exactly one entry per column: `"0"` for integers, `"0.00"` for two decimal

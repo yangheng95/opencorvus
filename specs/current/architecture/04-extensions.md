@@ -731,7 +731,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@11；paragraphs 的文字条目可选page_break_before，table 变体保持，
+  当前组合工具声明修订为 work-artifact-office@12；paragraphs 的文字条目可选page_break_before，table 变体保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
   限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
@@ -744,10 +744,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   唯一serializer对显式来源统一加单引号并双写内部单引号。
   只写原生formula，由原生引擎计算；没有依赖图、宿主计算器或复制来源绕过引用。
   可选where:{column:一基列号,equals:1–120字符原文}在同一start/end区域按字面文本等值筛选；
-  同一where可选and:{column,equals}增加第二个同范围条件，两者必须在同一行同时匹配。
-  and仅含column/equals，最多两个条件；原单条件字段及已授权请求保持同一当前契约。
-  条件列仅字符串/null，比较忽略大小写但保留空格、引号与通配字符原意。唯一serializer对条件聚合生成
-  单参数SUMPRODUCT：N转换的等值谓词乘以N(value)/N(ISNUMBER(value))/N(NOT(ISBLANK(value)))，
+  数值条件使用同一where的{column,compare,value}变体，compare仅>、>=、=、<>、<、<=，value仅有限数字；
+  数值条件来源仅字面数字/null，拒绝文本数字、布尔或公式。文本变体仍仅字符串/null，忽略大小写但保留空格、引号与通配字符原意。
+  where可选and增加一个同范围的文本或数值条件，两者必须在同一行同时匹配，最多两个条件且and不嵌套。
+  唯一serializer把文本编译为N(ref="literal")，数值为N(ISNUMBER(ref))*N(ref比较数值字面量)，
+  所以真实空位不匹配任何数值条件，包括=0；不解释equals原文为数值criteria或预先筛选行。
+  条件聚合生成单参数SUMPRODUCT：上述谓词乘积乘以N(value)/N(ISNUMBER(value))/N(NOT(ISBLANK(value)))，
   分别对应SUM/COUNT/COUNTA，保留空位位置。条件单格来源编译为真实单格引用，多格保持完整范围，
   避免固定原生标量函数将一格RangeData误读为0及多参数SUMPRODUCT拒绝标量；无条件仍用原范围。
   COUNT计入数字0、空金额不计；COUNTA可对非空编号统计记录，空金额记录仍可计入记录总数；
@@ -755,8 +757,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   AVERAGE无条件时写原生AVERAGE(range)，有一/二条件时由同一serializer将原生条件SUM的SUMPRODUCT
   除以原生条件COUNT的SUMPRODUCT；0与负数参与，空位不入分母。均值须有至少一个匹配数值，
   无定义来源保留现有有限数值读回的完整原生错误，不改为0、放宽检查或在宿主计算匹配/均值。
-  MIN/MAX无条件写原生MIN/MAX(range)，条件极值以同一N等值谓词乘积及数值掩码过滤完整来源范围后求最值。
-  固定FILTER组合跳过空位且保留0/负数及所有字面文本条件；无数值时遵循Excel原生MIN/MAX返回0，
+  MIN/MAX无条件写原生MIN/MAX(range)，条件极值以同一文本/数值谓词乘积及数值掩码过滤完整来源范围后求最值。
+  固定FILTER组合跳过空位且保留0/负数、所有字面文本条件及数值阈值；无数值时遵循Excel原生MIN/MAX返回0，
   不代表存在零金额记录，笔数仍由COUNT/COUNTA表达。条件单格的FILTER输入保留范围，N转换仍用单格值。
   只给原生writer无前缀FILTER语义，它自动保存_xlfn._xlws.FILTER、单格数组ref及关联动态元数据；
   host不后处理XML或建立第二种公式身份。条件极值需Excel2021及以上/365的FILTER支持才能客户端重算。

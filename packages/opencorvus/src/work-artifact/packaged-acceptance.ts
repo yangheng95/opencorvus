@@ -211,6 +211,37 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                             },
                       ),
                     ]),
+                    ...([
+                      ["正数阈值", { column: 4, compare: ">", value: 0 }, 2, 9, true],
+                      ["真实零额", { column: 4, compare: "=", value: 0 }, 2, 9, true],
+                      ["负数阈值", { column: 4, compare: "<", value: 0 }, 2, 9, true],
+                      ["包含下界", { column: 4, compare: ">=", value: 6.35 }, 2, 9, true],
+                      ["包含上界", { column: 4, compare: "<=", value: -1.15 }, 2, 9, true],
+                      ["非零阈值", { column: 4, compare: "<>", value: 0 }, 2, 9, true],
+                      ["数值区间", { column: 4, compare: ">=", value: 5, and: { column: 4, compare: "<", value: 15 } }, 2, 9, true],
+                      ["状态与数值", { column: 3, equals: "已结算", and: { column: 4, compare: ">", value: 0 } }, 2, 9, true],
+                      ["数值与状态", { column: 4, compare: ">", value: 0, and: { column: 3, equals: "已结算" } }, 2, 9, true],
+                      ["单格正额", { column: 4, compare: ">", value: 5 }, 5, 5, true],
+                      ["单格零额", { column: 4, compare: "=", value: 0 }, 4, 4, true],
+                      ["单格空额", { column: 4, compare: "=", value: 0 }, 8, 8, false],
+                      ["科学计数阈值", { column: 4, compare: ">=", value: 1e-7 }, 2, 9, true],
+                      ["无匹配阈值", { column: 4, compare: ">", value: 100 }, 2, 9, false],
+                    ] as const).map(([label, where, start_row, end_row, definedMean]) => [
+                      label,
+                      "原生条件",
+                      ...(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"] as const).map((operation) =>
+                        operation === "AVERAGE" && !definedMean
+                          ? null
+                          : { formula: {
+                              function: operation,
+                              source_sheet: "类型 状'态",
+                              column: operation === "COUNTA" ? 1 : 4,
+                              start_row,
+                              end_row,
+                              where,
+                            } },
+                      ),
+                    ]),
                   ],
                 },
                 {

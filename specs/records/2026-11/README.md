@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [原生金额阈值条件](2026-11-29-spreadsheet-numeric-conditions.md)
 - [文本长行完整续读](2026-11-29-text-line-continuation.md)
 - [Office检查结果完整回读](2026-11-29-office-result-recovery.md)
 - [原生金额最值](2026-11-29-spreadsheet-extrema.md)

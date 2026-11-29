@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run246",
+      "originalExecHandle": 43669,
+      "joinedExitCode": 0,
+      "processID": 35716,
+      "port": 49670,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run247",
+      "originalExecHandle": 9703,
+      "joinedExitCode": 0,
+      "processID": 2808,
+      "port": 50564,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 22,
+  "protectedRows": 6282,
+  "protectedFiles": 23,
+  "oldArtifacts": 87,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 79,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "tabs": {
+    "ownedTabID": "241805908",
+    "ownedURL": "http://127.0.0.1:50564/ui/",
+    "matchingOwnedTabs": 0,
+    "otherTabsLeftOpen": 5
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "limits": [
+    "This spreadsheet profile creates new workbooks and does not provide workbook editing.",
+    "Conditional extrema require an Excel2021+/Microsoft365 FILTER-capable client for recalculation. Microsoft Excel client editing was not exercised.",
+    "Pinned native1.0.158 intentionally leaves edited array caches for the client: four owned-copy caches are stale while all36 current computed results recalculate correctly; the original delivery caches are current and the edited probe is not delivered.",
+    "An empty numeric mean retains the native error; native MIN/MAX empty selection returns zero and does not imply an actual zero record."
+  ]
+}

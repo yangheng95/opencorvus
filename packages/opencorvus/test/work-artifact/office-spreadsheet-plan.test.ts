@@ -2,6 +2,76 @@ import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
+function numericConditionPlan(operation: string, where: unknown) {
+  return {
+    profile: "office.spreadsheet@1",
+    filename: "阈值核对.xlsx",
+    locale: "zh-CN",
+    sheets: [
+      { name: "汇总", columns: ["统计"], rows: [[{ formula: {
+        function: operation, source_sheet: "来源", column: operation === "COUNTA" ? 1 : 3,
+        start_row: 2, end_row: 5, where,
+      } }]] },
+      { name: "来源", columns: ["状态", "阈值", "金额"], rows: [
+        ["已结算", 0, 15.2], ["待结算", null, -4.85], ["已结算", 5, 0], ["待结算", -1.15, null],
+      ] },
+    ],
+  }
+}
+
+test.each(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"].flatMap(operation =>
+  [">", ">=", "=", "<>", "<", "<="].map(compare => ({ operation, compare })),
+))("$operation retains its finite numeric $compare condition and original source", ({ operation, compare }) => {
+  const plan = numericConditionPlan(operation, { column: 2, compare, value: 0 })
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each([
+  { column: 1, equals: "已结算", and: { column: 2, compare: ">", value: 0 } },
+  { column: 2, compare: ">", value: 0, and: { column: 1, equals: "已结算" } },
+  { column: 2, compare: ">=", value: 0, and: { column: 2, compare: "<", value: 5 } },
+  { column: 2, compare: ">=", value: 1e-7 },
+  { column: 2, compare: "<=", value: 1e21 },
+])("two bounded condition kinds preserve their actual data: %j", where => {
+  const plan = numericConditionPlan("SUM", where)
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each(["0", true, null, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+  "a non-finite-number threshold returns the typed condition error: %s", value => {
+    const parsed = AuthorOfficeSpreadsheetInput.safeParse(numericConditionPlan("COUNT", { column: 2, compare: ">", value }))
+    expect(parsed).toMatchObject({ success: false, error: { issues: [{
+      code: "invalid_union", path: ["sheets", 0, "rows", 0, 0],
+    }] } })
+  },
+)
+
+test.each(["==", "gt", "SUM(A1)"])("an unknown comparator returns the bounded operator contract: %s", compare => {
+  const parsed = AuthorOfficeSpreadsheetInput.safeParse(numericConditionPlan("COUNT", { column: 2, compare, value: 0 }))
+  expect(parsed).toMatchObject({ success: false, error: { issues: [{
+    code: "invalid_union", path: ["sheets", 0, "rows", 0, 0],
+  }] } })
+})
+
+test.each(["001", true, { formula: { function: "COUNT", column: 2, start_row: 2, end_row: 2 } }])(
+  "a numeric condition source retains the literal-number error: %j", source => {
+    const plan = numericConditionPlan("COUNT", { column: 2, compare: "=", value: 0 })
+    ;(plan.sheets[1]!.rows[1] as unknown[])[1] = source
+    expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+      code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", "where"],
+      message: "formula numeric condition range must contain only literal numbers or blanks",
+    }] } })
+  },
+)
+
+test("the second numeric condition reports its actual source column", () => {
+  const plan = numericConditionPlan("SUM", { column: 1, equals: "已结算", and: { column: 4, compare: ">", value: 0 } })
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", "where", "and", "column"],
+    message: "formula condition column must belong to the source worksheet",
+  }] } })
+})
+
 const recordCountPlan = {
   profile: "office.spreadsheet@1",
   filename: "记录计数.xlsx",

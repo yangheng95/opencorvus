@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "business": "not delivered because numeric comparison is outside the current declared profile",
+  "sessionID": "ses_hKuB9YrW4G7VSC6xMY8Q",
+  "messages": 6,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "completedTools": 4,
+  "toolCounts": {
+    "skill": 3,
+    "read": 1
+  },
+  "exactReadLines": 9,
+  "sourceCsvBytes": 271,
+  "sourceRows": 8,
+  "nativeConditionSchema": "actual Provider input exposes literal text equality only",
+  "displayedReferenceRows": [
+    [
+      "全部记录",
+      "8",
+      "7",
+      "17.65",
+      "2.521429",
+      "-4.85",
+      "15.20"
+    ],
+    [
+      "金额大于0",
+      "3",
+      "3",
+      "23.65",
+      "7.883333",
+      "2.10",
+      "15.20"
+    ],
+    [
+      "金额等于0",
+      "2",
+      "2",
+      "0.00",
+      "0.000000",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "金额小于0",
+      "2",
+      "2",
+      "-6.00",
+      "-3.000000",
+      "-4.85",
+      "-1.15"
+    ],
+    [
+      "已结算且金额大于0",
+      "2",
+      "2",
+      "17.30",
+      "8.650000",
+      "2.10",
+      "15.20"
+    ],
+    [
+      "金额大于等于5且小于15",
+      "1",
+      "1",
+      "6.35",
+      "6.350000",
+      "6.35",
+      "6.35"
+    ]
+  ],
+  "referenceValues": "correct source-based manual cross-checks; explicitly not represented as a native recalculable delivery",
+  "originalSource": "exact unchanged bytes"
+}

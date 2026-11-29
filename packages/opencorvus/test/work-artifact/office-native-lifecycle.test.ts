@@ -409,6 +409,46 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               evaluated: true,
             })
             const crossSheet = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[0]!.cells
+            const numericValues = "'类型 状''态'!D2:D9"
+            const numeric = (compare: string, value: number) => `N(ISNUMBER(${numericValues}))*N(${numericValues}${compare}${value})`
+            const numericCases: Array<readonly [number, string, string, string, number | undefined, string, string, number?]> = [
+              [14, numeric(">", 0), "23.65", "3", 23.65 / 3, "2.1", "15.2"],
+              [15, numeric("=", 0), "0", "2", 0, "0", "0"],
+              [16, numeric("<", 0), "-6", "2", -3, "-4.85", "-1.15"],
+              [17, numeric(">=", 6.35), "21.55", "2", 10.775, "6.35", "15.2"],
+              [18, numeric("<=", -1.15), "-6", "2", -3, "-4.85", "-1.15"],
+              [19, numeric("<>", 0), "17.65", "5", 3.53, "-4.85", "15.2"],
+              [20, `${numeric(">=", 5)}*${numeric("<", 15)}`, "6.35", "1", 6.35, "6.35", "6.35"],
+              [21, `N('类型 状''态'!C2:C9="已结算")*${numeric(">", 0)}`, "17.3", "2", 8.65, "2.1", "15.2"],
+              [22, `${numeric(">", 0)}*N('类型 状''态'!C2:C9="已结算")`, "17.3", "2", 8.65, "2.1", "15.2"],
+              [23, "N(ISNUMBER('类型 状''态'!D5))*N('类型 状''态'!D5>5)", "6.35", "1", 6.35, "6.35", "6.35", 5],
+              [24, "N(ISNUMBER('类型 状''态'!D4))*N('类型 状''态'!D4=0)", "0", "1", 0, "0", "0", 4],
+              [25, "N(ISNUMBER('类型 状''态'!D8))*N('类型 状''态'!D8=0)", "0", "0", undefined, "0", "0", 8],
+              [26, numeric(">=", 1e-7), "23.65", "3", 23.65 / 3, "2.1", "15.2"],
+              [27, numeric(">", 100), "0", "0", undefined, "0", "0"],
+            ]
+            for (const [row, selected, amount, count, mean, minimum, maximum, sourceRow] of numericCases) {
+              const values = sourceRow === undefined ? numericValues : `'类型 状''态'!D${sourceRow}`
+              const fullRange = sourceRow === undefined ? numericValues : `${values}:D${sourceRow}`
+              const identifiers = sourceRow === undefined ? "'类型 状''态'!A2:A9" : `'类型 状''态'!A${sourceRow}`
+              const sum = `SUMPRODUCT(${selected}*N(${values}))`
+              const numericCount = `SUMPRODUCT(${selected}*N(ISNUMBER(${values})))`
+              for (const [column, expected, formula, numberFormat] of [
+                ["C", Number(amount), sum, "0.00"],
+                ["D", Number(count), numericCount, "0"],
+                ["E", Number(count), `SUMPRODUCT(${selected}*N(NOT(ISBLANK(${identifiers}))))`, "0"],
+                ["F", mean, `${sum}/${numericCount}`, "0.00"],
+                ["G", Number(minimum), `MIN(FILTER(${fullRange},${selected}*N(ISNUMBER(${values})),0))`, "0.00"],
+                ["H", Number(maximum), `MAX(FILTER(${fullRange},${selected}*N(ISNUMBER(${values})),0))`, "0.00"],
+              ] as const) {
+                if (expected === undefined) continue
+                const actual = crossSheet.find(cell => cell.address === `${column}${row}`)!
+                expect(actual).toMatchObject({ address: `${column}${row}`, formula, type: "Number", evaluated: true, numberFormat })
+                expect(Number(actual.computedValue)).toBeCloseTo(expected, 12)
+                expect(actual.value).toBe(actual.computedValue)
+                expect(Number(actual.cachedValue)).toBe(Number(actual.computedValue))
+              }
+            }
             for (const [row, category, status, amount, count, records] of [
               [2, "全部", "全部", "17.65", "7", "8"],
               [3, "普通订单", "已结算", "17.3", "2", "3"],

@@ -107,6 +107,28 @@ const TextEqualityCondition = z
       .describe("Literal text equality, ignoring case. Spaces, quotes, *, ? and ~ remain literal characters."),
   })
   .strict()
+const NumericComparisonCondition = z
+  .object({
+    column: z
+      .number()
+      .int()
+      .min(1)
+      .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
+      .describe("One-based column containing literal numbers or blanks, over the same start_row/end_row range."),
+    compare: z
+      .enum([">", ">=", "=", "<>", "<", "<="])
+      .describe("Native numeric comparison; a blank never matches, including =0."),
+    value: z.number().finite().describe("Finite numeric threshold. Text, booleans and formula expressions are not numbers."),
+  })
+  .strict()
+const AggregateCondition = z.union([TextEqualityCondition, NumericComparisonCondition])
+const AdditionalCondition = AggregateCondition.optional().describe(
+  "A second literal text equality or numeric comparison; both conditions must match the same row.",
+)
+const AggregateWhere = z.union([
+  TextEqualityCondition.extend({ and: AdditionalCondition }),
+  NumericComparisonCondition.extend({ and: AdditionalCondition }),
+])
 const AggregateCell = z
   .object({
     formula: z
@@ -139,11 +161,7 @@ const AggregateCell = z
           .describe(
             "Inclusive Excel row within the selected source worksheet data. Same-sheet ranges must end strictly above this formula cell.",
           ),
-        where: TextEqualityCondition.extend({
-          and: TextEqualityCondition.optional().describe(
-            "A second literal text equality condition; both conditions must match the same row.",
-          ),
-        }).optional(),
+        where: AggregateWhere.optional(),
       })
       .strict(),
   })
@@ -176,6 +194,9 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   const selection = conditions
     .map((condition) => {
       const matchRange = reference(condition.column)
+      if ("compare" in condition) {
+        return `N(ISNUMBER(${matchRange}))*N(${matchRange}${condition.compare}${condition.value})`
+      }
       const literal = condition.equals.replaceAll('"', '""')
       return `N(${matchRange}="${literal}")`
     })
@@ -222,7 +243,7 @@ export const AuthorOfficeSpreadsheetInput = z
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
               .describe(
-                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numbers and native aggregate results, including optional text equality conditions; headings, strings, booleans and blanks keep their original types.",
+                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numbers and native aggregate results, including optional text equality or numeric comparison conditions; headings, strings, booleans and blanks keep their original types.",
               ),
             column_widths: z
               .array(
@@ -342,13 +363,16 @@ export const AuthorOfficeSpreadsheetInput = z
             }
             const invalidMatch = conditions.findIndex((condition) => {
               const match = source.rows[sourceRow - 2]?.[condition.column - 1]
-              return match !== null && typeof match !== "string"
+              return match !== null && typeof match !== ("compare" in condition ? "number" : "string")
             })
             if (invalidMatch >= 0) {
               ctx.addIssue({
                 code: "custom",
                 path: [...field, "where", ...(invalidMatch === 1 ? ["and"] : [])],
-                message: "formula condition range must contain only literal text or blanks",
+                message:
+                  "compare" in conditions[invalidMatch]!
+                    ? "formula numeric condition range must contain only literal numbers or blanks"
+                    : "formula condition range must contain only literal text or blanks",
               })
               break
             }

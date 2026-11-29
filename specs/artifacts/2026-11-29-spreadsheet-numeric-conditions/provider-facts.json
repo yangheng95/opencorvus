@@ -1,0 +1,145 @@
+{
+  "status": "passed",
+  "model": "gpt-6.1-sol",
+  "streaming": true,
+  "conditionKinds": [
+    "literal text equality",
+    "finite numeric comparison"
+  ],
+  "numericOperators": [
+    ">",
+    ">=",
+    "=",
+    "<>",
+    "<",
+    "<="
+  ],
+  "secondConditionKinds": "both active variants, max2, same source rows",
+  "actualToolBindings": [
+    {
+      "tool": "skill",
+      "callID": "call_c8260075305946798894406778e33a4a",
+      "actualStreamingRequestIndices": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "read",
+      "callID": "call_bd877d1c76b949b9adb9dfd01599f2c8",
+      "actualStreamingRequestIndices": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "skill",
+      "callID": "call_b4dd4f4cdb82469ba355af62115e80dd",
+      "actualStreamingRequestIndices": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "skill",
+      "callID": "call_fa385a9a3f8f41ddbc5e43d206607fc2",
+      "actualStreamingRequestIndices": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "work_artifact_author",
+      "callID": "call_4a3a1690ab5a4746a4d4c1d4ebad5787",
+      "actualStreamingRequestIndices": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "callID": "call_03cca6090f494fa7a1a4a65c98b43a26",
+      "actualStreamingRequestIndices": [
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "callID": "call_090a71f78b5549a39e38c2135a76c7ef",
+      "actualStreamingRequestIndices": [
+        10,
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted JSON and attached receipt payload"
+    },
+    {
+      "tool": "skill",
+      "callID": "call_c054cd9b07ed48b78713a71088f8c148",
+      "actualStreamingRequestIndices": [
+        11,
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "read",
+      "callID": "call_ea0713c399b1496499a9ef7d078049dd",
+      "actualStreamingRequestIndices": [
+        12,
+        13
+      ],
+      "naturalResultIdentity": "exact persisted text"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "callID": "call_EIjwflhZN6fbQaial88l8Sf6",
+      "actualStreamingRequestIndices": [
+        13
+      ],
+      "naturalResultIdentity": "exact persisted JSON and attached receipt payload"
+    }
+  ]
+}
