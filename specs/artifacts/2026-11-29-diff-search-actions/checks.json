@@ -1,0 +1,66 @@
+{
+  "status": "passed",
+  "uiAcceptance": "14 native desktop screenshots personally reviewed; side pointer/Enter actions, independent queries and native refocus, inline/expanded and restored layouts, English/Chinese, existing long report, real Sol review",
+  "automatedUiTests": "none added, modified or run",
+  "focusedBackendTests": "not applicable: only UI component and styles changed",
+  "types": {
+    "originalExec": 21479,
+    "joinChunk": "0df261",
+    "exitCode": 0
+  },
+  "build": {
+    "originalExec": 53584,
+    "joinChunk": "b1c06a",
+    "exitCode": 0,
+    "durationSeconds": 53.49,
+    "log": "build.log"
+  },
+  "i18n": {
+    "chunk": "98af69",
+    "exitCode": 0,
+    "locales": 2,
+    "keys": 3467
+  },
+  "css": {
+    "chunk": "8264df",
+    "exitCode": 0,
+    "references": 9472,
+    "globalTokens": 269
+  },
+  "renderer": {
+    "chunk": "763bae",
+    "exitCode": 0,
+    "assignments": 1,
+    "globals": 1
+  },
+  "docs": {
+    "chunk": "e6f00d",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26
+  },
+  "architecture": {
+    "chunk": "113529",
+    "exitCode": 0,
+    "documents": 20
+  },
+  "business": {
+    "chunk": "5b6cd2",
+    "exitCode": 0,
+    "messages": 31,
+    "retained": 29,
+    "reviewArtifacts": 2,
+    "longReportPublicPayload": "exact original"
+  },
+  "provider": {
+    "chunk": "fe155d",
+    "exitCode": 0,
+    "exactSolStreams": 6,
+    "terminal": "all EOF"
+  },
+  "retirement": {
+    "chunk": "095eae",
+    "exitCode": 0,
+    "details": "runtime-retirement.json"
+  }
+}

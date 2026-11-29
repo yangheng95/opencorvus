@@ -1,0 +1,18 @@
+from pathlib import Path
+import collections,json,urllib.parse,urllib.request
+s=Path(__file__).parent;r=json.loads((s/'run274-runtime.json').read_text());n=json.loads((s/'business-north.json').read_text());sid='ses_hrSCxXIl4Q7mlmra3Lqe'
+def get(route,directory=n['directory'],**params):
+ with urllib.request.urlopen(r['url']+route+'?'+urllib.parse.urlencode({'directory':directory,**params}),timeout=30) as response:
+  assert response.status==200;return json.load(response)
+m=get('session/'+sid+'/message');old=json.loads((s/'baseline-messages.json').read_text());assert len(m)==31 and len(old)==29 and m[:29]==old and m[-1]['info']['finish']=='stop'
+tools=[p for row in m for p in row['parts'] if p['type']=='tool'];assert dict(collections.Counter(p['tool'] for p in tools))=={'read':7,'publish_interactive_artifact':2} and all(p['state']['status']=='completed' for p in tools)
+artifacts=[]
+for aid,before in [('art_g0VcMwEGD006gEagBANs','baseline-code-public.json'),('art_g0VcMwFsW00iS2Cwqa1S','baseline-diff-public.json')]:
+ a=get('session/'+sid+'/interactive-artifact/'+aid);assert a==json.loads((s/before).read_text());artifacts.append({'id':aid,'renderer':a['payload']['renderer'],'publicObject':'exact original'})
+rows=json.loads((s/'original-project-rows.json').read_text());long_id='art_g0VcA4KoP0021bOpRlt0';old_long=next(a for a in rows['interactive_artifact'] if a['id']==long_id);long=get('session/ses_hQyiCAibNsNPyRMmaJBU/interactive-artifact/'+long_id,directory=r['project']);assert long['payload']==json.loads(old_long['payload'])
+long_fact={'id':long_id,'session':'ses_hQyiCAibNsNPyRMmaJBU','originalChars':len(long['payload']['original']),'modifiedChars':len(long['payload']['modified']),'publicPayload':'exact original'}
+draft=get('work-ledger/selection/session/ses_hv2NURk6bojDsm3PR4FS');previous=json.loads((s.parent/'opencorvus-iteration-20261129-local-case-search/business-facts.json').read_text(encoding='utf8'))['draft'];assert draft['archived']==previous['archived'] and draft['pendingPromptText']==previous['pendingPromptText'] and draft['taskStats']=={'total':0,'running':0,'inactive':0}
+answer='\n'.join(p['text'] for p in m[-1]['parts'] if p['type']=='text');assert '第三行' in answer and 'N07' in answer and '原始记录或凭据' in answer
+(s/'run274-result.txt').write_text(answer+'\n',encoding='utf8')
+result={'status':'passed','conversation':{'id':sid,'naturalMessages':31,'priorMessagesExactlyRetained':29,'tools':{'read':7,'publish_interactive_artifact':2},'finish':'stop','lastAnswer':answer},'reviewArtifacts':artifacts,'longReport':long_fact,'draft':'original archive time, saved request and zero Tasks unchanged','visualReview':'14 native desktop screenshots personally reviewed: visible side actions, left pointer/right Enter activation, independent queries, native refocus, inline/expanded layouts, English and restored Chinese, short and retained long reports, actual Sol review result','limits':['Pure UI change; no UI automated tests added, modified or run.','Long report uses existing 652/1943 character source documents; arbitrary extremely long author labels were not separately generated or desktop-tested.','Repeated Find follows native CodeMirror selected-text query initialization; no separate query preservation logic was added.','The unequal long documents share native Merge scrolling, so a short side can naturally show whitespace while the longer side continues.']}
+(s/'business-facts.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8');print(json.dumps({'status':'passed','messages':31,'retained':29,'targetReviewArtifacts':len(artifacts),'longReport':long_fact,'sourceTools':dict(collections.Counter(p['tool'] for p in tools))},ensure_ascii=False))

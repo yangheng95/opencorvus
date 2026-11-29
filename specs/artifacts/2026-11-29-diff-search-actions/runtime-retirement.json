@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run273",
+      "originalExecHandle": 18061,
+      "actualJoinChunk": "dc8668",
+      "joinedExitCode": 0,
+      "processID": 23028,
+      "port": 52144,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run274",
+      "originalExecHandle": 25152,
+      "actualJoinChunk": "caec95",
+      "joinedExitCode": 0,
+      "processID": 38880,
+      "port": 54151,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 4,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 6,
+  "protectedRows": 6886,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 100,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "newOwnedInputs": 0,
+  "ownedConversation": "active, 31 natural messages, exact baseline 29 and all saved Sources/public review artifacts retained",
+  "ownedDraft": "archived, exact request, zero Tasks and messages",
+  "visual": "14 actual desktop captures personally reviewed; two owned tabs closed; Chinese restored after English acceptance",
+  "dependencies": "four package/lock byte snapshots and October index unchanged",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "limits": [
+    "Pure UI change; no UI automated tests added, modified or run.",
+    "Long report uses existing 652/1943 character source documents; arbitrary extremely long author labels were not separately generated or desktop-tested.",
+    "Repeated Find follows native CodeMirror selected-text query initialization; no separate query preservation logic was added.",
+    "The unequal long documents share native Merge scrolling, so a short side can naturally show whitespace while the longer side continues."
+  ]
+}

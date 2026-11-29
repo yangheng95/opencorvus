@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [差异作品分栏查找入口证据](2026-11-29-diff-search-actions/README.md)
 - [编辑器查找大小写与原文定位证据](2026-11-29-editor-case-search/README.md)
 - [文件定位大小写与原始路径证据](2026-11-29-file-case-search/README.md)
 - [本地文字搜索大小写与来源定位证据](2026-11-29-local-case-search/README.md)

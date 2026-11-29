@@ -1623,6 +1623,12 @@ following transaction, preserving the reading anchor across internal remeasureme
 Both ordinary CodeEditor and DiffArtifact use the same content configuration for
 editability, read-only semantics, keyboard entry and accessible name. Each Diff
 side combines its current translated role with the authored version label.
+Each Diff version header also exposes Find beside that version's label, with
+an accessible name containing the current translated role and authored label.
+It opens that live side's existing CodeMirror search panel. The two panels keep
+their native query, focus and keyboard ownership; the header adds no query state
+or document copies. Side labels can truncate within their own column while the
+Find action remains visible, in both inline and expanded reading layouts.
 The merge library's unchanged-region widget is a native button in the maintained
 package patch; Enter and Space use its existing synchronized expansion action,
 then return focus to the originating editor. Collapsed text and action names use

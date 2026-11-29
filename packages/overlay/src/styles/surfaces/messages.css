@@ -2156,12 +2156,31 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-diff__labels {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
-.msg-artifact-diff__labels span:last-child {
+.msg-artifact-diff__side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ui-gap-sm);
+}
+
+.msg-artifact-diff__side > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-artifact-diff__side:last-child > span {
   text-align: right;
+}
+
+.msg-artifact-diff__side > button {
+  flex-shrink: 0;
 }
 
 .msg-artifact-render-error,

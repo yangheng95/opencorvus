@@ -1,4 +1,5 @@
 import { MergeView } from "@codemirror/merge"
+import { openSearchPanel } from "@codemirror/search"
 import { Compartment } from "@codemirror/state"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
@@ -25,6 +26,10 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
     const kind = t(`artifact.diff.${side}`)
     const authored = side === "original" ? props.payload.originalLabel : props.payload.modifiedLabel
     return authored ? `${kind}: ${authored}` : kind
+  }
+  const find = (side: "original" | "modified") => {
+    const editor = side === "original" ? merge?.a : merge?.b
+    if (editor) openSearchPanel(editor)
   }
   const language = () => editorLanguage(artifactCodeFilename(props.payload.language))
   const [languageFailed, setLanguageFailed] = createSignal(false)
@@ -87,8 +92,24 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Diff">
       <div class="msg-artifact-diff__labels">
-        <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
-        <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
+        <div class="msg-artifact-diff__side">
+          <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
+          <Button type="button" variant="ghost" tone="neutral" size="sm"
+            aria-label={`${t("code_editor.find")}: ${editorLabel("original")}`}
+            title={`${t("code_editor.find")}: ${editorLabel("original")}`}
+            onClick={() => find("original")}>
+            {t("code_editor.find")}
+          </Button>
+        </div>
+        <div class="msg-artifact-diff__side">
+          <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
+          <Button type="button" variant="ghost" tone="neutral" size="sm"
+            aria-label={`${t("code_editor.find")}: ${editorLabel("modified")}`}
+            title={`${t("code_editor.find")}: ${editorLabel("modified")}`}
+            onClick={() => find("modified")}>
+            {t("code_editor.find")}
+          </Button>
+        </div>
       </div>
       <div
         class="msg-artifact-diff"
