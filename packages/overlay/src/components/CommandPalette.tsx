@@ -18,11 +18,12 @@
 // listbox option semantics, and keyboard navigation.
 
 import { batch, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { applyLocalePreference } from "../services/locale-preference"
 import { applyThemePreference } from "../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
-import { matchesSearchParts, matchesSearchTerms } from "../services/text-search"
+import { matchesSearchTerms } from "../services/text-search"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../services/conversation-experience"
 import {
   WORK_LEDGER_SEARCH_DELAY_MS,
@@ -121,14 +122,15 @@ function rowCommandHint(row: PaletteLedgerRow): string {
 }
 
 function rowMatches(row: WorkLedgerMissionRow | WorkLedgerTaskRow, query: string): boolean {
-  return matchesSearchParts(query, [
+  const term = query.trim()
+  return [
     row.title,
     row.id,
     row.directory,
     row.kind,
     workLedgerProject(row.directory)?.title,
     row.kind === "mission" ? row.pendingPromptText : undefined,
-  ])
+  ].some((part) => unicodeCaseInsensitiveIncludes(part ?? "", term))
 }
 
 export function CommandPalette(props: {

@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "asset": "./assets/main-DMLPkhfu.js",
+  "bytes": 2673810,
+  "identity": "final build bytes equal the actual previously served and personally reviewed main asset; this is concrete resource identity, not a mutable source digest or functional replacement"
+}

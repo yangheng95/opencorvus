@@ -1,3 +1,4 @@
+import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import z from "zod"
 import {
   WorkLedgerArchiveList,
@@ -96,7 +97,7 @@ function rowKey(row: { kind: string; id: string }): string {
 
 function searchPattern(search: string | undefined): string | undefined {
   const term = search?.trim()
-  return term ? `%${term.replace(/[\\%_]/g, "\\$&")}%` : undefined
+  return term ? unicodeCaseInsensitiveGlob(term) : undefined
 }
 
 function chatStatus(sessionID: string): z.infer<typeof WorkLedgerChatStatus> {
@@ -246,7 +247,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
     SELECT 1
     FROM ${ProjectTable}
     WHERE ${ProjectTable.id} = ${SessionTable.project_id}
-      AND ${ProjectTable.name} LIKE ${search ?? null} ESCAPE '\\'
+      AND ${ProjectTable.name} GLOB ${search ?? null}
   )`
   const sessionArchiveCondition = sql`${sessionNotDeletedSql(SessionTable.id)} AND
     ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
@@ -332,9 +333,9 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND (${directory ?? null} IS NULL OR ${ProjectTable.worktree} = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL
-            OR ${ProjectTable.name} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${ProjectTable.id} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${ProjectTable.worktree} LIKE ${search ?? null} ESCAPE '\\'
+            OR ${ProjectTable.name} GLOB ${search ?? null}
+            OR ${ProjectTable.id} GLOB ${search ?? null}
+            OR ${ProjectTable.worktree} GLOB ${search ?? null}
           )
         UNION ALL
         SELECT
@@ -353,13 +354,13 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND (${directory ?? null} IS NULL OR ${SessionTable.directory} = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL
-            OR 'mission' LIKE ${search ?? null} ESCAPE '\\'
-            OR ${SessionTable.title} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${SessionTable.directory} LIKE ${search ?? null} ESCAPE '\\'
-            OR json_extract(${SessionTable.metadata}, '$.mission.id') LIKE ${search ?? null} ESCAPE '\\'
+            OR 'mission' GLOB ${search ?? null}
+            OR ${SessionTable.title} GLOB ${search ?? null}
+            OR ${SessionTable.directory} GLOB ${search ?? null}
+            OR json_extract(${SessionTable.metadata}, '$.mission.id') GLOB ${search ?? null}
             OR (
               json_type(${SessionTable.metadata}, ${missionRequestPath}) = 'text'
-              AND json_extract(${SessionTable.metadata}, ${missionRequestPath}) LIKE ${search ?? null} ESCAPE '\\'
+              AND json_extract(${SessionTable.metadata}, ${missionRequestPath}) GLOB ${search ?? null}
             )
             OR ${sessionProjectNameMatches}
             OR EXISTS (
@@ -379,9 +380,9 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
                 AND json_extract(mission_task.metadata, '$.mission.id') = json_extract(${SessionTable.metadata}, '$.mission.id')
                 AND json_extract(mission_task.metadata, '$.mission.session_id') = ${SessionTable.id}
                 AND (
-                  'task' LIKE ${search ?? null} ESCAPE '\\'
-                  OR mission_task.title LIKE ${search ?? null} ESCAPE '\\'
-                  OR mission_task.id LIKE ${search ?? null} ESCAPE '\\'
+                  'task' GLOB ${search ?? null}
+                  OR mission_task.title GLOB ${search ?? null}
+                  OR mission_task.id GLOB ${search ?? null}
                 )
             )
           )
@@ -403,11 +404,11 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND (${directory ?? null} IS NULL OR ${SessionTable.directory} = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL
-            OR 'chat' LIKE ${search ?? null} ESCAPE '\\'
-            OR json_extract(${SessionTable.metadata}, '$.conversation.experience') LIKE ${search ?? null} ESCAPE '\\'
-            OR ${SessionTable.title} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${SessionTable.id} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${SessionTable.directory} LIKE ${search ?? null} ESCAPE '\\'
+            OR 'chat' GLOB ${search ?? null}
+            OR json_extract(${SessionTable.metadata}, '$.conversation.experience') GLOB ${search ?? null}
+            OR ${SessionTable.title} GLOB ${search ?? null}
+            OR ${SessionTable.id} GLOB ${search ?? null}
+            OR ${SessionTable.directory} GLOB ${search ?? null}
             OR ${sessionProjectNameMatches}
           )
         UNION ALL
@@ -427,11 +428,11 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND (${directory ?? null} IS NULL OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL
-            OR 'task' LIKE ${search ?? null} ESCAPE '\\'
-            OR ${EngineTaskTable.title} LIKE ${search ?? null} ESCAPE '\\'
-            OR ${EngineTaskTable.id} LIKE ${search ?? null} ESCAPE '\\'
-            OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') LIKE ${search ?? null} ESCAPE '\\'
-            OR ${ProjectTable.name} LIKE ${search ?? null} ESCAPE '\\'
+            OR 'task' GLOB ${search ?? null}
+            OR ${EngineTaskTable.title} GLOB ${search ?? null}
+            OR ${EngineTaskTable.id} GLOB ${search ?? null}
+            OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') GLOB ${search ?? null}
+            OR ${ProjectTable.name} GLOB ${search ?? null}
           )
       )
       SELECT

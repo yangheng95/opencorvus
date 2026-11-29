@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "scope": "pre-implementation portable SQLite GLOB probe against every official Unicode 17 C/S mapping and literal punctuation",
+  "sourcePairs": 1512,
+  "groups": 1482,
+  "actualQueries": 3030,
+  "sameUtf16Width": true,
+  "sqlite": "3.50.4",
+  "prototypePatterns": {
+    "équipe": "*[Éé][Qq][Uu][Ii][Pp][Ee]*",
+    "σ": "*[Σςσ]*",
+    "*?[]-^_%\\": "*[*][?][[]]-^_%\\*",
+    "𐐨": "*[𐐀𐐨]*"
+  }
+}

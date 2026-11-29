@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "scripts": [
+    {
+      "asset": "./assets/main-DMLPkhfu.js",
+      "bytes": 2673810,
+      "identity": "served bytes equal actual current build"
+    }
+  ]
+}

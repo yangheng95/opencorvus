@@ -63,16 +63,16 @@ test("the Work Ledger searches literal saved Mission requests across Projects an
     await setMissionPendingPrompt({ session: mission, pendingPrompt: { text } })
     return { kind: "mission", missionID, sessionID: mission.id, directory, title, pendingPromptText: text } as const
   } })
-  const left = await create(first.path, "left-request", "Count warehouse boxes. 复核包装50%_\\验收。")
-  const right = await create(second.path, "right-request", "Count warehouse boxes. 复核包装50份货物A验收。")
-  const retained = await create(first.path, "archived-request", "Count warehouse boxes. Inspect the copper receipt.")
+  const left = await create(first.path, "left-request", "Équipe Count warehouse boxes. 复核包装50%_\\验收。")
+  const right = await create(second.path, "right-request", "Équipe Count warehouse boxes. 复核包装50份货物A验收。")
+  const retained = await create(first.path, "archived-request", "Équipe Count warehouse boxes. Inspect the copper receipt.")
   const archived = Date.now()
   await Instance.provideProjectIdentity({
     directory: retained.directory,
     fn: () => Session.setArchived({ sessionID: retained.sessionID, time: archived }),
   })
 
-  const search = "  COUNT warehouse boxes  "
+  const search = "  équipe COUNT warehouse boxes  "
   const query = (path: string, params: Record<string, string>) => get(`${path}?${new URLSearchParams(params)}`, first.path)
   const firstPage = await query("/work-ledger", { search, limit: "1" })
   expect(firstPage.rows).toHaveLength(1)

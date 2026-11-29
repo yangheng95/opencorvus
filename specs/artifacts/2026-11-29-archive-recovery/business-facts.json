@@ -1,0 +1,69 @@
+{
+  "status": "passed",
+  "conversation": {
+    "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "title": "北仓代码交接｜Équipe退款核对",
+    "state": "active",
+    "naturalMessages": 9,
+    "priorMessagesExactlyRetained": 7,
+    "tools": {
+      "read": 3
+    },
+    "finish": "stop",
+    "activeQueries": [
+      {
+        "query": "équipe",
+        "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+        "title": "北仓代码交接｜Équipe退款核对"
+      },
+      {
+        "query": "Équipe",
+        "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+        "title": "北仓代码交接｜Équipe退款核对"
+      },
+      {
+        "query": "ÉQUIPE",
+        "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+        "title": "北仓代码交接｜Équipe退款核对"
+      }
+    ],
+    "lastAnswer": "N08 的退款金额 `0.00` 若被处理，会使总记录数和“退款”组记录数各增加 1，净额不变；但当前文件会先在 N07 处报错，因此实际不会处理到 N08。\nN07 的空金额不能自动按 0 处理，现有 `parse_amount` 会抛出 `INVALID_AMOUNT`（“金额为空”）并中止核对。"
+  },
+  "draft": {
+    "missionID": "draft-25b2ac6017132a046d97e028242aa5db",
+    "sessionID": "ses_hv2NURk6bojDsm3PR4FS",
+    "title": "ΟΣ 北仓代码交接草稿",
+    "pendingPromptText": "整理北仓核对程序的交接计划：说明空金额、零金额和退款的当前处理，列出需要业务确认的问题。先保留草稿，暂不执行。",
+    "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+    "archived": 1795953638571,
+    "taskStats": {
+      "total": 0,
+      "running": 0,
+      "inactive": 0
+    },
+    "pendingInteractions": 0
+  },
+  "draftMessageCount": 0,
+  "draftQueries": [
+    {
+      "query": "οσ",
+      "missionID": "draft-25b2ac6017132a046d97e028242aa5db",
+      "sessionID": "ses_hv2NURk6bojDsm3PR4FS"
+    },
+    {
+      "query": "ος",
+      "missionID": "draft-25b2ac6017132a046d97e028242aa5db",
+      "sessionID": "ses_hv2NURk6bojDsm3PR4FS"
+    },
+    {
+      "query": "ΟΣ",
+      "missionID": "draft-25b2ac6017132a046d97e028242aa5db",
+      "sessionID": "ses_hv2NURk6bojDsm3PR4FS"
+    }
+  ],
+  "review": "real desktop archive search, keyboard restoration, command palette lowercase result, natural Sol continuation, and an unexecuted Mission draft selected through the actual Mission relevance filter were personally viewed",
+  "limits": [
+    "Unicode 17 simple C+S case folding; no accent removal, normalization or multi-code-point full folding.",
+    "Child Task matching is covered by current real database tests and the shared matcher; an executing Mission or new child agent was not started."
+  ]
+}

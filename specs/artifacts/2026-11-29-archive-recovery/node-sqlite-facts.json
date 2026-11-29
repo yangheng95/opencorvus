@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "node": "v25.7.0",
+  "sqlite": "3.51.2",
+  "compiledModule": "published NodeNext JavaScript with resolved relative .js import",
+  "mappings": 1512,
+  "queries": 3024,
+  "contract": "actual native Node SQLite and shared matcher select every official C/S pair"
+}

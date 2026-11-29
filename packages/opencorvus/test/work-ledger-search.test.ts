@@ -16,10 +16,43 @@ import { Project } from "../src/project/project"
 
 afterEach(async () => { Server.resetProjectRoutesAppForTest(); await resetMemoryDatabase() })
 
+test("Unicode titles and children preserve directory isolation in active and archived reads", async () => {
+  await using project = await memoryProject("Équipe-ledger-directory")
+  await using other = await memoryProject("other-ledger-directory")
+  const owners = await Instance.provide({ directory: project.path, fn: async () => {
+    const chat = await createRightSidebarConversationSession("chat", { title: "Équipe Chat" })
+    const work = await createRightSidebarConversationSession("work", { title: "КЛИЕНТ Work" })
+    const mission = await ensureMissionSession({ missionID: "unicode-title-owner", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"] })
+    await Session.setTitle({ sessionID: mission.id, title: "ΟΣ Mission" })
+    return { chat, work, mission, taskID: await task("𐐀 Task"), childID: await task("ſ Child", mission) }
+  } })
+  const otherChat = await Instance.provide({ directory: other.path, fn: () => createRightSidebarConversationSession("chat", { title: "Équipe Chat" }) })
+  const keys = (rows: Awaited<ReturnType<typeof listWorkLedger>>["rows"]) => rows.map(row => `${row.kind}:${row.id}`).sort()
+  const expected = [`chat:${owners.chat.id}`, `chat:${owners.work.id}`, `mission:${owners.mission.missionID}`, `task:${owners.taskID}`].sort()
+  const directoryQuery = project.path.split(/[\\/]/).at(-1)!.toUpperCase()
+  expect(keys((await listWorkLedger({ search: "équipe chat" })).rows)).toEqual([`chat:${owners.chat.id}`, `chat:${otherChat.id}`].sort())
+  expect(keys((await listWorkLedger({ search: directoryQuery })).rows)).toEqual([...expected, `project:${owners.chat.projectID}`].sort())
+  const titleCases = [
+    ["équipe chat", `chat:${owners.chat.id}`], ["клиент work", `chat:${owners.work.id}`],
+    ["οσ mission", `mission:${owners.mission.missionID}`], ["𐐨 task", `task:${owners.taskID}`],
+  ] as const
+  for (const reader of [listWorkLedger, listArchivedWorkLedger]) {
+    if (reader === listArchivedWorkLedger) await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+      for (const session of [owners.chat, owners.work, owners.mission]) await Session.setArchived({ sessionID: session.id, time: Date.now() })
+      Database.use(db => db.update(EngineTaskTable).set({ time_archived: Date.now() }).where(eq(EngineTaskTable.id, owners.taskID)).run())
+    } })
+    for (const [search, expectedKey] of titleCases) expect(keys((await reader({ search, directory: project.path })).rows)).toEqual([expectedKey])
+    const child = await reader({ search: "S CHILD", directory: project.path })
+    expect(child.rows.map(row => row.kind === "mission" ? { id: row.id, children: row.tasks.map(task => task.id) } : { id: row.id }))
+      .toEqual([{ id: owners.mission.missionID, children: [owners.childID] }])
+  }
+  expect(keys((await listArchivedWorkLedger({ search: directoryQuery })).rows)).toEqual(expected)
+}, 60_000)
+
 test("current Project names select exact Chat, Work, Mission and Task rows before pagination", async () => {
   await using first = await memoryProject("named-ledger-first")
   await using second = await memoryProject("named-ledger-second")
-  const names = ["客户_50%\\行程Alpha", "客户x50ANYTHING\\行程Alpha"]
+  const names = ["Équipe_50%\\行程Alpha", "Équipex50ANYTHING\\行程Alpha"]
   const create = (directory: string, side: number) => Instance.provide({ directory, fn: async () => {
     await Project.update({ projectID: Instance.project.id, name: names[side]! })
     return {
@@ -60,7 +93,7 @@ test("current Project names select exact Chat, Work, Mission and Task rows befor
   expect(keys((await listArchivedWorkLedger({ search: names[0]!.toLowerCase() })).rows)).toEqual(expected(left, false))
   expect(keys((await listArchivedWorkLedger({ search: names[1], directory: second.path })).rows)).toEqual(expected(right, false))
   expect(await paged(listArchivedWorkLedger, names[0]!)).toEqual(expected(left, false))
-  const renamed = "新名_50%\\行程Omega"
+  const renamed = "École新名_50%\\行程Omega"
   await Project.update({ projectID: left.projectID, name: renamed })
   expect(keys((await listArchivedWorkLedger({ search: renamed.toLowerCase() })).rows)).toEqual(expected(left, false))
 }, 60_000)
@@ -195,9 +228,9 @@ test("search finds an older real conversation beyond the recent page and preserv
 test("literal search preserves percent, underscore, backslash, Chinese and ASCII case matching", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {
-    const rows = await titles(["build_50%\\中文", "buildX50any\\中文", "100%done", "100Xdone", "A_B", "AxB"])
+    const rows = await titles(["build_50%\\中文", "buildX50any\\中文", "100%done", "100Xdone", "A_B", "AxB", "Équipe*?[]-^标记", "ÉquipeABC标记"])
     for (const [search, selected] of [
-      [" BUILD_50%\\中文 ", [0]], ["100%", [2]], ["A_B", [4]], ["\\中文", [0, 1]],
+      [" BUILD_50%\\中文 ", [0]], ["100%", [2]], ["A_B", [4]], ["\\中文", [0, 1]], ["équipe*?[]-^", [6]],
     ] as const) {
       const result = await listWorkLedger({ directory: project.path, search, limit: 12 })
       expect(result.rows.map(row => row.id).sort()).toEqual(selected.map(index => rows[index]!.id).sort())

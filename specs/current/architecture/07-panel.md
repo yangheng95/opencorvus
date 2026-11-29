@@ -7638,9 +7638,18 @@ The global search Dialog owns closing; Tab can move from the query to its
 footer without clearing the query. One footer action continues or retries
 the current page and holds keyboard focus while it remains available. When
 the last page removes a focused action, the query receives focus.
-The shared active/archive projection treats percent,
-underscore and backslash literally using one escaped SQL LIKE parameter;
-archive visibility and directory boundaries remain unchanged.
+The shared active/archive projection uses the pinned Unicode 17.0.0 simple
+case folding groups (C + S) for literal substring discovery before pagination.
+One bound SQLite GLOB parameter encodes each case-equivalent code point as a
+finite character class and escapes the input's GLOB metacharacters. Percent,
+underscore, backslash, asterisks, question marks and brackets remain literal;
+archive visibility, directory boundaries, ordering and cursors are unchanged.
+The Command Palette's Mission and child Task relevance uses the same groups
+through the shared pure Unicode matcher. Original names, requests and paths
+are preserved; accent removal, normalization and multi-code-point full folding
+are outside this contract. No normalized persistent copy is introduced.
+`node script/generate-unicode-search.mjs --check` verifies the generated groups
+against the pinned official data and license in the archive-recovery evidence.
 
 The shared search entry and its input describe projects, chats, work and commands in the
 current UI language. Canonical ledger results share a Projects, chats and work heading;

@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run265",
+      "originalExecHandle": 69315,
+      "joinedExitCode": 0,
+      "processID": 8876,
+      "port": 57861,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 9,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run266",
+      "originalExecHandle": 55131,
+      "joinedExitCode": 0,
+      "processID": 37524,
+      "port": 61937,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 4,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 13,
+  "protectedRows": 6769,
+  "protectedFiles": 23,
+  "oldArtifacts": 93,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 92,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 0,
+  "ownedConversation": "active, 9 natural messages, exact original 7 retained",
+  "ownedDraft": "archived with its exact saved request, 0 messages and current zero Task counts",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "21 real desktop captures personally reviewed, including intermediate old paint and stable confirmations; both own tabs closed",
+  "limits": [
+    "Unicode 17 simple C+S case folding; no accent removal, normalization or multi-code-point full folding.",
+    "Child Task matching is covered by current real database tests and the shared matcher; an executing Mission or new child agent was not started."
+  ]
+}

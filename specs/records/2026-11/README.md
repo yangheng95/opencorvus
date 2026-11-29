@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [Unicode 工作搜索与归档恢复](2026-11-29-archive-recovery.md)
 - [Excel 汇总单元格数值格式](2026-11-29-aggregate-cell-format.md)
 - [Excel 原文保真：换行与首引号](2026-11-29-spreadsheet-line-ending.md)
 - [Office 文本字符合同调查](2026-11-29-office-xml-text.md)
