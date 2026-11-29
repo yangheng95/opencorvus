@@ -1,0 +1,80 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run286",
+      "originalExec": 29475,
+      "actualJoinChunk": "f02fe8",
+      "actualExit": 0,
+      "port": 52675,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelStreams": 7
+    },
+    {
+      "label": "run287",
+      "originalExec": 21285,
+      "actualJoinChunk": "d8c719",
+      "actualExit": 0,
+      "port": 51440,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelStreams": 5
+    }
+  ],
+  "modelStreams": 12,
+  "protectedRows": 7098,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldTaskCsvBytes": 59,
+  "naturalMessages": 82,
+  "initialMessages": 74,
+  "candidateBaselineMessages": 79,
+  "retainedProjectDeliverables": [
+    {
+      "path": "handoff_delivery_20261130/北仓交接包.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_delivery_20261130/交接说明.md",
+      "bytes": 4968
+    },
+    {
+      "path": "handoff_delivery_20261130/北仓交接包（复核版）.zip",
+      "bytes": 8423
+    }
+  ],
+  "nativeCandidate": {
+    "before": [
+      "北仓交接包 (1).zip",
+      "北仓交接包.zip"
+    ],
+    "after": [
+      "北仓交接包 (1).zip",
+      "北仓交接包.zip",
+      "北仓交接包（复核版）.zip"
+    ],
+    "newNames": [
+      "北仓交接包（复核版）.zip"
+    ]
+  },
+  "nativeBundle": {
+    "path": "C:/Users/hengu/Downloads/北仓代码交接｜Équipe退款核对 - ses_hrSCxXIl4Q7mlmra3Lqe.zip",
+    "filename": "北仓代码交接｜Équipe退款核对 - ses_hrSCxXIl4Q7mlmra3Lqe.zip",
+    "bytes": 1007700
+  },
+  "screenshots": 6,
+  "memory": {
+    "revision": 110,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "concurrentWorktree": "unrelated 0.1.57 edits preserved separately; see concurrent-worktree-facts.json",
+  "originalSourceInputs": 9,
+  "originalCodeFiles": 3,
+  "schemaVersion": 15,
+  "fullConversationBundle": "private only; full histories and reasoning excluded from repository evidence"
+}

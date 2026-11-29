@@ -30,7 +30,7 @@ import { Log } from "@/util/log"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { withKeyedLock } from "@/util/lock"
 import { projectInteractionRowInTransaction } from "@/engine/store"
-import { ATTACHMENT_ROUTE_PREFIX, attachmentNameFromUrl } from "./attachment-reference"
+import { ATTACHMENT_ROUTE_PREFIX, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 

@@ -1,0 +1,73 @@
+{
+  "status": "passed",
+  "backend": {
+    "attachmentDownload": {
+      "tests": 6,
+      "assertions": 39
+    },
+    "readSnapshot": {
+      "tests": 7,
+      "assertions": 30
+    },
+    "mediaIdentity": {
+      "tests": 6,
+      "assertions": 29
+    },
+    "defaultOfficeRead": {
+      "tests": 2,
+      "assertions": 32
+    },
+    "actualRemoteMcp": {
+      "tests": 16,
+      "assertions": 100
+    }
+  },
+  "pureData": {
+    "conversationBundle": {
+      "tests": 14,
+      "assertions": 35
+    },
+    "conversationExport": {
+      "tests": 24,
+      "assertions": 61
+    },
+    "sharedResourceProtocol": {
+      "tests": 1,
+      "assertions": 12
+    }
+  },
+  "totals": {
+    "tests": 76,
+    "assertions": 338
+  },
+  "types": {
+    "backend": {
+      "originalExec": 90225,
+      "actualJoin": "379ce0",
+      "actualExit": 0
+    },
+    "overlay": {
+      "originalExec": 41505,
+      "actualJoin": "2f618c",
+      "actualExit": 0
+    }
+  },
+  "sdkBuild": {
+    "originalExec": 37668,
+    "actualJoin": "c9ac37",
+    "actualExit": 0
+  },
+  "finalUiBuild": {
+    "originalExec": 21657,
+    "actualJoin": "e637ba",
+    "actualExit": 0,
+    "seconds": 82
+  },
+  "rendererSurface": "1 assignment / 1 global",
+  "i18n": "2 locales / 3467 keys",
+  "styles": "9479 references /269 tokens /60 stylesheets /434 application source files",
+  "documentation": "354 operations /26 groups /20 architecture documents",
+  "qualifiedRed": "two backend behavior failures, one pure ZIP case; original fixture settlement confirmed",
+  "runnerCorrection": "incorrect Office pathname corrected to discovered read-office-source.test.ts, original Office plus moved parser MCP paths passed; earlier aggregate exit1 retained honestly",
+  "uiAcceptance": "native interactions, original downloads, six saved screenshots personally reviewed; no UI automation"
+}

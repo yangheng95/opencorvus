@@ -1,0 +1,22 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\conversation-export-bundle.test.ts:
+(pass) named download destinations preserve both caller names in a portable ZIP [72.93ms]
+(pass) a real ZIP preserves files, relative Markdown references and every original record [34.23ms]
+(pass) archive member identities distinguish case-equal names and preserve Unicode and extensions [31.78ms]
+(pass) an empty conversation produces its three complete documents [4.92ms]
+(pass) the maximum declared attachment count produces a complete ZIP [110.79ms]
+(pass) count input returns the explicit bundle error contract [24.54ms]
+(pass) bytes input returns the explicit bundle error contract [0.34ms]
+(pass) metadata input returns the explicit bundle error contract [0.23ms]
+(pass) missing input returns the explicit bundle error contract [0.24ms]
+(pass) size input returns the explicit bundle error contract [2.10ms]
+(pass) before cancellation retains the original reason after ZIP cleanup [0.28ms]
+(pass) read cancellation retains the original reason after ZIP cleanup [1.73ms]
+(pass) a selected stored destination requires its exact bundle path [0.68ms]
+(pass) an invalid uploaded file returns its original snapshot field error [0.09ms]
+
+ 14 pass
+ 0 fail
+ 35 expect() calls
+Ran 14 tests across 1 file. [771.00ms]

@@ -5,6 +5,7 @@
  */
 import { z } from "zod"
 export * from "./stream-socket"
+export * from "./attachment-resource"
 import { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
 export { decodeProviderStreamError } from "./provider-stream-error"
 

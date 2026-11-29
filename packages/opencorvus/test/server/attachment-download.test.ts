@@ -11,6 +11,52 @@ import { serverErrorResponse } from "../../src/server/error-handler"
 
 afterAll(resetMemoryDatabase)
 
+test("named downloads preserve each caller filename and the canonical original receipt", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from([0x50, 0x4b, 0, 255])
+    const original = await AttachmentStore.write(Instance.project.id, bytes, "application/zip", "原包.zip")
+    const alias = await AttachmentStore.write(Instance.project.id, bytes, "application/zip", "复核 #1 (O'Brien)🙂%.zip")
+    const app = new Hono().route("/attachment", AttachmentRoutes())
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
+      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+    })
+    try {
+      for (const filename of [original.filename!, alias.filename!]) {
+        const response = await fetch(new URL(`${alias.url}?${new URLSearchParams({ download: filename })}`, server.url))
+        expect({ status: response.status, mime: response.headers.get("content-type"),
+          disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
+          .toEqual({ status: 200, mime: "application/octet-stream",
+            disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`, bytes })
+      }
+      const reference = await fetch(new URL(`${original.url}/reference`, server.url))
+      expect(await reference.json()).toEqual(original)
+    } finally { await server.stop(true) }
+  } })
+})
+
+test("a named passive original downloads with its media and variant combinations return their input error", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from("原始文本\r\n"), filename = "本次原件.txt"
+    const original = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "首次.txt")
+    const app = new Hono().route("/attachment", AttachmentRoutes())
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
+      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+    })
+    try {
+      const action = `${original.url}?${new URLSearchParams({ download: filename })}`
+      const response = await fetch(new URL(action, server.url))
+      expect({ status: response.status, mime: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
+        .toEqual({ status: 200, mime: "text/plain", disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
+      const invalid = await fetch(new URL(`${action}&variant=image-display`, server.url))
+      expect({ status: invalid.status, body: await invalid.json() }).toEqual({ status: 400,
+        body: { message: "Named downloads require the original attachment, without an image variant" } })
+    } finally { await server.stop(true) }
+  } })
+})
+
 test("image generation reports its named HTTP failure while original bytes and storage failures retain their contracts", async () => {
   await using project = await memoryProject()
   await Instance.provide({

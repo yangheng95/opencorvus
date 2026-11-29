@@ -1,0 +1,39 @@
+    Finished `release` profile [optimized] target(s) in 0.07s
+[1/2] START test/read-office-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) project Office reads capture exact immutable bytes, names, profiles and local source identity [3674.34ms]
+(pass) oversized Office input returns its exact qualified size error [2714.06ms]
+
+ 2 pass
+ 0 fail
+ 32 expect() calls
+Ran 2 tests across 1 file. [9.25s]
+[1/2] DONE test/read-office-source.test.ts exit=0 duration=10.10s
+[2/2] START test/mcp/materialize-result-content.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) materializes actual MCP structured-only report [3012.56ms]
+(pass) materializes actual MCP empty structured object [1986.85ms]
+(pass) materializes actual MCP original text and independent structured fields [2018.81ms]
+(pass) materializes actual MCP explicit text copy and structured representation [2020.73ms]
+(pass) materializes actual MCP empty embedded text resource [2610.84ms]
+(pass) materializes actual MCP ordered text around an empty embedded resource [2882.85ms]
+(pass) materializes actual MCP structured tool execution error [1647.80ms]
+(pass) materializes actual MCP minimal resource link with its original non-HTTP URI [1832.12ms]
+(pass) materializes actual MCP ordered public resource link fields beside original text and structured error data [2743.18ms]
+(pass) materializes mixed MCP text, image, resource and structured data with complete stored bytes [2585.20ms]
+(pass) materializes an actual zero-byte MCP application/octet-stream resource with its mixed result [1655.81ms]
+(pass) materializes an actual zero-byte MCP text/csv resource with its mixed result [2258.66ms]
+(pass) materializes actual MCP audio and the same resource bytes as canonical audio attachments [2579.69ms]
+(pass) reports the exact binary decoder contract for {"type":"resource","resource":{"uri":"file:///public/invalid.bin","blob":"!!!!"}} [1.21ms]
+(pass) reports the exact binary decoder contract for {"type":"image","mimeType":"image/png","data":""} [0.81ms]
+(pass) reports the exact binary decoder contract for {"type":"audio","mimeType":"audio/wav","data":""} [0.69ms]
+
+ 16 pass
+ 0 fail
+ 100 expect() calls
+Ran 16 tests across 1 file. [31.13s]
+[2/2] DONE test/mcp/materialize-result-content.test.ts exit=0 duration=31.50s

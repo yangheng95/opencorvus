@@ -1,0 +1,12 @@
+Browser tab: 241806080, Title: "OpenCorvus", URL: "http://127.0.0.1:52675/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:52675/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container 北仓交接包.zip, ID: dialog-cl-123-content
+		2 container
+			3 heading 北仓交接包.zip, Value: 2, ID: dialog-cl-123-title
+				4 text 北仓交接包.zip
+			5 text 北仓交接包.zip
+			6 text ZIP
+			7 button 下载：北仓交接包.zip
+			8 button 关闭
+
+The focused UI element is 8 button 关闭

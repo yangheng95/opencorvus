@@ -1,0 +1,210 @@
+{
+  "members": [
+    {
+      "name": "checks.json",
+      "bytes": 1913
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 3169
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 2168
+    },
+    {
+      "name": "served-ui-facts.json",
+      "bytes": 156
+    },
+    {
+      "name": "concurrent-worktree-facts.json",
+      "bytes": 922
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 602
+    },
+    {
+      "name": "owned-alias-path.json",
+      "bytes": 239
+    },
+    {
+      "name": "owned-tab-retirement.json",
+      "bytes": 139
+    },
+    {
+      "name": "alias-original.zip",
+      "bytes": 8423
+    },
+    {
+      "name": "run286-native-downloaded.zip",
+      "bytes": 8423
+    },
+    {
+      "name": "run286-native-download-facts.json",
+      "bytes": 174
+    },
+    {
+      "name": "run287-native-downloaded.zip",
+      "bytes": 8423
+    },
+    {
+      "name": "run287-native-download-facts.json",
+      "bytes": 258
+    },
+    {
+      "name": "run287-native-bundle-facts.json",
+      "bytes": 222
+    },
+    {
+      "name": "run286-task-facts.json",
+      "bytes": 4966
+    },
+    {
+      "name": "run287-task-facts.json",
+      "bytes": 2608
+    },
+    {
+      "name": "run286-user-request.txt",
+      "bytes": 422
+    },
+    {
+      "name": "run287-user-request.txt",
+      "bytes": 390
+    },
+    {
+      "name": "red-backend.log",
+      "bytes": 3909
+    },
+    {
+      "name": "red-bundle.log",
+      "bytes": 2426
+    },
+    {
+      "name": "green-backend.log",
+      "bytes": 3835
+    },
+    {
+      "name": "green-office-mcp.log",
+      "bytes": 2405
+    },
+    {
+      "name": "green-export.log",
+      "bytes": 4545
+    },
+    {
+      "name": "green-bundle-final.log",
+      "bytes": 1304
+    },
+    {
+      "name": "backend-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "sdk-build.log",
+      "bytes": 1795
+    },
+    {
+      "name": "overlay-final-build.log",
+      "bytes": 55282
+    },
+    {
+      "name": "docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 3036
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7939
+    },
+    {
+      "name": "facts-run286.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run286.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run286.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run286.json",
+      "bytes": 2022
+    },
+    {
+      "name": "facts-run287.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run287.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run287.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run287.json",
+      "bytes": 1604
+    },
+    {
+      "name": "run286-renamed-link.png",
+      "bytes": 183650
+    },
+    {
+      "name": "run286-renamed-link-ax.txt",
+      "bytes": 28677
+    },
+    {
+      "name": "run286-alias-lost-dialog.png",
+      "bytes": 142140
+    },
+    {
+      "name": "run286-alias-lost-dialog-ax.txt",
+      "bytes": 900
+    },
+    {
+      "name": "run287-named-delivery-link.jpg",
+      "bytes": 170193
+    },
+    {
+      "name": "run287-named-delivery-link-ax.txt",
+      "bytes": 504
+    },
+    {
+      "name": "run287-named-download-dialog.jpg",
+      "bytes": 133158
+    },
+    {
+      "name": "run287-named-download-dialog-ax.txt",
+      "bytes": 401
+    },
+    {
+      "name": "run287-download-return-focus.jpg",
+      "bytes": 169541
+    },
+    {
+      "name": "run287-download-return-focus-ax.txt",
+      "bytes": 717
+    },
+    {
+      "name": "run287-conversation-export-menu.jpg",
+      "bytes": 176453
+    },
+    {
+      "name": "run287-conversation-export-menu-ax.txt",
+      "bytes": 445
+    }
+  ],
+  "bytes": 1173321,
+  "identity": "every member compared with original scratch bytes"
+}

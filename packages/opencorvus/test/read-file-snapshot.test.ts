@@ -44,6 +44,27 @@ function reference(result: Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool
   return result.metadata.source as AttachmentStore.Reference
 }
 
+test("an explicit renamed snapshot supplies its own named download action", async () => {
+  await using project = await memoryProject("named-file-snapshot")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from([0x50, 0x4b, 255]), reader = await ReadTool.init(), ctx = await context()
+    const names = ["原包.zip", "复核 #1 (O'Brien)🙂%.zip"]
+    const results = []
+    for (const filename of names) {
+      const filePath = path.join(project.path, filename)
+      await fs.writeFile(filePath, bytes)
+      const result = await reader.execute({ filePath, asAttachment: true }, ctx), source = reference(result)
+      const downloadUrl = `${source.url}?${new URLSearchParams({ download: filename })}`
+      expect(result.metadata).toMatchObject({ source: { filename }, downloadUrl })
+      expect(result.output).toBe("File snapshot saved; contents have not been decoded.\n" + JSON.stringify({ source, downloadUrl }, null, 2))
+      results.push(source)
+    }
+    expect(results[1]).toEqual({ ...results[0]!, filename: names[1]! })
+    expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: results[1]!.url })).reference)
+      .toEqual(results[0]!)
+  } })
+}, 30_000)
+
 test("an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename", async () => {
   await using project = await memoryProject("zip-download-snapshot")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -55,7 +76,8 @@ test("an actual ZIP snapshot downloads its exact immutable bytes and original Un
     const result = await (await ReadTool.init()).execute({ filePath, asAttachment: true }, await context()), ref = reference(result)
     expect(ref).toMatchObject({ mime: "application/zip", filename, size: bytes.length })
     expect(result.metadata).toMatchObject({ readType: "binary", lines: 0, totalLines: 0, truncated: false, source: ref })
-    expect(result.output).toBe("File snapshot saved; contents have not been decoded.\n" + JSON.stringify({ source: ref }, null, 2))
+    expect(result.output).toBe("File snapshot saved; contents have not been decoded.\n" + JSON.stringify({ source: ref,
+      downloadUrl: `${ref.url}?${new URLSearchParams({ download: filename })}` }, null, 2))
     expect(result.sources![0]).toMatchObject({ path: filePath, title: filename, provider: "opencorvus-read" })
     expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: ref.url })).bytes).toEqual(bytes)
     await fs.writeFile(filePath, "source changed after publication")

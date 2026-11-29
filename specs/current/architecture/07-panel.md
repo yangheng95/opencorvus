@@ -1532,9 +1532,16 @@ authorized regular file. It joins the current Office-source snapshot branch and
 publishes the exact complete bytes through AttachmentStore, returning its
 canonical source reference and original filename. The mode does not decode or
 validate the file or automatically inject its contents into Provider input.
-Models can link that exact reference through the existing attachment preview and
-download surface. Default text/binary reads, Office profile limits, execution
+An explicit snapshot also returns a `downloadUrl` derived from that source and
+its current filename. Models link this exact action to retain the caller's name
+when identical bytes already have another canonical name. The existing attachment
+GET serves those verified original bytes with a named attachment disposition;
+canonical source references still open the current preview. Default text/binary reads, Office profile limits, execution
 filesystem authority and the attachment download route retain their contracts.
+Named actions use that same API-authorized preview entry in both Web and desktop
+hosts: it resolves the canonical reference and projects only the action's explicit
+filename into the current view and original-byte download. It never derives a
+filename from link prose or rewrites published metadata.
 The same pane retains one current action failure. Starting a download does not
 retire it; a current successful browser download handoff retires only an existing
 download failure. Successful draft export preserves an unresolved save conflict,
@@ -7479,10 +7486,13 @@ The same menu can export a ZIP with `conversation.md`, `conversation.json`,
 `attachments.json` (schema version 1, exact Session and resource-to-member map),
 and stored attachments selected from readable message links, images and File
 Parts. The existing syntax reader selects these references once per canonical
-URL; raw diagnostic JSON, code examples and external websites are retained as
+resource destination, including explicit named-download actions; raw diagnostic JSON, code examples and external websites are retained as
 content rather than fetched. The original JSON and message detail records retain
-their original values. A file's canonical attachment reference supplies its name,
-media, size and identity. Member names use an ordinal prefix and the existing safe
+their original values. A file's canonical attachment reference supplies its media,
+size and identity; a named action supplies its explicit caller-owned filename.
+The bundle fetches the canonical reference and bytes while mapping each exact
+message destination to its member. Two names for the same bytes remain two visible
+deliveries under the existing count and byte budgets. Member names use an ordinal prefix and the existing safe
 filename rules, retain the extension, and fit the shared 200-byte filename budget.
 Relative Markdown destinations encode the actual member names. The bundle needs
 no original service after extraction for those stored resources.

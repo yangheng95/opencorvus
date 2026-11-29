@@ -1,7 +1,7 @@
-import { ATTACHMENT_IMAGE_DISPLAY_VARIANT } from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 
 export function isStoredAttachmentUrl(url: string): boolean {
-  return /^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/i.test(url)
+  return attachmentNameFromUrl(url) !== undefined
 }
 
 // The server selects the display representation from the verified publication

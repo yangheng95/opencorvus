@@ -9,7 +9,7 @@ import {
   PartTable,
   ToolPartOutcomeTable,
 } from "@/session/session.sql"
-import { attachmentNameFromUrl } from "@/storage/attachment-reference"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database, and, eq, sql } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"

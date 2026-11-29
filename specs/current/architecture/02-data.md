@@ -1214,6 +1214,12 @@ materialization 和明确的 storage API 边界。服务重启后从原始 durab
 
 `filename` 是 display/provenance metadata，不是 byte identity。硬身份校验只能使用
 project URL、`sha`、`mime`、`size` 和实际可读 bytes。
+规范附件引用保留首次发布名称；同字节、同媒体的后续调用可返回自己的显示名称，
+不得覆盖首次来源元数据。显式下载动作使用同一附件 GET 的 `download` 查询传递
+调用者文件名，强制 attachment 响应并读取同一已验证原字节；规范 source URL
+及 `/reference` 不变。动作与图片 variant 不能合用，返回明确 400 输入错误。
+规范 URL 解析和命名动作构造/解析由 transport-protocol 唯一拥有；下载动作不是
+另一份存储身份，也不参与图片/规范附件预览判定。
 
 后续修复必须作为新的显式 Task dispatch，从持久化消息、Task attachments、Artifact
 references 与 Slice/Requirement facts 构造自然输入。Session 不持有 Goal retry

@@ -1,0 +1,66 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\conversation-export-bundle.test.ts:
+(pass) named download destinations preserve both caller names in a portable ZIP [35.17ms]
+(pass) a real ZIP preserves files, relative Markdown references and every original record [40.58ms]
+(pass) archive member identities distinguish case-equal names and preserve Unicode and extensions [11.76ms]
+(pass) an empty conversation produces its three complete documents [6.22ms]
+(pass) the maximum declared attachment count produces a complete ZIP [121.18ms]
+(pass) count input returns the explicit bundle error contract [17.70ms]
+(pass) bytes input returns the explicit bundle error contract [0.28ms]
+(pass) metadata input returns the explicit bundle error contract [0.24ms]
+(pass) missing input returns the explicit bundle error contract [0.27ms]
+(pass) size input returns the explicit bundle error contract [2.44ms]
+(pass) before cancellation retains the original reason after ZIP cleanup [0.26ms]
+(pass) read cancellation retains the original reason after ZIP cleanup [2.19ms]
+(pass) a selected stored destination requires its exact bundle path [0.88ms]
+(pass) an invalid uploaded file returns its original snapshot field error [0.14ms]
+
+ 14 pass
+ 0 fail
+ 34 expect() calls
+Ran 14 tests across 1 file. [662.00ms]
+bun test v1.4.3 (c6da4a4d3)
+
+test\conversation-export.test.ts:
+(pass) Markdown preserves actual authors, original text and round-trippable session/message records [18.06ms]
+(pass) JSON returns the complete original snapshot and current canonical title filename [0.15ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](/attachment/prj/source.xlsx "原件") [2.97ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: - [本次交接摘要附件：北仓 #1 [复核]+.csv](/attachment/prj/source.csv) [1.35ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: ![图 [一 [二]]](/attachment/prj/source.png) [1.04ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: > ![图](</attachment/prj/pic%20one.png>) [1.21ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [原件][file]
+
+[file]: /attachment/prj/book.xlsx "下载" [1.28ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: - **[账本](/attachment/prj/账本\(1\).xlsx)** [1.31ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [账本](&#47;attachment/prj/source.xlsx) [1.04ms]
+(pass) Markdown resolves stored attachment destinations and preserves the exact original record: [外部](https://files.example.test/a.xlsx)
+
+`[示例](/attachment/prj/a.xlsx)`
+
+```md
+[示例](/attachment/prj/a.xlsx)
+```
+
+<div>[示例](/attachment/prj/a.xlsx)</div>
+
+[原件](/attachment/prj/a.xlsx) [1.74ms]
+(pass) attachment export uses the exact local server root and rejects credentials in a server URL [2.37ms]
+(pass) structured response files round-trip the canonical result and original record: null [0.82ms]
+(pass) structured response files round-trip the canonical result and original record: false [0.58ms]
+(pass) structured response files round-trip the canonical result and original record: 0 [0.35ms]
+(pass) structured response files round-trip the canonical result and original record: {} [0.43ms]
+(pass) structured response files round-trip the canonical result and original record: {"netAmount":17.65,"marker":{"currency":null,"text":"原文 ```json\n**金额** 🙂","empty":{}}} [0.40ms]
+(pass) both download names retain each segment of a title with path separators [1.20ms]
+(pass) overlong download titles fit at a Unicode boundary and preserve the actual session identity [0.40ms]
+(pass) a conversation beyond a history page preserves every original message in order [27.70ms]
+(pass) an empty conversation exports its original session metadata and localized empty state [3.01ms]
+(pass) a source snapshot belonging to another session returns the explicit identity error [0.13ms]
+(pass) an invalid text Part returns its exact data field error [0.08ms]
+(pass) a message from another session returns its exact ownership error [0.04ms]
+(pass) duplicate message identities return the precise snapshot contract error [0.04ms]
+
+ 24 pass
+ 0 fail
+ 61 expect() calls
+Ran 24 tests across 1 file. [295.00ms]

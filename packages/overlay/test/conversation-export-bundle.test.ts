@@ -34,6 +34,33 @@ async function open(blob: Blob) {
   }
 }
 
+test("named download destinations preserve both caller names in a portable ZIP", async () => {
+  const first = resource("原包.zip", [0x50, 0x4b, 0, 255])
+  const second = { ...first.reference, filename: "复核 #1 (O'Brien)🙂%.zip" }
+  const references = [first.reference, second]
+  const urls = references.map(reference => `${reference.url}?${new URLSearchParams({ download: reference.filename })}`)
+  const original = snapshot([{ type: "text", text: urls.map((url, i) => `[交付${i + 1}](${url})`).join("\n\n") }])
+  expect(conversationAttachmentUrls(original, options.sessionID)).toEqual(urls)
+  const serverExport = conversationExport(original, { ...options, format: "markdown",
+    attachmentDestination: { kind: "server", url: "https://example.test/corvus" } })
+  const serverLinks: string[] = []
+  marked.walkTokens(marked.lexer(serverExport.text), token => { if (token.type === "link") serverLinks.push(token.href) })
+  expect(serverLinks.slice(0, 2)).toEqual(urls.map(url => `https://example.test/corvus${url}`))
+  const result = await createConversationBundle(original, options, references, async () => first.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json",
+      "attachments/1-原包.zip", "attachments/2-复核 #1 (O'Brien)🙂%.zip"])
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+    expect(JSON.parse(await zip.text("attachments.json"))).toEqual({ schemaVersion: 1, sessionID: options.sessionID,
+      files: references.map((reference, index) => ({ ...reference, path: zip.names[index + 3] })) })
+    for (const name of zip.names.slice(3)) expect(await zip.bytes(name)).toEqual(new Uint8Array(await first.blob.arrayBuffer()))
+    const tokens = marked.lexer(await zip.text("conversation.md")), links: string[] = []
+    marked.walkTokens(tokens, token => { if (token.type === "link") links.push(token.href) })
+    expect(links.slice(0, 2)).toEqual(zip.names.slice(3).map(name => name.split("/").map(encodeURIComponent).join("/")))
+  } finally { await zip.close() }
+})
+
 test("a real ZIP preserves files, relative Markdown references and every original record", async () => {
   const workbook = resource("交接 #1 [计划]+.xlsx", [0, 1, 2, 255])
   const image = resource("CON.png", [137, 80, 78, 71], "image/png")

@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [附件下载文件名保真](2026-11-30-attachment-download-name.md)
 - [北仓交接压缩包交付](2026-11-30-handoff-archive-delivery.md)
 - [多段转义串的行内代码呈现](2026-11-30-markdown-compound-escapes.md)
 - [后台命令终态回执](2026-11-29-background-command-receipt.md)

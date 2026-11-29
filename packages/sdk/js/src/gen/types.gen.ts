@@ -7215,6 +7215,10 @@ export type AttachmentGetData = {
   }
   query?: {
     /**
+     * Download the verified original bytes using this caller-owned filename. Cannot be combined with variant.
+     */
+    download?: string
+    /**
      * Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition.
      */
     variant?: string
@@ -7223,6 +7227,10 @@ export type AttachmentGetData = {
 }
 
 export type AttachmentGetErrors = {
+  /**
+   * Named downloads require the original attachment, without an image variant
+   */
+  400: unknown
   /**
    * Not found
    */

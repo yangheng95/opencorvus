@@ -1,0 +1,91 @@
+    Finished `release` profile [optimized] target(s) in 0.05s
+[1/2] START test/server/attachment-download.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+24 |     try {
+25 |       for (const filename of [original.filename!, alias.filename!]) {
+26 |         const response = await fetch(new URL(`${alias.url}?${new URLSearchParams({ download: filename })}`, server.url))
+27 |         expect({ status: response.status, mime: response.headers.get("content-type"),
+28 |           disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
+29 |           .toEqual({ status: 200, mime: "application/octet-stream",
+                ^
+error: expect(received).toEqual(expected)
+
+  {
+    "bytes": {
+      "data": [
+        80,
+        75,
+        0,
+        255,
+      ],
+      "type": "Buffer",
+    },
+-   "disposition": "attachment; filename*=UTF-8''%E5%A4%8D%E6%A0%B8%20%231%20%28O%27Brien%29%F0%9F%99%82%25.zip",
++   "disposition": "attachment; filename*=UTF-8''%E5%8E%9F%E5%8C%85.zip",
+    "mime": "application/octet-stream",
+    "status": 200,
+  }
+
+- Expected  - 1
++ Received  + 1
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\server\attachment-download.test.ts:29:12)
+(fail) named downloads preserve each caller filename and the canonical original receipt [1844.70ms]
+
+ 0 pass
+ 4 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [3.92s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\server\attachment-download.test.ts
+[1/2] DONE test/server/attachment-download.test.ts exit=1 duration=4.42s
+[2/2] START test/read-file-snapshot.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+53 |     for (const filename of names) {
+54 |       const filePath = path.join(project.path, filename)
+55 |       await fs.writeFile(filePath, bytes)
+56 |       const result = await reader.execute({ filePath, asAttachment: true }, ctx), source = reference(result)
+57 |       const downloadUrl = `${source.url}?${new URLSearchParams({ download: filename })}`
+58 |       expect(result.metadata).toMatchObject({ source: { filename }, downloadUrl })
+                                   ^
+error: expect(received).toMatchObject(expected)
+
+  {
+-   "downloadUrl": "/attachment/prj_hqmfkYkoBhBsI3yUStkv/ed13f7da0abb4cd28952e22cb41feb1ca15b39cb994e1883837644b04afb2a0f.zip?download=%E5%8E%9F%E5%8C%85.zip",
++   "lines": 0,
++   "loaded": [],
++   "preview": "File snapshot saved; contents have not been decoded.",
++   "readType": "binary",
+    "source": {
+      "filename": "原包.zip",
++     "mime": "application/zip",
++     "sha": "ed13f7da0abb4cd28952e22cb41feb1ca15b39cb994e1883837644b04afb2a0f",
++     "size": 3,
++     "url": "/attachment/prj_hqmfkYkoBhBsI3yUStkv/ed13f7da0abb4cd28952e22cb41feb1ca15b39cb994e1883837644b04afb2a0f.zip",
+    },
++   "totalLines": 0,
++   "truncated": false,
+  }
+
+- Expected  - 1
++ Received  + 10
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:58:31)
+(fail) an explicit renamed snapshot supplies its own named download action [1749.20ms]
+
+ 0 pass
+ 6 filtered out
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [2.63s]
+[2/2] DONE test/read-file-snapshot.test.ts exit=1 duration=2.74s
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+OpenCorvus failed test files (2):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\server\attachment-download.test.ts
+D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-kqINyT
+Physical/output settlement confirmed: true

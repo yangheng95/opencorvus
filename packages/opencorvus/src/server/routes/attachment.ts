@@ -7,7 +7,7 @@ import z from "zod"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { lazy } from "../../util/lazy"
-import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, AttachmentDownloadFilenameSchema, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
 import { NamedError } from "@opencorvus-ai/util/error"
 
@@ -54,17 +54,18 @@ const INLINE_SOURCE_MIMES = new Set([
 
 const OFFICE_SOURCE_MIMES = new Set(WORK_ARTIFACT_PROFILE_IDS.flatMap((id) => WorkArtifactProfileRegistry.require(id).mimeTypes))
 
-function attachmentHeaders(name: string, reference: AttachmentStore.Reference) {
+function attachmentHeaders(name: string, reference: AttachmentStore.Reference, downloadFilename?: string) {
   const mediaType = reference.mime.split(";", 1)[0]!.trim().toLowerCase()
-  const inline = INLINE_SOURCE_MIMES.has(mediaType)
-  const mime = inline || OFFICE_SOURCE_MIMES.has(mediaType) ? reference.mime : "application/octet-stream"
+  const passive = INLINE_SOURCE_MIMES.has(mediaType)
+  const inline = downloadFilename === undefined && passive
+  const mime = passive || OFFICE_SOURCE_MIMES.has(mediaType) ? reference.mime : "application/octet-stream"
   const disposition = inline ? "inline" : "attachment"
   const headers: Record<string, string> = {
     "content-type": mime,
     "content-length": String(reference.size),
     "cache-control": "public, max-age=31536000, immutable",
     "x-content-type-options": "nosniff",
-    "content-disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(reference.filename ?? name).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+    "content-disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(downloadFilename ?? reference.filename ?? name).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`,
   }
   return headers
 }
@@ -222,6 +223,7 @@ export const AttachmentRoutes = lazy(() =>
         operationId: "attachment.get",
         responses: {
           200: { description: "Attachment bytes" },
+          400: { description: "Named downloads require the original attachment, without an image variant" },
           404: { description: "Not found" },
           500: {
             description: "Image rendition generation or attachment storage failure",
@@ -236,6 +238,7 @@ export const AttachmentRoutes = lazy(() =>
       validator(
         "query",
         z.object({
+          download: AttachmentDownloadFilenameSchema.optional().meta({ description: "Download the verified original bytes using this caller-owned filename. Cannot be combined with variant." }),
           variant: z
             .string()
             .optional()
@@ -248,7 +251,8 @@ export const AttachmentRoutes = lazy(() =>
         if (!projectID || !name || name.includes("/") || name.includes("\\")) {
           return c.text("Not found", 404)
         }
-        const variant = c.req.valid("query").variant ?? ""
+        const { variant = "", download } = c.req.valid("query")
+        if (download !== undefined && variant) return c.json({ message: "Named downloads require the original attachment, without an image variant" }, 400)
         if (variant && variant !== ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
           if (variant !== AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT && variant !== AttachmentStore.IMAGE_PREVIEW_VARIANT) return c.text("Not found", 404)
           const sourceAbs = AttachmentStore.resolveAbsolute(projectID, name)
@@ -271,7 +275,7 @@ export const AttachmentRoutes = lazy(() =>
         }
         return new Response(snapshot.bytes as unknown as BodyInit, {
           status: 200,
-          headers: attachmentHeaders(name, snapshot.reference),
+          headers: attachmentHeaders(name, snapshot.reference, download),
         })
       },
     ),

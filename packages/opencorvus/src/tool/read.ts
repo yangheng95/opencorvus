@@ -1,5 +1,5 @@
 import z from "zod"
-import { ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
+import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
@@ -61,7 +61,7 @@ export const ReadToolParameters = z.object({
       "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path",
     ),
   asAttachment: z.boolean().describe(
-    "Save the complete original file bytes as an immutable project attachment and return its canonical download URL. Use to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply.",
+    "Save the complete original file bytes as an immutable project attachment, returning its canonical source and a downloadUrl that preserves this file's original filename. Use downloadUrl to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply.",
   ).optional(),
   offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed)").optional(),
   column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -202,15 +202,17 @@ export const ReadTool = Tool.define("read", {
         ? "Office source snapshot saved; contents have not been decoded."
         : "File snapshot saved; contents have not been decoded."
       const profile = office ? { profile: office.id } : {}
+      const download = params.asAttachment ? { downloadUrl: attachmentDownloadUrl(reference) } : {}
       return {
         title,
-        output: `${preview}\n${JSON.stringify({ ...profile, source: reference }, null, 2)}`,
+        output: `${preview}\n${JSON.stringify({ ...profile, source: reference, ...download }, null, 2)}`,
         metadata: {
           preview,
           truncated: false,
           loaded: instructions.map((i) => i.filepath),
           ...profile,
           source: reference,
+          ...download,
           ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
         },
         sources: [fileSource(source)],

@@ -1,4 +1,5 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
+import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { BlobReader, BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js"
 import { apiJson, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { artifactFilename } from "./artifact-export"
@@ -57,7 +58,8 @@ export async function createConversationBundle(
   if (references.length !== urls.length) throw new ConversationBundleError("ATTACHMENT_REFERENCE_INVALID", "references.length")
   let bytes = 0
   const files = references.map((reference, index) => {
-    if (!reference || typeof reference !== "object" || reference.url !== urls[index] || typeof reference.filename !== "string" || !reference.filename.trim() ||
+    const resource = parseAttachmentResourceUrl(urls[index]!)
+    if (!resource || !reference || typeof reference !== "object" || reference.url !== resource.url || typeof reference.filename !== "string" || !reference.filename.trim() ||
       typeof reference.mime !== "string" || !reference.mime.trim() || typeof reference.sha !== "string" || !/^[a-f0-9]{64}$/.test(reference.sha) ||
       !Number.isSafeInteger(reference.size) || reference.size < 0) {
       throw new ConversationBundleError("ATTACHMENT_REFERENCE_INVALID", urls[index]!)
@@ -66,9 +68,10 @@ export async function createConversationBundle(
     if (bytes > CONVERSATION_BUNDLE_LIMITS.bytes) {
       throw new ConversationBundleError("ATTACHMENT_BYTES_LIMIT", `${bytes}/${CONVERSATION_BUNDLE_LIMITS.bytes}`)
     }
-    return { ...reference, path: attachmentPath(reference, index) }
+    const named = resource.downloadFilename === undefined ? reference : { ...reference, filename: resource.downloadFilename }
+    return { ...named, path: attachmentPath(named, index) }
   })
-  const paths = new Map(files.map((file) => [file.url, file.path.split("/").map(encodeURIComponent).join("/")]))
+  const paths = new Map(files.map((file, index) => [urls[index]!, file.path.split("/").map(encodeURIComponent).join("/")]))
   const destination = { kind: "bundle" as const, paths }
   const markdown = conversationExport(exported, { ...options, attachmentDestination: destination, format: "markdown" })
   const original = conversationExport(exported, { ...options, attachmentDestination: destination, format: "json" })
@@ -116,7 +119,8 @@ export async function exportConversationBundle(
   const references: StoredAttachmentReference[] = []
   for (const url of urls) {
     request.signal.throwIfAborted()
-    references.push(await apiJson<StoredAttachmentReference>(`${url}/reference`, request))
+    const resource = parseAttachmentResourceUrl(url)!
+    references.push(await apiJson<StoredAttachmentReference>(`${resource.url}/reference`, request))
   }
   const file = await createConversationBundle(exported, options, references, (reference) =>
     artifactExportBlob({ ...reference, filename: attachmentDownloadFilename(reference) }, request), request.signal)

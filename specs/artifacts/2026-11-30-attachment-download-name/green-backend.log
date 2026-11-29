@@ -1,0 +1,71 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/4] START test/server/attachment-download.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) named downloads preserve each caller filename and the canonical original receipt [1839.54ms]
+(pass) a named passive original downloads with its media and variant combinations return their input error [1390.59ms]
+(pass) image generation reports its named HTTP failure while original bytes and storage failures retain their contracts [1219.83ms]
+(pass) image preview and thumbnail serve their raster profiles while preserving the canonical SVG [1415.77ms]
+(pass) canonical Office downloads preserve actual bytes, MIME and Unicode filenames over HTTP [1521.52ms]
+(pass) PDF stays inline and active SVG stays download-only with canonical names [1040.24ms]
+
+ 6 pass
+ 0 fail
+ 39 expect() calls
+Ran 6 tests across 1 file. [10.44s]
+[1/4] DONE test/server/attachment-download.test.ts exit=0 duration=11.04s
+[2/4] START test/read-file-snapshot.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) an explicit renamed snapshot supplies its own named download action [1687.13ms]
+(pass) an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename [1227.46ms]
+(pass) explicit opaque snapshots preserve malformed text bytes under Task authority %s [2263.92ms]
+(pass) explicit opaque snapshots preserve malformed text bytes under Task authority %s [2125.09ms]
+(pass) two Projects publish their own canonical snapshots in parallel [3567.09ms]
+(pass) a directory snapshot returns its explicit file-required error [1083.45ms]
+(pass) a snapshot column returns the existing binary-input error contract [1565.74ms]
+
+ 7 pass
+ 0 fail
+ 30 expect() calls
+Ran 7 tests across 1 file. [14.35s]
+[2/4] DONE test/read-file-snapshot.test.ts exit=0 duration=14.48s
+[3/4] START test/attachment-media-identity.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) a published intact original retains its media receipt through conflict and byte repair [3479.48ms]
+(pass) a published missing original retains its media receipt through conflict and byte repair [2606.14ms]
+(pass) a published damaged original retains its media receipt through conflict and byte repair [3245.15ms]
+(pass) zero-byte originals keep their published media identity and deduplicate [4541.89ms]
+(pass) parallel deduplication, conflicting publication and verified reading share the original receipt [3985.30ms]
+(pass) each Project publishes and reads its own media identity for identical original bytes [8257.93ms]
+
+ 6 pass
+ 0 fail
+ 29 expect() calls
+Ran 6 tests across 1 file. [27.20s]
+[3/4] DONE test/attachment-media-identity.test.ts exit=0 duration=27.35s
+[4/4] START test/read-office-source-reference.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module 'D:\myhexin-local\opencorvus\packages\opencorvus\test\read-office-source-reference.test.ts' from 'D:\myhexin-local\opencorvus\packages\opencorvus\test\isolated-test-entry.test.ts'
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file. [1.93s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\read-office-source-reference.test.ts
+[4/4] DONE test/read-office-source-reference.test.ts exit=1 duration=2.51s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\read-office-source-reference.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-oBsFXr
+Physical/output settlement confirmed: true

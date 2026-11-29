@@ -24777,6 +24777,16 @@
         "operationId": "attachment.get",
         "parameters": [
           {
+            "description": "Download the verified original bytes using this caller-owned filename. Cannot be combined with variant.",
+            "in": "query",
+            "name": "download",
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "description": "Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition.",
             "in": "query",
             "name": "variant",
@@ -24804,6 +24814,9 @@
         "responses": {
           "200": {
             "description": "Attachment bytes"
+          },
+          "400": {
+            "description": "Named downloads require the original attachment, without an image variant"
           },
           "404": {
             "description": "Not found"

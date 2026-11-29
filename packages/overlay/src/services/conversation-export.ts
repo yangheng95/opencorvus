@@ -5,6 +5,7 @@ import { Lexer } from "marked"
 import { decodeHTMLStrict } from "entities"
 import { artifactFilename, markdownResourceReference } from "./artifact-export"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
+import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
 export { ConversationExportError } from "./conversation-snapshot"
@@ -73,7 +74,7 @@ function storedAttachmentDestinations(text: string) {
     const link = Lexer.lexInline(`[resource](${destination})`)[0]
     if (link?.type !== "link") continue
     const href = decodeHTMLStrict(link.href)
-    if (!isStoredAttachmentUrl(href)) continue
+    if (!parseAttachmentResourceUrl(href)) continue
     destinations.push({ from, to, url: href })
   }
   return destinations

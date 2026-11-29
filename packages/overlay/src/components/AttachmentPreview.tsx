@@ -40,7 +40,7 @@ export function AttachmentPreviewHost() {
     setLoading(false)
     if (!entry?.open || !current()) return
     if (entry.reference) {
-      setReference(entry.reference)
+      setReference({ ...entry.reference, filename: entry.downloadFilename ?? entry.reference.filename })
       return
     }
     const controller = new AbortController()
@@ -52,7 +52,7 @@ export function AttachmentPreviewHost() {
       if (controller.signal.aborted) return
       const restoreFocus = origin && (document.activeElement === origin ||
         (!origin.isConnected && document.activeElement === document.body))
-      setReference(value)
+      setReference({ ...value, filename: entry.downloadFilename ?? value.filename })
       setError(undefined)
       if (restoreFocus) closeButton?.focus({ preventScroll: true })
     }).catch((failure) => {

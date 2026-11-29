@@ -929,6 +929,7 @@ export class Attachment extends HeyApiClient {
     parameters: {
       projectID: string
       name: string
+      download?: string
       variant?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -940,6 +941,7 @@ export class Attachment extends HeyApiClient {
           args: [
             { in: "path", key: "projectID" },
             { in: "path", key: "name" },
+            { in: "query", key: "download" },
             { in: "query", key: "variant" },
           ],
         },

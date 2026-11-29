@@ -1,0 +1,18 @@
+{
+  "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+  "files": [
+    {
+      "path": "handoff_delivery_20261130/北仓交接包.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_delivery_20261130/交接说明.md",
+      "bytes": 4968
+    },
+    {
+      "path": "handoff_delivery_20261130/北仓交接包（复核版）.zip",
+      "bytes": 8423
+    }
+  ],
+  "decision": "keep actual deliverables and their Source targets; snapshot in private scratch for future protection"
+}

@@ -26,7 +26,7 @@ import {
   type FileReference,
 } from "./file-reference"
 import { iconHtml } from "./icon-html"
-import { isStoredAttachmentUrl } from "./attachment-resource"
+import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { imagePreviewTriggerHtmlAttributes } from "./image-preview-trigger"
 import { localeTag, t } from "./i18n"
 import { decodeMarkdownFilePath } from "./server-path"
@@ -208,7 +208,7 @@ marked.use({
       const href = safeMarkdownHref(token.href)
       if (!href) return label
       const title = token.title ? ` title="${escapeAttr(token.title)}"` : ""
-      if (isStoredAttachmentUrl(href)) {
+      if (parseAttachmentResourceUrl(href)) {
         return `<a href="#"${title} data-api-resource-url="${escapeAttr(href)}">${label}</a>`
       }
       const external = isHttpUrl(href) ? ` target="_blank" rel="noopener noreferrer"` : ""

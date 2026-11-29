@@ -1,0 +1,23 @@
+{
+  "status": "preserved",
+  "paths": [
+    "CHANGELOG.md",
+    "bun.lock",
+    "packages/channel-config/package.json",
+    "packages/channel-runtime/package.json",
+    "packages/opencorvus/native/process-supervisor/Cargo.lock",
+    "packages/opencorvus/native/process-supervisor/Cargo.toml",
+    "packages/opencorvus/package.json",
+    "packages/overlay/package.json",
+    "packages/overlay/src-tauri/Cargo.lock",
+    "packages/overlay/src-tauri/Cargo.toml",
+    "packages/overlay/src-tauri/tauri.conf.json",
+    "packages/plugin/package.json",
+    "packages/sdk/js/package.json",
+    "packages/transport-protocol/package.json",
+    "packages/util/package.json"
+  ],
+  "observedVersion": "0.1.57",
+  "decision": "external working edits observed after candidate build; do not restore, stage, release, or claim them as this batch",
+  "headAtObservation": "834ee8dd20a0ad97a8c4fff7c9237cb1d706402b"
+}

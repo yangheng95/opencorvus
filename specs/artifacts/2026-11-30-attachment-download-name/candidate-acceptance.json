@@ -1,0 +1,74 @@
+{
+  "status": "passed",
+  "messages": 82,
+  "original79Messages": "exact all records",
+  "tools": [
+    {
+      "tool": "read",
+      "input": {
+        "filePath": "handoff_delivery_20261130/北仓交接包（复核版）.zip",
+        "asAttachment": true
+      },
+      "source": {
+        "sha": "49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+        "mime": "application/zip",
+        "size": 8423,
+        "filename": "北仓交接包（复核版）.zip"
+      },
+      "downloadUrl": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip?download=%E5%8C%97%E4%BB%93%E4%BA%A4%E6%8E%A5%E5%8C%85%EF%BC%88%E5%A4%8D%E6%A0%B8%E7%89%88%EF%BC%89.zip"
+    }
+  ],
+  "canonicalReference": {
+    "sha": "49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+    "mime": "application/zip",
+    "size": 8423,
+    "filename": "北仓交接包.zip"
+  },
+  "namedHttp": {
+    "status": 200,
+    "bytes": 8423,
+    "headers": {
+      "content-type": "application/octet-stream",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E4%BA%A4%E6%8E%A5%E5%8C%85%EF%BC%88%E5%A4%8D%E6%A0%B8%E7%89%88%EF%BC%89.zip",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "f1c48ee1-3972-490b-8d04-64a8ffb56e3f",
+      "date": "Sun, 29 Nov 2026 17:20:08 GMT",
+      "content-length": "8423"
+    }
+  },
+  "nativeFileName": "北仓交接包（复核版）.zip",
+  "nativeBytes": 8423,
+  "bundle": {
+    "nativeBytes": 1007700,
+    "members": 5,
+    "allMessages": 82,
+    "selectedFiles": [
+      {
+        "sha": "49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+        "mime": "application/zip",
+        "size": 8423,
+        "filename": "北仓交接包.zip",
+        "path": "attachments/1-北仓交接包.zip"
+      },
+      {
+        "sha": "49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+        "mime": "application/zip",
+        "size": 8423,
+        "filename": "北仓交接包（复核版）.zip",
+        "path": "attachments/2-北仓交接包（复核版）.zip"
+      }
+    ],
+    "selectedOriginalBytes": true,
+    "messageRecords": "exact public snapshot",
+    "relativeMarkdownDestinations": "exact ZIP members",
+    "fullArchiveRetainedPrivately": true
+  },
+  "actualReadDeclaration": "accurate Sol streaming, named URL instruction present"
+}
