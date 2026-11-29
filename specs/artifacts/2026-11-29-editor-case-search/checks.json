@@ -1,0 +1,66 @@
+{
+  "status": "passed",
+  "focusedTextAlgorithmTests": {
+    "command": "bun test ./test/search-cursor.test.ts",
+    "cwd": "packages/overlay",
+    "baseline": {
+      "chunk": "b320c3",
+      "exitCode": 1,
+      "passed": 6,
+      "failed": 6,
+      "assertions": 472
+    },
+    "final": {
+      "chunk": "581b23",
+      "exitCode": 0,
+      "passed": 12,
+      "failed": 0,
+      "assertions": 3042
+    },
+    "scope": "real EditorState and public SearchQuery cursors; no view, DOM, component or browser automation"
+  },
+  "nodeInstalledEntries": {
+    "chunk": "8b8925",
+    "exitCode": 0,
+    "details": "installed-node-facts.json"
+  },
+  "overlayTypes": {
+    "originalExec": 37527,
+    "joinChunk": "179fce",
+    "exitCode": 0
+  },
+  "nodeViteBuild": {
+    "originalExec": 45522,
+    "joinChunk": "3dccd1",
+    "exitCode": 0,
+    "durationSeconds": 48.57
+  },
+  "rendererAndI18n": {
+    "chunk": "4cef2a",
+    "exitCode": 0,
+    "assignments": 1,
+    "declaredGlobals": 1,
+    "locales": 2,
+    "keys": 3467
+  },
+  "docsAndArchitecture": {
+    "chunk": "e077d4",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "documents": 20
+  },
+  "frozenInstall": {
+    "chunk": "5c82b5",
+    "exitCode": 0,
+    "packageVersion": "6.7.1",
+    "packageAndLock": "four original files unchanged"
+  },
+  "visual": "19 actual desktop screenshots personally reviewed; 17 final and two intermediate frames; real file, read-only code and both Diff panes",
+  "provider": "11 exact gpt-6.1-sol streaming requests; all HTTP 200 and EOF",
+  "protectionAndRetirement": {
+    "chunk": "880331",
+    "exitCode": 0,
+    "details": "runtime-retirement.json"
+  }
+}

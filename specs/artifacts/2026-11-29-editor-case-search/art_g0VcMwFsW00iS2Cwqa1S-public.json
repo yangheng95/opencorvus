@@ -1,0 +1,17 @@
+{
+  "id": "art_g0VcMwFsW00iS2Cwqa1S",
+  "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+  "messageID": "msg_g0VcMwEHq00rSdhauXjb",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "交接建议差异（仅供审核）",
+    "renderer": "diff@1",
+    "language": "plaintext",
+    "original": "交接标识：İ-🙂-ΟΣ\n原始字段：N07\n待补数据：第8行真实原始金额\n字面符号：[A+B].*?",
+    "modified": "交接标识：İ-🙂-ΟΣ\n原始字段：N07\n待补数据：先取得第8行真实原始金额，再继续核对\n字面符号：[A+B].*?",
+    "originalLabel": "已读原文",
+    "modifiedLabel": "交接建议（未写回）"
+  },
+  "timeCreated": 1795959314176,
+  "timeUpdated": 1795959314176
+}

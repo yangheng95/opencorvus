@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "conversation": {
+    "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "naturalMessages": 29,
+    "priorMessagesExactlyRetained": 25,
+    "tools": {
+      "read": 7,
+      "publish_interactive_artifact": 2
+    },
+    "finish": "stop",
+    "lastAnswer": "已发表只读代码作品，保留完整四行原文；差异作品仅展示第三行的建议修改，供接班同事对照审核，其余标识和符号均保持原样。\n\n这只是交接建议，未写回文件、未执行脚本、未委派；N07 仍待补充第8行真实原始金额。"
+  },
+  "originalFile": {
+    "bytes": 112,
+    "diskAndPublicRead": "exact original including terminal LF"
+  },
+  "artifacts": [
+    {
+      "id": "art_g0VcMwEGD006gEagBANs",
+      "renderer": "code@1",
+      "source": "all four original lines exact; artifact omits source file terminal LF",
+      "editable": false
+    },
+    {
+      "id": "art_g0VcMwFsW00iS2Cwqa1S",
+      "renderer": "diff@1",
+      "original": "all four original lines exact; artifact omits source file terminal LF",
+      "modified": "only third line changed to the requested review proposal"
+    }
+  ],
+  "draft": "original archive time, saved request and zero Tasks unchanged",
+  "visualReview": "19 real desktop captures personally reviewed; 17 final evidence and two explicitly retained intermediate frames, file modes and original position, temporary unsaved replacement and undo, real read-only code and both Diff panes",
+  "limits": [
+    "The editor retains native NFKD before pinned simple case folding; this includes compatibility equivalences beyond plain literal substring search.",
+    "Regular expressions retain native JavaScript matching rules rather than using the literal-search fold.",
+    "ResourceTextPreview and Notebook share the same code path but were not separately exercised on the desktop this batch.",
+    "Model-created code and diff preserve all four source lines but omit the terminal LF; these review artifacts are not claimed as byte-identical file copies."
+  ]
+}

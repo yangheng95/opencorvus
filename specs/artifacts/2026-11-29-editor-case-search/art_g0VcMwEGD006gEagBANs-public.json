@@ -1,0 +1,16 @@
+{
+  "id": "art_g0VcMwEGD006gEagBANs",
+  "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+  "messageID": "msg_g0VcMwCIZ00a8rp2EmBh",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "交接标注四行原文（只读）",
+    "renderer": "code@1",
+    "language": "plaintext",
+    "source": "交接标识：İ-🙂-ΟΣ\n原始字段：N07\n待补数据：第8行真实原始金额\n字面符号：[A+B].*?",
+    "filename": "原文查找-ΟΣ.txt",
+    "editable": false
+  },
+  "timeCreated": 1795959307957,
+  "timeUpdated": 1795959307957
+}

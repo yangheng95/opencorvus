@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "version": "6.7.1",
+  "preparedWith": "Bun 1.4.3 patch",
+  "committedWith": "Bun 1.4.3 patch --commit node_modules/@codemirror/search",
+  "packageAndLockBytes": "all four exact original",
+  "files": [
+    {
+      "file": "index.js",
+      "actualInstalledEqualsPrepared": true,
+      "previousBehaviorDiffFile": "installed-index.js.diff"
+    },
+    {
+      "file": "index.cjs",
+      "actualInstalledEqualsPrepared": true,
+      "previousBehaviorDiffFile": "installed-index.cjs.diff"
+    },
+    {
+      "file": "index.d.ts",
+      "actualInstalledEqualsPrepared": true,
+      "previousBehaviorDiffFile": "installed-index.d.ts.diff"
+    },
+    {
+      "file": "index.d.cts",
+      "actualInstalledEqualsPrepared": true,
+      "previousBehaviorDiffFile": "installed-index.d.cts.diff"
+    }
+  ]
+}

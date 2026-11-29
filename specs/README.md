@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [编辑器查找大小写与原文定位](records/2026-11/2026-11-29-editor-case-search.md)
 - [文件定位大小写与原始路径](records/2026-11/2026-11-29-file-case-search.md)
 - [本地文字搜索大小写与来源定位](records/2026-11/2026-11-29-local-case-search.md)
 - [Unicode 工作搜索与归档恢复](records/2026-11/2026-11-29-archive-recovery.md)

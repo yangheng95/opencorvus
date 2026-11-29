@@ -1,0 +1,67 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run271",
+      "originalExecHandle": 9938,
+      "actualJoinChunk": "9c446e",
+      "joinedExitCode": 0,
+      "processID": 14156,
+      "port": 49502,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 5,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run272",
+      "originalExecHandle": 84377,
+      "actualJoinChunk": "357529",
+      "joinedExitCode": 0,
+      "processID": 22600,
+      "port": 51726,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 6,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 11,
+  "protectedRows": 6854,
+  "protectedFiles": 23,
+  "oldArtifacts": 93,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 99,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInput": {
+    "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\原文查找-ΟΣ.txt",
+    "filename": "原文查找-ΟΣ.txt",
+    "bytes": 112,
+    "initiallyAbsent": true,
+    "originalFileID": "7599824377968153"
+  },
+  "ownedInputRetired": "creation identity and exact original bytes checked before exact file unlink",
+  "ownedConversation": "active, 29 natural messages, exact baseline 25 and saved Sources retained; two naturally published review artifacts retained",
+  "ownedDraft": "archived, exact request, zero Tasks and messages",
+  "visual": "19 real desktop captures personally reviewed: 17 final evidence and two retained intermediate frames; both owned tabs closed",
+  "dependencies": "four package/lock byte snapshots and October index unchanged; existing search patch intentionally extended with four declared package files",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "limits": [
+    "The editor retains native NFKD before pinned simple case folding; this includes compatibility equivalences beyond plain literal substring search.",
+    "Regular expressions retain native JavaScript matching rules rather than using the literal-search fold.",
+    "ResourceTextPreview and Notebook share the same code path but were not separately exercised on the desktop this batch.",
+    "Model-created code and diff preserve all four source lines but omit the terminal LF; these review artifacts are not claimed as byte-identical file copies."
+  ]
+}

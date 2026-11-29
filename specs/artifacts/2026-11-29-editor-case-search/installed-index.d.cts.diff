@@ -1,0 +1,16 @@
+--- previous/index.d.cts
++++ current/index.d.cts
+@@ -190,6 +190,13 @@
+     */
+     caseSensitive?: boolean;
+     /**
++    Case folding for case-insensitive string queries, after NFKD normalization.
++    Called on the entire query and on individual document code points, so this
++    function must be independent of surrounding characters. Defaults to toLowerCase.
++    Regular expressions and case-sensitive queries keep their own matching rules.
++    */
++    caseFold?: (text: string) => string;
++    /**
+     Whether to treat string searches literally by default (defaults to false).
+     */
+     literal?: boolean;

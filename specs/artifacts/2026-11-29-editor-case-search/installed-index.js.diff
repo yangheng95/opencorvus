@@ -1,0 +1,28 @@
+--- previous/index.js
++++ current/index.js
+@@ -549,6 +549,7 @@
+             literal: false,
+             regexp: false,
+             wholeWord: false,
++            caseFold: text => text.toLowerCase(),
+             createPanel: view => new SearchPanel(view),
+             scrollToMatch: range => EditorView.scrollIntoView(range)
+         });
+@@ -634,7 +635,7 @@
+         test = stringWordTest(state.doc, state.charCategorizer(state.selection.main.head));
+     if (spec.test)
+         test = wrapStringTest(spec.test, state, test);
+-    return new SearchCursor(state.doc, spec.unquoted, from, to, spec.caseSensitive ? undefined : x => x.toLowerCase(), test);
++    return new SearchCursor(state.doc, spec.unquoted, from, to, spec.caseSensitive ? undefined : state.facet(searchConfigFacet).caseFold, test);
+ }
+ function stringWordTest(doc, categorizer) {
+     return (from, to, buf, bufPos) => {
+@@ -789,6 +790,8 @@
+         return new SearchState(defaultQuery(state).create(), null);
+     },
+     update(value, tr) {
++        if (tr.startState.facet(searchConfigFacet).caseFold != tr.state.facet(searchConfigFacet).caseFold)
++            value = new SearchState(value.query, value.panel);
+         for (let effect of tr.effects) {
+             if (effect.is(setSearchQuery))
+                 value = new SearchState(effect.value.create(), value.panel);

@@ -1462,6 +1462,15 @@ panel closure retires the direction's result in the same editor.
 Regular expression anchors and lookarounds see the original line or document
 text. Directional and viewport bounds filter eligible match ranges while
 retaining the surrounding source text for the expression.
+All code surfaces, including both Diff panes, configure literal case-insensitive
+search through the shared editor extensions with the pinned Unicode simple fold.
+The registered CodeMirror search patch exposes a `caseFold` search configuration;
+its existing string cursor applies the current state policy after its NFKD
+normalization to both the query and source code points. The query remains the
+original user input, and the cursor retains original UTF-16 ranges and precision
+for expanded characters. Case-sensitive, whole-word and regular expression
+options retain their native rules. Reconfiguring the fold refreshes the same
+search state without rewriting its query or creating another matcher.
 Explicit file links activated inside that Preview resolve relative paths from
 the current document's parent, using the existing server-path primitives and
 selectedFileTarget identity. Absolute paths keep their existing meaning. The

@@ -16,10 +16,12 @@
 // contributing everything else it brings.
 
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
+import { search } from "@codemirror/search"
 import { RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state"
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 
 /** Where a reveal should land once the document is known. */
 export interface CodeEditorRevealTarget {
@@ -215,7 +217,7 @@ const overlayEditorTheme = EditorView.theme({
   },
 })
 
-/** Theme, syntax palette and citation-band state for every overlay code surface. */
+/** Theme, syntax palette, literal search policy and citation-band state for every overlay code surface. */
 export function overlayCodeEditorExtensions(): Extension[] {
-  return [overlayEditorTheme, syntaxHighlighting(overlayHighlightStyle), revealedLines]
+  return [overlayEditorTheme, syntaxHighlighting(overlayHighlightStyle), revealedLines, search({ caseFold: unicodeSimpleCaseFold })]
 }

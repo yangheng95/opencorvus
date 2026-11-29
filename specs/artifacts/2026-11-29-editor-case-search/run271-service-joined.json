@@ -1,0 +1,13 @@
+{
+  "originalExec": 9938,
+  "joinChunk": "9c446e",
+  "exitCode": 0,
+  "tabClosed": "241806008",
+  "requests": 5,
+  "memory": {
+    "revision": 98,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  }
+}

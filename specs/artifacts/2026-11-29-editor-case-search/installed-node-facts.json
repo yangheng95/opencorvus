@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "node": "v25.7.0",
+  "packageVersion": "6.7.1",
+  "source": "actual installed ESM/CJS public SearchQuery and EditorState; actual published shared util module",
+  "results": [
+    {
+      "kind": "ESM",
+      "pairs": 1512,
+      "queries": 3024
+    },
+    {
+      "kind": "CJS",
+      "pairs": 1512,
+      "queries": 3024
+    }
+  ]
+}

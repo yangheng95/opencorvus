@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [编辑器查找大小写与原文定位证据](2026-11-29-editor-case-search/README.md)
 - [文件定位大小写与原始路径证据](2026-11-29-file-case-search/README.md)
 - [本地文字搜索大小写与来源定位证据](2026-11-29-local-case-search/README.md)
 - [Unicode 工作搜索与归档恢复证据](2026-11-29-archive-recovery/README.md)

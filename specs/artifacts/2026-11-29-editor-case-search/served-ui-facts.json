@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "label": "run272",
+  "script": "./assets/main-CSQVuH1Y.js",
+  "bytes": 2673918,
+  "identity": "actual served immutable asset bytes equal current Node Vite output",
+  "meaning": "loading evidence; visual functionality separately checked on native page"
+}
