@@ -301,6 +301,10 @@
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   vertical-align: top;
 }
+.md-content :is(th, td):is([align="right"], [align="center"]),
+.msg-text :is(th, td):is([align="right"], [align="center"]) {
+  min-inline-size: 8ch;
+}
 .md-content :is(th, td):not([align]),
 .msg-text :is(th, td):not([align]) {
   text-align: left;

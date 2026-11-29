@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Markdown宽表阅读密度](records/2026-11/2026-11-30-markdown-table-density.md)
 - [北仓接手简报真实交付](records/2026-11/2026-11-30-handoff-presentation-delivery.md)
 - [PDF内联阅读密度](records/2026-11/2026-11-30-pdf-inline-reading-density.md)
 - [项目记忆提示本地化](records/2026-11/2026-11-30-project-memory-notice-localization.md)

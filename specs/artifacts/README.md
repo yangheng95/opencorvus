@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Markdown宽表阅读密度证据](2026-11-30-markdown-table-density/README.md)
 - [北仓接手简报交付证据](2026-11-30-handoff-presentation-delivery/README.md)
 - [PDF内联阅读密度证据](2026-11-30-pdf-inline-reading-density/README.md)
 - [项目记忆提示本地化证据](2026-11-30-project-memory-notice-localization/README.md)

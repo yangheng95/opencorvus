@@ -1,0 +1,211 @@
+{
+  "status": "passed",
+  "messages": [
+    {
+      "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+      "messages": 53,
+      "identity": "exact all original natural message objects"
+    },
+    {
+      "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+      "messages": 113,
+      "identity": "exact all original natural message objects"
+    },
+    {
+      "sessionID": "ses_hfVjKsYYPzBiP1RBfqf8",
+      "messages": 23,
+      "identity": "exact all original natural message objects"
+    }
+  ],
+  "protectedMemoryRows": {
+    "memory_file": 12,
+    "memory_chunk": 18
+  },
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "canonicalResources": [
+    {
+      "reference": {
+        "sha": "92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4.docx",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 7220,
+        "filename": "北仓接手核对清单.docx"
+      },
+      "httpStatus": 200,
+      "bytes": 7220,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9.pdf",
+        "mime": "application/pdf",
+        "size": 101555,
+        "filename": "北仓接手核对清单-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 101555,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05.docx",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 7221,
+        "filename": "北仓接手核对清单（宽列版）.docx"
+      },
+      "httpStatus": 200,
+      "bytes": 7221,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "4a5477b40b6a1d844d461310cc9cc98c2a592285de5dd2f8309b85b6c29b1a09",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4a5477b40b6a1d844d461310cc9cc98c2a592285de5dd2f8309b85b6c29b1a09.pdf",
+        "mime": "application/pdf",
+        "size": 101587,
+        "filename": "北仓接手核对清单（宽列版）-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 101587,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "page": 1,
+        "sha": "d598e7f62eb11a14d6affebb2d44f99e6daaa6b6e274865fd7af302560dc3000",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d598e7f62eb11a14d6affebb2d44f99e6daaa6b6e274865fd7af302560dc3000.png",
+        "mime": "image/png",
+        "size": 135168,
+        "filename": "docx-page-1.png"
+      },
+      "httpStatus": 200,
+      "bytes": 135168,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+        "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "size": 5656,
+        "filename": "北仓接手记录表.xlsx"
+      },
+      "httpStatus": 200,
+      "bytes": 5656,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+        "mime": "application/pdf",
+        "size": 483166,
+        "filename": "北仓接手记录表-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 483166,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "page": 1,
+        "sha": "f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png",
+        "mime": "image/png",
+        "size": 115320,
+        "filename": "xlsx-page-1.png"
+      },
+      "httpStatus": 200,
+      "bytes": 115320,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+        "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "size": 17042,
+        "filename": "北仓接手简报.pptx"
+      },
+      "httpStatus": 200,
+      "bytes": 17042,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "1f2662172a56d0a67de8b046e9a27040b8a02bf06e9c2fcaf29dc0756d3b684e",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/1f2662172a56d0a67de8b046e9a27040b8a02bf06e9c2fcaf29dc0756d3b684e.png",
+        "mime": "image/png",
+        "size": 120317,
+        "filename": "slide-1.png"
+      },
+      "httpStatus": 200,
+      "bytes": 120317,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "42cfe8108c0aa698b2413c2d34c45d9db648a3444c5261941346ce034036c47a",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/42cfe8108c0aa698b2413c2d34c45d9db648a3444c5261941346ce034036c47a.png",
+        "mime": "image/png",
+        "size": 143232,
+        "filename": "slide-2.png"
+      },
+      "httpStatus": 200,
+      "bytes": 143232,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "51e7e8bbfe68c3f5e442fabc0b448e28f760bcbf2c4674e68e13ebcc520c4831",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/51e7e8bbfe68c3f5e442fabc0b448e28f760bcbf2c4674e68e13ebcc520c4831.png",
+        "mime": "image/png",
+        "size": 181277,
+        "filename": "slide-3.png"
+      },
+      "httpStatus": 200,
+      "bytes": 181277,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "56909a6e17f9ca29899c15c81dddae36037553736c5a324549d2b996575bbb09",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/56909a6e17f9ca29899c15c81dddae36037553736c5a324549d2b996575bbb09.png",
+        "mime": "image/png",
+        "size": 146652,
+        "filename": "slide-4.png"
+      },
+      "httpStatus": 200,
+      "bytes": 146652,
+      "identity": "exact original bytes"
+    }
+  ],
+  "projectDeliverables": 5,
+  "nativeDownloads": 18,
+  "referencePDFs": [
+    {
+      "filename": "fit-page-handbook.pdf",
+      "bytes": 7355
+    },
+    {
+      "filename": "整页阅读结算合册.pdf",
+      "bytes": 357419
+    }
+  ],
+  "newBusinessMessages": 0,
+  "servedUI": {
+    "filename": "main-DIsO9T78.js",
+    "bytes": 2675765,
+    "identity": "exact Node build bytes"
+  },
+  "visual": "passed final scoped reading policy; rejected global8ch retained separately",
+  "visualReview": "visual-review.json"
+}

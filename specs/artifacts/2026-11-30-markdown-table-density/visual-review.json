@@ -1,0 +1,43 @@
+{
+  "status": "personally_reviewed",
+  "baselineAccepted": [
+    "run303-initial.jpg",
+    "run303-wide-table-right.jpg",
+    "run303-old-top-stable.jpg"
+  ],
+  "rejectedCandidateEvidence": [
+    "run304-wide-table-start.jpg",
+    "run304-three-column-readable.jpg"
+  ],
+  "finalAccepted": [
+    "run305-wide-table-complete.jpg",
+    "run305-three-column-stable.jpg",
+    "run305-local-reading-top.jpg",
+    "run305-local-reading-keyboard-stable.jpg",
+    "run305-local-reading-pointer-return.jpg"
+  ],
+  "otherFrames": {
+    "run303-guide-initial.jpg": "actual guide lacks table; not table acceptance",
+    "run303-guide-bottom.jpg": "actual guide lacks table; not table acceptance",
+    "run303-three-column-start.jpg": "older conversation middle; not target table",
+    "run303-old-conversation-top.jpg": "virtual list paint transition; excluded",
+    "run304-three-column-start.jpg": "conversation middle; not target table",
+    "run304-three-column-stable.jpg": "only start of target table visible; use readable frame for regression",
+    "run305-three-column-restored.jpg": "conversation middle; not target table",
+    "run305-local-reading-keyboard-end.jpg": "native smooth-scroll intermediate; use subsequent stable frame"
+  },
+  "observations": [
+    "Final actual8column table all visible in same760px message budget, including four native identities and full excerpt column.",
+    "Default old3column table retains12ch code-label width; fourChinesecharacters record-id label restored to one line.",
+    "Local reading document clearly labeled as manual QA input, not business evidence or model output.",
+    "380px file panel shows left/right/center short-table alignment and readable Chinese prose beside long ordinary links.",
+    "Native table focus visible;12 actual Right keys reach final description column after native scroll settles; Tab leaves to next table; actual pointer horizontal gesture returns original full identifier.",
+    "Authored-right long Chinese prose grows and wraps normally;8ch is minimum, not fixed width."
+  ],
+  "limits": [
+    "No mobile/tablet scope.",
+    "First candidate overall screenshot1707x825 differs from baseline/final2559x1305; target message budget stays760px, no whole-window pixel comparison.",
+    "No link activation performed in this CSS-only batch; source destinations unchanged.",
+    "Six Sol streams are real credential/model preflights; no new business model task."
+  ]
+}

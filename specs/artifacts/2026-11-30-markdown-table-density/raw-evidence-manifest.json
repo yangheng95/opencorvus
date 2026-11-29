@@ -1,0 +1,214 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 451
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 7456
+    },
+    {
+      "name": "run304-rejected-candidate.json",
+      "bytes": 7462
+    },
+    {
+      "name": "run305-data-acceptance.json",
+      "bytes": 7324
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 767
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1036
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2481
+    },
+    {
+      "name": "owned-reading-file-retired.json",
+      "bytes": 195
+    },
+    {
+      "name": "table-density-reading-cases.md",
+      "bytes": 1340
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 525
+    },
+    {
+      "name": "run304-before-ui-facts.json",
+      "bytes": 533
+    },
+    {
+      "name": "run305-before-ui-facts.json",
+      "bytes": 533
+    },
+    {
+      "name": "facts-run303.json",
+      "bytes": 192
+    },
+    {
+      "name": "facts-run304.json",
+      "bytes": 192
+    },
+    {
+      "name": "facts-run305.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run305.json",
+      "bytes": 14650
+    },
+    {
+      "name": "reference-facts-run305.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run303.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run304.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run305.json",
+      "bytes": 977
+    },
+    {
+      "name": "run303-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run304-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run305-original-handle.json",
+      "bytes": 77
+    },
+    {
+      "name": "overlay-typecheck.txt",
+      "bytes": 16
+    },
+    {
+      "name": "ui-build.txt",
+      "bytes": 55282
+    },
+    {
+      "name": "ui-build-final.txt",
+      "bytes": 55282
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 3358
+    },
+    {
+      "name": "check-ui-runtime.py",
+      "bytes": 1865
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 1564
+    },
+    {
+      "name": "finish.py",
+      "bytes": 14157
+    },
+    {
+      "name": "run303-guide-bottom.jpg",
+      "bytes": 324181
+    },
+    {
+      "name": "run303-guide-initial.jpg",
+      "bytes": 312749
+    },
+    {
+      "name": "run303-initial.jpg",
+      "bytes": 168354
+    },
+    {
+      "name": "run303-old-conversation-top.jpg",
+      "bytes": 81272
+    },
+    {
+      "name": "run303-old-top-stable.jpg",
+      "bytes": 200710
+    },
+    {
+      "name": "run303-three-column-start.jpg",
+      "bytes": 180723
+    },
+    {
+      "name": "run303-wide-table-right.jpg",
+      "bytes": 178366
+    },
+    {
+      "name": "run304-three-column-readable.jpg",
+      "bytes": 118611
+    },
+    {
+      "name": "run304-three-column-stable.jpg",
+      "bytes": 116929
+    },
+    {
+      "name": "run304-three-column-start.jpg",
+      "bytes": 110183
+    },
+    {
+      "name": "run304-wide-table-start.jpg",
+      "bytes": 113240
+    },
+    {
+      "name": "run305-local-reading-keyboard-end.jpg",
+      "bytes": 251341
+    },
+    {
+      "name": "run305-local-reading-keyboard-stable.jpg",
+      "bytes": 254836
+    },
+    {
+      "name": "run305-local-reading-pointer-return.jpg",
+      "bytes": 249286
+    },
+    {
+      "name": "run305-local-reading-top.jpg",
+      "bytes": 252067
+    },
+    {
+      "name": "run305-three-column-restored.jpg",
+      "bytes": 200121
+    },
+    {
+      "name": "run305-three-column-stable.jpg",
+      "bytes": 200816
+    },
+    {
+      "name": "run305-wide-table-complete.jpg",
+      "bytes": 195035
+    }
+  ],
+  "bytes": 3699068,
+  "identity": "each member compared to original scratch bytes"
+}

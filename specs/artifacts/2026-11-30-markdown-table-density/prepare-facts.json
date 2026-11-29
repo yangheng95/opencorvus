@@ -1,0 +1,18 @@
+{
+  "status": "protected",
+  "priorDelivery": "7a15055a6301006930976e165e1957344028beda",
+  "priorReceipt": "e47923",
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "presentationArtifact": 1,
+  "primaryFiles": 23,
+  "memoryRows": 30,
+  "memoryRevision": 120,
+  "officeMessages": 53,
+  "northMessages": 113,
+  "presentationMessages": 23,
+  "projectOutputs": 5,
+  "nativeDownloads": 18,
+  "canonicalResources": 13,
+  "referencePDFs": 2
+}

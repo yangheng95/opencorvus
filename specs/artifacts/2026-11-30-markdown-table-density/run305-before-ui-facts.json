@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "protectedMemoryRows": 30,
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "notice": null,
+  "servedUI": {
+    "filename": "main-DIsO9T78.js",
+    "bytes": 2675765,
+    "identity": "exact Node build bytes"
+  },
+  "preflight": {
+    "sessionID": "ses_hs9HfKQSDySwHEiweqbs",
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

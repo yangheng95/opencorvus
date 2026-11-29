@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "overlayTypecheck": {
+    "originalExec": 29794,
+    "actualJoin": "cd6d7b",
+    "actualExit": 0
+  },
+  "cssAndPublicSurface": {
+    "receipt": "3c78fd",
+    "actualExit": 0,
+    "references": 9483,
+    "tokens": 269
+  },
+  "finalNodeBuild": {
+    "originalExec": 96905,
+    "actualJoin": "f1134a",
+    "actualExit": 0,
+    "seconds": 54.14,
+    "servedUI": {
+      "filename": "main-DIsO9T78.js",
+      "bytes": 2675765,
+      "identity": "exact Node build bytes"
+    }
+  },
+  "documents": {
+    "receipt": "d7941b",
+    "operations": 354,
+    "groups": 26,
+    "currentArchitecture": 20
+  },
+  "uiTests": "none added, modified or run",
+  "nonUIContract": "unchanged; pure shared CSS presentation policy"
+}

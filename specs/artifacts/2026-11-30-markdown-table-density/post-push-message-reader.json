@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "reader": "MessageStore.byIDs",
+  "results": [
+    {
+      "file": "previous-office-messages-private.json",
+      "messages": 53,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "previous-north-messages-private.json",
+      "messages": 113,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "previous-presentation-messages-private.json",
+      "messages": 23,
+      "identity": "exact complete production projection"
+    }
+  ]
+}
