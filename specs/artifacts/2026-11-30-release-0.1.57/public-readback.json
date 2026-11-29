@@ -1,0 +1,197 @@
+{
+  "verifiedAt": "2026-11-29T18:39:19.840Z",
+  "version": "0.1.57",
+  "source": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+  "runID": "46293003017",
+  "releaseID": 462552738,
+  "publishedAt": "2026-11-29T18:28:00Z",
+  "githubLatestRelease": "v0.1.57",
+  "assets": [
+    {
+      "name": "latest.json",
+      "bytes": 3042,
+      "state": "uploaded",
+      "digest": "sha256:f13750fe4468a46f3cf3aa6c5bfc1b78dc9d9a67b0838a92b206851a12b7cb8b"
+    },
+    {
+      "name": "LICENSE",
+      "bytes": 1066,
+      "state": "uploaded",
+      "digest": "sha256:b4863be2c0ab3316a74d6623baead6b88509559b59b21e0843210dd565010cf8"
+    },
+    {
+      "name": "OpenCorvus-0.1.57-1.aarch64.rpm",
+      "bytes": 207835597,
+      "state": "uploaded",
+      "digest": "sha256:471f66ca573872d7587c3e984b6515d4449318f0b0cbdb96e22c63d54045b611"
+    },
+    {
+      "name": "OpenCorvus-0.1.57-1.x86_64.rpm",
+      "bytes": 209741350,
+      "state": "uploaded",
+      "digest": "sha256:ecec7ce93ea2423cf0f4fe3c2455a7525f56620642f499408f578baf46daeb75"
+    },
+    {
+      "name": "opencorvus-darwin-arm64.tar.gz",
+      "bytes": 139183055,
+      "state": "uploaded",
+      "digest": "sha256:453dcaffe954e460b814cc23e8dd641894abf08b52f942fb1bc61722beedd81a"
+    },
+    {
+      "name": "opencorvus-darwin-x64-baseline.tar.gz",
+      "bytes": 146283315,
+      "state": "uploaded",
+      "digest": "sha256:a5118daa9ed80011209fd64fb66c1a4a908daae89918f65671e259714cfc7728"
+    },
+    {
+      "name": "opencorvus-darwin-x64.tar.gz",
+      "bytes": 146283852,
+      "state": "uploaded",
+      "digest": "sha256:d21c9b7b7c354634912c637a77010575d6cfa5da954d859d472ead84abf3a7ce"
+    },
+    {
+      "name": "opencorvus-linux-arm64.tar.gz",
+      "bytes": 155130499,
+      "state": "uploaded",
+      "digest": "sha256:f576844a1c8896e13eae73d8fcd8041f862d3233d106dc44e01b643874dda56b"
+    },
+    {
+      "name": "opencorvus-linux-x64-baseline.tar.gz",
+      "bytes": 155776133,
+      "state": "uploaded",
+      "digest": "sha256:423b2a064e4cc8b0dc3504416182638d72eec1238f0383070caf7f1161d5ae1e"
+    },
+    {
+      "name": "opencorvus-linux-x64.tar.gz",
+      "bytes": 155780369,
+      "state": "uploaded",
+      "digest": "sha256:a0f8c493e7bdfec9bbaf88ef9eea00468a704b862af41ba07e0b8ff93ef1fca8"
+    },
+    {
+      "name": "opencorvus-windows-x64-baseline.tar.gz",
+      "bytes": 146475460,
+      "state": "uploaded",
+      "digest": "sha256:c4aa618a146b0020ab8a317240d5b3b319a3de33a6858ce5dd55069d72d53d49"
+    },
+    {
+      "name": "opencorvus-windows-x64.tar.gz",
+      "bytes": 146471751,
+      "state": "uploaded",
+      "digest": "sha256:9641cb12efa0e5ba8b0a895869fbb35c8806c849e19fd276a975e524eb730124"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_aarch64.app.tar.gz",
+      "bytes": 188935049,
+      "state": "uploaded",
+      "digest": "sha256:7e135bfd945782f09b64378a7c02aa1a2f15f76f4c318b08376b755c51f4faa4"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_aarch64.app.tar.gz.sig",
+      "bytes": 408,
+      "state": "uploaded",
+      "digest": "sha256:952b39559fbc643654ad644c94e4dea6587f3ef030c1e2b23466ea84563afb79"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_aarch64.AppImage",
+      "bytes": 281762312,
+      "state": "uploaded",
+      "digest": "sha256:f741f6fe370a09bc3589cb22817b5adcfd9a5c1a32054eb297344ec7ce38b6b6"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_aarch64.AppImage.sig",
+      "bytes": 428,
+      "state": "uploaded",
+      "digest": "sha256:d73b3c3138dc22a34e19198c96a8d701fd50fbf17192cd21a2c71a87406766ca"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_aarch64.dmg",
+      "bytes": 189373709,
+      "state": "uploaded",
+      "digest": "sha256:812410fb7b590990b2d01f5d9b9a2df0e58c3d7b325775476e9c7a3074e8e2ae"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_amd64.AppImage",
+      "bytes": 285370872,
+      "state": "uploaded",
+      "digest": "sha256:2cd6dd92f266ec1628a6abadbf175bf209b15f5c039419df9abc7ee24a48cb33"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_amd64.AppImage.sig",
+      "bytes": 424,
+      "state": "uploaded",
+      "digest": "sha256:98d72ce685345d1c1165c6f775ff8e54926fe670239a4ce44cd7d89c07201033"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_amd64.deb",
+      "bytes": 209740772,
+      "state": "uploaded",
+      "digest": "sha256:f13b8e5613e22a692c953ae8139e454239fcfac61f5325fb0abca9128ab9b294"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_arm64.deb",
+      "bytes": 207835578,
+      "state": "uploaded",
+      "digest": "sha256:00c0ec70c7ccb5f387064d11d46ca7b48de38598c31c9b701ac23b845bbc1d70"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64-setup.exe",
+      "bytes": 198893790,
+      "state": "uploaded",
+      "digest": "sha256:1cca15bfd22481a22af0a7a0d8de7d90a6d8e0ddd5e1af48055344569454c2d9"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64-setup.exe.sig",
+      "bytes": 424,
+      "state": "uploaded",
+      "digest": "sha256:01debea702ba56e7bcf6f72edb93ccb7b6c61cae55dcbf958f94030bb74b4f9d"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64.app.tar.gz",
+      "bytes": 199054533,
+      "state": "uploaded",
+      "digest": "sha256:52ef4c6f9b323ba01bc1d5cf7a2dd7c28727a6c79ac854dbf3cfe26ce5161b01"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64.app.tar.gz.sig",
+      "bytes": 408,
+      "state": "uploaded",
+      "digest": "sha256:e96793feab3dacabf3ae71c9daf4cebe6ee95218963957bd7b811c0212d0afa4"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64.dmg",
+      "bytes": 199537496,
+      "state": "uploaded",
+      "digest": "sha256:1dc5069b2c4d4c3383e0db10f3ffc914c769cd8edabba8f5700d6cd68329b19d"
+    },
+    {
+      "name": "OpenCorvus_0.1.57_x64_en-US.msi",
+      "bytes": 199421952,
+      "state": "uploaded",
+      "digest": "sha256:7747700e32187ceb71201cfe4d256b3298267db23d796cff4215987a807ae369"
+    },
+    {
+      "name": "SHA256SUMS",
+      "bytes": 2720,
+      "state": "uploaded",
+      "digest": "sha256:6ccc59d2c8f533b76e4fc177f4790ad2ed1f5f93ba6f1e734d4f4ac5bfeaf060"
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.md",
+      "bytes": 5653,
+      "state": "uploaded",
+      "digest": "sha256:cb0572ed23285aa845819c191d619ca57b1a4b3a9b7ebda4374ecba75c933dc0"
+    }
+  ],
+  "updaterPlatforms": [
+    "linux-x86_64",
+    "linux-aarch64",
+    "darwin-x86_64",
+    "darwin-aarch64",
+    "windows-x86_64"
+  ],
+  "websiteDownloads": 18,
+  "websiteManifest": "exact canonical-generator match",
+  "authoredReleaseNotes": "exact frozen-source match",
+  "stableUpdateChannel": "exact immutable-manifest match",
+  "publicIntegrity": "28 checksum entries match uploaded-object digests; SHA256SUMS bytes match its uploaded-object digest"
+}

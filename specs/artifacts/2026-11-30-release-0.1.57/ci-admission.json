@@ -1,0 +1,65 @@
+{
+  "version": "0.1.57",
+  "observedAt": "2026-11-29T18:09:57.8842029Z",
+  "runID": 46291004602,
+  "source": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+  "status": "completed",
+  "conclusion": "cancelled",
+  "jobs": [
+    {
+      "id": 141434369366,
+      "name": "changes",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141434370731,
+      "name": "dependency review",
+      "status": "completed",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 141434766585,
+      "name": "verify",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141434766596,
+      "name": "dependency audit",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141435956049,
+      "name": "service tests",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141435956550,
+      "name": "unit (macos)",
+      "status": "completed",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 141435956857,
+      "name": "unit (linux)",
+      "status": "completed",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 141435956877,
+      "name": "unit (windows)",
+      "status": "completed",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 141441764241,
+      "name": "CI passed",
+      "status": "completed",
+      "conclusion": "failure"
+    }
+  ],
+  "scope": "Ordinary main-branch CI: verify, audit and service jobs passed; full backend platform jobs canceled and are not claimed as passing. The separately owned tag run 46293003017 performs canonical native qualification on the same frozen source."
+}

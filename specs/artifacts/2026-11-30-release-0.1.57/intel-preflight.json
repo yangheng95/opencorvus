@@ -1,0 +1,54 @@
+{
+  "version": "0.1.57",
+  "source": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+  "runID": 46291017649,
+  "jobID": 141434589320,
+  "status": "success",
+  "createdAt": "2026-11-29T17:41:36Z",
+  "completedAt": "2026-11-29T17:59:15Z",
+  "elapsedSeconds": 1059.0,
+  "jobs": [
+    {
+      "name": "select-platforms",
+      "id": 141434414001,
+      "conclusion": "success"
+    },
+    {
+      "name": "overlay (darwin-x64) / compile (darwin-x64)",
+      "id": 141434589320,
+      "conclusion": "success"
+    },
+    {
+      "name": "overlay (darwin-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "id": 141439431473,
+      "conclusion": "skipped"
+    },
+    {
+      "name": "overlay (darwin-x64) / validate installers (${{ inputs.platform }})",
+      "id": 141439432497,
+      "conclusion": "skipped"
+    }
+  ],
+  "actualEvidence": [
+    "2026-11-29T17:44:21.4324420Z     v0-rust-build-Darwin-x64-61d95267",
+    "2026-11-29T17:44:21.4325490Z     v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-11-29T17:44:21.4326540Z   - v0-rust-build-Darwin-x64",
+    "2026-11-29T17:46:48.4815400Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 27.03s",
+    "2026-11-29T17:47:04.5328340Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "2026-11-29T17:57:06.0177160Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 9m 44s",
+    "2026-11-29T17:57:54.9243400Z Overlay assets validated for darwin-x64",
+    "2026-11-29T17:58:08.0198330Z     v0-rust-build-Darwin-x64-61d95267",
+    "2026-11-29T17:58:08.0200420Z     v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-11-29T17:58:08.0202800Z   - v0-rust-build-Darwin-x64"
+  ],
+  "actualNativeCacheObjects": [
+    {
+      "id": 11279037174,
+      "key": "v0-rust-build-Darwin-x64-61d95267-e83e704d",
+      "ref": "refs/heads/main",
+      "size_in_bytes": 417830267,
+      "created_at": "2026-11-29T17:59:09.503585Z"
+    }
+  ],
+  "scope": "Actual exact-source Intel native preflight, build and first-run/restart. Product artifacts are not transferred into the canonical release; its clean native build and qualification remain required."
+}

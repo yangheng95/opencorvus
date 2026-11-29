@@ -1,0 +1,4264 @@
+{
+  "run": {
+    "id": 46293003017,
+    "name": "build",
+    "node_id": "WFR_kwLOTxi8As8AAAAKx0crCQ",
+    "head_branch": "v0.1.57",
+    "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+    "path": ".github/workflows/build.yml",
+    "display_title": "chore(release): prepare 0.1.57 and align Office contract fixtures",
+    "run_number": 107,
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "workflow_id": 329569956,
+    "check_suite_id": 125224829820,
+    "check_suite_node_id": "CS_kwDOTxi8As8AAAAdJ_tDfA",
+    "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+    "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017",
+    "pull_requests": [],
+    "created_at": "2026-11-29T18:03:10Z",
+    "updated_at": "2026-11-29T18:34:51Z",
+    "actor": {
+      "login": "yangheng95",
+      "id": 51735130,
+      "node_id": "MDQ6VXNlcjUxNzM1MTMw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/51735130?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/yangheng95",
+      "html_url": "https://github.com/yangheng95",
+      "followers_url": "https://api.github.com/users/yangheng95/followers",
+      "following_url": "https://api.github.com/users/yangheng95/following{/other_user}",
+      "gists_url": "https://api.github.com/users/yangheng95/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/yangheng95/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/yangheng95/subscriptions",
+      "organizations_url": "https://api.github.com/users/yangheng95/orgs",
+      "repos_url": "https://api.github.com/users/yangheng95/repos",
+      "events_url": "https://api.github.com/users/yangheng95/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/yangheng95/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "run_attempt": 1,
+    "referenced_workflows": [
+      {
+        "path": "yangheng95/opencorvus/.github/workflows/package-overlay.yml@b8bc58469c9039527094555b923bb683a2ca4fe4",
+        "sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+        "ref": "refs/tags/v0.1.57"
+      }
+    ],
+    "run_started_at": "2026-11-29T18:03:10Z",
+    "triggering_actor": {
+      "login": "yangheng95",
+      "id": 51735130,
+      "node_id": "MDQ6VXNlcjUxNzM1MTMw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/51735130?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/yangheng95",
+      "html_url": "https://github.com/yangheng95",
+      "followers_url": "https://api.github.com/users/yangheng95/followers",
+      "following_url": "https://api.github.com/users/yangheng95/following{/other_user}",
+      "gists_url": "https://api.github.com/users/yangheng95/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/yangheng95/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/yangheng95/subscriptions",
+      "organizations_url": "https://api.github.com/users/yangheng95/orgs",
+      "repos_url": "https://api.github.com/users/yangheng95/repos",
+      "events_url": "https://api.github.com/users/yangheng95/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/yangheng95/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "jobs_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017/jobs",
+    "logs_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017/logs",
+    "check_suite_url": "https://api.github.com/repos/yangheng95/opencorvus/check-suites/125224829820",
+    "artifacts_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017/artifacts",
+    "cancel_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017/cancel",
+    "rerun_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017/rerun",
+    "previous_attempt_url": null,
+    "workflow_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/workflows/329569956",
+    "head_commit": {
+      "id": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "tree_id": "4a386bd537939004d38781b05c33e1dcaeaf4330",
+      "message": "chore(release): prepare 0.1.57 and align Office contract fixtures",
+      "timestamp": "2026-11-29T17:37:46Z",
+      "author": {
+        "name": "Heng Yang",
+        "email": "yangheng2021@gmail.com"
+      },
+      "committer": {
+        "name": "Heng Yang",
+        "email": "yangheng2021@gmail.com"
+      }
+    },
+    "repository": {
+      "id": 1327021058,
+      "node_id": "R_kgDOTxi8Ag",
+      "name": "opencorvus",
+      "full_name": "yangheng95/opencorvus",
+      "private": false,
+      "owner": {
+        "login": "yangheng95",
+        "id": 51735130,
+        "node_id": "MDQ6VXNlcjUxNzM1MTMw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/51735130?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/yangheng95",
+        "html_url": "https://github.com/yangheng95",
+        "followers_url": "https://api.github.com/users/yangheng95/followers",
+        "following_url": "https://api.github.com/users/yangheng95/following{/other_user}",
+        "gists_url": "https://api.github.com/users/yangheng95/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/yangheng95/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/yangheng95/subscriptions",
+        "organizations_url": "https://api.github.com/users/yangheng95/orgs",
+        "repos_url": "https://api.github.com/users/yangheng95/repos",
+        "events_url": "https://api.github.com/users/yangheng95/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/yangheng95/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "html_url": "https://github.com/yangheng95/opencorvus",
+      "description": "DIY your own agent team harness for long-horizon agent work",
+      "fork": false,
+      "url": "https://api.github.com/repos/yangheng95/opencorvus",
+      "forks_url": "https://api.github.com/repos/yangheng95/opencorvus/forks",
+      "keys_url": "https://api.github.com/repos/yangheng95/opencorvus/keys{/key_id}",
+      "collaborators_url": "https://api.github.com/repos/yangheng95/opencorvus/collaborators{/collaborator}",
+      "teams_url": "https://api.github.com/repos/yangheng95/opencorvus/teams",
+      "hooks_url": "https://api.github.com/repos/yangheng95/opencorvus/hooks",
+      "issue_events_url": "https://api.github.com/repos/yangheng95/opencorvus/issues/events{/number}",
+      "events_url": "https://api.github.com/repos/yangheng95/opencorvus/events",
+      "assignees_url": "https://api.github.com/repos/yangheng95/opencorvus/assignees{/user}",
+      "branches_url": "https://api.github.com/repos/yangheng95/opencorvus/branches{/branch}",
+      "tags_url": "https://api.github.com/repos/yangheng95/opencorvus/tags",
+      "blobs_url": "https://api.github.com/repos/yangheng95/opencorvus/git/blobs{/sha}",
+      "git_tags_url": "https://api.github.com/repos/yangheng95/opencorvus/git/tags{/sha}",
+      "git_refs_url": "https://api.github.com/repos/yangheng95/opencorvus/git/refs{/sha}",
+      "trees_url": "https://api.github.com/repos/yangheng95/opencorvus/git/trees{/sha}",
+      "statuses_url": "https://api.github.com/repos/yangheng95/opencorvus/statuses/{sha}",
+      "languages_url": "https://api.github.com/repos/yangheng95/opencorvus/languages",
+      "stargazers_url": "https://api.github.com/repos/yangheng95/opencorvus/stargazers",
+      "contributors_url": "https://api.github.com/repos/yangheng95/opencorvus/contributors",
+      "subscribers_url": "https://api.github.com/repos/yangheng95/opencorvus/subscribers",
+      "subscription_url": "https://api.github.com/repos/yangheng95/opencorvus/subscription",
+      "commits_url": "https://api.github.com/repos/yangheng95/opencorvus/commits{/sha}",
+      "git_commits_url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits{/sha}",
+      "comments_url": "https://api.github.com/repos/yangheng95/opencorvus/comments{/number}",
+      "issue_comment_url": "https://api.github.com/repos/yangheng95/opencorvus/issues/comments{/number}",
+      "contents_url": "https://api.github.com/repos/yangheng95/opencorvus/contents/{+path}",
+      "compare_url": "https://api.github.com/repos/yangheng95/opencorvus/compare/{base}...{head}",
+      "merges_url": "https://api.github.com/repos/yangheng95/opencorvus/merges",
+      "archive_url": "https://api.github.com/repos/yangheng95/opencorvus/{archive_format}{/ref}",
+      "downloads_url": "https://api.github.com/repos/yangheng95/opencorvus/downloads",
+      "issues_url": "https://api.github.com/repos/yangheng95/opencorvus/issues{/number}",
+      "pulls_url": "https://api.github.com/repos/yangheng95/opencorvus/pulls{/number}",
+      "milestones_url": "https://api.github.com/repos/yangheng95/opencorvus/milestones{/number}",
+      "notifications_url": "https://api.github.com/repos/yangheng95/opencorvus/notifications{?since,all,participating}",
+      "labels_url": "https://api.github.com/repos/yangheng95/opencorvus/labels{/name}",
+      "releases_url": "https://api.github.com/repos/yangheng95/opencorvus/releases{/id}",
+      "deployments_url": "https://api.github.com/repos/yangheng95/opencorvus/deployments"
+    },
+    "head_repository": {
+      "id": 1327021058,
+      "node_id": "R_kgDOTxi8Ag",
+      "name": "opencorvus",
+      "full_name": "yangheng95/opencorvus",
+      "private": false,
+      "owner": {
+        "login": "yangheng95",
+        "id": 51735130,
+        "node_id": "MDQ6VXNlcjUxNzM1MTMw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/51735130?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/yangheng95",
+        "html_url": "https://github.com/yangheng95",
+        "followers_url": "https://api.github.com/users/yangheng95/followers",
+        "following_url": "https://api.github.com/users/yangheng95/following{/other_user}",
+        "gists_url": "https://api.github.com/users/yangheng95/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/yangheng95/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/yangheng95/subscriptions",
+        "organizations_url": "https://api.github.com/users/yangheng95/orgs",
+        "repos_url": "https://api.github.com/users/yangheng95/repos",
+        "events_url": "https://api.github.com/users/yangheng95/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/yangheng95/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "html_url": "https://github.com/yangheng95/opencorvus",
+      "description": "DIY your own agent team harness for long-horizon agent work",
+      "fork": false,
+      "url": "https://api.github.com/repos/yangheng95/opencorvus",
+      "forks_url": "https://api.github.com/repos/yangheng95/opencorvus/forks",
+      "keys_url": "https://api.github.com/repos/yangheng95/opencorvus/keys{/key_id}",
+      "collaborators_url": "https://api.github.com/repos/yangheng95/opencorvus/collaborators{/collaborator}",
+      "teams_url": "https://api.github.com/repos/yangheng95/opencorvus/teams",
+      "hooks_url": "https://api.github.com/repos/yangheng95/opencorvus/hooks",
+      "issue_events_url": "https://api.github.com/repos/yangheng95/opencorvus/issues/events{/number}",
+      "events_url": "https://api.github.com/repos/yangheng95/opencorvus/events",
+      "assignees_url": "https://api.github.com/repos/yangheng95/opencorvus/assignees{/user}",
+      "branches_url": "https://api.github.com/repos/yangheng95/opencorvus/branches{/branch}",
+      "tags_url": "https://api.github.com/repos/yangheng95/opencorvus/tags",
+      "blobs_url": "https://api.github.com/repos/yangheng95/opencorvus/git/blobs{/sha}",
+      "git_tags_url": "https://api.github.com/repos/yangheng95/opencorvus/git/tags{/sha}",
+      "git_refs_url": "https://api.github.com/repos/yangheng95/opencorvus/git/refs{/sha}",
+      "trees_url": "https://api.github.com/repos/yangheng95/opencorvus/git/trees{/sha}",
+      "statuses_url": "https://api.github.com/repos/yangheng95/opencorvus/statuses/{sha}",
+      "languages_url": "https://api.github.com/repos/yangheng95/opencorvus/languages",
+      "stargazers_url": "https://api.github.com/repos/yangheng95/opencorvus/stargazers",
+      "contributors_url": "https://api.github.com/repos/yangheng95/opencorvus/contributors",
+      "subscribers_url": "https://api.github.com/repos/yangheng95/opencorvus/subscribers",
+      "subscription_url": "https://api.github.com/repos/yangheng95/opencorvus/subscription",
+      "commits_url": "https://api.github.com/repos/yangheng95/opencorvus/commits{/sha}",
+      "git_commits_url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits{/sha}",
+      "comments_url": "https://api.github.com/repos/yangheng95/opencorvus/comments{/number}",
+      "issue_comment_url": "https://api.github.com/repos/yangheng95/opencorvus/issues/comments{/number}",
+      "contents_url": "https://api.github.com/repos/yangheng95/opencorvus/contents/{+path}",
+      "compare_url": "https://api.github.com/repos/yangheng95/opencorvus/compare/{base}...{head}",
+      "merges_url": "https://api.github.com/repos/yangheng95/opencorvus/merges",
+      "archive_url": "https://api.github.com/repos/yangheng95/opencorvus/{archive_format}{/ref}",
+      "downloads_url": "https://api.github.com/repos/yangheng95/opencorvus/downloads",
+      "issues_url": "https://api.github.com/repos/yangheng95/opencorvus/issues{/number}",
+      "pulls_url": "https://api.github.com/repos/yangheng95/opencorvus/pulls{/number}",
+      "milestones_url": "https://api.github.com/repos/yangheng95/opencorvus/milestones{/number}",
+      "notifications_url": "https://api.github.com/repos/yangheng95/opencorvus/notifications{?since,all,participating}",
+      "labels_url": "https://api.github.com/repos/yangheng95/opencorvus/labels{/name}",
+      "releases_url": "https://api.github.com/repos/yangheng95/opencorvus/releases{/id}",
+      "deployments_url": "https://api.github.com/repos/yangheng95/opencorvus/deployments"
+    }
+  },
+  "jobs": [
+    {
+      "id": 141440609160,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oRriA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141440609160",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141440609160",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:03:11Z",
+      "started_at": "2026-11-29T18:03:12Z",
+      "completed_at": "2026-11-29T18:04:30Z",
+      "name": "prepare",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:03:12Z",
+          "completed_at": "2026-11-29T18:03:13Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:03:13Z",
+          "completed_at": "2026-11-29T18:03:24Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:03:24Z",
+          "completed_at": "2026-11-29T18:03:42Z"
+        },
+        {
+          "name": "Resolve release version",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:03:42Z",
+          "completed_at": "2026-11-29T18:03:42Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:03:42Z",
+          "completed_at": "2026-11-29T18:03:42Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:03:42Z",
+          "completed_at": "2026-11-29T18:03:42Z"
+        },
+        {
+          "name": "Verify written release notes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:03:42Z",
+          "completed_at": "2026-11-29T18:03:42Z"
+        },
+        {
+          "name": "Verify immutable release identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:03:42Z",
+          "completed_at": "2026-11-29T18:03:43Z"
+        },
+        {
+          "name": "Verify frozen dependency graph",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:03:43Z",
+          "completed_at": "2026-11-29T18:03:45Z"
+        },
+        {
+          "name": "Build generated Software Development Kit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:03:45Z",
+          "completed_at": "2026-11-29T18:03:54Z"
+        },
+        {
+          "name": "Verify Ubuntu policy through sudo",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:03:54Z",
+          "completed_at": "2026-11-29T18:03:55Z"
+        },
+        {
+          "name": "Verify generated repository fixed point",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:03:55Z",
+          "completed_at": "2026-11-29T18:04:22Z"
+        },
+        {
+          "name": "Verify publication budget before claiming identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:04:22Z",
+          "completed_at": "2026-11-29T18:04:23Z"
+        },
+        {
+          "name": "Claim immutable release identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:04:23Z",
+          "completed_at": "2026-11-29T18:04:23Z"
+        },
+        {
+          "name": "Claim draft publication owner",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:04:23Z",
+          "completed_at": "2026-11-29T18:04:28Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:04:28Z",
+          "completed_at": "2026-11-29T18:04:28Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:04:28Z",
+          "completed_at": "2026-11-29T18:04:28Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:04:28Z",
+          "completed_at": "2026-11-29T18:04:28Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141440609160",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000041290,
+      "runner_name": "GitHub Actions 1000041290",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141440609330,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oRsMg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141440609330",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141440609330",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:03:11Z",
+      "started_at": "2026-11-29T18:03:12Z",
+      "completed_at": "2026-11-29T18:34:50Z",
+      "name": "release deadline",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:03:13Z",
+          "completed_at": "2026-11-29T18:03:13Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:03:13Z",
+          "completed_at": "2026-11-29T18:03:23Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:03:23Z",
+          "completed_at": "2026-11-29T18:03:40Z"
+        },
+        {
+          "name": "Enforce the original whole-release deadline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:03:40Z",
+          "completed_at": "2026-11-29T18:34:48Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:34:48Z",
+          "completed_at": "2026-11-29T18:34:49Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:34:49Z",
+          "completed_at": "2026-11-29T18:34:49Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:34:49Z",
+          "completed_at": "2026-11-29T18:34:49Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141440609330",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000041289,
+      "runner_name": "GitHub Actions 1000041289",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013124,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqVhA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013124",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013124",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:31Z",
+      "completed_at": "2026-11-29T18:12:30Z",
+      "name": "cli (darwin-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:32Z",
+          "completed_at": "2026-11-29T18:04:33Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:05:04Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:05:04Z",
+          "completed_at": "2026-11-29T18:05:39Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:39Z",
+          "completed_at": "2026-11-29T18:05:39Z"
+        },
+        {
+          "name": "Install Linux CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:39Z",
+          "completed_at": "2026-11-29T18:05:39Z"
+        },
+        {
+          "name": "Install macOS CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:05:39Z",
+          "completed_at": "2026-11-29T18:05:48Z"
+        },
+        {
+          "name": "Install Windows CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:05:48Z",
+          "completed_at": "2026-11-29T18:05:48Z"
+        },
+        {
+          "name": "Set up Rust for the native runtime helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:05:48Z",
+          "completed_at": "2026-11-29T18:05:55Z"
+        },
+        {
+          "name": "Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:05:55Z",
+          "completed_at": "2026-11-29T18:05:56Z"
+        },
+        {
+          "name": "Install Office preview renderer browser",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:05:56Z",
+          "completed_at": "2026-11-29T18:06:07Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:06:07Z",
+          "completed_at": "2026-11-29T18:06:08Z"
+        },
+        {
+          "name": "Package CLI archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:06:08Z",
+          "completed_at": "2026-11-29T18:09:39Z"
+        },
+        {
+          "name": "Verify packaged Work Artifact lifecycle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:09:39Z",
+          "completed_at": "2026-11-29T18:12:16Z"
+        },
+        {
+          "name": "Upload CLI artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:12:16Z",
+          "completed_at": "2026-11-29T18:12:21Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:12:21Z",
+          "completed_at": "2026-11-29T18:12:21Z"
+        },
+        {
+          "name": "Post Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28,
+          "started_at": "2026-11-29T18:12:21Z",
+          "completed_at": "2026-11-29T18:12:26Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:12:26Z",
+          "completed_at": "2026-11-29T18:12:26Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:12:26Z",
+          "completed_at": "2026-11-29T18:12:27Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:12:27Z",
+          "completed_at": "2026-11-29T18:12:29Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013124",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": 1000041295,
+      "runner_name": "GitHub Actions 1000041295",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013125,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqVhQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013125",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013125",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:34Z",
+      "completed_at": "2026-11-29T18:11:52Z",
+      "name": "cli (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:35Z",
+          "completed_at": "2026-11-29T18:04:37Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:37Z",
+          "completed_at": "2026-11-29T18:04:47Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:47Z",
+          "completed_at": "2026-11-29T18:05:09Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:09Z",
+          "completed_at": "2026-11-29T18:05:09Z"
+        },
+        {
+          "name": "Install Linux CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:09Z",
+          "completed_at": "2026-11-29T18:05:25Z"
+        },
+        {
+          "name": "Install macOS CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-11-29T18:05:25Z",
+          "completed_at": "2026-11-29T18:05:25Z"
+        },
+        {
+          "name": "Install Windows CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:05:25Z",
+          "completed_at": "2026-11-29T18:05:25Z"
+        },
+        {
+          "name": "Set up Rust for the native runtime helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:05:25Z",
+          "completed_at": "2026-11-29T18:05:32Z"
+        },
+        {
+          "name": "Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:05:32Z",
+          "completed_at": "2026-11-29T18:05:32Z"
+        },
+        {
+          "name": "Install Office preview renderer browser",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:05:32Z",
+          "completed_at": "2026-11-29T18:05:55Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:05:55Z",
+          "completed_at": "2026-11-29T18:05:55Z"
+        },
+        {
+          "name": "Package CLI archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:05:55Z",
+          "completed_at": "2026-11-29T18:08:52Z"
+        },
+        {
+          "name": "Verify packaged Work Artifact lifecycle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:08:52Z",
+          "completed_at": "2026-11-29T18:11:40Z"
+        },
+        {
+          "name": "Upload CLI artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:11:40Z",
+          "completed_at": "2026-11-29T18:11:45Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:11:45Z",
+          "completed_at": "2026-11-29T18:11:45Z"
+        },
+        {
+          "name": "Post Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28,
+          "started_at": "2026-11-29T18:11:45Z",
+          "completed_at": "2026-11-29T18:11:48Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:11:48Z",
+          "completed_at": "2026-11-29T18:11:50Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:11:50Z",
+          "completed_at": "2026-11-29T18:11:50Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:11:50Z",
+          "completed_at": "2026-11-29T18:11:50Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013125",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041291,
+      "runner_name": "GitHub Actions 1000041291",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013170,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqVsg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013170",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013170",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:32Z",
+      "completed_at": "2026-11-29T18:17:25Z",
+      "name": "cli (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:04:34Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:34Z",
+          "completed_at": "2026-11-29T18:04:50Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:50Z",
+          "completed_at": "2026-11-29T18:05:14Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:14Z",
+          "completed_at": "2026-11-29T18:05:14Z"
+        },
+        {
+          "name": "Install Linux CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:14Z",
+          "completed_at": "2026-11-29T18:05:30Z"
+        },
+        {
+          "name": "Install macOS CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-11-29T18:05:30Z",
+          "completed_at": "2026-11-29T18:05:30Z"
+        },
+        {
+          "name": "Install Windows CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:05:30Z",
+          "completed_at": "2026-11-29T18:05:30Z"
+        },
+        {
+          "name": "Set up Rust for the native runtime helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:05:30Z",
+          "completed_at": "2026-11-29T18:05:39Z"
+        },
+        {
+          "name": "Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:05:39Z",
+          "completed_at": "2026-11-29T18:05:40Z"
+        },
+        {
+          "name": "Install Office preview renderer browser",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:05:40Z",
+          "completed_at": "2026-11-29T18:05:58Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:05:58Z",
+          "completed_at": "2026-11-29T18:05:58Z"
+        },
+        {
+          "name": "Package CLI archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:05:58Z",
+          "completed_at": "2026-11-29T18:10:52Z"
+        },
+        {
+          "name": "Verify packaged Work Artifact lifecycle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:10:52Z",
+          "completed_at": "2026-11-29T18:17:08Z"
+        },
+        {
+          "name": "Upload CLI artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:17:08Z",
+          "completed_at": "2026-11-29T18:17:19Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:17:19Z",
+          "completed_at": "2026-11-29T18:17:19Z"
+        },
+        {
+          "name": "Post Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28,
+          "started_at": "2026-11-29T18:17:19Z",
+          "completed_at": "2026-11-29T18:17:22Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:17:22Z",
+          "completed_at": "2026-11-29T18:17:22Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:17:22Z",
+          "completed_at": "2026-11-29T18:17:23Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:17:23Z",
+          "completed_at": "2026-11-29T18:17:23Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013170",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041293,
+      "runner_name": "GitHub Actions 1000041293",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013178,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqVug",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013178",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013178",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:33Z",
+      "completed_at": "2026-11-29T18:23:58Z",
+      "name": "cli (darwin-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:34Z",
+          "completed_at": "2026-11-29T18:04:36Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:36Z",
+          "completed_at": "2026-11-29T18:04:53Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:53Z",
+          "completed_at": "2026-11-29T18:07:07Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:07:07Z",
+          "completed_at": "2026-11-29T18:07:07Z"
+        },
+        {
+          "name": "Install Linux CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-11-29T18:07:07Z",
+          "completed_at": "2026-11-29T18:07:07Z"
+        },
+        {
+          "name": "Install macOS CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:07:07Z",
+          "completed_at": "2026-11-29T18:07:16Z"
+        },
+        {
+          "name": "Install Windows CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:07:16Z",
+          "completed_at": "2026-11-29T18:07:16Z"
+        },
+        {
+          "name": "Set up Rust for the native runtime helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:07:16Z",
+          "completed_at": "2026-11-29T18:07:37Z"
+        },
+        {
+          "name": "Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:07:37Z",
+          "completed_at": "2026-11-29T18:07:38Z"
+        },
+        {
+          "name": "Install Office preview renderer browser",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:07:38Z",
+          "completed_at": "2026-11-29T18:07:57Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:07:57Z",
+          "completed_at": "2026-11-29T18:07:58Z"
+        },
+        {
+          "name": "Package CLI archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:07:58Z",
+          "completed_at": "2026-11-29T18:16:15Z"
+        },
+        {
+          "name": "Verify packaged Work Artifact lifecycle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:16:15Z",
+          "completed_at": "2026-11-29T18:23:27Z"
+        },
+        {
+          "name": "Upload CLI artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:23:27Z",
+          "completed_at": "2026-11-29T18:23:41Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:23:41Z",
+          "completed_at": "2026-11-29T18:23:41Z"
+        },
+        {
+          "name": "Post Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28,
+          "started_at": "2026-11-29T18:23:41Z",
+          "completed_at": "2026-11-29T18:23:52Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:23:52Z",
+          "completed_at": "2026-11-29T18:23:53Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:23:53Z",
+          "completed_at": "2026-11-29T18:23:54Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:23:54Z",
+          "completed_at": "2026-11-29T18:23:55Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013178",
+      "labels": [
+        "macos-15-intel"
+      ],
+      "runner_id": 1000041294,
+      "runner_name": "GitHub Actions 1000041294",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013237,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqV9Q",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013237",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013237",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:32Z",
+      "completed_at": "2026-11-29T18:25:38Z",
+      "name": "cli (windows-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:04:34Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:34Z",
+          "completed_at": "2026-11-29T18:04:52Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:52Z",
+          "completed_at": "2026-11-29T18:06:56Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:06:56Z",
+          "completed_at": "2026-11-29T18:06:56Z"
+        },
+        {
+          "name": "Install Linux CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-11-29T18:06:56Z",
+          "completed_at": "2026-11-29T18:06:56Z"
+        },
+        {
+          "name": "Install macOS CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-11-29T18:06:56Z",
+          "completed_at": "2026-11-29T18:06:56Z"
+        },
+        {
+          "name": "Install Windows CLI runtime dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:06:56Z",
+          "completed_at": "2026-11-29T18:06:58Z"
+        },
+        {
+          "name": "Set up Rust for the native runtime helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:06:58Z",
+          "completed_at": "2026-11-29T18:07:17Z"
+        },
+        {
+          "name": "Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:07:17Z",
+          "completed_at": "2026-11-29T18:07:18Z"
+        },
+        {
+          "name": "Install Office preview renderer browser",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:07:18Z",
+          "completed_at": "2026-11-29T18:10:33Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:10:33Z",
+          "completed_at": "2026-11-29T18:10:34Z"
+        },
+        {
+          "name": "Package CLI archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:10:34Z",
+          "completed_at": "2026-11-29T18:17:41Z"
+        },
+        {
+          "name": "Verify packaged Work Artifact lifecycle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:17:41Z",
+          "completed_at": "2026-11-29T18:25:17Z"
+        },
+        {
+          "name": "Upload CLI artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:25:17Z",
+          "completed_at": "2026-11-29T18:25:28Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:25:28Z",
+          "completed_at": "2026-11-29T18:25:28Z"
+        },
+        {
+          "name": "Post Cache native runtime helper builds",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28,
+          "started_at": "2026-11-29T18:25:28Z",
+          "completed_at": "2026-11-29T18:25:33Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29,
+          "started_at": "2026-11-29T18:25:33Z",
+          "completed_at": "2026-11-29T18:25:34Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:25:34Z",
+          "completed_at": "2026-11-29T18:25:36Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:25:36Z",
+          "completed_at": "2026-11-29T18:25:36Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013237",
+      "labels": [
+        "windows-latest"
+      ],
+      "runner_id": 1000041292,
+      "runner_name": "GitHub Actions 1000041292",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013323,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqWSw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013323",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013323",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:32Z",
+      "completed_at": "2026-11-29T18:11:57Z",
+      "name": "overlay (linux-x64) / compile (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:04:36Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:36Z",
+          "completed_at": "2026-11-29T18:04:53Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:53Z",
+          "completed_at": "2026-11-29T18:05:21Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:21Z",
+          "completed_at": "2026-11-29T18:05:21Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:21Z",
+          "completed_at": "2026-11-29T18:06:18Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:06:18Z",
+          "completed_at": "2026-11-29T18:06:29Z"
+        },
+        {
+          "name": "Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:06:29Z",
+          "completed_at": "2026-11-29T18:06:37Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:06:37Z",
+          "completed_at": "2026-11-29T18:06:38Z"
+        },
+        {
+          "name": "Compile Linux installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:06:38Z",
+          "completed_at": "2026-11-29T18:11:39Z"
+        },
+        {
+          "name": "Retain compiled Linux input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:11:39Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Package GUI installers",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Collect failed macOS installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Retain failed installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:44Z"
+        },
+        {
+          "name": "Post Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:11:44Z",
+          "completed_at": "2026-11-29T18:11:54Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:11:54Z",
+          "completed_at": "2026-11-29T18:11:54Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32,
+          "started_at": "2026-11-29T18:11:54Z",
+          "completed_at": "2026-11-29T18:11:54Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33,
+          "started_at": "2026-11-29T18:11:54Z",
+          "completed_at": "2026-11-29T18:11:54Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013323",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041296,
+      "runner_name": "GitHub Actions 1000041296",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013338,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqWWg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013338",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013338",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:31Z",
+      "completed_at": "2026-11-29T18:14:37Z",
+      "name": "overlay (windows-x64) / compile (windows-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:32Z",
+          "completed_at": "2026-11-29T18:04:33Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:04:47Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:47Z",
+          "completed_at": "2026-11-29T18:06:08Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:06:08Z",
+          "completed_at": "2026-11-29T18:06:08Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:06:08Z",
+          "completed_at": "2026-11-29T18:06:10Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:06:10Z",
+          "completed_at": "2026-11-29T18:06:33Z"
+        },
+        {
+          "name": "Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:06:33Z",
+          "completed_at": "2026-11-29T18:06:43Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:06:43Z",
+          "completed_at": "2026-11-29T18:06:44Z"
+        },
+        {
+          "name": "Compile Linux installer input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:06:44Z",
+          "completed_at": "2026-11-29T18:06:44Z"
+        },
+        {
+          "name": "Retain compiled Linux input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:06:44Z",
+          "completed_at": "2026-11-29T18:06:44Z"
+        },
+        {
+          "name": "Package GUI installers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:06:44Z",
+          "completed_at": "2026-11-29T18:14:06Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:14:06Z",
+          "completed_at": "2026-11-29T18:14:06Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:14:06Z",
+          "completed_at": "2026-11-29T18:14:10Z"
+        },
+        {
+          "name": "Collect failed macOS installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14,
+          "started_at": "2026-11-29T18:14:10Z",
+          "completed_at": "2026-11-29T18:14:10Z"
+        },
+        {
+          "name": "Retain failed installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:14:10Z",
+          "completed_at": "2026-11-29T18:14:10Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16,
+          "started_at": "2026-11-29T18:14:10Z",
+          "completed_at": "2026-11-29T18:14:10Z"
+        },
+        {
+          "name": "Post Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:14:10Z",
+          "completed_at": "2026-11-29T18:14:34Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:14:34Z",
+          "completed_at": "2026-11-29T18:14:34Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32,
+          "started_at": "2026-11-29T18:14:34Z",
+          "completed_at": "2026-11-29T18:14:36Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33,
+          "started_at": "2026-11-29T18:14:36Z",
+          "completed_at": "2026-11-29T18:14:36Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013338",
+      "labels": [
+        "windows-latest"
+      ],
+      "runner_id": 1000041297,
+      "runner_name": "GitHub Actions 1000041297",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013398,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqWlg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013398",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013398",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:34Z",
+      "completed_at": "2026-11-29T18:13:41Z",
+      "name": "overlay (linux-arm64) / compile (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:35Z",
+          "completed_at": "2026-11-29T18:04:36Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:36Z",
+          "completed_at": "2026-11-29T18:04:45Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:45Z",
+          "completed_at": "2026-11-29T18:05:05Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:05Z",
+          "completed_at": "2026-11-29T18:05:05Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:05Z",
+          "completed_at": "2026-11-29T18:06:02Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:06:02Z",
+          "completed_at": "2026-11-29T18:06:08Z"
+        },
+        {
+          "name": "Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:06:08Z",
+          "completed_at": "2026-11-29T18:06:15Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:06:15Z",
+          "completed_at": "2026-11-29T18:06:16Z"
+        },
+        {
+          "name": "Compile Linux installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:06:16Z",
+          "completed_at": "2026-11-29T18:13:29Z"
+        },
+        {
+          "name": "Retain compiled Linux input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:13:29Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Package GUI installers",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Collect failed macOS installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Retain failed installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:31Z"
+        },
+        {
+          "name": "Post Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:13:31Z",
+          "completed_at": "2026-11-29T18:13:39Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:13:39Z",
+          "completed_at": "2026-11-29T18:13:40Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32,
+          "started_at": "2026-11-29T18:13:40Z",
+          "completed_at": "2026-11-29T18:13:40Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33,
+          "started_at": "2026-11-29T18:13:40Z",
+          "completed_at": "2026-11-29T18:13:40Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013398",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041299,
+      "runner_name": "GitHub Actions 1000041299",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013399,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqWlw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013399",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013399",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:32Z",
+      "completed_at": "2026-11-29T18:10:39Z",
+      "name": "overlay (darwin-arm64) / compile (darwin-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:31Z",
+          "completed_at": "2026-11-29T18:04:33Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:33Z",
+          "completed_at": "2026-11-29T18:04:43Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:43Z",
+          "completed_at": "2026-11-29T18:05:09Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:05:09Z",
+          "completed_at": "2026-11-29T18:05:09Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:05:09Z",
+          "completed_at": "2026-11-29T18:05:15Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:05:15Z",
+          "completed_at": "2026-11-29T18:05:21Z"
+        },
+        {
+          "name": "Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:05:21Z",
+          "completed_at": "2026-11-29T18:05:29Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:05:29Z",
+          "completed_at": "2026-11-29T18:05:29Z"
+        },
+        {
+          "name": "Compile Linux installer input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:05:29Z",
+          "completed_at": "2026-11-29T18:05:29Z"
+        },
+        {
+          "name": "Retain compiled Linux input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:05:29Z",
+          "completed_at": "2026-11-29T18:05:29Z"
+        },
+        {
+          "name": "Package GUI installers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:05:29Z",
+          "completed_at": "2026-11-29T18:10:16Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:10:16Z",
+          "completed_at": "2026-11-29T18:10:16Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:10:16Z",
+          "completed_at": "2026-11-29T18:10:21Z"
+        },
+        {
+          "name": "Collect failed macOS installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14,
+          "started_at": "2026-11-29T18:10:21Z",
+          "completed_at": "2026-11-29T18:10:21Z"
+        },
+        {
+          "name": "Retain failed installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:10:21Z",
+          "completed_at": "2026-11-29T18:10:21Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16,
+          "started_at": "2026-11-29T18:10:21Z",
+          "completed_at": "2026-11-29T18:10:21Z"
+        },
+        {
+          "name": "Post Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:10:21Z",
+          "completed_at": "2026-11-29T18:10:35Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:10:35Z",
+          "completed_at": "2026-11-29T18:10:35Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32,
+          "started_at": "2026-11-29T18:10:35Z",
+          "completed_at": "2026-11-29T18:10:36Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33,
+          "started_at": "2026-11-29T18:10:36Z",
+          "completed_at": "2026-11-29T18:10:37Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013399",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": 1000041300,
+      "runner_name": "GitHub Actions 1000041300",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141441013409,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7oqWoQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141441013409",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141441013409",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:04:30Z",
+      "started_at": "2026-11-29T18:04:35Z",
+      "completed_at": "2026-11-29T18:19:23Z",
+      "name": "overlay (darwin-x64) / compile (darwin-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:04:37Z",
+          "completed_at": "2026-11-29T18:04:40Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:04:40Z",
+          "completed_at": "2026-11-29T18:04:58Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:04:58Z",
+          "completed_at": "2026-11-29T18:07:31Z"
+        },
+        {
+          "name": "Verify version alignment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:07:31Z",
+          "completed_at": "2026-11-29T18:07:31Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:07:31Z",
+          "completed_at": "2026-11-29T18:07:47Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:07:47Z",
+          "completed_at": "2026-11-29T18:08:08Z"
+        },
+        {
+          "name": "Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:08:08Z",
+          "completed_at": "2026-11-29T18:09:08Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:09:08Z",
+          "completed_at": "2026-11-29T18:09:08Z"
+        },
+        {
+          "name": "Compile Linux installer input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:09:08Z",
+          "completed_at": "2026-11-29T18:09:08Z"
+        },
+        {
+          "name": "Retain compiled Linux input",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:09:08Z",
+          "completed_at": "2026-11-29T18:09:08Z"
+        },
+        {
+          "name": "Package GUI installers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:09:08Z",
+          "completed_at": "2026-11-29T18:19:08Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:19:08Z",
+          "completed_at": "2026-11-29T18:19:08Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:19:08Z",
+          "completed_at": "2026-11-29T18:19:18Z"
+        },
+        {
+          "name": "Collect failed macOS installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14,
+          "started_at": "2026-11-29T18:19:18Z",
+          "completed_at": "2026-11-29T18:19:18Z"
+        },
+        {
+          "name": "Retain failed installer diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15,
+          "started_at": "2026-11-29T18:19:18Z",
+          "completed_at": "2026-11-29T18:19:18Z"
+        },
+        {
+          "name": "Retain failed native first-run diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16,
+          "started_at": "2026-11-29T18:19:18Z",
+          "completed_at": "2026-11-29T18:19:18Z"
+        },
+        {
+          "name": "Post Run Swatinem/rust-cache@v2",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-11-29T18:19:18Z",
+          "completed_at": "2026-11-29T18:19:18Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-11-29T18:19:18Z",
+          "completed_at": "2026-11-29T18:19:19Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32,
+          "started_at": "2026-11-29T18:19:19Z",
+          "completed_at": "2026-11-29T18:19:20Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33,
+          "started_at": "2026-11-29T18:19:20Z",
+          "completed_at": "2026-11-29T18:19:20Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141441013409",
+      "labels": [
+        "macos-15-intel"
+      ],
+      "runner_id": 1000041298,
+      "runner_name": "GitHub Actions 1000041298",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141442857905,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7qa7sQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141442857905",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141442857905",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:10:39Z",
+      "started_at": "2026-11-29T18:10:39Z",
+      "completed_at": "2026-11-29T18:10:39Z",
+      "name": "overlay (darwin-arm64) / validate installers (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141442857905",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141442858399,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7qa9nw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141442858399",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141442858399",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:10:39Z",
+      "started_at": "2026-11-29T18:10:39Z",
+      "completed_at": "2026-11-29T18:10:39Z",
+      "name": "overlay (darwin-arm64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141442858399",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141443246699,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7qyqaw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443246699",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443246699",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:11:57Z",
+      "started_at": "2026-11-29T18:12:00Z",
+      "completed_at": "2026-11-29T18:17:45Z",
+      "name": "overlay (linux-x64) / rpm (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:12:00Z",
+          "completed_at": "2026-11-29T18:12:02Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:12:02Z",
+          "completed_at": "2026-11-29T18:12:15Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:12:15Z",
+          "completed_at": "2026-11-29T18:12:36Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:12:36Z",
+          "completed_at": "2026-11-29T18:13:28Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:13:28Z",
+          "completed_at": "2026-11-29T18:13:39Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:13:39Z",
+          "completed_at": "2026-11-29T18:13:39Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:13:39Z",
+          "completed_at": "2026-11-29T18:13:39Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:13:39Z",
+          "completed_at": "2026-11-29T18:13:39Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:13:39Z",
+          "completed_at": "2026-11-29T18:13:43Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:13:43Z",
+          "completed_at": "2026-11-29T18:13:46Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:13:46Z",
+          "completed_at": "2026-11-29T18:17:15Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:17:15Z",
+          "completed_at": "2026-11-29T18:17:16Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:17:16Z",
+          "completed_at": "2026-11-29T18:17:18Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:17:18Z",
+          "completed_at": "2026-11-29T18:17:19Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:17:19Z",
+          "completed_at": "2026-11-29T18:17:19Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:17:19Z",
+          "completed_at": "2026-11-29T18:17:36Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-29T18:17:36Z",
+          "completed_at": "2026-11-29T18:17:41Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:17:41Z",
+          "completed_at": "2026-11-29T18:17:41Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:17:41Z",
+          "completed_at": "2026-11-29T18:17:43Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:17:43Z",
+          "completed_at": "2026-11-29T18:17:43Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:17:43Z",
+          "completed_at": "2026-11-29T18:17:43Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:17:43Z",
+          "completed_at": "2026-11-29T18:17:43Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443246699",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041306,
+      "runner_name": "GitHub Actions 1000041306",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141443246701,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7qyqbQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443246701",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443246701",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:11:57Z",
+      "started_at": "2026-11-29T18:12:00Z",
+      "completed_at": "2026-11-29T18:14:39Z",
+      "name": "overlay (linux-x64) / deb (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:12:01Z",
+          "completed_at": "2026-11-29T18:12:04Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:12:04Z",
+          "completed_at": "2026-11-29T18:12:21Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:12:21Z",
+          "completed_at": "2026-11-29T18:12:49Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:12:49Z",
+          "completed_at": "2026-11-29T18:13:52Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:13:52Z",
+          "completed_at": "2026-11-29T18:14:02Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:14:02Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:03Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:14:03Z",
+          "completed_at": "2026-11-29T18:14:14Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:14:14Z",
+          "completed_at": "2026-11-29T18:14:15Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:14:15Z",
+          "completed_at": "2026-11-29T18:14:15Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:14:15Z",
+          "completed_at": "2026-11-29T18:14:30Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 17,
+          "started_at": "2026-11-29T18:14:30Z",
+          "completed_at": "2026-11-29T18:14:30Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:14:30Z",
+          "completed_at": "2026-11-29T18:14:30Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:14:30Z",
+          "completed_at": "2026-11-29T18:14:35Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:14:35Z",
+          "completed_at": "2026-11-29T18:14:36Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:14:36Z",
+          "completed_at": "2026-11-29T18:14:36Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:14:36Z",
+          "completed_at": "2026-11-29T18:14:36Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443246701",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041308,
+      "runner_name": "GitHub Actions 1000041308",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141443246714,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7qyqeg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443246714",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443246714",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:11:57Z",
+      "started_at": "2026-11-29T18:12:00Z",
+      "completed_at": "2026-11-29T18:14:51Z",
+      "name": "overlay (linux-x64) / appimage (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:12:00Z",
+          "completed_at": "2026-11-29T18:12:01Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:12:01Z",
+          "completed_at": "2026-11-29T18:12:11Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:12:11Z",
+          "completed_at": "2026-11-29T18:12:30Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:12:30Z",
+          "completed_at": "2026-11-29T18:12:59Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:12:59Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:08Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:13:08Z",
+          "completed_at": "2026-11-29T18:13:11Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:13:11Z",
+          "completed_at": "2026-11-29T18:13:12Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:13:12Z",
+          "completed_at": "2026-11-29T18:13:12Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:13:12Z",
+          "completed_at": "2026-11-29T18:14:46Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 17,
+          "started_at": "2026-11-29T18:14:46Z",
+          "completed_at": "2026-11-29T18:14:46Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:14:46Z",
+          "completed_at": "2026-11-29T18:14:46Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:14:46Z",
+          "completed_at": "2026-11-29T18:14:49Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:14:49Z",
+          "completed_at": "2026-11-29T18:14:49Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:14:49Z",
+          "completed_at": "2026-11-29T18:14:49Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:14:49Z",
+          "completed_at": "2026-11-29T18:14:49Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443246714",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041307,
+      "runner_name": "GitHub Actions 1000041307",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141443770691,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7rSpQw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443770691",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443770691",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:13:42Z",
+      "started_at": "2026-11-29T18:13:46Z",
+      "completed_at": "2026-11-29T18:17:48Z",
+      "name": "overlay (linux-arm64) / appimage (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:13:46Z",
+          "completed_at": "2026-11-29T18:13:48Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:13:48Z",
+          "completed_at": "2026-11-29T18:13:58Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:13:58Z",
+          "completed_at": "2026-11-29T18:14:19Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:14:19Z",
+          "completed_at": "2026-11-29T18:15:18Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:15:18Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:27Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:15:27Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:17:42Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 17,
+          "started_at": "2026-11-29T18:17:42Z",
+          "completed_at": "2026-11-29T18:17:42Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:17:42Z",
+          "completed_at": "2026-11-29T18:17:42Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:17:42Z",
+          "completed_at": "2026-11-29T18:17:45Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:17:45Z",
+          "completed_at": "2026-11-29T18:17:46Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:17:46Z",
+          "completed_at": "2026-11-29T18:17:46Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:17:46Z",
+          "completed_at": "2026-11-29T18:17:46Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443770691",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041310,
+      "runner_name": "GitHub Actions 1000041310",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141443770736,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7rSpcA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443770736",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443770736",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:13:42Z",
+      "started_at": "2026-11-29T18:13:46Z",
+      "completed_at": "2026-11-29T18:19:43Z",
+      "name": "overlay (linux-arm64) / rpm (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:13:47Z",
+          "completed_at": "2026-11-29T18:13:48Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:13:48Z",
+          "completed_at": "2026-11-29T18:13:58Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:13:58Z",
+          "completed_at": "2026-11-29T18:14:23Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:14:23Z",
+          "completed_at": "2026-11-29T18:15:10Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:15:10Z",
+          "completed_at": "2026-11-29T18:15:16Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:15:16Z",
+          "completed_at": "2026-11-29T18:15:16Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:15:16Z",
+          "completed_at": "2026-11-29T18:15:16Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:15:16Z",
+          "completed_at": "2026-11-29T18:15:17Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:15:17Z",
+          "completed_at": "2026-11-29T18:15:26Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:15:26Z",
+          "completed_at": "2026-11-29T18:15:29Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-29T18:15:29Z",
+          "completed_at": "2026-11-29T18:19:06Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-29T18:19:06Z",
+          "completed_at": "2026-11-29T18:19:08Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:19:08Z",
+          "completed_at": "2026-11-29T18:19:14Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:19:14Z",
+          "completed_at": "2026-11-29T18:19:14Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:19:14Z",
+          "completed_at": "2026-11-29T18:19:14Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:19:14Z",
+          "completed_at": "2026-11-29T18:19:31Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-29T18:19:31Z",
+          "completed_at": "2026-11-29T18:19:35Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:19:35Z",
+          "completed_at": "2026-11-29T18:19:35Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:19:35Z",
+          "completed_at": "2026-11-29T18:19:40Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:19:40Z",
+          "completed_at": "2026-11-29T18:19:40Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:19:40Z",
+          "completed_at": "2026-11-29T18:19:40Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:19:40Z",
+          "completed_at": "2026-11-29T18:19:40Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443770736",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041311,
+      "runner_name": "GitHub Actions 1000041311",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141443770755,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7rSpgw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141443770755",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141443770755",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:13:42Z",
+      "started_at": "2026-11-29T18:13:46Z",
+      "completed_at": "2026-11-29T18:16:00Z",
+      "name": "overlay (linux-arm64) / deb (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:13:47Z",
+          "completed_at": "2026-11-29T18:13:49Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:13:49Z",
+          "completed_at": "2026-11-29T18:14:00Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:14:00Z",
+          "completed_at": "2026-11-29T18:14:23Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-overlay-runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:14:23Z",
+          "completed_at": "2026-11-29T18:15:25Z"
+        },
+        {
+          "name": "Run dtolnay/rust-toolchain@stable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:15:25Z",
+          "completed_at": "2026-11-29T18:15:31Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:15:31Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Resolve RPM tool cache identity",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Run actions/cache/restore@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Install RPM package verifier",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Verify native RPM checker contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Prepare corrected RPM bundler",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Run actions/cache/save@v6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:32Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-29T18:15:32Z",
+          "completed_at": "2026-11-29T18:15:38Z"
+        },
+        {
+          "name": "Restore compiled installer input",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-29T18:15:38Z",
+          "completed_at": "2026-11-29T18:15:38Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:15:38Z",
+          "completed_at": "2026-11-29T18:15:38Z"
+        },
+        {
+          "name": "Bundle one Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:15:38Z",
+          "completed_at": "2026-11-29T18:15:53Z"
+        },
+        {
+          "name": "Verify RPM payload and isolated file installation",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 17,
+          "started_at": "2026-11-29T18:15:53Z",
+          "completed_at": "2026-11-29T18:15:53Z"
+        },
+        {
+          "name": "Retain failed RPM for diagnosis",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 18,
+          "started_at": "2026-11-29T18:15:53Z",
+          "completed_at": "2026-11-29T18:15:53Z"
+        },
+        {
+          "name": "Retain completed Linux format",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:15:53Z",
+          "completed_at": "2026-11-29T18:15:57Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 37,
+          "started_at": "2026-11-29T18:15:57Z",
+          "completed_at": "2026-11-29T18:15:58Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 38,
+          "started_at": "2026-11-29T18:15:58Z",
+          "completed_at": "2026-11-29T18:15:58Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-11-29T18:15:58Z",
+          "completed_at": "2026-11-29T18:15:58Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141443770755",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041309,
+      "runner_name": "GitHub Actions 1000041309",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141444052627,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7rj2kw",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141444052627",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141444052627",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:14:38Z",
+      "started_at": "2026-11-29T18:14:38Z",
+      "completed_at": "2026-11-29T18:14:37Z",
+      "name": "overlay (windows-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141444052627",
+      "labels": [
+        "windows-latest"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141444052817,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7rj3UQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141444052817",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141444052817",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:14:38Z",
+      "started_at": "2026-11-29T18:14:38Z",
+      "completed_at": "2026-11-29T18:14:37Z",
+      "name": "overlay (windows-x64) / validate installers (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141444052817",
+      "labels": [
+        "windows-latest"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141444996865,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7sdfAQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141444996865",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141444996865",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:17:45Z",
+      "started_at": "2026-11-29T18:17:47Z",
+      "completed_at": "2026-11-29T18:18:44Z",
+      "name": "overlay (linux-x64) / validate installers (linux-x64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:17:48Z",
+          "completed_at": "2026-11-29T18:17:49Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:17:49Z",
+          "completed_at": "2026-11-29T18:18:00Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:18:00Z",
+          "completed_at": "2026-11-29T18:18:20Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:18:20Z",
+          "completed_at": "2026-11-29T18:18:25Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:18:25Z",
+          "completed_at": "2026-11-29T18:18:30Z"
+        },
+        {
+          "name": "Assemble and validate complete installer row",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:18:30Z",
+          "completed_at": "2026-11-29T18:18:33Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:18:33Z",
+          "completed_at": "2026-11-29T18:18:33Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:18:33Z",
+          "completed_at": "2026-11-29T18:18:41Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:18:41Z",
+          "completed_at": "2026-11-29T18:18:41Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:18:41Z",
+          "completed_at": "2026-11-29T18:18:41Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-29T18:18:41Z",
+          "completed_at": "2026-11-29T18:18:41Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141444996865",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000041312,
+      "runner_name": "GitHub Actions 1000041312",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141445491881,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7s7sqQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141445491881",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141445491881",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:19:24Z",
+      "started_at": "2026-11-29T18:19:24Z",
+      "completed_at": "2026-11-29T18:19:23Z",
+      "name": "overlay (darwin-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141445491881",
+      "labels": [
+        "macos-15-intel"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141445492268,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7s7uLA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141445492268",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141445492268",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-29T18:19:24Z",
+      "started_at": "2026-11-29T18:19:24Z",
+      "completed_at": "2026-11-29T18:19:23Z",
+      "name": "overlay (darwin-x64) / validate installers (${{ inputs.platform }})",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141445492268",
+      "labels": [
+        "macos-15-intel"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    },
+    {
+      "id": 141445588160,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7tBkwA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141445588160",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141445588160",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:19:43Z",
+      "started_at": "2026-11-29T18:19:47Z",
+      "completed_at": "2026-11-29T18:20:43Z",
+      "name": "overlay (linux-arm64) / validate installers (linux-arm64)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:19:48Z",
+          "completed_at": "2026-11-29T18:19:49Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:19:49Z",
+          "completed_at": "2026-11-29T18:19:59Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:19:59Z",
+          "completed_at": "2026-11-29T18:20:23Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:20:23Z",
+          "completed_at": "2026-11-29T18:20:26Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:20:26Z",
+          "completed_at": "2026-11-29T18:20:31Z"
+        },
+        {
+          "name": "Assemble and validate complete installer row",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:20:31Z",
+          "completed_at": "2026-11-29T18:20:33Z"
+        },
+        {
+          "name": "Select overlay transfer files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:20:33Z",
+          "completed_at": "2026-11-29T18:20:33Z"
+        },
+        {
+          "name": "Upload overlay artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:20:33Z",
+          "completed_at": "2026-11-29T18:20:40Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-29T18:20:40Z",
+          "completed_at": "2026-11-29T18:20:41Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-29T18:20:41Z",
+          "completed_at": "2026-11-29T18:20:41Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-29T18:20:41Z",
+          "completed_at": "2026-11-29T18:20:41Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141445588160",
+      "labels": [
+        "ubuntu-24.04-arm"
+      ],
+      "runner_id": 1000041313,
+      "runner_name": "GitHub Actions 1000041313",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141447358888,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7utpqA",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141447358888",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141447358888",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:25:38Z",
+      "started_at": "2026-11-29T18:25:40Z",
+      "completed_at": "2026-11-29T18:27:26Z",
+      "name": "publish release assets",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:25:40Z",
+          "completed_at": "2026-11-29T18:25:41Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:25:41Z",
+          "completed_at": "2026-11-29T18:25:51Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:25:51Z",
+          "completed_at": "2026-11-29T18:26:13Z"
+        },
+        {
+          "name": "Run actions/download-artifact@v8",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:26:13Z",
+          "completed_at": "2026-11-29T18:26:26Z"
+        },
+        {
+          "name": "Verify upload release identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:26:26Z",
+          "completed_at": "2026-11-29T18:26:27Z"
+        },
+        {
+          "name": "Verify draft publication owner",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:26:27Z",
+          "completed_at": "2026-11-29T18:26:28Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:26:28Z",
+          "completed_at": "2026-11-29T18:26:29Z"
+        },
+        {
+          "name": "Upload release assets to GitHub Release",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:26:29Z",
+          "completed_at": "2026-11-29T18:27:23Z"
+        },
+        {
+          "name": "Report matrix completeness",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:27:23Z",
+          "completed_at": "2026-11-29T18:27:23Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-29T18:27:23Z",
+          "completed_at": "2026-11-29T18:27:23Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-11-29T18:27:23Z",
+          "completed_at": "2026-11-29T18:27:23Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T18:27:23Z",
+          "completed_at": "2026-11-29T18:27:23Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141447358888",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000041319,
+      "runner_name": "GitHub Actions 1000041319",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141447885150,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7vNxXg",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141447885150",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141447885150",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:27:26Z",
+      "started_at": "2026-11-29T18:27:27Z",
+      "completed_at": "2026-11-29T18:34:40Z",
+      "name": "publish release",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:27:28Z",
+          "completed_at": "2026-11-29T18:27:29Z"
+        },
+        {
+          "name": "Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:27:29Z",
+          "completed_at": "2026-11-29T18:27:38Z"
+        },
+        {
+          "name": "Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:27:38Z",
+          "completed_at": "2026-11-29T18:27:58Z"
+        },
+        {
+          "name": "Verify public release identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-29T18:27:58Z",
+          "completed_at": "2026-11-29T18:27:59Z"
+        },
+        {
+          "name": "Verify remaining release budget",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-29T18:27:59Z",
+          "completed_at": "2026-11-29T18:27:59Z"
+        },
+        {
+          "name": "Settle public release",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-29T18:27:59Z",
+          "completed_at": "2026-11-29T18:28:02Z"
+        },
+        {
+          "name": "Download immutable update manifest",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-29T18:28:02Z",
+          "completed_at": "2026-11-29T18:28:03Z"
+        },
+        {
+          "name": "Settle monotonic desktop update channel",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-29T18:28:03Z",
+          "completed_at": "2026-11-29T18:28:07Z"
+        },
+        {
+          "name": "Dispatch public download page deployment",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T18:28:07Z",
+          "completed_at": "2026-11-29T18:28:09Z"
+        },
+        {
+          "name": "Await exact website deployment result",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T18:28:09Z",
+          "completed_at": "2026-11-29T18:34:38Z"
+        },
+        {
+          "name": "Cancel owned website work if release is cancelled",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-11-29T18:34:38Z",
+          "completed_at": "2026-11-29T18:34:38Z"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-bun",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21,
+          "started_at": "2026-11-29T18:34:38Z",
+          "completed_at": "2026-11-29T18:34:38Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 22,
+          "started_at": "2026-11-29T18:34:38Z",
+          "completed_at": "2026-11-29T18:34:38Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23,
+          "started_at": "2026-11-29T18:34:38Z",
+          "completed_at": "2026-11-29T18:34:38Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141447885150",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000041320,
+      "runner_name": "GitHub Actions 1000041320",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 141450092493,
+      "run_id": 46293003017,
+      "workflow_name": "build",
+      "head_branch": "v0.1.57",
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/46293003017",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOTxi8As8AAAAg7xUfzQ",
+      "head_sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+      "url": "https://api.github.com/repos/yangheng95/opencorvus/actions/jobs/141450092493",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/46293003017/job/141450092493",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-29T18:34:40Z",
+      "started_at": "2026-11-29T18:34:43Z",
+      "completed_at": "2026-11-29T18:34:46Z",
+      "name": "release result",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-29T18:34:44Z",
+          "completed_at": "2026-11-29T18:34:44Z"
+        },
+        {
+          "name": "Require the complete native and website result",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-29T18:34:44Z",
+          "completed_at": "2026-11-29T18:34:44Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-29T18:34:44Z",
+          "completed_at": "2026-11-29T18:34:44Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/yangheng95/opencorvus/check-runs/141450092493",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000041334,
+      "runner_name": "GitHub Actions 1000041334",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}

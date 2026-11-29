@@ -1,0 +1,19 @@
+{
+  "version": "0.1.57",
+  "verifiedAt": "2026-11-29T17:45:27.7046348Z",
+  "finalCompleteBackendExitCode": 0,
+  "originalRunnersReportedPhysicalAndOutputSettlement": true,
+  "cleanupExecuted": false,
+  "cleanupOutcome": "Automatic approval review rejected deletion before execution; response only stated blocked by policy. No alternative deletion was attempted. Failed diagnostic roots retained.",
+  "roots": [
+    {
+      "root": "opencorvus-test-run-xCg01i",
+      "present": true
+    },
+    {
+      "root": "opencorvus-test-run-gPUuFK",
+      "present": true
+    }
+  ],
+  "scope": "These are earlier failed local test diagnostic directories, distinct from the future published-package review instance."
+}

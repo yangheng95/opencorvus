@@ -1,0 +1,464 @@
+{
+  "version": "0.1.57",
+  "verifiedAt": "2026-11-29T17:44:19.327388+00:00",
+  "preparationBase": "834ee8dd20a0ad97a8c4fff7c9237cb1d706402b",
+  "reviewedSubsequentSource": "d3d9ae5363d09fcc7212c35e00d06e89fbf3bfbb",
+  "bun": "1.4.0",
+  "inputScope": "Shared worktree with aligned release metadata. Attachment-resource and preview work present at the start was separately committed as d3d9ae5363d09fcc7212c35e00d06e89fbf3bfbb and reviewed before freezing preparation; any remaining unrelated work is excluded. Canonical clean-source native builds remain the frozen delivery qualification.",
+  "tests": [
+    {
+      "group": "backend",
+      "passed": 489,
+      "failed": 0,
+      "skipped": 1,
+      "selectedFiles": [
+        "memory/search-text",
+        "memory/search-han-text",
+        "memory/search-title",
+        "memory/project-memory-lease-settlement",
+        "storage/memory-search-text-migration",
+        "storage/memory-search-title-migration",
+        "provider-tool-literal-schema",
+        "provider-tool-null-values",
+        "provider-tool-structural-union",
+        "provider-stream-error",
+        "stream-overload-recovery",
+        "llm/activity",
+        "session/processor-llm-activity-retry",
+        "shell-output",
+        "shell-command-result",
+        "background-command-receipt",
+        "session-shell-lifecycle",
+        "read-file-snapshot",
+        "read-attachment-source",
+        "read-office-source",
+        "text-file-page",
+        "read-tool-cited-range",
+        "tool/observed-file-revision",
+        "work-ledger-search",
+        "file-search-order",
+        "work-artifact/office-document-plan",
+        "work-artifact/office-spreadsheet-plan",
+        "work-artifact/office-xml-text",
+        "work-artifact/chart-label-position",
+        "work-artifact/qualification",
+        "work-artifact/packaged-lifecycle"
+      ],
+      "label": "backend-contracts",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "test",
+        "test/memory/search-text.test.ts",
+        "test/memory/search-han-text.test.ts",
+        "test/memory/search-title.test.ts",
+        "test/memory/project-memory-lease-settlement.test.ts",
+        "test/storage/memory-search-text-migration.test.ts",
+        "test/storage/memory-search-title-migration.test.ts",
+        "test/provider-tool-literal-schema.test.ts",
+        "test/provider-tool-null-values.test.ts",
+        "test/provider-tool-structural-union.test.ts",
+        "test/provider-stream-error.test.ts",
+        "test/stream-overload-recovery.test.ts",
+        "test/llm/activity.test.ts",
+        "test/session/processor-llm-activity-retry.test.ts",
+        "test/shell-output.test.ts",
+        "test/shell-command-result.test.ts",
+        "test/background-command-receipt.test.ts",
+        "test/session-shell-lifecycle.test.ts",
+        "test/read-file-snapshot.test.ts",
+        "test/read-attachment-source.test.ts",
+        "test/read-office-source.test.ts",
+        "test/text-file-page.test.ts",
+        "test/read-tool-cited-range.test.ts",
+        "test/tool/observed-file-revision.test.ts",
+        "test/work-ledger-search.test.ts",
+        "test/file-search-order.test.ts",
+        "test/work-artifact/office-document-plan.test.ts",
+        "test/work-artifact/office-spreadsheet-plan.test.ts",
+        "test/work-artifact/office-xml-text.test.ts",
+        "test/work-artifact/chart-label-position.test.ts",
+        "test/work-artifact/qualification.test.ts",
+        "test/work-artifact/packaged-lifecycle.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 453.95
+    },
+    {
+      "group": "client",
+      "passed": 172,
+      "failed": 0,
+      "skipped": 0,
+      "selectedFiles": [
+        "artifact-export",
+        "artifact-table",
+        "artifact-vega-locale",
+        "attachment-reference",
+        "conversation-export-bundle",
+        "conversation-export",
+        "file-reference",
+        "pdf-destination",
+        "pdf-match-range",
+        "search-cursor"
+      ],
+      "label": "service-contracts",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "test:unit",
+        "test/artifact-export.test.ts",
+        "test/artifact-table.test.ts",
+        "test/artifact-vega-locale.test.ts",
+        "test/attachment-reference.test.ts",
+        "test/conversation-export-bundle.test.ts",
+        "test/conversation-export.test.ts",
+        "test/file-reference.test.ts",
+        "test/pdf-destination.test.ts",
+        "test/pdf-match-range.test.ts",
+        "test/search-cursor.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 26.37
+    },
+    {
+      "group": "root",
+      "passed": 125,
+      "failed": 0,
+      "skipped": 0,
+      "selectedFiles": [
+        "./script/sync-version.test.ts",
+        "./script/release-automation.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./packages/util/test/changelog.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./packages/transport-protocol/test/contract.test.ts",
+        "./packages/transport-protocol/test/read-result-facts.test.ts",
+        "./packages/util/test/unicode-search.test.ts"
+      ],
+      "label": "release-contracts",
+      "command": [
+        "bun",
+        "test",
+        "./script/sync-version.test.ts",
+        "./script/release-automation.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./packages/util/test/changelog.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./packages/transport-protocol/test/contract.test.ts",
+        "./packages/transport-protocol/test/read-result-facts.test.ts",
+        "./packages/util/test/unicode-search.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 6.18
+    }
+  ],
+  "passed": 786,
+  "skipped": 1,
+  "additionalAttachmentChecks": [
+    {
+      "label": "attachment-routes",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "test",
+        "test/server/attachment-download.test.ts",
+        "test/mcp/materialize-result-content.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 54.14,
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "label": "attachment-protocol",
+      "command": [
+        "bun",
+        "test",
+        "./packages/transport-protocol/test/attachment-resource.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 1.51,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "totalSelectedPassed": 809,
+  "skipScope": "One packaged lifecycle test requires an actual native package root and is exercised by the later canonical native matrix, not by this source-only local command.",
+  "checks": [
+    {
+      "label": "audit",
+      "command": [
+        "bun",
+        "audit",
+        "--json"
+      ],
+      "exitCode": 0,
+      "seconds": 0.57
+    },
+    {
+      "label": "generate",
+      "command": [
+        "bun",
+        "./script/generate.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 161.42
+    },
+    {
+      "label": "typecheck",
+      "command": [
+        "bun",
+        "run",
+        "typecheck"
+      ],
+      "exitCode": 0,
+      "seconds": 73.72
+    },
+    {
+      "label": "version",
+      "command": [
+        "bun",
+        "run",
+        "version:check"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11
+    },
+    {
+      "label": "i18n",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:i18n"
+      ],
+      "exitCode": 0,
+      "seconds": 0.14
+    },
+    {
+      "label": "css",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:css-tokens"
+      ],
+      "exitCode": 0,
+      "seconds": 2.36
+    },
+    {
+      "label": "docs",
+      "command": [
+        "bun",
+        "run",
+        "docs:check"
+      ],
+      "exitCode": 0,
+      "seconds": 3.63
+    },
+    {
+      "label": "architecture",
+      "command": [
+        "bun",
+        "run",
+        "check:architecture-index"
+      ],
+      "exitCode": 0,
+      "seconds": 0.13
+    },
+    {
+      "label": "lease-owners",
+      "command": [
+        "bun",
+        "run",
+        "check:control-lease-owners"
+      ],
+      "exitCode": 0,
+      "seconds": 0.34
+    },
+    {
+      "label": "overlay-build",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "build"
+      ],
+      "exitCode": 0,
+      "seconds": 79.77
+    },
+    {
+      "label": "web-check",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/web",
+        "check"
+      ],
+      "exitCode": 0,
+      "seconds": 147.12
+    },
+    {
+      "label": "web-build",
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/web",
+        "build"
+      ],
+      "exitCode": 0,
+      "seconds": 65.69
+    }
+  ],
+  "pdfTextParser": [
+    {
+      "status": "passed",
+      "worker": "build/pdf.worker.mjs",
+      "cases": 12,
+      "assertions": 107,
+      "actualOriginalPages": 3
+    },
+    {
+      "status": "passed",
+      "worker": "build/pdf.worker.min.mjs",
+      "cases": 12,
+      "assertions": 107,
+      "actualOriginalPages": 3
+    },
+    {
+      "status": "passed",
+      "worker": "legacy/build/pdf.worker.mjs",
+      "cases": 12,
+      "assertions": 107,
+      "actualOriginalPages": 3
+    },
+    {
+      "status": "passed",
+      "worker": "legacy/build/pdf.worker.min.mjs",
+      "cases": 12,
+      "assertions": 107,
+      "actualOriginalPages": 3
+    }
+  ],
+  "frozenInstall": {
+    "installs": 1720,
+    "packages": 2004,
+    "changes": 0
+  },
+  "audit": {},
+  "initialBackendAttempt": {
+    "label": "backend-contracts",
+    "command": [
+      "bun",
+      "run",
+      "--cwd",
+      "packages/opencorvus",
+      "test",
+      "test/memory/search-text.test.ts",
+      "test/memory/search-han-text.test.ts",
+      "test/memory/search-title.test.ts",
+      "test/memory/project-memory-lease-settlement.test.ts",
+      "test/storage/memory-search-text-migration.test.ts",
+      "test/storage/memory-search-title-migration.test.ts",
+      "test/provider-tool-literal-schema.test.ts",
+      "test/provider-tool-null-values.test.ts",
+      "test/provider-tool-structural-union.test.ts",
+      "test/provider-stream-error.test.ts",
+      "test/stream-overload-recovery.test.ts",
+      "test/llm/activity.test.ts",
+      "test/session/processor-llm-activity-retry.test.ts",
+      "test/shell-output.test.ts",
+      "test/shell-command-result.test.ts",
+      "test/background-command-receipt.test.ts",
+      "test/session-shell-lifecycle.test.ts",
+      "test/read-file-snapshot.test.ts",
+      "test/read-attachment-source.test.ts",
+      "test/read-office-source.test.ts",
+      "test/text-file-page.test.ts",
+      "test/read-tool-cited-range.test.ts",
+      "test/tool/observed-file-revision.test.ts",
+      "test/work-ledger-search.test.ts",
+      "test/file-search-order.test.ts",
+      "test/work-artifact/office-document-plan.test.ts",
+      "test/work-artifact/office-spreadsheet-plan.test.ts",
+      "test/work-artifact/office-xml-text.test.ts",
+      "test/work-artifact/chart-label-position.test.ts",
+      "test/work-artifact/qualification.test.ts",
+      "test/work-artifact/packaged-lifecycle.test.ts"
+    ],
+    "exitCode": 1,
+    "seconds": 539.27,
+    "failedFiles": [
+      "provider-tool-structural-union",
+      "work-artifact/qualification"
+    ],
+    "cause": "Two stale positive fixtures omitted the current nullable column_widths key and complete empty issues list respectively. Production contracts were preserved; the original 31-file command was rerun after correcting only those fixtures."
+  },
+  "secondBackendAttempt": {
+    "label": "backend-contracts",
+    "command": [
+      "bun",
+      "run",
+      "--cwd",
+      "packages/opencorvus",
+      "test",
+      "test/memory/search-text.test.ts",
+      "test/memory/search-han-text.test.ts",
+      "test/memory/search-title.test.ts",
+      "test/memory/project-memory-lease-settlement.test.ts",
+      "test/storage/memory-search-text-migration.test.ts",
+      "test/storage/memory-search-title-migration.test.ts",
+      "test/provider-tool-literal-schema.test.ts",
+      "test/provider-tool-null-values.test.ts",
+      "test/provider-tool-structural-union.test.ts",
+      "test/provider-stream-error.test.ts",
+      "test/stream-overload-recovery.test.ts",
+      "test/llm/activity.test.ts",
+      "test/session/processor-llm-activity-retry.test.ts",
+      "test/shell-output.test.ts",
+      "test/shell-command-result.test.ts",
+      "test/background-command-receipt.test.ts",
+      "test/session-shell-lifecycle.test.ts",
+      "test/read-file-snapshot.test.ts",
+      "test/read-attachment-source.test.ts",
+      "test/read-office-source.test.ts",
+      "test/text-file-page.test.ts",
+      "test/read-tool-cited-range.test.ts",
+      "test/tool/observed-file-revision.test.ts",
+      "test/work-ledger-search.test.ts",
+      "test/file-search-order.test.ts",
+      "test/work-artifact/office-document-plan.test.ts",
+      "test/work-artifact/office-spreadsheet-plan.test.ts",
+      "test/work-artifact/office-xml-text.test.ts",
+      "test/work-artifact/chart-label-position.test.ts",
+      "test/work-artifact/qualification.test.ts",
+      "test/work-artifact/packaged-lifecycle.test.ts"
+    ],
+    "exitCode": 1,
+    "seconds": 429.65,
+    "failedFiles": [
+      "work-artifact/qualification"
+    ],
+    "cause": "The same Office fixture still supplied retired view-svg output while the current production document renderer requires view-html. The fixture now supplies current native slide structure and expects the actual HTML operations."
+  },
+  "officeFixtureReverification": {
+    "passed": 19,
+    "failed": 0,
+    "assertions": 35,
+    "scope": "Current production document renderer, receipt authority and fresh delivery revalidation; injected OfficeCLI output is a local contract, not native end-to-end qualification"
+  },
+  "scopeLimits": "No real model call or UI automation. Domain/service contracts include actual SQLite/Git/HTTP/file/process paths and controlled streaming contracts. The four PDF workers parsed synthetic protocol cases plus the actual three-page original; TT undefined-function warnings retained. Final native profile qualification and manual screenshots are separate evidence."
+}

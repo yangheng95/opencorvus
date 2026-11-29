@@ -1,0 +1,14 @@
+{
+  "version": "0.1.57",
+  "source": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+  "runID": 46293003017,
+  "releaseID": 462552738,
+  "tag": {
+    "sha": "b8bc58469c9039527094555b923bb683a2ca4fe4",
+    "type": "commit",
+    "url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits/b8bc58469c9039527094555b923bb683a2ca4fe4"
+  },
+  "draft": true,
+  "assetsAtAdmission": 0,
+  "observedAt": "2026-11-29T18:05:37.722Z"
+}
