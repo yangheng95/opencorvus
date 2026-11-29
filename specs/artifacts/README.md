@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [预览复核与模型筛选键盘入口证据](2026-11-29-artifact-workspace-focus/README.md)
 - [原生电子表格平均金额调查证据](2026-11-29-spreadsheet-average/README.md)
 - [行内转义符代码呈现调查证据](2026-11-29-markdown-escape-codes/README.md)
 - [读取项目已有电子表格调查证据](2026-11-29-spreadsheet-project-read/README.md)

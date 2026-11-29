@@ -1,0 +1,52 @@
+{
+  "reviewer": "primary agent; native desktop interaction and personal visual inspection",
+  "status": "passed",
+  "language": "zh-CN",
+  "baseline": {
+    "action": "Open model picker, filter 6.1, press ArrowDown",
+    "observed": "Focus remained in the search input; matching GPT-6.1 Sol visible",
+    "screenshot": "baseline-model-arrow.png"
+  },
+  "candidate": [
+    {
+      "action": "Filter 6.1 then ArrowDown",
+      "observed": "Actual focused model option is openai/gpt-6.1-sol; query retained",
+      "record": "candidate-model-arrow-ax.txt"
+    },
+    {
+      "action": "Enter on that actual model option",
+      "observed": "Picker closed and query reset; effective session model stays openai/gpt-6.1-sol",
+      "record": "candidate-model-selected-ax.txt"
+    },
+    {
+      "action": "Reopen with empty query, ArrowDown",
+      "observed": "First option GPT-5.3 Codex Spark has visible focus; current Sol selection retained",
+      "screenshot": "candidate-first.png"
+    },
+    {
+      "action": "ArrowUp from empty search",
+      "observed": "Last option GPT-6.1 Sol has visible focus and scrolls into view",
+      "screenshot": "candidate-last.png"
+    },
+    {
+      "action": "Type unmatched literal query then ArrowDown",
+      "observed": "Localized empty state and focused search input remain visible",
+      "screenshot": "candidate-empty.png"
+    }
+  ],
+  "previewInvestigation": {
+    "observed": "Actual Tab/Enter changes expanded PDF to page2; Escape returns inline retaining page2. Shared preview dual-state defect not reproduced. First screenshot after an action sometimes retained prior paint; later stable screenshots agree with keyboard/AX state.",
+    "screenshots": [
+      "baseline-expanded-settled.png",
+      "baseline-keyboard-next.png",
+      "baseline-inline-return.png"
+    ]
+  },
+  "limits": [
+    "Existing catalog had one provider and twelve models; multiple-provider selection was not exercised.",
+    "Current-language desktop inspection was Chinese; both language resources passed their existing checker.",
+    "First Escape versus second Escape menu dismissal was not diagnosed as a product defect; no Escape handling changed.",
+    "No new business model task or messages were generated; original three real task histories and delivery bytes were checked.",
+    "Original transient screenshots remain in private scratch; archived images focus on the actual keyboard outcomes."
+  ]
+}

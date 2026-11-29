@@ -3,7 +3,7 @@
 import { Popover } from "./ui/Popover"
 import { ListboxItem, ListboxRoot } from "./ui/Listbox"
 import { Tooltip } from "./ui/Tooltip"
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { boardStore, activeTaskID } from "../store/board"
 import { Icon } from "./ui/Icon"
@@ -24,7 +24,7 @@ import { connectedModelOptions, providerAccountUsageCapability, providerLabel } 
 import { localeTag, t, tc } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
-import { SearchField } from "./ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
 import { selectComposerModel } from "../services/composer-model"
 
@@ -325,6 +325,11 @@ export function ComposerModelSelector() {
   const [query, setQuery] = createSignal("")
   let providerLoadsInFlight = 0
   let searchInputRef: HTMLInputElement | undefined
+  let modelListRef: HTMLDivElement | undefined
+  const searchKeyboardHintID = createUniqueId()
+  const modelNavigation = createSearchResultNavigation(() =>
+    Array.from(modelListRef?.querySelectorAll<HTMLElement>(".model-selector-option") ?? []),
+  )
   const taskID = createMemo(() => activeTaskID().trim())
   const selectedModel = createMemo(() => appStore.composerModel)
   const groups = createMemo(mirrorProviderGroups)
@@ -481,6 +486,9 @@ export function ComposerModelSelector() {
               value={query()}
               onValueChange={setQuery}
               placeholder={t("model_selector.search_placeholder")}
+              ariaDescribedBy={filteredGroups().length ? searchKeyboardHintID : undefined}
+              ariaKeyShortcuts={filteredGroups().length ? "ArrowUp ArrowDown" : undefined}
+              resultFocusTarget={modelNavigation.resultFocusTarget}
               size="sm"
               inputRef={(element) => {
                 searchInputRef = element
@@ -488,6 +496,11 @@ export function ComposerModelSelector() {
               inputDataUI="model-selector-search-input"
               clearDataUI="model-selector-search-clear"
             />
+            <Show when={filteredGroups().length > 0}>
+              <p id={searchKeyboardHintID} class="settings-search-keyboard-hint">
+                {t("model_selector.search_keyboard_hint")}
+              </p>
+            </Show>
           </div>
           <Show when={catalogIssue() || catalogRetry() || retainedModelList()}>
             <div class="model-selector-catalog-feedback">
@@ -542,7 +555,7 @@ export function ComposerModelSelector() {
                 </div>
               }
             >
-              <div class="model-selector-popover-body">
+              <div class="model-selector-popover-body" ref={modelListRef}>
                 <For each={filteredGroups()}>
                   {(group) => <ProviderModelGroup group={group} currentModel={selectedModel()} onPick={pickModel} />}
                 </For>

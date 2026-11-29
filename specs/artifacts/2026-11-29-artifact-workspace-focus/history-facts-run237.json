@@ -1,0 +1,58 @@
+{
+  "status": "passed",
+  "label": "run237",
+  "sessions": [
+    {
+      "sessionID": "ses_hekO3MWdghsgZY2z2SQJ",
+      "messages": 6,
+      "finish": "stop",
+      "publicMessageProjection": "exact original",
+      "httpStatus": 200
+    },
+    {
+      "sessionID": "ses_hcTHftpObR031wW7MxoN",
+      "messages": 13,
+      "finish": "stop",
+      "publicMessageProjection": "exact original",
+      "httpStatus": 200
+    },
+    {
+      "sessionID": "ses_hFVNUkwVFxbSmz6eGLS9",
+      "messages": 12,
+      "finish": "stop",
+      "publicMessageProjection": "exact original",
+      "httpStatus": 200
+    }
+  ],
+  "publishedResources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f1732c2c0b65a8ab244cd73eef8a6b11196a8cbecad7d18a6baa4953edb1a6db.xlsx",
+      "bytes": 6149,
+      "originalPublishedBytes": "exact",
+      "httpStatus": 200
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e32c732a8f185763444f6c6fc055d83b10c56c9c445043660a36eaf70ded7fd3.pdf",
+      "bytes": 327240,
+      "originalPublishedBytes": "exact",
+      "httpStatus": 200
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/deb45cd2a28eb724d48415abd5e85707446ed2268bbb41b30181617a5fd7a0f5.png",
+      "bytes": 71905,
+      "originalPublishedBytes": "exact",
+      "httpStatus": 200
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/22bda82c8f275aa83db5fefc05ab8979817ef20bfa7aa816904992215ea80ac0.png",
+      "bytes": 24961,
+      "originalPublishedBytes": "exact",
+      "httpStatus": 200
+    }
+  ],
+  "effectiveCurrentModel": "openai/gpt-6.1-sol",
+  "newBusinessMessage": "none",
+  "originalCsvBytes": 271,
+  "preservedCodeFiles": 3,
+  "limits": "Actual native UI keyboard interactions and personally reviewed screenshots provide the UI acceptance. This checker proves public history, model identity, published bytes and protected source only."
+}

@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "overlayTypecheckLocalesStyle": {
+    "originalExecHandle": 94616,
+    "joinedExitCode": 0,
+    "locales": 2,
+    "keys": 3465,
+    "cssReferences": 9471,
+    "log": "typecheck.txt"
+  },
+  "fullOverlayBuild": {
+    "originalExecHandle": 93957,
+    "joinedExitCode": 0,
+    "duration": "1m8s",
+    "rendererPublicSurface": "passed",
+    "log": "build.txt"
+  },
+  "docsArchitecture": {
+    "originalCommandChunk": "ea7bfa",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "uiAutomation": "none; actual native interactions and personally reviewed screenshots only",
+  "limits": "Type, locale, style and build checks are auxiliary; they do not prove UI correctness."
+}

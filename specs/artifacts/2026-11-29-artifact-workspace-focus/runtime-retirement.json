@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run236",
+      "originalExecHandle": 75923,
+      "joinedExitCode": 0,
+      "processID": 31216,
+      "port": 52396,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "status": "passed",
+        "tabID": "241805860",
+        "freshInventoryMatches": 0
+      }
+    },
+    {
+      "label": "run237",
+      "originalExecHandle": 81626,
+      "joinedExitCode": 0,
+      "processID": 36688,
+      "port": 50564,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "status": "passed",
+        "tabID": "241805864",
+        "freshInventoryMatches": 0
+      }
+    }
+  ],
+  "totalStreams": 4,
+  "protectedRows": 5677,
+  "protectedFiles": 23,
+  "oldArtifacts": 86,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 70,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "Existing catalog had one provider and twelve models; multiple-provider selection was not exercised.",
+    "Current-language desktop inspection was Chinese; both language resources passed their existing checker.",
+    "First Escape versus second Escape menu dismissal was not diagnosed as a product defect; no Escape handling changed.",
+    "No new business model task or messages were generated; original three real task histories and delivery bytes were checked.",
+    "Original transient screenshots remain in private scratch; archived images focus on the actual keyboard outcomes."
+  ]
+}

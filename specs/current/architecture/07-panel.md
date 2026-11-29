@@ -169,6 +169,11 @@ in its accessible name and tooltip.
 Closing the Composer model picker clears its search after dismissal, model
 selection, navigation to Providers or a scope change. The next opening starts
 with the complete available list and focuses the search field.
+ArrowDown from that input enters the first mounted matching model option;
+ArrowUp enters the last. The shared SearchField result navigation hands off
+actual focus, and the existing Listbox owns navigation and explicit selection.
+A localized hint describes that entry and Enter selection through the input's
+accessible description. An accepted empty result keeps focus in search.
 The model selector and Provider discovery match every whitespace-separated query
 term literally across each candidate's existing metadata fields, in any order.
 The shared metadata matcher retains canonical option IDs and list ordering;
