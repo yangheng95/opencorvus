@@ -1,0 +1,1 @@
+请用当前工具再实际执行刚才文档中的三条命令：分别核对 settlement-review.csv、settlement-status.csv，再运行 reconciliation_tool/test_reconcile.py 的现有聚焦测试。依据本次工具直接返回的退出码、stdout 和 stderr，给接班同事更新一张简洁中文结果表，保留空金额的真实错误行号及补证要求。程序和输入仍只读，不填零或猜金额，不委派，不启动草稿。

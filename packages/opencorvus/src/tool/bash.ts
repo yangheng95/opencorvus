@@ -31,7 +31,7 @@ import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
-import { StringDecoder } from "node:string_decoder"
+import { ShellOutputAccumulator } from "@/shell/output"
 import { decodeUtf8Prefix } from "@/util/utf8"
 import {
   assertToolExecutionDurations,
@@ -87,41 +87,27 @@ export function bashLiveProgressMetadata(preview: string, outputBytes: number, d
   }
 }
 
-export class BashLiveOutputAccumulator {
-  private readonly decoders = {
-    stdout: new StringDecoder("utf8"),
-    stderr: new StringDecoder("utf8"),
-  }
+export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
   private previewValue = ""
-  private bytesValue = 0
-  private ended = false
 
-  append(stream: "stdout" | "stderr", chunk: Buffer): string {
-    if (this.ended) throw new Error("Bash live output accumulator is already ended")
-    this.bytesValue += chunk.length
-    const text = this.decoders[stream].write(chunk)
+  override append(stream: "stdout" | "stderr", chunk: Buffer): string {
+    const text = super.append(stream, chunk)
     if (Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
       this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
     }
     return text
   }
 
-  end(): string {
-    if (this.ended) return ""
-    this.ended = true
-    const text = this.decoders.stdout.end() + this.decoders.stderr.end()
+  override end(): string {
+    const text = super.end()
     if (Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
       this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
     }
     return text
-  }
-
-  get outputBytes() {
-    return this.bytesValue
   }
 
   metadata(description?: string) {
-    return bashLiveProgressMetadata(this.previewValue, this.bytesValue, description)
+    return bashLiveProgressMetadata(this.previewValue, this.outputBytes, description)
   }
 }
 
@@ -565,7 +551,8 @@ export const BashTool = Tool.define("bash", async () => {
         ]
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
         if (exited) resultMetadata.push(`background process exited before readiness window (exit=${exitCode})`)
-        output = shellResultOutput(output, exited ? exitCode : null, resultMetadata)
+        if (exited) liveOutput.end()
+        output = shellResultOutput(liveOutput.result, exited ? exitCode : null, resultMetadata)
         return {
           title: params.description,
           metadata: {
@@ -653,7 +640,7 @@ export const BashTool = Tool.define("bash", async () => {
         resultMetadata.push("User aborted the command")
       }
 
-      output = shellResultOutput(output, exitCode, resultMetadata)
+      output = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
 
       return {
         title: params.description,

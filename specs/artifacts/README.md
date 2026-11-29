@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [真实结算核对任务交付证据](2026-11-29-reconciliation-task-delivery/README.md)
 - [差异查找状态反馈证据](2026-11-29-diff-search-feedback/README.md)
 - [差异作品分栏查找入口证据](2026-11-29-diff-search-actions/README.md)
 - [编辑器查找大小写与原文定位证据](2026-11-29-editor-case-search/README.md)

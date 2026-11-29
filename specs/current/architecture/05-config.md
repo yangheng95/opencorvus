@@ -117,6 +117,11 @@ the interactive system terminal, or raw-byte Process interfaces. Both production
 command entry points independently decode stdout and stderr across byte boundaries;
 Session shell flushes those decoders after its original process/output settlement
 and before its original persisted progress and terminal Tool result settle.
+Both entry points share one shell output accumulator. Their nonempty terminal
+Tool bodies serialize the same capture as separate stdout and stderr strings;
+each stream retains its original text and line endings. Live progress and browser
+startup observers retain the existing combined chunk projection and raw byte
+coordinate. This does not imply a global ordering between the two pipes.
 
 ### Layer 2: Overlay Preferences — 客户端 UI 偏好
 

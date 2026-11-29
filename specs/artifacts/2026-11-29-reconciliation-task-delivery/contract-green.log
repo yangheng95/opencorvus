@@ -1,0 +1,67 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/4] START test/shell-output.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) interleaved UTF-8 bytes retain each original stream and the real byte count [0.44ms]
+(pass) an ordinary output snapshot explicitly identifies its silent stderr [0.06ms]
+(pass) decoder settlement assigns each incomplete tail to its original pipe [0.10ms]
+(pass) stream values preserve literal JSON, receipt markers, whitespace and NUL [0.05ms]
+(pass) a settled silent command retains the empty command-body contract [0.03ms]
+
+ 5 pass
+ 0 fail
+ 11 expect() calls
+Ran 5 tests across 1 file. [2.14s]
+[1/4] DONE test/shell-output.test.ts exit=0 duration=2.74s
+[2/4] START test/bash-live-progress.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) Bash live durable progress > keeps a monotone real byte coordinate after the visible preview truncates [0.80ms]
+(pass) Bash live durable progress > bounds durable sample frequency by real elapsed output or real byte growth [0.08ms]
+(pass) Bash live durable progress > keeps raw byte identity across split UTF-8 chunks and bounds CJK preview bytes [0.65ms]
+
+ 3 pass
+ 0 fail
+ 4 expect() calls
+Ran 3 tests across 1 file. [1417.00ms]
+[2/4] DONE test/bash-live-progress.test.ts exit=0 duration=1.75s
+[3/4] START test/shell-command-result.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real Bash exit 0 reaches both structured result and model-visible body [3069.11ms]
+(pass) real Bash exit 7 reaches both structured result and model-visible body [1344.34ms]
+(pass) a real user shell persists its observed exit and the same visible result [1845.16ms]
+(pass) tail truncation retains the actual exit and a readable full result [1216.18ms]
+(pass) an unavailable exit retains its explicit result and original lifecycle detail [0.09ms]
+(pass) one Session accepts successive completed user shell occurrences [1944.29ms]
+(pass) a model-configuration error is followed by a successful explicit user shell [1670.89ms]
+(pass) two Projects independently complete successive real user shells in parallel [4835.40ms]
+(pass) a real bash command preserves named Unicode standard streams with exit 0 [1272.62ms]
+(pass) a real bash command preserves named Unicode standard streams with exit 7 [1351.43ms]
+(pass) a real user-shell command preserves named Unicode standard streams with exit 0 [1360.45ms]
+(pass) a real user-shell command preserves named Unicode standard streams with exit 7 [1770.84ms]
+(pass) a project standard-stream override reaches the real Python child [2220.77ms]
+(pass) a real user shell preserves split Unicode bytes independently across stdout and stderr [3306.95ms]
+(pass) a Windows project encoding wins over the host with its actual case-insensitive name [1414.04ms]
+
+ 15 pass
+ 0 fail
+ 47 expect() calls
+Ran 15 tests across 1 file. [30.87s]
+[3/4] DONE test/shell-command-result.test.ts exit=0 duration=31.02s
+[4/4] START test/session-shell-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) successive real user commands publish completed occurrences with their actual final messages [2765.76ms]
+(pass) a real running user command publishes its exact occurrence and retains its operator-stop disposition [2260.90ms]
+(pass) parallel Projects retain each completed user command's exact lifecycle [3594.60ms]
+
+ 3 pass
+ 0 fail
+ 25 expect() calls
+Ran 3 tests across 1 file. [10.91s]
+[4/4] DONE test/session-shell-lifecycle.test.ts exit=0 duration=11.04s

@@ -1,0 +1,76 @@
+    Finished `release` profile [optimized] target(s) in 0.03s
+[1/1] START test/shell-command-result.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real Bash exit 0 reaches both structured result and model-visible body [1996.67ms]
+(pass) real Bash exit 7 reaches both structured result and model-visible body [1482.37ms]
+(pass) a real user shell persists its observed exit and the same visible result [1774.66ms]
+(pass) tail truncation retains the actual exit and a readable full result [1467.27ms]
+(pass) an unavailable exit retains its explicit result and original lifecycle detail [0.06ms]
+(pass) one Session accepts successive completed user shell occurrences [1509.18ms]
+(pass) a model-configuration error is followed by a successful explicit user shell [1354.50ms]
+(pass) two Projects independently complete successive real user shells in parallel [3169.52ms]
+187 |           expect(stored).toEqual(part)
+188 |           return { metadata: part.state.metadata, output: part.state.output }
+189 |         })
+190 |       const newline = process.platform === "win32" ? "\r\n" : "\n"
+191 |       expect(result.metadata.exit).toBe(exit)
+192 |       expect(JSON.parse(shellCommandOutput(result.output, exit))).toEqual({
+                        ^
+SyntaxError: JSON Parse error: Unexpected identifier "stdio"
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:192:19)
+(fail) a real bash command preserves named Unicode standard streams with exit 0 [1539.11ms]
+187 |           expect(stored).toEqual(part)
+188 |           return { metadata: part.state.metadata, output: part.state.output }
+189 |         })
+190 |       const newline = process.platform === "win32" ? "\r\n" : "\n"
+191 |       expect(result.metadata.exit).toBe(exit)
+192 |       expect(JSON.parse(shellCommandOutput(result.output, exit))).toEqual({
+                        ^
+SyntaxError: JSON Parse error: Unexpected identifier "stdio"
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:192:19)
+(fail) a real bash command preserves named Unicode standard streams with exit 7 [1726.16ms]
+187 |           expect(stored).toEqual(part)
+188 |           return { metadata: part.state.metadata, output: part.state.output }
+189 |         })
+190 |       const newline = process.platform === "win32" ? "\r\n" : "\n"
+191 |       expect(result.metadata.exit).toBe(exit)
+192 |       expect(JSON.parse(shellCommandOutput(result.output, exit))).toEqual({
+                        ^
+SyntaxError: JSON Parse error: Unexpected identifier "stdio"
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:192:19)
+(fail) a real user-shell command preserves named Unicode standard streams with exit 0 [1301.25ms]
+187 |           expect(stored).toEqual(part)
+188 |           return { metadata: part.state.metadata, output: part.state.output }
+189 |         })
+190 |       const newline = process.platform === "win32" ? "\r\n" : "\n"
+191 |       expect(result.metadata.exit).toBe(exit)
+192 |       expect(JSON.parse(shellCommandOutput(result.output, exit))).toEqual({
+                        ^
+SyntaxError: JSON Parse error: Unexpected identifier "stdio"
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:192:19)
+(fail) a real user-shell command preserves named Unicode standard streams with exit 7 [1414.46ms]
+(pass) a project standard-stream override reaches the real Python child [1421.06ms]
+227 |       command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} split-stdio.cjs`,
+228 |     })
+229 |     const part = result.parts.find((part): part is Message.ToolPart => part.type === "tool")
+230 |     if (!part || part.state.status !== "completed") throw new Error("Completed split standard-stream result required")
+231 |     expect(part.state.metadata.exit).toBe(0)
+232 |     expect(JSON.parse(shellCommandOutput(part.state.output, 0))).toEqual({
+                      ^
+SyntaxError: JSON Parse error: Unrecognized token '中'
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:232:17)
+(fail) a real user shell preserves split Unicode bytes independently across stdout and stderr [2151.69ms]
+(pass) a Windows project encoding wins over the host with its actual case-insensitive name [1470.31ms]
+
+ 10 pass
+ 5 fail
+ 37 expect() calls
+Ran 15 tests across 1 file. [26.87s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts
+[1/1] DONE test/shell-command-result.test.ts exit=1 duration=27.35s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-xnSWYM
+Physical/output settlement confirmed: true

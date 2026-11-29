@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "uiURL": "http://127.0.0.1:55538/ui/",
+  "asset": "./assets/main-DEqM4fJu.js",
+  "bytes": 2674027,
+  "servedAsset": "exact current built bytes",
+  "baselineMessages": 44,
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

@@ -1,0 +1,40 @@
+    Finished `release` profile [optimized] target(s) in 1.01s
+[1/1] START test/shell-command-result.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+185 |           const stored = (await Session.messages({ sessionID: part.sessionID })).flatMap(message => message.part
+                                      ^
+error: "await" can only be used inside an "async" function
+    at D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:185:33
+
+182 |         }).then(result => {
+                      ^
+note: Consider adding the "async" keyword here
+   at D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:182:17
+
+185 |           const stored = (await Session.messages({ sessionID: part.sessionID })).flatMap(message => message.parts)
+                                                                                     ^
+error: Expected ";" but found ")"
+    at D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:185:80
+
+185 |           const stored = (await Session.messages({ sessionID: part.sessionID })).flatMap(message => message.parts)
+                                                                                      ^
+error: Unexpected .
+    at D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts:185:81
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file. [2.15s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts
+[1/1] DONE test/shell-command-result.test.ts exit=1 duration=2.68s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\shell-command-result.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-MYae4r
+Physical/output settlement confirmed: true

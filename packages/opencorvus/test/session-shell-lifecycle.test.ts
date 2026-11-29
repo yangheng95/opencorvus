@@ -11,6 +11,7 @@ import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionShell } from "@/session/shell-exec"
+import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -45,9 +46,15 @@ test("successive real user commands publish completed occurrences with their act
       expect(originalInput?.parts.filter(part => part.type === "text").map(part => part.text)).toEqual([command])
       expect(result.parts[0]).toMatchObject({ type: "tool", state: {
         status: "completed",
-        output: expect.stringMatching(/^原始输入🙂\r?\n第二行\r?\n/),
         metadata: { exit },
       } })
+      const part = result.parts[0]
+      if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Completed original shell required")
+      const streams = JSON.parse(shellCommandOutput(part.state.output, exit))
+      expect({ ...streams, stdout: streams.stdout.replaceAll("\r\n", "\n") }).toEqual({
+        stdout: "原始输入🙂\n第二行\n",
+        stderr: "",
+      })
       completed.push({ inputMessageID: messageID, finalMessageID: result.info.id, exit })
       expect(await occurrenceView(session.id, messageID)).toMatchObject({ inputMessageID: messageID, status: "completed" })
       expect(lifecycle(session.id, messageID)).toEqual({ type: "terminal", reason: "completed", final_message_id: result.info.id })

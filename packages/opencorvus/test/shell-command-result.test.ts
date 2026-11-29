@@ -8,7 +8,7 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { SessionShell } from "@/session/shell-exec"
 import { Shell } from "@/shell/shell"
-import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
+import { shellCommandOutput, shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { BashTool } from "@/tool/bash"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncation"
@@ -90,10 +90,51 @@ test("tail truncation retains the actual exit and a readable full result", async
   } })
 }, 30_000)
 
+test("a real large Bash result retains both exact streams in its complete output artifact", async () => {
+  await using project = await memoryProject()
+  const stdout = "完整行🙂\n".repeat(8000)
+  const stderr = "诊断完成\n"
+  await fs.writeFile(path.join(project.path, "large-streams.cjs"),
+    `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)});\n`, "utf8")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const result = await (await BashTool.init()).execute({
+      command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} large-streams.cjs`,
+      description: "Preserve complete large standard streams",
+    }, await context())
+    expect(result.metadata).toMatchObject({ exit: 0, truncated: true })
+    const outputPath = (result.metadata as Record<string, unknown>).outputPath
+    if (typeof outputPath !== "string") throw new Error("Complete output artifact path required")
+    const complete = await fs.readFile(outputPath, "utf8")
+    expect(JSON.parse(shellCommandOutput(complete, 0))).toEqual({ stdout, stderr })
+    expect(result.output.endsWith("<bash_metadata>\nexit code: 0\n</bash_metadata>")).toBe(true)
+  } })
+}, 30_000)
+
 test("an unavailable exit retains its explicit result and original lifecycle detail", () => {
   expect(shellResultOutput("", null, ["background command is running"]))
     .toBe("<bash_metadata>\nexit code: unavailable\nbackground command is running\n</bash_metadata>")
 })
+
+test("a naturally exited background Bash flushes both real pipes before returning its snapshot", async () => {
+  await using project = await memoryProject()
+  await fs.writeFile(path.join(project.path, "background-streams.cjs"), [
+    "process.stdout.write(Buffer.from([0xe4]));",
+    "process.stderr.write(Buffer.from([0xf0, 0x9f]));",
+    "process.exitCode = 7;",
+  ].join("\n"), "utf8")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const result = await (await BashTool.init()).execute({
+      command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} background-streams.cjs`,
+      description: "Capture settled background standard streams",
+      background: true,
+      timeout: 10_000,
+    }, await context())
+    expect(result.metadata).toMatchObject({ background: true, exit: 7, output_bytes: 3 })
+    const body = result.output.slice(0, result.output.lastIndexOf("\n\n<bash_metadata>"))
+    expect(JSON.parse(body)).toEqual({ stdout: "\ufffd", stderr: "\ufffd" })
+    expect(result.output).toContain("background process exited before readiness window (exit=7)")
+  } })
+}, 30_000)
 
 test("one Session accepts successive completed user shell occurrences", async () => {
   await using project = await memoryProject()
@@ -161,15 +202,16 @@ test("two Projects independently complete successive real user shells in paralle
 
 const python = Bun.which(process.platform === "win32" ? "python" : "python3")
 
-test.skipIf(!python).each(["bash", "user-shell"] as const)(
-  "a real %s command emits Unicode through the discovered Python standard streams",
-  async (surface) => {
+test.skipIf(!python).each([["bash", 0], ["bash", 7], ["user-shell", 0], ["user-shell", 7]] as const)(
+  "a real %s command preserves named Unicode standard streams with exit %i",
+  async (surface, exit) => {
     await using project = await memoryProject()
     await fs.writeFile(path.join(project.path, "unicode-stdio.py"), [
       "import sys",
       "print('stdio:' + sys.stdout.encoding + '/' + sys.stderr.encoding, flush=True)",
       "print('中文输出🙂', flush=True)",
       "print('错误流完成🚀', file=sys.stderr, flush=True)",
+      `sys.exit(${exit})`,
     ].join("\n"), "utf8")
     await Instance.provide({ directory: project.path, fn: async () => {
       const command = `${JSON.stringify(python!.replaceAll("\\", "/"))} -u unicode-stdio.py`
@@ -178,15 +220,22 @@ test.skipIf(!python).each(["bash", "user-shell"] as const)(
         : await SessionShell.shell({
           sessionID: (await Session.create({ kind: "assistant", title: "Unicode user shell" })).id,
           agent: "chat", model: { providerID: model.providerID, modelID: model.id }, command,
-        }).then(result => {
+        }).then(async result => {
           const part = result.parts.find((part): part is Message.ToolPart => part.type === "tool")
           if (!part || part.state.status !== "completed") throw new Error("Completed Unicode user shell required")
+          const stored = (await Session.messages({ sessionID: part.sessionID })).flatMap(message => message.parts)
+            .find(row => row.id === part.id)
+          expect(stored).toEqual(part)
           return { metadata: part.state.metadata, output: part.state.output }
         })
-      expect(result.metadata.exit).toBe(0)
-      expect(result.output).toContain("stdio:utf-8/utf-8")
-      expect(result.output).toContain("中文输出🙂")
-      expect(result.output).toContain("错误流完成🚀")
+      const newline = process.platform === "win32" ? "\r\n" : "\n"
+      expect(result.metadata.exit).toBe(exit)
+      expect(JSON.parse(shellCommandOutput(result.output, exit))).toEqual({
+        stdout: `stdio:utf-8/utf-8${newline}中文输出🙂${newline}`,
+        stderr: `错误流完成🚀${newline}`,
+      })
+      expect(await Message.toolResultToModelOutput({ toolCallId: "call_named_streams", output: result }, model))
+        .toEqual({ type: "text", value: result.output })
     } })
   }, 30_000,
 )
@@ -221,11 +270,10 @@ test("a real user shell preserves split Unicode bytes independently across stdou
     const part = result.parts.find((part): part is Message.ToolPart => part.type === "tool")
     if (!part || part.state.status !== "completed") throw new Error("Completed split standard-stream result required")
     expect(part.state.metadata.exit).toBe(0)
-    // Each stream's character order survives their deliberately interleaved bytes.
-    expect([...part.state.output].filter(c => "中文🙂".includes(c)).join("")).toBe("中文🙂")
-    expect([...part.state.output].filter(c => "错误🚀".includes(c)).join("")).toBe("错误🚀")
-    const body = part.state.output.split("<bash_metadata>")[0]
-    expect([...body].filter(c => c !== "\n" && c !== "\r").sort()).toEqual([..."中文🙂错误🚀"].sort())
+    expect(JSON.parse(shellCommandOutput(part.state.output, 0))).toEqual({
+      stdout: "中文🙂\n",
+      stderr: "错误🚀\n",
+    })
     const stored = (await Session.messages({ sessionID: session.id })).flatMap(message => message.parts).find(row => row.id === part.id)
     expect(stored).toEqual(part)
   } })

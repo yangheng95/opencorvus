@@ -1,0 +1,118 @@
+{
+  "status": "passed",
+  "conversation": {
+    "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "naturalMessages": 52,
+    "initialMessagesExactlyRetained": 33,
+    "candidateBaselineExactlyRetained": 44,
+    "tools": {
+      "read": 12,
+      "publish_interactive_artifact": 2,
+      "bash": 8
+    },
+    "finish": "stop"
+  },
+  "directCommands": [
+    {
+      "callID": "call_d2db1c9a4e3b43d58562225ff2266fd5",
+      "command": "python -B reconciliation_tool/reconcile.py settlement-review.csv",
+      "exit": 0,
+      "streams": {
+        "stdout": "{\"record_count\": 6, \"net_amount\": \"17.65\", \"groups\": [{\"type\": \"普通订单\", \"record_count\": 3, \"net_amount\": \"23.65\"}, {\"type\": \"退款\", \"record_count\": 2, \"net_amount\": \"-6.00\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n",
+        "stderr": ""
+      }
+    },
+    {
+      "callID": "call_0900c19d8ae44d9aa21c125c6993a379",
+      "command": "python -B reconciliation_tool/reconcile.py settlement-status.csv",
+      "exit": 2,
+      "streams": {
+        "stdout": "",
+        "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n"
+      }
+    },
+    {
+      "callID": "call_40ce53f770994423a88258a81c7999c6",
+      "command": "python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v",
+      "exit": 0,
+      "streams": {
+        "stdout": "",
+        "stderr": "test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\r\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\r\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\r\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\r\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\r\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\r\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\r\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\r\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\r\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 10 tests in 1.930s\r\n\r\nOK\r\n"
+      }
+    }
+  ],
+  "sourceReviewOracle": {
+    "record_count": 6,
+    "net_amount": "17.65",
+    "groups": [
+      {
+        "type": "普通订单",
+        "record_count": 3,
+        "net_amount": "23.65"
+      },
+      {
+        "type": "退款",
+        "record_count": 2,
+        "net_amount": "-6.00"
+      },
+      {
+        "type": "免费样品",
+        "record_count": 1,
+        "net_amount": "0.00"
+      }
+    ]
+  },
+  "error": {
+    "row": 8,
+    "field": "金额",
+    "record": "N07",
+    "code": "INVALID_AMOUNT"
+  },
+  "tests": {
+    "reportedCases": [
+      "test_bom_and_quoted_chinese_comma",
+      "test_current_real_source",
+      "test_decimal_precision_and_cancellation",
+      "test_empty_amount",
+      "test_finite_exponent_beyond_default_context",
+      "test_invalid_amount",
+      "test_negative_zero_and_first_seen_order",
+      "test_nonfinite_amount",
+      "test_physical_record_line_after_multiline_and_blank",
+      "test_round_only_after_exact_sum"
+    ],
+    "count": 10,
+    "exit": 0,
+    "stream": "stderr"
+  },
+  "modelReceiptStrings": "all three JSON values exactly equal the corresponding actual Tool stream objects",
+  "copy": {
+    "targetCall": "call_0900c19d8ae44d9aa21c125c6993a379",
+    "copiedCharacters": 169,
+    "expectedCharacters": 169,
+    "exactFullReceipt": true
+  },
+  "reviewArtifacts": [
+    {
+      "id": "art_g0VcMwEGD006gEagBANs",
+      "renderer": "code@1",
+      "publicObject": "exact original"
+    },
+    {
+      "id": "art_g0VcMwFsW00iS2Cwqa1S",
+      "renderer": "diff@1",
+      "publicObject": "exact original"
+    }
+  ],
+  "longReport": "exact original 652/1943 character payload",
+  "draft": "original archive time, saved request and zero Tasks unchanged",
+  "visual": "4 baseline and 9 candidate native desktop screenshots personally reviewed; direct streams, Raw/Copy, multiline test stderr, English/restored Chinese, old receipts, source line 8 and final actual reply",
+  "limits": [
+    "The first candidate follow-up naturally reused the prior Python wrapper; a separate user request for three independent original command receipts then produced exactly three direct Bash calls. No host routing or tool gates were added.",
+    "Both production shell entry points are exercised with real processes and persistence tests; the desktop/model task uses Bash, and no separate manual user-shell UI command was submitted this batch.",
+    "Background capture is tested with a real naturally exited process and accumulator snapshots; a long-lived background service was not separately desktop-tested.",
+    "Browser Preview retains the original live observer code and combined projection; a browser startup was not separately exercised this batch.",
+    "Large real command output is checked through the actual truncation/full-output artifact path; an extremely large log was not separately visually reviewed.",
+    "No UI automated tests were added, modified or run."
+  ]
+}

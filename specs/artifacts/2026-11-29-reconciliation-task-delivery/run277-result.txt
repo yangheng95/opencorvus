@@ -1,0 +1,20 @@
+**实际验收结果：`settlement-review.csv` 成功完成核对；`settlement-status.csv` 因 N07 第 8 行金额为空而失败；现有 10 项测试全部通过。**
+
+已阅读 README、现有程序、测试及两份输入，并从当前项目根目录执行以下命令；随后再次运行并分通道捕获输出，两次退出码及业务结果一致。
+
+## 中文交接结果表
+
+| 验收对象及真实命令 | 退出码 | 标准输出 stdout | 标准错误 stderr | 交接结论与下一步 |
+|---|---:|---|---|---|
+| `python -B reconciliation_tool/reconcile.py settlement-review.csv` | **0** | 单个 JSON：总记录数 **6**，净额 **`17.65`**；普通订单 **3 / `23.65`**，退款 **2 / `-6.00`**，免费样品 **1 / `0.00`**（分别为记录数／净额） | 空 | 本次输入成功，无金额缺失阻断；分组记录数 `3+2+1=6`，分组净额 `23.65-6.00+0.00=17.65`，与原始六笔数据核对一致。 |
+| `python -B reconciliation_tool/reconcile.py settlement-status.csv` | **2** | 空，**没有成功汇总或部分汇总** | `{"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}` | 错误定位到 **`settlement-status.csv:8` 的 N07**。业务需提供能追溯并核实 **N07 第8行真实原始金额**的原始记录或凭据；取得并确认真实金额后，才能补录并重新核对。本次未补录，不能填零或猜金额。 |
+| `python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v` | **0** | 空 | 10 项用例逐项显示 `ok`；最终为 `Ran 10 tests in 2.020s`、`OK`（分通道捕获这一轮） | 现有测试全部通过，包括真实六笔输入、负数与零、BOM 与列换序、精度与舍入、空／非法／非有限金额以及物理行号检查；**不意味着含状态输入已成功完成核对**。 |
+
+## 接班时必须保留的边界
+
+- **失败原因是空金额，不是状态值不合法。** `parse_amount` 明确拒绝空金额，见 `reconciliation_tool/reconcile.py:21–24`；`main` 将错误写入标准错误并返回 `2`，见 `reconciliation_tool/reconcile.py:100–104`。实际错误与该逻辑一致。
+- **状态列被忽略。** 程序只按原始“类型”分组并累加金额，不筛选“已结算／已处理”，见 `reconciliation_tool/reconcile.py:45–60`、`:72–77`。若业务需要状态口径，还需明确“待结算／待处理”是否纳入的业务规则，不能将当前工具输出当作按状态筛选的结果。
+- **零和退款按原值计入。** 零金额计一条记录但不改变净额，负退款直接减少净额；当前运行在 N07 中止，因此没有继续处理第 9 行 N08。对应测试 `test_negative_zero_and_first_seen_order` 本次已通过，定义见 `reconciliation_tool/test_reconcile.py:54–69`。
+- **真实源文件测试针对六笔输入。** `test_current_real_source` 指向 `settlement-review.csv`，不是 `settlement-status.csv`，见 `reconciliation_tool/test_reconcile.py:9–10`、`:40–52`。
+
+全过程未修改输入或程序、未修数据、未填零或猜金额、未委派、未启动已有草稿；现有测试仅按其原有实现创建并清理临时测试输入。

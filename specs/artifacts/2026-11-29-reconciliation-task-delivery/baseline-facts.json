@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "uiURL": "http://127.0.0.1:59873/ui/",
+  "asset": "./assets/main-D6dO_5LG.js",
+  "bytes": 2674038,
+  "servedAsset": "exact current built bytes",
+  "baselineMessages": 33,
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

@@ -1,5 +1,5 @@
 import path from "path"
-import { StringDecoder } from "node:string_decoder"
+import { ShellOutputAccumulator } from "@/shell/output"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
@@ -618,8 +618,7 @@ export namespace SessionShell {
               )
 
         let output = ""
-        const stdoutDecoder = new StringDecoder("utf8")
-        const stderrDecoder = new StringDecoder("utf8")
+        const capturedOutput = new ShellOutputAccumulator()
         const appendOutput = (text: string) => {
           if (!text) return
           output += text
@@ -631,8 +630,8 @@ export namespace SessionShell {
             })
           }
         }
-        supervisor.stdout?.on("data", (chunk) => appendOutput(stdoutDecoder.write(chunk)))
-        supervisor.stderr?.on("data", (chunk) => appendOutput(stderrDecoder.write(chunk)))
+        supervisor.stdout?.on("data", (chunk) => appendOutput(capturedOutput.append("stdout", chunk)))
+        supervisor.stderr?.on("data", (chunk) => appendOutput(capturedOutput.append("stderr", chunk)))
 
         let terminationPromise: Promise<number> | undefined
         let resolveTerminationRequested: ((promise: Promise<number>) => void) | undefined
@@ -669,8 +668,7 @@ export namespace SessionShell {
           const failures: unknown[] = primaryError ? [primaryError] : []
           try {
             await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
-            appendOutput(stdoutDecoder.end())
-            appendOutput(stderrDecoder.end())
+            appendOutput(capturedOutput.end())
           } catch (error) {
             failures.push(error)
           }
@@ -685,7 +683,7 @@ export namespace SessionShell {
         await queueProgress({ ...processProgressMetadata, output, exit: exitCode, description: "" })
         if (progressFailure) throw progressFailure.error
         abort.throwIfAborted()
-        output = shellResultOutput(output, exitCode)
+        output = shellResultOutput(capturedOutput.result, exitCode)
         const completedPart: Message.ToolPart =
           part.state.status === "running"
             ? {

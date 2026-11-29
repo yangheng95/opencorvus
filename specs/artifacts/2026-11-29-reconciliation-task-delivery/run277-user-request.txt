@@ -1,0 +1,1 @@
+接班前请实际验收当前项目的结算核对工具：先阅读 reconciliation_tool/README.md 和现有程序，再按文档用 Python -B 分别运行 reconciliation_tool/reconcile.py 处理 settlement-review.csv、settlement-status.csv，并运行现有 reconciliation_tool/test_reconcile.py 聚焦测试。请依据真实命令的退出码、标准输出和标准错误，给我一张中文交接结果表，说明两份输入的统计结果或明确错误位置，以及下一步需要业务补什么证据。所有输入和程序保持只读，不修数据、不填零或猜金额，不委派，不启动已有草稿。

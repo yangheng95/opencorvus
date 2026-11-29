@@ -3321,7 +3321,18 @@ same visible Tool result's `bash_metadata` tail, alongside existing lifecycle
 details. This body reaches both live model input and replay through the ordinary
 Tool-result conversion. The default tail truncation preserves it; structured
 `metadata.exit` continues to drive the UI. An unavailable exit remains explicit,
-and foreground stdout and streamed byte counts retain their original meaning.
+and streamed byte counts retain their original meaning. Nonempty Bash and user
+Session shell results retain the captured stdout and stderr as separate JSON
+string fields before that same receipt tail. A silent stream remains an empty
+field; a completely silent command keeps only the receipt. Background results
+identify their captured-at-return snapshot through the existing process details.
+One shared decoder owner supplies both entry points; live progress and browser
+startup observations keep their existing combined projection. The same final
+body reaches persistence, model conversion, replay, CLI and the interface.
+The shared ToolPayload JSON reader consumes its current readable projection, so
+the two named strings remain readable as multiline values while Raw and Copy
+retain the complete original receipt. Historical unstructured results retain
+their original text; missing stream identity is not inferred or backfilled.
 Trace data uses the code typography role;
 the disclosure identity uses caption. Sources keep their chronological position.
 The webfetch identity detail projects its structured request URL directly, before

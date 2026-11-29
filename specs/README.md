@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [真实结算核对任务交付](records/2026-11/2026-11-29-reconciliation-task-delivery.md)
 - [差异查找状态反馈](records/2026-11/2026-11-29-diff-search-feedback.md)
 - [差异作品分栏查找入口](records/2026-11/2026-11-29-diff-search-actions.md)
 - [编辑器查找大小写与原文定位](records/2026-11/2026-11-29-editor-case-search.md)

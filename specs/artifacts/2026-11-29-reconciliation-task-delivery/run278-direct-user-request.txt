@@ -1,0 +1,5 @@
+接班归档还需要三份独立执行回执。请分别原样运行下面三条命令，每条保留自己的退出码和原始 stdout、stderr，不把三条命令合并进一个包装程序；随后给出简短核对结论。
+python -B reconciliation_tool/reconcile.py settlement-review.csv
+python -B reconciliation_tool/reconcile.py settlement-status.csv
+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+输入和程序仍只读，不填补数据、不委派、不启动草稿。

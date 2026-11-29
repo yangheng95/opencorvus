@@ -1,0 +1,91 @@
+{
+  "status": "passed",
+  "messages": 44,
+  "retainedMessages": 33,
+  "commands": [
+    {
+      "callID": "call_f4bc214bc5454ab480ff8e085ef25410",
+      "status": "completed",
+      "input": {
+        "command": "python -B reconciliation_tool/reconcile.py settlement-review.csv",
+        "description": "运行六笔结算输入并记录实际核对结果"
+      },
+      "exit": 0,
+      "metadataKeys": [
+        "refused",
+        "command",
+        "output",
+        "output_bytes",
+        "exit",
+        "pid",
+        "background",
+        "description",
+        "truncated"
+      ],
+      "output": "{\"record_count\": 6, \"net_amount\": \"17.65\", \"groups\": [{\"type\": \"普通订单\", \"record_count\": 3, \"net_amount\": \"23.65\"}, {\"type\": \"退款\", \"record_count\": 2, \"net_amount\": \"-6.00\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>"
+    },
+    {
+      "callID": "call_88be3b42b3294f0398f9a9d3fde51079",
+      "status": "completed",
+      "input": {
+        "command": "python -B reconciliation_tool/reconcile.py settlement-status.csv",
+        "description": "运行含状态输入并记录实际错误位置"
+      },
+      "exit": 2,
+      "metadataKeys": [
+        "refused",
+        "command",
+        "output",
+        "output_bytes",
+        "exit",
+        "pid",
+        "background",
+        "description",
+        "truncated"
+      ],
+      "output": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n\n\n<bash_metadata>\nexit code: 2\n</bash_metadata>"
+    },
+    {
+      "callID": "call_2eeb245db77340bfa80c89974144dbfa",
+      "status": "completed",
+      "input": {
+        "command": "python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v",
+        "description": "按文档运行现有结算工具聚焦测试"
+      },
+      "exit": 0,
+      "metadataKeys": [
+        "refused",
+        "command",
+        "output",
+        "output_bytes",
+        "exit",
+        "pid",
+        "background",
+        "description",
+        "truncated"
+      ],
+      "output": "test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\r\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\r\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\r\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\r\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\r\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\r\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\r\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\r\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\r\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 10 tests in 1.923s\r\n\r\nOK\r\n\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>"
+    },
+    {
+      "callID": "call_6c7e4ddb7b6c4c829ed2641588089f05",
+      "status": "completed",
+      "input": {
+        "command": "python -B -c 'import subprocess,json; commands=[[\"python\",\"-B\",\"reconciliation_tool/reconcile.py\",\"settlement-review.csv\"],[\"python\",\"-B\",\"reconciliation_tool/reconcile.py\",\"settlement-status.csv\"],[\"python\",\"-B\",\"-m\",\"unittest\",\"discover\",\"-s\",\"reconciliation_tool\",\"-p\",\"test_reconcile.py\",\"-v\"]]; results=[]; exec(\"for command in commands:\\n result=subprocess.run(command,capture_output=True,encoding=\\\"utf-8\\\")\\n results.append(dict(command=command,exit_code=result.returncode,stdout=result.stdout,stderr=result.stderr))\"); print(json.dumps(results,ensure_ascii=False,indent=2))'",
+        "description": "分通道捕获三个验收命令的退出码及输出"
+      },
+      "exit": 0,
+      "metadataKeys": [
+        "refused",
+        "command",
+        "output",
+        "output_bytes",
+        "exit",
+        "pid",
+        "background",
+        "description",
+        "truncated"
+      ],
+      "output": "[\r\n  {\r\n    \"command\": [\r\n      \"python\",\r\n      \"-B\",\r\n      \"reconciliation_tool/reconcile.py\",\r\n      \"settlement-review.csv\"\r\n    ],\r\n    \"exit_code\": 0,\r\n    \"stdout\": \"{\\\"record_count\\\": 6, \\\"net_amount\\\": \\\"17.65\\\", \\\"groups\\\": [{\\\"type\\\": \\\"普通订单\\\", \\\"record_count\\\": 3, \\\"net_amount\\\": \\\"23.65\\\"}, {\\\"type\\\": \\\"退款\\\", \\\"record_count\\\": 2, \\\"net_amount\\\": \\\"-6.00\\\"}, {\\\"type\\\": \\\"免费样品\\\", \\\"record_count\\\": 1, \\\"net_amount\\\": \\\"0.00\\\"}]}\\n\",\r\n    \"stderr\": \"\"\r\n  },\r\n  {\r\n    \"command\": [\r\n      \"python\",\r\n      \"-B\",\r\n      \"reconciliation_tool/reconcile.py\",\r\n      \"settlement-status.csv\"\r\n    ],\r\n    \"exit_code\": 2,\r\n    \"stdout\": \"\",\r\n    \"stderr\": \"{\\\"code\\\": \\\"INVALID_AMOUNT\\\", \\\"message\\\": \\\"金额为空\\\", \\\"row\\\": 8, \\\"field\\\": \\\"金额\\\"}\\n\"\r\n  },\r\n  {\r\n    \"command\": [\r\n      \"python\",\r\n      \"-B\",\r\n      \"-m\",\r\n      \"unittest\",\r\n      \"discover\",\r\n      \"-s\",\r\n      \"reconciliation_tool\",\r\n      \"-p\",\r\n      \"test_reconcile.py\",\r\n      \"-v\"\r\n    ],\r\n    \"exit_code\": 0,\r\n    \"stdout\": \"\",\r\n    \"stderr\": \"test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\\n\\n----------------------------------------------------------------------\\nRan 10 tests in 2.020s\\n\\nOK\\n\"\r\n  }\r\n]\r\n\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>"
+    }
+  ]
+}

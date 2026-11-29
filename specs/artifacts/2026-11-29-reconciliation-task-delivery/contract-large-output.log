@@ -1,0 +1,13 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/shell-command-result.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) a real large Bash result retains both exact streams in its complete output artifact [2791.88ms]
+
+ 1 pass
+ 16 filtered out
+ 0 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [6.04s]
+[1/1] DONE test/shell-command-result.test.ts exit=0 duration=6.55s

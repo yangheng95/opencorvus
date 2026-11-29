@@ -1,0 +1,76 @@
+{
+  "status": "passed",
+  "red": {
+    "ownInitialTestSyntaxError": "5c390c; fixed async before any product implementation, not counted as a defect red",
+    "originalHandle": 21889,
+    "actualJoin": "1837d0",
+    "pass": 10,
+    "fail": 5
+  },
+  "green": {
+    "originalHandle": 67724,
+    "actualJoin": "68a58e",
+    "tests": 26,
+    "assertions": 87
+  },
+  "background": {
+    "originalHandle": 49348,
+    "actualJoin": "f8a7be",
+    "fileTests": 16,
+    "fileAssertions": 50
+  },
+  "largeOutput": {
+    "chunk": "d8cda1",
+    "tests": 1,
+    "assertions": 3,
+    "realPath": "Bash -> Truncate -> complete output artifact -> exact stdout/stderr"
+  },
+  "uniqueFinalTests": 28,
+  "uniqueFinalAssertions": 93,
+  "backendTypes": {
+    "originalHandle": 21455,
+    "actualJoin": "62932f",
+    "exitCode": 0
+  },
+  "overlayTypes": {
+    "originalHandle": 9796,
+    "actualJoin": "0e0db6",
+    "exitCode": 0
+  },
+  "build": {
+    "originalHandle": 27838,
+    "actualJoin": "142cba",
+    "exitCode": 0,
+    "seconds": 54.46,
+    "asset": "main-DEqM4fJu.js",
+    "servedBytes": 2674027
+  },
+  "i18nAndCss": "a9fda9: 2 locales / 3467 keys; 9479 references / 269 tokens / 60 stylesheets / 434 sources",
+  "renderer": "edcb35: 1 assignment / 1 global",
+  "docsAndArchitecture": "eade87: 354 operations / 26 groups; 20 documents",
+  "visual": "13 actual native desktop captures personally reviewed: 4 baseline, 9 candidate",
+  "uiAutomation": "no UI automated tests added, modified or run",
+  "businessChecker": "e2b871",
+  "retirementChecker": "1fce14",
+  "limits": [
+    "The first candidate follow-up naturally reused the prior Python wrapper; a separate user request for three independent original command receipts then produced exactly three direct Bash calls. No host routing or tool gates were added.",
+    "Both production shell entry points are exercised with real processes and persistence tests; the desktop/model task uses Bash, and no separate manual user-shell UI command was submitted this batch.",
+    "Background capture is tested with a real naturally exited process and accumulator snapshots; a long-lived background service was not separately desktop-tested.",
+    "Browser Preview retains the original live observer code and combined projection; a browser startup was not separately exercised this batch.",
+    "Large real command output is checked through the actual truncation/full-output artifact path; an extremely large log was not separately visually reviewed.",
+    "No UI automated tests were added, modified or run."
+  ],
+  "finalResultEvidence": {
+    "run277": {
+      "messageID": "msg_g0VcNHc4z00wHVaddnCu",
+      "characters": 1798,
+      "identity": "exact final persisted assistant text; historical collected answers remain private"
+    },
+    "run278": {
+      "messageID": "msg_g0VcNMQBR009L4KPiNLJ",
+      "characters": 2291,
+      "identity": "exact final persisted assistant text; historical collected answers remain private"
+    }
+  },
+  "finalDocsAndArchitecture": "f7f856 / 331cab: 354 operations / 26 groups / 20 documents"
+}

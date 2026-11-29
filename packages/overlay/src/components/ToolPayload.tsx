@@ -129,9 +129,9 @@ export function ToolPayload(props: {
     diagnosticID: "tool-payload",
   })
   const parsed = createMemo(() => {
-    if (props.live || props.readableText !== undefined) return undefined
+    if (props.live) return undefined
     try {
-      return { value: JSON.parse(props.value) as unknown }
+      return { value: JSON.parse(props.readableText ?? props.value) as unknown }
     } catch {
       return undefined
     }
