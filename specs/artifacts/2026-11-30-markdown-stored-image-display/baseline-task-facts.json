@@ -1,0 +1,66 @@
+{
+  "status": "reproduced",
+  "initialMessages": 97,
+  "messages": 99,
+  "oldMessages": "exact full objects",
+  "finish": "stop",
+  "newTools": 0,
+  "source": {
+    "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+    "mime": "image/svg+xml",
+    "size": 8800,
+    "filename": "北仓核对流程.svg"
+  },
+  "finalAnswer": "![北仓核对流程](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n\n[下载北仓核对流程.svg](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)",
+  "http": {
+    "reference": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+        "vary": "Origin",
+        "x-opencorvus-request-id": "d4cd9f7c-cf23-4a63-96ea-28e4e59aa2e6",
+        "date": "Sun, 29 Nov 2026 18:12:40 GMT",
+        "content-length": "259"
+      },
+      "bytes": 259
+    },
+    "original": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/octet-stream",
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "content-disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg",
+        "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+        "vary": "Origin",
+        "x-opencorvus-request-id": "fe2de616-6069-4617-bd8a-3541b85d24f5",
+        "date": "Sun, 29 Nov 2026 18:12:40 GMT",
+        "content-length": "8800"
+      },
+      "bytes": 8800
+    },
+    "display": {
+      "status": 200,
+      "headers": {
+        "content-type": "image/webp",
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+        "vary": "Origin",
+        "x-opencorvus-request-id": "bf79983d-70ce-486f-ab26-f2c5f193a7d4",
+        "date": "Sun, 29 Nov 2026 18:12:40 GMT",
+        "content-length": "213656"
+      },
+      "bytes": 213656
+    }
+  },
+  "nativeDownload": {
+    "path": "C:\\Users\\hengu\\Downloads\\22ba9c9a-ffb8-4d60-9317-0271c1eae5f1",
+    "filename": "22ba9c9a-ffb8-4d60-9317-0271c1eae5f1",
+    "bytes": 8800
+  },
+  "nativeDownloadBytes": "exact SVG original",
+  "observed": "inline broken image; expanded image loads; original download has random filename"
+}

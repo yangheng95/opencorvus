@@ -1,0 +1,174 @@
+{
+  "members": [
+    {
+      "name": "checks.json",
+      "bytes": 1192
+    },
+    {
+      "name": "verification-receipts.json",
+      "bytes": 2852
+    },
+    {
+      "name": "node-build-receipt.json",
+      "bytes": 221
+    },
+    {
+      "name": "baseline-task-facts.json",
+      "bytes": 2849
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 972
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1184
+    },
+    {
+      "name": "served-ui-facts.json",
+      "bytes": 200
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 704
+    },
+    {
+      "name": "retained-native-downloads.json",
+      "bytes": 1336
+    },
+    {
+      "name": "run290-original.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run290-native-random-name.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run291-native-downloaded.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run290-safe-display.webp",
+      "bytes": 213656
+    },
+    {
+      "name": "run290-user-request.txt",
+      "bytes": 381
+    },
+    {
+      "name": "run290-final-answer.md",
+      "bytes": 339
+    },
+    {
+      "name": "collect-baseline.py",
+      "bytes": 2754
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 3241
+    },
+    {
+      "name": "finish.py",
+      "bytes": 5652
+    },
+    {
+      "name": "run290-original-exec-joined.json",
+      "bytes": 2132
+    },
+    {
+      "name": "run290-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "facts-run290.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run290.json",
+      "bytes": 13719
+    },
+    {
+      "name": "reference-facts-run290.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run290.json",
+      "bytes": 1395
+    },
+    {
+      "name": "run291-original-exec-joined.json",
+      "bytes": 2131
+    },
+    {
+      "name": "run291-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "facts-run291.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run291.json",
+      "bytes": 13719
+    },
+    {
+      "name": "reference-facts-run291.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run291.json",
+      "bytes": 977
+    },
+    {
+      "name": "run290-final-inline.jpg",
+      "bytes": 171364
+    },
+    {
+      "name": "run290-final-inline.ax.txt",
+      "bytes": 31261
+    },
+    {
+      "name": "run290-inline-image-reader.jpg",
+      "bytes": 203833
+    },
+    {
+      "name": "run290-inline-image-reader.ax.txt",
+      "bytes": 1229
+    },
+    {
+      "name": "run291-inline-initial.jpg",
+      "bytes": 169851
+    },
+    {
+      "name": "run291-inline-initial.ax.txt",
+      "bytes": 29283
+    },
+    {
+      "name": "run291-inline-image-reader.jpg",
+      "bytes": 208904
+    },
+    {
+      "name": "run291-inline-image-reader.ax.txt",
+      "bytes": 30118
+    },
+    {
+      "name": "run291-image-reader-bottom.jpg",
+      "bytes": 211124
+    },
+    {
+      "name": "run291-image-reader-bottom.ax.txt",
+      "bytes": 30020
+    },
+    {
+      "name": "run291-preview-return-focus.jpg",
+      "bytes": 170053
+    },
+    {
+      "name": "run291-preview-return-focus.ax.txt",
+      "bytes": 29143
+    }
+  ],
+  "bytes": 1589697,
+  "identity": "every member equals its original scratch bytes"
+}

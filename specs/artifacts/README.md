@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [正文附件图片呈现证据](2026-11-30-markdown-stored-image-display/README.md)
 - [中文SVG交接流程图证据](2026-11-30-handoff-flow-diagram/README.md)
 - [0.1.57 发布证据](2026-11-30-release-0.1.57/README.md)
 

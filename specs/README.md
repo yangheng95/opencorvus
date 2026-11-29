@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [正文附件图片呈现](records/2026-11/2026-11-30-markdown-stored-image-display.md)
 - [中文SVG交接流程图](records/2026-11/2026-11-30-handoff-flow-diagram.md)
 - [0.1.57 发布](records/2026-11/2026-11-30-release-0.1.57.md)
 

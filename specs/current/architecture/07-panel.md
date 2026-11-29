@@ -1511,8 +1511,16 @@ remain in the current language. An explicit retry keeps its action and original
 diagnostic while that slot is loading and guards repeated activation. Success
 returns still-owned retry focus to the rendered image's preview button. Long
 read diagnostics scroll within the slot so the rest of the document remains
-available. Other Markdown consumers and external/rooted image URLs retain
-their existing resource semantics.
+available. In the shared streamed/static MarkdownBlock, canonical stored
+attachment images use these same lazy slots even without a document reader.
+The current API authority reads the verified attachment reference; its actual
+media, canonical URL and original filename feed the existing FilePart image
+presentation and image viewer. Authored alt text remains the image label.
+An explicit named-download destination retains its caller filename through the
+shared attachment URL parser. SVG display uses image-display and download keeps
+the original bytes and filename. The slots do not infer media from a suffix or
+create a second byte cache. Direct HTML Markdown consumers and external/data/blob
+or other rooted image URLs retain their existing resource semantics.
 New unranged Markdown identities default to Preview as defined above; other
 text resources default to Source. The existing editor stays
 mounted while hidden, retaining its selection and undo history; Preview uses the

@@ -1,0 +1,38 @@
+{
+  "overlayTypes": {
+    "session": 54641,
+    "initialChunk": "7b1b0e",
+    "join": {
+      "chunk_id": "887aa9",
+      "wall_time_seconds": 0.0000174,
+      "exit_code": 0,
+      "original_token_count": 0,
+      "output": ""
+    }
+  },
+  "backendMedia": {
+    "session": 81323,
+    "initialChunk": "de369e",
+    "join": {
+      "chunk_id": "2bae85",
+      "wall_time_seconds": 0.0000185,
+      "exit_code": 0,
+      "original_token_count": 300,
+      "output": "(pass) image display selects verified SVG media and preserves original raster dimensions across suffixes [3027.08ms]\n\n 2 pass\n 0 fail\n 30 expect() calls\nRan 2 tests across 1 file. [10.79s]\n[1/2] DONE test/server/attachment-image-display.test.ts exit=0 duration=12.14s\n[2/2] START test/server/attachment-download.test.ts\nbun test v1.4.3 (c6da4a4d3) 1x PARALLEL\n\ntest\\isolated-test-entry.test.ts:\n(pass) named downloads preserve each caller filename and the canonical original receipt [2613.90ms]\n(pass) a named passive original downloads with its media and variant combinations return their input error [1307.61ms]\n(pass) image generation reports its named HTTP failure while original bytes and storage failures retain their contracts [1437.97ms]\n(pass) image preview and thumbnail serve their raster profiles while preserving the canonical SVG [1361.85ms]\n(pass) canonical Office downloads preserve actual bytes, MIME and Unicode filenames over HTTP [1464.73ms]\n(pass) PDF stays inline and active SVG stays download-only with canonical names [1425.54ms]\n\n 6 pass\n 0 fail\n 39 expect() calls\nRan 6 tests across 1 file. [10.94s]\n[2/2] DONE test/server/attachment-download.test.ts exit=0 duration=11.09s\n"
+    }
+  },
+  "surfaces": {
+    "chunk_id": "88440b",
+    "wall_time_seconds": 3.9070924,
+    "exit_code": 0,
+    "original_token_count": 149,
+    "output": "$ bun run script/check-renderer-public-surface.ts\nrenderer public surface check passed (1 assignment, 1 declared global)\n$ bun run script/check-i18n.ts\ncheck:i18n ok (2 locales, 3467 top-level keys)\n$ bun run script/check-css-token-usage.ts\nCSS token entry graphs valid: 9479 references across 2 documents; 269 global tokens have an acyclic dependency graph; 60 application stylesheets and 434 application TS/TSX files conform to the bounded design-language roles; 2 Interactive Artifact stylesheets are content-owned and exempt. Selector inheritance is intentionally outside this static check.\n"
+  },
+  "docs": {
+    "chunk_id": "7f96d5",
+    "wall_time_seconds": 3.9080543,
+    "exit_code": 0,
+    "original_token_count": 61,
+    "output": "$ bun run ./packages/opencorvus/script/docs/render-api-md.ts --check\ndocs:check ok (354 ops, 26 groups)\n$ bun run ./packages/opencorvus/script/check/architecture-index.ts\narchitecture-index ok — 20 current documents indexed, every link live\n"
+  }
+}

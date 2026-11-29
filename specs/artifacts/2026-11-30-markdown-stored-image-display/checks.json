@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "backend": {
+    "tests": 8,
+    "assertions": 69,
+    "originalExec": 81323,
+    "actualJoin": "2bae85",
+    "actualExit": 0
+  },
+  "overlayTypes": {
+    "originalExec": 54641,
+    "actualJoin": "887aa9",
+    "actualExit": 0
+  },
+  "nodeBuild": {
+    "session": 71023,
+    "chunk": "7737f6",
+    "actualExit": 0,
+    "seconds": 76,
+    "summary": "7619 modules; main-BcAC5UxQ.js; normal vendor annotations, mixed dynamic imports and large-chunk warnings; output table omitted; no UI automation"
+  },
+  "surfaceChecks": "88440b: renderer 1/1; 3467 keys; 9479 refs /269 tokens /60 styles /434 sources",
+  "docs": "7f96d5: 354 operations /26 groups /20 architecture documents",
+  "visual": "six native screenshots personally reviewed; baseline broken inline image and random original filename; candidate restored inline image, readable upper/lower viewer and return focus; no image snapshot assertions",
+  "automation": "no UI automated tests created, modified or run",
+  "limitations": "desktop development Web UI only; no packaged Tauri or new viewport; direct HTML Markdown consumers outside MarkdownBlock remain a later investigation"
+}

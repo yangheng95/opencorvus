@@ -1,8 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
+import { apiJson, captureApiAuthority } from "../services/api"
+import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { PreviewableImage } from "./ImagePreview"
+import { FilePart } from "./FilePart"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
@@ -10,17 +14,23 @@ export interface MarkdownImageReader {
   read: (path: string, signal: AbortSignal) => Promise<string>
 }
 
-type DocumentImageSource = { path: string; reader: MarkdownImageReader }
-type DocumentImageContent = { src: string; focusOrigin?: HTMLButtonElement }
+type DocumentImageSource =
+  | { kind: "document"; path: string; reader: MarkdownImageReader }
+  | { kind: "attachment"; url: string; filename?: string }
+type DocumentImageContent = (
+  | { kind: "document"; src: string }
+  | { kind: "attachment"; reference: StoredAttachmentReference }
+) & { focusOrigin?: HTMLButtonElement }
 
-/** Only document-relative images become file-reader slots; other Markdown stays intact. */
-function documentImageMarkup(html: string): string {
+/** Stored attachments and document-relative images share the owned image slots. */
+function documentImageMarkup(html: string, documentImages: boolean): string {
   const template = document.createElement("template")
   template.innerHTML = html
   for (const trigger of template.content.querySelectorAll("button[data-image-preview-trigger]")) {
     const image = trigger.querySelector("img")
     const src = image?.getAttribute("src")
-    if (!src || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(src)) continue
+    if (!src || (!parseAttachmentResourceUrl(src) &&
+      (!documentImages || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(src)))) continue
     const slot = document.createElement("span")
     slot.className = "md-document-image-slot"
     slot.dataset.documentImagePath = src
@@ -35,15 +45,26 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   let controller: AbortController | undefined
   const [visible, setVisible] = createSignal(false)
   const [image, { refetch }] = createResource<DocumentImageContent, DocumentImageSource, HTMLButtonElement>(
-    () => visible() && props.reader ? { path: props.path, reader: props.reader } : false,
+    () => {
+      if (!visible()) return false
+      const attachment = parseAttachmentResourceUrl(props.path)
+      if (attachment) return { kind: "attachment", url: attachment.url, filename: attachment.downloadFilename }
+      return props.reader ? { kind: "document", path: props.path, reader: props.reader } : false
+    },
     async (source, { refetching }) => {
       controller?.abort()
       const current = new AbortController()
       controller = current
       try {
-        const src = await source.reader.read(source.path, current.signal)
         const focusOrigin = refetching instanceof HTMLButtonElement && refetching === document.activeElement ? refetching : undefined
-        return { src, focusOrigin }
+        if (source.kind === "attachment") {
+          const reference = await apiJson<StoredAttachmentReference>(`${source.url}/reference`, {
+            authority: captureApiAuthority(), signal: current.signal,
+          })
+          return { kind: "attachment", reference: { ...reference, filename: source.filename ?? reference.filename }, focusOrigin }
+        }
+        const src = await source.reader.read(source.path, current.signal)
+        return { kind: "document", src, focusOrigin }
       } finally {
         if (controller === current) controller = undefined
       }
@@ -78,18 +99,23 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
     }>
       <Show when={image.state === "ready" && image()} fallback={
         <span class="md-document-image-loading" role="status">{name()} · {t("common.loading")}</span>
-      }>{(content) => <PreviewableImage src={content().src} alt={props.alt} filename={props.path} focusOrigin={content().focusOrigin} />}</Show>
+      }>{(content) => <Show when={content().kind === "attachment" && content()} fallback={
+        <PreviewableImage src={(content() as Extract<DocumentImageContent, { kind: "document" }>).src} alt={props.alt} filename={props.path} focusOrigin={content().focusOrigin} />
+      }>{(attachment) => <FilePart
+        part={{ type: "file", ...(attachment() as Extract<DocumentImageContent, { kind: "attachment" }>).reference, alt: props.alt }}
+        focusOrigin={attachment().focusOrigin}
+      />}</Show>}</Show>
     </Show>
   </span>
 }
 
 export function MarkdownBlock(props: { html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
-  const markup = createMemo(() => props.images ? documentImageMarkup(props.html) : props.html)
+  const markup = createMemo(() => documentImageMarkup(props.html, !!props.images))
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
   createEffect(() => {
     markup()
-    setSlots(props.images ? Array.from(host.querySelectorAll<HTMLElement>("[data-document-image-path]")) : [])
+    setSlots(Array.from(host.querySelectorAll<HTMLElement>("[data-document-image-path]")))
   })
   return <>
     <div ref={host} class={props.class} innerHTML={markup()} />

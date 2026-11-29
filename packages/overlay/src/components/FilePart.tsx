@@ -138,6 +138,7 @@ export function FilePart(props: {
   presentation?: FilePartPresentation
   messageRole?: FilePartMessageRole
   displayLabel?: string
+  focusOrigin?: HTMLButtonElement
 }) {
   const url = () => props.part.url || ""
   const name = () => props.part.filename || url() || "file"
@@ -165,7 +166,7 @@ export function FilePart(props: {
         <TextAttachment url={url()} name={name()} displayLabel={props.displayLabel} mime={props.part.mime || props.part.mediaType || ""} />
       </Match>
       <Match when={kind() === "image" && url() && authed()}>
-        <AuthedImage url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} />
+        <AuthedImage url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} focusOrigin={props.focusOrigin} />
       </Match>
       <Match when={kind() === "image" && url()}>
         <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
@@ -174,6 +175,7 @@ export function FilePart(props: {
             alt={alt()}
             filename={props.part.filename}
             displayLabel={props.displayLabel}
+            focusOrigin={props.focusOrigin}
             triggerClass={composerThumbnail() ? "composer-attachment-preview-trigger" : thumbnail() ? "msg-image-attachment__trigger" : undefined}
             imageClass={composerThumbnail() ? "chat-attachment-thumb" : thumbnail() ? "msg-image-attachment__image" : undefined}
             imageDataUI={composerThumbnail() ? "composer-image-attachment-thumbnail" : thumbnail() ? "message-image-attachment-thumbnail" : undefined}
@@ -408,7 +410,7 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
 // `initialValue` seeds the resource signal from the cache so a cache-hit
 // path renders on the first tick without a spinner flash.
 
-function AuthedImage(props: { url: string; name: string; filename?: string; alt: string; displayLabel?: string; presentation: FilePartPresentation }) {
+function AuthedImage(props: { url: string; name: string; filename?: string; alt: string; displayLabel?: string; presentation: FilePartPresentation; focusOrigin?: HTMLButtonElement }) {
   const thumbnail = () => props.presentation !== "content"
   const composerThumbnail = () => props.presentation === "composer-thumbnail"
   const previewUrl = () => attachmentImagePreviewUrl(props.url)
@@ -433,6 +435,7 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
               alt={props.alt}
               filename={props.filename}
               displayLabel={props.displayLabel}
+              focusOrigin={props.focusOrigin}
               triggerClass={composerThumbnail() ? "composer-attachment-preview-trigger" : thumbnail() ? "msg-image-attachment__trigger" : undefined}
               imageClass={composerThumbnail() ? "chat-attachment-thumb" : thumbnail() ? "msg-image-attachment__image" : undefined}
               imageDataUI={composerThumbnail() ? "composer-image-attachment-thumbnail" : thumbnail() ? "message-image-attachment-thumbnail" : undefined}

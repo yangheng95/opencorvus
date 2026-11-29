@@ -1,0 +1,18 @@
+Browser tab: 241806101, Title: "OpenCorvus", URL: "http://127.0.0.1:64604/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:64604/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container 北仓核对流程, ID: imagePreviewDialog
+		2 container
+			3 heading 北仓核对流程, Value: 2, ID: dialog-cl-122-title
+				4 text 北仓核对流程
+			5 text 1,600 × 1,950 像素
+			6 pop up button (collapsed) Description: 图片操作, ID: dropdownmenu-cl-1178-trigger, Secondary Actions: Expand
+			7 button 下载
+			8 button 关闭
+			9 image 北仓核对流程
+			10 toolbar 图片预览控制
+				11 button 缩小
+				12 container 当前缩放
+					13 text 66%
+				14 button 放大
+
+The focused UI element is 6 pop up button (collapsed) Description: 图片操作, ID: dropdownmenu-cl-1178-trigger, Secondary Actions: Expand

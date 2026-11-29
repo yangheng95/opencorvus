@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "messages": 99,
+  "baselineMessages": "exact complete objects",
+  "newCandidateBusinessRequests": 0,
+  "source": {
+    "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+    "mime": "image/svg+xml",
+    "size": 8800,
+    "filename": "北仓核对流程.svg"
+  },
+  "artifactID": "art_g0VcNvWY600C7ZrLt1RZ",
+  "originalBytes": 8800,
+  "safeDisplayBytes": 213656,
+  "nativeDownload": {
+    "path": "C:\\Users\\hengu\\Downloads\\北仓核对流程 (2).svg",
+    "filename": "北仓核对流程 (2).svg",
+    "bytes": 8800
+  },
+  "nativeOriginalBytes": "exact",
+  "oldProjectDeliverables": 4,
+  "oldNativeDownloads": 7,
+  "screenshots": "six native screenshots personally reviewed; restored body image, readable upper/lower image viewer and return focus; original SVG preserved"
+}
