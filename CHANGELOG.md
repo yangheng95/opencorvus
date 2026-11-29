@@ -4,6 +4,70 @@
 
 ## 未发布
 
+## 0.1.57 - 2026-11-30
+
+### zh-CN
+
+#### 新增
+
+- PDF 阅读支持整篇查找、跨页命中导航、密码解锁、旋转及适合宽度/整页；正文附件、文件侧栏与展开视图共用阅读能力，各自保留当前阅读状态。
+- Word 原生交付支持可编辑表格、跨页表头及明确的段前分页。工作簿支持原生求和、计数、平均值和最值，跨工作表来源、分类与最多两个条件，以及数值阈值比较。
+- 对话可导出带原始引用附件的 ZIP 离线包，同时保留完整 JSON 记录。读取工具可明确将已有普通文件发布为不可变可下载快照，支持交付已有压缩包等二进制文件。
+- 演示预览显示当前页的演讲者备注；代码预览提供查找与行定位，差异预览的两个版本可分别查找并显示匹配反馈。
+
+#### 调整
+
+- 工作簿保留真实数值并支持原生数值格式、汇总单元格独立格式及列宽；图表支持原生标签位置，原文本中的换行、制表符与首引号按格式合同保留。
+- 长文本按明确的行列游标续读，严格解码原始文本并验证完整输入；已有项目 Office 文件可快照后使用原生检查能力，较大的检查结果可继续分段读取。
+- 统一 Unicode 大小写匹配与原文位置映射，完善模型选择、对话/结构化结果、文件及审阅搜索的键盘定位；图表无障碍名称、记忆工具摘要和读取反馈跟随界面语言。
+
+#### 修复
+
+- 保留可空工具参数、结构联合及有限字面值的真实语义，修复嵌套联合输入还原与结构化答复结束状态；原规范校验继续给出明确错误。
+- 启动阶段收到明确的临时过载流错误时，在尚未暴露输出或执行工具的条件下按原预算恢复；已有部分输出、来源、未知事件或工具执行时保留原失败，避免重复执行。流验证错误显示可读的真实原因。
+- 记忆检索可召回中文短词和原文件标题，摘录映射实际原文；整理失败后正确释放自身已过期尝试并保留待重试输入，保护后继持有者与其它项目。
+- 命令回执分别保留标准输出和标准错误；后台命令在返回前已退出时，准确报告退出码与已结算状态，避免同时提示仍在运行或要求停止历史进程。
+- 修正 PDF 导出文字的语义映射、复制与查找，保留真实字符；修复图表时间/日期及交互后的布局、展开作品退出后的原生焦点，以及包含复杂反斜杠的行内代码呈现。
+- 保留附件原始身份、媒体与下载名称；同一字节以不同名称交付时，下载保留本次明确名称。对话 Markdown 中的附件引用正确解析，离线包中的正文引用指向对应本地原件。
+
+#### 升级影响与已知限制
+
+- 数据库从版本 13 自动升级至 15，按现有框架备份并保留语义记忆与索引身份；无需清空数据。升级后刷新旧标签页，旧版与新版同时编辑升级后的数据未单独验收。
+- Office 能力仍限定于声明的新建演示、段落/表格文档和工作簿范围，不承诺 Microsoft Office 客户端全功能或像素一致。原生工具编辑后的动态数组缓存可能过期，检查器会报告；这类编辑副本不作为合格交付。
+- 文件快照只证明所发布字节的身份，不验证归档内容或业务正确性。ZIP 包内的附件可离线读取，普通 Markdown 的服务附件链接及外部网页仍需要其原服务；非常大文件及所有外部客户端未逐一验收。
+- macOS 安装包仍使用临时签名，尚未经过 Apple 公证。
+
+### en-US
+
+#### Added
+
+- Find throughout a PDF, navigate matches across pages, unlock password-protected files, rotate pages and fit width or whole pages. Message attachments, the file sidebar and expanded views share the reader while retaining independent reading state.
+- Author editable Word tables with repeating table headers across pages and explicit paragraph page starts. Workbooks support native sums, counts, averages and extrema, cross-sheet sources, categories, up to two conditions and numeric threshold comparisons.
+- Export conversations as an offline ZIP with original referenced attachments and the complete JSON record. Read can explicitly publish an existing regular file as an immutable downloadable snapshot, including existing archives and other binary files.
+- Read the current slide's speaker notes. Find text and navigate to lines in code previews; search either version of a diff with explicit match feedback.
+
+#### Changed
+
+- Preserve workbook numeric values with native number formats, independent aggregate-cell formats and column widths. Charts support native label placement; line breaks, tabs and leading apostrophes retain their declared text semantics.
+- Continue long text with explicit line and column cursors, strictly decode original text and validate complete input. Snapshot existing project Office files for native inspection and continue reading large inspection results in pages.
+- Use shared Unicode case matching and original-position mapping. Improve keyboard navigation in model, conversation, structured-result, file and review searches. Chart accessibility names, memory-tool summaries and reading feedback follow the interface language.
+
+#### Fixed
+
+- Preserve the real meaning of nullable tool parameters, structural unions and finite literal domains. Correct nested-union input materialization and structured-answer completion while retaining canonical validation errors.
+- Recover declared temporary overload errors during stream startup within the existing budget, only before exposing output or executing a tool. Preserve the original failure after partial output, sources, unknown events or tool execution to protect against duplicate execution. Show readable stream-validation causes.
+- Recall Chinese terms and original file titles in memory searches with excerpts mapped to actual source text. Release an expired attempt after its own known organizer failure while retaining retry input and protecting successor owners and other projects.
+- Retain standard output and standard error separately in command receipts. Report the observed exit code and settled state when a background command exits before returning, without directing users to stop its historical process.
+- Correct semantic text mapping, copying and finding in PDF exports. Fix chart time/date handling and post-interaction layout, native focus after leaving expanded artifacts, and inline code containing compound backslash escapes.
+- Retain original attachment identity, media type and download names, including distinct explicit delivery names for the same bytes. Resolve attachment references correctly in conversation Markdown and map offline-bundle reading links to the corresponding local originals.
+
+#### Upgrade impact and known limitations
+
+- The database upgrades automatically from version 13 to 15 with the existing backup framework, retaining semantic memory and indexed identities; no data reset is required. Refresh old tabs after upgrading. Concurrent editing of upgraded data with old and new versions was not separately qualified.
+- Office remains limited to the declared new-presentation, paragraph/table-document and workbook profiles. Full Microsoft Office client functionality and pixel fidelity are not guaranteed. Native edits can leave dynamic-array caches stale; the checker reports these, and such edited copies are not qualified deliverables.
+- A file snapshot establishes the published bytes' identity, not archive safety or business correctness. Bundled ZIP attachments can be read offline; ordinary Markdown service links and external pages still require their original services. Very large files and every external client were not individually qualified.
+- macOS installers still use ad hoc signatures and have yet to be notarized by Apple.
+
 ## 0.1.56 - 2026-11-28
 
 ### zh-CN

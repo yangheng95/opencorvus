@@ -72,9 +72,12 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
       }
       const operations: string[] = []
       const operationBudgets: Array<{ timeoutMs?: number; maxOutputBytes?: number }> = []
-      const renderSvg = Buffer.from(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#fff"/><text x="80" y="140">Qualified</text></svg>',
-      )
+      const renderHtml = Buffer.from(`<!doctype html><html><head><style>
+        .slide { position:relative; width:1280px; height:720px; background:white; }
+        .title { position:absolute; left:80px; top:80px; font:48px sans-serif; }
+      </style></head><body><div class="main"><div class="slide-container"><div class="slide-wrapper">
+        <div class="slide"><div class="title">Qualified</div></div>
+      </div></div></div></body></html>`)
       const dependencies: WorkArtifactPresentationDependencies = {
         async officeCliPath() {
           return process.execPath
@@ -118,12 +121,12 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
               stderr: Buffer.alloc(0),
             }
           }
-          if (input.args[0] === "view" && input.args[2] === "svg") {
-            return { code: 0, stdout: renderSvg, stderr: Buffer.alloc(0) }
+          if (input.args[0] === "view" && input.args[2] === "html") {
+            return { code: 0, stdout: renderHtml, stderr: Buffer.alloc(0) }
           }
           return {
             code: 0,
-            stdout: Buffer.from(JSON.stringify({ success: true, data: { count: 0 } })),
+            stdout: Buffer.from(JSON.stringify({ success: true, data: { count: 0, issues: [] } })),
             stderr: Buffer.alloc(0),
           }
         },
@@ -269,10 +272,10 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           "batch qualification.pptx --input",
           "validate qualification.pptx --json",
           "view qualification.pptx issues",
-          "view qualification.pptx svg",
+          "view qualification.pptx html",
           "validate qualification.pptx --json",
           "view qualification.pptx issues",
-          "view qualification.pptx svg",
+          "view qualification.pptx html",
         ],
       })
     },
