@@ -612,10 +612,12 @@ attribute, including whitespace decoded from an authored Markdown destination.
 Empty-attribute validation does not supply a trimmed replacement resource.
 Automatic code-span file links retain separator-only tokens as literal code:
 slashes and backslashes without any path component do not identify a file.
-They also retain a single slash/backslash-rooted word as literal code
-unless a recognized file extension or explicit cited line identifies a file.
-Commands, routes and escape notation therefore keep their authored code presentation without a
-command-name list. Longer explicit paths and the existing relative/location
+They also retain a single slash/backslash-rooted word, and any multi-component
+token beginning with exactly one backslash, as literal code unless a recognized
+file extension or explicit cited line identifies a file. More separators in a
+compound escape do not establish file identity. Commands, routes and escape
+notation therefore keep their authored presentation without a word list.
+Explicit relative, drive-qualified, UNC and other existing path/location
 rules retain their links; authored Markdown destinations and Sources keep their
 separate explicit identities. This is one shared renderer rule, not path admission.
 After URL/resource classification, local Markdown file destinations and document-relative

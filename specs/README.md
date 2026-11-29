@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [多段转义串的行内代码呈现](records/2026-11/2026-11-30-markdown-compound-escapes.md)
 - [后台命令终态回执](records/2026-11/2026-11-29-background-command-receipt.md)
 - [真实结算核对任务交付](records/2026-11/2026-11-29-reconciliation-task-delivery.md)
 - [差异查找状态反馈](records/2026-11/2026-11-29-diff-search-feedback.md)

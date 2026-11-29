@@ -1,0 +1,53 @@
+已分别原样运行三条命令，未使用包装程序。以下为本次三份独立回执；输出字符串采用 JSON 转义表示，以保留工具返回的 `\r\n` 换行和空字符串。
+
+### 回执 1：六笔结算输入
+
+命令：
+```sh
+python -B reconciliation_tool/reconcile.py settlement-review.csv
+```
+
+退出码：**0**
+
+```json
+{
+  "stdout": "{\"record_count\": 6, \"net_amount\": \"17.65\", \"groups\": [{\"type\": \"普通订单\", \"record_count\": 3, \"net_amount\": \"23.65\"}, {\"type\": \"退款\", \"record_count\": 2, \"net_amount\": \"-6.00\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n",
+  "stderr": ""
+}
+```
+
+### 回执 2：含状态结算输入
+
+命令：
+```sh
+python -B reconciliation_tool/reconcile.py settlement-status.csv
+```
+
+退出码：**2**
+
+```json
+{
+  "stdout": "",
+  "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n"
+}
+```
+
+### 回执 3：现有聚焦测试
+
+命令：
+```sh
+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+```
+
+退出码：**0**
+
+```json
+{
+  "stdout": "",
+  "stderr": "test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\r\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\r\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\r\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\r\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\r\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\r\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\r\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\r\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\r\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 10 tests in 1.930s\r\n\r\nOK\r\n"
+}
+```
+
+**核对结论**：六笔输入成功，记录数为 **6**、净额为 **17.65**；现有 **10 项测试全部通过**。含状态输入仍在 **N07 第 8 行“金额”字段**因空值中止，未输出汇总；业务须提供能核实 **N07 第8行真实原始金额**的原始记录或凭据，确认金额后才能补录并重新核对，不能自行填零。
+
+本次未修改输入或程序、未填补数据、未委派、未启动草稿。

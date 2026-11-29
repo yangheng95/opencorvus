@@ -1,0 +1,847 @@
+Browser tab: 241806068, Title: "OpenCorvus", URL: "http://127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container overlayAppHost
+		2 container titlebar
+			3 button (expanded) Description: 收起侧边栏, Secondary Actions: Collapse
+			4 menu bar Description: OpenCorvus, ID: menubar-cl-1
+				5 (collapsed) Description: 文件, ID: menubar-cl-1-menubar-menu-cl-177-trigger, Secondary Actions: Expand
+				6 (collapsed) Description: 编辑, ID: menubar-cl-1-menubar-menu-cl-179-trigger, Secondary Actions: Expand
+				7 (collapsed) Description: 视图, ID: menubar-cl-1-menubar-menu-cl-181-trigger, Secondary Actions: Expand
+				8 (collapsed) Description: 帮助, ID: menubar-cl-1-menubar-menu-cl-183-trigger, Secondary Actions: Expand
+		9 container panelBody
+			10 container Description: 对话快捷入口, ID: workspaceNavigation
+				11 container 对话快捷入口
+					12 button 对话
+					13 button 任务
+					14 button 定时
+					15 button 专家团
+					16 pop up button (collapsed) Description: 更多, ID: dropdownmenu-cl-143-trigger, Secondary Actions: Expand
+					17 button 设置
+				18 button 关于
+				19 pop up button (collapsed) Description: OpenCorvus 菜单, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+			20 container workspacePageStack
+				21 container leftActivityShell
+					22 container workspaceContextbar
+						23 link Description: OpenCorvus 官网, Value: opencorvus.com/zh-cn/
+						24 button 搜索项目、对话、工作或命令
+						25 button (collapsed) Description: 收件箱, Secondary Actions: Expand
+					26 container sidebar
+						27 container workLedgerPanel
+							28 container 对话导航
+								29 button 新对话
+							30 container workLedgerProjectsScroll
+								31 heading 项目, Value: 2
+									32 text 项目
+								33 button 定位当前工作
+								34 pop up button (collapsed) Description: 整理侧边栏, ID: dropdownmenu-cl-22-trigger, Secondary Actions: Expand
+								35 pop up button (collapsed) Description: 创建项目, ID: dropdownmenu-cl-25-trigger, Secondary Actions: Expand
+								41 container
+									42 container
+										43 button (expanded) Description: 收起 匿名项目 299130, Secondary Actions: Collapse
+										44 button 打开项目: 匿名项目 299130
+									45 container
+										46 container 在当前项目中直接与助手完成工作。
+										47 button 280. Reply with OK.
+										48 pop up button (collapsed, opacity: 0) Description: 280. Reply with OK.的更多操作, ID: dropdownmenu-cl-259-trigger, Secondary Actions: Expand
+									49 container
+										50 button (expanded) Description: 收起 匿名项目 85e43b, Secondary Actions: Collapse
+										51 button 打开项目: 匿名项目 85e43b
+									52 container
+										53 container 在当前项目中直接与助手完成工作。
+										54 button 279. Reply with OK.
+										55 pop up button (collapsed, opacity: 0) Description: 279. Reply with OK.的更多操作, ID: dropdownmenu-cl-273-trigger, Secondary Actions: Expand
+									56 container
+										57 button (expanded) Description: 收起 memory-handoff-north, Secondary Actions: Collapse
+										58 button 打开项目: memory-handoff-north
+									59 container cl-276
+										60 container
+											61 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											62 button 北仓代码交接｜Équipe退款核对
+											63 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-287-trigger, Secondary Actions: Expand
+										64 container
+											65 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											66 button 请本人读取当前项目《交接编号.csv》，制作可编辑Excel《交接编号格式核对》并附阅读预览。明细按原文件顺序，保留全部列名、编号中的实际单引号、状态和金...
+											67 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-293-trigger, Secondary Actions: Expand
+										68 container
+											69 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											70 button 请本人读取当前项目《交接编号.csv》，做一份给同事的可编辑Excel并附阅读预览，命名“交接编号核对”。明细按源文件顺序，原样保留标题、编号、所有单引号...
+											71 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-299-trigger, Secondary Actions: Expand
+										72 container
+											73 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											74 button 请本人制作一套可以交给同事的“原文交接核对”资料：Word说明、一页演示、Excel对照表。原句必须逐字保留“交接：甲🙂乙；符号 <>&；原件替换字符 ...
+											75 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-305-trigger, Secondary Actions: Expand
+										76 container
+											77 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											78 button 请本人读取《设计参考A.txt》和《设计参考B.txt》，逐字列出能读出的原文，并说明哪份能作为当前链路可核对的文本参考；按真实错误说明，区分原件已有字符...
+											79 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-311-trigger, Secondary Actions: Expand
+										80 button (collapsed) Description: 再显示 81 项 · memory-handoff-north, Secondary Actions: Expand
+									81 container
+										82 button (expanded) Description: 收起 匿名项目 6b8bc3, Secondary Actions: Collapse
+										83 button 打开项目: 匿名项目 6b8bc3
+									84 container
+										85 container 在当前项目中直接与助手完成工作。
+										86 button 278. Reply with OK.
+										87 pop up button (collapsed, opacity: 0) Description: 278. Reply with OK.的更多操作, ID: dropdownmenu-cl-325-trigger, Secondary Actions: Expand
+									88 container
+										89 button (expanded) Description: 收起 匿名项目 150193, Secondary Actions: Collapse
+										90 button 打开项目: 匿名项目 150193
+									91 container
+										92 container 在当前项目中直接与助手完成工作。
+										93 button 277. Reply with OK.
+										94 pop up button (collapsed, opacity: 0) Description: 277. Reply with OK.的更多操作, ID: dropdownmenu-cl-339-trigger, Secondary Actions: Expand
+									95 container
+										96 button (expanded) Description: 收起 匿名项目 8716b3, Secondary Actions: Collapse
+										97 button 打开项目: 匿名项目 8716b3
+									98 container
+										99 container 在当前项目中直接与助手完成工作。
+										100 button 276. Reply with OK.
+										101 pop up button (collapsed, opacity: 0) Description: 276. Reply with OK.的更多操作, ID: dropdownmenu-cl-353-trigger, Secondary Actions: Expand
+									102 container
+										103 button (expanded) Description: 收起 匿名项目 61cd0b, Secondary Actions: Collapse
+										104 button 打开项目: 匿名项目 61cd0b
+									105 container
+										106 container 在当前项目中直接与助手完成工作。
+										107 button 275. Reply with OK.
+										108 pop up button (collapsed, opacity: 0) Description: 275. Reply with OK.的更多操作, ID: dropdownmenu-cl-367-trigger, Secondary Actions: Expand
+									109 container
+										110 button (expanded) Description: 收起 匿名项目 37229a, Secondary Actions: Collapse
+										111 button 打开项目: 匿名项目 37229a
+									112 container
+										113 container 在当前项目中直接与助手完成工作。
+										114 button 274. Reply with OK.
+										115 pop up button (collapsed, opacity: 0) Description: 274. Reply with OK.的更多操作, ID: dropdownmenu-cl-381-trigger, Secondary Actions: Expand
+									116 container
+										117 button (expanded) Description: 收起 匿名项目 b1b6c7, Secondary Actions: Collapse
+										118 button 打开项目: 匿名项目 b1b6c7
+									119 container
+										120 container 在当前项目中直接与助手完成工作。
+										121 button 273. Reply with OK.
+										122 pop up button (collapsed, opacity: 0) Description: 273. Reply with OK.的更多操作, ID: dropdownmenu-cl-395-trigger, Secondary Actions: Expand
+									123 container
+										124 button (expanded) Description: 收起 匿名项目 8c22dd, Secondary Actions: Collapse
+										125 button 打开项目: 匿名项目 8c22dd
+									126 container
+										127 container 在当前项目中直接与助手完成工作。
+										128 button 272. Reply with OK.
+										129 pop up button (collapsed, opacity: 0) Description: 272. Reply with OK.的更多操作, ID: dropdownmenu-cl-409-trigger, Secondary Actions: Expand
+									130 button (collapsed) 再显示 273 个项目, Secondary Actions: Expand
+								131 container 最近
+									132 text 最近
+									133 container
+										134 container 在当前项目中直接与助手完成工作。
+										135 button 280. Reply with OK.
+										136 pop up button (collapsed, opacity: 0) Description: 280. Reply with OK.的更多操作, ID: dropdownmenu-cl-415-trigger, Secondary Actions: Expand
+									137 container
+										138 container 在当前项目中直接与助手完成工作。
+										139 button 279. Reply with OK.
+										140 pop up button (collapsed, opacity: 0) Description: 279. Reply with OK.的更多操作, ID: dropdownmenu-cl-421-trigger, Secondary Actions: Expand
+									141 container
+										142 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										143 button 北仓代码交接｜Équipe退款核对
+										144 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-427-trigger, Secondary Actions: Expand
+									145 container
+										146 container 在当前项目中直接与助手完成工作。
+										147 button 278. Reply with OK.
+										148 pop up button (collapsed, opacity: 0) Description: 278. Reply with OK.的更多操作, ID: dropdownmenu-cl-433-trigger, Secondary Actions: Expand
+									149 container
+										150 container 在当前项目中直接与助手完成工作。
+										151 button 277. Reply with OK.
+										152 pop up button (collapsed, opacity: 0) Description: 277. Reply with OK.的更多操作, ID: dropdownmenu-cl-439-trigger, Secondary Actions: Expand
+									153 container
+										154 container 在当前项目中直接与助手完成工作。
+										155 button 276. Reply with OK.
+										156 pop up button (collapsed, opacity: 0) Description: 276. Reply with OK.的更多操作, ID: dropdownmenu-cl-445-trigger, Secondary Actions: Expand
+									157 container
+										158 container 在当前项目中直接与助手完成工作。
+										159 button 275. Reply with OK.
+										160 pop up button (collapsed, opacity: 0) Description: 275. Reply with OK.的更多操作, ID: dropdownmenu-cl-451-trigger, Secondary Actions: Expand
+									161 container
+										162 container 在当前项目中直接与助手完成工作。
+										163 button 274. Reply with OK.
+										164 pop up button (collapsed, opacity: 0) Description: 274. Reply with OK.的更多操作, ID: dropdownmenu-cl-457-trigger, Secondary Actions: Expand
+						37 container 连接诊断
+							38 container Description: 连接诊断 · 在线 · 端口 62822, ID: connBadge
+								39 text 在线 · 端口 62822
+				40 splitter Description: 调整左侧面板大小, Value: 240, ID: leftPaneResizer
+				165 container workspaceMain
+					166 container centerWorkbenchConversation
+						167 container 执行记录导航
+							168 content list
+								169 container
+									170 button 查看 work · 空闲 · 执行 3b33 · 开始时间：2026年11月29日 19:27:29
+									171 button 查看 work · 空闲 · 执行 0f91 · 开始时间：2026年11月29日 19:30:47
+									172 button 查看 work · 空闲 · 执行 e1f8 · 开始时间：2026年11月29日 19:56:43
+									173 button 查看 work · 空闲 · 执行 91b6 · 开始时间：2026年11月29日 20:21:55
+									174 button 查看 work · 空闲 · 执行 f18a · 开始时间：2026年11月29日 20:29:12
+									175 button 查看 work · 空闲 · 执行 ecca · 开始时间：2026年11月29日 20:37:28
+									176 button 查看 work · 空闲 · 执行 d9ab · 开始时间：2026年11月29日 20:52:23
+									177 button 查看 work · 空闲 · 执行 f596 · 开始时间：2026年11月29日 21:01:44
+									178 button 查看 work · 空闲 · 执行 2bfc · 开始时间：2026年11月29日 21:22:33
+									179 button 查看 work · 空闲 · 执行 a96d · 开始时间：2026年11月29日 21:35:00
+									180 button 查看 work · 空闲 · 执行 f0fb · 开始时间：2026年11月29日 22:07:17
+									181 button 查看 work · 空闲 · 执行 1175 · 开始时间：2026年11月29日 22:47:21
+									182 button 查看 work · 空闲 · 执行 4188 · 开始时间：2026年11月29日 22:59:18
+									183 button 查看 work · 空闲 · 执行 fab1 · 开始时间：2026年11月29日 23:17:00
+									184 button 查看 work · 空闲 · 执行 6383 · 开始时间：2026年11月29日 23:18:54
+									185 button 查看 work · 空闲 · 执行 31f3 · 开始时间：2026年11月29日 23:44:24
+									186 button 查看 work · 空闲 · 执行 a5c3 · 开始时间：2026年11月30日 00:00:58
+						187 container chatSection
+							188 container
+								189 text 北仓代码交接｜Équipe退款核对
+								190 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-477-trigger, Secondary Actions: Expand
+								191 container Description: 空闲, ID: taskStatus
+									192 text 空闲
+								193 button 设置持续目标
+								194 button 侧聊
+								195 container solidChatHeaderRuntimeActions
+									196 pop up button (collapsed) Description: 环境信息, Secondary Actions: Expand
+									197 checkbox Description: 关闭右侧面板, Value: 1
+							198 container 持续目标
+							199 container
+								200 container Description: 对话, ID: chatScroll
+									201 container
+										202 container
+											203 text 用户
+											204 text 请只依据刚发表的《交接标注四行原文（只读）》和《交接建议差异（仅供审核）》，给接班同事三项审核结论：唯一改动是什么、N07 的真实金额是否已经得到、继续核对前还需要什么证据。区分建议文字与真实数据，不重新读取原文件、不执行脚本、不修改文件、不委派。
+											205 button 复制消息
+											206 text 11月29日 22:07
+										207 container
+											208 text work
+											209 text 7 秒
+											210 content list
+												211 container
+													212 AXListMarker 1.
+													213 text 唯一改动 ：第三行由“待补数据：第8行真实原始金额”改为“待补数据：先取得第8行真实原始金额，再继续核对”；其余三行未变。这是供审核的建议文字，并非已写回文件的修改。
+												214 container
+													215 AXListMarker 2.
+													216 text 真实金额是否已得到 ：两份作品均未提供 N07 的具体金额，不能认定真实金额已经取得；建议文字不等于真实数据。
+												217 container
+													218 AXListMarker 3.
+													219 text 继续核对前所需证据 ：仍需取得能核实 N07 第8行真实原始金额的原始记录或凭据，明确该记录对应的实际金额，不能用建议文字或自行填零代替。
+											220 button 复制消息
+											221 pop up button (collapsed) Description: 查看本轮模型用量：59,272 令牌, Secondary Actions: Expand
+											222 text 11月29日 22:07
+										223 container
+											224 text 用户
+											225 text 请只根据已发表的四行原文和交接建议差异，给接班同事一句不超过80字的下一步交接说明。保留 N07 和“第8行真实原始金额”，明确需要什么原始证据以及何时才能继续核对；区分审核建议与已取得的数据。不重读文件、不执行脚本、不修改文件、不委派。
+											226 button 复制消息
+											227 text 11月29日 22:47
+										228 container
+											229 text work
+											230 text 4 秒
+											231 text 审核建议不代表已取得数据；请取得能核实 N07 第8行真实原始金额的原始记录或凭据，确认金额后才能继续核对。
+											232 button 复制消息
+											233 pop up button (collapsed) Description: 查看本轮模型用量：59,086 令牌, Secondary Actions: Expand
+											234 text 11月29日 22:47
+										235 container
+											236 text 用户
+											237 text 接班前请实际验收当前项目的结算核对工具：先阅读 reconciliation_tool/README.md 和现有程序，再按文档用 Python -B 分别运行 reconciliation_tool/reconcile.py 处理 settlement-review.csv、settlement-status.csv，并运行现有 reconciliation_tool/test_reconcile.py 聚焦测试。请依据真实命令的退出码、标准输出和标准错误，给我一张中文交接结果表，说明两份输入的统计结果或明确错误位置，以及下一步需要业务补什么证据。所有输入和程序保持只读，不修数据、不填零或猜金额，不委派，不启动已有草稿。
+											238 button 复制消息
+											239 text 11月29日 22:59
+										240 container
+											241 text work
+											242 text 1 分 8 秒
+											243 container
+												244 text 我会先读取 README、程序、测试及两份输入，再按文档用
+												245 text Python -B
+												246 text  运行两个核对命令和现有测试，记录真实退出码、标准输出与标准错误；不修改数据或程序、不委派，也不启动已有草稿。
+												247 button (collapsed) Description: 读取文件 · reconciliation_tool\README.md · 24 行, Secondary Actions: Expand
+													248 text 读取文件
+													249 text reconciliation_tool\README.md · 24 行
+													250 image
+												251 container 来源
+													252 button 打开来源文件: reconciliation_tool/README.md
+														253 text README.md
+														254 text reconciliation_tool/
+													255 button 查看保存摘录：README.md
+													256 button 复制来源位置：reconciliation_tool/README.md
+											257 container
+												258 button (collapsed) Description: 7 次操作 · 运行命令 · 命令非零退出：1, Secondary Actions: Expand
+													259 text 7 次操作
+													260 text 运行命令
+													261 text 退出码 0 · python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+													262 text 命令非零退出：1
+												263 container 来源
+													264 button 打开来源文件: reconciliation_tool/reconcile.py
+														265 text 1
+														266 text reconcile.py
+														267 text reconciliation_tool/
+													268 button 查看保存摘录：reconcile.py
+													269 button 复制来源位置：reconciliation_tool/reconcile.py
+													270 button (collapsed) 展开其余 3 条来源, Secondary Actions: Expand
+														271 text 展开其余 3 条来源
+											272 container
+												273 text 两份输入已实际运行：六笔输入成功，含状态输入在第 8 行因空金额退出；现有 10 项测试全部通过。终端将输出合并展示，我会再分开捕获标准输出和标准错误，确保交接表准确标明输出通道。
+												274 button (collapsed) Secondary Actions: Expand, Description: 运行命令 · 退出码 0 · python -B -c 'import subprocess,json; commands=[["python","-B","reconciliation_tool/reconcile.py","settlement-review.csv"],["python","-B","reconciliation_tool/reconcile.py","settlement-status.csv"],["python","-B","-m","unittest","discover","-s","reconciliation_tool","-p","test_reconcile.py","-v"]]; results=[]; exec("for command in commands:\n result=subprocess.run(command,capture_output=True,encoding=\"utf-8\")\n results.append(dict(command=command,exit_code=result.returncode,stdout=result.stdout,stderr=result.stderr))"); print(json.dumps(results,ensure_ascii=False,indent=2))'
+													275 text 运行命令
+													276 text 退出码 0 · python -B -c 'import subprocess,json; commands=[["python","-B","reconciliation_tool/reconcile.py","settlement-review.csv"],["python","-B","reconciliation_tool/reconcile.py","settlement-status.csv"],["python","-B","-m","unittest","discover","-s","reconciliation_tool","-p","test_reconcile.py","-v"]]; results=[]; exec("for command in commands:\n result=subprocess.run(command,capture_output=True,encoding=\"utf-8\")\n results.append(dict(command=command,exit_code=result.returncode,stdout=result.stdout,stderr=result.stderr))"); print(json.dumps(results,ensure_ascii=False,indent=2))'
+													277 image
+											278 container
+												279 container
+													280 text 实际验收结果： settlement-review.csv  成功完成核对； settlement-status.csv  因 N07 第 8 行金额为空而失败；现有 10 项测试全部通过。
+												281 text 已阅读 README、现有程序、测试及两份输入，并从当前项目根目录执行以下命令；随后再次运行并分通道捕获输出，两次退出码及业务结果一致。
+												282 heading 中文交接结果表, Value: 2
+													283 text 中文交接结果表
+												284 table
+													285 row
+														286 cell
+															287 text 验收对象及真实命令
+														288 cell
+															289 text 退出码
+														290 cell
+															291 text 标准输出 stdout
+														292 cell
+															293 text 标准错误 stderr
+														294 cell
+															295 text 交接结论与下一步
+													296 row
+														297 cell
+															298 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+														299 cell
+															300 text 0
+														301 cell
+															302 text 单个 JSON：总记录数
+															303 text 6
+															304 text ，净额
+															305 text 17.65
+															306 text ；普通订单
+															307 container
+																308 text 3 /  23.65
+															309 text ，退款
+															310 container
+																311 text 2 /  -6.00
+															312 text ，免费样品
+															313 container
+																314 text 1 /  0.00
+															315 text （分别为记录数／净额）
+														316 cell
+															317 text 空
+														318 cell
+															319 text 本次输入成功，无金额缺失阻断；分组记录数
+															320 text 3+2+1=6
+															321 text ，分组净额
+															322 text 23.65-6.00+0.00=17.65
+															323 text ，与原始六笔数据核对一致。
+													324 row
+														325 cell
+															326 text python -B reconciliation_tool/reconcile.py settlement-status.csv
+														327 cell
+															328 text 2
+														329 cell
+															330 text 空，
+															331 text 没有成功汇总或部分汇总
+														332 cell
+															333 text {"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}
+														334 cell
+															335 text 错误定位到
+															336 container
+																337 link Description: settlement-status.csv:8, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+																338 text  的 N07
+															339 text 。业务需提供能追溯并核实
+															340 text N07 第8行真实原始金额
+															341 text 的原始记录或凭据；取得并确认真实金额后，才能补录并重新核对。本次未补录，不能填零或猜金额。
+													342 row
+														343 cell
+															344 text python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+														345 cell
+															346 text 0
+														347 cell
+															348 text 空
+														349 cell
+															350 text 10 项用例逐项显示
+															351 text ok
+															352 text ；最终为
+															353 text Ran 10 tests in 2.020s
+															354 text 、
+															355 text OK
+															356 text （分通道捕获这一轮）
+														357 cell
+															358 text 现有测试全部通过，包括真实六笔输入、负数与零、BOM 与列换序、精度与舍入、空／非法／非有限金额以及物理行号检查；
+															359 text 不意味着含状态输入已成功完成核对
+															360 text 。
+												361 heading 接班时必须保留的边界, Value: 2
+													362 text 接班时必须保留的边界
+												363 content list
+													364 container
+														365 AXListMarker •
+														366 text 失败原因是空金额，不是状态值不合法。 parse_amount  明确拒绝空金额，见
+														367 link Description: reconciliation_tool/reconcile.py:21–24, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														368 text ； main  将错误写入标准错误并返回  2 ，见
+														369 link Description: reconciliation_tool/reconcile.py:100–104, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														370 text 。实际错误与该逻辑一致。
+													371 container
+														372 AXListMarker •
+														373 text 状态列被忽略。  程序只按原始“类型”分组并累加金额，不筛选“已结算／已处理”，见
+														374 link Description: reconciliation_tool/reconcile.py:45–60, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														375 text 、 :72–77 。若业务需要状态口径，还需明确“待结算／待处理”是否纳入的业务规则，不能将当前工具输出当作按状态筛选的结果。
+													376 container
+														377 AXListMarker •
+														378 text 零和退款按原值计入。  零金额计一条记录但不改变净额，负退款直接减少净额；当前运行在 N07 中止，因此没有继续处理第 9 行 N08。对应测试  test_negative_zero_and_first_seen_order  本次已通过，定义见
+														379 link Description: reconciliation_tool/test_reconcile.py:54–69, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														380 text 。
+													381 container
+														382 AXListMarker •
+														383 text 真实源文件测试针对六笔输入。 test_current_real_source  指向  settlement-review.csv ，不是  settlement-status.csv ，见
+														384 link Description: reconciliation_tool/test_reconcile.py:9–10, Value: 127.0.0.1:62822/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														385 text 、 :40–52 。
+												386 text 全过程未修改输入或程序、未修数据、未填零或猜金额、未委派、未启动已有草稿；现有测试仅按其原有实现创建并清理临时测试输入。
+											387 button 复制消息
+											388 pop up button (collapsed) Description: 查看本轮模型用量：632,706 令牌, Secondary Actions: Expand
+											389 text 11月29日 22:59
+										390 container
+											391 text 用户
+											392 text 请用当前工具再实际执行刚才文档中的三条命令：分别核对 settlement-review.csv、settlement-status.csv，再运行 reconciliation_tool/test_reconcile.py 的现有聚焦测试。依据本次工具直接返回的退出码、stdout 和 stderr，给接班同事更新一张简洁中文结果表，保留空金额的真实错误行号及补证要求。程序和输入仍只读，不填零或猜金额，不委派，不启动草稿。
+											393 button 复制消息
+											394 text 11月29日 23:17
+										395 container
+											396 text work
+											397 text 21 秒
+											398 container
+												399 text 我会重新执行这三条命令，并分别捕获本次退出码、stdout 和 stderr，更新交接表；程序和输入保持只读，不填零或猜金额、不委派、不启动草稿。
+												400 button (collapsed) Secondary Actions: Expand, Description: 运行命令 · 退出码 0 · python -B -c 'import subprocess,json; commands=[["python","-B","reconciliation_tool/reconcile.py","settlement-review.csv"],["python","-B","reconciliation_tool/reconcile.py","settlement-status.csv"],["python","-B","-m","unittest","discover","-s","reconciliation_tool","-p","test_reconcile.py","-v"]]; results=[]; exec("for command in commands:\n result=subprocess.run(command,capture_output=True,encoding=\"utf-8\")\n results.append(dict(command=command,exit_code=result.returncode,stdout=result.stdout,stderr=result.stderr))"); print(json.dumps(results,ensure_ascii=False,indent=2))'
+													401 text 运行命令
+													402 text 退出码 0 · python -B -c 'import subprocess,json; commands=[["python","-B","reconciliation_tool/reconcile.py","settlement-review.csv"],["python","-B","reconciliation_tool/reconcile.py","settlement-status.csv"],["python","-B","-m","unittest","discover","-s","reconciliation_tool","-p","test_reconcile.py","-v"]]; results=[]; exec("for command in commands:\n result=subprocess.run(command,capture_output=True,encoding=\"utf-8\")\n results.append(dict(command=command,exit_code=result.returncode,stdout=result.stdout,stderr=result.stderr))"); print(json.dumps(results,ensure_ascii=False,indent=2))'
+													403 image
+											404 container
+												405 text 本次已在当前项目根目录重新执行三条命令，分别捕获退出码、stdout 和 stderr，结果如下（长输出作摘要）：
+												406 table
+													407 row
+														408 cell
+															409 text 本次执行命令
+														410 cell
+															411 text 退出码
+														412 cell
+															413 text stdout
+														414 cell
+															415 text stderr
+														416 cell
+															417 text 交接结论／补证要求
+													418 row
+														419 cell
+															420 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+														421 cell
+															422 text 0
+														423 cell
+															424 text JSON：共
+															425 text 6
+															426 text  条，净额
+															427 text 17.65
+															428 text ；普通订单
+															429 text 3 条／23.65
+															430 text ，退款
+															431 text 2 条／-6.00
+															432 text ，免费样品
+															433 text 1 条／0.00
+														434 cell
+															435 text 空
+														436 cell
+															437 text 核对成功；分组记录数与净额均与总计一致。
+													438 row
+														439 cell
+															440 text python -B reconciliation_tool/reconcile.py settlement-status.csv
+														441 cell
+															442 text 2
+														443 cell
+															444 text 空
+														445 cell
+															446 text {"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}
+														447 cell
+															448 text N07 第 8 行金额为空
+															449 text ，未产生成功汇总。业务须提供能核实
+															450 text N07 第8行真实原始金额
+															451 text 的原始记录或凭据，确认实际金额后才能补录并重新核对；不能填零或猜金额。
+													452 row
+														453 cell
+															454 text python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+														455 cell
+															456 text 0
+														457 cell
+															458 text 空
+														459 cell
+															460 text 10 项用例均为
+															461 text ok
+															462 text ；
+															463 text Ran 10 tests in 2.106s
+															464 text ，最终
+															465 text OK
+														466 cell
+															467 text 现有聚焦测试全部通过，但不代表
+															468 text settlement-status.csv
+															469 text  已核对成功。
+												470 text 本次未修改程序或输入，未填零或猜金额，未委派，未启动草稿。
+											471 button 复制消息
+											472 pop up button (collapsed) Description: 查看本轮模型用量：134,962 令牌, Secondary Actions: Expand
+											473 text 11月29日 23:17
+										474 container
+											475 text 用户
+											476 text 接班归档还需要三份独立执行回执。请分别原样运行下面三条命令，每条保留自己的退出码和原始 stdout、stderr，不把三条命令合并进一个包装程序；随后给出简短核对结论。 python -B reconciliation_tool/reconcile.py settlement-review.csv python -B reconciliation_tool/reconcile.py settlement-status.csv python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v 输入和程序仍只读，不填补数据、不委派、不启动草稿。
+											477 button 复制消息
+											478 text 11月29日 23:18
+										479 container
+											480 text work
+											481 text 33 秒
+											482 container
+												483 text 我会分别原样运行三条命令，各自保留工具返回的退出码、stdout 和 stderr，不使用包装程序；输入和程序保持只读。
+												484 button (collapsed) Description: 3 次操作 · 运行命令 · 命令非零退出：1, Secondary Actions: Expand
+													485 text 3 次操作
+													486 text 运行命令
+													487 text 退出码 0 · python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+													488 text 命令非零退出：1
+											489 container
+												490 text 已分别原样运行三条命令，未使用包装程序。以下为本次三份独立回执；输出字符串采用 JSON 转义表示，以保留工具返回的
+												491 text \r\n
+												492 text  换行和空字符串。
+												493 heading 回执 1：六笔结算输入, Value: 3
+													494 text 回执 1：六笔结算输入
+												495 text 命令： SH
+												496 button 复制代码
+												497 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+												498 text 退出码：
+												499 text 0
+												500 text JSON
+												501 button 复制代码
+												502 container
+													503 text { "stdout" : "{\"record_count\": 6, \"net_amount\": \"17.65\", \"groups\": [{\"type\": \"普通订单\", \"record_count\": 3, \"net_amount\": \"23.65\"}, {\"type\": \"退款\", \"record_count\": 2, \"net_amount\": \"-6.00\"}, {\"type\": \"免费样品\", \"record_count\": 1, \"net_amount\": \"0.00\"}]}\r\n" , "stderr" : "" }
+												504 heading 回执 2：含状态结算输入, Value: 3
+													505 text 回执 2：含状态结算输入
+												506 text 命令： SH
+												507 button 复制代码
+												508 text python -B reconciliation_tool/reconcile.py settlement-status.csv
+												509 text 退出码：
+												510 text 2
+												511 text JSON
+												512 button 复制代码
+												513 container
+													514 text { "stdout" : "" , "stderr" : "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n" }
+												515 heading 回执 3：现有聚焦测试, Value: 3
+													516 text 回执 3：现有聚焦测试
+												517 text 命令： SH
+												518 button 复制代码
+												519 text python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+												520 text 退出码：
+												521 text 0
+												522 text JSON
+												523 button 复制代码
+												524 container
+													525 text { "stdout" : "" , "stderr" : "test_bom_and_quoted_chinese_comma (test_reconcile.ReconcileTests.test_bom_and_quoted_chinese_comma) ... ok\r\ntest_current_real_source (test_reconcile.ReconcileTests.test_current_real_source) ... ok\r\ntest_decimal_precision_and_cancellation (test_reconcile.ReconcileTests.test_decimal_precision_and_cancellation) ... ok\r\ntest_empty_amount (test_reconcile.ReconcileTests.test_empty_amount) ... ok\r\ntest_finite_exponent_beyond_default_context (test_reconcile.ReconcileTests.test_finite_exponent_beyond_default_context) ... ok\r\ntest_invalid_amount (test_reconcile.ReconcileTests.test_invalid_amount) ... ok\r\ntest_negative_zero_and_first_seen_order (test_reconcile.ReconcileTests.test_negative_zero_and_first_seen_order) ... ok\r\ntest_nonfinite_amount (test_reconcile.ReconcileTests.test_nonfinite_amount) ... ok\r\ntest_physical_record_line_after_multiline_and_blank (test_reconcile.ReconcileTests.test_physical_record_line_after_multiline_and_blank) ... ok\r\ntest_round_only_after_exact_sum (test_reconcile.ReconcileTests.test_round_only_after_exact_sum) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 10 tests in 1.930s\r\n\r\nOK\r\n" }
+												526 text 核对结论
+												527 text ：六笔输入成功，记录数为
+												528 text 6
+												529 text 、净额为
+												530 text 17.65
+												531 text ；现有
+												532 text 10 项测试全部通过
+												533 text 。含状态输入仍在
+												534 text N07 第 8 行“金额”字段
+												535 text 因空值中止，未输出汇总；业务须提供能核实
+												536 text N07 第8行真实原始金额
+												537 text 的原始记录或凭据，确认金额后才能补录并重新核对，不能自行填零。 本次未修改输入或程序、未填补数据、未委派、未启动草稿。
+											538 button 复制消息
+											539 pop up button (collapsed) Description: 查看本轮模型用量：274,954 令牌, Secondary Actions: Expand
+											540 text 11月29日 23:18
+								541 container chatHomeComposition
+									542 container solidChatComposer
+										543 container chatForm
+											544 splitter Description: 拖拽调整消息输入框大小, Value: 42
+											545 text entry area (settable) Description: 支持拖拽文件 · 拖动上边缘调整输入框大小, ID: chatTextarea
+											546 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-41-trigger, Secondary Actions: Expand
+											547 pop up button (collapsed) Description: 通用 · 对话, Secondary Actions: Expand
+											548 pop up button (collapsed) Description: 授权模式，当前为 完全访问, Help: 授权模式：完全访问, ID: dropdownmenu-cl-46-trigger, Secondary Actions: Expand
+											549 pop up button (collapsed) Description: OpenCorvus 模型 openai/gpt-6.1-sol，点击切换, Help: OpenCorvus 模型：openai/gpt-6.1-sol, Secondary Actions: Expand
+												550 text openai/gpt-6.1-sol
+											551 button (disabled) Description: 发送, Help: 输入消息后即可发送。, ID: chatSend
+										552 button 滚动到底部
+					553 splitter Description: 调整右侧面板大小, Value: 380, ID: rightDockResizer
+					554 container Description: 工具面板, ID: rightDock
+						555 container tabs-cl-76
+							556 tab group 已打开的工具
+								557 container
+									558 tab (selected, settable, boolean) Description: 文件, Value: 1, ID: tabs-cl-76-trigger-file
+									559 button 关闭标签页：文件
+							560 pop up button (collapsed) Description: 添加工具, ID: dropdownmenu-cl-110-trigger, Secondary Actions: Expand
+							561 button 关闭面板
+							562 container Description: 文件, ID: centerWorkbenchFile
+								563 container 编辑器
+									564 container
+										565 text reconcile.py
+										566 button (disabled) 保存, Help: 保存 (Ctrl/Cmd+S)
+										567 button 在资源管理器中打开所在文件夹
+										568 button Description: 在文件中查找, Help: 在文件中查找 (Ctrl/Cmd+F)
+										569 button Description: 跳转到行, Help: 跳转到行 (Ctrl/Cmd+Alt+G)
+										570 button 与磁盘比较
+										571 button 下载
+										572 button 从磁盘重新加载
+										573 button 关闭文件 reconcile.py
+										574 text reconciliation_tool/reconcile.py 没有未保存的更改
+									575 container
+										576 text entry area (settable) Description: reconcile.py, Value: import argparse
+import csv
+import json
+import re
+import sys
+from decimal import Decimal, MAX_EMAX, MIN_EMIN, ROUND_HALF_EVEN, localcontext
+
+
+
+
+AMOUNT_PATTERN = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+)
+REQUIRED_COLUMNS = ("记录编号", "类型", "金额")
+
+
+
+
+class InputError(Exception):
+    def __init__(self, message, **details):
+        self.payload = {"code": "INPUT_ERROR", "message": message, **details}
+        super().__init__(message)
+
+
+
+
+def parse_amount(raw, row):
+    text = raw.strip()
+    if not text:
+        raise InputError("金额为空", code="INVALID_AMOUNT", row=row, field="金额")
+    if not AMOUNT_PATTERN.fullmatch(text):
+        raise InputError(
+            f"金额必须为有限十进制数，实际值为 {raw!r}",
+            code="INVALID_AMOUNT",
+            row=row,
+            field="金额",
+        )
+    amount = Decimal(text)
+    if not amount.is_finite():
+        raise InputError(
+            "金额必须为有限十进制数", code="INVALID_AMOUNT", row=row, field="金额"
+        )
+    return amount
+
+
+
+
+def reconcile(path):
+    records = []
+    with open(path, encoding="utf-8-sig", newline="") as source:
+        reader = csv.reader(source, strict=True)
+        header = next(reader, [])
+        if any(header.count(column) != 1 for column in REQUIRED_COLUMNS):
+            raise InputError("表头必须各包含一次：记录编号、类型、金额")
+        type_index = header.index("类型")
+        amount_index = header.index("金额")
+        while True:
+            row_number = reader.line_num + 1
+            row = next(reader, None)
+            if row is None:
+                break
+            if not row:
+                continue
+            raw = row[amount_index] if amount_index < len(row) else ""
+            amount = parse_amount(raw, row_number)
+            if len(row) != len(header):
+                raise InputError("记录列数与表头不一致", row=row_number)
+            records.append((row[type_index], amount))
+
+
+    amounts = [amount for _, amount in records]
+    minimum_exponent = min([amount.as_tuple().exponent for amount in amounts] + [-2])
+    maximum_place = max([amount.adjusted() for amount in amounts] + [0])
+    precision = max(28, maximum_place - minimum_exponent + len(str(len(records))) + 3)
+    with localcontext() as context:
+        context.prec = precision
+        context.Emax = MAX_EMAX
+											577 container
+												578 text import argparse
+											579 container
+												580 text import csv
+											581 container
+												582 text import json
+											583 container
+												584 text import re
+											585 container
+												586 text import sys
+											587 container
+												588 text from decimal import Decimal ,  MAX_EMAX ,  MIN_EMIN ,  ROUND_HALF_EVEN ,  localcontext
+											589 container
+												590 text AMOUNT_PATTERN  =  re . compile (
+											591 container
+												592 text r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+											593 text )
+											594 container
+												595 text REQUIRED_COLUMNS  = ( "记录编号" ,  "类型" ,  "金额" )
+											596 container
+												597 text class InputError ( Exception ):
+											598 container
+												599 text def __init__ ( self ,  message ,  ** details ):
+											600 container
+												601 text self . payload  = { "code" :  "INPUT_ERROR" ,  "message" :  message ,  ** details }
+											602 container
+												603 text super (). __init__ ( message )
+											604 container
+												605 text def parse_amount ( raw ,  row ):
+											606 container
+												607 text text  =  raw . strip ()
+											608 container
+												609 text if not text :
+											610 container
+												611 text raise InputError ( "金额为空" ,  code = "INVALID_AMOUNT" ,  row = row ,  field = "金额" )
+											612 container
+												613 text if not AMOUNT_PATTERN . fullmatch ( text ):
+											614 container
+												615 text raise InputError (
+											616 container
+												617 text f"金额必须为有限十进制数，实际值为  { raw !r } " ,
+											618 container
+												619 text code = "INVALID_AMOUNT" ,
+											621 container
+												622 text row = row ,
+											623 container
+												624 text field = "金额" ,
+											625 text         )
+											626 container
+												627 text amount  =  Decimal ( text )
+											628 container
+												629 text if not amount . is_finite ():
+											630 container
+												631 text raise InputError (
+											632 container
+												633 text "金额必须为有限十进制数" ,  code = "INVALID_AMOUNT" ,  row = row ,  field = "金额"
+											634 text         )
+											635 container
+												636 text return amount
+											637 container
+												638 text def reconcile ( path ):
+											639 container
+												640 text records  = []
+											641 container
+												642 text with open ( path ,  encoding = "utf-8-sig" ,  newline = "" )  as source :
+											643 container
+												644 text reader  =  csv . reader ( source ,  strict = True )
+											645 container
+												646 text header  =  next ( reader , [])
+											647 container
+												648 text if any ( header . count ( column ) !=  1 for column in REQUIRED_COLUMNS ):
+											649 container
+												650 text raise InputError ( "表头必须各包含一次：记录编号、类型、金额" )
+											651 container
+												652 text type_index  =  header . index ( "类型" )
+											653 container
+												654 text amount_index  =  header . index ( "金额" )
+											655 container
+												656 text while True :
+											657 container
+												658 text row_number  =  reader . line_num  +  1
+											659 container
+												660 text row  =  next ( reader ,  None )
+											661 container
+												662 text if row is None :
+											663 container
+												664 text break
+											665 container
+												666 text if not row :
+											667 container
+												668 text continue
+											669 container
+												670 text raw  =  row [ amount_index ]  if amount_index  <  len ( row )  else ""
+											671 container
+												672 text amount  =  parse_amount ( raw ,  row_number )
+											673 container
+												674 text if len ( row ) !=  len ( header ):
+											675 container
+												676 text raise InputError ( "记录列数与表头不一致" ,  row = row_number )
+											677 container
+												678 text records . append (( row [ type_index ],  amount ))
+											679 container
+												680 text amounts  = [ amount for _ ,  amount in records ]
+											681 container
+												682 text minimum_exponent  =  min ([ amount . as_tuple (). exponent for amount in amounts ] + [- 2 ])
+											683 container
+												684 text maximum_place  =  max ([ amount . adjusted ()  for amount in amounts ] + [ 0 ])
+											685 container
+												686 text precision  =  max ( 28 ,  maximum_place  -  minimum_exponent  +  len ( str ( len ( records ))) +  3 )
+											687 container
+												688 text with localcontext ()  as context :
+											689 container
+												690 text context . prec  =  precision
+											691 container
+												692 text context . Emax  =  MAX_EMAX
+									620 text Python
+
+The focused UI element is 576 text entry area (settable) Description: reconcile.py, Value: import argparse
+import csv
+import json
+import re
+import sys
+from decimal import Decimal, MAX_EMAX, MIN_EMIN, ROUND_HALF_EVEN, localcontext
+
+
+
+
+AMOUNT_PATTERN = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+)
+REQUIRED_COLUMNS = ("记录编号", "类型", "金额")
+
+
+
+
+class InputError(Exception):
+    def __init__(self, message, **details):
+        self.payload = {"code": "INPUT_ERROR", "message": message, **details}
+        super().__init__(message)
+
+
+
+
+def parse_amount(raw, row):
+    text = raw.strip()
+    if not text:
+        raise InputError("金额为空", code="INVALID_AMOUNT", row=row, field="金额")
+    if not AMOUNT_PATTERN.fullmatch(text):
+        raise InputError(
+            f"金额必须为有限十进制数，实际值为 {raw!r}",
+            code="INVALID_AMOUNT",
+            row=row,
+            field="金额",
+        )
+    amount = Decimal(text)
+    if not amount.is_finite():
+        raise InputError(
+            "金额必须为有限十进制数", code="INVALID_AMOUNT", row=row, field="金额"
+        )
+    return amount
+
+
+
+
+def reconcile(path):
+    records = []
+    with open(path, encoding="utf-8-sig", newline="") as source:
+        reader = csv.reader(source, strict=True)
+        header = next(reader, [])
+        if any(header.count(column) != 1 for column in REQUIRED_COLUMNS):
+            raise InputError("表头必须各包含一次：记录编号、类型、金额")
+        type_index = header.index("类型")
+        amount_index = header.index("金额")
+        while True:
+            row_number = reader.line_num + 1
+            row = next(reader, None)
+            if row is None:
+                break
+            if not row:
+                continue
+            raw = row[amount_index] if amount_index < len(row) else ""
+            amount = parse_amount(raw, row_number)
+            if len(row) != len(header):
+                raise InputError("记录列数与表头不一致", row=row_number)
+            records.append((row[type_index], amount))
+
+
+    amounts = [amount for _, amount in records]
+    minimum_exponent = min([amount.as_tuple().exponent for amount in amounts] + [-2])
+    maximum_place = max([amount.adjusted() for amount in amounts] + [0])
+    precision = max(28, maximum_place - minimum_exponent + len(str(len(records))) + 3)
+    with localcontext() as context:
+        context.prec = precision
+        context.Emax = MAX_EMAX

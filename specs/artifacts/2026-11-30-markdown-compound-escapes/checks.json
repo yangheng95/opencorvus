@@ -1,0 +1,17 @@
+{
+ "status":"passed",
+ "uiOnly":true,
+ "productScope":"One existing codespan file-inference condition and its current architecture contract; no message, path parser, file reader or lifecycle changes.",
+ "build":{"originalExec":40582,"actualJoin":"1c3b8e","actualExit":0,"seconds":57.05,"runtime":"Node.js"},
+ "typecheck":{"originalExec":45601,"actualJoin":"9085b3","actualExit":0},
+ "i18nCss":{"chunk":"0997a4","actualExit":0,"locales":2,"keys":3467,"references":9479,"globalTokens":269,"stylesheets":60,"sources":434},
+ "renderer":{"chunk":"e41429","actualExit":0,"assignment":1,"declaredGlobal":1},
+ "docs":{"chunk":"84107a","actualExit":0,"operations":354,"groups":26,"architectureDocuments":20},
+ "served":{"chunk":"01c578","actualExit":0,"asset":"main-Ch3cUvry.js","bytes":2674049,"identity":"exact new build bytes loaded from the real dev /ui service"},
+ "review":{"chunk":"c5f238","actualExit":0,"messages":58,"allOriginalMessagesAndParts":"exact","sourceBytes":4052,"sourceCharacters":3854},
+ "protection":{"chunk":"b1a978","actualExit":0,"rows":7016,"files":23,"artifacts":95,"completedTasks":2,"taskRows":23,"originalCsvBytes":59},
+ "visual":{"screenshots":7,"reviewer":"primary agent personally viewed all seven","baseline":"three captures: initial newer answer with target above viewport; actual visible link; actual click opens missing r/n file","candidate":"four captures: honest partial-paint intermediate; fully painted literal code; actual code click keeps reading; actual source citation opens correct code and highlights lines 45-60"},
+ "requests":{"businessRequests":0,"modelPreflightRequests":4,"model":"openai/gpt-6.1-sol","streaming":true,"qualification":"The UI change is reviewed against an existing completed real model answer; preflight requests are not claimed as a new business task."},
+ "uiAutomatedTests":"none added, changed or run",
+ "limits":["Desktop conversation and actual source citation were visually reviewed; other shared Markdown consumers were audited in code, not individually exercised.","UNC, drive-qualified and extensionless variants retain the existing rule by source inspection; no claim of separate desktop acceptance for every grammar variant.","Single-backslash rooted extensionless text without a cited line now remains literal code; explicit destinations and complete/relative file identities remain available.","No UI source-string, DOM, component, snapshot or browser tests were used."]
+}

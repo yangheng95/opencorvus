@@ -363,10 +363,12 @@ function extractFileReference(text: string): { display: string; reference: FileR
   if (/^[\\/]+$/.test(pathPart)) return null
   const hasSlash = /[\/\\]/.test(pathPart)
   const hasFileExt = FILE_EXT_RE.test(pathPart)
-  // A single slash/backslash-rooted word also spells commands, routes and escapes. Auto-link only
-  // when an extension or cited location makes that otherwise ambiguous token
-  // a file reference; longer paths retain their existing path evidence.
-  if (/^[\\/][^/\\]+[\\/]?$/.test(pathPart) && !hasFileExt && reference.line === undefined) return null
+  // Rooted words also spell commands/routes. A single leading backslash can
+  // introduce multiple literal escapes; extra separators do not identify a file.
+  // Require an extension or cited location for these ambiguous forms, while
+  // explicit relative, drive-qualified and UNC paths retain their own evidence.
+  const ambiguousRoot = /^[\\/][^/\\]+[\\/]?$/.test(pathPart) || /^\\[^\\]/.test(pathPart)
+  if (ambiguousRoot && !hasFileExt && reference.line === undefined) return null
   const hasPathPrefix = /^(?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|~[\\/])/.test(pathPart)
   // A bare filename can simply be code prose, and does not identify a file
   // in the current workspace. A separator also occurs in concepts and MIME

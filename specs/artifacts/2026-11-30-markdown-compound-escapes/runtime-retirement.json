@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run282",
+      "originalExec": 75790,
+      "actualJoinChunk": "2591d1",
+      "actualExit": 0,
+      "port": 63818,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelPreflightStreams": 2
+    },
+    {
+      "label": "run283",
+      "originalExec": 4928,
+      "actualJoinChunk": "ece863",
+      "actualExit": 0,
+      "port": 62822,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelPreflightStreams": 2
+    }
+  ],
+  "preflightStreams": 4,
+  "businessRequests": 0,
+  "protectedRows": 7016,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldTaskCsvBytes": 59,
+  "naturalMessages": 58,
+  "newInputs": 0,
+  "oldInputs": 9,
+  "codeFiles": 3,
+  "screenshots": 7,
+  "memory": {
+    "revision": 106,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "dependencies": "four package/lock files and October index exact original bytes",
+  "schemaVersion": 15,
+  "appVersion": "0.1.56",
+  "limits": [
+    "Desktop conversation and actual source citation were visually reviewed; other shared Markdown consumers were audited in code, not individually exercised.",
+    "UNC, drive-qualified and extensionless variants retain the existing rule by source inspection; no claim of separate desktop acceptance for every grammar variant.",
+    "Single-backslash rooted extensionless text without a cited line now remains literal code; explicit destinations and complete/relative file identities remain available.",
+    "No UI source-string, DOM, component, snapshot or browser tests were used."
+  ]
+}
