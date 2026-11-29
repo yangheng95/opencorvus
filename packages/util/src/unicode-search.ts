@@ -7,7 +7,8 @@ for (const group of UNICODE_SIMPLE_CASE_FOLD_GROUPS) {
   for (const member of group) variants.set(member, entry)
 }
 
-function simpleCaseFold(text: string): string {
+/** The pinned, locale-independent Unicode simple fold, preserving original code-point widths. */
+export function unicodeSimpleCaseFold(text: string): string {
   let result = ""
   for (const point of text) result += variants.get(point)?.canonical ?? point
   return result
@@ -15,7 +16,7 @@ function simpleCaseFold(text: string): string {
 
 /** Literal substring matching using the pinned, locale-independent Unicode simple case fold. */
 export function unicodeCaseInsensitiveIncludes(text: string, term: string): boolean {
-  return simpleCaseFold(text).includes(simpleCaseFold(term))
+  return unicodeSimpleCaseFold(text).includes(unicodeSimpleCaseFold(term))
 }
 
 /** A bound SQLite GLOB value with the same case equivalence and literal input characters. */

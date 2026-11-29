@@ -1,0 +1,55 @@
+{
+  "status": "passed",
+  "conversation": {
+    "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "naturalMessages": 16,
+    "priorMessagesExactlyRetained": 14,
+    "tools": {
+      "read": 4
+    },
+    "finish": "stop",
+    "lastAnswer": "批次标识：İ-🙂-ΟΣ。\nN07 需要补充第 8 行缺失的原始金额，且该金额须为有效的有限十进制数，不能将空值自动当作零，补齐后才能继续核对。"
+  },
+  "savedSource": {
+    "id": "prt_g0VcMfeFG00xKrP2EV65",
+    "type": "source-file",
+    "sourceId": "b55eceb487b1316a19ce1954b111dfae3e4eff89b57a2248731bf6c697704860",
+    "snippet": "批次标识：İ-🙂-ΟΣ\n当前核对：N07 第8行金额为空，触发 INVALID_AMOUNT。",
+    "messageID": "msg_g0VcMfdFB000lw5z5feH",
+    "originalPartExactlyRetained": true
+  },
+  "draft": {
+    "missionID": "draft-25b2ac6017132a046d97e028242aa5db",
+    "sessionID": "ses_hv2NURk6bojDsm3PR4FS",
+    "title": "ΟΣ 北仓代码交接草稿",
+    "pendingPromptText": "整理北仓核对程序的交接计划：说明空金额、零金额和退款的当前处理，列出需要业务确认的问题。先保留草稿，暂不执行。",
+    "archived": 1795955930846,
+    "taskStats": {
+      "total": 0,
+      "running": 0,
+      "inactive": 0
+    },
+    "pendingInteractions": 0
+  },
+  "draftMessages": 0,
+  "archiveQueries": [
+    {
+      "query": "οσ",
+      "id": "ses_hv2NURk6bojDsm3PR4FS"
+    },
+    {
+      "query": "ος",
+      "id": "ses_hv2NURk6bojDsm3PR4FS"
+    },
+    {
+      "query": "ΟΣ",
+      "id": "ses_hv2NURk6bojDsm3PR4FS"
+    }
+  ],
+  "visualReview": "real desktop task board sigma variants and cross-field terms; ordinary and saved Source search, original highlights, keyboard navigation and saved excerpt; model picker multi-term selection, settings MCP case variants and opened result; skill mention uppercase search and canonical insertion; cleared unsent input; accurate Sol continuation",
+  "limits": [
+    "Unicode 17 simple C+S; no accent removal, normalization, multi-code-point or Turkic folding.",
+    "Shared callers were code-audited; this batch did not individually desktop-test every settings page, log/table/file filter, or an executing child Task.",
+    "Mention validation used the actual installed work-artifacts skill and canonical insertion, without executing it or creating a new skill."
+  ]
+}

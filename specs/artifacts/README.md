@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [本地文字搜索大小写与来源定位证据](2026-11-29-local-case-search/README.md)
 - [Unicode 工作搜索与归档恢复证据](2026-11-29-archive-recovery/README.md)
 - [Excel 汇总单元格数值格式证据](2026-11-29-aggregate-cell-format/README.md)
 - [Excel 原文保真证据](2026-11-29-spreadsheet-line-ending/README.md)

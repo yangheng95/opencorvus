@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run267",
+      "originalExecHandle": 94964,
+      "joinedExitCode": 0,
+      "processID": 35284,
+      "port": 49908,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 7,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run268",
+      "originalExecHandle": 76194,
+      "joinedExitCode": 0,
+      "processID": 25548,
+      "port": 55002,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 4,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 11,
+  "protectedRows": 6806,
+  "protectedFiles": 23,
+  "oldArtifacts": 93,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 95,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInput": {
+    "filename": "批次_İ-🙂-ΟΣ.txt",
+    "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\批次_İ-🙂-ΟΣ.txt",
+    "bytes": 94,
+    "initiallyAbsent": true,
+    "originalFileID": "1125899913622729",
+    "retired": "creation identity and exact original bytes checked before unlink"
+  },
+  "ownedConversation": "active, 16 natural messages, exact baseline 14 and saved Source retained",
+  "ownedDraft": "archived, exact request, zero Tasks and messages",
+  "visual": "20 real desktop captures personally reviewed; two owned tabs closed",
+  "dependencies": "four package/lock byte snapshots and October index unchanged",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "limits": [
+    "Unicode 17 simple C+S; no accent removal, normalization, multi-code-point or Turkic folding.",
+    "Shared callers were code-audited; this batch did not individually desktop-test every settings page, log/table/file filter, or an executing child Task.",
+    "Mention validation used the actual installed work-artifacts skill and canonical insertion, without executing it or creating a new skill."
+  ]
+}

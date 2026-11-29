@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "receiptKind": "structured facts from the actual tool outputs, not replayed logs",
+  "focusedBackend": {
+    "utility": {
+      "receipt": "c40865",
+      "exitCode": 0,
+      "tests": 15,
+      "assertions": 10617
+    },
+    "ledger": {
+      "originalExecHandle": 78412,
+      "joinedReceipt": "da7feb",
+      "exitCode": 0,
+      "tests": 8,
+      "assertions": 60
+    }
+  },
+  "newExportBeforeImplementation": {
+    "receipt": "ad6a3f",
+    "exitCode": 1,
+    "reason": "unicodeSimpleCaseFold export not implemented yet"
+  },
+  "utilBuild": {
+    "receipt": "1aab88",
+    "exitCode": 0
+  },
+  "publishedNode": {
+    "receipt": "5bc90c",
+    "exitCode": 0,
+    "mappings": 1512
+  },
+  "overlayTypecheck": {
+    "originalExecHandle": 16976,
+    "joinedReceipt": "314e03",
+    "exitCode": 0
+  },
+  "overlayBuild": {
+    "originalExecHandle": 76585,
+    "joinedReceipt": "62843d",
+    "exitCode": 0,
+    "seconds": 54.48
+  },
+  "rendererAndI18n": {
+    "receipt": "45d5cb",
+    "exitCode": 0,
+    "rendererAssignments": 1,
+    "rendererGlobals": 1,
+    "locales": 2,
+    "keys": 3467
+  },
+  "docsAndArchitecture": {
+    "receipt": "26e7da",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "deletedFrontendTests": [
+    "packages/overlay/test/text-search.test.ts",
+    "packages/overlay/test/composer-mention-search.test.ts"
+  ],
+  "desktopScreenshots": 20
+}

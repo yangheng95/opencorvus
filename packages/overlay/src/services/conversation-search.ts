@@ -1,4 +1,5 @@
 import { normalizeSearchText } from "./text-search"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import type { ConversationSearchSnapshot } from "./conversation-snapshot"
 import { conversationSourceLocation, isConversationSourcePart } from "../utils/conversation-source"
@@ -66,7 +67,7 @@ export function createConversationSearch(
     const needle = normalizeConversationSearchQuery(query)
     if (!needle) return []
     return documents.flatMap(({ message, visibleSegments, body }) => {
-      const index = body.toLowerCase().indexOf(needle)
+      const index = unicodeSimpleCaseFold(body).indexOf(needle)
       if (index < 0) return []
       let offset = 0,
         sourceId: string | undefined,
@@ -74,7 +75,7 @@ export function createConversationSearch(
         previewBody = body,
         previewIndex = index
       for (const segment of visibleSegments) {
-        const segmentEnd = offset + segment.text.toLowerCase().length
+        const segmentEnd = offset + unicodeSimpleCaseFold(segment.text).length
         if (index < segmentEnd) {
           if ((segment.sourceId || segment.structuredResponse) && index + needle.length <= segmentEnd) {
             sourceId = segment.sourceId
@@ -92,7 +93,7 @@ export function createConversationSearch(
       let matchEnd = 0
       const foldedMatchEnd = previewIndex + needle.length
       while (matchEnd < points.length && folded < foldedMatchEnd) {
-        folded += points[matchEnd].toLowerCase().length
+        folded += unicodeSimpleCaseFold(points[matchEnd]).length
         matchEnd += 1
         if (folded <= previewIndex) matchStart = matchEnd
       }

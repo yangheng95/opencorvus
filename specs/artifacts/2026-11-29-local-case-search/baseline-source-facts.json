@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "messages": 14,
+  "tools": {
+    "read": 4
+  },
+  "finish": "stop",
+  "source": {
+    "id": "prt_g0VcMfeFG00xKrP2EV65",
+    "type": "source-file",
+    "sourceId": "b55eceb487b1316a19ce1954b111dfae3e4eff89b57a2248731bf6c697704860",
+    "snippet": "批次标识：İ-🙂-ΟΣ\n当前核对：N07 第8行金额为空，触发 INVALID_AMOUNT。"
+  },
+  "sourceMessageID": "msg_g0VcMfdFB000lw5z5feH"
+}

@@ -7650,6 +7650,13 @@ are preserved; accent removal, normalization and multi-code-point full folding
 are outside this contract. No normalized persistent copy is introduced.
 `node script/generate-unicode-search.mjs --check` verifies the generated groups
 against the pinned official data and license in the archive-recovery evidence.
+Local text search and Composer mention metadata ranking reuse that same simple
+fold through the shared text-search service. Complete-substring and all-term
+matching retain their existing whitespace, field and ordering contracts; the
+Mission board, settings and reference/model pickers preserve original labels.
+Find-in-conversation uses the same fold for its query, original-message body,
+saved Source context and preview positions before navigating to the original
+Message/Source identity. No locale-dependent normalized copy is persisted.
 
 The shared search entry and its input describe projects, chats, work and commands in the
 current UI language. Canonical ledger results share a Projects, chats and work heading;

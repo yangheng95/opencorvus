@@ -1,5 +1,6 @@
 import { visibleMentionDirectiveRanges, type VisibleMentionDirectiveRange } from "@opencorvus-ai/transport-protocol"
 import type { ComposerExpertSquadSearch } from "./composer-expert-squad-catalog"
+import { normalizeSearchText } from "./text-search"
 
 export type ComposerMentionKind = "skill" | "mission-skill" | "squad"
 
@@ -99,10 +100,6 @@ function mentionKindForSyntax(syntax: string): ComposerMentionKind | undefined {
 
 export function composerMentionSyntax(kind: ComposerMentionKind): string {
   return COMPOSER_MENTION_SYNTAX[kind]
-}
-
-function normalizeSearchText(value: string): string {
-  return value.trim().toLocaleLowerCase()
 }
 
 function mentionBoundaryAllows(text: string, index: number): boolean {

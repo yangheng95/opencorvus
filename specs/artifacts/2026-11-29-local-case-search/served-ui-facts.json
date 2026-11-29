@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "scripts": [
+    {
+      "asset": "./assets/main-C1IS-HIJ.js",
+      "bytes": 2673716,
+      "identity": "served bytes equal actual current build"
+    }
+  ]
+}

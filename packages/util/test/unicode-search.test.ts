@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { readFile } from "node:fs/promises"
-import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes } from "../src/unicode-search"
+import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes, unicodeSimpleCaseFold } from "../src/unicode-search"
 
 test("every official simple case mapping selects the same literal substring in SQLite and the shared matcher", async () => {
   const source = await readFile(new URL("../../../specs/artifacts/2026-11-29-archive-recovery/CaseFolding-17.0.0.txt", import.meta.url), "utf8")
@@ -16,6 +16,9 @@ test("every official simple case mapping selects the same literal substring in S
       if (status !== "C" && status !== "S") continue
       const left = String.fromCodePoint(parseInt(code!, 16))
       const right = String.fromCodePoint(parseInt(target!, 16))
+      expect(unicodeSimpleCaseFold(left)).toBe(right)
+      expect(unicodeSimpleCaseFold(right)).toBe(right)
+      expect(unicodeSimpleCaseFold(left).length).toBe(left.length)
       for (const [term, point] of [[left, right], [right, left]]) {
         const text = `prefix${point}suffix`
         expect(unicodeCaseInsensitiveIncludes(text, term!)).toBe(true)
@@ -28,6 +31,20 @@ test("every official simple case mapping selects the same literal substring in S
     query.finalize()
     database.close()
   }
+})
+
+test.each([
+  ["批次标识：İ-🙂-ΟΣ", "批次标识：İ-🙂-οσ", "批次标识：İ-🙂-ΟΣ"],
+  ["前İ-🙂-ΟΣ后", "ος", "ΟΣ"],
+  ["原İ🙂𐐀件", "𐐨", "𐐀"],
+  ["原İ🙂ẞ件", "ß", "ẞ"],
+])("simple folding returns the original substring at the matched UTF-16 position in %s", (text, term, original) => {
+  const folded = unicodeSimpleCaseFold(text)
+  const needle = unicodeSimpleCaseFold(term)
+  const index = folded.indexOf(needle)
+  expect(index).toBe(text.indexOf(original))
+  expect(text.slice(index, index + needle.length)).toBe(original)
+  expect(folded.length).toBe(text.length)
 })
 
 test.each([

@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "node": "v25.7.0",
+  "publishedModule": "packages/util/dist/unicode-search.js",
+  "officialMappings": 1512,
+  "originalSlices": [
+    "ΟΣ",
+    "ΟΣ",
+    "ΟΣ"
+  ],
+  "preservedPrefix": "前İ-🙂-"
+}
