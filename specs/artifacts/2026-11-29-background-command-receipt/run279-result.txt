@@ -1,0 +1,16 @@
+本次已按后台模式只读执行一次：
+
+```sh
+python -B reconciliation_tool/reconcile.py settlement-status.csv
+```
+
+- **stdout**：空字符串 `""`
+- **stderr**（JSON 转义表示，保留原始换行）：
+  ```json
+  "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n"
+  ```
+- **退出码**：`2`
+- **返回时是否仍在运行**：否。回执虽含后台运行提示，但最终明确记载 `background process exited before readiness window (exit=2)`，表明进程在就绪等待窗口结束前已退出。
+- **是否需要停止**：不需要，未对已退出的进程发送停止命令。
+
+本次错误仍是第 8 行“金额”为空；未修改输入或程序，未填补金额、未委派、未启动草稿。

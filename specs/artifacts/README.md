@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [后台命令终态回执证据](2026-11-29-background-command-receipt/README.md)
 - [真实结算核对任务交付证据](2026-11-29-reconciliation-task-delivery/README.md)
 - [差异查找状态反馈证据](2026-11-29-diff-search-feedback/README.md)
 - [差异作品分栏查找入口证据](2026-11-29-diff-search-actions/README.md)

@@ -1,0 +1,19 @@
+本次已以后台模式只读执行一次：
+
+```sh
+python -B reconciliation_tool/reconcile.py settlement-status.csv
+```
+
+**实际回执**（输出采用 JSON 转义表示，保留换行）：
+
+```json
+{
+  "stdout": "",
+  "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n",
+  "exit_code": 2
+}
+```
+
+**返回时已退出，不再运行，无需停止。** 工具明确报告进程在就绪等待窗口结束前退出，且已结束；未发送停止命令。
+
+本次仅执行上述短命令，未修改输入或程序、未填补金额、未委派、未启动草稿或新增持续服务。

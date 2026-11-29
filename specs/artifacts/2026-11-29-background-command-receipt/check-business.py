@@ -1,0 +1,26 @@
+from pathlib import Path
+import collections,json,re,urllib.parse,urllib.request
+s=Path(__file__).parent;r=json.loads((s/'run281-runtime.json').read_text());n=json.loads((s/'business-north.json').read_text());sid='ses_hrSCxXIl4Q7mlmra3Lqe'
+def get(route,directory=n['directory']):
+ with urllib.request.urlopen(r['url']+route+'?'+urllib.parse.urlencode({'directory':directory}),timeout=30) as response:
+  assert response.status==200;return json.load(response)
+m=get('session/'+sid+'/message');old=json.loads((s/'baseline-messages.json').read_text());candidate=json.loads((s/'candidate-baseline-messages.json').read_text());assert len(m)==58 and len(old)==52 and len(candidate)==55 and m[:52]==old and m[:55]==candidate and m[-1]['info']['finish']=='stop'
+tools=[p for a in m for p in a['parts'] if p['type']=='tool'];counts=dict(collections.Counter(p['tool'] for p in tools));assert counts=={'read':12,'publish_interactive_artifact':2,'bash':10} and all(p['state']['status']=='completed' for p in tools)
+current=[p for a in m[55:] for p in a['parts'] if p['type']=='tool'];assert len(current)==1;p=current[0];state=p['state'];params=state['input'];meta=state['metadata'];assert params['command']=='python -B reconciliation_tool/reconcile.py settlement-status.csv' and params['background'] is True and meta['exit']==2 and meta['output_bytes']==84
+streams=json.loads(state['output'].rsplit('\n\n<bash_metadata>',1)[0]);expected={'stdout':'','stderr':'{"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}\r\n'};assert streams==expected
+tail='<bash_metadata>\nexit code: 2\nbackground process exited before readiness window (exit=2)\nbackground process PID: '+str(meta['pid'])+'\nbackground process is settled; no stop is required\n</bash_metadata>';assert state['output']==json.dumps(expected,ensure_ascii=False,indent=2)+'\n\n'+tail and meta['output']==state['output']
+copied=(s/'run281-copied-output.txt').read_text();assert copied==state['output']
+answer='\n'.join(p['text'] for p in m[-1]['parts'] if p['type']=='text');blocks=re.findall(r'```json\n(.*?)\n```',answer,re.S);assert len(blocks)==1 and json.loads(blocks[0])=={**expected,'exit_code':2}
+previous=s.parent/'opencorvus-iteration-20261129-diff-search-actions';arts=[]
+for aid,before in [('art_g0VcMwEGD006gEagBANs','baseline-code-public.json'),('art_g0VcMwFsW00iS2Cwqa1S','baseline-diff-public.json')]:
+ a=get('session/'+sid+'/interactive-artifact/'+aid);assert a==json.loads((previous/before).read_text());arts.append({'id':aid,'publicObject':'exact original'})
+draft=get('work-ledger/selection/session/ses_hv2NURk6bojDsm3PR4FS');old_draft=json.loads((s.parent/'opencorvus-iteration-20261129-local-case-search/business-facts.json').read_text())['draft'];assert draft['archived']==old_draft['archived'] and draft['pendingPromptText']==old_draft['pendingPromptText'] and draft['taskStats']=={'total':0,'running':0,'inactive':0}
+for side in ['north','south']:
+ directory=Path(json.loads((s/('business-'+side+'.json')).read_text())['directory'])
+ for f in(s/'business-inputs'/side).iterdir():assert f.read_bytes()==(directory/f.name).read_bytes()
+for f in(s/'preserved-code').iterdir():assert f.read_bytes()==(Path(n['directory'])/'reconciliation_tool'/f.name).read_bytes()
+(s/'run281-messages.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+for label,rows in [('run279',candidate),('run281',m)]:
+ last=next(a for a in reversed(rows) if a['info']['role']=='assistant' and a['info'].get('finish')=='stop');text='\n'.join(p['text'] for p in last['parts'] if p['type']=='text');(s/(label+'-result.txt')).write_text(text+'\n',encoding='utf8')
+facts={'status':'passed','naturalMessages':58,'initialExactlyRetained':52,'candidateBaselineExactlyRetained':55,'tools':counts,'currentCommand':{'callID':p['callID'],'input':params,'metadata':meta,'output':state['output']},'streams':streams,'modelReceipt':'same exact stdout/stderr and actual exit 2','copy':{'exactFullReceipt':True,'characters':len(copied)},'reviewArtifacts':arts,'draft':'exact archived timestamp, saved request and zero Tasks','oldInputs':9,'preservedCodeFiles':3,'screenshots':'2 baseline and 3 candidate personally viewed; first candidate frame partially below fold, second full terminal and answer, third actual background input','limits':['No separate UI user-shell or long-lived service was started; real process tests cover those affected lifecycle contracts.','Native Task authority is exercised with real processes; execution capsules and Mission scheduling were audited in shared code and were not independently started.','BrowserPreview service startup was not independently exercised; its existing target payload remains unchanged.','One baseline Provider fetch failed before a response; its service exit 1 is retained, not reported as successful.','Copy was read through the browser clipboard, with no claim of Windows physical paste.','No UI automated tests were added, changed or run.']}
+(s/'business-facts.json').write_text(json.dumps(facts,ensure_ascii=False,indent=2)+'\n',encoding='utf8');print(json.dumps({k:v for k,v in facts.items() if k in ['status','naturalMessages','initialExactlyRetained','candidateBaselineExactlyRetained','tools','copy']},ensure_ascii=False))

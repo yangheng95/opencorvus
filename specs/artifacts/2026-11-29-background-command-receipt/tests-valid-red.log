@@ -1,0 +1,201 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/1] START test/background-command-receipt.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+63 |       `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exit};\n`)
+64 |     await Instance.provide({ directory: project.path, fn: async () => {
+65 |       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
+66 |         description: "Observe a real completed background command", background: true, timeout: 10_000 }, await context(kind))
+67 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number) })
+68 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
+                                 ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_RESULT_READY\n",
+    "stderr": "diagnostic\n"
+  }
+
+  <bash_metadata>
+  exit code: 0
++ bash tool returned while command continues running in background (pid=21140)
++ background process lease timeout: 3600000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 21140 (or kill by port)
+  background process exited before readiness window (exit=0)
+- background process PID: 21140
+- background process is settled; no stop is required
+  </bash_metadata>"
+
+- Expected  - 2
++ Received  + 4
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:68:29)
+(fail) a real conversation background exit 0 returns its settled receipt and exact streams [2381.36ms]
+63 |       `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exit};\n`)
+64 |     await Instance.provide({ directory: project.path, fn: async () => {
+65 |       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
+66 |         description: "Observe a real completed background command", background: true, timeout: 10_000 }, await context(kind))
+67 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number) })
+68 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
+                                 ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_RESULT_READY\n",
+    "stderr": "diagnostic\n"
+  }
+
+  <bash_metadata>
+  exit code: 7
++ bash tool returned while command continues running in background (pid=29676)
++ background process lease timeout: 3600000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 29676 (or kill by port)
+  background process exited before readiness window (exit=7)
+- background process PID: 29676
+- background process is settled; no stop is required
+  </bash_metadata>"
+
+- Expected  - 2
++ Received  + 4
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:68:29)
+(fail) a real conversation background exit 7 returns its settled receipt and exact streams [2006.41ms]
+63 |       `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exit};\n`)
+64 |     await Instance.provide({ directory: project.path, fn: async () => {
+65 |       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
+66 |         description: "Observe a real completed background command", background: true, timeout: 10_000 }, await context(kind))
+67 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number) })
+68 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
+                                 ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_RESULT_READY\n",
+    "stderr": "diagnostic\n"
+  }
+
+  <bash_metadata>
+  exit code: 0
++ bash tool returned while command continues running in background (pid=29684)
++ background process lease timeout: 3600000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 29684 (or kill by port)
+  background process exited before readiness window (exit=0)
+- background process PID: 29684
+- background process is settled; no stop is required
+  </bash_metadata>"
+
+- Expected  - 2
++ Received  + 4
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:68:29)
+(fail) a real task background exit 0 returns its settled receipt and exact streams [1966.25ms]
+63 |       `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exit};\n`)
+64 |     await Instance.provide({ directory: project.path, fn: async () => {
+65 |       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
+66 |         description: "Observe a real completed background command", background: true, timeout: 10_000 }, await context(kind))
+67 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number) })
+68 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
+                                 ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_RESULT_READY\n",
+    "stderr": "diagnostic\n"
+  }
+
+  <bash_metadata>
+  exit code: 7
++ bash tool returned while command continues running in background (pid=37956)
++ background process lease timeout: 3600000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 37956 (or kill by port)
+  background process exited before readiness window (exit=7)
+- background process PID: 37956
+- background process is settled; no stop is required
+  </bash_metadata>"
+
+- Expected  - 2
++ Received  + 4
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:68:29)
+(fail) a real task background exit 7 returns its settled receipt and exact streams [1893.61ms]
+(pass) a real live background snapshot retains its current lease and exact owned cleanup [2632.99ms]
+110 |       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
+111 |         description: "Observe background physical settlement", background: true, timeout: 10_000,
+112 |         ...(reason === "lease" ? { leaseTimeout: 1000 } : {}),
+113 |       }, ctx)
+114 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number) })
+115 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout: "BACKGROUND_READY\n", stderr: "" }, null, 2),
+                                  ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_READY\n",
+    "stderr": ""
+  }
+
+  <bash_metadata>
+  exit code: 1
+- background process exited before readiness window (exit=1)
+- background process PID: 16788
+- background process is settled; no stop is required
++ bash tool returned while command continues running in background (pid=16788)
++ background process lease timeout: 1000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 16788 (or kill by port)
+  background process exceeded lease before readiness window
++ background process exited before readiness window (exit=1)
+  </bash_metadata>"
+
+- Expected  - 3
++ Received  + 5
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:115:29)
+(fail) a real background lease returns after its original physical settlement [2354.04ms]
+110 |       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
+111 |         description: "Observe background physical settlement", background: true, timeout: 10_000,
+112 |         ...(reason === "lease" ? { leaseTimeout: 1000 } : {}),
+113 |       }, ctx)
+114 |       expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number) })
+115 |       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout: "BACKGROUND_READY\n", stderr: "" }, null, 2),
+                                  ^
+error: expect(received).toBe(expected)
+
+  "{
+    "stdout": "BACKGROUND_READY\n",
+    "stderr": ""
+  }
+
+  <bash_metadata>
+  exit code: 1
++ bash tool returned while command continues running in background (pid=35672)
++ background process lease timeout: 3600000 ms
++ OpenCorvus will terminate this process tree when the lease expires unless you stop it first
++ stop it later with the process-specific PID 35672 (or kill by port)
+  background process exited before readiness window (exit=1)
+- background process PID: 35672
+- background process is settled; no stop is required
+- background process aborted before readiness window
+  </bash_metadata>"
+
+- Expected  - 3
++ Received  + 4
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts:115:29)
+(fail) a real background abort returns after its original physical settlement [1439.41ms]
+(pass) two Projects own parallel background snapshots and each exact physical cleanup [4628.71ms]
+
+ 2 pass
+ 6 fail
+ 20 expect() calls
+Ran 8 tests across 1 file. [21.42s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts
+[1/1] DONE test/background-command-receipt.test.ts exit=1 duration=21.93s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\background-command-receipt.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-L9f9px
+Physical/output settlement confirmed: true

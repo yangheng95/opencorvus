@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [后台命令终态回执](records/2026-11/2026-11-29-background-command-receipt.md)
 - [真实结算核对任务交付](records/2026-11/2026-11-29-reconciliation-task-delivery.md)
 - [差异查找状态反馈](records/2026-11/2026-11-29-diff-search-feedback.md)
 - [差异作品分栏查找入口](records/2026-11/2026-11-29-diff-search-actions.md)

@@ -122,6 +122,12 @@ Tool bodies serialize the same capture as separate stdout and stderr strings;
 each stream retains its original text and line endings. Live progress and browser
 startup observers retain the existing combined chunk projection and raw byte
 coordinate. This does not imply a global ordering between the two pipes.
+Background Bash snapshots use that same process handle's observed settlement:
+commands that finish during the readiness window retain their actual exit and
+historical PID with a settled receipt; only live snapshots publish a future lease
+and stop instructions. Cancellation and an expired lease join the original
+physical disposal before a terminal snapshot returns. This result text does not
+create process ownership or drive Task, Mission or restart lifecycle state.
 
 ### Layer 2: Overlay Preferences — 客户端 UI 偏好
 

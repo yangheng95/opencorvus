@@ -1,0 +1,59 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/3] START test/background-command-receipt.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) a real conversation background exit 0 returns its settled receipt and exact streams [2287.37ms]
+(pass) a real conversation background exit 7 returns its settled receipt and exact streams [1582.88ms]
+(pass) a real task background exit 0 returns its settled receipt and exact streams [2346.18ms]
+(pass) a real task background exit 7 returns its settled receipt and exact streams [2455.84ms]
+(pass) a real live background snapshot retains its current lease and exact owned cleanup [3194.40ms]
+(pass) a real background lease returns after its original physical settlement [2228.13ms]
+(pass) a real background abort returns after its original physical settlement [1426.62ms]
+(pass) two Projects own parallel background snapshots and each exact physical cleanup [4626.12ms]
+
+ 8 pass
+ 0 fail
+ 26 expect() calls
+Ran 8 tests across 1 file. [22.48s]
+[1/3] DONE test/background-command-receipt.test.ts exit=0 duration=23.14s
+[2/3] START test/shell-command-result.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real Bash exit 0 reaches both structured result and model-visible body [2175.32ms]
+(pass) real Bash exit 7 reaches both structured result and model-visible body [1778.51ms]
+(pass) a real user shell persists its observed exit and the same visible result [2029.51ms]
+(pass) tail truncation retains the actual exit and a readable full result [1090.92ms]
+(pass) a real large Bash result retains both exact streams in its complete output artifact [1497.10ms]
+(pass) an unavailable exit retains its explicit result and original lifecycle detail [0.13ms]
+(pass) a naturally exited background Bash flushes both real pipes before returning its snapshot [1591.18ms]
+(pass) one Session accepts successive completed user shell occurrences [1817.80ms]
+(pass) a model-configuration error is followed by a successful explicit user shell [1707.67ms]
+(pass) two Projects independently complete successive real user shells in parallel [4449.04ms]
+(pass) a real bash command preserves named Unicode standard streams with exit 0 [1209.94ms]
+(pass) a real bash command preserves named Unicode standard streams with exit 7 [1322.79ms]
+(pass) a real user-shell command preserves named Unicode standard streams with exit 0 [1404.99ms]
+(pass) a real user-shell command preserves named Unicode standard streams with exit 7 [1502.59ms]
+(pass) a project standard-stream override reaches the real Python child [1645.36ms]
+(pass) a real user shell preserves split Unicode bytes independently across stdout and stderr [2619.04ms]
+(pass) a Windows project encoding wins over the host with its actual case-insensitive name [1459.33ms]
+
+ 17 pass
+ 0 fail
+ 53 expect() calls
+Ran 17 tests across 1 file. [31.41s]
+[2/3] DONE test/shell-command-result.test.ts exit=0 duration=31.55s
+[3/3] START test/session-shell-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) successive real user commands publish completed occurrences with their actual final messages [2278.28ms]
+(pass) a real running user command publishes its exact occurrence and retains its operator-stop disposition [1875.18ms]
+(pass) parallel Projects retain each completed user command's exact lifecycle [3263.90ms]
+
+ 3 pass
+ 0 fail
+ 25 expect() calls
+Ran 3 tests across 1 file. [9.26s]
+[3/3] DONE test/session-shell-lifecycle.test.ts exit=0 duration=9.38s

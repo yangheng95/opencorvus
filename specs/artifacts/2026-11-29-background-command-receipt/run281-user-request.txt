@@ -1,0 +1,1 @@
+请将这条既有核对命令以后台模式只读执行一次：python -B reconciliation_tool/reconcile.py settlement-status.csv。依据这一次实际工具回执，报告 stdout、stderr 和退出码，说明命令返回时是否仍在运行、是否还需要停止它。只做这次短命令，不新增持续服务、不修改输入或程序、不填补金额、不委派、不启动草稿；不要对已退出的进程再发停止命令。

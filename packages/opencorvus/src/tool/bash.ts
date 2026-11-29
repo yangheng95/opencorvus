@@ -258,7 +258,7 @@ export const BashTool = Tool.define("bash", async () => {
       background: z
         .boolean()
         .describe(
-          "When true, the command keeps running after this tool call returns until explicitly stopped or until the background lease expires. The tool returns immediately with the spawned PID once stdout/stderr are observed (or after a short readiness window). Use ONLY for long-lived servers (dev/preview/serve) that must outlive a single tool call so acceptance checks can probe them. You are responsible for stopping it later (e.g. `kill <pid>` or `lsof -ti :<port> | xargs kill`).",
+          "When true, return a process snapshot after a short readiness window. A command that has already exited returns its observed exit code and settled receipt; its PID is historical and needs no stop. A still-running command returns an unavailable exit code and stays alive until explicitly stopped or its background lease expires. Use for long-lived servers (dev/preview/serve) that acceptance checks must probe, and stop your still-running service when finished.",
         )
         .optional(),
       leaseTimeout: z
@@ -522,7 +522,7 @@ export const BashTool = Tool.define("bash", async () => {
               })
               .catch(() => undefined)
           })
-          if (exited || aborted) {
+          if (exited || aborted || timedOut) {
             let cleanupError: unknown
             if (backgroundDisposePromise) {
               try {
@@ -543,14 +543,20 @@ export const BashTool = Tool.define("bash", async () => {
         } finally {
           ctx.abort.removeEventListener("abort", backgroundAbortHandler)
         }
-        const resultMetadata: string[] = [
-          `bash tool returned while command continues running in background (pid=${supervisor.pid ?? "unknown"})`,
-          `background process lease timeout: ${backgroundLease} ms`,
-          `OpenCorvus will terminate this process tree when the lease expires unless you stop it first`,
-          `stop it later with the process-specific PID ${supervisor.pid ?? "<pid>"} (or kill by port)`,
-        ]
+        const resultMetadata: string[] = exited
+          ? [
+              `background process exited before readiness window (exit=${exitCode})`,
+              `background process PID: ${supervisor.pid ?? "unknown"}`,
+              "background process is settled; no stop is required",
+            ]
+          : [
+              `bash tool returned while command continues running in background (pid=${supervisor.pid ?? "unknown"})`,
+              `background process lease timeout: ${backgroundLease} ms`,
+              `OpenCorvus will terminate this process tree when the lease expires unless you stop it first`,
+              `stop it later with the process-specific PID ${supervisor.pid ?? "<pid>"} (or kill by port)`,
+            ]
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
-        if (exited) resultMetadata.push(`background process exited before readiness window (exit=${exitCode})`)
+        if (aborted) resultMetadata.push(`background process aborted before readiness window`)
         if (exited) liveOutput.end()
         output = shellResultOutput(liveOutput.result, exited ? exitCode : null, resultMetadata)
         return {

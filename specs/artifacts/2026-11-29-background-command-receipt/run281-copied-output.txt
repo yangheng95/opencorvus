@@ -1,0 +1,11 @@
+{
+  "stdout": "",
+  "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n"
+}
+
+<bash_metadata>
+exit code: 2
+background process exited before readiness window (exit=2)
+background process PID: 35088
+background process is settled; no stop is required
+</bash_metadata>

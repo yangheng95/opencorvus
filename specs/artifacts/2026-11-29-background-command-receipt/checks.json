@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "initialRed": {"originalExec":65553,"join":"435eda","actualExit":1,"pass":1,"fail":7,"qualification":"Own asymmetric matcher mutated observed metadata. Fixed to match a copy before product changes; this first run is not the qualified defect red."},
+  "validRed": {"originalExec":46181,"join":"0e3d0e","actualExit":1,"pass":2,"fail":6,"physicalSettlementConfirmed":true},
+  "green": {"originalExec":59777,"join":"4764f2","actualExit":0,"files":[{"name":"background-command-receipt.test.ts","tests":8,"assertions":26},{"name":"shell-command-result.test.ts","tests":17,"assertions":53},{"name":"session-shell-lifecycle.test.ts","tests":3,"assertions":25}],"tests":28,"assertions":104},
+  "physicalAudit": {"originalExec":10349,"join":"0c894e","actualExit":0,"tests":4,"assertions":15,"scope":"Real background root exit 7 and exact job disposal; parent death descendant listener reclamation; durable dead-helper request reclamation; fast nonzero exit after native readiness handshake."},
+  "typecheck": {"originalExec":78596,"join":"6cfadd","actualExit":0,"scope":"backend, including new real process tests"},
+  "docs": {"chunk":"1f0df5","actualExit":0,"operations":354,"groups":26,"architectureDocuments":20},
+  "ui": {"sourceChanges":0,"newBuild":false,"servedAsset":"main-DEqM4fJu.js","bytes":2674027,"identity":"exact existing build bytes confirmed over actual dev /ui URL","automatedUiTests":"none added, changed or run","screenshots":5,"reviewer":"primary agent personally viewed all five"},
+  "baseline": {"originalExec":3690,"actualJoin":"3bf34c","actualExit":1,"requests":6,"successfulEof":5,"fetchFailedIndex":3,"reason":"A Provider request failed before an HTTP response; concrete transport cause unavailable. Actual command task and natural terminal response completed. Audit deliberately rejected all-stream success."},
+  "failedCandidateLaunch": {"chunk":"789311","actualExit":1,"label":"run280","reason":"Worker correctly rejected sourceRun run279 because its actual exit was 1; it failed before copying credentials or opening a listener."},
+  "candidate": {"originalExec":22133,"actualJoin":"18b59c","actualExit":0,"label":"run281","sourceRun":"run278","sourceQualification":"run278 and run279 identify the same retired persistent root; verified exact identity and current 55-message baseline. No files/database snapshots were copied back or reverted.","requests":5,"allEof":true,"exactModel":"openai/gpt-6.1-sol","streaming":true,"memoryRevision":106,"memoryState":"idle","pending":0,"dropped":0},
+  "business": {"chunk":"91dec9","actualExit":0,"messages":58,"originalMessagesExact":52,"candidateBaselineExact":55,"copyExactCharacters":309},
+  "protection": {"chunk":"e9c73b","actualExit":0,"rows":6993,"files":23,"completedTasks":2,"taskRows":23,"oldCsvBytes":59,"publicArtifacts":95}
+}

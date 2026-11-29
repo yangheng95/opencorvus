@@ -1,0 +1,73 @@
+{
+  "status": "candidate_passed_baseline_transport_failure_recorded",
+  "runs": [
+    {
+      "label": "run279",
+      "originalExec": 3690,
+      "actualJoinChunk": "3bf34c",
+      "actualExit": 1,
+      "port": 57930,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "requests": 6,
+      "readerStates": [
+        "settled",
+        "settled",
+        "settled",
+        "fetch_failed",
+        "settled",
+        "settled"
+      ]
+    },
+    {
+      "label": "run281",
+      "originalExec": 22133,
+      "actualJoinChunk": "18b59c",
+      "actualExit": 0,
+      "port": 64191,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "requests": 5,
+      "readerStates": [
+        "settled",
+        "settled",
+        "settled",
+        "settled",
+        "settled"
+      ]
+    }
+  ],
+  "baselineFailure": "run279 index 3 fetch_failed before HTTP response; actual service exit 1 and failed launch run280 exit 1 retained",
+  "baselineStreams": 5,
+  "candidateStreams": 5,
+  "protectedRows": 6993,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldTaskCsvBytes": 59,
+  "naturalMessages": 58,
+  "originalMessages": 52,
+  "candidateBaselineMessages": 55,
+  "newInputs": 0,
+  "oldInputs": 9,
+  "codeFiles": 3,
+  "screenshots": 5,
+  "memory": {
+    "revision": 106,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "dependencies": "four package/lock files and October index exact original bytes",
+  "schemaVersion": 15,
+  "appVersion": "0.1.56",
+  "limits": [
+    "No separate UI user-shell or long-lived service was started; real process tests cover those affected lifecycle contracts.",
+    "Native Task authority is exercised with real processes; execution capsules and Mission scheduling were audited in shared code and were not independently started.",
+    "BrowserPreview service startup was not independently exercised; its existing target payload remains unchanged.",
+    "One baseline Provider fetch failed before a response; its service exit 1 is retained, not reported as successful.",
+    "Copy was read through the browser clipboard, with no claim of Windows physical paste.",
+    "No UI automated tests were added, changed or run."
+  ]
+}

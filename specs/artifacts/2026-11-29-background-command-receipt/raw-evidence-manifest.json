@@ -1,0 +1,162 @@
+{
+  "members": [
+    {
+      "name": "business-facts.json",
+      "bytes": 3148
+    },
+    {
+      "name": "checks.json",
+      "bytes": 2827
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 2347
+    },
+    {
+      "name": "served-ui-facts.json",
+      "bytes": 152
+    },
+    {
+      "name": "run279-command-facts.json",
+      "bytes": 1931
+    },
+    {
+      "name": "run279-process-observation.json",
+      "bytes": 145
+    },
+    {
+      "name": "run279-result.txt",
+      "bytes": 800
+    },
+    {
+      "name": "run281-result.txt",
+      "bytes": 670
+    },
+    {
+      "name": "run279-user-request.txt",
+      "bytes": 448
+    },
+    {
+      "name": "run281-user-request.txt",
+      "bytes": 448
+    },
+    {
+      "name": "run281-copied-output.txt",
+      "bytes": 321
+    },
+    {
+      "name": "run279-tab-closed.json",
+      "bytes": 148
+    },
+    {
+      "name": "run281-tab-closed.json",
+      "bytes": 148
+    },
+    {
+      "name": "run280-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "tests-red.log",
+      "bytes": 12000
+    },
+    {
+      "name": "tests-valid-red.log",
+      "bytes": 10410
+    },
+    {
+      "name": "tests-green.log",
+      "bytes": 3628
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 75
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 5267
+    },
+    {
+      "name": "check-runtime.py",
+      "bytes": 2181
+    },
+    {
+      "name": "finish.py",
+      "bytes": 4604
+    },
+    {
+      "name": "facts-run279.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run279.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run279.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run279.json",
+      "bytes": 1893
+    },
+    {
+      "name": "facts-run281.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run281.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run281.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run281.json",
+      "bytes": 1640
+    },
+    {
+      "name": "run279-conflicting-receipt.png",
+      "bytes": 176613
+    },
+    {
+      "name": "run279-conflicting-receipt-ax.txt",
+      "bytes": 29880
+    },
+    {
+      "name": "run279-model-judgment.png",
+      "bytes": 178287
+    },
+    {
+      "name": "run279-model-judgment-ax.txt",
+      "bytes": 29880
+    },
+    {
+      "name": "run281-settled-receipt.png",
+      "bytes": 170680
+    },
+    {
+      "name": "run281-settled-receipt-ax.txt",
+      "bytes": 27560
+    },
+    {
+      "name": "run281-terminal-and-answer.png",
+      "bytes": 172012
+    },
+    {
+      "name": "run281-terminal-and-answer-ax.txt",
+      "bytes": 26945
+    },
+    {
+      "name": "run281-background-raw-input.png",
+      "bytes": 167787
+    },
+    {
+      "name": "run281-background-raw-input-ax.txt",
+      "bytes": 26973
+    }
+  ],
+  "bytes": 1094613,
+  "identity": "every member compared with its original scratch bytes"
+}

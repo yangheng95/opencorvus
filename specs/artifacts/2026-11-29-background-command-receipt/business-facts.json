@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "naturalMessages": 58,
+  "initialExactlyRetained": 52,
+  "candidateBaselineExactlyRetained": 55,
+  "tools": {
+    "read": 12,
+    "publish_interactive_artifact": 2,
+    "bash": 10
+  },
+  "currentCommand": {
+    "callID": "call_354b80302e66431091976d2e3175cdc2",
+    "input": {
+      "command": "python -B reconciliation_tool/reconcile.py settlement-status.csv",
+      "description": "后台只读执行一次既有状态核对命令",
+      "background": true
+    },
+    "metadata": {
+      "refused": false,
+      "command": "python -B reconciliation_tool/reconcile.py settlement-status.csv",
+      "output": "{\n  \"stdout\": \"\",\n  \"stderr\": \"{\\\"code\\\": \\\"INVALID_AMOUNT\\\", \\\"message\\\": \\\"金额为空\\\", \\\"row\\\": 8, \\\"field\\\": \\\"金额\\\"}\\r\\n\"\n}\n\n<bash_metadata>\nexit code: 2\nbackground process exited before readiness window (exit=2)\nbackground process PID: 35088\nbackground process is settled; no stop is required\n</bash_metadata>",
+      "output_bytes": 84,
+      "exit": 2,
+      "pid": 35088,
+      "background": true,
+      "description": "后台只读执行一次既有状态核对命令",
+      "truncated": false
+    },
+    "output": "{\n  \"stdout\": \"\",\n  \"stderr\": \"{\\\"code\\\": \\\"INVALID_AMOUNT\\\", \\\"message\\\": \\\"金额为空\\\", \\\"row\\\": 8, \\\"field\\\": \\\"金额\\\"}\\r\\n\"\n}\n\n<bash_metadata>\nexit code: 2\nbackground process exited before readiness window (exit=2)\nbackground process PID: 35088\nbackground process is settled; no stop is required\n</bash_metadata>"
+  },
+  "streams": {
+    "stdout": "",
+    "stderr": "{\"code\": \"INVALID_AMOUNT\", \"message\": \"金额为空\", \"row\": 8, \"field\": \"金额\"}\r\n"
+  },
+  "modelReceipt": "same exact stdout/stderr and actual exit 2",
+  "copy": {
+    "exactFullReceipt": true,
+    "characters": 309
+  },
+  "reviewArtifacts": [
+    {
+      "id": "art_g0VcMwEGD006gEagBANs",
+      "publicObject": "exact original"
+    },
+    {
+      "id": "art_g0VcMwFsW00iS2Cwqa1S",
+      "publicObject": "exact original"
+    }
+  ],
+  "draft": "exact archived timestamp, saved request and zero Tasks",
+  "oldInputs": 9,
+  "preservedCodeFiles": 3,
+  "screenshots": "2 baseline and 3 candidate personally viewed; first candidate frame partially below fold, second full terminal and answer, third actual background input",
+  "limits": [
+    "No separate UI user-shell or long-lived service was started; real process tests cover those affected lifecycle contracts.",
+    "Native Task authority is exercised with real processes; execution capsules and Mission scheduling were audited in shared code and were not independently started.",
+    "BrowserPreview service startup was not independently exercised; its existing target payload remains unchanged.",
+    "One baseline Provider fetch failed before a response; its service exit 1 is retained, not reported as successful.",
+    "Copy was read through the browser clipboard, with no claim of Windows physical paste.",
+    "No UI automated tests were added, changed or run."
+  ]
+}
