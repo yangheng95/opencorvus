@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "overlayTypecheck": {
+    "originalExec": 93417,
+    "join": "bf7486",
+    "exit": 0
+  },
+  "cssAndPublicSurface": {
+    "receipt": "677e60",
+    "exit": 0,
+    "references": 9483,
+    "tokens": 269
+  },
+  "finalNodeBuild": {
+    "originalExec": 25083,
+    "join": "2f81ef",
+    "exit": 0,
+    "seconds": 55.52,
+    "servedUI": {
+      "filename": "main-CShU5VoH.js",
+      "bytes": 2675765,
+      "identity": "exact Node build bytes"
+    }
+  },
+  "documents": {
+    "receipt": "4a9f13",
+    "operations": 354,
+    "groups": 26,
+    "currentArchitecture": 20
+  },
+  "uiAcceptance": "actual native actions and personally inspected screenshots; no UI automated tests"
+}

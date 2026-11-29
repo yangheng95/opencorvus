@@ -458,7 +458,12 @@ navigation targets.
 Fit page is one zoom intent shared by project files, attachments and delivered
 files. It derives its scale from the current PDF page's rotated viewport and
 the reading region's content width and height, and recomputes on page or region
-changes. The region's height budget is independent of page content. Fit views
+changes. Inline readers retain a fixed maximum height budget and compact short
+pages using the current rotated page's fit-width height plus the existing padding.
+This allocation depends on content width and unzoomed page geometry, never on
+the derived Fit page scale or observed region height. Manual zoom above fit width
+uses the full height budget. Project-file panes and expanded delivery views retain
+their allocated workbench height. Fit views
 may shrink below the manual 50% minimum; destination views retain the existing
 250% rendering maximum. An XYZ destination with zero or null zoom retains the
 actual current scale. Manual zoom switches back to its bounded numeric intent

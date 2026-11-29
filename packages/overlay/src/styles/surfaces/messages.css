@@ -2229,9 +2229,14 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-pdf {
+  --pdf-reading-height-budget: calc(620px * var(--ui-scale));
+  --pdf-inline-page-height: var(--pdf-reading-height-budget);
   display: block;
-  height: calc(620px * var(--ui-scale));
-  max-height: calc(620px * var(--ui-scale));
+  height: min(
+    var(--pdf-reading-height-budget),
+    calc(var(--pdf-inline-page-height) + 2 * var(--ui-gap-lg))
+  );
+  max-height: var(--pdf-reading-height-budget);
   padding: var(--ui-gap-lg);
   overflow: auto;
   background: color-mix(in srgb, var(--surface-inset) 84%, var(--text) 4%);

@@ -1,0 +1,58 @@
+{
+  "status": "personally_reviewed",
+  "baselineAccepted": [
+    "run298-short-inline-width.jpg",
+    "run298-short-inline-fit.jpg",
+    "run298-short-inline-zoomed.jpg",
+    "run298-short-expanded-settled.jpg",
+    "run298-portrait-context.jpg",
+    "run298-portrait-fit.jpg",
+    "run298-attachment-preview.jpg"
+  ],
+  "candidateAccepted": [
+    "run299-attachment-preview.jpg",
+    "run299-portrait-fit.jpg",
+    "run299-portrait-width-context.jpg",
+    "run299-project-book-first-fit.jpg",
+    "run299-project-book-page10-rotated.jpg",
+    "run299-project-book-page9.jpg",
+    "run299-short-expanded-fit.jpg",
+    "run299-short-inline-fit.jpg",
+    "run299-short-inline-width.jpg",
+    "run299-short-inline-zoomed.jpg",
+    "run299-short-rotated-inline-fit.jpg"
+  ],
+  "excludedTransitions": [
+    "run298-short-expanded.jpg",
+    "run299-initial-loading.jpg",
+    "run299-short-rotated-transition.jpg"
+  ],
+  "observations": [
+    "Short inline table fits all four columns and five records at 100%; large gray blank removed.",
+    "Fit page remains 100% and compact; manual125% restores full reading budget.",
+    "Expanded Fit page retains full workspace; rotated inline Fit page28% shows full page.",
+    "Portrait Fit page57% retains whole page; portrait default context shows scrollable page.",
+    "Attachment pane retains full workspace height.",
+    "Existing11pageprojectPDF internal destination1to7; pageinput9; next10; rotation and Fit page show actual content."
+  ],
+  "supplementalAccepted": [
+    "run300-portrait-context.jpg",
+    "run300-reading-bottom-before-expand.jpg",
+    "run300-reading-bottom-restored.jpg",
+    "run300-reading-expanded.jpg"
+  ],
+  "readingPosition": "Before, expanded and restored views retain the later table rows and source statement; constrained by scroll boundaries, not a pixel-position identity claim.",
+  "nativeDownload": {
+    "status": "passed",
+    "filename": "北仓接手核对清单（宽列版）-preview (1).pdf",
+    "path": "C:\\Users\\hengu\\Downloads\\北仓接手核对清单（宽列版）-preview (1).pdf",
+    "bytes": 101587,
+    "identity": "exact original downloaded PDF bytes",
+    "sourceFilename": "北仓接手核对清单（宽列版）-preview.pdf"
+  },
+  "limits": [
+    "Default portrait context screenshot is partial chat context, not whole-page proof; use portrait-fit screenshot.",
+    "Eight canonical HTTP resources and one additional actual native PDF download checked.",
+    "No new business/model task; six exact Sol streams are two preflights per runtime."
+  ]
+}

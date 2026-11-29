@@ -1,0 +1,22 @@
+											252 container 北仓接手记录表
+												253 container
+													254 text 文件
+													255 heading 北仓接手记录表, Value: 3
+														256 text 北仓接手记录表
+													257 button 复制文件名
+													258 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-684-trigger, Secondary Actions: Expand
+													259 button (collapsed) Description: 在应用内窗口展开 北仓接手记录表, Secondary Actions: Expand
+												260 button (disabled) 上一页
+												261 text field (settable) Description: 页码，共 1 页, Value: 1
+												262 button (disabled) 下一页
+												263 button (collapsed) 查找文档, Secondary Actions: Expand
+												264 button 缩小
+												265 button 适合宽度
+												266 checkbox 适合整页, Value: 1
+												267 text 100%
+												268 button 放大
+												269 button 顺时针旋转90°
+												270 text 预览文件：北仓接手记录表-preview.pdf
+												271 container 北仓接手记录表，第 1 页，共 1 页
+													272 container
+														273 image 北仓接手记录表

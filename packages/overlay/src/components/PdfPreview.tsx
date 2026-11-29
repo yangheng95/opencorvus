@@ -90,6 +90,14 @@ export function PdfPreview(props: {
     const pdfPage = currentPage()
     return pdfPage && viewportFor(pdfPage, 1)
   })
+  const inlinePageHeight = createMemo(() => {
+    const intent = zoomIntent()
+    const natural = pageViewport()
+    const width = viewportSize().width
+    if (!natural || width <= 0 || (typeof intent === "number" && intent > 1)) return undefined
+    // Allocate from fit-width geometry, independent of the height used by Fit page.
+    return `${Math.ceil(viewportFor(currentPage()!, width / natural.width).height)}px`
+  })
   const zoom = createMemo(() => {
     const intent = zoomIntent()
     if (intent !== "page") return intent
@@ -850,6 +858,7 @@ export function PdfPreview(props: {
         </div>
         <div
           class="msg-artifact-pdf"
+          style={{ "--pdf-inline-page-height": inlinePageHeight() }}
           role={pageCount() ? "region" : undefined}
           tabIndex={pageCount() ? 0 : undefined}
           aria-label={pageCount() ? t("artifact.file.reading_region", {

@@ -1,0 +1,46 @@
+{
+  "status": "passed_with_unchanged_capacity_attention",
+  "runs": {
+    "run298": {
+      "originalExec": 90251,
+      "actualJoin": "9ddcc3",
+      "actualExit": 0
+    },
+    "run299": {
+      "originalExec": 5243,
+      "actualJoin": "6c4127",
+      "actualExit": 0
+    },
+    "run300": {
+      "originalExec": 78718,
+      "actualJoin": "a23ea3",
+      "actualExit": 0
+    }
+  },
+  "modelStreams": 6,
+  "businessMessages": {
+    "Office": 53,
+    "North": 113,
+    "new": 0
+  },
+  "protectedOldRows": 7601,
+  "oldArtifacts": 103,
+  "protectedPrimaryFiles": 23,
+  "protectedTaskRows": 23,
+  "projectDeliverables": 5,
+  "nativeDownloads": 17,
+  "protectedHistoricalNativeDownloads": 16,
+  "canonicalOfficeResources": 8,
+  "referencePDFs": 2,
+  "memoryRows": 32,
+  "memory": {
+    "revision": 117,
+    "tokenCount": 9937,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "pairedCredentialsRemoved": true,
+  "portsRetired": true,
+  "tabsRetired": true
+}

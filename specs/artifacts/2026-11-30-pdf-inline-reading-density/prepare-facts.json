@@ -1,0 +1,31 @@
+{
+  "status": "prepared",
+  "head": "da78395de3d290ef183a102895b753dd97b620f1",
+  "protectedRows": {
+    "message": 1396,
+    "part": 3938,
+    "tool_part_request": 1082,
+    "tool_part_outcome": 1082,
+    "interactive_artifact": 103
+  },
+  "totalRows": 7601,
+  "initialStatusRows": 177,
+  "projectDeliverables": 5,
+  "nativeDownloads": 16,
+  "oldNorthMessages": 113,
+  "oldOfficeMessages": 53,
+  "canonicalOfficeResources": 8,
+  "memoryRows": {
+    "memory_file": 13,
+    "memory_chunk": 19
+  },
+  "memoryCapacity": {
+    "revision": 117,
+    "tokenCount": 9937,
+    "pendingCount": 1,
+    "droppedPendingCount": 0,
+    "status": "capacity_reached"
+  },
+  "observedProjectPDFs": 54,
+  "newInputs": 0
+}

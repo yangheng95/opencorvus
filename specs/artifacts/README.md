@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PDF内联阅读密度证据](2026-11-30-pdf-inline-reading-density/README.md)
 - [项目记忆提示本地化证据](2026-11-30-project-memory-notice-localization/README.md)
 - [Office交付现成呈现语义证据](2026-11-30-office-delivery-presentation/README.md)
 - [中文接手清单Office交付证据](2026-11-30-handoff-office-checklist/README.md)

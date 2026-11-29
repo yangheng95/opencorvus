@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [PDF内联阅读密度](2026-11-30-pdf-inline-reading-density.md)
 - [项目记忆提示本地化](2026-11-30-project-memory-notice-localization.md)
 - [Office交付现成呈现语义](2026-11-30-office-delivery-presentation.md)
 - [中文接手清单Office交付](2026-11-30-handoff-office-checklist.md)
