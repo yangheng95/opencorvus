@@ -1,0 +1,78 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\work-artifact\filename.test.ts:
+(pass) pptx author preserves the portable filename 销售经理简报 [1.16ms]
+(pass) pptx author preserves the portable filename Résumé - 核对 [0.04ms]
+(pass) pptx author preserves the portable filename sales-review [0.06ms]
+(pass) pptx author maps CON to its explicit filename error [0.55ms]
+(pass) pptx author maps COM¹ to its explicit filename error [0.08ms]
+(pass) pptx author maps LPT² to its explicit filename error [0.04ms]
+(pass) pptx author maps 报告:原文 to its explicit filename error [0.03ms]
+(pass) pptx author maps ../报告 to its explicit filename error [0.03ms]
+(pass) docx author preserves the portable filename 销售经理简报 [0.94ms]
+(pass) docx author preserves the portable filename Résumé - 核对 [0.07ms]
+(pass) docx author preserves the portable filename sales-review [0.02ms]
+(pass) docx author maps CON to its explicit filename error [0.06ms]
+(pass) docx author maps COM¹ to its explicit filename error [0.04ms]
+(pass) docx author maps LPT² to its explicit filename error [0.03ms]
+(pass) docx author maps 报告:原文 to its explicit filename error [0.04ms]
+(pass) docx author maps ../报告 to its explicit filename error [0.04ms]
+(pass) xlsx author preserves the portable filename 销售经理简报 [1.11ms]
+(pass) xlsx author preserves the portable filename Résumé - 核对 [0.07ms]
+(pass) xlsx author preserves the portable filename sales-review [0.05ms]
+(pass) xlsx author maps CON to its explicit filename error [0.08ms]
+(pass) xlsx author maps COM¹ to its explicit filename error [0.07ms]
+(pass) xlsx author maps LPT² to its explicit filename error [0.04ms]
+(pass) xlsx author maps 报告:原文 to its explicit filename error [0.06ms]
+(pass) xlsx author maps ../报告 to its explicit filename error [0.05ms]
+
+test\work-artifact\office-spreadsheet-plan.test.ts:
+(pass) a numeric-format plan retains signed numbers, zero, text, booleans and blanks [0.53ms]
+(pass) a mismatched format list returns its precise column-count error [0.31ms]
+(pass) native aggregate cells retain their explicit operation and earlier numeric or blank range [1.00ms]
+(pass) aggregate range returns its precise field error: formula column must belong to the source worksheet, 15.2 [0.16ms]
+(pass) aggregate range returns its precise field error: formula range must be ordered and strictly above its cell, 15.2 [0.09ms]
+(pass) aggregate range returns its precise field error: formula range must be ordered and strictly above its cell, 15.2 [0.09ms]
+(pass) aggregate range returns its precise field error: formula range must contain only literal numbers or blanks, 15.20 [0.09ms]
+(pass) aggregate range returns its precise field error: formula range must contain only literal numbers or blanks, true [0.14ms]
+(pass) a reference to an earlier aggregate returns the literal-range error [0.24ms]
+(pass) a text equality condition retains spaces, quotes and wildcard characters as literal input [0.65ms]
+(pass) an out-of-sheet condition column returns its precise field error [0.21ms]
+(pass) a numeric or boolean condition source returns the literal-text range error: %s [0.22ms]
+(pass) a numeric or boolean condition source returns the literal-text range error: %s [0.14ms]
+(pass) a formula in the condition range returns the literal-text range error [0.20ms]
+(pass) two same-row text conditions retain their complete typed plan and literal blank inputs [0.40ms]
+(pass) a strict-provider single condition materializes its optional placeholder and preserves literal blanks [48.14ms]
+(pass) a second condition outside the sheet returns its exact column error [0.26ms]
+(pass) a second condition with a non-text source returns its exact range error: %s [0.19ms]
+(pass) a second condition with a non-text source returns its exact range error: %s [0.11ms]
+(pass) explicit native column widths retain fractional values and automatic columns [0.12ms]
+(pass) a mismatched width list returns its precise column-count error [0.12ms]
+(pass) native width outside the qualified range returns the precise numeric boundary: 0.5 [0.29ms]
+(pass) native width outside the qualified range returns the precise numeric boundary: 81 [0.11ms]
+(pass) top-of-sheet aggregates retain an exact later worksheet reference and both source conditions [0.17ms]
+(pass) an explicit current worksheet retains its earlier-range contract [0.15ms]
+(pass) a cross-sheet source returns its precise field error: formula source_sheet must exactly match a declared worksheet name, [ "source_sheet" ] [0.27ms]
+(pass) a cross-sheet source returns its precise field error: formula column must belong to the source worksheet, [ "column" ] [0.18ms]
+(pass) a cross-sheet source returns its precise field error: formula range must be ordered and strictly above its cell, [ "end_row" ] [0.20ms]
+(pass) a cross-sheet source returns its precise field error: formula column must belong to the source worksheet, [ "column" ] [0.14ms]
+(pass) a cross-sheet source returns its precise field error: formula range must be ordered and within the source worksheet data rows, [ "end_row" ] [0.12ms]
+(pass) a cross-sheet source returns its precise field error: formula range must be ordered and within the source worksheet data rows, [ "end_row" ] [0.16ms]
+(pass) a cross-sheet source returns its precise field error: formula condition column must belong to the source worksheet, [ "where", "column" ] [0.17ms]
+(pass) a cross-sheet source returns its precise field error: formula condition column must belong to the source worksheet, [ "where", "and", "column" ] [0.15ms]
+(pass) cross-sheet source values return their literal contract: formula range must contain only literal numbers or blanks, 15.20 [0.20ms]
+(pass) cross-sheet source values return their literal contract: formula condition range must contain only literal text or blanks, true [0.16ms]
+(pass) cross-sheet source values return their literal contract: formula condition range must contain only literal text or blanks, 42 [0.14ms]
+(pass) cross-sheet source values return their literal contract: formula range must contain only literal numbers or blanks, {
+  formula: {
+    function: "SUM",
+    column: 3,
+    start_row: 2,
+    end_row: 2,
+  },
+} [0.15ms]
+
+ 61 pass
+ 0 fail
+ 65 expect() calls
+Ran 61 tests across 2 files. [1000.00ms]

@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [跨表原生汇总调查证据](2026-11-29-cross-sheet-aggregates/README.md)
 - [PDF密码解锁调查证据](2026-11-29-pdf-password-unlock/README.md)
 - [PDF原文语义映射调查证据](2026-11-29-pdf-unicode-export/README.md)
 - [PDF文档内查找调查证据](2026-11-29-pdf-document-find/README.md)

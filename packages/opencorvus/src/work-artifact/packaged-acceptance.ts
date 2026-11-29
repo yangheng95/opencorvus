@@ -243,7 +243,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                   ],
                 },
                 {
-                  name: "类型状态",
+                  name: "类型 状'态",
                   columns: ["编号", "类型", "状态", "金额", "汇总类型", "汇总状态", "汇总金额", "数值笔数"],
                   column_number_formats: [null, null, null, "0.00", null, null, "0.00", "0"],
                   column_widths: [14, 18, 18, 14, 18, 18, 16, 14],
@@ -278,6 +278,45 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       { formula: { function: "SUM", column: 4, start_row: 2, end_row: 9 } },
                       { formula: { function: "COUNT", column: 4, start_row: 2, end_row: 9 } },
                     ],
+                  ],
+                },
+                {
+                  name: "跨表汇总",
+                  columns: ["类型", "状态", "金额", "数值笔数"],
+                  column_number_formats: [null, null, "0.00", "0"],
+                  column_widths: [22, 18, 16, 14],
+                  rows: [
+                    [
+                      "全部",
+                      "全部",
+                      { formula: { function: "SUM", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 } },
+                      {
+                        formula: { function: "COUNT", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 },
+                      },
+                    ],
+                    ...(
+                      [
+                        ["普通订单", "已结算"],
+                        ["普通订单", "待结算"],
+                        ["退款", "已处理"],
+                        ["退款", "待处理"],
+                        ["免费样品", "已结算"],
+                        ["未出现", "已结算"],
+                      ] as const
+                    ).map(([category, status]) => [
+                      category,
+                      status,
+                      ...(["SUM", "COUNT"] as const).map((operation) => ({
+                        formula: {
+                          function: operation,
+                          source_sheet: "类型 状'态",
+                          column: 4,
+                          start_row: 2,
+                          end_row: 9,
+                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                        },
+                      })),
+                    ]),
                   ],
                 },
               ],

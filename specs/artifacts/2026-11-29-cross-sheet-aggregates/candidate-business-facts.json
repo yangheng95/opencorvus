@@ -1,0 +1,53 @@
+{
+  "sessionID": "ses_hnlUIys9Rh8ZO8sD1qlr",
+  "messages": 12,
+  "last": {
+    "role": "assistant",
+    "finish": "stop",
+    "error": null,
+    "modelID": "gpt-6.1-sol",
+    "providerID": "openai"
+  },
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    }
+  ]
+}

@@ -12,12 +12,26 @@ For a recalculable total or numeric count, use an explicit cell object such as
 `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7}}` or the
 same object with `function: "COUNT"`. This writes native `SUM(C2:C7)` or
 `COUNT(C2:C7)`, not a text formula or a fixed result. The column is one-based
-and must belong to this sheet. Excel row 1 is the heading; the inclusive range
-must start at row 2 or later and end strictly above the formula cell. Every
+and must belong to the selected source sheet. Excel row 1 is the heading; the inclusive range
+must start at row 2 or later and stay within its data rows. With the current sheet,
+it must end strictly above the formula cell. Every
 cell in the numeric source column must be a literal number or null. An all-blank range returns
 zero; COUNT includes numeric zero. Numeric references to text, booleans, other formulas,
-other sheets or external data and arbitrary formula strings are outside this
+external workbooks or arbitrary formula strings are outside this
 profile. Do not put `=SUM(...)` in a string cell to request a calculation.
+
+For a separate summary worksheet, add optional `source_sheet` inside the same
+formula object, for example `{formula: {function: "SUM", source_sheet: "明细 北仓",
+column: 4, start_row: 2, end_row: 9}}`. The name must exactly match a worksheet
+declared in this plan, including case. Omit it to select the current sheet.
+The adapter writes native `SUM('明细 北仓'!D2:D9)` and quotes the real sheet name,
+including internal apostrophes. Every numeric and condition column uses this
+one source sheet and row range. A summary formula can start at row 2 and refer
+to a source sheet anywhere in the plan, including a later sheet. An explicit
+reference to the current sheet still requires the range to be above its cell.
+Sources remain literal cells; this does not support formula chains or external
+links. Keep the original detail rows on their own sheet and reference them
+directly when a separate recalculable summary is requested.
 
 For a category subtotal, add `where: {column: 2, equals: "退款"}` inside the
 same formula object. The condition column is one-based and uses the same row

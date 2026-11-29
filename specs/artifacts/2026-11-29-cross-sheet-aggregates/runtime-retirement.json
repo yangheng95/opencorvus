@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run220",
+      "originalExecHandle": 36679,
+      "originalExecJoinedExitCode": 0,
+      "processID": 37660,
+      "state": "exited",
+      "exitCode": 0,
+      "port": 53245,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "streamTerminal": "all EOF"
+    },
+    {
+      "label": "run221",
+      "originalExecHandle": 69200,
+      "originalExecJoinedExitCode": 0,
+      "processID": 28184,
+      "state": "exited",
+      "exitCode": 0,
+      "port": 53769,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "streamTerminal": "all EOF"
+    }
+  ],
+  "totalStreams": 22,
+  "ownedTabs": [
+    {
+      "id": "241805796",
+      "closed": true,
+      "freshInventoryMatches": 0
+    },
+    {
+      "id": "241805800",
+      "closed": true,
+      "freshInventoryMatches": 0
+    }
+  ],
+  "memory": {
+    "revision": 60,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "protectedRows": 5086,
+  "protectedFiles": 23,
+  "oldArtifacts": 80,
+  "originalCSVBytes": 271,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "limits": [
+    "Native engine and Node document renderer qualified; Microsoft Excel client open/edit/print not exercised.",
+    "Seven desktop screenshots personally reviewed; candidate-delivered.png captured the published card while the final reply was still streaming; candidate-final.png and API finish=stop establish completion.",
+    "Model read the actual two-page validation PDF. Separate model read calls for each PNG were not made; final delivered PNGs and both native business pages were personally reviewed.",
+    "No new UI product changes or UI automation tests; existing shipped /ui bundle consumed current backend tools.",
+    "No arbitrary formula strings, formula chains, external workbook links or workbook editing added to the product."
+  ]
+}

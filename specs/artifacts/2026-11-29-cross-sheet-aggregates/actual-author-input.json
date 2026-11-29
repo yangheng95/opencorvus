@@ -1,0 +1,351 @@
+{
+  "profile": "office.spreadsheet@1",
+  "filename": "北仓跨表结算核验.xlsx",
+  "locale": "zh-CN",
+  "sheets": [
+    {
+      "name": "明细 北仓",
+      "columns": [
+        "记录编号",
+        "类型",
+        "状态",
+        "金额"
+      ],
+      "rows": [
+        [
+          "N01",
+          "普通订单",
+          "已结算",
+          15.2
+        ],
+        [
+          "N02",
+          "退款",
+          "已处理",
+          -4.85
+        ],
+        [
+          "N03",
+          "免费样品",
+          "已结算",
+          0
+        ],
+        [
+          "N04",
+          "普通订单",
+          "待结算",
+          6.35
+        ],
+        [
+          "N05",
+          "退款",
+          "待处理",
+          -1.15
+        ],
+        [
+          "N06",
+          "普通订单",
+          "已结算",
+          2.1
+        ],
+        [
+          "N07",
+          "普通订单",
+          "已结算",
+          null
+        ],
+        [
+          "N08",
+          "退款",
+          "已处理",
+          0
+        ]
+      ],
+      "column_number_formats": [
+        null,
+        null,
+        null,
+        "0.00"
+      ],
+      "column_widths": [
+        16,
+        18,
+        16,
+        16
+      ]
+    },
+    {
+      "name": "核验汇总",
+      "columns": [
+        "类型",
+        "状态",
+        "金额",
+        "数值笔数"
+      ],
+      "rows": [
+        [
+          "总计",
+          "全部",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9
+            }
+          }
+        ],
+        [
+          "普通订单",
+          "已结算",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "普通订单",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "普通订单",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          }
+        ],
+        [
+          "普通订单",
+          "待结算",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "普通订单",
+                "and": {
+                  "column": 3,
+                  "equals": "待结算"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "普通订单",
+                "and": {
+                  "column": 3,
+                  "equals": "待结算"
+                }
+              }
+            }
+          }
+        ],
+        [
+          "退款",
+          "已处理",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "退款",
+                "and": {
+                  "column": 3,
+                  "equals": "已处理"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "退款",
+                "and": {
+                  "column": 3,
+                  "equals": "已处理"
+                }
+              }
+            }
+          }
+        ],
+        [
+          "退款",
+          "待处理",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "退款",
+                "and": {
+                  "column": 3,
+                  "equals": "待处理"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "退款",
+                "and": {
+                  "column": 3,
+                  "equals": "待处理"
+                }
+              }
+            }
+          }
+        ],
+        [
+          "免费样品",
+          "已结算",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "免费样品",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "免费样品",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          }
+        ],
+        [
+          "未出现",
+          "已结算",
+          {
+            "formula": {
+              "function": "SUM",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "未出现",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          },
+          {
+            "formula": {
+              "function": "COUNT",
+              "source_sheet": "明细 北仓",
+              "column": 4,
+              "start_row": 2,
+              "end_row": 9,
+              "where": {
+                "column": 2,
+                "equals": "未出现",
+                "and": {
+                  "column": 3,
+                  "equals": "已结算"
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "column_number_formats": [
+        null,
+        null,
+        "0.00",
+        "0"
+      ],
+      "column_widths": [
+        18,
+        16,
+        16,
+        16
+      ]
+    }
+  ]
+}

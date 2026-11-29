@@ -112,13 +112,19 @@ const AggregateCell = z
     formula: z
       .object({
         function: z.enum(["SUM", "COUNT"]),
+        source_sheet: z
+          .string()
+          .min(1)
+          .max(31)
+          .optional()
+          .describe("Exact declared worksheet name, including case. Omit to use the current worksheet."),
         column: z
           .number()
           .int()
           .min(1)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
           .describe(
-            "One-based source column: 1=A, 2=B, 3=C. Source cells must be literal numbers or blanks in this worksheet.",
+            "One-based source column: 1=A, 2=B, 3=C. Source cells must be literal numbers or blanks in the selected worksheet.",
           ),
         start_row: z
           .number()
@@ -130,13 +136,14 @@ const AggregateCell = z
           .int()
           .min(2)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
-          .describe("Inclusive Excel row; must be at least start_row and strictly above this formula cell."),
-        where: TextEqualityCondition
-          .extend({
-            and: TextEqualityCondition.optional()
-              .describe("A second literal text equality condition; both conditions must match the same row."),
-          })
-          .optional(),
+          .describe(
+            "Inclusive Excel row within the selected source worksheet data. Same-sheet ranges must end strictly above this formula cell.",
+          ),
+        where: TextEqualityCondition.extend({
+          and: TextEqualityCondition.optional().describe(
+            "A second literal text equality condition; both conditions must match the same row.",
+          ),
+        }).optional(),
       })
       .strict(),
   })
@@ -153,17 +160,20 @@ function aggregateConditions(formula: z.output<typeof AggregateCell>["formula"])
 }
 
 function aggregateFormula(value: z.output<typeof AggregateCell>): string {
-  const { function: operation, column, start_row, end_row } = value.formula
+  const { function: operation, source_sheet, column, start_row, end_row } = value.formula
+  const prefix = source_sheet === undefined ? "" : `'${source_sheet.replaceAll("'", "''")}'!`
   const letter = String.fromCharCode(64 + column)
-  const range = `${letter}${start_row}:${letter}${end_row}`
+  const range = `${prefix}${letter}${start_row}:${letter}${end_row}`
   const conditions = aggregateConditions(value.formula)
   if (conditions.length === 0) return `${operation}(${range})`
-  const selection = conditions.map((condition) => {
-    const matchColumn = String.fromCharCode(64 + condition.column)
-    const matchRange = `${matchColumn}${start_row}:${matchColumn}${end_row}`
-    const literal = condition.equals.replaceAll('"', '""')
-    return `--(${matchRange}="${literal}")`
-  }).join(",")
+  const selection = conditions
+    .map((condition) => {
+      const matchColumn = String.fromCharCode(64 + condition.column)
+      const matchRange = `${prefix}${matchColumn}${start_row}:${matchColumn}${end_row}`
+      const literal = condition.equals.replaceAll('"', '""')
+      return `--(${matchRange}="${literal}")`
+    })
+    .join(",")
   // Native element-wise conversion preserves blank positions; COUNT includes
   // numeric zero while excluding blanks. The native engine does all arithmetic.
   return `SUMPRODUCT(${selection},${operation === "SUM" ? `N(${range})` : `--ISNUMBER(${range})`})`
@@ -232,62 +242,7 @@ export const AuthorOfficeSpreadsheetInput = z
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
-                return
               }
-              row.forEach((value, columnIndex) => {
-                if (!isAggregateCell(value)) return
-                const formula = value.formula
-                const field = ["rows", index, columnIndex, "formula"]
-                if (formula.column > sheet.columns.length) {
-                  ctx.addIssue({
-                    code: "custom",
-                    path: [...field, "column"],
-                    message: "formula column must belong to this worksheet",
-                  })
-                  return
-                }
-                if (formula.end_row < formula.start_row || formula.end_row >= index + 2) {
-                  ctx.addIssue({
-                    code: "custom",
-                    path: [...field, "end_row"],
-                    message: "formula range must be ordered and strictly above its cell",
-                  })
-                  return
-                }
-                const conditions = aggregateConditions(formula)
-                const invalidColumn = conditions.findIndex((condition) => condition.column > sheet.columns.length)
-                if (invalidColumn >= 0) {
-                  ctx.addIssue({
-                    code: "custom",
-                    path: [...field, "where", ...(invalidColumn === 1 ? ["and"] : []), "column"],
-                    message: "formula condition column must belong to this worksheet",
-                  })
-                  return
-                }
-                for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
-                  const source = sheet.rows[sourceRow - 2]?.[formula.column - 1]
-                  if (source !== null && typeof source !== "number") {
-                    ctx.addIssue({
-                      code: "custom",
-                      path: field,
-                      message: "formula range must contain only literal numbers or blanks",
-                    })
-                    break
-                  }
-                  const invalidMatch = conditions.findIndex((condition) => {
-                    const match = sheet.rows[sourceRow - 2]?.[condition.column - 1]
-                    return match !== null && typeof match !== "string"
-                  })
-                  if (invalidMatch >= 0) {
-                    ctx.addIssue({
-                      code: "custom",
-                      path: [...field, "where", ...(invalidMatch === 1 ? ["and"] : [])],
-                      message: "formula condition range must contain only literal text or blanks",
-                    })
-                    break
-                  }
-                }
-              })
             })
           }),
       )
@@ -298,6 +253,84 @@ export const AuthorOfficeSpreadsheetInput = z
   .superRefine((plan, ctx) => {
     if (new Set(plan.sheets.map((sheet) => sheet.name.toLowerCase())).size !== plan.sheets.length)
       ctx.addIssue({ code: "custom", path: ["sheets"], message: "sheet names must be unique" })
+    plan.sheets.forEach((sheet, sheetIndex) => {
+      sheet.rows.forEach((row, index) => {
+        if (row.length !== sheet.columns.length) return
+        row.forEach((value, columnIndex) => {
+          if (!isAggregateCell(value)) return
+          const formula = value.formula
+          const field = ["sheets", sheetIndex, "rows", index, columnIndex, "formula"]
+          const source =
+            formula.source_sheet === undefined
+              ? sheet
+              : plan.sheets.find((candidate) => candidate.name === formula.source_sheet)
+          if (!source) {
+            ctx.addIssue({
+              code: "custom",
+              path: [...field, "source_sheet"],
+              message: "formula source_sheet must exactly match a declared worksheet name",
+            })
+            return
+          }
+          if (formula.column > source.columns.length) {
+            ctx.addIssue({
+              code: "custom",
+              path: [...field, "column"],
+              message: "formula column must belong to the source worksheet",
+            })
+            return
+          }
+          if (
+            formula.end_row < formula.start_row ||
+            formula.end_row > source.rows.length + 1 ||
+            (source === sheet && formula.end_row >= index + 2)
+          ) {
+            ctx.addIssue({
+              code: "custom",
+              path: [...field, "end_row"],
+              message:
+                source === sheet
+                  ? "formula range must be ordered and strictly above its cell"
+                  : "formula range must be ordered and within the source worksheet data rows",
+            })
+            return
+          }
+          const conditions = aggregateConditions(formula)
+          const invalidColumn = conditions.findIndex((condition) => condition.column > source.columns.length)
+          if (invalidColumn >= 0) {
+            ctx.addIssue({
+              code: "custom",
+              path: [...field, "where", ...(invalidColumn === 1 ? ["and"] : []), "column"],
+              message: "formula condition column must belong to the source worksheet",
+            })
+            return
+          }
+          for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
+            const numeric = source.rows[sourceRow - 2]?.[formula.column - 1]
+            if (numeric !== null && typeof numeric !== "number") {
+              ctx.addIssue({
+                code: "custom",
+                path: field,
+                message: "formula range must contain only literal numbers or blanks",
+              })
+              break
+            }
+            const invalidMatch = conditions.findIndex((condition) => {
+              const match = source.rows[sourceRow - 2]?.[condition.column - 1]
+              return match !== null && typeof match !== "string"
+            })
+            if (invalidMatch >= 0) {
+              ctx.addIssue({
+                code: "custom",
+                path: [...field, "where", ...(invalidMatch === 1 ? ["and"] : [])],
+                message: "formula condition range must contain only literal text or blanks",
+              })
+              break
+            }
+          }
+        })
+      })
+    })
   })
 export const AuthorOfficeInput = z.discriminatedUnion("profile", [
   AuthorOfficeDocumentInput,
@@ -582,12 +615,16 @@ export async function authorOfficeArtifact(input: Operation) {
           commands.push({ command: "add", parent: "/body", type: "p", props })
         }
       } else {
+        // Declare every worksheet before writing formulas, including references
+        // to sheets later in the plan. Only native evaluation calculates values.
         plan.sheets.forEach((sheet, index) => {
           commands.push(
             index === 0
               ? { command: "set", path: "/Sheet1", props: { name: sheet.name } }
               : { command: "add", parent: "/", type: "sheet", props: { name: sheet.name } },
           )
+        })
+        plan.sheets.forEach((sheet) => {
           const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
           rows.forEach((row, rowIndex) =>
             row.forEach((value, columnIndex) => {

@@ -78,7 +78,7 @@ test.each([
   {
     formula: { function: "SUM", column: 3, start_row: 2, end_row: 2 },
     field: ["column"],
-    message: "formula column must belong to this worksheet",
+    message: "formula column must belong to the source worksheet",
     source: 15.2,
   },
   {
@@ -226,7 +226,7 @@ test("an out-of-sheet condition column returns its precise field error", () => {
         {
           code: "custom",
           path: ["sheets", 0, "rows", 1, 2, "formula", "where", "column"],
-          message: "formula condition column must belong to this worksheet",
+          message: "formula condition column must belong to the source worksheet",
         },
       ],
     },
@@ -345,6 +345,7 @@ test("a strict-provider single condition materializes its optional placeholder a
   cell.formula.where = { column: 1, equals: "退款" }
   const provider = structuredClone(single)
   ;(provider.sheets[0]!.rows[2]![3] as { formula: { where: Record<string, unknown> } }).formula.where.and = null
+  ;(provider.sheets[0]!.rows[2]![3] as { formula: Record<string, unknown> }).formula.source_sheet = null
   expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(single)
 })
 
@@ -353,7 +354,7 @@ test("a second condition outside the sheet returns its exact column error", () =
   ;(plan.sheets[0]!.rows[2]![3] as { formula: { where: { and: { column: number } } } }).formula.where.and.column = 5
   expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
     code: "custom", path: ["sheets", 0, "rows", 2, 3, "formula", "where", "and", "column"],
-    message: "formula condition column must belong to this worksheet",
+    message: "formula condition column must belong to the source worksheet",
   }] } })
 })
 
@@ -420,3 +421,133 @@ test.each([
     })
   },
 )
+
+const crossSheetPlan = {
+  profile: "office.spreadsheet@1",
+  filename: "跨表.xlsx",
+  locale: "zh-CN",
+  sheets: [
+    {
+      name: "汇总",
+      columns: ["金额", "数值笔数"],
+      rows: [
+        [
+          {
+            formula: {
+              function: "SUM",
+              source_sheet: "明细 北'仓",
+              column: 3,
+              start_row: 2,
+              end_row: 3,
+              where: { column: 1, equals: "退款", and: { column: 2, equals: "已处理" } },
+            },
+          },
+          { formula: { function: "COUNT", source_sheet: "明细 北'仓", column: 3, start_row: 2, end_row: 3 } },
+        ],
+      ],
+    },
+    {
+      name: "明细 北'仓",
+      columns: ["类型", "状态", "金额"],
+      rows: [
+        ["退款", "已处理", -4.85],
+        ["退款", null, null],
+      ],
+    },
+  ],
+}
+
+test("top-of-sheet aggregates retain an exact later worksheet reference and both source conditions", () => {
+  expect(AuthorOfficeSpreadsheetInput.parse(crossSheetPlan)).toEqual(crossSheetPlan)
+})
+
+test("an explicit current worksheet retains its earlier-range contract", () => {
+  const plan = structuredClone(twoConditionPlan)
+  ;(plan.sheets[0]!.rows[2]![3] as { formula: Record<string, unknown> }).formula.source_sheet = "状态"
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each([
+  {
+    change: { source_sheet: "明细 北仓" },
+    field: ["source_sheet"],
+    message: "formula source_sheet must exactly match a declared worksheet name",
+  },
+  {
+    change: { source_sheet: "汇总" },
+    field: ["column"],
+    message: "formula column must belong to the source worksheet",
+  },
+  {
+    change: { source_sheet: "汇总", column: 1 },
+    field: ["end_row"],
+    message: "formula range must be ordered and strictly above its cell",
+  },
+  { change: { column: 4 }, field: ["column"], message: "formula column must belong to the source worksheet" },
+  {
+    change: { end_row: 4 },
+    field: ["end_row"],
+    message: "formula range must be ordered and within the source worksheet data rows",
+  },
+  {
+    change: { start_row: 3, end_row: 2 },
+    field: ["end_row"],
+    message: "formula range must be ordered and within the source worksheet data rows",
+  },
+  {
+    change: { where: { column: 4, equals: "退款" } },
+    field: ["where", "column"],
+    message: "formula condition column must belong to the source worksheet",
+  },
+  {
+    change: { where: { column: 1, equals: "退款", and: { column: 4, equals: "已处理" } } },
+    field: ["where", "and", "column"],
+    message: "formula condition column must belong to the source worksheet",
+  },
+])("a cross-sheet source returns its precise field error: $message, $field", ({ change, field, message }) => {
+  const plan = structuredClone(crossSheetPlan)
+  Object.assign((plan.sheets[0]!.rows[0]![0] as { formula: Record<string, unknown> }).formula, change)
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "custom",
+          path: ["sheets", 0, "rows", 0, 0, "formula", ...field],
+          message,
+        },
+      ],
+    },
+  })
+})
+
+test.each([
+  { column: 2, value: "15.20", field: [], message: "formula range must contain only literal numbers or blanks" },
+  {
+    column: 1,
+    value: true,
+    field: ["where", "and"],
+    message: "formula condition range must contain only literal text or blanks",
+  },
+  {
+    column: 0,
+    value: 42,
+    field: ["where"],
+    message: "formula condition range must contain only literal text or blanks",
+  },
+  {
+    column: 2,
+    value: { formula: { function: "SUM", column: 3, start_row: 2, end_row: 2 } },
+    field: [],
+    message: "formula range must contain only literal numbers or blanks",
+  },
+])("cross-sheet source values return their literal contract: $message, $value", ({ column, value, field, message }) => {
+  const plan = structuredClone(crossSheetPlan)
+  ;(plan.sheets[1]!.rows[1] as unknown[])[column] = value
+  const parsed = AuthorOfficeSpreadsheetInput.safeParse(plan)
+  expect(parsed.success).toBe(false)
+  expect(parsed.error?.issues).toEqual([
+    { code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", ...field], message },
+    ...(column === 2 ? [{ code: "custom", path: ["sheets", 0, "rows", 0, 1, "formula"], message }] : []),
+  ])
+})

@@ -1,0 +1,647 @@
+{
+  "source": {
+    "sha": "316216bf9acb744f6bed50565218fa2473bf5c03229c052f725009ddb45c0102",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/316216bf9acb744f6bed50565218fa2473bf5c03229c052f725009ddb45c0102.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5751,
+    "filename": "北仓跨表结算核验.xlsx"
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "sheets": [
+        {
+          "name": "明细 北仓",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "记录编号",
+                "B1": "类型",
+                "C1": "状态",
+                "D1": "金额"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "N01",
+                "B2": "普通订单",
+                "C2": "已结算",
+                "D2": "15.2"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "N02",
+                "B3": "退款",
+                "C3": "已处理",
+                "D3": "-4.85"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "N03",
+                "B4": "免费样品",
+                "C4": "已结算",
+                "D4": "0"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "N04",
+                "B5": "普通订单",
+                "C5": "待结算",
+                "D5": "6.35"
+              }
+            },
+            {
+              "row": 6,
+              "cells": {
+                "A6": "N05",
+                "B6": "退款",
+                "C6": "待处理",
+                "D6": "-1.15"
+              }
+            },
+            {
+              "row": 7,
+              "cells": {
+                "A7": "N06",
+                "B7": "普通订单",
+                "C7": "已结算",
+                "D7": "2.1"
+              }
+            },
+            {
+              "row": 8,
+              "cells": {
+                "A8": "N07",
+                "B8": "普通订单",
+                "C8": "已结算"
+              }
+            },
+            {
+              "row": 9,
+              "cells": {
+                "A9": "N08",
+                "B9": "退款",
+                "C9": "已处理",
+                "D9": "0"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "记录编号",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "类型",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "状态",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "金额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "N01",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D2",
+              "value": "15.2",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A3",
+              "value": "N02",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "已处理",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D3",
+              "value": "-4.85",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A4",
+              "value": "N03",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "免费样品",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D4",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A5",
+              "value": "N04",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "待结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D5",
+              "value": "6.35",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A6",
+              "value": "N05",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B6",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C6",
+              "value": "待处理",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D6",
+              "value": "-1.15",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A7",
+              "value": "N06",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B7",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C7",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D7",
+              "value": "2.1",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A8",
+              "value": "N07",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B8",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C8",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A9",
+              "value": "N08",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B9",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C9",
+              "value": "已处理",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D9",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            }
+          ]
+        },
+        {
+          "name": "核验汇总",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "类型",
+                "B1": "状态",
+                "C1": "金额",
+                "D1": "数值笔数"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "总计",
+                "B2": "全部",
+                "C2": "17.65",
+                "D2": "7"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "普通订单",
+                "B3": "已结算",
+                "C3": "17.3",
+                "D3": "2"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "普通订单",
+                "B4": "待结算",
+                "C4": "6.35",
+                "D4": "1"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "退款",
+                "B5": "已处理",
+                "C5": "-4.85",
+                "D5": "2"
+              }
+            },
+            {
+              "row": 6,
+              "cells": {
+                "A6": "退款",
+                "B6": "待处理",
+                "C6": "-1.15",
+                "D6": "1"
+              }
+            },
+            {
+              "row": 7,
+              "cells": {
+                "A7": "免费样品",
+                "B7": "已结算",
+                "C7": "0",
+                "D7": "1"
+              }
+            },
+            {
+              "row": 8,
+              "cells": {
+                "A8": "未出现",
+                "B8": "已结算",
+                "C8": "0",
+                "D8": "0"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "类型",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "状态",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "金额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "数值笔数",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "总计",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "全部",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "17.65",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUM('明细 北仓'!D2:D9)",
+              "computedValue": "17.65",
+              "cachedValue": "17.65",
+              "evaluated": true
+            },
+            {
+              "address": "D2",
+              "value": "7",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "COUNT('明细 北仓'!D2:D9)",
+              "computedValue": "7",
+              "cachedValue": "7",
+              "evaluated": true
+            },
+            {
+              "address": "A3",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "17.3",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "17.3",
+              "cachedValue": "17.3",
+              "evaluated": true
+            },
+            {
+              "address": "D3",
+              "value": "2",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "2",
+              "cachedValue": "2",
+              "evaluated": true
+            },
+            {
+              "address": "A4",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "待结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "6.35",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "6.35",
+              "cachedValue": "6.35",
+              "evaluated": true
+            },
+            {
+              "address": "D4",
+              "value": "1",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "1",
+              "cachedValue": "1",
+              "evaluated": true
+            },
+            {
+              "address": "A5",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "已处理",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "-4.85",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "-4.85",
+              "cachedValue": "-4.85",
+              "evaluated": true
+            },
+            {
+              "address": "D5",
+              "value": "2",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "2",
+              "cachedValue": "2",
+              "evaluated": true
+            },
+            {
+              "address": "A6",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B6",
+              "value": "待处理",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C6",
+              "value": "-1.15",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "-1.15",
+              "cachedValue": "-1.15",
+              "evaluated": true
+            },
+            {
+              "address": "D6",
+              "value": "1",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "1",
+              "cachedValue": "1",
+              "evaluated": true
+            },
+            {
+              "address": "A7",
+              "value": "免费样品",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B7",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C7",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "0",
+              "cachedValue": "0",
+              "evaluated": true
+            },
+            {
+              "address": "D7",
+              "value": "1",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "1",
+              "cachedValue": "1",
+              "evaluated": true
+            },
+            {
+              "address": "A8",
+              "value": "未出现",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B8",
+              "value": "已结算",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C8",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+              "computedValue": "0",
+              "cachedValue": "0",
+              "evaluated": true
+            },
+            {
+              "address": "D8",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+              "computedValue": "0",
+              "cachedValue": "0",
+              "evaluated": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "inspection": {
+    "entryCount": 11,
+    "uncompressedBytes": 13600,
+    "sheetCount": 2
+  },
+  "profile": "office.spreadsheet@1",
+  "next": "Validate this exact source URL before delivery."
+}

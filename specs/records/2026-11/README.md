@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [跨表原生汇总](2026-11-29-cross-sheet-aggregates.md)
 - [PDF密码解锁](2026-11-29-pdf-password-unlock.md)
 - [PDF原文语义映射](2026-11-29-pdf-unicode-export.md)
 - [PDF文档内查找](2026-11-29-pdf-document-find.md)

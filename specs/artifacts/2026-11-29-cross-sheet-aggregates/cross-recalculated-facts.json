@@ -1,0 +1,92 @@
+{
+  "status": "passed",
+  "label": "cross-recalculated",
+  "engine": "OfficeCLI1.0.158 / five managed files verified",
+  "nativeFormulaCells": [
+    {
+      "cell": "C2",
+      "computed": "18.65",
+      "formula": "SUM('明细 北''仓'!D2:D9)",
+      "evaluated": true
+    },
+    {
+      "cell": "D2",
+      "computed": "7",
+      "formula": "COUNT('明细 北''仓'!D2:D9)",
+      "evaluated": true
+    },
+    {
+      "cell": "C3",
+      "computed": "24.65",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"普通订单\"),--('明细 北''仓'!C2:C9=\"已结算\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D3",
+      "computed": "3",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"普通订单\"),--('明细 北''仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "C4",
+      "computed": "0",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"普通订单\"),--('明细 北''仓'!C2:C9=\"待结算\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D4",
+      "computed": "0",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"普通订单\"),--('明细 北''仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "C5",
+      "computed": "-4.85",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"退款\"),--('明细 北''仓'!C2:C9=\"已处理\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D5",
+      "computed": "2",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"退款\"),--('明细 北''仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "C6",
+      "computed": "-1.15",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"退款\"),--('明细 北''仓'!C2:C9=\"待处理\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D6",
+      "computed": "1",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"退款\"),--('明细 北''仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "C7",
+      "computed": "0.00",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"免费样品\"),--('明细 北''仓'!C2:C9=\"已结算\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D7",
+      "computed": "1",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"免费样品\"),--('明细 北''仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "C8",
+      "computed": "0",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"未出现\"),--('明细 北''仓'!C2:C9=\"已结算\"),N('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    },
+    {
+      "cell": "D8",
+      "computed": "0",
+      "formula": "SUMPRODUCT(--('明细 北''仓'!B2:B9=\"未出现\"),--('明细 北''仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北''仓'!D2:D9))",
+      "evaluated": true
+    }
+  ],
+  "oracle": "Decimal over original CSV; checker never writes computed values to workbook"
+}

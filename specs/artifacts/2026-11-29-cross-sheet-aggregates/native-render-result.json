@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "version": "157.0.8103.38",
+  "playwright_version": "1.59.1",
+  "node_version": "25.7.0",
+  "renders": [
+    {
+      "name": "office-unit-1.png",
+      "width": 574,
+      "height": 271
+    },
+    {
+      "name": "office-unit-2.png",
+      "width": 574,
+      "height": 248
+    }
+  ]
+}

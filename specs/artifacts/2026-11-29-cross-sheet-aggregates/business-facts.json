@@ -1,0 +1,351 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hnlUIys9Rh8ZO8sD1qlr",
+  "messages": 12,
+  "finish": "stop",
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    }
+  ],
+  "source": {
+    "sha": "316216bf9acb744f6bed50565218fa2473bf5c03229c052f725009ddb45c0102",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/316216bf9acb744f6bed50565218fa2473bf5c03229c052f725009ddb45c0102.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5751,
+    "filename": "北仓跨表结算核验.xlsx"
+  },
+  "sourceRows": 8,
+  "numericAmounts": 7,
+  "netAmount": "17.65",
+  "nativeFormulaCells": [
+    {
+      "address": "C2",
+      "formula": "SUM('明细 北仓'!D2:D9)",
+      "computedValue": "17.65",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D2",
+      "formula": "COUNT('明细 北仓'!D2:D9)",
+      "computedValue": "7",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C3",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "17.30",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D3",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "2",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C4",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "6.35",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D4",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C5",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "-4.85",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D5",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "2",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C6",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "-1.15",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D6",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C7",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "0.00",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D7",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "C8",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "0",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "D8",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "0",
+      "numberFormat": "0",
+      "evaluated": true
+    }
+  ],
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/316216bf9acb744f6bed50565218fa2473bf5c03229c052f725009ddb45c0102.xlsx",
+      "name": "北仓跨表结算核验.xlsx",
+      "bytes": 5751,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4db6160dd80584cf54f39b33906aa0bf0ee22538c3feb1b25a132940a928d98b.pdf",
+      "name": "final-preview.pdf",
+      "bytes": 155612,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/a9952c157bc012e37a41b82ba9f280dcd22a973c13afc96c3daa6ba35e7fe062.png",
+      "name": "final-page-1.png",
+      "bytes": 25290,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5783a4f63bb1e113551c97450fb8bc7e40c0b6cf7878eb6e1fd10e5b8a8ac1c.png",
+      "name": "final-page-2.png",
+      "bytes": 21845,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    }
+  ],
+  "downloads": [
+    {
+      "name": "北仓跨表结算核验.xlsx",
+      "bytes": 5751,
+      "equalsCanonicalPublishedBytes": true
+    },
+    {
+      "name": "北仓跨表结算核验-preview.pdf",
+      "bytes": 155612,
+      "equalsCanonicalPublishedBytes": true
+    }
+  ],
+  "sourceSheetDeclarations": [
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "description": "Exact declared worksheet name, including case. Omit to use the current worksheet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 31
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  ],
+  "baselineConversation": "exact six messages",
+  "originalInput": "exact 271 bytes",
+  "workbook": "independent openpyxl source, two sheets, native formula identities, types, precision and widths",
+  "pdfPages": 2,
+  "preservedCodeFiles": 3,
+  "dependencies": "four package/lock baseline bytes"
+}

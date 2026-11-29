@@ -124,7 +124,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               "原生汇总",
               "分类汇总",
               "原文匹配",
-              "类型状态",
+              "类型 状'态",
+              "跨表汇总",
             ])
             expect(sheets[0]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
@@ -284,6 +285,33 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             }
             expect(combined.find((cell) => cell.address === "G16")).toMatchObject({ value: "17.65", computedValue: "17.65", formula: "SUM(D2:D9)", evaluated: true })
             expect(combined.find((cell) => cell.address === "H16")).toMatchObject({ value: "7", computedValue: "7", formula: "COUNT(D2:D9)", evaluated: true })
+            const crossSheet = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[7]!.cells
+            for (const [row, category, status, amount, count] of [
+              [2, "全部", "全部", "17.65", "7"],
+              [3, "普通订单", "已结算", "17.3", "2"],
+              [4, "普通订单", "待结算", "6.35", "1"],
+              [5, "退款", "已处理", "-4.85", "2"],
+              [6, "退款", "待处理", "-1.15", "1"],
+              [7, "免费样品", "已结算", "0", "1"],
+              [8, "未出现", "已结算", "0", "0"],
+            ] as const) {
+              for (const [column, value, operation, conversion, numberFormat] of [
+                ["C", amount, "SUM", "N('类型 状''态'!D2:D9)", "0.00"],
+                ["D", count, "COUNT", "--ISNUMBER('类型 状''态'!D2:D9)", "0"],
+              ])
+                expect(crossSheet.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
+                  address: `${column}${row}`,
+                  value,
+                  computedValue: value,
+                  type: "Number",
+                  evaluated: true,
+                  numberFormat,
+                  formula:
+                    row === 2
+                      ? `${operation}('类型 状''态'!D2:D9)`
+                      : `SUMPRODUCT(--('类型 状''态'!B2:B9="${category}"),--('类型 状''态'!C2:C9="${status}"),${conversion})`,
+                })
+            }
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {
               const receipt = OfficeValidationReceiptPayload.parse(
