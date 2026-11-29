@@ -475,6 +475,10 @@ and resource identity remain subject to the existing attachment verification.
 The PDF publication branch retains its declared PDF contract.
 History preserves its existing image, PDF and media presentation priority,
 including SVG images, before choosing decodable text for other file types.
+The generic stored-attachment Dialog uses the same FilePart image classifier
+before selecting decodable text. A declared SVG remains an image here even
+though its XML bytes are decodable; its existing safe display rendition and
+original-byte download keep their separate identities.
 FilePart and the user-image partition share one media classifier. An explicit
 MIME type's normalized essence selects the presentation; URL media suffixes
 apply only when that declaration is absent. Original filenames and MIME metadata
@@ -696,6 +700,13 @@ includes sharp's own source reading and does not classify the input as corrupt.
 Source stat and derived-cache publication errors retain their ordinary storage
 error contract. Upload continues to preserve raw bytes independently of image
 decodability, and original downloads remain the same verified resource.
+An expanded Media image uses the available workspace width instead of inheriting
+the compact Markdown image's 720-by-420 limit. Images retain intrinsic dimensions
+up to that width; tall images use the existing body's vertical scroll so their
+labels can be read at width, with the original header actions still visible.
+Inline media cards keep their compact overview; audio and video use their current
+presentation contracts.
+
 Image preview requests the canonical `image-display` representation through a
 shared URL helper, including when message MIME is absent. FilePart, the image
 gallery and the global preview host use that single mapping. Download reads the authenticated original,
@@ -1542,6 +1553,7 @@ Named actions use that same API-authorized preview entry in both Web and desktop
 hosts: it resolves the canonical reference and projects only the action's explicit
 filename into the current view and original-byte download. It never derives a
 filename from link prose or rewrites published metadata.
+
 The same pane retains one current action failure. Starting a download does not
 retire it; a current successful browser download handoff retires only an existing
 download failure. Successful draft export preserves an unresolved save conflict,

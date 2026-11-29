@@ -2212,6 +2212,15 @@ button.msg-source-chip .msg-source-chip__filename {
   margin: 0;
 }
 
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-image-trigger {
+  width: 100%;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-img {
+  max-width: 100%;
+  max-height: none;
+}
+
 .msg-artifact-media__caption {
   margin: var(--ui-gap-md) 0 0;
   color: var(--text-soft);

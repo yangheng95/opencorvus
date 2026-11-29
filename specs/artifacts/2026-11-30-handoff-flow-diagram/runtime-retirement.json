@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run288",
+      "originalExec": 87276,
+      "actualJoinChunk": "85fc04",
+      "actualExit": 0,
+      "port": 65109,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 17
+    },
+    {
+      "label": "run289",
+      "originalExec": 72767,
+      "actualJoinChunk": "fa67d4",
+      "actualExit": 0,
+      "port": 60930,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 2
+    }
+  ],
+  "modelStreams": 19,
+  "protectedRows": 7133,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "newArtifacts": 1,
+  "newArtifactID": "art_g0VcNvWY600C7ZrLt1RZ",
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldTaskCsvBytes": 59,
+  "naturalMessages": 97,
+  "initialMessages": 82,
+  "candidateBaselineMessages": 97,
+  "newCandidateBusinessRequests": 0,
+  "retainedProjectDeliverables": [
+    {
+      "path": "handoff_delivery_20261130/北仓交接包.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_delivery_20261130/交接说明.md",
+      "bytes": 4968
+    },
+    {
+      "path": "handoff_delivery_20261130/北仓交接包（复核版）.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_diagram_20261130/北仓核对流程.svg",
+      "bytes": 8800
+    }
+  ],
+  "retainedNativeDownloadCount": 6,
+  "screenshots": 9,
+  "transitionalScreenshots": 1,
+  "memory": {
+    "revision": 111,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "fourPackageInputsAndOctoberIndex": "exact original bytes",
+  "schemaVersion": 15,
+  "concurrentReleaseCommit": "b8bc58469c9039527094555b923bb683a2ca4fe4; already upstream; version and two unrelated fixture changes were committed by the other work, excluded from this batch",
+  "initialWorktreeStatusRows": 194,
+  "historicalUnrelatedStatusRows": 177
+}

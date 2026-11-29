@@ -1,0 +1,72 @@
+{
+  "status": "passed",
+  "messages": 97,
+  "baselineMessages": "exact all public objects",
+  "newBusinessRequests": 0,
+  "publishedArtifact": {
+    "id": "art_g0VcNvWY600C7ZrLt1RZ",
+    "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "messageID": "msg_g0VcNvTwI0085pfT5bJk",
+    "payload": {
+      "schemaVersion": "1",
+      "title": "北仓核对流程",
+      "renderer": "media@1",
+      "kind": "image",
+      "source": {
+        "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+        "mime": "image/svg+xml",
+        "size": 8800,
+        "filename": "北仓核对流程.svg"
+      },
+      "alt": "北仓核对工具流程图：CSV 输入经表头、金额与列数校验后暂存，全部通过再按类型累计并输出成功 JSON；错误分支显示退出码 2，注明退款、零金额、空金额和状态字段的实际处理。",
+      "caption": "依据当前 reconcile.py 与 README.md 绘制的独立 SVG；可展开查看文字与箭头。"
+    },
+    "timeCreated": 1795973916266,
+    "timeUpdated": 1795973916266
+  },
+  "source": {
+    "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+    "mime": "image/svg+xml",
+    "size": 8800,
+    "filename": "北仓核对流程.svg"
+  },
+  "originalSvgBytes": 8800,
+  "originalHttp": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/octet-stream",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "f7c7062f-acdc-4c7c-87eb-c2209a07a032",
+      "date": "Sun, 29 Nov 2026 17:53:01 GMT",
+      "content-length": "8800"
+    },
+    "bytes": 8800
+  },
+  "safeDisplay": {
+    "status": 200,
+    "mime": "image/webp",
+    "bytes": 213656,
+    "baselineBytes": "exact"
+  },
+  "nativeDownload": {
+    "before": [
+      "北仓核对流程.svg"
+    ],
+    "after": [
+      "北仓核对流程 (1).svg",
+      "北仓核对流程.svg"
+    ],
+    "newFiles": [
+      "北仓核对流程 (1).svg"
+    ]
+  },
+  "oldProjectDeliverables": 3,
+  "oldNativeDownloads": 4,
+  "visual": "nine native screenshots personally reviewed; first candidate expansion frame is transitional and excluded from settled outcome; top/bottom wide reading, image dialog/reader, original download and nested return focus observed"
+}

@@ -1,0 +1,29 @@
+    Finished `release` profile [optimized] target(s) in 0.07s
+[1/2] START test/server/attachment-image-display.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) image display reports its selected rendition's named failure and keeps the original readable [3293.87ms]
+(pass) image display selects verified SVG media and preserves original raster dimensions across suffixes [3820.17ms]
+
+ 2 pass
+ 0 fail
+ 30 expect() calls
+Ran 2 tests across 1 file. [9.92s]
+[1/2] DONE test/server/attachment-image-display.test.ts exit=0 duration=11.97s
+[2/2] START test/server/attachment-download.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) named downloads preserve each caller filename and the canonical original receipt [2825.05ms]
+(pass) a named passive original downloads with its media and variant combinations return their input error [1557.57ms]
+(pass) image generation reports its named HTTP failure while original bytes and storage failures retain their contracts [1329.12ms]
+(pass) image preview and thumbnail serve their raster profiles while preserving the canonical SVG [1227.51ms]
+(pass) canonical Office downloads preserve actual bytes, MIME and Unicode filenames over HTTP [1573.60ms]
+(pass) PDF stays inline and active SVG stays download-only with canonical names [1498.17ms]
+
+ 6 pass
+ 0 fail
+ 39 expect() calls
+Ran 6 tests across 1 file. [11.15s]
+[2/2] DONE test/server/attachment-download.test.ts exit=0 duration=11.53s

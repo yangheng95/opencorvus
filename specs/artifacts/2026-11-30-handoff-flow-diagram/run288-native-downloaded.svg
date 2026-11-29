@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1950" viewBox="0 0 1600 1950" role="img" aria-labelledby="title desc">
+  <title id="title">北仓核对流程</title>
+  <desc id="desc">依据当前 reconcile.py 与 README.md 绘制。CSV 依次经过表头检查、逐条读取、金额校验、列数检查和暂存，全部读完后按原始类型精确累计并输出 JSON。空金额或非法金额立即报错退出，不填零；退款保留符号，零金额计数，状态字段不参与处理。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#334155"/></marker>
+    <marker id="redarrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#B42318"/></marker>
+    <style>
+      text { font-family: 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; fill: #172B4D; font-size: 23px; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .small { font-size: 21px; }
+      .label { font-size: 20px; font-weight: 700; }
+      .box { fill: #FFFFFF; stroke: #64748B; stroke-width: 2; }
+      .error { fill: #FFF1F0; stroke: #B42318; stroke-width: 2; }
+      .flow { fill: none; stroke: #334155; stroke-width: 3; marker-end: url(#arrow); }
+      .fail { fill: none; stroke: #B42318; stroke-width: 3; marker-end: url(#redarrow); }
+      .red { fill: #B42318; }
+    </style>
+  </defs>
+  <rect width="1600" height="1950" fill="#F4F7FB"/>
+  <text x="80" y="65" font-size="40" font-weight="700">北仓核对流程</text>
+  <text x="80" y="105" class="small">当前代码的实际路径 · 静态代码交接图 · 未运行核对或测试</text>
+  <text x="1060" y="105" class="label red">红色分支：拒绝输入并退出</text>
+
+  <rect x="80" y="145" width="900" height="150" rx="16" class="box"/>
+  <text x="110" y="184" class="heading">1  实际输入：命令行指定的 CSV 文件</text>
+  <text x="110" y="219">python -B reconciliation_tool/reconcile.py &lt;CSV路径&gt;</text>
+  <text x="110" y="253" class="small">例如 settlement-review.csv 或 settlement-status.csv；非内置数据</text>
+  <text x="110" y="281" class="small">open：utf-8-sig（兼容 BOM）；csv.reader：strict=True</text>
+  <path d="M530 295 V330" class="flow"/>
+
+  <rect x="80" y="330" width="900" height="140" rx="16" class="box"/>
+  <text x="110" y="369" class="heading">2  表头检查 → 按名称定位列</text>
+  <text x="110" y="405">“记录编号”“类型”“金额”必须各出现一次，顺序可变</text>
+  <text x="110" y="439">可有额外列；“状态”不读取、不校验、不筛选、不分组</text>
+  <path d="M530 470 V510" class="flow"/>
+  <rect x="1060" y="330" width="460" height="140" rx="16" class="error"/>
+  <text x="1085" y="370" class="heading red">必需表头不符合要求</text>
+  <text x="1085" y="409">INPUT_ERROR</text>
+  <text x="1085" y="443" class="small">必需列缺失或重复</text>
+  <path d="M980 400 H1060" class="fail"/>
+
+  <rect x="80" y="510" width="900" height="135" rx="16" class="box"/>
+  <text x="110" y="549" class="heading">3  逐条读取记录</text>
+  <text x="110" y="585">跳过整条空行；记录起始物理行号包含前面的空行和引号内换行</text>
+  <text x="110" y="619" class="small">金额字段缺失时先取空字符串；“记录编号”不做逐条非空或去重检查</text>
+  <path d="M530 645 V685" class="flow"/>
+
+  <rect x="80" y="685" width="900" height="185" rx="16" class="box"/>
+  <text x="110" y="724" class="heading">4  parse_amount：先校验金额</text>
+  <text x="110" y="762">去除金额首尾空白 → 非空 → 格式匹配 → Decimal → 有限性检查</text>
+  <text x="110" y="800">允许正负号、小数、十进制科学计数法；零是合法金额</text>
+  <text x="110" y="838">拒绝空值、NaN、无穷、下划线及其他非法文本；不按零补齐</text>
+  <rect x="1060" y="685" width="460" height="185" rx="16" class="error"/>
+  <text x="1085" y="724" class="heading red">金额为空或非法</text>
+  <text x="1085" y="763">INVALID_AMOUNT</text>
+  <text x="1085" y="801">field = 金额；row = 起始物理行</text>
+  <text x="1085" y="839" class="small">空金额 message = 金额为空</text>
+  <path d="M980 778 H1060" class="fail"/>
+  <path d="M530 870 V910" class="flow"/>
+
+  <rect x="80" y="910" width="900" height="120" rx="16" class="box"/>
+  <text x="110" y="951" class="heading">5  再检查该记录列数是否与表头一致</text>
+  <text x="110" y="995">顺序不可颠倒：缺少金额时，可能先报金额错误而非列数错误</text>
+  <rect x="1060" y="910" width="460" height="120" rx="16" class="error"/>
+  <text x="1085" y="951" class="heading red">记录列数不一致</text>
+  <text x="1085" y="995">INPUT_ERROR，带 row</text>
+  <path d="M980 970 H1060" class="fail"/>
+  <path d="M530 1030 V1070" class="flow"/>
+
+  <rect x="80" y="1070" width="900" height="130" rx="16" class="box"/>
+  <text x="110" y="1110" class="heading">6  暂存（原始类型文本，Decimal 金额）</text>
+  <text x="110" y="1149">继续读取并校验下一条；不在这里输出部分结果</text>
+  <text x="110" y="1182" class="small">直到文件读完；全部记录通过后，才开始下方累计</text>
+  <path d="M80 1135 H35 V577 H80" class="flow"/>
+  <text transform="translate(23 1000) rotate(-90)" class="label">继续读取</text>
+  <path d="M530 1200 V1270" class="flow"/>
+  <text x="550" y="1243" class="label">文件读完（允许只有合法表头）</text>
+
+  <path d="M1520 400 H1560 V1140 H1290 V1180" class="fail"/>
+  <path d="M1520 778 H1560" fill="none" stroke="#B42318" stroke-width="3"/>
+  <path d="M1520 970 H1560" fill="none" stroke="#B42318" stroke-width="3"/>
+  <rect x="1060" y="1180" width="460" height="225" rx="16" class="error"/>
+  <text x="1085" y="1221" class="heading red">错误终点：main 返回 2</text>
+  <text x="1085" y="1262">stderr：单个错误 JSON</text>
+  <text x="1085" y="1298">stdout：无成功汇总</text>
+  <text x="1085" y="1334">立即中止，不处理后续记录</text>
+  <text x="1085" y="1371" class="small">不跳过错误记录，不输出部分总计</text>
+
+  <rect x="80" y="1270" width="900" height="175" rx="16" class="box"/>
+  <text x="110" y="1310" class="heading">7  按原始类型累计分组与总计</text>
+  <text x="110" y="1347">设置足够 Decimal 精度；按类型首次出现顺序分组，不合并不同写法</text>
+  <text x="110" y="1384">退款：直接累加原始符号，不自动取负；正数退款仍按正数计入</text>
+  <text x="110" y="1421">零金额：总记录数和组记录数均 +1，净额不变；不按状态排除记录</text>
+  <path d="M530 1445 V1490" class="flow"/>
+  <rect x="80" y="1490" width="900" height="175" rx="16" fill="#EAF7EF" stroke="#24764A" stroke-width="2"/>
+  <text x="110" y="1530" class="heading">8  成功终点：main 返回 0</text>
+  <text x="110" y="1564" class="small">stdout：单个 UTF-8 JSON；stderr：正常成功路径无输出</text>
+  <text x="110" y="1593" class="small">总结果：record_count / net_amount / groups</text>
+  <text x="110" y="1622" class="small">组内字段：type / record_count / net_amount；净额为两位小数字符串</text>
+  <text x="110" y="1651" class="small">先精确求和，再 ROUND_HALF_EVEN 舍入，不逐笔舍入</text>
+
+  <rect x="1060" y="1450" width="460" height="215" rx="16" fill="#FFF8E8" stroke="#A26B16" stroke-width="2"/>
+  <text x="1085" y="1489" class="heading">其他入口与读取错误</text>
+  <text x="1085" y="1525" class="small">文件／编码／CSV 语法错误：</text>
+  <text x="1085" y="1559" class="small">stderr INPUT_ERROR JSON，退出 2</text>
+  <text x="1085" y="1597" class="small">参数错误由 argparse 输出用法，</text>
+  <text x="1085" y="1631" class="small">退出 2（不是错误 JSON）</text>
+
+  <rect x="80" y="1710" width="1440" height="175" rx="16" fill="#E7EDF5"/>
+  <text x="110" y="1750" class="heading">交接边界与来源</text>
+  <text x="110" y="1787">空金额必须由业务提供真实原始金额及凭据，不得猜金额或自动填零；状态规则不在本工具实现范围内。</text>
+  <text x="110" y="1824" class="small">来源：reconciliation_tool/reconcile.py:12–60（读取／校验）、62–90（累计／格式化）、94–118（入口／退出）</text>
+  <text x="110" y="1858" class="small">reconciliation_tool/README.md:10–24；记录数不代表去重订单数；不推定币种、成本或利润。</text>
+  <text x="80" y="1922" class="small">独立 SVG · 内嵌文字与矢量箭头 · 无脚本、无外部资源 · 图示不构成一次新的运行或测试回执</text>
+</svg>

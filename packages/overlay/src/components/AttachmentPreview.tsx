@@ -6,7 +6,7 @@ import { attachmentDownloadFilename, type StoredAttachmentReference } from "../s
 import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
 import { t } from "../utils/i18n"
-import { FilePart } from "./FilePart"
+import { FilePart, isImageFilePart } from "./FilePart"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
@@ -65,7 +65,7 @@ export function AttachmentPreviewHost() {
   const label = () => reference()?.filename ?? attachmentPreviewState()?.label ?? ""
   const text = () => {
     const value = reference()
-    return !!value && isDecodableText(value.mime, value.filename)
+    return !!value && !isImageFilePart({ type: "file", ...value }) && isDecodableText(value.mime, value.filename)
   }
   const textRead = createResourceTextRead(() => {
     const value = reference()

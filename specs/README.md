@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [中文SVG交接流程图](records/2026-11/2026-11-30-handoff-flow-diagram.md)
 - [0.1.57 发布](records/2026-11/2026-11-30-release-0.1.57.md)
 
 - [附件下载文件名保真](records/2026-11/2026-11-30-attachment-download-name.md)

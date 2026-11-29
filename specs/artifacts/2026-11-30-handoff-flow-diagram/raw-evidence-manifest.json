@@ -1,0 +1,218 @@
+{
+  "members": [
+    {
+      "name": "checks.json",
+      "bytes": 1196
+    },
+    {
+      "name": "baseline-task-facts.json",
+      "bytes": 7059
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 2885
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1926
+    },
+    {
+      "name": "served-ui-facts.json",
+      "bytes": 156
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 704
+    },
+    {
+      "name": "retained-native-downloads.json",
+      "bytes": 1018
+    },
+    {
+      "name": "owned-diagram-directory.json",
+      "bytes": 202
+    },
+    {
+      "name": "run288-original.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run288-native-downloaded.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run289-native-downloaded.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run288-safe-display.webp",
+      "bytes": 213656
+    },
+    {
+      "name": "run289-safe-display.webp",
+      "bytes": 213656
+    },
+    {
+      "name": "run288-native-svg-facts.json",
+      "bytes": 66
+    },
+    {
+      "name": "run289-native-svg-facts.json",
+      "bytes": 186
+    },
+    {
+      "name": "run288-svg-download-before.json",
+      "bytes": 3
+    },
+    {
+      "name": "run289-svg-download-before.json",
+      "bytes": 31
+    },
+    {
+      "name": "run288-user-request.txt",
+      "bytes": 715
+    },
+    {
+      "name": "run288-scoped-tools.json",
+      "bytes": 133041
+    },
+    {
+      "name": "run288-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "run289-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "media-regression.log",
+      "bytes": 1534
+    },
+    {
+      "name": "overlay-build.log",
+      "bytes": 55282
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 3212
+    },
+    {
+      "name": "collect-baseline.py",
+      "bytes": 3015
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7293
+    },
+    {
+      "name": "facts-run288.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run288.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run288.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run288.json",
+      "bytes": 4114
+    },
+    {
+      "name": "facts-run289.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run289.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run289.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run289.json",
+      "bytes": 977
+    },
+    {
+      "name": "run288-diagram-delivery.jpg",
+      "bytes": 177717
+    },
+    {
+      "name": "run288-diagram-delivery-ax.txt",
+      "bytes": 32456
+    },
+    {
+      "name": "run288-expanded-diagram.jpg",
+      "bytes": 138285
+    },
+    {
+      "name": "run288-expanded-diagram-ax.txt",
+      "bytes": 32519
+    },
+    {
+      "name": "run288-svg-shown-as-source.jpg",
+      "bytes": 181038
+    },
+    {
+      "name": "run288-svg-shown-as-source-ax.txt",
+      "bytes": 42307
+    },
+    {
+      "name": "run289-expanded-diagram-top.jpg",
+      "bytes": 176427
+    },
+    {
+      "name": "run289-expanded-diagram-top-ax.txt",
+      "bytes": 31934
+    },
+    {
+      "name": "run289-expanded-diagram-top-settled.jpg",
+      "bytes": 209295
+    },
+    {
+      "name": "run289-expanded-diagram-top-settled-ax.txt",
+      "bytes": 31934
+    },
+    {
+      "name": "run289-expanded-diagram-bottom.jpg",
+      "bytes": 224709
+    },
+    {
+      "name": "run289-expanded-diagram-bottom-ax.txt",
+      "bytes": 486
+    },
+    {
+      "name": "run289-svg-image-dialog.jpg",
+      "bytes": 142072
+    },
+    {
+      "name": "run289-svg-image-dialog-ax.txt",
+      "bytes": 32539
+    },
+    {
+      "name": "run289-svg-image-reader.jpg",
+      "bytes": 190174
+    },
+    {
+      "name": "run289-svg-image-reader-ax.txt",
+      "bytes": 33196
+    },
+    {
+      "name": "run289-preview-return-focus.jpg",
+      "bytes": 176629
+    },
+    {
+      "name": "run289-preview-return-focus-ax.txt",
+      "bytes": 711
+    }
+  ],
+  "bytes": 2565463,
+  "identity": "every member compared with its original scratch bytes"
+}

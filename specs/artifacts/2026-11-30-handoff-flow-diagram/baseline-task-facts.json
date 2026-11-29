@@ -1,0 +1,130 @@
+{
+  "status": "passed",
+  "messages": 97,
+  "initialMessages": 82,
+  "finish": "stop",
+  "tools": {
+    "read": 5,
+    "capability_search": 1,
+    "bash": 3,
+    "apply_patch": 3,
+    "publish_interactive_artifact": 1
+  },
+  "allToolStates": "completed",
+  "publishedArtifact": {
+    "schemaVersion": "1",
+    "title": "北仓核对流程",
+    "content": {
+      "renderer": "media@1",
+      "kind": "image",
+      "source": {
+        "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+        "mime": "image/svg+xml",
+        "size": 8800,
+        "filename": "北仓核对流程.svg"
+      },
+      "alt": "北仓核对工具流程图：CSV 输入经表头、金额与列数校验后暂存，全部通过再按类型累计并输出成功 JSON；错误分支显示退出码 2，注明退款、零金额、空金额和状态字段的实际处理。",
+      "caption": "依据当前 reconcile.py 与 README.md 绘制的独立 SVG；可展开查看文字与箭头。"
+    }
+  },
+  "lastAnswer": "[下载北仓核对流程.svg（保留原文件名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n\n页面已提供流程图预览，可展开查看。图中包含输入、金额校验、暂存与累计分组、成功输出及错误退出，并明确：\n- 退款保留原始符号，零金额计入记录数。\n- 空金额报错退出，不自动填零。\n- 状态字段不读取、不筛选、不分组。\n\n仅创建了 `handoff_diagram_20261130/北仓核对流程.svg`；已检查 SVG 结构和文字边界估算，未运行核对或测试，未改动原文件或已有交接包，未安装依赖、委派或启动草稿。",
+  "svg": {
+    "bytes": 8800,
+    "dimensions": {
+      "width": "1600",
+      "height": "1950",
+      "viewBox": "0 0 1600 1950"
+    },
+    "textLabels": [
+      "北仓核对流程",
+      "当前代码的实际路径 · 静态代码交接图 · 未运行核对或测试",
+      "红色分支：拒绝输入并退出",
+      "1  实际输入：命令行指定的 CSV 文件",
+      "python -B reconciliation_tool/reconcile.py <CSV路径>",
+      "例如 settlement-review.csv 或 settlement-status.csv；非内置数据",
+      "open：utf-8-sig（兼容 BOM）；csv.reader：strict=True",
+      "2  表头检查 → 按名称定位列",
+      "“记录编号”“类型”“金额”必须各出现一次，顺序可变",
+      "可有额外列；“状态”不读取、不校验、不筛选、不分组",
+      "必需表头不符合要求",
+      "INPUT_ERROR",
+      "必需列缺失或重复",
+      "3  逐条读取记录",
+      "跳过整条空行；记录起始物理行号包含前面的空行和引号内换行",
+      "金额字段缺失时先取空字符串；“记录编号”不做逐条非空或去重检查",
+      "4  parse_amount：先校验金额",
+      "去除金额首尾空白 → 非空 → 格式匹配 → Decimal → 有限性检查",
+      "允许正负号、小数、十进制科学计数法；零是合法金额",
+      "拒绝空值、NaN、无穷、下划线及其他非法文本；不按零补齐",
+      "金额为空或非法",
+      "INVALID_AMOUNT",
+      "field = 金额；row = 起始物理行",
+      "空金额 message = 金额为空",
+      "5  再检查该记录列数是否与表头一致",
+      "顺序不可颠倒：缺少金额时，可能先报金额错误而非列数错误",
+      "记录列数不一致",
+      "INPUT_ERROR，带 row",
+      "6  暂存（原始类型文本，Decimal 金额）",
+      "继续读取并校验下一条；不在这里输出部分结果",
+      "直到文件读完；全部记录通过后，才开始下方累计",
+      "继续读取",
+      "文件读完（允许只有合法表头）",
+      "错误终点：main 返回 2",
+      "stderr：单个错误 JSON",
+      "stdout：无成功汇总",
+      "立即中止，不处理后续记录",
+      "不跳过错误记录，不输出部分总计",
+      "7  按原始类型累计分组与总计",
+      "设置足够 Decimal 精度；按类型首次出现顺序分组，不合并不同写法",
+      "退款：直接累加原始符号，不自动取负；正数退款仍按正数计入",
+      "零金额：总记录数和组记录数均 +1，净额不变；不按状态排除记录",
+      "8  成功终点：main 返回 0",
+      "stdout：单个 UTF-8 JSON；stderr：正常成功路径无输出",
+      "总结果：record_count / net_amount / groups",
+      "组内字段：type / record_count / net_amount；净额为两位小数字符串",
+      "先精确求和，再 ROUND_HALF_EVEN 舍入，不逐笔舍入",
+      "其他入口与读取错误",
+      "文件／编码／CSV 语法错误：",
+      "stderr INPUT_ERROR JSON，退出 2",
+      "参数错误由 argparse 输出用法，",
+      "退出 2（不是错误 JSON）",
+      "交接边界与来源",
+      "空金额必须由业务提供真实原始金额及凭据，不得猜金额或自动填零；状态规则不在本工具实现范围内。",
+      "来源：reconciliation_tool/reconcile.py:12–60（读取／校验）、62–90（累计／格式化）、94–118（入口／退出）",
+      "reconciliation_tool/README.md:10–24；记录数不代表去重订单数；不推定币种、成本或利润。",
+      "独立 SVG · 内嵌文字与矢量箭头 · 无脚本、无外部资源 · 图示不构成一次新的运行或测试回执"
+    ],
+    "nativeDownload": "exact original bytes"
+  },
+  "originalHttp": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/octet-stream",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "81920484-2214-4a36-a624-e7dc0af22d30",
+      "date": "Sun, 29 Nov 2026 17:43:16 GMT",
+      "content-length": "8800"
+    },
+    "bytes": 8800
+  },
+  "safeDisplay": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/webp",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "566ab22a-3782-406d-9261-be5fe4be1236",
+      "date": "Sun, 29 Nov 2026 17:43:16 GMT",
+      "content-length": "213656"
+    },
+    "bytes": 213656
+  },
+  "original82Messages": "exact all public objects"
+}

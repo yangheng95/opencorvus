@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "tests": {
+    "mediaDisplay": {
+      "tests": 2,
+      "assertions": 30
+    },
+    "originalDownloads": {
+      "tests": 6,
+      "assertions": 39
+    },
+    "totals": {
+      "tests": 8,
+      "assertions": 69
+    },
+    "originalExec": 32371,
+    "actualJoin": "10fa14",
+    "actualExit": 0
+  },
+  "overlayTypes": {
+    "originalExec": 4383,
+    "actualJoin": "111fd0",
+    "actualExit": 0
+  },
+  "nodeUiBuild": {
+    "originalExec": 37846,
+    "actualJoin": "e5da08",
+    "actualExit": 0,
+    "seconds": 73
+  },
+  "rendererSurface": "1 assignment /1 global",
+  "i18n": "2 locales /3467 keys",
+  "styles": "9479 references /269 tokens /60 stylesheets /434 application source files",
+  "documentation": "354 operations /26 groups /20 architecture documents",
+  "visual": "nine saved native screenshots personally reviewed; one first expansion frame transitional; stable width-based top/bottom reading, image dialog/reader and nested focus return passed",
+  "automation": "no UI automated tests added, modified or run",
+  "business": "real accurate streaming Sol task; no rerun of the north reconciliation program or its tests"
+}
