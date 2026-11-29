@@ -111,6 +111,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 sheets: [{
                   name: "原文",
                   columns: ["'编号", "金额", "类型", "单元格"],
+                  column_number_formats: [null, "0.00", null, "0.00"],
                   rows: [
                     ["'甲🙂乙", 12.45, "首引号", null],
                     ["''乙", -2.1, "双引号", true],
@@ -119,7 +120,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                     ["_x000D_", null, "字面编码", "\\r"],
                     ["'编号小计", null, "条件金额", { formula: { function: "SUM", column: 2, start_row: 2, end_row: 6,
                       where: { column: 1, equals: "'甲🙂乙" } } }],
-                    ["'记录总数", null, "记录数量", { formula: { function: "COUNTA", column: 1, start_row: 2, end_row: 6 } }],
+                    ["'记录总数", null, "记录数量", { formula: { function: "COUNTA", column: 1, start_row: 2, end_row: 6 }, number_format: "0" }],
                   ],
                 }],
               },
@@ -141,11 +142,11 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             expect(apostropheCells.find(cell => cell.address === "D3")).toMatchObject({ value: "TRUE", type: "Boolean" })
             expect(apostropheCells.find(cell => cell.address === "D4")).toMatchObject({ value: "FALSE", type: "Boolean" })
             expect(apostropheCells.find(cell => cell.address === "D7")).toMatchObject({
-              value: "12.45", type: "Number", computedValue: "12.45", evaluated: true,
+              value: "12.45", type: "Number", computedValue: "12.45", evaluated: true, numberFormat: "0.00",
               formula: "SUMPRODUCT(N(A2:A6=\"'甲🙂乙\")*N(B2:B6))",
             })
             expect(apostropheCells.find(cell => cell.address === "D8")).toMatchObject({
-              value: "5", type: "Number", computedValue: "5", evaluated: true, formula: "COUNTA(A2:A6)",
+              value: "5", type: "Number", computedValue: "5", evaluated: true, numberFormat: "0", formula: "COUNTA(A2:A6)",
             })
             const readContext: Tool.Context = {
               sessionID: session.id,

@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "publicBoundary": "previously unrecognized cell field now accepted without changing the original plan",
+  "nativeSource": "actual production author and original OOXML styles/values/formulas verified",
+  "bytes": 5121,
+  "cells": {
+    "B2": {
+      "value": "3",
+      "format": "0",
+      "selection": "cell override of 0.00 column"
+    },
+    "B3": {
+      "value": "10.35",
+      "format": "0.00",
+      "selection": "inherited column format"
+    }
+  },
+  "limits": [
+    "Backend package/contract check, not product visual acceptance.",
+    "Client Excel and exact CR/CRLF fidelity remain unverified or previously limited."
+  ]
+}

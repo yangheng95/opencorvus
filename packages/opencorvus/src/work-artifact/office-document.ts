@@ -33,6 +33,7 @@ const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
 const Text = officeXmlText().max(8_000)
+const OfficeNumberFormat = z.enum(["0", "0.00"])
 const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
@@ -161,12 +162,23 @@ const AggregateCell = z
         where: AggregateWhere.optional(),
       })
       .strict(),
+    number_format: OfficeNumberFormat.optional().describe(
+      "Display format for this aggregate cell: 0 for integers or 0.00 for two decimals. Overrides its column number format; omit to inherit the column format. Keeps the formula and computed precision unchanged.",
+    ),
   })
   .strict()
 const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null(), AggregateCell])
 
 function isAggregateCell(value: z.output<typeof Cell>): value is z.output<typeof AggregateCell> {
   return typeof value === "object" && value !== null
+}
+
+function spreadsheetCellNumberFormat(
+  value: z.output<typeof Cell>,
+  columnFormat: z.output<typeof OfficeNumberFormat> | null | undefined,
+) {
+  if (isAggregateCell(value)) return value.number_format ?? columnFormat ?? "General"
+  return typeof value === "number" ? columnFormat ?? "General" : "General"
 }
 
 function aggregateConditions(formula: z.output<typeof AggregateCell>["formula"]) {
@@ -234,7 +246,7 @@ export const AuthorOfficeSpreadsheetInput = z
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
             column_number_formats: z
-              .array(z.enum(["0", "0.00"]).nullable())
+              .array(OfficeNumberFormat.nullable())
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
@@ -677,6 +689,7 @@ export async function authorOfficeArtifact(input: Operation) {
             rows.forEach((row, rowIndex) =>
               row.forEach((value, columnIndex) => {
                 if (value === null || isAggregateCell(value) !== formulas) return
+                const numberFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
                 commands.push({
                   command: "set",
                   path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
@@ -690,11 +703,7 @@ export async function authorOfficeArtifact(input: Operation) {
                         }),
                     "font.size": "11pt",
                     ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
-                    ...(rowIndex > 0 &&
-                    (typeof value === "number" || isAggregateCell(value)) &&
-                    sheet.column_number_formats?.[columnIndex]
-                      ? { numberFormat: sheet.column_number_formats[columnIndex] }
-                      : {}),
+                    ...(numberFormat === "General" ? {} : { numberFormat }),
                   },
                 })
               }),
@@ -834,10 +843,7 @@ export async function authorOfficeArtifact(input: Operation) {
               const address = `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`
               const cell = cells.get(address)
               const formula = isAggregateCell(value) ? aggregateFormula(value) : undefined
-              const expectedFormat =
-                rowIndex > 0 && (typeof value === "number" || formula !== undefined)
-                  ? (sheet.column_number_formats?.[columnIndex] ?? "General")
-                  : "General"
+              const expectedFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
               if (
                 formula !== undefined &&
                 (cell?.formula !== formula ||

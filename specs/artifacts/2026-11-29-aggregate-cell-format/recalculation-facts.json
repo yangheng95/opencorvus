@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "scope": "owned copy changed C2 from 12.45 to 8.35 through the actual managed native tool; no host cache edits",
+  "nativeValues": {
+    "records": 3,
+    "settledAmount": 6.25,
+    "firstOriginalIdentifierAmount": 8.35
+  },
+  "source": "original source bytes retained",
+  "cacheContract": "native computed values verified; persisted cache is optional in the current author contract, and any emitted cache must match. No host cache writes.",
+  "numberFormats": {
+    "B2": "0",
+    "B3": "0.00",
+    "B4": "0.00"
+  },
+  "identifiers": "all original leading apostrophes and string types retained",
+  "limits": "The edited copy is private test output, not delivered or substituted for the reviewed canonical source."
+}

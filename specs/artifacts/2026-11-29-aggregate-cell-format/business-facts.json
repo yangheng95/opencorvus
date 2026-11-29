@@ -1,0 +1,54 @@
+{
+  "status": "passed",
+  "sessionID": "ses_h4SWQY9918PvtfWlxEKY",
+  "naturalMessages": 12,
+  "tools": {
+    "skill": 4,
+    "read": 2,
+    "work_artifact_author": 1,
+    "work_artifact_inspect": 1,
+    "work_artifact_validate": 1,
+    "work_artifact_deliver": 1
+  },
+  "finish": "stop",
+  "source": {
+    "sha": "58f97365e1fa881749216416f90e227582ecc3bd08d4c2d569fdc149ef2b16d0",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/58f97365e1fa881749216416f90e227582ecc3bd08d4c2d569fdc149ef2b16d0.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5325,
+    "filename": "交接编号格式核对.xlsx"
+  },
+  "preview": {
+    "sha": "9d770e98c91caf9f878c65dc46482389db278260b5123f53fc379a547bfef4d6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/9d770e98c91caf9f878c65dc46482389db278260b5123f53fc379a547bfef4d6.pdf",
+    "mime": "application/pdf",
+    "size": 123225,
+    "filename": "交接编号格式核对-preview.pdf"
+  },
+  "sourceText": "all original leading apostrophes, heading and formula-shaped identifiers retained in plan, native inspect and original OOXML",
+  "requestSchema": {
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "actualDeclarations": 11,
+    "aggregateCellFormats": [
+      "0",
+      "0.00"
+    ]
+  },
+  "numberFormats": {
+    "B2": "0",
+    "B3": "0.00",
+    "B4": "0.00"
+  },
+  "nativeAggregates": {
+    "records": 3,
+    "settledAmount": "10.35",
+    "firstOriginalIdentifierAmount": "12.45"
+  },
+  "downloads": "actual original UI XLSX and PDF downloads equal public canonical bytes",
+  "visual": "two final pages viewed in real expanded desktop UI; stable screenshots retained after intermediate captures",
+  "limits": [
+    "Exactly one author call produced mixed formats; no Microsoft Excel client acceptance is claimed.",
+    "Client Excel behavior, exact CR/CRLF fidelity and native SDK-internal save lines remain outside the verified result."
+  ]
+}

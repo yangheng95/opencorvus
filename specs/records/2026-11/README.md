@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [Excel 汇总单元格数值格式](2026-11-29-aggregate-cell-format.md)
 - [Excel 原文保真：换行与首引号](2026-11-29-spreadsheet-line-ending.md)
 - [Office 文本字符合同调查](2026-11-29-office-xml-text.md)
 - [代码复制的原生剪贴板闭环](2026-11-29-clipboard-native-roundtrip.md)

@@ -14,6 +14,14 @@ in the derived previews; do not replace whitespace with escape sequences.
 Charts, macros, external links, templates and editing existing workbooks are
 outside this profile.
 
+An aggregate cell can set `number_format` alongside `formula`: `"0"` displays
+integers and `"0.00"` displays two decimals. This overrides that cell's column
+format; omit it to inherit the column format. For a summary containing counts
+and amounts in the same result column, use `"0"` on count cells and `"0.00"`
+on amounts. Formatting changes display only, preserving the native formula and
+computed precision. For example:
+`{formula:{function:"COUNTA",column:1,start_row:2,end_row:4},number_format:"0"}`.
+
 For an arithmetic mean, use the same native aggregate object with
 `function: "AVERAGE"`. It includes numeric zero and negative values and skips
 true blank amounts. Without conditions it writes `AVERAGE(range)`; with one or

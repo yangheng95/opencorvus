@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "run": {
+    "label": "run264",
+    "originalExecHandle": 33356,
+    "joinedExitCode": 0,
+    "processID": 23272,
+    "port": 56562,
+    "listener": "retired",
+    "credentialsAndModelCatalog": "paired copies removed",
+    "streams": 14,
+    "terminal": "all EOF"
+  },
+  "protectedRows": 6704,
+  "protectedFiles": 23,
+  "oldArtifacts": 92,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 89,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 1,
+  "ownedInputRetirement": {
+    "status": "retired",
+    "filename": "交接编号.csv",
+    "initiallyAbsent": true,
+    "exactOriginalBytes": 93,
+    "identityImmediatelyBeforeRetirement": {
+      "fileID": "562949960199830",
+      "size": 93,
+      "mtimeNs": 1795950433033586000
+    },
+    "scope": "only the exclusive input created by this batch; original nine inputs and protected code checked separately"
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "real mixed-format workbook pages expanded, original UI XLSX/PDF downloads byte-verified, edited owned-copy native recalculation verified; own tab closed",
+  "limits": [
+    "Excel CR/CRLF remains a retained native 1.0.158 fidelity limitation; existing readback blocks publication.",
+    "Edited-copy persisted formula caches follow the existing optional cache contract; native computed results verified, no host cache writes.",
+    "No Microsoft Office client or all-font glyph parity is claimed."
+  ]
+}

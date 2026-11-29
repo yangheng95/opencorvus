@@ -19,6 +19,43 @@ function numericConditionPlan(operation: string, where: unknown) {
   }
 }
 
+function aggregateFormatPlan(format: unknown) {
+  return {
+    profile: "office.spreadsheet@1", filename: "混合格式.xlsx", locale: "zh-CN",
+    sheets: [
+      { name: "明细", columns: ["编号", "金额"], rows: [["A01", 12.45], ["A02", -2.1], ["A03", null]] },
+      { name: "汇总", columns: ["项目", "计算结果"], column_number_formats: [null, "0.00"], rows: [
+        ["记录数", { formula: { function: "COUNTA", source_sheet: "明细", column: 1, start_row: 2, end_row: 4 }, number_format: format }],
+        ["金额合计", { formula: { function: "SUM", source_sheet: "明细", column: 2, start_row: 2, end_row: 4 } }],
+      ] },
+    ],
+  }
+}
+
+test.each(["0", "0.00"])("aggregate cell %s format retains the complete original plan and column default", format => {
+  const plan = aggregateFormatPlan(format)
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("Provider null inherits the column format while retaining a real blank source cell", () => {
+  const provider = aggregateFormatPlan(null)
+  const expected = structuredClone(provider)
+  delete (expected.sheets[1]!.rows[0]![1] as { number_format?: unknown }).number_format
+  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
+})
+
+test("an unsupported aggregate format returns the bounded field error", () => {
+  expect(AuthorOfficeSpreadsheetInput.safeParse(aggregateFormatPlan("0.000"))).toMatchObject({
+    success: false,
+    error: { issues: [{
+      code: "invalid_union", path: ["sheets", 1, "rows", 0, 1],
+      errors: expect.arrayContaining([expect.arrayContaining([expect.objectContaining({
+        code: "invalid_value", values: ["0", "0.00"], path: ["number_format"],
+      })])]),
+    }] },
+  })
+})
+
 test.each(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"].flatMap(operation =>
   [">", ">=", "=", "<>", "<", "<="].map(compare => ({ operation, compare })),
 ))("$operation retains its finite numeric $compare condition and original source", ({ operation, compare }) => {
