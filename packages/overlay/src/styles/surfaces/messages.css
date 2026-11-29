@@ -1805,7 +1805,8 @@ button.msg-source-chip .msg-source-chip__filename {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact__body {
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact__body {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
@@ -2181,6 +2182,17 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-diff__side > button {
   flex-shrink: 0;
+}
+
+.msg-artifact-diff__search-feedback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--border);
+  color: var(--text);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
 }
 
 .msg-artifact-render-error,

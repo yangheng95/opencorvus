@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [差异查找状态反馈](2026-11-29-diff-search-feedback.md)
 - [差异作品分栏查找入口](2026-11-29-diff-search-actions.md)
 - [编辑器查找大小写与原文定位](2026-11-29-editor-case-search.md)
 - [文件定位大小写与原始路径](2026-11-29-file-case-search.md)

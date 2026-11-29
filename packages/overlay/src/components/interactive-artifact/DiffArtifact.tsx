@@ -9,6 +9,7 @@ import { editorLanguage } from "../ui/code-editor-language"
 import { overlayCodeEditorExtensions } from "../ui/code-editor-theme"
 import { createCodeEditorLocale } from "../ui/code-editor-locale"
 import { codeEditorContent } from "../ui/code-editor-content"
+import { createCodeEditorSearchFeedback } from "../ui/code-editor-search-feedback"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
@@ -22,6 +23,8 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
   const languageCompartment = new Compartment()
   const originalContent = new Compartment()
   const modifiedContent = new Compartment()
+  const originalSearch = createCodeEditorSearchFeedback()
+  const modifiedSearch = createCodeEditorSearchFeedback()
   const editorLabel = (side: "original" | "modified") => {
     const kind = t(`artifact.diff.${side}`)
     const authored = side === "original" ? props.payload.originalLabel : props.payload.modifiedLabel
@@ -63,11 +66,11 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
       parent: host,
       a: {
         doc: props.payload.original,
-        extensions: [...extensions, originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
+        extensions: [...extensions, originalSearch.extensions, originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
       },
       b: {
         doc: props.payload.modified,
-        extensions: [...extensions, modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
+        extensions: [...extensions, modifiedSearch.extensions, modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
       },
       highlightChanges: true,
       gutter: true,
@@ -117,6 +120,24 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
           host = element
         }}
       />
+      <Show when={originalSearch.message() || modifiedSearch.message()}>
+        <div class="msg-artifact-diff__search-feedback">
+          <div>
+            <Show when={originalSearch.message()}>
+              {(message) => <span role="status" aria-live="polite" aria-label={editorLabel("original")}>
+                {t("artifact.diff.original")}: {t(message())}
+              </span>}
+            </Show>
+          </div>
+          <div>
+            <Show when={modifiedSearch.message()}>
+              {(message) => <span role="status" aria-live="polite" aria-label={editorLabel("modified")}>
+                {t("artifact.diff.modified")}: {t(message())}
+              </span>}
+            </Show>
+          </div>
+        </div>
+      </Show>
       <Show when={languageFailed()}>
         <div class="file-editor-language" role="status">
           <span>{t("file_editor.highlight_failed", { language: language()?.name ?? "" })}</span>

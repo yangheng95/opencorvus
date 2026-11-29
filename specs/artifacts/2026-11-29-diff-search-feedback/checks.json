@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "uiURL": "http://127.0.0.1:63848/ui/",
+  "asset": "./assets/main-D6dO_5LG.js",
+  "bytes": 2674038,
+  "servedAsset": "exact built bytes",
+  "types": {
+    "originalHandle": 42088,
+    "actualJoin": "b6ed20",
+    "exitCode": 0
+  },
+  "build": {
+    "originalHandle": 20177,
+    "actualJoin": "a1c344",
+    "exitCode": 0,
+    "seconds": 51.8
+  },
+  "checks": [
+    "i18n: 2 locales / 3467 keys",
+    "CSS: 9479 references / 269 tokens / 60 stylesheets / 434 source files",
+    "renderer: 1 assignment / 1 global",
+    "docs: 354 operations / 26 groups",
+    "architecture: 20 documents"
+  ],
+  "visual": "17 actual desktop captures personally reviewed: 4 baseline and 13 candidate",
+  "uiAutomation": "no UI automated tests added, modified or run",
+  "positiveNonUiTests": "UI-only implementation; no new non-UI behavior or fabricated mock tests",
+  "baselineJoin": {
+    "handle": 92956,
+    "chunk": "4ba784",
+    "exitCode": 0
+  },
+  "candidateJoin": {
+    "handle": 49268,
+    "chunk": "440c67",
+    "exitCode": 0
+  },
+  "businessChecker": {
+    "chunk": "6c4a1d",
+    "messages": 33,
+    "priorMessagesExactlyRetained": 31,
+    "answerCharacters": 54
+  },
+  "retirementChecker": "1982b8",
+  "limits": [
+    "Pure UI change; no UI automated tests added, modified or run.",
+    "Shared helper is exercised in actual readonly CodeArtifact and Diff; FileEditorPane, ResourceTextPreview and NotebookArtifact were not separately desktop-tested this batch.",
+    "Document-change feedback retirement follows the extracted existing listener; no editable-source mutation was performed in this batch.",
+    "Language loading failure plus simultaneous search feedback was not separately forced on the real page.",
+    "Live status content and ownership were inspected through native accessibility and screenshots; screen-reader speech was not separately audited."
+  ]
+}

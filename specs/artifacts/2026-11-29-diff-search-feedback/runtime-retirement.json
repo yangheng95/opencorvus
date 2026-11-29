@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run275",
+      "originalExecHandle": 92956,
+      "actualJoinChunk": "4ba784",
+      "joinedExitCode": 0,
+      "processID": 33848,
+      "port": 59900,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run276",
+      "originalExecHandle": 49268,
+      "actualJoinChunk": "440c67",
+      "joinedExitCode": 0,
+      "processID": 33068,
+      "port": 63848,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 4,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 6,
+  "protectedRows": 6892,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 101,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "newOwnedInputs": 0,
+  "ownedConversation": "active, 33 natural messages, exact baseline 31 and all saved Sources/public review artifacts retained",
+  "ownedDraft": "archived, exact request, zero Tasks and messages",
+  "visual": "17 actual desktop captures personally reviewed; two owned tabs closed; Chinese restored after English acceptance",
+  "dependencies": "four package/lock byte snapshots and October index unchanged",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "limits": [
+    "Pure UI change; no UI automated tests added, modified or run.",
+    "Shared helper is exercised in actual readonly CodeArtifact and Diff; FileEditorPane, ResourceTextPreview and NotebookArtifact were not separately desktop-tested this batch.",
+    "Document-change feedback retirement follows the extracted existing listener; no editable-source mutation was performed in this batch.",
+    "Language loading failure plus simultaneous search feedback was not separately forced on the real page.",
+    "Live status content and ownership were inspected through native accessibility and screenshots; screen-reader speech was not separately audited."
+  ]
+}

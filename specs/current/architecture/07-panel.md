@@ -1629,6 +1629,15 @@ It opens that live side's existing CodeMirror search panel. The two panels keep
 their native query, focus and keyboard ownership; the header adds no query state
 or document copies. Side labels can truncate within their own column while the
 Find action remains visible, in both inline and expanded reading layouts.
+CodeEditor and each Diff side share one search-feedback extension. Native query
+validity supplies invalid-regex feedback, and the native directional no-match
+callback supplies the next/previous outcome. Query, document or selection changes
+and panel closure retire the previous directional message. Each live editor
+owns its own transient feedback key; locale changes translate that key without
+copying the native query. CodeEditor presents it in its existing language status
+bar. Diff presents the two independently labeled, polite status messages in a
+two-column footer outside the native merge scroller; the expanded body reserves
+an automatic footer row while the merge retains its existing scrolling owner.
 The merge library's unchanged-region widget is a native button in the maintained
 package patch; Enter and Space use its existing synchronized expansion action,
 then return focus to the originating editor. Collapsed text and action names use

@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "conversation": {
+    "id": "ses_hrSCxXIl4Q7mlmra3Lqe",
+    "naturalMessages": 33,
+    "priorMessagesExactlyRetained": 31,
+    "tools": {
+      "read": 7,
+      "publish_interactive_artifact": 2
+    },
+    "finish": "stop",
+    "lastAnswer": "审核建议不代表已取得数据；请取得能核实 N07 第8行真实原始金额的原始记录或凭据，确认金额后才能继续核对。",
+    "answerCharacters": 54
+  },
+  "reviewArtifacts": [
+    {
+      "id": "art_g0VcMwEGD006gEagBANs",
+      "renderer": "code@1",
+      "publicObject": "exact original"
+    },
+    {
+      "id": "art_g0VcMwFsW00iS2Cwqa1S",
+      "renderer": "diff@1",
+      "publicObject": "exact original"
+    }
+  ],
+  "longReport": {
+    "id": "art_g0VcA4KoP0021bOpRlt0",
+    "session": "ses_hQyiCAibNsNPyRMmaJBU",
+    "originalChars": 652,
+    "modifiedChars": 1943,
+    "publicPayload": "exact original"
+  },
+  "draft": "original archive time, saved request and zero Tasks unchanged",
+  "visualReview": "17 native desktop screenshots personally reviewed: 4 baseline, 13 candidate; invalid regex, directional results, pane isolation, close/reopen, real match correction, inline/expanded/collapsed, English and restored Chinese, retained long report scrolling and real Sol answer",
+  "limits": [
+    "Pure UI change; no UI automated tests added, modified or run.",
+    "Shared helper is exercised in actual readonly CodeArtifact and Diff; FileEditorPane, ResourceTextPreview and NotebookArtifact were not separately desktop-tested this batch.",
+    "Document-change feedback retirement follows the extracted existing listener; no editable-source mutation was performed in this batch.",
+    "Language loading failure plus simultaneous search feedback was not separately forced on the real page.",
+    "Live status content and ownership were inspected through native accessibility and screenshots; screen-reader speech was not separately audited."
+  ]
+}
