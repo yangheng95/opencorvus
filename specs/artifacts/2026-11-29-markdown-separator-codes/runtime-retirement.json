@@ -1,0 +1,66 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run254",
+      "originalExecHandle": 17036,
+      "joinedExitCode": 0,
+      "processID": 25172,
+      "port": 60811,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805944",
+        "port": 60811,
+        "matchingOwnedTabs": 0,
+        "observation": "own close followed by fresh second inventory"
+      }
+    },
+    {
+      "label": "run255",
+      "originalExecHandle": 73013,
+      "joinedExitCode": 0,
+      "processID": 5340,
+      "port": 56097,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805948",
+        "port": 56097,
+        "matchingOwnedTabs": 0,
+        "observation": "own close followed by fresh second inventory"
+      }
+    }
+  ],
+  "totalStreams": 4,
+  "protectedRows": 6487,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 85,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 0,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "six native desktop screenshots personally reviewed; actual separator click retains reading, real code reference opens correct original source",
+  "limits": [
+    "Visual scope is this desktop main conversation and existing natural code reference, not every shared renderer consumer or all path grammar variants.",
+    "Four real Sol requests are credential/catalog/model streaming preflights; no new business model task or original-message rewrite was needed for this presentation fix."
+  ]
+}

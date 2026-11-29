@@ -1,0 +1,26 @@
+{
+  "status": "passed",
+  "label": "run255",
+  "mode": "candidate",
+  "facts": [
+    {
+      "sessionID": "ses_hlxLpJ0aW2AIGd68Y23E",
+      "messages": 4,
+      "finalTextCharacters": 675,
+      "identity": "actual natural participant messages and all parts retained exactly"
+    },
+    {
+      "sessionID": "ses_hVYtfOy07LweHRbtXreD",
+      "messages": 15,
+      "finalTextCharacters": 1107,
+      "identity": "actual natural participant messages and all parts retained exactly"
+    },
+    {
+      "file": "reconciliation_tool/reconcile.py",
+      "bytes": 4052,
+      "characters": 3854,
+      "publicFileContent": "exact original"
+    }
+  ],
+  "visual": "separate native desktop screenshots and personally performed clicks; no UI assertions in this checker"
+}

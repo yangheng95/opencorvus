@@ -605,7 +605,9 @@ the empty project-root path continues to use the localized root-directory name.
 Body-reference click delegation also retains the exact already parsed path
 attribute, including whitespace decoded from an authored Markdown destination.
 Empty-attribute validation does not supply a trimmed replacement resource.
-Automatic code-span file links retain a single slash/backslash-rooted word as literal code
+Automatic code-span file links retain separator-only tokens as literal code:
+slashes and backslashes without any path component do not identify a file.
+They also retain a single slash/backslash-rooted word as literal code
 unless a recognized file extension or explicit cited line identifies a file.
 Commands, routes and escape notation therefore keep their authored code presentation without a
 command-name list. Longer explicit paths and the existing relative/location

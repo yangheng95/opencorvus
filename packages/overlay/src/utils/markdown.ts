@@ -359,6 +359,8 @@ function extractFileReference(text: string): { display: string; reference: FileR
   // grammar as relative and Unix paths. Preserve letters, numbers and combining
   // marks from every script without normalizing the authored filename.
   if (!/^(?:[A-Za-z]:[\\/])?[\p{L}\p{N}\p{M}_./\\@~-]+$/u.test(pathPart)) return null
+  // Separators alone have no file component to identify; retain literal code.
+  if (/^[\\/]+$/.test(pathPart)) return null
   const hasSlash = /[\/\\]/.test(pathPart)
   const hasFileExt = FILE_EXT_RE.test(pathPart)
   // A single slash/backslash-rooted word also spells commands, routes and escapes. Auto-link only

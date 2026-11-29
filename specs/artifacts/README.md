@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [行内分隔符的代码语义证据](2026-11-29-markdown-separator-codes/README.md)
 - [文本空字节完整边界证据](2026-11-29-nul-text-boundary/README.md)
 - [文本读取严格编码保真证据](2026-11-29-strict-text-source-decoding/README.md)
 - [原生金额阈值条件证据](2026-11-29-spreadsheet-numeric-conditions/README.md)
