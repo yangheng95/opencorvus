@@ -737,6 +737,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               elements: Array<{ type: string; text: string }>
               tables: Array<{
                 columns: number
+                columnWidthsTwips: number[]
                 rows: Array<{ header: boolean; keepTogether: boolean; cells: string[] }>
               }>
             }
@@ -773,6 +774,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                   { header: false, keepTogether: true, cells: ["退款", "-4.85"] },
                 ],
               },
+            ])
+            expect(document.tables.map((table) => table.columnWidthsTwips)).toEqual([
+              [1800, 4904, 1600],
+              [2304, 6000],
             ])
             const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.docx`)!
             const zip = new ZipReader(new Uint8ArrayReader(Uint8Array.from(await fs.readFile(sourcePath))))

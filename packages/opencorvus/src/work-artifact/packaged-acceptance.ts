@@ -99,6 +99,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               {
                 kind: "table",
                 columns: ["记录编号", "类型与原文", "金额"],
+                column_widths_twips: [1800, 4904, 1600],
                 rows: [
                   ["001", '中文逗号,分号;与"引号"', "-4.85"],
                   ["N03", "首行\n第二行\t制表符\\原文", "0.00"],
@@ -109,6 +110,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               {
                 kind: "table",
                 columns: ["核对项", "字面值"],
+                column_widths_twips: [2304, 6000],
                 rows: [
                   ["免费样品", "0.00"],
                   ["退款", "-4.85"],

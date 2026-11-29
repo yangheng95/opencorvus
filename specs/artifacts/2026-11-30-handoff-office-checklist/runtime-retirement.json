@@ -1,0 +1,55 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run294",
+      "originalExec": 20740,
+      "actualJoin": "ab1d4f",
+      "actualExit": 0,
+      "port": 58684,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 24
+    },
+    {
+      "label": "run295",
+      "originalExec": 13151,
+      "actualJoin": "332914",
+      "actualExit": 0,
+      "port": 49539,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 20
+    }
+  ],
+  "modelStreams": 44,
+  "newConversationBaselineMessages": 22,
+  "candidateMessages": 40,
+  "oldCandidateMessages": "exact all22 raw message objects",
+  "oldNorthMessages": 113,
+  "protectedOldRows": 7309,
+  "protectedPrimaryFiles": 23,
+  "oldArtifacts": 98,
+  "newArtifacts": [
+    "art_g0VcOEVv500CrFmn6YbV",
+    "art_g0VcOGWk500iChJi4DFT",
+    "art_g0VcONOdf000XaNPrBmx",
+    "art_g0VcONZVH00Ma8cgXntd"
+  ],
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldCsvBytes": 59,
+  "projectDeliverables": 5,
+  "nativeDownloads": 14,
+  "screenshots": 12,
+  "excludedReadingStateCapture": "run294-review-reading-before.jpg targets background57%, not target popup; first view-reset root unproved",
+  "memory": {
+    "revision": 117,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "fourPackageInputsAndOctoberIndex": "exact original bytes",
+  "initialStatusRows": 177,
+  "schemaVersion": 15
+}

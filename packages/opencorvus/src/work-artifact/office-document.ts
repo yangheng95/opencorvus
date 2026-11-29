@@ -55,6 +55,14 @@ const DocumentTable = z
   .object({
     kind: z.literal("table"),
     columns: z.array(DocumentCellText.min(1)).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns),
+    column_widths_twips: z
+      .array(z.number().int().min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.maxColumnWidthTwips))
+      .min(1)
+      .max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns)
+      .optional()
+      .describe(
+        "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+      ),
     rows: z
       .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
       .min(1)
@@ -62,6 +70,12 @@ const DocumentTable = z
   })
   .strict()
   .superRefine((table, ctx) => {
+    if (table.column_widths_twips && table.column_widths_twips.length !== table.columns.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["column_widths_twips"],
+        message: "each table column must have one width in twips",
+      })
     table.rows.forEach((row, index) => {
       if (row.length !== table.columns.length)
         ctx.addIssue({ code: "custom", path: ["rows", index], message: "each table row must match the column count" })
@@ -561,7 +575,7 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
         .array(
           z.object({
             type: z.literal("table"),
-            format: z.object({ rows: z.string(), cols: z.string() }),
+            format: z.object({ rows: z.string(), cols: z.string(), colWidths: z.string() }),
             children: z.array(
               z.object({
                 type: z.literal("row"),
@@ -589,7 +603,19 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
       `Office document table readback has inconsistent native dimensions at ${tablePath}`,
       { table: result.data },
     )
-  return { path: tablePath, columns: Number(table.format.cols), rows }
+  const columnWidthsTwips = table.format.colWidths.split(",").map((width) => {
+    const match = /^(\d+)dxa$/.exec(width)
+    return match ? Number(match[1]) : NaN
+  })
+  if (
+    columnWidthsTwips.length !== Number(table.format.cols) ||
+    columnWidthsTwips.some((width) => !Number.isSafeInteger(width) || width < 0)
+  )
+    throw new WorkArtifactRuntimeError(
+      `Office document table readback has an invalid native column grid at ${tablePath}`,
+      { table: result.data },
+    )
+  return { path: tablePath, columns: Number(table.format.cols), columnWidthsTwips, rows }
 }
 
 export async function authorOfficeArtifact(input: Operation) {
@@ -632,6 +658,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 width: "100%",
                 layout: "fixed",
                 padding: "80",
+                ...(paragraph.column_widths_twips ? { colWidths: paragraph.column_widths_twips.join(",") } : {}),
               },
             })
             rows.forEach((row, rowIndex) => {
@@ -776,6 +803,14 @@ export async function authorOfficeArtifact(input: Operation) {
             continue
           }
           const table = await readOfficeDocumentTable(native, output, content.elements[index]!.path)
+          if (
+            block.column_widths_twips &&
+            JSON.stringify(table.columnWidthsTwips) !== JSON.stringify(block.column_widths_twips)
+          )
+            throw new WorkArtifactRuntimeError(
+              `Office document column widths differ from the typed plan at block ${index + 1}`,
+              { expected: block.column_widths_twips, actual: table },
+            )
           const rows = [block.columns, ...block.rows]
           const expected = rows.map((row, index) => ({
             header: index === 0,

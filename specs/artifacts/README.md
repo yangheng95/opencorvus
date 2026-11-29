@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [中文接手清单Office交付证据](2026-11-30-handoff-office-checklist/README.md)
 - [接手阅读指南证据](2026-11-30-handoff-reading-guide/README.md)
 - [正文附件图片呈现证据](2026-11-30-markdown-stored-image-display/README.md)
 - [中文SVG交接流程图证据](2026-11-30-handoff-flow-diagram/README.md)

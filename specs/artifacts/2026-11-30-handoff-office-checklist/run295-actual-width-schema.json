@@ -1,0 +1,481 @@
+{
+  "status": "passed",
+  "requests": [
+    {
+      "requestIndex": 3,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 4,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 5,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 6,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 7,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 8,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 9,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 10,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 11,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 13,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 14,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 15,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 16,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 17,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 18,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "requestIndex": 19,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "fields": [
+        {
+          "pointer": "/0/schema/properties/paragraphs/items/oneOf/1/properties/column_widths_twips",
+          "schema": {
+            "anyOf": [
+              {
+                "description": "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31680
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

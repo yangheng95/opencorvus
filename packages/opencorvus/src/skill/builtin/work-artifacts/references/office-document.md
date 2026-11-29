@@ -13,6 +13,13 @@ signs and decimal precision in the cell text; for amounts use the requested
 two-decimal strings, including `0.00`. Do not align cells with padding spaces.
 Tables have up to 8 columns and 40 data rows each, with at most 480 cells in
 the entire document including headers. Each cell has at most 2000 characters.
+For unequal columns, set `column_widths_twips` with exactly one positive integer
+per column, each 1–31680 native twips (1/20 point; 1440 twips per inch).
+For example, `[1800, 4904, 1600]` gives the action/evidence column more room than
+the item and completion columns. The overall table fits the available page width;
+the native grid distributes that width. Omit the field for native equal columns.
+Inspect returns actual `columnWidthsTwips`; retain original text while revising a
+complete plan and review every rendered page for wrapping and pagination.
 The first row repeats as a header and individual rows stay together across
 pages. Tables can continue across pages; inspect every fresh page and confirm
 all rows, repeated headers and final content remain readable.

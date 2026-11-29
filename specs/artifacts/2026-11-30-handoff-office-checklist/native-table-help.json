@@ -1,0 +1,383 @@
+{
+  "$schema": "../_schema.json",
+  "element": "table",
+  "properties": {
+    "colWidths": {
+      "type": "string",
+      "description": "comma-separated per-column widths in twips. Aliases: colwidths.",
+      "aliases": [
+        "colwidths"
+      ],
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop colWidths=3000,2000,5000"
+      ],
+      "readback": "comma-separated column widths in OOXML units",
+      "enforcement": "strict"
+    },
+    "direction": {
+      "type": "enum",
+      "values": [
+        "rtl",
+        "ltr"
+      ],
+      "aliases": [
+        "dir",
+        "bidi"
+      ],
+      "description": "Reading direction (Arabic / Hebrew). \u0027rtl\u0027 writes \u003Cw:bidiVisual/\u003E on tblPr (mirrors column order); \u0027ltr\u0027 clears it. Distinct from per-cell textDirection.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop direction=rtl"
+      ],
+      "readback": "rtl when set, key absent otherwise",
+      "enforcement": "report"
+    },
+    "align": {
+      "type": "enum",
+      "values": [
+        "left",
+        "center",
+        "right"
+      ],
+      "aliases": [
+        "alignment"
+      ],
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop align=center"
+      ],
+      "readback": "one of values",
+      "enforcement": "report"
+    },
+    "indent": {
+      "type": "int",
+      "description": "table indent in twips.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop indent=200"
+      ],
+      "readback": "twips",
+      "enforcement": "report"
+    },
+    "cellSpacing": {
+      "type": "int",
+      "description": "space between cells in twips. Alias: cellspacing.",
+      "aliases": [
+        "cellspacing"
+      ],
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop cellSpacing=40"
+      ],
+      "readback": "twips",
+      "enforcement": "report"
+    },
+    "layout": {
+      "type": "enum",
+      "values": [
+        "fixed",
+        "autofit"
+      ],
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop layout=fixed"
+      ],
+      "readback": "one of values",
+      "enforcement": "report"
+    },
+    "padding": {
+      "type": "int",
+      "description": "default cell padding (all four sides) in twips. Add/Set only \u2014 Get does not surface the table-default cell margin today.",
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop padding=100"
+      ],
+      "readback": "n/a",
+      "enforcement": "report"
+    },
+    "caption": {
+      "type": "string",
+      "description": "accessibility caption for the table (\u003Cw:tblCaption\u003E @w:val). Surfaced to assistive technology.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop caption=\u0022...\u0022"
+      ],
+      "readback": "string value",
+      "enforcement": "report"
+    },
+    "description": {
+      "type": "string",
+      "description": "accessibility description / long-desc for the table (\u003Cw:tblDescription\u003E @w:val).",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop description=\u0022...\u0022"
+      ],
+      "readback": "string value",
+      "enforcement": "report"
+    },
+    "rowBandSize": {
+      "type": "integer",
+      "description": "rows per band when a banded table style applies (\u003Cw:tblStyleRowBandSize\u003E @w:val). Default 1; e.g. 2 stripes every second row.",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop rowBandSize=2"
+      ],
+      "readback": "integer value",
+      "enforcement": "report"
+    },
+    "colBandSize": {
+      "type": "integer",
+      "description": "columns per band when a banded table style applies (\u003Cw:tblStyleColBandSize\u003E @w:val). Default 1. Alias: columnBandSize.",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop colBandSize=3"
+      ],
+      "readback": "integer value",
+      "enforcement": "report"
+    },
+    "tblLook": {
+      "type": "string",
+      "description": "conditional-formatting bitmask (\u003Cw:tblLook\u003E @w:val, 4-digit hex) selecting which facets of a conditional/banded table style apply: 0x0020 firstRow, 0x0040 lastRow, 0x0080 firstColumn, 0x0100 lastColumn, 0x0200 noHBand, 0x0400 noVBand. The w:val hex is authoritative (Word also reads the decomposed boolean attributes; w:val wins). Get emits the source hex (e.g. 0620) so dump\u2192batch round-trips every bit; the default 04A0 (firstRow\u002BfirstColumn) is only seeded when a table style is applied and no explicit tblLook is given. Decomposed facets also settable as firstRow/lastRow/firstColumn/lastColumn/bandRow/bandCol (or the tblLook.\u003Cfacet\u003E compound form).",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop tblLook=0620",
+        "--prop tblLook.firstRow=true --prop tblLook.firstColumn=false"
+      ],
+      "readback": "4-digit uppercase hex bitmask",
+      "enforcement": "report"
+    },
+    "border.all": {
+      "type": "string",
+      "description": "shorthand: applies the border to every edge of every cell. PPT OOXML has no table-level border element \u2014 this fans out to per-cell a:lnL/lnR/lnT/lnB. Format: \u0027WIDTH[ DASH][ COLOR]\u0027 space-separated (e.g. \u00271pt solid FF0000\u0027) or \u0027STYLE;WIDTH;COLOR[;DASH]\u0027 semicolon form (style is ignored \u2014 kept for docx parity). DASH \u2208 solid|dot|dash|lgDash|dashDot|sysDot|sysDash. Use \u0027none\u0027 to clear. Alias: border. Cross-format note: docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 \u2014 pptx is more lenient.",
+      "aliases": [
+        "border"
+      ],
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.all=\u0022single;1pt;FF0000\u0022",
+        "--prop border.all=\u00221pt solid FF0000\u0022",
+        "--prop border=\u0022single;1pt;000000\u0022",
+        "--prop border.all=none"
+      ],
+      "enforcement": "report"
+    },
+    "border.bottom": {
+      "type": "string",
+      "description": "outer bottom border. Format: STYLE[;SIZE[;COLOR[;SPACE]]]. Cross-format note: pptx accepts a space-separated \u0027WIDTH DASH COLOR\u0027 form; docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027. Add/Set only \u2014 read per-cell.",
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.bottom=\u0022single;2pt;000000\u0022",
+        "--prop border.bottom=\u00222pt solid 000000\u0022",
+        "--prop border.bottom=\u0022double;6;0000FF\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "border.horizontal": {
+      "type": "string",
+      "description": "inside-horizontal dividers (between rows). Fans out to bottom of rows 1..N-1 plus top of rows 2..N. PPT has no native inside-border element. Alias: border.insideH. Cross-format note: docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 \u2014 pptx is more lenient.",
+      "aliases": [
+        "border.insideh",
+        "border.insideH"
+      ],
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.horizontal=\u0022single;1pt;CCCCCC\u0022",
+        "--prop border.horizontal=\u00221pt solid CCCCCC\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "border.left": {
+      "type": "string",
+      "description": "outer left edge: applies to the left of column-1 cells in every row only. Format same as border.all. Cross-format note: docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 \u2014 pptx is more lenient.",
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.left=\u0022single;1pt;808080\u0022",
+        "--prop border.left=\u00221pt solid 808080\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "border.right": {
+      "type": "string",
+      "description": "outer right edge: applies to the right of last-column cells in every row only. Format same as border.all. Cross-format note: docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 \u2014 pptx is more lenient.",
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.right=\u0022single;1pt;808080\u0022",
+        "--prop border.right=\u00221pt solid 808080\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "border.top": {
+      "type": "string",
+      "description": "outer top border. Format: STYLE[;SIZE[;COLOR[;SPACE]]]. Cross-format note: pptx accepts a space-separated \u0027WIDTH DASH COLOR\u0027 form; docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 (SIZE is in 1/8 pt units). Add/Set only \u2014 table-level border readback is not surfaced today; inspect per-cell border.top instead.",
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.top=\u0022single;2pt;000000\u0022",
+        "--prop border.top=\u00222pt solid 000000\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "border.vertical": {
+      "type": "string",
+      "description": "inside-vertical dividers (between columns). Fans out to right of cols 1..M-1 plus left of cols 2..M. Alias: border.insideV. Cross-format note: docx only accepts the semicolon form \u0027STYLE;SIZE;COLOR\u0027 \u2014 pptx is more lenient.",
+      "aliases": [
+        "border.insidev",
+        "border.insideV"
+      ],
+      "add": true,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--prop border.vertical=\u0022single;1pt;CCCCCC\u0022",
+        "--prop border.vertical=\u00221pt solid CCCCCC\u0022"
+      ],
+      "enforcement": "report"
+    },
+    "cols": {
+      "type": "int",
+      "description": "number of columns (ignored if \u0027data\u0027 is supplied).",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop cols=3"
+      ],
+      "readback": "integer column count from first row",
+      "enforcement": "strict"
+    },
+    "data": {
+      "type": "string",
+      "description": "inline CSV-ish data (\u0027H1,H2;R1C1,R1C2\u0027) or CSV file/URL/data-URI resolvable by FileSource. Both forms are quote-aware: wrap a cell in double quotes to keep a comma (or a row separator) inside it, and double the quote to write a literal one.",
+      "add": true,
+      "set": false,
+      "get": false,
+      "examples": [
+        "--prop data=\u0022A,B;1,2\u0022",
+        "--prop data=\u0027Name,Age;\u0022Doe, John\u0022,30\u0027"
+      ],
+      "readback": "n/a (seeds cells at Add time)",
+      "enforcement": "strict"
+    },
+    "rows": {
+      "type": "int",
+      "description": "number of rows (ignored if \u0027data\u0027 is supplied).",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop rows=3"
+      ],
+      "readback": "integer row count",
+      "enforcement": "strict"
+    },
+    "width": {
+      "type": "string",
+      "description": "table width in twips (Dxa) or percent (\u002750%\u0027 \u2192 Pct).",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop width=10cm",
+        "--prop width=9000"
+      ],
+      "readback": "Dxa twips or pct50ths",
+      "enforcement": "report"
+    },
+    "style": {
+      "type": "string",
+      "description": "table style name or GUID (accepted aliases: tableStyle, tableStyleId). Valid names: medium1..4, light1..3, dark1..2, none, or a direct {GUID}.",
+      "values": [
+        "medium1",
+        "medium2",
+        "medium3",
+        "medium4",
+        "light1",
+        "light2",
+        "light3",
+        "dark1",
+        "dark2",
+        "none"
+      ],
+      "aliases": [
+        "tableStyle",
+        "tableStyleId"
+      ],
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop style=medium2",
+        "--prop style=light1",
+        "--prop style=dark1"
+      ],
+      "readback": "style name when resolvable, else GUID",
+      "enforcement": "strict"
+    }
+  },
+  "format": "docx",
+  "elementAliases": [
+    "tbl"
+  ],
+  "parent": "body",
+  "operations": {
+    "add": true,
+    "set": true,
+    "get": true,
+    "query": true,
+    "remove": true
+  },
+  "paths": {
+    "positional": [
+      "/body/tbl[N]"
+    ]
+  },
+  "note": "Tables default to Single/Size=4 borders on all sides. Length props use twips (raw int) or unit-qualified. Data can be seeded via \u0027data\u0027 (semicolon rows, comma cells) or per-cell \u0027r{R}c{C}\u0027 props. cantSplit / noWrap / hideMark are row/cell-scoped, not table props \u2014 see \u0027help docx table-row\u0027 / \u0027help docx table-cell\u0027.",
+  "children": [
+    {
+      "element": "row",
+      "pathSegment": "tr",
+      "cardinality": "1..n"
+    },
+    {
+      "element": "cell",
+      "pathSegment": "tc",
+      "cardinality": "1..n (per row)"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+  "messages": 40,
+  "old22Messages": "exact complete message objects",
+  "tools": {
+    "skill": 5,
+    "read": 5,
+    "work_artifact_inspect": 2,
+    "work_artifact_author": 1,
+    "work_artifact_validate": 1,
+    "work_artifact_deliver": 1,
+    "publish_interactive_artifact": 1
+  },
+  "allTools": "completed",
+  "originalPlan": "all original blocks and literal cells exact except new filename and explicit grid",
+  "oldWidthsTwips": [
+    2768,
+    2768,
+    2768
+  ],
+  "newWidthsTwips": [
+    1800,
+    4904,
+    1600
+  ],
+  "pages": 1,
+  "newArtifactID": "art_g0VcONOdf000XaNPrBmx",
+  "sourceBytes": 7221,
+  "previewBytes": 101587,
+  "oldCanonicalSourceAndPDF": "exact original bytes"
+}

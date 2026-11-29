@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手核对清单（宽列版）.docx",
+      "filename": "北仓接手核对清单（宽列版）.docx",
+      "bytes": 7221
+    },
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手核对清单（宽列版）-preview.pdf",
+      "filename": "北仓接手核对清单（宽列版）-preview.pdf",
+      "bytes": 101587
+    }
+  ],
+  "identity": "exact actual tool-delivered source and preview bytes",
+  "retainedNativeDownloads": 14
+}

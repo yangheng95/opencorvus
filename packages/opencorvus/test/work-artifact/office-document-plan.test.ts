@@ -2,6 +2,38 @@ import { expect, test } from "bun:test"
 import { AuthorOfficeDocumentInput } from "../../src/work-artifact/office-document"
 import { OFFICE_DOCUMENT_PLAN_LIMITS } from "../../src/work-artifact/profile-registry"
 
+test("native document widths preserve a complete grid in twips alongside literal cells", () => {
+  const paragraphs = [{
+    kind: "table", columns: ["检查项", "操作依据", "完成记录"],
+    column_widths_twips: [1800, 4904, 1600], rows: [["001", "保留原始金额及符号", ""]],
+  }]
+  expect(AuthorOfficeDocumentInput.parse({
+    profile: "office.document@1", filename: "接手清单.docx", paragraphs,
+  })).toEqual({ profile: "office.document@1", filename: "接手清单.docx", locale: "en-US", paragraphs })
+})
+
+test("document width count errors identify the complete grid field", () => {
+  expect(AuthorOfficeDocumentInput.safeParse({
+    profile: "office.document@1", filename: "接手清单.docx",
+    paragraphs: [{ kind: "table", columns: ["检查项", "完成记录"], column_widths_twips: [1800], rows: [["001", ""]] }],
+  })).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["paragraphs", 0, "column_widths_twips"],
+    message: "each table column must have one width in twips",
+  }] } })
+})
+
+test("document width boundaries and range errors expose the native integer contract", () => {
+  const input = (widths: number[]) => ({
+    profile: "office.document@1", filename: "接手清单.docx",
+    paragraphs: [{ kind: "table", columns: ["检查项", "完成记录"], column_widths_twips: widths, rows: [["001", ""]] }],
+  })
+  expect(AuthorOfficeDocumentInput.parse(input([1, OFFICE_DOCUMENT_PLAN_LIMITS.maxColumnWidthTwips])).paragraphs[0])
+    .toMatchObject({ column_widths_twips: [1, 31680] })
+  for (const [width, code] of [[0, "too_small"], [31681, "too_big"], [1.5, "invalid_type"]] as const)
+    expect(AuthorOfficeDocumentInput.safeParse(input([1800, width])))
+      .toMatchObject({ success: false, error: { issues: [{ code, path: ["paragraphs", 0, "column_widths_twips", 1] }] } })
+})
+
 test("the current document plan preserves ordered text and native table literal cells", () => {
   const paragraphs = [
     { kind: "title", text: "逐笔核对" },

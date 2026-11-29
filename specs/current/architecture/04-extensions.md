@@ -736,7 +736,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@13；paragraphs 的文字条目可选page_break_before，table 变体保持，
+  当前组合工具声明修订为 work-artifact-office@14；paragraphs 的文字条目可选page_break_before；
+  table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
+  限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
+  唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，
+  核对维度及非负安全整数；author对显式网格逐项保真核对。旧源不改写，新版仍走完整计划另名制作，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
   列头与数据格复用唯一字面props构造，对开头原文单引号编码原生literal前缀，保留全部原引号；

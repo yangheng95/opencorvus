@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "receipts": [
+    {
+      "name": "native-table-help",
+      "exit": 0,
+      "bytes": 13458
+    },
+    {
+      "name": "native-table-get",
+      "exit": 0,
+      "bytes": 2403
+    },
+    {
+      "name": "native-section-get",
+      "exit": 0,
+      "bytes": 495
+    }
+  ],
+  "sourceBytes": 7220,
+  "sourceUnchanged": true
+}

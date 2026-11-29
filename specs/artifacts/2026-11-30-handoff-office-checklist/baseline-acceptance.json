@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+  "messages": 22,
+  "first15Messages": "exact",
+  "turnArtifacts": [],
+  "tools": {
+    "skill": 4,
+    "read": 9,
+    "work_artifact_author": 1,
+    "work_artifact_inspect": 1,
+    "work_artifact_validate": 1,
+    "work_artifact_deliver": 1,
+    "publish_interactive_artifact": 1
+  },
+  "nativeDownloads": 12,
+  "newNative": [
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手核对清单.docx",
+      "filename": "北仓接手核对清单.docx",
+      "bytes": 7220
+    },
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手核对清单-preview.pdf",
+      "filename": "北仓接手核对清单-preview.pdf",
+      "bytes": 101555
+    }
+  ],
+  "sourceDOCXBytes": 7220,
+  "previewPDFBytes": 101555,
+  "nativeFileIdentity": "exact actual delivered bytes",
+  "nativeGridTwips": [
+    2768,
+    2768,
+    2768
+  ],
+  "readingState": "owner-bound preview remained expanded at42% then100%; earlier background control selection excluded"
+}

@@ -1,0 +1,13 @@
+{
+  "status": "restored locked package executable",
+  "cause": "direct inspection omitted managed runtime environment; auto-updater replaced temp executable and retained exact locked .old",
+  "expectedSha256": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f",
+  "expectedBytes": 33517480,
+  "updatedSha256": "8c351bff88728b538f2754bbfd3a09ea2cf6199c78a9e4feeca717d0135a9f56",
+  "updatedBytes": 33583016,
+  "lockedBackup": "exact original executable",
+  "currentExecutable": "exact expected locked bytes",
+  "qualifiedArtifacts": "unchanged",
+  "changedBinaryForensics": "private scratch only, not executed or committed",
+  "restoredAt": "2026-11-29T19:09:56.798816+00:00"
+}

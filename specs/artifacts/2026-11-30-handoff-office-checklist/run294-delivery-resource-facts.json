@@ -1,0 +1,46 @@
+[
+  {
+    "kind": "source",
+    "reference": {
+      "sha": "92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4.docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "size": 7220,
+      "filename": "北仓接手核对清单.docx"
+    },
+    "bytes": 7220,
+    "headers": {
+      "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E6%A0%B8%E5%AF%B9%E6%B8%85%E5%8D%95.docx",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "e968218a-7f31-4249-aa72-7850c3c776ae",
+      "date": "Sun, 29 Nov 2026 19:07:10 GMT",
+      "content-length": "7220"
+    }
+  },
+  {
+    "kind": "preview",
+    "reference": {
+      "sha": "5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9.pdf",
+      "mime": "application/pdf",
+      "size": 101555,
+      "filename": "北仓接手核对清单-preview.pdf"
+    },
+    "bytes": 101555,
+    "headers": {
+      "content-type": "application/pdf",
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-disposition": "inline; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E6%A0%B8%E5%AF%B9%E6%B8%85%E5%8D%95-preview.pdf",
+      "access-control-expose-headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "vary": "Origin",
+      "x-opencorvus-request-id": "e8411d3c-5358-433b-bec8-eaae068d0f69",
+      "date": "Sun, 29 Nov 2026 19:07:10 GMT",
+      "content-length": "101555"
+    }
+  }
+]

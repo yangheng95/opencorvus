@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "focusedTests": {
+    "command": "bun run script/run-tests.ts test/work-artifact/office-document-plan.test.ts test/work-artifact/qualification.test.ts",
+    "originalHandle": 35831,
+    "joinedChunk": "87c1cc",
+    "exitCode": 0,
+    "passed": 27,
+    "expectCalls": 46
+  },
+  "nativeDocument": {
+    "command": "OPENCORVUS_WORK_ARTIFACT_PROFILE=office.document@1 bun run script/run-tests.ts test/work-artifact/office-native-lifecycle.test.ts",
+    "originalHandle": 80312,
+    "joinedChunk": "f0dc58",
+    "exitCode": 0,
+    "passed": 1,
+    "unselectedSpreadsheetSkipped": 1,
+    "expectCalls": 75,
+    "actualNativeGridsTwips": [
+      [
+        1800,
+        4904,
+        1600
+      ],
+      [
+        2304,
+        6000
+      ]
+    ],
+    "durationMs": 114160
+  },
+  "backendTypecheck": {
+    "originalHandle": 8903,
+    "joinedChunk": "9e3af2",
+    "exitCode": 0
+  },
+  "docs": {
+    "chunk": "82e9b3",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "uiCodeChanged": false,
+  "uiAutomatedTestsRun": false
+}

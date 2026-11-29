@@ -1,0 +1,306 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 402
+    },
+    {
+      "name": "baseline-acceptance.json",
+      "bytes": 1064
+    },
+    {
+      "name": "candidate-content-acceptance.json",
+      "bytes": 792
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 558
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1145
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1476
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 811
+    },
+    {
+      "name": "retained-native-downloads.json",
+      "bytes": 2348
+    },
+    {
+      "name": "native-runtime-restoration.json",
+      "bytes": 705
+    },
+    {
+      "name": "native-inspection-receipts.json",
+      "bytes": 350
+    },
+    {
+      "name": "native-table-help.json",
+      "bytes": 13458
+    },
+    {
+      "name": "native-table-get.json",
+      "bytes": 2403
+    },
+    {
+      "name": "native-section-get.json",
+      "bytes": 495
+    },
+    {
+      "name": "run294-original-author-plan.json",
+      "bytes": 2863
+    },
+    {
+      "name": "run295-author-plan.json",
+      "bytes": 2964
+    },
+    {
+      "name": "run295-actual-width-schema.json",
+      "bytes": 17094
+    },
+    {
+      "name": "run295-old-source-inspect.json",
+      "bytes": 5898
+    },
+    {
+      "name": "run294-office-tools.json",
+      "bytes": 23433
+    },
+    {
+      "name": "run295-office-tools.json",
+      "bytes": 31134
+    },
+    {
+      "name": "run294-delivery-output.json",
+      "bytes": 3083
+    },
+    {
+      "name": "run295-delivery-output.json",
+      "bytes": 3113
+    },
+    {
+      "name": "run294-delivery-resource-facts.json",
+      "bytes": 2119
+    },
+    {
+      "name": "run295-delivery-resource-facts.json",
+      "bytes": 3242
+    },
+    {
+      "name": "run295-preserved-first-artifact.json",
+      "bytes": 989
+    },
+    {
+      "name": "run295-preserved-review-artifact.json",
+      "bytes": 701
+    },
+    {
+      "name": "run294-user-request.txt",
+      "bytes": 1002
+    },
+    {
+      "name": "run294-reading-review-request.txt",
+      "bytes": 644
+    },
+    {
+      "name": "run295-user-request.txt",
+      "bytes": 985
+    },
+    {
+      "name": "run294-final-answer.md",
+      "bytes": 1087
+    },
+    {
+      "name": "run295-final-answer.md",
+      "bytes": 1405
+    },
+    {
+      "name": "run294-source.docx",
+      "bytes": 7220
+    },
+    {
+      "name": "run294-preview.pdf",
+      "bytes": 101555
+    },
+    {
+      "name": "run294-render-page-1.png",
+      "bytes": 138196
+    },
+    {
+      "name": "run295-source.docx",
+      "bytes": 7221
+    },
+    {
+      "name": "run295-preview.pdf",
+      "bytes": 101587
+    },
+    {
+      "name": "run295-render-page-1.png",
+      "bytes": 135168
+    },
+    {
+      "name": "run294-native-docx.docx",
+      "bytes": 7220
+    },
+    {
+      "name": "run294-native-pdf.pdf",
+      "bytes": 101555
+    },
+    {
+      "name": "run295-native-source.docx",
+      "bytes": 7221
+    },
+    {
+      "name": "run295-native-preview.pdf",
+      "bytes": 101587
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 4778
+    },
+    {
+      "name": "native-inspect.ts",
+      "bytes": 2145
+    },
+    {
+      "name": "finish.py",
+      "bytes": 8043
+    },
+    {
+      "name": "run294-original-handle.json",
+      "bytes": 194
+    },
+    {
+      "name": "facts-run294.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run294.json",
+      "bytes": 13979
+    },
+    {
+      "name": "reference-facts-run294.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run294.json",
+      "bytes": 5577
+    },
+    {
+      "name": "run295-original-handle.json",
+      "bytes": 194
+    },
+    {
+      "name": "facts-run295.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run295.json",
+      "bytes": 13979
+    },
+    {
+      "name": "reference-facts-run295.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run295.json",
+      "bytes": 4741
+    },
+    {
+      "name": "run294-office-inline.jpg",
+      "bytes": 188024
+    },
+    {
+      "name": "run294-office-inline.ax.txt",
+      "bytes": 26320
+    },
+    {
+      "name": "run294-office-fit-page.jpg",
+      "bytes": 155296
+    },
+    {
+      "name": "run294-office-fit-page.ax.txt",
+      "bytes": 28329
+    },
+    {
+      "name": "run294-office-view-reset-observation.jpg",
+      "bytes": 193142
+    },
+    {
+      "name": "run294-office-view-reset-observation.ax.txt",
+      "bytes": 28563
+    },
+    {
+      "name": "run294-review-reading-before.jpg",
+      "bytes": 189284
+    },
+    {
+      "name": "run294-review-reading-before.ax.txt",
+      "bytes": 40429
+    },
+    {
+      "name": "run294-review-reading-owned.jpg",
+      "bytes": 154947
+    },
+    {
+      "name": "run294-review-reading-owned.ax.txt",
+      "bytes": 41203
+    },
+    {
+      "name": "run294-review-width-top.jpg",
+      "bytes": 189122
+    },
+    {
+      "name": "run294-review-width-top.ax.txt",
+      "bytes": 41181
+    },
+    {
+      "name": "run294-review-width-bottom.jpg",
+      "bytes": 203955
+    },
+    {
+      "name": "run294-review-width-bottom.ax.txt",
+      "bytes": 41181
+    },
+    {
+      "name": "run294-source-download-dialog.jpg",
+      "bytes": 142339
+    },
+    {
+      "name": "run295-wide-inline.jpg",
+      "bytes": 224377
+    },
+    {
+      "name": "run295-wide-fit-page.jpg",
+      "bytes": 157830
+    },
+    {
+      "name": "run295-wide-fit-page.ax.txt",
+      "bytes": 48961
+    },
+    {
+      "name": "run295-wide-width-top.jpg",
+      "bytes": 215811
+    },
+    {
+      "name": "run295-wide-width-top.ax.txt",
+      "bytes": 48939
+    },
+    {
+      "name": "run295-wide-width-bottom.jpg",
+      "bytes": 180606
+    },
+    {
+      "name": "run295-wide-width-bottom.ax.txt",
+      "bytes": 48939
+    }
+  ],
+  "bytes": 3484143,
+  "identity": "every member compared to original scratch bytes"
+}

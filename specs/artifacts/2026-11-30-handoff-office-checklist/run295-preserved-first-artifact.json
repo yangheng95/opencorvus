@@ -1,0 +1,27 @@
+{
+  "id": "art_g0VcOEVv500CrFmn6YbV",
+  "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+  "messageID": "msg_g0VcOEPLs00nskIe21g4",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "北仓接手核对清单",
+    "renderer": "file-preview@1",
+    "kind": "pdf",
+    "source": {
+      "sha": "5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9.pdf",
+      "mime": "application/pdf",
+      "size": 101555,
+      "filename": "北仓接手核对清单-preview.pdf"
+    }
+  },
+  "downloads": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4.docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "filename": "北仓接手核对清单.docx"
+    }
+  ],
+  "timeCreated": 1795978442079,
+  "timeUpdated": 1795978442079
+}

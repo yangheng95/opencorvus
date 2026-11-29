@@ -1,0 +1,94 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/body/tbl[1]",
+        "type": "table",
+        "childCount": 6,
+        "format": {
+          "cols": "3",
+          "rows": "6",
+          "_gridCols": "3",
+          "border.top": "single",
+          "border.top.sz": 4,
+          "border.bottom": "single",
+          "border.bottom.sz": 4,
+          "border.insideH": "single",
+          "border.insideH.sz": 4,
+          "border.insideV": "single",
+          "border.insideV.sz": 4,
+          "border.left": "single",
+          "border.left.sz": 4,
+          "border.right": "single",
+          "border.right.sz": 4,
+          "width": "100%",
+          "layout": "fixed",
+          "padding.top": 80,
+          "padding.bottom": 80,
+          "padding.left": 80,
+          "padding.right": 80,
+          "colWidths": "2768dxa,2768dxa,2768dxa"
+        },
+        "children": [
+          {
+            "path": "/body/tbl[1]/tr[1]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "header": true,
+              "cantSplit": true
+            },
+            "children": []
+          },
+          {
+            "path": "/body/tbl[1]/tr[2]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "cantSplit": true
+            },
+            "children": []
+          },
+          {
+            "path": "/body/tbl[1]/tr[3]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "cantSplit": true
+            },
+            "children": []
+          },
+          {
+            "path": "/body/tbl[1]/tr[4]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "cantSplit": true
+            },
+            "children": []
+          },
+          {
+            "path": "/body/tbl[1]/tr[5]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "cantSplit": true
+            },
+            "children": []
+          },
+          {
+            "path": "/body/tbl[1]/tr[6]",
+            "type": "row",
+            "childCount": 3,
+            "format": {
+              "cantSplit": true
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

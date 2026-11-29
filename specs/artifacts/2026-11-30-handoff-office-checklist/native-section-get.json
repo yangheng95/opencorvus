@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/section[1]",
+        "type": "section",
+        "childCount": 0,
+        "format": {
+          "pageWidth": "21cm",
+          "pageHeight": "29.7cm",
+          "marginTop": "2.54cm",
+          "marginBottom": "2.54cm",
+          "marginLeft": "3.18cm",
+          "marginRight": "3.18cm",
+          "docGrid.type": "default"
+        },
+        "children": []
+      }
+    ]
+  }
+}
