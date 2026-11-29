@@ -181,9 +181,10 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 {
                   name: "类型",
                   columns: ["编号", "字面文本", "完成", "空值"],
+                  column_widths: [14, 35, 14, 22],
                   rows: [
-                    ["001", "=1+1", true, null],
-                    ["002", "工时", false, "正常"],
+                    ["001", "=1+1\n第二行\t原文", true, null],
+                    ["002", "工时", false, "  正常  "],
                     [1, 2, 3, 4].map((column) => ({
                       formula: { function: "COUNTA", column, start_row: 2, end_row: 3 },
                     })),

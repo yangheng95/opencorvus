@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [原生表格多行文本调查证据](2026-11-29-spreadsheet-multiline-text/README.md)
 - [原生工作簿记录计数调查证据](2026-11-29-spreadsheet-record-count/README.md)
 - [PDF阅读旋转调查证据](2026-11-29-pdf-reading-rotation/README.md)
 - [跨表原生汇总调查证据](2026-11-29-cross-sheet-aggregates/README.md)

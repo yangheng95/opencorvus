@@ -50,7 +50,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     // Office view clips fixed-height cells; retain its columns and typography
     // while letting review rows grow to fit wrapped text, as the PDF does.
     if (input.format === 'xlsx') await page.addStyleTag({ content:
-      '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:normal !important; overflow:visible !important; max-width:100% !important; }' });
+      '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' });
     if (input.format === 'docx') {
       // OfficeCLI's HTML keeps the source header marker, while its interactive
       // pager owns row splitting. Project the canonical native row semantics
@@ -173,7 +173,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@1' : ''),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

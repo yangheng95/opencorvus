@@ -133,7 +133,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               C6: "25",
               D6: "-11",
             })
-            expect(sheets[2]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1", C2: "TRUE" })
+            expect(sheets[2]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1\n第二行\t原文", C2: "TRUE" })
+            expect(sheets[2]!.rows.find((row) => row.row === 3)?.cells).toEqual({ A3: "002", B3: "工时", C3: "FALSE", D3: "  正常  " })
             expect(sheets[2]!.rows.find((row) => row.row === 4)?.cells).toEqual({ A4: "2", B4: "2", C4: "2", D4: "1" })
             expect(sheets[2]!.rows.find((row) => row.row === 5)?.cells).toEqual({ A5: "1" })
             const amountCells = (
@@ -316,16 +317,17 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                       : `SUMPRODUCT(--('类型 状''态'!B2:B9="${category}"),--('类型 状''态'!C2:C9="${status}"),${conversion})`,
                 })
             }
+            const receipt = OfficeValidationReceiptPayload.parse(
+              JSON.parse(
+                await fs.readFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, `${result.receipt_sha}.json`)!,
+                  "utf8",
+                ),
+              ),
+            )
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@1")
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {
-              const receipt = OfficeValidationReceiptPayload.parse(
-                JSON.parse(
-                  await fs.readFile(
-                    AttachmentStore.resolveAbsolute(Instance.project.id, `${result.receipt_sha}.json`)!,
-                    "utf8",
-                  ),
-                ),
-              )
               await fs.mkdir(evidenceDirectory, { recursive: true })
               for (const [url, filename] of [
                 [receipt.source_url, "native-formats.xlsx"],

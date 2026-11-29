@@ -1,0 +1,42 @@
+{
+  "status": "source_and_get_exact",
+  "logicalRecords": 4,
+  "sourceBytesRetained": true,
+  "notes": [
+    {
+      "cell": "D2",
+      "original": "首行\n第二行\t制表符与\"引号\",逗号",
+      "structuredGet": "首行\n第二行\t制表符与\"引号\",逗号",
+      "textView": "首行\n第二行\t制表符与\"引号\",逗号",
+      "xlsxWrapText": null
+    },
+    {
+      "cell": "D3",
+      "original": "编号 A1=17\t制表内容\n复核 B2=已完成",
+      "structuredGet": "编号 A1=17\t制表内容\n复核 B2=已完成",
+      "textView": "编号 A1=17\t制表内容\n复核 B2=已完成",
+      "xlsxWrapText": null
+    },
+    {
+      "cell": "D4",
+      "original": "  前后空格  ",
+      "structuredGet": "  前后空格  ",
+      "textView": "  前后空格  ",
+      "xlsxWrapText": null
+    },
+    {
+      "cell": "D5",
+      "original": "=SUM(A1:A2)\n作为原文保留",
+      "structuredGet": "=SUM(A1:A2)\n作为原文保留",
+      "textView": "=SUM(A1:A2)\n作为原文保留",
+      "xlsxWrapText": null
+    }
+  ],
+  "textViewExact": true,
+  "manualLf": "native br preserved before and after",
+  "leadingAndTrailingSpaces": "native HTML already encodes each space as nbsp; source spaces were preserved before this fix",
+  "actualVisualDefect": "literal TAB collapsed by normal white-space; pre-wrap preserves TAB spacing",
+  "sourceAndHtmlForBeforeAfter": "same actual file inputs to the production renderer",
+  "baselineImage": "native-render/office-unit-1.png",
+  "candidateImage": "candidate-native-render/office-unit-1.png"
+}

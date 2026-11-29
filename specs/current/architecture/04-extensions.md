@@ -783,7 +783,9 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   空导航锚点/隐藏空块标记退出审阅流；已有内联样式缺省 display 落实为浏览器实际计算值，
   使上游分页库正确识别可见段落。脚本及原 MIT 许可作为文本资源随执行文件嵌入，私有文件
   传入同一 Node sidecar，收据现有 renderer.version 绑定实际浏览器、分页库及布局适配版本。
-  PNG 与 PDF 使用同一完成的分页 flow；XLSX 保留原逐表路径。原始 DOCX/XLSX
+  PNG 与 PDF 使用同一完成的分页 flow；XLSX 保留原逐表路径，单元格及spill-text采用pre-wrap，
+  保留原生br换行、重复空格/缩进与TAB，同时按原列宽折行并自适应行高。XLSX收据追加xlsx-layout@1，
+  布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，
   通过当前执行 Project 的 verified AttachmentStore 快照取得精确字节，沿用相同路径授权、

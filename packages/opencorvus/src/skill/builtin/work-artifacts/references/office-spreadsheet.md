@@ -5,6 +5,9 @@ Each sheet has a unique Excel `name`, 1–12 column headings, and 1–40 data ro
 Every row must have exactly one value per column: string, finite number,
 boolean, null for a blank cell, or the bounded native aggregate object below.
 Strings remain strings, including leading zeros and text starting with `=`.
+Keep supplied line breaks, tabs and repeated spaces in their original text cell.
+Review the indentation and tab separation as well as complete text and wrapping
+in the derived previews; do not replace whitespace with escape sequences.
 Charts, macros, external links, templates and editing existing workbooks are
 outside this profile.
 

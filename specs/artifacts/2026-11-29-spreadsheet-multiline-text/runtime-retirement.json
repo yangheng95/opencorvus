@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run227",
+      "originalExecHandle": 51329,
+      "joinedExitCode": 0,
+      "processID": 15436,
+      "port": 58208,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 15,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run228",
+      "originalExecHandle": 26124,
+      "joinedExitCode": 0,
+      "processID": 25728,
+      "port": 59526,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 15,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 30,
+  "ownedTabs": [
+    {
+      "id": "241805824",
+      "closed": true,
+      "freshInventoryMatches": 0
+    },
+    {
+      "id": "241805828",
+      "closed": true,
+      "freshInventoryMatches": 0
+    }
+  ],
+  "ownedInput": "created only after original absence; removed after resolved-parent and actual-created-byte proof; evidence retained",
+  "protectedRows": 5309,
+  "protectedFiles": 23,
+  "oldArtifacts": 82,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalCsvBytes": 59,
+  "memory": {
+    "revision": 65,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "rendererVersion": "157.0.8103.38; xlsx-layout@1",
+  "limits": [
+    "The original workbook, structured get, text view and manual line breaks were already correct. Only rendered TAB spacing was repaired; original leading/trailing spaces were already encoded as nbsp.",
+    "The actual model read both the validation PNG and one-page validation PDF. Both native desktop views and final document PNGs were personally reviewed.",
+    "Microsoft Excel client editing, recalculation and printing were not exercised.",
+    "No UI source or UI automation test was changed; the existing Node production document renderer generated the reviewed PNG/PDF."
+  ]
+}

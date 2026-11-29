@@ -1,0 +1,26 @@
+{
+  "status": "actual completed read calls",
+  "reads": [
+    {
+      "input": {
+        "filePath": "handoff-notes.csv"
+      },
+      "status": "completed",
+      "readType": "text"
+    },
+    {
+      "input": {
+        "filePath": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/bd4e5d311613f029e869ce3e8b075490ffda38b1ad28755ad313872b202c9f34.png"
+      },
+      "status": "completed",
+      "readType": "binary"
+    },
+    {
+      "input": {
+        "filePath": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/1adf9ac9d475149900ab35b99754dece90b09ccf04404f1279974add7acd0cb4.pdf"
+      },
+      "status": "completed",
+      "readType": "binary"
+    }
+  ]
+}

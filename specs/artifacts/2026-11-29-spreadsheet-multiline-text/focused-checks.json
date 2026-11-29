@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "typecheck": {
+    "originalExecHandle": 81737,
+    "joinedExitCode": 0
+  },
+  "nativeLifecycle": {
+    "originalExecHandle": 81465,
+    "joinedExitCode": 0,
+    "tests": 1,
+    "assertions": 57,
+    "elapsedSeconds": 98.03,
+    "worksheets": 8,
+    "crossSheetFormulaCaches": 21,
+    "literalReadback": "multiline/TAB/leading and trailing spaces retained",
+    "rendererIdentity": "xlsx-layout@1"
+  },
+  "docs": {
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20,
+    "qualificationMatrix": "current"
+  },
+  "visualReview": {
+    "nativeDesktopScreenshots": 7,
+    "qualificationPages": 8,
+    "sameInputProbePages": 2,
+    "realBusinessPages": 2
+  },
+  "productionUI": "source unchanged; native CUA interactions only; no UI automation tests",
+  "actualProvider": "openai/gpt-6.1-sol, all streaming HTTP200 EOF",
+  "runtime": "OfficeCLI1.0.158/five managed files; Node25.7.0; Playwright1.59.1 production document renderer",
+  "scope": "one existing XLSX review whitespace rule and existing renderer-version identity; workbook author/schema unchanged"
+}
