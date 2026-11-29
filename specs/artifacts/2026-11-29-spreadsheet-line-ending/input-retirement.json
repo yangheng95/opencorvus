@@ -1,0 +1,12 @@
+{
+  "status": "retired",
+  "filename": "交接编号.csv",
+  "initiallyAbsent": true,
+  "exactOriginalBytes": 93,
+  "identityImmediatelyBeforeRetirement": {
+    "fileID": "562949960198313",
+    "size": 93,
+    "mtimeNs": 1795948885427262400
+  },
+  "scope": "only the exclusive input created by this batch; original nine inputs and protected code checked separately"
+}

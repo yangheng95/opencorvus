@@ -739,6 +739,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   当前组合工具声明修订为 work-artifact-office@12；paragraphs 的文字条目可选page_break_before，table 变体保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
+  列头与数据格复用唯一字面props构造，对开头原文单引号编码原生literal前缀，保留全部原引号；
+  公开输入和读回期望仍是原字符串，显式公式/数字/布尔/空位沿原类型合同，不在读回清洗或放宽比较。
   限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
   SUM/COUNT/AVERAGE/MIN/MAX只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。

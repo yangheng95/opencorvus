@@ -388,6 +388,24 @@ test("a text equality condition retains spaces, quotes and wildcard characters a
   })
 })
 
+test("literal apostrophes retain their original headings, cells and equality predicate", () => {
+  const sheets = [{
+    name: "原文",
+    columns: ["'编号", "金额", "汇总"],
+    rows: [
+      ["'甲🙂乙", 12.45, null],
+      ["''乙", -2.10, null],
+      ["'", 0, null],
+      ["'=SUM(A1:A2)", null, null],
+      [null, null, { formula: { function: "SUM", column: 2, start_row: 2, end_row: 5,
+        where: { column: 1, equals: "'甲🙂乙" } } }],
+    ],
+  }]
+  expect(AuthorOfficeSpreadsheetInput.parse({
+    profile: "office.spreadsheet@1", filename: "原文.xlsx", locale: "zh-CN", sheets,
+  })).toEqual({ profile: "office.spreadsheet@1", filename: "原文.xlsx", locale: "zh-CN", sheets })
+})
+
 test("an out-of-sheet condition column returns its precise field error", () => {
   expect(
     AuthorOfficeSpreadsheetInput.safeParse({

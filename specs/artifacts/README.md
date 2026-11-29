@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Excel 原文保真证据](2026-11-29-spreadsheet-line-ending/README.md)
 - [Office 文本字符调查证据](2026-11-29-office-xml-text/README.md)
 - [原生剪贴板闭环证据](2026-11-29-clipboard-native-roundtrip/README.md)
 - [PDF 键盘阅读调查证据](2026-11-29-pdf-keyboard-reading/README.md)

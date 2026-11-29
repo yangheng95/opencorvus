@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "baseline": "actual native original and readback lose original leading apostrophes; author correctly blocks publication",
+  "candidate": [
+    {
+      "scope": "explicit native protocol experiment, no product change",
+      "file": "literal-protocol-native.xlsx",
+      "bytes": 4708,
+      "parsedXmlParts": 8,
+      "exactOriginalCells": 14
+    },
+    {
+      "scope": "actual production adapter, unchanged input and exact readback",
+      "file": "literal-candidate-native.xlsx",
+      "bytes": 4710,
+      "parsedXmlParts": 8,
+      "exactOriginalCells": 14
+    }
+  ],
+  "limits": [
+    "CR/CRLF fidelity is a separate retained native save limitation.",
+    "No Microsoft Office client or ST_Xstring escape interpretation parity is claimed."
+  ]
+}

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Excel 原文保真：换行与首引号](records/2026-11/2026-11-29-spreadsheet-line-ending.md)
 - [Office 文本字符合同调查](records/2026-11/2026-11-29-office-xml-text.md)
 - [代码复制的原生剪贴板闭环](records/2026-11/2026-11-29-clipboard-native-roundtrip.md)
 - [PDF 阅读的键盘交互调查](records/2026-11/2026-11-29-pdf-keyboard-reading.md)

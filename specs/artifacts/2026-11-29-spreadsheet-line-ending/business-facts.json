@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hH7f2AqTC2G4n7QsOhG6",
+  "naturalMessages": 15,
+  "tools": {
+    "skill": 4,
+    "read": 2,
+    "work_artifact_author": 2,
+    "work_artifact_inspect": 2,
+    "work_artifact_validate": 2,
+    "work_artifact_deliver": 1
+  },
+  "finish": "stop",
+  "source": {
+    "sha": "6f59706d943ddc69550deb09991103d37256b18277d3abf4c0c808f8bfd5d9e5",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6f59706d943ddc69550deb09991103d37256b18277d3abf4c0c808f8bfd5d9e5.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5659,
+    "filename": "交接编号核对.xlsx"
+  },
+  "preview": {
+    "sha": "4033e2785b4caf76551bcd4d54cadd72c853be815c1d502741d2abe9bc989064",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4033e2785b4caf76551bcd4d54cadd72c853be815c1d502741d2abe9bc989064.pdf",
+    "mime": "application/pdf",
+    "size": 272335,
+    "filename": "交接编号核对-preview.pdf"
+  },
+  "sourceText": "all original leading apostrophes, heading and formula-shaped identifiers retained in plan, native inspect and original OOXML",
+  "nativeAggregates": {
+    "records": 3,
+    "settledAmount": "10.35",
+    "firstOriginalIdentifierAmount": "12.45"
+  },
+  "downloads": "actual original UI XLSX and PDF downloads equal public canonical bytes",
+  "visual": "two final pages viewed in real expanded desktop UI; stable screenshots retained after intermediate captures",
+  "limits": [
+    "The model regenerated once to clarify the displayed 3.00 count, keeping the source values and formulas.",
+    "Client Excel behavior, exact CR/CRLF fidelity and native SDK-internal save lines remain outside the verified result."
+  ]
+}

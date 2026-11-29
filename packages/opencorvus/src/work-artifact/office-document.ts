@@ -684,7 +684,8 @@ export async function authorOfficeArtifact(input: Operation) {
                     ...(isAggregateCell(value)
                       ? { formula: aggregateFormula(value) }
                       : {
-                          value: String(value),
+                          // OfficeCLI consumes one leading apostrophe as its literal-text prefix.
+                          value: typeof value === "string" && value.startsWith("'") ? "'" + value : String(value),
                           type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
                         }),
                     "font.size": "11pt",

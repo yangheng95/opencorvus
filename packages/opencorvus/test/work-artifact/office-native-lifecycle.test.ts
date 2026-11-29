@@ -100,6 +100,53 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               projectID: Instance.project.id,
               directory: project.path,
             }
+            const literalSource = await authorOfficeArtifact({
+              executionAuthority,
+              abort: new AbortController().signal,
+              extra: { projectID: Instance.project.id },
+              dependencies,
+              raw: {
+                profile,
+                filename: "字面编号.xlsx",
+                sheets: [{
+                  name: "原文",
+                  columns: ["'编号", "金额", "类型", "单元格"],
+                  rows: [
+                    ["'甲🙂乙", 12.45, "首引号", null],
+                    ["''乙", -2.1, "双引号", true],
+                    ["'", 0, "单引号", false],
+                    ["'=SUM(A1:A2)", null, "公式样式", ""],
+                    ["_x000D_", null, "字面编码", "\\r"],
+                    ["'编号小计", null, "条件金额", { formula: { function: "SUM", column: 2, start_row: 2, end_row: 6,
+                      where: { column: 1, equals: "'甲🙂乙" } } }],
+                    ["'记录总数", null, "记录数量", { formula: { function: "COUNTA", column: 1, start_row: 2, end_row: 6 } }],
+                  ],
+                }],
+              },
+            })
+            const literalInspection = await inspectOfficeArtifact({
+              executionAuthority,
+              abort: new AbortController().signal,
+              extra: { projectID: Instance.project.id },
+              dependencies,
+              raw: { profile, source_url: literalSource.reference.url },
+            })
+            const apostropheCells = (literalInspection.content as {
+              data: { sheets: Array<{ cells: Array<Record<string, unknown>> }> }
+            }).data.sheets[0]!.cells
+            for (const [address, value] of [
+              ["A1", "'编号"], ["A2", "'甲🙂乙"], ["A3", "''乙"], ["A4", "'"],
+              ["A5", "'=SUM(A1:A2)"], ["A6", "_x000D_"], ["D6", "\\r"],
+            ]) expect(apostropheCells.find(cell => cell.address === address)).toMatchObject({ address, value, type: "String" })
+            expect(apostropheCells.find(cell => cell.address === "D3")).toMatchObject({ value: "TRUE", type: "Boolean" })
+            expect(apostropheCells.find(cell => cell.address === "D4")).toMatchObject({ value: "FALSE", type: "Boolean" })
+            expect(apostropheCells.find(cell => cell.address === "D7")).toMatchObject({
+              value: "12.45", type: "Number", computedValue: "12.45", evaluated: true,
+              formula: "SUMPRODUCT(N(A2:A6=\"'甲🙂乙\")*N(B2:B6))",
+            })
+            expect(apostropheCells.find(cell => cell.address === "D8")).toMatchObject({
+              value: "5", type: "Number", computedValue: "5", evaluated: true, formula: "COUNTA(A2:A6)",
+            })
             const readContext: Tool.Context = {
               sessionID: session.id,
               messageID: "message_native_office_read",
