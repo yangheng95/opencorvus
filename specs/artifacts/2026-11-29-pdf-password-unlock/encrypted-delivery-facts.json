@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "fileCheckerRun": "run219",
+  "uiRun": "run218",
+  "documents": [
+    {
+      "name": "A",
+      "filename": "需密码的结算交接单-A.pdf",
+      "bytes": 106914,
+      "fileContentHTTP": 200,
+      "encoding": "base64",
+      "mimeType": "application/pdf",
+      "content": "exact encrypted original",
+      "decryptedPages": 3,
+      "pageContentStreams": "exact original"
+    },
+    {
+      "name": "B",
+      "filename": "需密码的结算交接单-B.pdf",
+      "bytes": 106914,
+      "fileContentHTTP": 200,
+      "encoding": "base64",
+      "mimeType": "application/pdf",
+      "content": "exact encrypted original",
+      "decryptedPages": 3,
+      "pageContentStreams": "exact original"
+    }
+  ],
+  "downloads": [
+    {
+      "phase": "baseline",
+      "filename": "需密码的结算交接单-A.pdf",
+      "bytes": 106914,
+      "uiDownload": "exact encrypted original",
+      "encryption": "retained"
+    },
+    {
+      "phase": "candidate",
+      "filename": "需密码的结算交接单-A (1).pdf",
+      "bytes": 106914,
+      "uiDownload": "exact encrypted original",
+      "encryption": "retained"
+    }
+  ],
+  "clipboard": {
+    "value": "页",
+    "codePoint": "U+9875"
+  },
+  "protectedCodeFiles": 3,
+  "dependencies": "exact baseline bytes",
+  "application": "0.1.56",
+  "schema": 15,
+  "ui": "real desktop interactions and personally reviewed screenshots; no UI automation tests",
+  "scope": "FileEditorPane: Chinese/English prompt, empty/incorrect/correct input, A/B ownership, close/reopen, pending source replacement, original encrypted download, decrypted pages/find/copy",
+  "limits": [
+    "Other two shared consumers retain the same component by code contract; encrypted artifact/message payloads were not newly published or individually exercised.",
+    "Checking-password state is implemented from the real request; fast local verification did not produce a separately captured pending frame.",
+    "No browser-storage or server decryption path, model access to passwords, new export, or new business-model acceptance is claimed."
+  ]
+}

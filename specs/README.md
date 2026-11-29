@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [PDF密码解锁](records/2026-11/2026-11-29-pdf-password-unlock.md)
 - [PDF原文语义映射](records/2026-11/2026-11-29-pdf-unicode-export.md)
 - [PDF文档内查找](records/2026-11/2026-11-29-pdf-document-find.md)
 - [Word显式分页](records/2026-11/2026-11-29-docx-explicit-page-breaks.md)

@@ -489,6 +489,13 @@ The dependency patch covers modern/legacy and minified/unminified workers;
 named properties, nested spans and Form XObjects share that contract. Original
 PDF bytes and font mappings stay intact. The non-UI `check:pdf-text` checker
 parses real PDFs through all four installed worker distributions.
+Encrypted PDFs use that loading task's password callback in the same reader.
+A localized, nonmodal password form handles its initial and incorrect-password
+requests. Submitting clears the transient input and continues the existing task;
+source replacement/unmount retires the request and its input. Passwords are not
+stored or sent to the host or model, and downloads retain the encrypted original.
+The current document generation owns callback submission and focus; file editing
+reuses its existing preview-focus admission for the password controls.
 
 The shared PDF reader provides document-wide find in attachments, file editing
 panes and file-preview artifacts. Its local Ctrl/Cmd+F opens the same visible find

@@ -33,6 +33,15 @@ export function PdfPreview(props: {
   let viewportHost: HTMLDivElement | undefined
   let resizeObserver: ResizeObserver | undefined
   let findInput: HTMLInputElement | undefined
+  let passwordInput: HTMLInputElement | undefined
+  let passwordControls: HTMLDivElement | undefined
+  const [passwordChallenge, setPasswordChallenge] = createSignal<{
+    updatePassword: (value: string) => void
+    generation: number
+    incorrect: boolean
+    pending: boolean
+  }>()
+  const [passwordEmpty, setPasswordEmpty] = createSignal(false)
   const [findOpen, setFindOpen] = createSignal(false)
   const [findQuery, setFindQuery] = createSignal("")
   const [findState, setFindState] = createSignal(FindState.FOUND)
@@ -183,6 +192,32 @@ export function PdfPreview(props: {
     setFindError(undefined)
     revealFindMatch = false
     viewportHost?.focus({ preventScroll: true })
+  }
+
+  function submitPassword(event: SubmitEvent) {
+    event.preventDefault()
+    const challenge = passwordChallenge()
+    if (!challenge || challenge.pending || challenge.generation !== sourceGeneration || !passwordInput) return
+    const value = passwordInput.value
+    passwordInput.value = ""
+    if (!value) {
+      setPasswordEmpty(true)
+      passwordInput.focus()
+      return
+    }
+    setPasswordEmpty(false)
+    setPasswordChallenge({ ...challenge, incorrect: false, pending: true })
+    challenge.updatePassword(value)
+  }
+
+  function bindPasswordControls(element: HTMLDivElement) {
+    passwordControls = element
+    const generation = sourceGeneration
+    queueMicrotask(() => {
+      if (generation === sourceGeneration && element.isConnected && passwordChallenge()) {
+        props.onNavigationReady?.(element)
+      }
+    })
   }
 
   createEffect(() => {
@@ -423,6 +458,9 @@ export function PdfPreview(props: {
     setPageCount(0)
     setPageDraft(undefined)
     setError(undefined)
+    if (passwordInput) passwordInput.value = ""
+    setPasswordChallenge(undefined)
+    setPasswordEmpty(false)
     if (canvas) {
       canvas.width = 0
       canvas.height = 0
@@ -430,6 +468,18 @@ export function PdfPreview(props: {
     textHost?.replaceChildren()
     if (!url) return
     const loadingTask = pdfjs.getDocument(url)
+    loadingTask.onPassword = (updatePassword: (value: string) => void, reason: number) => {
+      if (generation !== sourceGeneration) return
+      const ownsFocus = passwordControls?.contains(document.activeElement)
+      setPasswordEmpty(false)
+      setPasswordChallenge({ updatePassword, generation, pending: false,
+        incorrect: reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD })
+      queueMicrotask(() => {
+        if (generation === sourceGeneration && ownsFocus && passwordControls?.contains(document.activeElement)) {
+          passwordInput?.focus()
+        }
+      })
+    }
     let loadedDocument: pdfjs.PDFDocumentProxy | undefined
     void loadingTask.promise
       .then((loaded) => {
@@ -438,15 +488,19 @@ export function PdfPreview(props: {
           return
         }
         loadedDocument = loaded
+        setPasswordChallenge(undefined)
         setCurrentDocument(loaded)
         setPageCount(loaded.numPages)
       })
       .catch((reason: unknown) => {
         if (generation !== sourceGeneration || (reason instanceof Error && reason.name === "AbortException")) return
+        setPasswordChallenge(undefined)
         setError(() => reason)
       })
     onCleanup(() => {
       if (generation === sourceGeneration) sourceGeneration += 1
+      if (passwordInput) passwordInput.value = ""
+      setPasswordChallenge(undefined)
       setCurrentDocument((current) => (current === loadedDocument ? undefined : current))
       void loadingTask.destroy()
     })
@@ -602,6 +656,36 @@ export function PdfPreview(props: {
           ::highlight(${highlightID}) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent; }
           ::highlight(${selectedHighlightID}) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: transparent; }
         `}</style>
+        <Show when={passwordChallenge()}>
+          {(challenge) => (
+            <div class="msg-artifact-file__pdf-unlock" role="group" tabIndex={-1}
+              aria-label={t("artifact.file.password_title")} ref={bindPasswordControls}>
+              <form onSubmit={submitPassword} aria-busy={challenge().pending || undefined}>
+                <h3>{t("artifact.file.password_title")}</h3>
+                <TextField.Root as="label" invalid={passwordEmpty() || challenge().incorrect}>
+                  <TextField.Label>{t("artifact.file.password_label")}</TextField.Label>
+                  <TextField.Input ref={passwordInput} type="password" autocomplete="off"
+                    readOnly={challenge().pending} onInput={() => setPasswordEmpty(false)} />
+                  <TextField.Description>
+                    {t("artifact.file.password_hint", { name: props.filename || props.label })}
+                  </TextField.Description>
+                  <Show when={passwordEmpty() || challenge().incorrect}>
+                    <TextField.ErrorMessage role="alert">
+                      {t(passwordEmpty() ? "artifact.file.password_empty" : "artifact.file.password_incorrect")}
+                    </TextField.ErrorMessage>
+                  </Show>
+                </TextField.Root>
+                <Button type="submit" variant="solid" size="sm" tone="accent" aria-disabled={challenge().pending || undefined}>
+                  {t("artifact.file.password_open")}
+                </Button>
+                <span role="status" aria-live="polite">
+                  {challenge().pending ? t("artifact.file.password_checking") : ""}
+                </span>
+              </form>
+            </div>
+          )}
+        </Show>
+        <Show when={!passwordChallenge()}>
         <div>
           <div class="msg-artifact-file__toolbar" ref={navigationControls}
             role={props.onNavigationReady ? "group" : undefined}
@@ -772,6 +856,7 @@ export function PdfPreview(props: {
             />
           </div>
         </div>
+        </Show>
       </div>
     </Show>
   )

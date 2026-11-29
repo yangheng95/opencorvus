@@ -1,0 +1,34 @@
+{
+  "status": "prepared",
+  "documents": [
+    {
+      "name": "A",
+      "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\需密码的结算交接单-A.pdf",
+      "filename": "需密码的结算交接单-A.pdf",
+      "bytes": 106914,
+      "encryption": "AES-256",
+      "encryptionV": 5,
+      "encryptionR": 6,
+      "pages": 3,
+      "pageContentStreams": "exact original",
+      "localRead": "correct user password decrypted all three pages"
+    },
+    {
+      "name": "B",
+      "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\需密码的结算交接单-B.pdf",
+      "filename": "需密码的结算交接单-B.pdf",
+      "bytes": 106914,
+      "encryption": "AES-256",
+      "encryptionV": 5,
+      "encryptionR": 6,
+      "pages": 3,
+      "pageContentStreams": "exact original",
+      "localRead": "correct user password decrypted all three pages"
+    }
+  ],
+  "pypdf": "6.16.1",
+  "cryptography": "50.0.2",
+  "originalPdfBytes": 105040,
+  "passwords": "random disposable values; local private scratch only, excluded from logs/spec/archive/commit",
+  "productDependencies": "unchanged"
+}

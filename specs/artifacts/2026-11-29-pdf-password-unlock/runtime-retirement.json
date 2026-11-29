@@ -1,0 +1,71 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run217",
+      "originalExecHandle": 20213,
+      "actualJoinedExitCode": 0,
+      "port": 53507,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "readers": "all settled at EOF"
+    },
+    {
+      "label": "run218",
+      "originalExecHandle": 63752,
+      "actualJoinedExitCode": 0,
+      "port": 59195,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "readers": "all settled at EOF"
+    },
+    {
+      "label": "run219",
+      "originalExecHandle": 78248,
+      "actualJoinedExitCode": 0,
+      "port": 56558,
+      "listener": "retired",
+      "credentialsAndCatalog": "retired",
+      "requests": 2,
+      "readers": "all settled at EOF"
+    }
+  ],
+  "ownTabs": {
+    "ids": [
+      "241805788",
+      "241805792"
+    ],
+    "closed": true,
+    "freshInventoryRemaining": 0
+  },
+  "ownedProjectInputCleanup": [
+    "需密码的结算交接单-A.pdf",
+    "需密码的结算交接单-B.pdf"
+  ],
+  "checks": {
+    "typecheckOriginalHandle": 79520,
+    "typecheckJoinedExitCode": 0,
+    "buildOriginalHandle": 78845,
+    "buildJoinedExitCode": 0,
+    "codecWorkerDistributions": 4,
+    "codecAssertions": 428,
+    "localeKeys": 3462,
+    "docsOperations": 354,
+    "docsGroups": 26,
+    "architectureDocuments": 20,
+    "desktopScreenshots": 19
+  },
+  "memory": {
+    "revision": 58,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "limits": [
+    "Other two shared consumers retain the same component by code contract; encrypted artifact/message payloads were not newly published or individually exercised.",
+    "Checking-password state is implemented from the real request; fast local verification did not produce a separately captured pending frame.",
+    "No browser-storage or server decryption path, model access to passwords, new export, or new business-model acceptance is claimed."
+  ]
+}

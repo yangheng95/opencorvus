@@ -1917,6 +1917,32 @@ button.msg-source-chip .msg-source-chip__filename {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+.msg-artifact-file__pdf-unlock {
+  grid-row: 1 / -1;
+  min-width: 0;
+  padding: var(--ui-gap-md);
+}
+
+.msg-artifact-file__pdf-unlock form {
+  display: grid;
+  gap: var(--ui-gap-md);
+  max-width: 32rem;
+}
+
+.msg-artifact-file__pdf-unlock h3 {
+  margin: 0;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-artifact-file__pdf-unlock .oc-text-field {
+  min-width: 0;
+}
+
+.msg-artifact-file__pdf-unlock button {
+  justify-self: start;
+}
+
 .msg-artifact-file__find {
   display: flex;
   flex-wrap: wrap;
