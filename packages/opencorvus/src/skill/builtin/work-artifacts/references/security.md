@@ -3,7 +3,11 @@
 - Qualified profiles create new PPTX, DOCX and XLSX files. Reject editing an
   uploaded file, a macro-enabled file, or an existing template.
 - The typed Harness accepts canonical project attachments, not local filesystem
-  paths. Do not run an underlying runtime through Bash. For a requested local
+  paths. Ordinary `read` can snapshot a project PPTX, DOCX or XLSX under its normal
+  filesystem authority and the qualified profile's input limit; inspect the
+  returned canonical source through this same Harness. A snapshot preserves bytes
+  but does not establish package safety or decode contents.
+  Do not run an underlying runtime through Bash. For a requested local
   copy, use ordinary `write` with the exact delivered `attachmentUrl`; its normal
   filesystem authority and create-only attachment contract apply.
 - Do not install or invoke an underlying runtime or renderer through Bash.

@@ -7,9 +7,12 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { Process } from "../../src/util/process"
+import { ReadTool } from "../../src/tool/read"
+import { Tool } from "../../src/tool/tool"
 import { runPackagedWorkArtifactAcceptance } from "../../src/work-artifact/packaged-acceptance"
 import {
   authorOfficeArtifact,
+  inspectOfficeArtifact,
   validateOfficeArtifact,
   OfficeValidationReceiptPayload,
 } from "../../src/work-artifact/office-document"
@@ -84,6 +87,26 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           })
           const data = (result.content as { data: unknown }).data
           if (profile === "office.spreadsheet@1") {
+            const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.xlsx`)!
+            const originalBytes = await fs.readFile(sourcePath)
+            const localPath = path.join(project.path, "已有工作簿.xlsx")
+            await fs.writeFile(localPath, originalBytes, { flag: "wx" })
+            const session = await Session.create({ kind: "assistant", title: "Read existing native workbook" })
+            const executionAuthority = {
+              kind: "conversation" as const, sessionID: session.id, projectID: Instance.project.id, directory: project.path,
+            }
+            const snapshot = await (await ReadTool.init()).execute({ filePath: localPath }, {
+              sessionID: session.id, messageID: "message_native_office_read", agent: "coding",
+              abort: new AbortController().signal, messages: [], metadata() {}, executionAuthority,
+              executionSurface: Tool.executionSurface(["read"], []),
+            })
+            expect(snapshot.metadata).toMatchObject({ profile, source: { sha: result.source_sha, filename: "已有工作簿.xlsx" } })
+            const inspected = await inspectOfficeArtifact({
+              raw: { profile, source_url: snapshot.metadata.source.url }, executionAuthority,
+              abort: new AbortController().signal, extra: { projectID: Instance.project.id }, dependencies,
+            })
+            expect(inspected.content).toEqual(result.content)
+            expect(await fs.readFile(localPath)).toEqual(originalBytes)
             for (const [columnPath, expectedWidth] of [
               ["/工时汇总/col[A]", undefined],
               ["/原文匹配/col[B]", 12],

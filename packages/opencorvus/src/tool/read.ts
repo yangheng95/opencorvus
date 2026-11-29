@@ -14,6 +14,7 @@ import { redactInlinePayloads } from "../util/inline-base64"
 import { DEFAULT_TEXT_FILE_LIMIT, isBinaryBytes, readTextFilePageContent, renderTextFilePage } from "./text-file"
 import { executionFiles } from "./execution-files"
 import { fileSource } from "./source"
+import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
 
 const DEFAULT_READ_LIMIT = DEFAULT_TEXT_FILE_LIMIT
 
@@ -167,6 +168,37 @@ export const ReadTool = Tool.define("read", {
 
     // Exclude SVG (XML-based) and vnd.fastbidsheet (.fbs extension, commonly FlatBuffers schema files)
     const mime = Filesystem.mimeType(filepath)
+    const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
+      profile.mimeTypes.includes(mime),
+    )
+    if (office) {
+      const sizeError = () => new Error(`Office source exceeds ${office.limits.inputBytes} bytes: ${filepath}`)
+      if (stat.size > office.limits.inputBytes) throw sizeError()
+      ctx.abort.throwIfAborted()
+      const bytes = await files.readFile(filepath)
+      if (bytes.byteLength > office.limits.inputBytes) throw sizeError()
+      ctx.abort.throwIfAborted()
+      const reference = await AttachmentStore.write(
+        Tool.requireExecutionAuthority(ctx).projectID,
+        bytes,
+        mime,
+        viaAttachment ? title : path.basename(filepath),
+      )
+      const preview = "Office source snapshot saved; contents have not been decoded."
+      return {
+        title,
+        output: `${preview}\n${JSON.stringify({ profile: office.id, source: reference }, null, 2)}`,
+        metadata: {
+          preview,
+          truncated: false,
+          loaded: instructions.map((i) => i.filepath),
+          profile: office.id,
+          source: reference,
+          ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
+        },
+        sources: [fileSource(source)],
+      }
+    }
     const isImage = mime.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/vnd.fastbidsheet"
     const isPdf = mime === "application/pdf"
     if (isImage || isPdf) {

@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run229",
+      "originalExecHandle": 47016,
+      "joinedExitCode": 0,
+      "processID": 34180,
+      "port": 55201,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 9,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run230",
+      "originalExecHandle": 70571,
+      "joinedExitCode": 0,
+      "processID": 9452,
+      "port": 50767,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 17,
+  "ownedTabs": [
+    {
+      "tab": "241805832",
+      "freshInventoryMatches": 0
+    },
+    {
+      "tab": "241805836",
+      "freshInventoryMatches": 0
+    }
+  ],
+  "ownedInput": "created only after original absence; removed after resolved-parent and actual-created-byte proof; original evidence retained",
+  "protectedRows": 5450,
+  "protectedFiles": 23,
+  "oldArtifacts": 84,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalCsvBytes": 59,
+  "memory": {
+    "revision": 67,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "Baseline business task already succeeded via a read-only custom XML script. This batch adds a formal canonical source snapshot entry.",
+    "Snapshot tests cover all three qualified Office MIME types; native inspection and real model task cover XLSX.",
+    "No Office client editing/recalculation, new business-file delivery/download or DOCX/PPTX native-content task was exercised.",
+    "All six native desktop screenshots and eight qualification PNGs were personally reviewed. No UI source or UI automation test was changed."
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "status": "completed-via-readonly-custom-xml-script",
+  "sessionID": "ses_hmVJ125VAFWj40odMk0l",
+  "messages": 7,
+  "finish": "stop",
+  "tools": [
+    "skill",
+    "glob",
+    "skill",
+    "capability_search",
+    "bash"
+  ],
+  "originalBytes": 4973,
+  "unchanged": true,
+  "diagnosis": "Existing business task succeeds; canonical project source snapshot capability missing, native inspection not exercised."
+}

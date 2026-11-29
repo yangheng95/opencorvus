@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hmnkHE3K1AEMMkhbzNxr",
+  "messages": 6,
+  "finish": "stop",
+  "tools": [
+    "skill",
+    "skill",
+    "read",
+    "work_artifact_inspect"
+  ],
+  "model": "openai/gpt-6.1-sol",
+  "inputBytes": 4973,
+  "inputPreserved": true,
+  "immutableSourceBytes": "exact original",
+  "nativeRuntime": "OfficeCLI1.0.158",
+  "records": [
+    {
+      "row": 2,
+      "id": "001",
+      "category": "普通订单",
+      "amount": 15.2,
+      "note": "首行\n第二行\t制表符与\"引号\",逗号"
+    },
+    {
+      "row": 3,
+      "id": "002",
+      "category": "退款",
+      "amount": -4.85,
+      "note": "编号 A1=17\t制表内容\n复核 B2=已完成"
+    },
+    {
+      "row": 4,
+      "id": "003",
+      "category": "免费样品",
+      "amount": 0,
+      "note": "  前后空格  "
+    },
+    {
+      "row": 5,
+      "id": "004",
+      "category": "普通订单",
+      "amount": 2.1,
+      "note": "=SUM(A1:A2)\n作为原文保留"
+    }
+  ],
+  "formulas": [
+    {
+      "cell": "B6",
+      "formula": "COUNTA(A2:A5)",
+      "computedValue": "4",
+      "cachedValue": "4",
+      "evaluated": true
+    },
+    {
+      "cell": "C7",
+      "formula": "SUM(C2:C5)",
+      "computedValue": "12.45",
+      "cachedValue": "12.45",
+      "evaluated": true
+    }
+  ],
+  "modelFinalNotes": "all four exact JSON strings match original cells",
+  "clientRecalculation": "not exercised"
+}

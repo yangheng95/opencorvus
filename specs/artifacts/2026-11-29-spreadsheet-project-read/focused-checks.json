@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "focusedPositiveTests": {
+    "originalExecHandle": 59792,
+    "joinedExitCode": 0,
+    "tests": 12,
+    "assertions": 99
+  },
+  "typecheck": {
+    "originalExecHandle": 61799,
+    "joinedExitCode": 0
+  },
+  "nativeLifecycle": {
+    "originalExecHandle": 51518,
+    "joinedExitCode": 0,
+    "tests": 1,
+    "assertions": 60,
+    "elapsedSeconds": 105.14,
+    "worksheets": 8,
+    "crossSheetFormulaCaches": 21,
+    "additionalCheck": "local project read snapshot -> same native inspect content; actual original bytes preserved"
+  },
+  "docs": {
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "visualReview": {
+    "nativeDesktopScreenshots": 6,
+    "qualificationPages": 8
+  },
+  "actualProvider": "openai/gpt-6.1-sol, all streaming",
+  "scope": "ordinary read snapshots qualified Office bytes into the existing canonical store; qualified tools/schema unchanged"
+}

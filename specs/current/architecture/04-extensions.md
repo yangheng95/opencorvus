@@ -684,6 +684,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
   字面值及限定原生汇总公式工作表 authoring，不声明 transform。
+  普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
+  按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
+  返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
+  该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。
+  原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
   在私有workspace写入前返回原schema校验错误；既有产物清单与源文件身份不改写。

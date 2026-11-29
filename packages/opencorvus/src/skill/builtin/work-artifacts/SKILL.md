@@ -47,6 +47,11 @@ When the user requests a project file path, save the exact delivered source with
 the ordinary `write` tool using `attachmentUrl` and `filePath`. This preserves the
 binary bytes; it does not invoke an Office runtime or replace the canonical source.
 
+To inspect an existing project PPTX, DOCX or XLSX, use ordinary `read` on its path
+to capture the original bytes as a canonical source snapshot, then inspect the
+returned exact `profile` and `source.url` with `work_artifact_inspect`. The snapshot
+does not decode, validate or edit the original file.
+
 Read `references/security.md` before using user-supplied images or handling a
 request involving external links, macros, embedded objects, media, templates,
 or an existing file.
