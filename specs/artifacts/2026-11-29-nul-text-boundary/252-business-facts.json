@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "sessions": {
+    "251": "ses_htTnqJdzUDWh0ZRaLbQj",
+    "252": "ses_hRSU0y1axchQO3hYyqqg"
+  },
+  "originalsAndDownloads": [
+    {
+      "name": "交接状态A.csv",
+      "bytes": 4454,
+      "fileReadType": "binary",
+      "originalFileID": 281474983480432,
+      "originalBytesRetained": true,
+      "actualDownloadedFilename": "交接状态A.csv",
+      "downloadedDuringCandidateRun": true,
+      "downloadBytesEqualOriginal": true
+    },
+    {
+      "name": "交接状态B.csv",
+      "bytes": 4455,
+      "fileReadType": "text",
+      "originalFileID": 281474983480434,
+      "originalBytesRetained": true,
+      "actualDownloadedFilename": "交接状态B.csv",
+      "downloadedDuringCandidateRun": true,
+      "downloadBytesEqualOriginal": true
+    }
+  ],
+  "baselineHistory": "all exact messages/parts retained"
+}

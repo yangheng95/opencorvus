@@ -333,6 +333,17 @@ closure. Invalid encoding uses the existing TextDecodingError and
 INVALID_TEXT_ENCODING contract; a literal U+FFFD remains valid original text.
 Page limits never exempt later bytes from validation. Other attachment charset
 selection and binary readers keep their separate declared contracts.
+The same text-file byte admission now checks every actual source chunk for NUL,
+including bytes after the first 4096 and outside the requested page. It owns the
+single binary-extension list and the existing first-4096-byte control ratio;
+streamed Skill reads classify the actual stream rather than a second pre-read.
+BinaryTextFileError / BINARY_TEXT_FILE reports extension, NUL (with zero-based
+byte offset), or control-byte admission, separately from invalid UTF-8.
+Frontend-design attachment reads use this same complete-byte admission before
+their existing 200000-byte display limit. Their encoding/truncation policy remains
+separate. Task image/PDF/ZIP signature guidance and specialized media paths keep
+their roles. Literal backslash escapes, numeric zero and the word NUL are original
+text; the host neither strips control bytes nor invents replacement file content.
 
 Read sources resolved from canonical attachments carry origin=attachment and
 the exact original filename from AttachmentStore metadata, including Unicode and

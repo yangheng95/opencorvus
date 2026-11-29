@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "sessionID": "ses_htTnqJdzUDWh0ZRaLbQj",
+  "model": "openai/gpt-6.1-sol",
+  "finish": "stop",
+  "messages": 4,
+  "toolOutcomes": [
+    {
+      "input": {
+        "filePath": "交接状态A.csv"
+      },
+      "status": "completed",
+      "callID": "call_914754cd6b5345ac8d5bb7338e8e31e9",
+      "actualStreamingRequestIndices": [
+        4,
+        5
+      ],
+      "actualOutcome": "exact natural outcome forwarded to Provider"
+    },
+    {
+      "input": {
+        "filePath": "交接状态B.csv"
+      },
+      "status": "completed",
+      "callID": "call_364e729cef20403683b5445dcdd5989b",
+      "actualStreamingRequestIndices": [
+        5
+      ],
+      "actualOutcome": "exact natural outcome forwarded to Provider"
+    }
+  ],
+  "formalDescription": "actual model input captured",
+  "visual": "personally reviewed in genuine desktop page",
+  "modelAssessment": "baseline honestly distinguished actual NUL from literal escapes"
+}

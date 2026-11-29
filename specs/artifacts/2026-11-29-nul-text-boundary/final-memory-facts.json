@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "memory": {
+    "revision": 85,
+    "status": "idle",
+    "droppedPendingCount": 0,
+    "pendingCount": 0
+  },
+  "source": "read-only persisted memory_file/memory_chunk after original service exit0; current inboxRows selects kind=user_message, actual joined inbox count0",
+  "earlierPublicSnapshot": "preserved as organizing revision84 pending1 before final background request committed"
+}

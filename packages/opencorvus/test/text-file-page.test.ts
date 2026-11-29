@@ -21,6 +21,75 @@ const encodingError = {
   cause: { name: "TypeError" },
 }
 
+test.each([0, 4095, 4096, 4383, 7240, 65_535, 65_536, 100_007])(
+  "an actual NUL at byte %s returns the binary contract from complete bytes and the actual file stream",
+  async (byteOffset) => {
+    await using project = await memoryProject()
+    const file = path.join(project.path, "nul.txt")
+    const bytes = Buffer.concat([Buffer.from("x".repeat(byteOffset)), Buffer.from([0]), Buffer.from("\nlast\n")])
+    await fs.writeFile(file, bytes)
+    const expected = { name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset,
+      message: `Cannot read binary file: ${file} (NUL byte at offset ${byteOffset})` }
+    let error: unknown
+    try { readTextFilePageContent(bytes, { offset: 2, limit: 1 }, file) } catch (cause) { error = cause }
+    expect(error).toMatchObject(expected)
+    expect(await readTextFilePage(file, { offset: 2, limit: 1 }).catch(error => error)).toMatchObject(expected)
+    expect(await fs.readFile(file)).toEqual(bytes)
+  },
+)
+
+test("NUL after an earlier requested page returns its actual byte offset", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "later-nul.txt")
+  const bytes = Buffer.from("first\n" + "x".repeat(100_000) + "\0", "utf8")
+  await fs.writeFile(file, bytes)
+  let error: unknown
+  try { readTextFilePageContent(bytes, { limit: 1 }, file) } catch (cause) { error = cause }
+  const expected = { name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: 100_006 }
+  expect(error).toMatchObject(expected)
+  expect(await readTextFilePage(file, { limit: 1 }).catch(error => error)).toMatchObject(expected)
+  expect(() => readTextFilePageContent("first\n\0", { limit: 1 })).toThrow("NUL byte at offset 6")
+})
+
+test("literal escapes, numeric zero, null and NUL words retain their original text", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "literal-zero.txt")
+  const text = '\ufeff状态\\0待复核\\u0000\r\n{"value":0,"empty":null,"word":"NUL"}\r\n末行🙂\r\n'
+  await fs.writeFile(file, text)
+  for (const page of [readTextFilePageContent(text, {}, file), readTextFilePageContent(Buffer.from(text), {}, file), await readTextFilePage(file, {})]) {
+    expect(page).toMatchObject({ raw: ['\ufeff状态\\0待复核\\u0000', '{"value":0,"empty":null,"word":"NUL"}', '末行🙂'], lines: 3, totalLines: 3, truncated: false })
+  }
+})
+
+test.each([
+  ["empty.bin", Buffer.alloc(0), "extension"],
+  ["program.WASM", Buffer.from("readable-looking"), "extension"],
+  ["controls.txt", Buffer.from([1, 2, 3, 65]), "control-bytes"],
+  ["sample-controls.txt", Buffer.concat([Buffer.alloc(1230, 1), Buffer.alloc(4096 - 1230, 65)]), "control-bytes"],
+] as const)("%s returns the shared byte-admission contract", async (name, bytes, reason) => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, name)
+  await fs.writeFile(file, bytes)
+  let error: unknown
+  try { readTextFilePageContent(bytes, {}, file) } catch (cause) { error = cause }
+  const expected = { name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason }
+  expect(error).toMatchObject(expected)
+  expect(await readTextFilePage(file, {}).catch(error => error)).toMatchObject(expected)
+})
+
+test("the existing control ratio uses the complete bounded prefix, and NUL remains a complete-source rule", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "bounded-sample.txt")
+  const text = "a".repeat(4096) + "\x01".repeat(70_000) + "\n尾行"
+  await fs.writeFile(file, text)
+  for (const page of [readTextFilePageContent(Buffer.from(text), { offset: 2 }, file), await readTextFilePage(file, { offset: 2 })]) {
+    expect(page).toMatchObject({ raw: ["尾行"], offset: 2, lines: 1, totalLines: 2, truncated: false })
+  }
+  const threshold = "\x01".repeat(3) + "a".repeat(7)
+  await fs.writeFile(file, threshold)
+  expect(await readTextFilePage(file, {})).toMatchObject({ raw: [threshold], lines: 1, totalLines: 1 })
+})
+
 test.each([
   ["original-bom", "\ufeff编号,金额\r\nN�3,0.00\r\n", ["\ufeff编号,金额", "N�3,0.00"]],
   ["original-replacement", "原字面�🙂\n末行", ["原字面�🙂", "末行"]],
@@ -241,6 +310,8 @@ test.each(["production", "mission"] as const)(
     await fs.writeFile(path.join(directory, "unicode.txt"), "a".repeat(1999) + "🙂tail")
     await fs.writeFile(path.join(directory, "literal.txt"), "\ufeff原字面�🙂\r\n末行\r\n")
     await fs.writeFile(path.join(directory, "invalid.txt"), Buffer.from([0xff]))
+    await fs.writeFile(path.join(directory, "nul.txt"), "first\n" + "x".repeat(70_000) + "\0")
+    await fs.writeFile(path.join(directory, "escaped.txt"), "待处理\\0待复核\r\nNUL,0,null\r\n")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -287,6 +358,12 @@ test.each(["production", "mission"] as const)(
         expect(literal.metadata).toMatchObject({ offset: 1, lines: 2, totalLines: 2, truncated: false })
         expect(literal.output).toBe('<skill_file name="page-contract" path="literal.txt">\n1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)\n</skill_file>')
         expect(await tool.execute({ name: skill.name, file: "invalid.txt" }, context).catch(error => error)).toMatchObject(encodingError)
+        expect(await tool.execute({ name: skill.name, file: "nul.txt", limit: 1 }, context).catch(error => error)).toMatchObject({
+          name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: 70_006,
+        })
+        const escaped = await tool.execute({ name: skill.name, file: "escaped.txt" }, context)
+        expect(escaped.output).toBe('<skill_file name="page-contract" path="escaped.txt">\n1: 待处理\\0待复核\n2: NUL,0,null\n\n(End of file - total 2 lines)\n</skill_file>')
+        expect(escaped.metadata).toMatchObject({ file: "escaped.txt", lines: 2, totalLines: 2, truncated: false })
       },
     })
   },

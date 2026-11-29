@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [文本空字节完整边界](records/2026-11/2026-11-29-nul-text-boundary.md)
 - [文本读取严格编码保真](records/2026-11/2026-11-29-strict-text-source-decoding.md)
 - [原生金额阈值条件](records/2026-11/2026-11-29-spreadsheet-numeric-conditions.md)
 - [文本长行完整续读](records/2026-11/2026-11-29-text-line-continuation.md)

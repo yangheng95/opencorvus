@@ -9,7 +9,7 @@ import type { SkillSurfaceFamily, SkillSurfaceToolID } from "@/skill/surface"
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { Filesystem } from "@/util/filesystem"
 import { redactInlinePayloads } from "@/util/inline-base64"
-import { DEFAULT_TEXT_FILE_LIMIT, isBinaryFile, readTextFilePage, renderTextFilePage } from "./text-file"
+import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePage, renderTextFilePage } from "./text-file"
 import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fuzzy"
 
 const DEFAULT_SKILL_SEARCH_RESULT_LIMIT = 5
@@ -73,7 +73,7 @@ async function resolveSupportingFile(dir: string, relativePath: string) {
   if (!stat.isFile()) {
     throw new Error(`Skill supporting resource is not a file: ${relativePath}`)
   }
-  return { candidate, stat }
+  return { candidate }
 }
 
 export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSurfaceFamily; label: string }) {
@@ -93,6 +93,7 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
       "When the exact Skill name is already visible in the request, call this Tool with that name directly. Otherwise use search before planning when the task may match a specialized workflow. Search is fuzzy across mounted skill names, declared aliases, titles, descriptions, required tool hints, and SKILL.md contents.",
       "",
       `Search output returns up to ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT} names, descriptions, required tool hints, and locations only. Loading by name returns a \`<skill_content name="...">\` block with the full SKILL.md body and sampled bundled file paths. Read those paths through this tool's \`file\` parameter, never through the project \`read\` tool.`,
+      "Text supporting files require valid UTF-8 and no actual NUL byte anywhere in the original file, including outside the requested page. Literal backslash escapes remain original text. Binary or invalid text returns an explicit error.",
     ].join("\n")
 
     const parameters = z
@@ -213,9 +214,6 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
                 },
               ],
             }
-          }
-          if (await isBinaryFile(supporting.candidate, Number(supporting.stat.size))) {
-            throw new Error(`Cannot read binary Skill supporting file: ${params.file}`)
           }
           const page = await readTextFilePage(supporting.candidate, {
             offset: params.offset,

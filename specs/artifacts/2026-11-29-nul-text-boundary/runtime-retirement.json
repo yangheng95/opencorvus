@@ -1,0 +1,182 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run251",
+      "originalExecHandle": 66176,
+      "joinedExitCode": 0,
+      "processID": 25000,
+      "port": 60948,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 6,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805932",
+        "port": 60948,
+        "matchingOwnedTabs": 0,
+        "observation": "own close followed by fresh second CUA inventory observed zero"
+      }
+    },
+    {
+      "label": "run253",
+      "originalExecHandle": 77272,
+      "joinedExitCode": 0,
+      "processID": 6136,
+      "port": 51838,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 6,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805940",
+        "port": 51838,
+        "matchingOwnedTabs": 0,
+        "observation": "closed own tab, then fresh second inventory"
+      }
+    }
+  ],
+  "failedIntermediate": {
+    "status": "failed-intermediate-retired",
+    "label": "run252",
+    "originalExecHandle": 89041,
+    "joinedExitCode": 1,
+    "requests": 7,
+    "completedStreams": 6,
+    "terminalFailures": 1,
+    "streams": [
+      {
+        "index": 0,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940316651
+        }
+      },
+      {
+        "index": 1,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940315809
+        }
+      },
+      {
+        "index": 2,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940580580
+        }
+      },
+      {
+        "index": 3,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "reader": "fetch_failed",
+        "outcome": "no Response/HTTP status; underlying fetch exception details were not captured and remain unknown"
+      },
+      {
+        "index": 4,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940410759
+        }
+      },
+      {
+        "index": 5,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940414736
+        }
+      },
+      {
+        "index": 6,
+        "model": "gpt-6.1-sol",
+        "streaming": true,
+        "httpStatus": 200,
+        "reader": "settled",
+        "terminal": {
+          "kind": "eof",
+          "at": 1795940433608
+        }
+      }
+    ],
+    "listener": "retired",
+    "credentialsAndModelCatalog": "paired copies removed",
+    "business": "passed",
+    "failure": "runner waited on fetch_failed as pending; fixed runner was then used to rerun the same real task",
+    "deeperFetchCause": "unknown; no original exception detail in audit"
+  },
+  "totalCompletedStreams": 18,
+  "totalFailedRequests": 1,
+  "protectedRows": 6432,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 85,
+    "status": "idle",
+    "droppedPendingCount": 0,
+    "pendingCount": 0
+  },
+  "ownedInputs": {
+    "status": "passed",
+    "ownedInputs": [
+      {
+        "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接状态A.csv",
+        "parent": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+        "name": "交接状态A.csv",
+        "fileID": 281474983480432,
+        "bytes": 4454,
+        "initiallyAbsent": true,
+        "nulByteOffset": 4383,
+        "physicalLines": 4
+      },
+      {
+        "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接状态B.csv",
+        "parent": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+        "name": "交接状态B.csv",
+        "fileID": 281474983480434,
+        "bytes": 4455,
+        "initiallyAbsent": true,
+        "nulByteOffset": -1,
+        "physicalLines": 4
+      }
+    ],
+    "retirement": "only the two previously absent owned originals, after exact parent/file ID/original bytes verification; natural history and downloads preserved"
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "limits": [
+    "Text admission preserves current original bytes; it does not establish business semantics or recover historical conversion losses.",
+    "Frontend-design attachment decoding and its 200000-byte truncation policy remain separate; this batch closes its full-source NUL admission only.",
+    "Historical natural tool outcomes remain exactly as generated, including baseline successful NUL reads.",
+    "Intermediate run252 has one fetch_failed request with unknown underlying fetch cause and original runner exit1; final acceptance reran with corrected drain classification."
+  ]
+}

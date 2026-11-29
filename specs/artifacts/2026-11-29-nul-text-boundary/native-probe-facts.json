@@ -1,0 +1,240 @@
+{
+  "status": "passed",
+  "runtime": "v25.7.0",
+  "implementation": "Bun bundles the actual current production text-file.ts for Node; Node executes actual file streams and byte pages",
+  "checks": [
+    {
+      "entry": "stream",
+      "inputBytes": 1,
+      "nulByteOffset": 0,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 1,
+      "nulByteOffset": 0,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 1,
+      "nulByteOffset": 0,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 4096,
+      "nulByteOffset": 4095,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 4096,
+      "nulByteOffset": 4095,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 4096,
+      "nulByteOffset": 4095,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 4097,
+      "nulByteOffset": 4096,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 4097,
+      "nulByteOffset": 4096,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 4097,
+      "nulByteOffset": 4096,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 4384,
+      "nulByteOffset": 4383,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 4384,
+      "nulByteOffset": 4383,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 4384,
+      "nulByteOffset": 4383,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 7241,
+      "nulByteOffset": 7240,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 7241,
+      "nulByteOffset": 7240,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 7241,
+      "nulByteOffset": 7240,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 65536,
+      "nulByteOffset": 65535,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 65536,
+      "nulByteOffset": 65535,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 65536,
+      "nulByteOffset": 65535,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 65537,
+      "nulByteOffset": 65536,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 65537,
+      "nulByteOffset": 65536,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 65537,
+      "nulByteOffset": 65536,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 100008,
+      "nulByteOffset": 100007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 100008,
+      "nulByteOffset": 100007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 100008,
+      "nulByteOffset": 100007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "stream",
+      "inputBytes": 200008,
+      "nulByteOffset": 200007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "bytes",
+      "inputBytes": 200008,
+      "nulByteOffset": 200007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "entry": "admission",
+      "inputBytes": 200008,
+      "nulByteOffset": 200007,
+      "error": "BinaryTextFileError",
+      "code": "BINARY_TEXT_FILE"
+    },
+    {
+      "name": "literal",
+      "inputBytes": 46,
+      "entries": "stream and bytes exact",
+      "lines": 2,
+      "totalLines": 2,
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "split-unicode",
+      "inputBytes": 65548,
+      "entries": "stream and bytes exact",
+      "lines": 1,
+      "totalLines": 2,
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "sample-ratio",
+      "inputBytes": 10,
+      "entries": "stream and bytes exact",
+      "lines": 1,
+      "totalLines": 1,
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "later-controls",
+      "inputBytes": 74103,
+      "entries": "stream and bytes exact",
+      "lines": 1,
+      "totalLines": 2,
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "empty",
+      "inputBytes": 0,
+      "entries": "stream and bytes exact",
+      "lines": 0,
+      "totalLines": 0,
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "missing-binary-extension",
+      "code": "ENOENT"
+    }
+  ]
+}

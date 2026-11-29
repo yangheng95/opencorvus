@@ -1,0 +1,89 @@
+{
+  "status": "failed-intermediate-retired",
+  "label": "run252",
+  "originalExecHandle": 89041,
+  "joinedExitCode": 1,
+  "requests": 7,
+  "completedStreams": 6,
+  "terminalFailures": 1,
+  "streams": [
+    {
+      "index": 0,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940316651
+      }
+    },
+    {
+      "index": 1,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940315809
+      }
+    },
+    {
+      "index": 2,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940580580
+      }
+    },
+    {
+      "index": 3,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "reader": "fetch_failed",
+      "outcome": "no Response/HTTP status; underlying fetch exception details were not captured and remain unknown"
+    },
+    {
+      "index": 4,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940410759
+      }
+    },
+    {
+      "index": 5,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940414736
+      }
+    },
+    {
+      "index": 6,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795940433608
+      }
+    }
+  ],
+  "listener": "retired",
+  "credentialsAndModelCatalog": "paired copies removed",
+  "business": "passed",
+  "failure": "runner waited on fetch_failed as pending; fixed runner was then used to rerun the same real task",
+  "deeperFetchCause": "unknown; no original exception detail in audit"
+}

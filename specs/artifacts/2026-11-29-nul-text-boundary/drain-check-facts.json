@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "actualRun252": {
+    "pending": [],
+    "completed": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      6
+    ],
+    "failures": [
+      {
+        "index": 3,
+        "state": "fetch_failed"
+      }
+    ]
+  },
+  "allDefinedStates": {
+    "pending": [
+      0,
+      1,
+      2
+    ],
+    "completed": [
+      3
+    ],
+    "failures": [
+      {
+        "index": 4,
+        "state": "body_absent"
+      },
+      {
+        "index": 5,
+        "state": "http_error"
+      },
+      {
+        "index": 6,
+        "state": "fetch_failed"
+      },
+      {
+        "index": 7,
+        "state": "binding_failed"
+      }
+    ]
+  },
+  "classification": "terminal failures fail acceptance explicitly after pending readers drain; no failure is relabeled EOF"
+}

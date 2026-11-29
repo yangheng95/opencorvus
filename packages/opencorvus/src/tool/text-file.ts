@@ -1,5 +1,4 @@
 import { createReadStream } from "node:fs"
-import * as fs from "node:fs/promises"
 import path from "node:path"
 import { createInterface } from "node:readline"
 import { Readable } from "node:stream"
@@ -29,9 +28,64 @@ export type TextFilePage = {
 
 type TextFilePageInput = { offset?: number; limit?: number; column?: number }
 
-function textFileDecoder() {
+export class BinaryTextFileError extends Error {
+  readonly code = "BINARY_TEXT_FILE"
+
+  constructor(
+    readonly reason: "extension" | "nul" | "control-bytes",
+    filepath?: string,
+    readonly byteOffset?: number,
+  ) {
+    const detail = reason === "nul"
+      ? `NUL byte at offset ${byteOffset}`
+      : reason === "extension" ? "binary extension" : "binary control-byte sample"
+    super(`Cannot read binary file${filepath ? `: ${filepath}` : ""} (${detail})`)
+    this.name = "BinaryTextFileError"
+  }
+}
+
+function textFileByteGuard(filepath?: string) {
+  const binaryExtension = filepath !== undefined && [
+    ".zip", ".tar", ".gz", ".exe", ".dll", ".so", ".class", ".jar", ".war", ".7z",
+    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".bin",
+    ".dat", ".obj", ".o", ".a", ".lib", ".wasm", ".pyc", ".pyo",
+  ].includes(path.extname(filepath).toLowerCase())
+  let position = 0
+  let sampled = 0
+  let nonPrintable = 0
+  function checkSample() {
+    if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+    if (sampled > 0 && nonPrintable / sampled > 0.3) throw new BinaryTextFileError("control-bytes", filepath)
+  }
+  return {
+    add(bytes: Uint8Array) {
+      if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+      const nul = bytes.indexOf(0)
+      if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
+      const sample = bytes.subarray(0, Math.min(4096 - sampled, bytes.byteLength))
+      for (const value of sample) {
+        if (value < 9 || (value > 13 && value < 32)) nonPrintable++
+      }
+      sampled += sample.byteLength
+      position += bytes.byteLength
+      if (sampled === 4096) checkSample()
+    },
+    finish: checkSample,
+  }
+}
+
+export function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
+  const guard = textFileByteGuard(filepath)
+  guard.add(bytes)
+  guard.finish()
+}
+
+function textFileDecoder(filepath?: string) {
+  const guard = textFileByteGuard(filepath)
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
   return (bytes?: Uint8Array, stream = false) => {
+    if (bytes !== undefined) guard.add(bytes)
+    if (!stream) guard.finish()
     try {
       return decoder.decode(bytes, { stream })
     } catch (cause) {
@@ -114,7 +168,7 @@ export async function readTextFilePage(
 ): Promise<TextFilePage> {
   const page = textFilePageCollector(input)
   const source = createReadStream(filepath)
-  const decode = textFileDecoder()
+  const decode = textFileDecoder(filepath)
   async function* decodedChunks() {
     for await (const bytes of source) yield decode(bytes, true)
     yield decode()
@@ -151,9 +205,11 @@ export async function readTextFilePage(
 export function readTextFilePageContent(
   content: string | Uint8Array,
   input: TextFilePageInput,
+  filepath?: string,
 ): TextFilePage {
   const page = textFilePageCollector(input)
-  const text = typeof content === "string" ? content : textFileDecoder()(content)
+  if (typeof content === "string") assertTextFileBytes(Buffer.from(content, "utf8"), filepath)
+  const text = typeof content === "string" ? content : textFileDecoder(filepath)(content)
   const lines = text.length === 0 ? [] : text.split(/\r\n|[\r\n]/)
   if (/[\r\n]$/.test(text)) lines.pop()
   for (const line of lines) page.add(line)
@@ -177,75 +233,4 @@ export function renderTextFilePage(page: TextFilePage) {
     output += `\n\n(End of file - total ${page.totalLines} lines)`
   }
   return output
-}
-
-export async function isBinaryFile(filepath: string, fileSize: number): Promise<boolean> {
-  const ext = path.extname(filepath).toLowerCase()
-  switch (ext) {
-    case ".zip":
-    case ".tar":
-    case ".gz":
-    case ".exe":
-    case ".dll":
-    case ".so":
-    case ".class":
-    case ".jar":
-    case ".war":
-    case ".7z":
-    case ".doc":
-    case ".docx":
-    case ".xls":
-    case ".xlsx":
-    case ".ppt":
-    case ".pptx":
-    case ".odt":
-    case ".ods":
-    case ".odp":
-    case ".bin":
-    case ".dat":
-    case ".obj":
-    case ".o":
-    case ".a":
-    case ".lib":
-    case ".wasm":
-    case ".pyc":
-    case ".pyo":
-      return true
-    default:
-      break
-  }
-
-  if (fileSize === 0) return false
-
-  const handle = await fs.open(filepath, "r")
-  try {
-    const sampleSize = Math.min(4096, fileSize)
-    const bytes = Buffer.alloc(sampleSize)
-    const result = await handle.read(bytes, 0, sampleSize, 0)
-    if (result.bytesRead === 0) return false
-
-    let nonPrintableCount = 0
-    for (let index = 0; index < result.bytesRead; index++) {
-      if (bytes[index] === 0) return true
-      if (bytes[index] < 9 || (bytes[index] > 13 && bytes[index] < 32)) {
-        nonPrintableCount++
-      }
-    }
-    return nonPrintableCount / result.bytesRead > 0.3
-  } finally {
-    await handle.close()
-  }
-}
-
-export function isBinaryBytes(filepath: string, bytes: Uint8Array): boolean {
-  const ext = path.extname(filepath).toLowerCase()
-  if ([".zip", ".tar", ".gz", ".exe", ".dll", ".so", ".class", ".jar", ".war", ".7z", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".bin", ".dat", ".obj", ".o", ".a", ".lib", ".wasm", ".pyc", ".pyo"].includes(ext)) return true
-  const sample = bytes.subarray(0, Math.min(4096, bytes.byteLength))
-  if (sample.byteLength === 0) return false
-  let nonPrintable = 0
-  for (const value of sample) {
-    if (value === 0) return true
-    if (value < 9 || (value > 13 && value < 32)) nonPrintable++
-  }
-  return nonPrintable / sample.byteLength > 0.3
 }

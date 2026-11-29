@@ -9,8 +9,30 @@ import { AttachmentStore } from "../src/storage/attachment-store"
 import { ReadTool } from "../src/tool/read"
 import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { createReadAttachmentTool } from "../src/frontend-design/read-attachment-tool"
 
 afterAll(resetMemoryDatabase)
+
+test("attachment text admission checks actual NUL beyond the display budget and preserves literal escapes", async () => {
+  await using project = await memoryProject("attachment-nul-boundary")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const options = { toolCallId: "attachment-nul", messages: [] }
+    const bytes = Buffer.from("a".repeat(200_007) + "\0tail")
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "late-nul.txt")
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    expect(await reader.execute!({ reference: reference.url }, options)).toBe(
+      `Error reading attachment: Cannot read binary file: ${located.name} (NUL byte at offset 200007)`,
+    )
+    expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(bytes)
+    const literal = '\ufeff状态\\0待复核\\u0000\n{"value":0,"empty":null,"word":"NUL"}\n'
+    const valid = await AttachmentStore.write(Instance.project.id, Buffer.from(literal), "text/plain", "literal.txt")
+    expect(await reader.execute!({ reference: valid.url }, options)).toBe(literal.slice(1))
+    const long = "a".repeat(200_007)
+    const capped = await AttachmentStore.write(Instance.project.id, Buffer.from(long), "text/plain", "capped.txt")
+    expect(await reader.execute!({ reference: capped.url }, options)).toBe("a".repeat(200_000) + "\n\n[truncated: 7 more bytes not shown]")
+  } })
+}, 30_000)
 
 async function context(): Promise<Tool.Context> {
   const session = await Session.create({ kind: "assistant", title: "Attachment source read contract" })

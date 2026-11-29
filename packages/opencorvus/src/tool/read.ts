@@ -11,7 +11,7 @@ import { InstructionPrompt } from "../session/instruction"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { redactInlinePayloads } from "../util/inline-base64"
-import { DEFAULT_TEXT_FILE_LIMIT, isBinaryBytes, readTextFilePageContent, renderTextFilePage } from "./text-file"
+import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePageContent, renderTextFilePage } from "./text-file"
 import { executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
@@ -232,14 +232,11 @@ export const ReadTool = Tool.define("read", {
     }
 
     const bytes = await files.readFile(filepath)
-    const isBinary = isBinaryBytes(filepath, bytes)
-    if (isBinary) throw new Error(`Cannot read binary file: ${filepath}`)
-
     const page = readTextFilePageContent(bytes, {
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,
-    })
+    }, filepath)
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
     let output = [`<path>${filepath}</path>`, `<type>file</type>`, "<content>"].join("\n")

@@ -221,6 +221,36 @@ test("a native Task codebase read continues the original long line and observes 
   })
 })
 
+test.each(["conversation", "task"] as const)("a %s read reports late NUL and retains the read-required write contract", async kind => {
+  await scope(async (directory, ctx) => {
+    if (kind === "task") await nativeTask(ctx, directory)
+    const target = path.join(directory, "nul.txt")
+    const bytes = Buffer.from("first\n" + "x".repeat(70_000) + "\0", "utf8")
+    await fs.writeFile(target, bytes)
+    const message = `Cannot read binary file: ${target} (NUL byte at offset 70006)`
+    if (kind === "task") {
+      const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+      const options = { toolCallId: "nul", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+      expect(await reader.execute!({ filePath: "nul.txt", limit: 1 }, options)).toBe(`Error reading file: ${message}`)
+    } else {
+      expect(await (await ReadTool.init()).execute({ filePath: target, limit: 1 }, ctx).catch(error => error)).toMatchObject({
+        name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: 70_006, message,
+      })
+    }
+    expect(await (await WriteTool.init()).execute({ filePath: target, content: "rewritten\n" }, ctx).catch(error => error)).toMatchObject({
+      name: "Error", message: `You must read file ${target} before overwriting it. Use the Read tool first`,
+    })
+    expect(await fs.readFile(target)).toEqual(bytes)
+    const literal = "待处理\\0待复核\nNUL,0,null\n"
+    await fs.writeFile(target, literal)
+    const read = await (await ReadTool.init()).execute({ filePath: target }, ctx)
+    expect(read.metadata).toMatchObject({ readType: "text", lines: 2, totalLines: 2, truncated: false })
+    expect(read.sources![0]).toMatchObject({ path: target, snippet: "待处理\\0待复核\nNUL,0,null" })
+    const saved = await (await WriteTool.init()).execute({ filePath: target, content: literal + "saved\n" }, ctx)
+    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: literal, actual: literal + "saved\n" })
+  })
+})
+
 test("an observer's later file update is compared with the writer's actual captured commit", async () => {
   await scope(async (directory, ctx) => {
     const target = path.join(directory, "observer.txt")

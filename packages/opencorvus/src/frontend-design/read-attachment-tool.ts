@@ -21,6 +21,7 @@ import { tool } from "ai"
 import z from "zod"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Log } from "@/util/log"
+import { assertTextFileBytes } from "@/tool/text-file"
 
 const log = Log.create({ service: "frontend-design-tools" })
 
@@ -53,7 +54,7 @@ export function createReadAttachmentTool(defaultProjectID: string) {
         "Use this for text / markdown / JSON / CSS reference material listed in the task's attachment manifest — " +
         "design tokens, style guides, brand docs, etc. " +
         "Binary image / PDF / audio / video refs are rejected here unless they decode as text; use visual/runtime evidence tooling for pixel-level inspection. " +
-        "Returns a UTF-8 decoded string (binary files are rejected) truncated to 200 KB.",
+        "The complete original bytes must pass text admission, including no actual NUL byte anywhere. Literal backslash escapes remain original text. Returns a UTF-8 decoded string truncated to 200 KB.",
       inputSchema: attachmentReadInputSchema,
       execute: async ({ reference, projectID }: z.infer<typeof attachmentReadInputSchema>) => {
         let resolved: { projectID: string; name: string } | undefined
@@ -80,16 +81,10 @@ export function createReadAttachmentTool(defaultProjectID: string) {
           return `Error: attachment not readable (${reference}): ${msg}`
         }
 
-        // Binary guard — UTF-8 decoding a PNG/PDF yields garbage that wastes
-        // context and encourages hallucination. Detect by leading NULs.
-        const probe = bytes.subarray(0, Math.min(bytes.length, 4096))
-        let nul = 0
-        for (const b of probe) if (b === 0) nul++
-        if (nul > 4) {
-          return (
-            `Error: ${resolved.name} looks binary (${nul} NUL bytes in first ${probe.length}). ` +
-            "Images/PDFs/binary assets must be inspected through visual evidence tooling, not decoded as text."
-          )
+        try {
+          assertTextFileBytes(bytes, resolved.name)
+        } catch (error) {
+          return `Error reading attachment: ${error instanceof Error ? error.message : String(error)}`
         }
 
         const truncated = bytes.length > MAX_DECODE_BYTES

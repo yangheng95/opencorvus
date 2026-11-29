@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [文本空字节完整边界](2026-11-29-nul-text-boundary.md)
 - [文本读取严格编码保真](2026-11-29-strict-text-source-decoding.md)
 - [原生金额阈值条件](2026-11-29-spreadsheet-numeric-conditions.md)
 - [文本长行完整续读](2026-11-29-text-line-continuation.md)

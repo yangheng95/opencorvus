@@ -20,7 +20,7 @@ import { text } from "node:stream/consumers"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 import { readTextFilePageContent, renderTextFilePage } from "@/tool/text-file"
 
-function detectBinaryKind(buf: Buffer, filePath: string): string | null {
+function detectBinaryKind(buf: Buffer): string | null {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "a PNG image"
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "a JPEG image"
   if (buf.length >= 4 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return "a GIF image"
@@ -39,11 +39,6 @@ function detectBinaryKind(buf: Buffer, filePath: string): string | null {
   if (buf.length >= 4 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46)
     return "a PDF document"
   if (buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b) return "a ZIP/Office archive"
-  // NUL-heavy probe — text files should not contain NUL bytes in the first 4KB
-  const sample = buf.subarray(0, Math.min(buf.length, 4096))
-  let nul = 0
-  for (const b of sample) if (b === 0) nul++
-  if (nul > 4) return `a binary file (${nul} NUL bytes in first ${sample.length}B, path=${filePath})`
   return null
 }
 
@@ -109,7 +104,7 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         "Read the contents of a file. Returns the file contents with line numbers. " +
         "Use this to understand code structure, conventions, and existing patterns. " +
         "Follow the returned offset and column to continue bounded text pages. Line numbers refer to original physical lines. " +
-        "Text reads require valid UTF-8 bytes; invalid encoding returns an explicit error instead of substituted characters.",
+        "Text reads require valid UTF-8 and no actual NUL byte anywhere in the complete original file, including outside the requested page. Literal backslash escapes remain original text; binary content and invalid encoding return explicit errors.",
       inputSchema: readInputSchema,
       execute: async ({ filePath, offset, limit, column }: z.infer<typeof readInputSchema>, options) => {
         const abs = safePath(filePath)
@@ -117,15 +112,15 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         try {
           const scope = execution(options)
           const buf = await scope.files.readFile(abs)
-          // Refuse known binary signatures and NUL-heavy content — decoding
+          // Refuse known binary signatures — decoding
           // a PNG/JPG/zip as UTF-8 produces garbage that wastes LLM context
           // and sends agents chasing nonsense. Image-like inputs must flow
           // via a vision channel, not read.
-          const kind = detectBinaryKind(buf, filePath)
+          const kind = detectBinaryKind(buf)
           if (kind) {
             return `Error: ${filePath} is ${kind}. read returns text only; use a vision/multimodal channel or a dedicated binary tool.`
           }
-          const page = readTextFilePageContent(buf, { offset, column, limit: limit ?? 300 })
+          const page = readTextFilePageContent(buf, { offset, column, limit: limit ?? 300 }, abs)
           FileTime.read(scope.sessionID, abs, buf)
           return redactInlinePayloads(renderTextFilePage(page))
         } catch (e) {
