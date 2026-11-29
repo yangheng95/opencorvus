@@ -159,13 +159,13 @@ test("native aggregate cells retain their explicit operation and earlier numeric
   ).toEqual({ profile: "office.spreadsheet@1", filename: "结算.xlsx", locale: "zh-CN", sheets })
 })
 
-test.each([
+test.each((['AVERAGE', 'MIN', 'MAX'] as const).flatMap((operation) => [
   undefined,
   { column: 1, equals: '含"引号' },
   { column: 1, equals: '含"引号', and: { column: 2, equals: "已结算" } },
-])("native averages preserve the forward source and literal condition contract: %j", (where) => {
+].map((where) => ({ operation, where }))))("native numeric aggregates preserve the forward source and literal conditions: %j", ({ operation, where }) => {
   const formula = {
-    function: "AVERAGE",
+    function: operation,
     source_sheet: "明细 北'仓",
     column: 3,
     start_row: 2,
@@ -173,7 +173,7 @@ test.each([
     ...(where ? { where } : {}),
   }
   const sheets = [
-    { name: "汇总", columns: ["平均金额"], column_number_formats: ["0.00"], rows: [[{ formula }]] },
+    { name: "汇总", columns: ["数值结果"], column_number_formats: ["0.00"], rows: [[{ formula }]] },
     {
       name: "明细 北'仓",
       columns: ["类型", "状态", "金额"],
@@ -186,10 +186,10 @@ test.each([
     },
   ]
   expect(
-    AuthorOfficeSpreadsheetInput.parse({ profile: "office.spreadsheet@1", filename: "平均金额.xlsx", sheets }),
+    AuthorOfficeSpreadsheetInput.parse({ profile: "office.spreadsheet@1", filename: "原生数值.xlsx", sheets }),
   ).toEqual({
     profile: "office.spreadsheet@1",
-    filename: "平均金额.xlsx",
+    filename: "原生数值.xlsx",
     locale: "en-US",
     sheets,
   })

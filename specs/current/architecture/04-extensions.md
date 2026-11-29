@@ -688,6 +688,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
   该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。
+  独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
+  元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
@@ -727,12 +729,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@10；paragraphs 的文字条目可选page_break_before，table 变体保持，
+  当前组合工具声明修订为 work-artifact-office@11；paragraphs 的文字条目可选page_break_before，table 变体保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
-  限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
+  限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
-  SUM/COUNT/AVERAGE只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。
+  SUM/COUNT/AVERAGE/MIN/MAX只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。
   原生writer把空字符串写成空单元格，COUNTA来源中的空字符串返回精确范围错误，不混同Excel空文本身份。
   同表（含显式自身）必须严格在当前格上方，跨表允许汇总顶部引用来源数据行。
   全部表按计划顺序声明，再先写所有表的字面来源、后写全部聚合公式、最后处理布局，支持计划后方来源；
@@ -751,6 +753,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   AVERAGE无条件时写原生AVERAGE(range)，有一/二条件时由同一serializer将原生条件SUM的SUMPRODUCT
   除以原生条件COUNT的SUMPRODUCT；0与负数参与，空位不入分母。均值须有至少一个匹配数值，
   无定义来源保留现有有限数值读回的完整原生错误，不改为0、放宽检查或在宿主计算匹配/均值。
+  MIN/MAX无条件写原生MIN/MAX(range)，条件极值以同一N等值谓词乘积及数值掩码过滤完整来源范围后求最值。
+  固定FILTER组合跳过空位且保留0/负数及所有字面文本条件；无数值时遵循Excel原生MIN/MAX返回0，
+  不代表存在零金额记录，笔数仍由COUNT/COUNTA表达。条件单格的FILTER输入保留范围，N转换仍用单格值。
+  只给原生writer无前缀FILTER语义，它自动保存_xlfn._xlws.FILTER、单格数组ref及关联动态元数据；
+  host不后处理XML或建立第二种公式身份。条件极值需Excel2021及以上/365的FILTER支持才能客户端重算。
   不接受任意公式文本、公式链、跨工作簿/外部引用、宏或原始命令，原以=开头文本仍为文本。
   可选 column_number_formats 与列标题等长，每项 null/0/0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
   可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；

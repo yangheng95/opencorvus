@@ -1,0 +1,124 @@
+{
+  "status": "passed",
+  "originalBytes": 7027,
+  "editedCopy": "native-probe/recalculation.xlsx",
+  "nativeChanges": {
+    "D5": [
+      6.35,
+      20.35
+    ],
+    "C5": [
+      "待结算",
+      "已结算"
+    ],
+    "D6": [
+      -1.15,
+      -9.15
+    ],
+    "C6": [
+      "待处理",
+      "已处理"
+    ]
+  },
+  "results": [
+    {
+      "cell": "B2",
+      "function": "COUNTA",
+      "formula": "COUNTA('明细'!A2:A9)",
+      "computedValue": "8",
+      "expectedValue": "8",
+      "persistedCache": 8,
+      "evaluated": true
+    },
+    {
+      "cell": "B3",
+      "function": "COUNT",
+      "formula": "COUNT('明细'!D2:D9)",
+      "computedValue": "7",
+      "expectedValue": "7",
+      "persistedCache": 7,
+      "evaluated": true
+    },
+    {
+      "cell": "C4",
+      "function": "SUM",
+      "formula": "SUM('明细'!D2:D9)",
+      "computedValue": "23.65",
+      "expectedValue": "23.65",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C5",
+      "function": "AVERAGE",
+      "formula": "AVERAGE('明细'!D2:D9)",
+      "computedValue": "3.37857142857143",
+      "expectedValue": "3.378571428571428571428571429",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C6",
+      "function": "MIN",
+      "formula": "MIN('明细'!D2:D9)",
+      "computedValue": "-9.15",
+      "expectedValue": "-9.15",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C7",
+      "function": "MAX",
+      "formula": "MAX('明细'!D2:D9)",
+      "computedValue": "20.35",
+      "expectedValue": "20.35",
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C8",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "expectedValue": "2.1",
+      "persistedCache": 2.1,
+      "evaluated": true
+    },
+    {
+      "cell": "C9",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "20.35",
+      "expectedValue": "20.35",
+      "persistedCache": 15.2,
+      "evaluated": true
+    },
+    {
+      "cell": "C10",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"退款\")*N('明细'!C2:C9=\"已处理\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-9.15",
+      "expectedValue": "-9.15",
+      "persistedCache": -4.85,
+      "evaluated": true
+    },
+    {
+      "cell": "C11",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"退款\")*N('明细'!C2:C9=\"已处理\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "expectedValue": "0",
+      "persistedCache": 0,
+      "evaluated": true
+    }
+  ],
+  "originalAndDownloadedWorkbook": "unchanged exact bytes",
+  "formulaIdentity": "all ten retained",
+  "nativeEditStaleCaches": [
+    "C9",
+    "C10"
+  ],
+  "fullCalcOnLoad": true,
+  "cacheBehavior": "The pinned native save sweep explicitly leaves array caches to Excel. Two array text/cache values retain their original values after the out-of-profile native edit; computedValue reevaluates all ten correctly. Non-array changed caches are invalidated. Client full recalculation is requested; original delivered caches are verified correct. No host cache writes.",
+  "limits": "Native managed recalculation demonstrated; Microsoft Excel client editing not exercised."
+}

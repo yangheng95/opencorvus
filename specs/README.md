@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [原生金额最值](records/2026-11/2026-11-29-spreadsheet-extrema.md)
 - [预览复核与模型筛选键盘入口](records/2026-11/2026-11-29-artifact-workspace-focus.md)
 - [原生电子表格平均金额](records/2026-11/2026-11-29-spreadsheet-average.md)
 - [行内转义符代码呈现](records/2026-11/2026-11-29-markdown-escape-codes.md)

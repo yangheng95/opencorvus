@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "sheets": [
+    "跨表汇总",
+    "工时汇总",
+    "类型",
+    "金额",
+    "原生汇总",
+    "分类汇总",
+    "原文匹配",
+    "类型 状'态"
+  ],
+  "nativeFormulaCells": 182,
+  "independentlySelectedExtrema": 64,
+  "nativeDynamicArrayCells": 56,
+  "metadataPart": "xl/metadata1.xml",
+  "nativeCachedValues": "all182 match independent OpenXML and managed engine",
+  "limits": "No Microsoft Excel client editing exercised"
+}

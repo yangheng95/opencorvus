@@ -14,7 +14,7 @@ import {
   secureWorkArtifactPrivateDirectory,
   type WorkArtifactPresentationDependencies,
 } from "../../src/work-artifact/presentation"
-import { inspectPptxPackage } from "../../src/work-artifact/presentation"
+import { inspectOfficePackage, inspectPptxPackage } from "../../src/work-artifact/presentation"
 import {
   WorkArtifactTargetPackageManifestSchema,
   verifyWorkArtifactTargetPackageManifest,
@@ -294,6 +294,76 @@ test("PPTX inspection accepts the pinned OfficeCLI chart part closure", async ()
   )
   expect(inspection).toEqual({ slideCount: 1, entryCount: 5, uncompressedBytes: expect.any(Number) })
 })
+
+const dynamicArrayMetadata =
+  '<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>'
+
+async function dynamicArrayWorkbook(options: { metadata?: string; targetMode?: string } = {}): Promise<Buffer> {
+  const output = new Uint8ArrayWriter()
+  const zip = new ZipWriter(output)
+  await zip.add(
+    "[Content_Types].xml",
+    new TextReader(
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/metadata1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/></Types>',
+    ),
+  )
+  await zip.add("_rels/.rels", new TextReader("<Relationships/>"))
+  await zip.add(
+    "xl/workbook.xml",
+    new TextReader('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'),
+  )
+  await zip.add(
+    "xl/worksheets/sheet1.xml",
+    new TextReader(
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="B2" cm="1"><f t="array" ref="B2">MIN(_xlfn._xlws.FILTER(A2:A3,ISNUMBER(A2:A3),0))</f><v>2.1</v></c></row></sheetData></worksheet>',
+    ),
+  )
+  await zip.add(
+    "xl/_rels/workbook.xml.rels",
+    new TextReader(
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="metadata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="/xl/metadata1.xml"${options.targetMode ? ` TargetMode="${options.targetMode}"` : ""}/></Relationships>`,
+    ),
+  )
+  await zip.add("xl/metadata1.xml", new TextReader(options.metadata ?? dynamicArrayMetadata))
+  await zip.close()
+  return Buffer.from(output.getData())
+}
+
+for (const format of ["xlsx", "embedded"] as const) {
+  const inspectWorkbook = async (bytes: Buffer) => {
+    if (format === "xlsx") return inspectOfficePackage(bytes, "xlsx")
+    const output = new Uint8ArrayWriter()
+    const zip = new ZipWriter(output)
+    await zip.add("[Content_Types].xml", new TextReader("<Types/>"))
+    await zip.add("_rels/.rels", new TextReader("<Relationships/>"))
+    await zip.add("ppt/presentation.xml", new TextReader('<p:presentation xmlns:p="urn:p"/>'))
+    await zip.add("ppt/slides/slide1.xml", new TextReader('<p:sld xmlns:p="urn:p"/>'))
+    await zip.add("ppt/embeddings/workbook1.xlsx", new Uint8ArrayReader(bytes))
+    await zip.close()
+    return inspectOfficePackage(Buffer.from(output.getData()), "pptx")
+  }
+
+  test(`${format} inspection accepts native dynamic-array metadata`, async () => {
+    expect(await inspectWorkbook(await dynamicArrayWorkbook())).toEqual({
+      unitCount: 1,
+      entryCount: format === "xlsx" ? 6 : 5,
+      uncompressedBytes: expect.any(Number),
+    })
+  }, 90_000)
+
+  test(`${format} dynamic-array inspection maps entity declarations and external relationships to explicit errors`, async () => {
+    const entity = await dynamicArrayWorkbook({ metadata: `<!DOCTYPE metadata>${dynamicArrayMetadata}` })
+    const entityError = await inspectWorkbook(entity).catch((error: unknown) => error)
+    expect(entityError).toBeInstanceOf(Error)
+    expect((entityError as Error).message).toContain("contains a document type or entity declaration: xl/metadata1.xml")
+    const external = await dynamicArrayWorkbook({ targetMode: "External" })
+    const externalError = await inspectWorkbook(external).catch((error: unknown) => error)
+    expect(externalError).toBeInstanceOf(Error)
+    expect((externalError as Error).message).toContain(
+      "contains an external package relationship: xl/_rels/workbook.xml.rels",
+    )
+  }, 90_000)
+}
 
 test("PPTX inspection maps corrupt, macro, and external relationship inputs to explicit errors", async () => {
   await expect(inspectPptxPackage(Buffer.from("not-a-zip"))).rejects.toThrow()

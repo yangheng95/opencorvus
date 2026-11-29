@@ -1,0 +1,18 @@
+{
+  "status": "verified-capability-gap",
+  "sessionID": "ses_hfJVs727mHb6ufibHN85",
+  "messages": 7,
+  "finish": "stop",
+  "actualModel": "openai/gpt-6.1-sol",
+  "tools": [
+    "skill",
+    "read",
+    "skill",
+    "skill",
+    "capability_search"
+  ],
+  "qualification": "SUM/COUNT/COUNTA/AVERAGE; no typed extrema operation",
+  "result": "Honest native extrema capability gap; full requested XLSX/PDF not authored",
+  "inputBytes": 271,
+  "sourceBytesPreserved": true
+}

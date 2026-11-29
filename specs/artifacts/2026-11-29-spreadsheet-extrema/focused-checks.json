@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "plan": {
+    "originalCommandChunk": "0e390e",
+    "exitCode": 0,
+    "tests": 57,
+    "assertions": 61,
+    "log": "plan.txt"
+  },
+  "nativeLifecycle": {
+    "originalExecHandle": 18081,
+    "joinedExitCode": 0,
+    "tests": 1,
+    "assertions": 498,
+    "sheets": 8,
+    "extremaCells": 64,
+    "dynamicArrayCells": 56,
+    "formulaCells": 182,
+    "log": "native-checks-final.txt"
+  },
+  "packageMetadata": {
+    "originalExecHandle": 31458,
+    "joinedExitCode": 0,
+    "tests": 4,
+    "assertions": 10,
+    "log": "package-metadata-checks-final.txt"
+  },
+  "packageTypecheck": {
+    "originalExecHandle": 77898,
+    "joinedExitCode": 0,
+    "log": "typecheck-final.txt"
+  },
+  "docs": {
+    "originalCommandChunk": "238096",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "qualificationMatrix": {
+    "originalCommandChunk": "238096",
+    "exitCode": 0,
+    "revision": "work-artifact-office@11"
+  },
+  "visual": {
+    "nativeQualificationPngs": 8,
+    "businessPngs": 2,
+    "desktop": "baseline and final expanded both pages and downloads personally viewed",
+    "uiAutomation": "none"
+  },
+  "version": "0.1.56",
+  "schemaVersion": 15
+}

@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run238",
+      "originalExecHandle": 68636,
+      "joinedExitCode": 0,
+      "processID": 22424,
+      "port": 50562,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 9,
+      "terminal": "all EOF",
+      "tab": {
+        "status": "passed",
+        "tabID": "241805868",
+        "freshInventoryMatches": 0
+      }
+    },
+    {
+      "label": "run239",
+      "originalExecHandle": 21659,
+      "joinedExitCode": 0,
+      "processID": 18724,
+      "port": 62992,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805872",
+        "freshInventoryMatches": 0,
+        "action": "closed only owned acceptance tab"
+      }
+    }
+  ],
+  "totalStreams": 23,
+  "protectedRows": 5677,
+  "protectedFiles": 23,
+  "oldArtifacts": 86,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 72,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "Conditional MIN/MAX require Excel 2021+/Microsoft 365 for client recalculation. No Microsoft Excel client was operated.",
+    "All ten caches in the original delivered workbook equal current independent results. The native edit of a separate copy correctly recomputed all ten computedValue results while intentionally retaining two old dynamic-array caches; the pinned native save sweep skips arrays and requests fullCalcOnLoad. Cache-trusting readers of such edited copies need client recalculation. This profile declares create, not edit/transform.",
+    "The inline async rejection matcher in the new integration test timed out; the actual supervised parser settled correctly outside it. The revised explicit positive error contract passed the full four-test set. All own timed-out test processes were identity-verified and retired; no production process mechanism was modified.",
+    "No UI source or UI automation tests changed; all visual review used actual native desktop interaction and personally viewed output images."
+  ]
+}

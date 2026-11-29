@@ -958,6 +958,7 @@ function isSupportedCreatedWorkbookPart(name: string): boolean {
     name === "xl/_rels/workbook.xml.rels" ||
     name === "xl/styles.xml" ||
     name === "xl/sharedStrings.xml" ||
+    /^xl\/metadata[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/worksheets\/_rels\/sheet[1-9][0-9]*\.xml\.rels$/.test(name)

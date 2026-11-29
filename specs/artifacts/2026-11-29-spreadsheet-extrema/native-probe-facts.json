@@ -1,0 +1,477 @@
+{
+  "status": "passed",
+  "runtime": "OfficeCLI1.0.158",
+  "sourceRows": 19,
+  "positiveNativeResults": 40,
+  "selected": "Unconditional MIN/MAX(range); conditional MIN/MAX(FILTER(range,N-equality selection*N(ISNUMBER(values)),0))",
+  "nativeWriter": "Bare FILTER input is stored by the native writer with _xlfn._xlws.FILTER, per-cell array formula ref, cm index and related sheet metadata; get returns the semantic bare formula. Explicit prefixed input skipped that native array conversion and was not selected.",
+  "metadataRelationship": {
+    "Type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata",
+    "Target": "/xl/metadata1.xml",
+    "Id": "R664cbb92a96c4a74"
+  },
+  "results": [
+    {
+      "cell": "G2",
+      "label": "全部",
+      "function": "MIN",
+      "formula": "MIN(B2:B20)",
+      "storedFormula": "=MIN(B2:B20)",
+      "computedValue": "-4.2",
+      "cachedValue": "-4.2",
+      "expected": "-4.2",
+      "evaluated": true
+    },
+    {
+      "cell": "H2",
+      "label": "全部",
+      "function": "MAX",
+      "formula": "MAX(B2:B20)",
+      "storedFormula": "=MAX(B2:B20)",
+      "computedValue": "2048",
+      "cachedValue": "2048",
+      "expected": "2048",
+      "evaluated": true
+    },
+    {
+      "cell": "G3",
+      "label": "普通已结算",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"普通订单\")*N(C2:C20=\"已结算\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"普通订单\")*N(C2:C20=\"已结算\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "expected": "2.1",
+      "evaluated": true
+    },
+    {
+      "cell": "H3",
+      "label": "普通已结算",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"普通订单\")*N(C2:C20=\"已结算\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"普通订单\")*N(C2:C20=\"已结算\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "8.4",
+      "cachedValue": "8.4",
+      "expected": "8.4",
+      "evaluated": true
+    },
+    {
+      "cell": "G4",
+      "label": "退款负数加空",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"退款\")*N(C2:C20=\"已处理\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"退款\")*N(C2:C20=\"已处理\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "-4.2",
+      "cachedValue": "-4.2",
+      "expected": "-4.2",
+      "evaluated": true
+    },
+    {
+      "cell": "H4",
+      "label": "退款负数加空",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"退款\")*N(C2:C20=\"已处理\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"退款\")*N(C2:C20=\"已处理\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "-1.1",
+      "cachedValue": "-1.1",
+      "expected": "-1.1",
+      "evaluated": true
+    },
+    {
+      "cell": "G5",
+      "label": "样品零",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"免费样品\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"免费样品\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "H5",
+      "label": "样品零",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"免费样品\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"免费样品\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "G6",
+      "label": "无匹配",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"不存在\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"不存在\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "H6",
+      "label": "无匹配",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"不存在\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"不存在\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "G7",
+      "label": "单格正数",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B2,N(A2=\"普通订单\")*N(C2=\"已结算\")*N(ISNUMBER(B2)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B2,N(A2=\"普通订单\")*N(C2=\"已结算\")*N(ISNUMBER(B2)),0))",
+      "computedValue": "8.4",
+      "cachedValue": "8.4",
+      "expected": "8.4",
+      "evaluated": true
+    },
+    {
+      "cell": "H7",
+      "label": "单格正数",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B2,N(A2=\"普通订单\")*N(C2=\"已结算\")*N(ISNUMBER(B2)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B2,N(A2=\"普通订单\")*N(C2=\"已结算\")*N(ISNUMBER(B2)),0))",
+      "computedValue": "8.4",
+      "cachedValue": "8.4",
+      "expected": "8.4",
+      "evaluated": true
+    },
+    {
+      "cell": "G8",
+      "label": "单格空",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B5:B5,N(A5=\"普通订单\")*N(ISNUMBER(B5)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B5:B5,N(A5=\"普通订单\")*N(ISNUMBER(B5)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "H8",
+      "label": "单格空",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B5:B5,N(A5=\"普通订单\")*N(ISNUMBER(B5)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B5:B5,N(A5=\"普通订单\")*N(ISNUMBER(B5)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "G9",
+      "label": "单格负数",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B3:B3,N(A3=\"退款\")*N(ISNUMBER(B3)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B3:B3,N(A3=\"退款\")*N(ISNUMBER(B3)),0))",
+      "computedValue": "-4.2",
+      "cachedValue": "-4.2",
+      "expected": "-4.2",
+      "evaluated": true
+    },
+    {
+      "cell": "H9",
+      "label": "单格负数",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B3:B3,N(A3=\"退款\")*N(ISNUMBER(B3)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B3:B3,N(A3=\"退款\")*N(ISNUMBER(B3)),0))",
+      "computedValue": "-4.2",
+      "cachedValue": "-4.2",
+      "expected": "-4.2",
+      "evaluated": true
+    },
+    {
+      "cell": "G10",
+      "label": "A*B",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"A*B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A*B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "expected": "1",
+      "evaluated": true
+    },
+    {
+      "cell": "H10",
+      "label": "A*B",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"A*B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A*B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "expected": "1",
+      "evaluated": true
+    },
+    {
+      "cell": "G11",
+      "label": "A?B",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"A?B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A?B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "4",
+      "cachedValue": "4",
+      "expected": "4",
+      "evaluated": true
+    },
+    {
+      "cell": "H11",
+      "label": "A?B",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"A?B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A?B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "4",
+      "cachedValue": "4",
+      "expected": "4",
+      "evaluated": true
+    },
+    {
+      "cell": "G12",
+      "label": "A~B",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"A~B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A~B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "expected": "8",
+      "evaluated": true
+    },
+    {
+      "cell": "H12",
+      "label": "A~B",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"A~B\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"A~B\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "expected": "8",
+      "evaluated": true
+    },
+    {
+      "cell": "G13",
+      "label": "含\"引号",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"含\"\"引号\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"含\"\"引号\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "16",
+      "cachedValue": "16",
+      "expected": "16",
+      "evaluated": true
+    },
+    {
+      "cell": "H13",
+      "label": "含\"引号",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"含\"\"引号\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"含\"\"引号\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "16",
+      "cachedValue": "16",
+      "expected": "16",
+      "evaluated": true
+    },
+    {
+      "cell": "G14",
+      "label": " 退款 ",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\" 退款 \")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\" 退款 \")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "32",
+      "cachedValue": "32",
+      "expected": "32",
+      "evaluated": true
+    },
+    {
+      "cell": "H14",
+      "label": " 退款 ",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\" 退款 \")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\" 退款 \")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "32",
+      "cachedValue": "32",
+      "expected": "32",
+      "evaluated": true
+    },
+    {
+      "cell": "G15",
+      "label": "001",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"001\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"001\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "64",
+      "cachedValue": "64",
+      "expected": "64",
+      "evaluated": true
+    },
+    {
+      "cell": "H15",
+      "label": "001",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"001\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"001\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "64",
+      "cachedValue": "64",
+      "expected": "64",
+      "evaluated": true
+    },
+    {
+      "cell": "G16",
+      "label": "1",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"1\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"1\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "128",
+      "cachedValue": "128",
+      "expected": "128",
+      "evaluated": true
+    },
+    {
+      "cell": "H16",
+      "label": "1",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"1\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"1\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "128",
+      "cachedValue": "128",
+      "expected": "128",
+      "evaluated": true
+    },
+    {
+      "cell": "G17",
+      "label": "ABC",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"ABC\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"ABC\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "256",
+      "cachedValue": "256",
+      "expected": "256",
+      "evaluated": true
+    },
+    {
+      "cell": "H17",
+      "label": "ABC",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"ABC\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"ABC\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "512",
+      "cachedValue": "512",
+      "expected": "512",
+      "evaluated": true
+    },
+    {
+      "cell": "G18",
+      "label": "=退款",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\"=退款\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"=退款\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "1024",
+      "cachedValue": "1024",
+      "expected": "1024",
+      "evaluated": true
+    },
+    {
+      "cell": "H18",
+      "label": "=退款",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\"=退款\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\"=退款\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "1024",
+      "cachedValue": "1024",
+      "expected": "1024",
+      "evaluated": true
+    },
+    {
+      "cell": "G19",
+      "label": ">退款",
+      "function": "MIN",
+      "formula": "MIN(FILTER(B2:B20,N(A2:A20=\">退款\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MIN(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\">退款\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "2048",
+      "cachedValue": "2048",
+      "expected": "2048",
+      "evaluated": true
+    },
+    {
+      "cell": "H19",
+      "label": ">退款",
+      "function": "MAX",
+      "formula": "MAX(FILTER(B2:B20,N(A2:A20=\">退款\")*N(ISNUMBER(B2:B20)),0))",
+      "storedFormula": "=MAX(_xlfn._xlws.FILTER(B2:B20,N(A2:A20=\">退款\")*N(ISNUMBER(B2:B20)),0))",
+      "computedValue": "2048",
+      "cachedValue": "2048",
+      "expected": "2048",
+      "evaluated": true
+    },
+    {
+      "cell": "K2",
+      "formula": "MIN(B5:B5)",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "K3",
+      "formula": "MAX(B5:B5)",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "expected": "0",
+      "evaluated": true
+    },
+    {
+      "cell": "K4",
+      "formula": "MIN(B2:B2)",
+      "computedValue": "8.4",
+      "cachedValue": "8.4",
+      "expected": "8.4",
+      "evaluated": true
+    },
+    {
+      "cell": "K5",
+      "formula": "MAX(B3:B3)",
+      "computedValue": "-4.2",
+      "cachedValue": "-4.2",
+      "expected": "-4.2",
+      "evaluated": true
+    }
+  ],
+  "rejectedCriteria": [
+    {
+      "cell": "E14",
+      "literal": " 退款 ",
+      "expected": "32",
+      "actual": "0",
+      "candidate": "MINIFS/MAXIFS equality criteria"
+    },
+    {
+      "cell": "F14",
+      "literal": " 退款 ",
+      "expected": "32",
+      "actual": "0",
+      "candidate": "MINIFS/MAXIFS equality criteria"
+    },
+    {
+      "cell": "F15",
+      "literal": "001",
+      "expected": "64",
+      "actual": "128",
+      "candidate": "MINIFS/MAXIFS equality criteria"
+    },
+    {
+      "cell": "E16",
+      "literal": "1",
+      "expected": "128",
+      "actual": "64",
+      "candidate": "MINIFS/MAXIFS equality criteria"
+    }
+  ],
+  "otherRejectedProbe": "MIN(IF(...)) returned 0 for a positive-only matching subset; no production path uses it. AGGREGATE was an alternative probe only.",
+  "sourceLiterals": "all exact values and blank positions retained",
+  "readOnlyCalls": "all source byte identities retained",
+  "clientLimit": "Conditional extrema require FILTER-capable Excel (2021+/Microsoft365). Excel client opening/editing not exercised."
+}

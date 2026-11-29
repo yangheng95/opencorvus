@@ -1,0 +1,209 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hWD0eGwiYfLdkWuRo8Wu",
+  "messages": 12,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    }
+  ],
+  "sheets": [
+    "汇总",
+    "明细"
+  ],
+  "sourceRecords": 8,
+  "numericAmounts": 7,
+  "sourceCsvBytes": 271,
+  "formulas": [
+    {
+      "address": "B2",
+      "function": "COUNTA",
+      "formula": "COUNTA('明细'!A2:A9)",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "numberFormat": "0",
+      "independentExpected": "8",
+      "evaluated": true
+    },
+    {
+      "address": "B3",
+      "function": "COUNT",
+      "formula": "COUNT('明细'!D2:D9)",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "numberFormat": "0",
+      "independentExpected": "7",
+      "evaluated": true
+    },
+    {
+      "address": "C4",
+      "function": "SUM",
+      "formula": "SUM('明细'!D2:D9)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "numberFormat": "0.00",
+      "independentExpected": "17.65",
+      "evaluated": true
+    },
+    {
+      "address": "C5",
+      "function": "AVERAGE",
+      "formula": "AVERAGE('明细'!D2:D9)",
+      "computedValue": "2.52142857142857",
+      "cachedValue": "2.52142857142857",
+      "numberFormat": "0.00",
+      "independentExpected": "2.521428571428571428571428571",
+      "evaluated": true
+    },
+    {
+      "address": "C6",
+      "function": "MIN",
+      "formula": "MIN('明细'!D2:D9)",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "numberFormat": "0.00",
+      "independentExpected": "-4.85",
+      "evaluated": true
+    },
+    {
+      "address": "C7",
+      "function": "MAX",
+      "formula": "MAX('明细'!D2:D9)",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "numberFormat": "0.00",
+      "independentExpected": "15.2",
+      "evaluated": true
+    },
+    {
+      "address": "C8",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "2.1",
+      "cachedValue": "2.1",
+      "numberFormat": "0.00",
+      "independentExpected": "2.1",
+      "evaluated": true
+    },
+    {
+      "address": "C9",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "15.2",
+      "cachedValue": "15.2",
+      "numberFormat": "0.00",
+      "independentExpected": "15.2",
+      "evaluated": true
+    },
+    {
+      "address": "C10",
+      "function": "MIN",
+      "formula": "MIN(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"退款\")*N('明细'!C2:C9=\"已处理\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "numberFormat": "0.00",
+      "independentExpected": "-4.85",
+      "evaluated": true
+    },
+    {
+      "address": "C11",
+      "function": "MAX",
+      "formula": "MAX(FILTER('明细'!D2:D9,N('明细'!B2:B9=\"退款\")*N('明细'!C2:C9=\"已处理\")*N(ISNUMBER('明细'!D2:D9)),0))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "numberFormat": "0.00",
+      "independentExpected": "0.0",
+      "evaluated": true
+    }
+  ],
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f51ed4d624c0489694778d99a4675ee83c83009d9aebcf4e28c170b125e8e1a6.xlsx",
+      "name": "北仓金额区间核验.xlsx",
+      "bytes": 7027,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b7c27f3e232829425b2b9cfc531b92d37350a660ee9e94472984db80be35acc2.pdf",
+      "name": "final-preview.pdf",
+      "bytes": 389279,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e59f945b022d1df963c8f1a763621658e0fca3bd2f230cbdc497e872ffa889ed.png",
+      "name": "final-page-1.png",
+      "bytes": 119532,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/22bda82c8f275aa83db5fefc05ab8979817ef20bfa7aa816904992215ea80ac0.png",
+      "name": "final-page-2.png",
+      "bytes": 24961,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    }
+  ],
+  "downloads": [
+    {
+      "name": "北仓金额区间核验.xlsx",
+      "bytes": 7027,
+      "equalsCanonicalPublishedBytes": true
+    },
+    {
+      "name": "北仓金额区间核验-preview.pdf",
+      "bytes": 389279,
+      "equalsCanonicalPublishedBytes": true
+    }
+  ],
+  "baselineMessages": "exactly preserved",
+  "sourceCsv": "exactly preserved",
+  "renderer": {
+    "id": "officecli-html-browser@1",
+    "version": "157.0.8103.38; xlsx-layout@1",
+    "playwright_version": "1.59.1",
+    "node_version": "25.7.0"
+  },
+  "limits": "Native managed author/review and independent OpenXML/cache checks; Microsoft Excel client editing not exercised."
+}

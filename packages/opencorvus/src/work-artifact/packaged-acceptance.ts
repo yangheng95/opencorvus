@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import fs from "node:fs/promises"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { requireRuntimePackage } from "../runtime/package-require"
@@ -11,7 +12,7 @@ import type { WorkArtifactPresentationDependencies } from "./presentation"
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
-function conditionalAggregate(operation: "SUM" | "COUNT" | "AVERAGE", equals: string, end_row: number) {
+function conditionalAggregate(operation: "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX", equals: string, end_row: number) {
   return { formula: { function: operation, column: 2, start_row: 2, end_row, where: { column: 1, equals } } }
 }
 
@@ -68,10 +69,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
     abort: new AbortController().signal,
     messages: [],
     executionAuthority: authority,
-    executionSurface: Tool.executionSurface(
-      Object.values(tools).map((tool) => tool.id),
-      [],
-    ),
+    executionSurface: Tool.executionSurface(["read", ...Object.values(tools).map((tool) => tool.id)], []),
     extra: { projectID: Instance.project.id },
     metadata() {},
   }
@@ -127,35 +125,22 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               sheets: [
                 {
                   name: "跨表汇总",
-                  columns: ["类型", "状态", "金额", "数值笔数", "记录总数", "平均金额"],
-                  column_number_formats: [null, null, "0.00", "0", "0", "0.00"],
-                  column_widths: [22, 18, 16, 14, 14, 16],
+                  columns: ["类型", "状态", "金额", "数值笔数", "记录总数", "平均金额", "最小金额", "最大金额"],
+                  column_number_formats: [null, null, "0.00", "0", "0", "0.00", "0.00", "0.00"],
+                  column_widths: [22, 18, 16, 14, 14, 16, 16, 16],
                   rows: [
                     [
                       "全部",
                       "全部",
-                      { formula: { function: "SUM", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 } },
-                      {
-                        formula: { function: "COUNT", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 },
-                      },
-                      {
+                      ...(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"] as const).map((operation) => ({
                         formula: {
-                          function: "COUNTA",
+                          function: operation,
                           source_sheet: "类型 状'态",
-                          column: 1,
+                          column: operation === "COUNTA" ? 1 : 4,
                           start_row: 2,
                           end_row: 9,
                         },
-                      },
-                      {
-                        formula: {
-                          function: "AVERAGE",
-                          source_sheet: "类型 状'态",
-                          column: 4,
-                          start_row: 2,
-                          end_row: 9,
-                        },
-                      },
+                      })),
                     ],
                     ...(
                       [
@@ -169,28 +154,20 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                     ).map(([category, status]) => [
                       category,
                       status,
-                      ...(["SUM", "COUNT", "COUNTA"] as const).map((operation) => ({
-                        formula: {
-                          function: operation,
-                          source_sheet: "类型 状'态",
-                          column: operation === "COUNTA" ? 1 : 4,
-                          start_row: 2,
-                          end_row: 9,
-                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
-                        },
-                      })),
-                      category === "未出现"
-                        ? null
-                        : {
-                            formula: {
-                              function: "AVERAGE" as const,
-                              source_sheet: "类型 状'态",
-                              column: 4,
-                              start_row: 2,
-                              end_row: 9,
-                              where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                      ...(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"] as const).map((operation) =>
+                        operation === "AVERAGE" && category === "未出现"
+                          ? null
+                          : {
+                              formula: {
+                                function: operation,
+                                source_sheet: "类型 状'态",
+                                column: operation === "COUNTA" ? 1 : 4,
+                                start_row: 2,
+                                end_row: 9,
+                                where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                              },
                             },
-                          },
+                      ),
                     ]),
                     [
                       "普通订单",
@@ -198,16 +175,16 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       null,
                       null,
                       null,
-                      {
+                      ...(["AVERAGE", "MIN", "MAX"] as const).map((operation) => ({
                         formula: {
-                          function: "AVERAGE" as const,
+                          function: operation,
                           source_sheet: "类型 状'态",
                           column: 4,
                           start_row: 2,
                           end_row: 9,
                           where: { column: 2, equals: "普通订单" },
                         },
-                      },
+                      })),
                     ],
                     ...(
                       [
@@ -219,28 +196,20 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                     ).map(([label, category, status, sourceRow, definedMean]) => [
                       label,
                       status,
-                      ...(["SUM", "COUNT", "COUNTA"] as const).map((operation) => ({
-                        formula: {
-                          function: operation,
-                          source_sheet: "类型 状'态",
-                          column: operation === "COUNTA" ? 1 : 4,
-                          start_row: sourceRow,
-                          end_row: sourceRow,
-                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
-                        },
-                      })),
-                      definedMean
-                        ? {
-                            formula: {
-                              function: "AVERAGE" as const,
-                              source_sheet: "类型 状'态",
-                              column: 4,
-                              start_row: sourceRow,
-                              end_row: sourceRow,
-                              where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                      ...(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"] as const).map((operation) =>
+                        operation === "AVERAGE" && !definedMean
+                          ? null
+                          : {
+                              formula: {
+                                function: operation,
+                                source_sheet: "类型 状'态",
+                                column: operation === "COUNTA" ? 1 : 4,
+                                start_row: sourceRow,
+                                end_row: sourceRow,
+                                where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                              },
                             },
-                          }
-                        : null,
+                      ),
                     ]),
                   ],
                 },
@@ -324,15 +293,19 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 },
                 {
                   name: "原生汇总",
-                  columns: ["金额", "合计", "笔数", "空白求和", "空白计数", "平均金额"],
-                  column_number_formats: ["0.00", "0.00", "0", "0.00", "0", "0.00"],
+                  columns: ["金额", "合计", "笔数", "空白求和", "空白计数", "平均金额", "最小金额", "最大金额"],
+                  column_number_formats: ["0.00", "0.00", "0", "0.00", "0", "0.00", "0.00", "0.00"],
                   rows: [
-                    [15.2, null, null, null, null, null],
-                    [-4.85, null, null, null, null, null],
-                    [0, null, null, null, null, null],
-                    [6.35, null, null, null, null, null],
-                    [-1.15, null, null, null, null, null],
-                    [2.1, null, null, null, null, null],
+                    ...[15.2, -4.85, 0, 6.35, -1.15, 2.1].map((amount) => [
+                      amount,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                    ]),
                     [
                       null,
                       { formula: { function: "SUM", column: 1, start_row: 2, end_row: 7 } },
@@ -340,20 +313,46 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       { formula: { function: "SUM", column: 4, start_row: 2, end_row: 7 } },
                       { formula: { function: "COUNT", column: 5, start_row: 2, end_row: 7 } },
                       { formula: { function: "AVERAGE", column: 1, start_row: 2, end_row: 7 } },
+                      { formula: { function: "MIN", column: 1, start_row: 2, end_row: 7 } },
+                      { formula: { function: "MAX", column: 1, start_row: 2, end_row: 7 } },
+                    ],
+                    [
+                      "空位最值",
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      { formula: { function: "MIN", column: 4, start_row: 2, end_row: 7 } },
+                      { formula: { function: "MAX", column: 4, start_row: 2, end_row: 7 } },
+                    ],
+                    [
+                      "单格最值",
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      { formula: { function: "MIN", column: 1, start_row: 2, end_row: 2 } },
+                      { formula: { function: "MAX", column: 1, start_row: 3, end_row: 3 } },
                     ],
                   ],
                 },
                 {
                   name: "分类汇总",
-                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数", "平均金额"],
-                  column_number_formats: [null, "0.00", null, "0.00", "0", "0.00"],
+                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数", "平均金额", "最小金额", "最大金额"],
+                  column_number_formats: [null, "0.00", null, "0.00", "0", "0.00", "0.00", "0.00"],
                   rows: [
-                    ["普通订单", 15.2, null, null, null, null],
-                    ["退款", -4.85, null, null, null, null],
-                    ["免费样品", 0, null, null, null, null],
-                    ["普通订单", 6.35, null, null, null, null],
-                    ["退款", -1.15, null, null, null, null],
-                    ["普通订单", 2.1, null, null, null, null],
+                    ...(
+                      [
+                        ["普通订单", 15.2],
+                        ["退款", -4.85],
+                        ["免费样品", 0],
+                        ["普通订单", 6.35],
+                        ["退款", -1.15],
+                        ["普通订单", 2.1],
+                      ] as Array<[string, number]>
+                    ).map(([category, amount]) => [category, amount, null, null, null, null, null, null]),
                     ...["普通订单", "退款", "免费样品", "未出现"].map((category) => [
                       null,
                       null,
@@ -361,14 +360,16 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       conditionalAggregate("SUM", category, 7),
                       conditionalAggregate("COUNT", category, 7),
                       category === "未出现" ? null : conditionalAggregate("AVERAGE", category, 7),
+                      conditionalAggregate("MIN", category, 7),
+                      conditionalAggregate("MAX", category, 7),
                     ]),
                   ],
                 },
                 {
                   name: "原文匹配",
-                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数", "平均金额"],
-                  column_number_formats: [null, "0.00", null, "0.00", "0", "0.00"],
-                  column_widths: [null, 12, null, null, null, null],
+                  columns: ["类型", "金额", "分类", "分类金额", "数值笔数", "平均金额", "最小金额", "最大金额"],
+                  column_number_formats: [null, "0.00", null, "0.00", "0", "0.00", "0.00", "0.00"],
+                  column_widths: [null, 12, null, null, null, null, null, null],
                   rows: [
                     ...(
                       [
@@ -388,7 +389,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                         ["=退款", 1024],
                         [">退款", 2048],
                       ] as Array<[string, number | null]>
-                    ).map(([category, amount]) => [category, amount, null, null, null, null]),
+                    ).map(([category, amount]) => [category, amount, null, null, null, null, null, null]),
                     ...[
                       "A*B",
                       "A?B",
@@ -409,6 +410,8 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       conditionalAggregate("SUM", category, 16),
                       conditionalAggregate("COUNT", category, 16),
                       category === "不存在" ? null : conditionalAggregate("AVERAGE", category, 16),
+                      conditionalAggregate("MIN", category, 16),
+                      conditionalAggregate("MAX", category, 16),
                     ]),
                     [
                       null,
@@ -417,6 +420,8 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       conditionalAggregate("SUM", "A*B", 2),
                       conditionalAggregate("COUNT", "A*B", 2),
                       conditionalAggregate("AVERAGE", "A*B", 2),
+                      conditionalAggregate("MIN", "A*B", 2),
+                      conditionalAggregate("MAX", "A*B", 2),
                     ],
                   ],
                 },
@@ -525,8 +530,10 @@ export async function runPackagedWorkArtifactAcceptance(input: {
   const inspected = await tools.inspect
     .init()
     .then((tool) => tool.execute({ profile: input.profile, source_url: source.url }, context))
-  if (JSON.parse(inspected.output).source.sha !== source.sha)
-    throw new Error("Packaged inspect did not bind the authored source")
+  const inspection = JSON.parse(
+    inspected.metadata.truncated ? await fs.readFile(String(inspected.metadata.outputPath), "utf8") : inspected.output,
+  )
+  if (inspection.source.sha !== source.sha) throw new Error("Packaged inspect did not bind the authored source")
   const validated = await tools.validate
     .init()
     .then((tool) => tool.execute({ profile: input.profile, source_url: source.url }, context))
@@ -581,6 +588,6 @@ export async function runPackagedWorkArtifactAcceptance(input: {
     receipt_sha: receiptDigest,
     delivered_sha: deliveredSource.sha,
     display: delivered.display?.[0]?.type,
-    content: JSON.parse(inspected.output).content,
+    content: inspection.content,
   }
 }

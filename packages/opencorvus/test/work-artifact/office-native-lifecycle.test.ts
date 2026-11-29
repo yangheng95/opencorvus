@@ -220,6 +220,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               D8: "0",
               E8: "0",
               F8: "2.94166666666667",
+              G8: "-4.85",
+              H8: "15.2",
             })
             const formulaCells = (
               data as {
@@ -235,7 +237,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                   }>
                 }>
               }
-            ).sheets[4]!.cells.filter((cell) => cell.formula !== undefined)
+            ).sheets[4]!.cells.filter((cell) => ["B8", "C8", "D8", "E8", "F8"].includes(cell.address))
             expect(
               formulaCells.map(({ address, value, type, numberFormat, formula, computedValue, evaluated }) => ({
                 address,
@@ -460,6 +462,87 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(actual.value).toBe(actual.computedValue)
               expect(Number(actual.cachedValue)).toBe(Number(actual.computedValue))
             }
+            const extremaCases: Array<readonly [number, string, number]> = [
+              ...(
+                [
+                  [2, -4.85, 15.2],
+                  [3, 2.1, 15.2],
+                  [4, 6.35, 6.35],
+                  [5, -4.85, 0],
+                  [6, -1.15, -1.15],
+                  [7, 0, 0],
+                  [8, 0, 0],
+                  [9, 2.1, 15.2],
+                  [10, 15.2, 15.2],
+                  [11, 0, 0],
+                  [12, 0, 0],
+                  [13, 0, 0],
+                ] as const
+              ).flatMap(
+                ([row, min, max]) =>
+                  [
+                    [0, `G${row}`, min],
+                    [0, `H${row}`, max],
+                  ] as const,
+              ),
+              [4, "G8", -4.85],
+              [4, "H8", 15.2],
+              [4, "G9", 0],
+              [4, "H9", 0],
+              [4, "G10", 15.2],
+              [4, "H10", -4.85],
+              [5, "G8", 2.1],
+              [5, "H8", 15.2],
+              [5, "G9", -4.85],
+              [5, "H9", -1.15],
+              [5, "G10", 0],
+              [5, "H10", 0],
+              [5, "G11", 0],
+              [5, "H11", 0],
+              ...(
+                [
+                  [17, 1, 1],
+                  [18, 4, 4],
+                  [19, 8, 8],
+                  [20, 16, 16],
+                  [21, 32, 32],
+                  [22, 64, 64],
+                  [23, 128, 128],
+                  [24, 256, 512],
+                  [25, -6, 0],
+                  [26, 1024, 1024],
+                  [27, 2048, 2048],
+                  [28, 0, 0],
+                  [29, 1, 1],
+                ] as const
+              ).flatMap(
+                ([row, min, max]) =>
+                  [
+                    [6, `G${row}`, min],
+                    [6, `H${row}`, max],
+                  ] as const,
+              ),
+            ]
+            for (const [sheetIndex, address, expected] of extremaCases) {
+              const actual = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[
+                sheetIndex
+              ]!.cells.find((cell) => cell.address === address)!
+              expect(actual).toMatchObject({ address, type: "Number", evaluated: true, numberFormat: "0.00" })
+              expect(Number(actual.computedValue)).toBe(expected)
+              expect(actual.value).toBe(actual.computedValue)
+              expect(Number(actual.cachedValue)).toBe(expected)
+              expect(String(actual.formula).startsWith(`${address.startsWith("G") ? "MIN" : "MAX"}(`)).toBe(true)
+            }
+            expect(
+              (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[0]!.cells.find(
+                (cell) => cell.address === "G10",
+              ),
+            ).toMatchObject({
+              formula:
+                "MIN(FILTER('类型 状''态'!D2:D2,N('类型 状''态'!B2=\"普通订单\")*N('类型 状''态'!C2=\"已结算\")*N(ISNUMBER('类型 状''态'!D2)),0))",
+              computedValue: "15.2",
+              cachedValue: "15.2",
+            })
             for (const [amount, where, type, value, evaluated] of [
               [8.4, { column: 1, equals: "退款" }, "Error", "#DIV/0!", true],
               [null, undefined, "Number", "#OCLI_NOTEVAL!", false],

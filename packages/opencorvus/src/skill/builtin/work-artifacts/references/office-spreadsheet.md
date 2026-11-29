@@ -22,6 +22,17 @@ not converted to zero. Use an explicit blank and explanation for such a group
 when the real source has no numeric amount. Formatting affects display only;
 the native formula and cached value retain the computed precision.
 
+For recalculable extrema, use the same aggregate object with `function: "MIN"`
+or `function: "MAX"`. Numeric zero and negative amounts participate; true blanks
+are skipped. Without conditions the native formula is MIN(range) or MAX(range).
+One or two literal text conditions use the same equality predicates and numeric
+mask inside native FILTER, then MIN or MAX. Conditional extrema require a
+FILTER-capable Excel client (Excel 2021+ or Microsoft 365) for recalculation.
+The native writer stores the required future-function prefix and array metadata.
+An empty numeric selection returns native zero, which does not mean a zero-valued
+record exists; use COUNT/COUNTA to make that distinction when needed. This differs
+from an empty AVERAGE, whose mean is undefined and returns its native error.
+
 For a recalculable total or numeric count, use an explicit cell object such as
 `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7}}` or the
 same object with `function: "COUNT"`. This writes native `SUM(C2:C7)` or

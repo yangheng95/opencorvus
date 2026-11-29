@@ -111,7 +111,7 @@ const AggregateCell = z
   .object({
     formula: z
       .object({
-        function: z.enum(["SUM", "COUNT", "COUNTA", "AVERAGE"]),
+        function: z.enum(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"]),
         source_sheet: z
           .string()
           .min(1)
@@ -124,7 +124,7 @@ const AggregateCell = z
           .min(1)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
           .describe(
-            "One-based source column: 1=A, 2=B, 3=C. SUM/COUNT/AVERAGE require literal numbers or blanks. AVERAGE includes zero and skips blanks; it requires at least one matching numeric value. COUNTA accepts non-empty literal text, numbers, booleans or blanks; empty text and formula sources are outside this profile.",
+            "One-based source column: 1=A, 2=B, 3=C. SUM/COUNT/AVERAGE/MIN/MAX require literal numbers or blanks. AVERAGE includes zero and skips blanks; it requires at least one matching numeric value. MIN/MAX include zero and negatives, skip blanks, and return native zero for an empty numeric selection. Conditional MIN/MAX use FILTER and require Excel 2021+/Microsoft 365 for client recalculation. COUNTA accepts non-empty literal text, numbers, booleans or blanks; empty text and formula sources are outside this profile.",
           ),
         start_row: z
           .number()
@@ -163,15 +163,16 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   const { function: operation, source_sheet, column, start_row, end_row } = value.formula
   const prefix = source_sheet === undefined ? "" : `'${source_sheet.replaceAll("'", "''")}'!`
   const conditions = aggregateConditions(value.formula)
-  const reference = (sourceColumn: number) => {
+  const reference = (sourceColumn: number, asRange = false) => {
     const letter = String.fromCharCode(64 + sourceColumn)
     const start = `${prefix}${letter}${start_row}`
-    // Conditional scalar functions need a cell value for a one-cell source;
-    // unconditional aggregators consume the range, including its blank identity.
-    return conditions.length > 0 && start_row === end_row ? start : `${start}:${letter}${end_row}`
+    // Scalar conversions need a cell value for a conditional one-cell source.
+    // Range consumers retain the source's blank identity, including FILTER input.
+    return !asRange && conditions.length > 0 && start_row === end_row ? start : `${start}:${letter}${end_row}`
   }
-  const range = reference(column)
+  const range = reference(column, true)
   if (conditions.length === 0) return `${operation}(${range})`
+  const values = reference(column)
   const selection = conditions
     .map((condition) => {
       const matchRange = reference(condition.column)
@@ -181,15 +182,16 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
     .join("*")
   // Native conversions preserve blank positions and distinguish numeric counts
   // from non-empty literal counts. The native engine does all arithmetic.
-  const numericCount = `N(ISNUMBER(${range}))`
+  const numericMask = `N(ISNUMBER(${values}))`
+  if (operation === "MIN" || operation === "MAX") return `${operation}(FILTER(${range},${selection}*${numericMask},0))`
   const conversion =
     operation === "SUM" || operation === "AVERAGE"
-      ? `N(${range})`
+      ? `N(${values})`
       : operation === "COUNT"
-        ? numericCount
-        : `N(NOT(ISBLANK(${range})))`
+        ? numericMask
+        : `N(NOT(ISBLANK(${values})))`
   const result = `SUMPRODUCT(${selection}*${conversion})`
-  return operation === "AVERAGE" ? `${result}/SUMPRODUCT(${selection}*${numericCount})` : result
+  return operation === "AVERAGE" ? `${result}/SUMPRODUCT(${selection}*${numericMask})` : result
 }
 export const AuthorOfficeSpreadsheetInput = z
   .object({
