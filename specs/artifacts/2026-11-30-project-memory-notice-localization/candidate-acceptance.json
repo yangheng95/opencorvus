@@ -1,0 +1,148 @@
+{
+  "status": "passed",
+  "uiScope": "localized summaries of current memory status; unchanged raw diagnostic, authority and actions",
+  "visual": "Chinese collapsed/expanded and English collapsed/settled expanded personally reviewed; restored Chinese and returned to same conversation",
+  "candidateScreenshots": 5,
+  "excludedTransition": "run297-notice-en-details-transition.jpg showed the previous paint frame; preserved separately and replaced by a settled reviewed capture",
+  "baselineScreenshot": "run296-delivery-and-capacity-notice.jpg",
+  "localeRestored": "zh-CN",
+  "messages": [
+    {
+      "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+      "messages": 53,
+      "identity": "exact all original natural message objects"
+    },
+    {
+      "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+      "messages": 113,
+      "identity": "exact all original natural message objects"
+    }
+  ],
+  "protectedMemoryRows": {
+    "memory_file": 13,
+    "memory_chunk": 19
+  },
+  "memory": {
+    "revision": 117,
+    "tokenCount": 9937,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "notice": {
+    "status": "capacity_reached",
+    "message": "Project MEMORY.MD reached its 10000-token capacity. Please ask the Memory Organizer to consolidate or remove stale project context before continuing.",
+    "generation": "{\"projectID\":\"prj_hZ6Mj0J1wZUIfIIkFSeE\",\"revision\":117,\"pending\":[\"msg_3aff8c4f-4601-4ee9-830b-4a6c8eaae50e\"],\"model\":\"openai/gpt-6.1-sol\"}",
+    "acknowledged": false
+  },
+  "diagnostic": "exact original server message/generation/acknowledgement state",
+  "canonicalResources": [
+    {
+      "reference": {
+        "sha": "92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4.docx",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 7220,
+        "filename": "北仓接手核对清单.docx"
+      },
+      "httpStatus": 200,
+      "bytes": 7220,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9.pdf",
+        "mime": "application/pdf",
+        "size": 101555,
+        "filename": "北仓接手核对清单-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 101555,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05.docx",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 7221,
+        "filename": "北仓接手核对清单（宽列版）.docx"
+      },
+      "httpStatus": 200,
+      "bytes": 7221,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "4a5477b40b6a1d844d461310cc9cc98c2a592285de5dd2f8309b85b6c29b1a09",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4a5477b40b6a1d844d461310cc9cc98c2a592285de5dd2f8309b85b6c29b1a09.pdf",
+        "mime": "application/pdf",
+        "size": 101587,
+        "filename": "北仓接手核对清单（宽列版）-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 101587,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "page": 1,
+        "sha": "d598e7f62eb11a14d6affebb2d44f99e6daaa6b6e274865fd7af302560dc3000",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d598e7f62eb11a14d6affebb2d44f99e6daaa6b6e274865fd7af302560dc3000.png",
+        "mime": "image/png",
+        "size": 135168,
+        "filename": "docx-page-1.png"
+      },
+      "httpStatus": 200,
+      "bytes": 135168,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+        "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "size": 5656,
+        "filename": "北仓接手记录表.xlsx"
+      },
+      "httpStatus": 200,
+      "bytes": 5656,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+        "mime": "application/pdf",
+        "size": 483166,
+        "filename": "北仓接手记录表-preview.pdf"
+      },
+      "httpStatus": 200,
+      "bytes": 483166,
+      "identity": "exact original bytes"
+    },
+    {
+      "reference": {
+        "page": 1,
+        "sha": "f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png",
+        "mime": "image/png",
+        "size": 115320,
+        "filename": "xlsx-page-1.png"
+      },
+      "httpStatus": 200,
+      "bytes": 115320,
+      "identity": "exact original bytes"
+    }
+  ],
+  "projectDeliverables": 5,
+  "nativeDownloads": 16,
+  "newBusinessMessages": 0,
+  "knownLimit": "capacity_reached pending1 remains; this change localizes the notice and does not claim memory consolidation",
+  "servedUI": {
+    "filename": "main-CRgObpC5.js",
+    "bytes": 2675765,
+    "identity": "exact Node build bytes"
+  }
+}

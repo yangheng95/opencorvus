@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "overlayTypes": {
+    "originalExec": 69414,
+    "actualJoin": "af36f3",
+    "actualExit": 0
+  },
+  "NodeUIBuild": {
+    "originalExec": 45047,
+    "actualJoin": "caaabc",
+    "actualExit": 0,
+    "nodeVersion": "25.7.0",
+    "modules": 7619,
+    "durationSeconds": 70,
+    "mainAsset": "main-CRgObpC5.js",
+    "bytes": 2675765
+  },
+  "i18nStylesRenderer": {
+    "chunk": "d7b09c",
+    "actualExit": 0,
+    "locales": 2,
+    "catalogKeys": 3474,
+    "rendererAssignments": 1,
+    "declaredGlobal": 1,
+    "tokenReferences": 9479,
+    "globalTokens": 269,
+    "applicationStylesheets": 60,
+    "applicationTSFiles": 434
+  },
+  "documentation": {
+    "chunk": "543473",
+    "actualExit": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "uiAutomation": "none added, changed or run; actual desktop and personally inspected screenshots provide visual acceptance",
+  "testedStatus": "actual durable capacity_reached notice in both supported languages; the remaining declared states are mapped/typed/catalog-checked, not claimed visually exercised",
+  "consoleEvidence": "summary records original commands/results; complete build console not archived"
+}

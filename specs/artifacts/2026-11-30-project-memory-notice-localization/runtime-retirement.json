@@ -1,0 +1,45 @@
+{
+  "status": "passed_with_unchanged_capacity_attention",
+  "run": {
+    "label": "run297",
+    "originalExec": 76342,
+    "actualJoin": "ce7b7b",
+    "actualExit": 0,
+    "port": 64852,
+    "portRetired": true,
+    "pairedCredentialsRemoved": true,
+    "streams": 2
+  },
+  "modelStreams": 2,
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "messageIdentity": "all original raw objects exact; no new business request",
+  "protectedOldRows": 7601,
+  "protectedPrimaryFiles": 23,
+  "oldArtifacts": 103,
+  "newArtifacts": 0,
+  "protectedMemoryRows": {
+    "memory_file": 13,
+    "memory_chunk": 19
+  },
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldCsvBytes": 59,
+  "projectDeliverables": 5,
+  "nativeDownloads": 16,
+  "canonicalOfficeResources": 8,
+  "candidateAcceptedScreenshots": 5,
+  "preservedTransitionScreenshots": 1,
+  "baselineScreenshots": 1,
+  "memory": {
+    "revision": 117,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "capacity": "existing durable attention and pending1 unchanged; no organize/acknowledge invoked",
+  "localeRestored": "zh-CN",
+  "fourPackageInputsAndOctoberIndex": "exact original bytes",
+  "initialStatusRows": 177,
+  "schemaVersion": 15
+}

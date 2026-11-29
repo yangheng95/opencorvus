@@ -1,0 +1,130 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 704
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 5922
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1255
+    },
+    {
+      "name": "capacity-attention-facts.json",
+      "bytes": 1091
+    },
+    {
+      "name": "protected-canonical-resources.json",
+      "bytes": 3704
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 811
+    },
+    {
+      "name": "protected-native-downloads.json",
+      "bytes": 2662
+    },
+    {
+      "name": "run297-before-ui-facts.json",
+      "bytes": 954
+    },
+    {
+      "name": "run297-original-handle.json",
+      "bytes": 255
+    },
+    {
+      "name": "facts-run297.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run297.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run297.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run297.json",
+      "bytes": 977
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1283
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 3425
+    },
+    {
+      "name": "check-ui-runtime.py",
+      "bytes": 1945
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7180
+    },
+    {
+      "name": "run296-delivery-and-capacity-notice.jpg",
+      "bytes": 179922
+    },
+    {
+      "name": "run296-delivery-and-capacity-notice.ax.txt",
+      "bytes": 56927
+    },
+    {
+      "name": "run297-notice-zh-closed.jpg",
+      "bytes": 176673
+    },
+    {
+      "name": "run297-notice-zh-closed.ax.txt",
+      "bytes": 56301
+    },
+    {
+      "name": "run297-notice-zh-details.jpg",
+      "bytes": 172725
+    },
+    {
+      "name": "run297-notice-zh-details.ax.txt",
+      "bytes": 56278
+    },
+    {
+      "name": "run297-notice-en-closed.jpg",
+      "bytes": 62955
+    },
+    {
+      "name": "run297-notice-en-closed.ax.txt",
+      "bytes": 5304
+    },
+    {
+      "name": "run297-notice-en-details-transition.jpg",
+      "bytes": 63034
+    },
+    {
+      "name": "run297-notice-en-details-transition.ax.txt",
+      "bytes": 5268
+    },
+    {
+      "name": "run297-notice-en-details.jpg",
+      "bytes": 67484
+    },
+    {
+      "name": "run297-notice-en-details.ax.txt",
+      "bytes": 5268
+    },
+    {
+      "name": "run297-notice-zh-restored.jpg",
+      "bytes": 176890
+    },
+    {
+      "name": "run297-notice-zh-restored.ax.txt",
+      "bytes": 57462
+    }
+  ],
+  "bytes": 1192042,
+  "identity": "every member compared to original scratch bytes"
+}

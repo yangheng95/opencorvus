@@ -1,0 +1,23 @@
+{
+  "status": "verified_capacity_attention",
+  "revision": 117,
+  "tokenCount": 9937,
+  "pendingCount": 1,
+  "droppedPendingCount": 0,
+  "organizerLease": null,
+  "notice": {
+    "status": "capacity_reached",
+    "message": "Project MEMORY.MD reached its 10000-token capacity. Please ask the Memory Organizer to consolidate or remove stale project context before continuing.",
+    "generation": "{\"projectID\":\"prj_hZ6Mj0J1wZUIfIIkFSeE\",\"revision\":117,\"pending\":[\"msg_3aff8c4f-4601-4ee9-830b-4a6c8eaae50e\"],\"model\":\"openai/gpt-6.1-sol\"}",
+    "acknowledged": false
+  },
+  "pendingOccurrences": [
+    {
+      "id": "mem_hv0tXUxt9JT6JWvNtbDL",
+      "key": "message:msg_3aff8c4f-4601-4ee9-830b-4a6c8eaae50e"
+    }
+  ],
+  "authority": "project-memory-organizer candidate-token ceiling branch and transactional status settlement; existing document and pending input preserved",
+  "uiFinding": "Chinese page renders raw English notice body; title and actions already localized",
+  "actionTaken": "read-only investigation; organize/acknowledge not activated"
+}

@@ -2,7 +2,7 @@ import { Show, createMemo, createSignal } from "solid-js"
 import { appStore } from "../store/app"
 import { settingsStore } from "../store/settings"
 import { captureApiAuthority, type ApiAuthority } from "../services/api"
-import { acknowledgeProjectMemoryNotice, organizeProjectMemory } from "../services/project-memory"
+import { acknowledgeProjectMemoryNotice, organizeProjectMemory, type ProjectMemoryNotice } from "../services/project-memory"
 import { activeProjectDirectory } from "../services/project-directory"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -11,6 +11,16 @@ import { formatErrorDetails } from "../utils/error-details"
 import { AppLog } from "../utils/log"
 
 type NoticeAction = "organize" | "acknowledge"
+
+const NOTICE_SUMMARY_KEYS = {
+  idle: "memory.notice_idle",
+  organizing: "memory.notice_organizing",
+  capacity_reached: "memory.notice_capacity_reached",
+  evidence_too_large: "memory.notice_evidence_too_large",
+  model_context_incompatible: "memory.notice_model_context_incompatible",
+  unavailable: "memory.notice_unavailable",
+  retry_wait: "memory.notice_retry_wait",
+} satisfies Record<ProjectMemoryNotice["status"], string>
 
 interface NoticeOwner {
   authority: ApiAuthority
@@ -41,6 +51,10 @@ export function ProjectMemoryBanner() {
       a.directoryEpoch === b.directoryEpoch && a.authority.revision === b.authority.revision && a.generation === b.generation,
   })
   const [actionState, setActionState] = createSignal<NoticeActionState>()
+  const summary = () => {
+    const notice = view()?.notice
+    return notice ? t(NOTICE_SUMMARY_KEYS[notice.status]) : undefined
+  }
   const currentAction = () => {
     const state = actionState()
     return state?.owner === owner() ? state : undefined
@@ -77,7 +91,9 @@ export function ProjectMemoryBanner() {
           <span class="memory-banner__dot" aria-hidden="true" />
           <div class="memory-banner__content">
             <strong>{t("memory.banner_title")}</strong>
-            <span>{view()?.notice.message}</span>
+            <Feedback tone="warning" class="memory-banner__notice" details={view()?.notice.message}>
+              {summary()}
+            </Feedback>
             <Show when={failure()}>
               {(failed) => (
                 <Feedback tone="error" details={formatErrorDetails(failed().cause)}>

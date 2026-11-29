@@ -1,0 +1,92 @@
+Browser tab: 241806129, Title: "OpenCorvus", URL: "http://127.0.0.1:64852/ui/?sessionID=ses_hDELRyyuMRRQqtfWjNCI&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:64852/ui/?sessionID=ses_hDELRyyuMRRQqtfWjNCI&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container overlayAppHost
+		2 container titlebar
+			3 button (expanded) Description: Hide sidebar, Secondary Actions: Collapse
+			4 container Settings navigation
+				5 button Back to OpenCorvus
+			6 menu bar Description: OpenCorvus, ID: menubar-cl-1
+				7 (collapsed) Description: File, ID: menubar-cl-1-menubar-menu-cl-922-trigger, Secondary Actions: Expand
+				8 (collapsed) Description: Edit, ID: menubar-cl-1-menubar-menu-cl-924-trigger, Secondary Actions: Expand
+				9 (collapsed) Description: View, ID: menubar-cl-1-menubar-menu-cl-926-trigger, Secondary Actions: Expand
+				10 (collapsed) Description: Help, ID: menubar-cl-1-menubar-menu-cl-928-trigger, Secondary Actions: Expand
+		11 container panelBody
+			12 container Description: Chat shortcuts, ID: workspaceNavigation
+				13 container Chat shortcuts
+					14 button Chats
+					15 button Tasks
+					16 button Scheduled
+					17 button Expert Squads
+					18 pop up button (collapsed) Description: More, ID: dropdownmenu-cl-143-trigger, Secondary Actions: Expand
+					19 button Settings
+				20 button About
+				21 pop up button (collapsed) Description: OpenCorvus menu, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+			22 container Description: Appearance, ID: configDialog
+				23 container tabs-cl-830
+					24 container configSidebar
+						25 button Back to app
+						26 search text field (settable) Search settings pages...
+						27 tab group
+							28 text Application
+							29 tab (selectable, settable, boolean) General, ID: config-tab-general, Value: 0
+General
+							30 tab (selected, settable, boolean) Appearance, ID: config-tab-appearance, Value: 1
+Appearance
+							31 tab (selectable, settable, boolean) Network, ID: config-tab-network, Value: 0
+Network
+							32 tab (selectable, settable, boolean) Usage, ID: config-tab-usage, Value: 0
+Usage
+							33 text Product
+							34 tab (selectable, settable, boolean) Chat, ID: config-tab-code, Value: 0
+Chat
+							35 tab (selectable, settable, boolean) Work, ID: config-tab-work, Value: 0
+Work
+							36 tab (selectable, settable, boolean) Mission Skills, ID: config-tab-mission-skill, Value: 0
+Mission Skills
+							37 tab (selectable, settable, boolean) Scheduled tasks, ID: config-tab-scheduled, Value: 0
+Scheduled tasks
+							38 text Shared Resources
+							39 tab (selectable, settable, boolean) Squad Market, ID: config-tab-expert-squad-install, Value: 0
+Squad Market
+							40 tab (selectable, settable, boolean) Installed Expert Squads, ID: config-tab-expert-squad, Value: 0
+Installed Expert Squads
+							41 tab (selectable, settable, boolean) Providers, ID: config-tab-providers, Value: 0
+Providers
+							42 tab (selectable, settable, boolean) Skill Library, ID: config-tab-skill, Value: 0
+Skill Library
+							43 tab (selectable, settable, boolean) MCP Connections, ID: config-tab-mcp, Value: 0
+MCP Connections
+							44 tab (selectable, settable, boolean) Channel, ID: config-tab-channel, Value: 0
+Channel
+							45 tab (selectable, settable, boolean) Memory & Context, ID: config-tab-memory, Value: 0
+Memory & Context
+							46 text Data
+							47 tab (selectable, settable, boolean) Archive, ID: config-tab-archive, Value: 0
+Archive
+							48 tab (selectable, settable, boolean) Release notes, ID: config-tab-changelog, Value: 0
+Release notes
+							49 tab (selectable, settable, boolean) About, ID: config-tab-about, Value: 0
+About
+					50 splitter Description: Settings, Value: 216, ID: configResizer
+					51 container configContent
+						52 heading Appearance, Value: 1
+							53 text Appearance
+						54 container Description: Appearance, ID: config-panel-appearance
+							55 container
+								56 text Theme Choose how OpenCorvus appears on this device.
+								57 pop up button (collapsed) Theme System, ID: select-cl-876-trigger, Secondary Actions: Expand
+									58 text System
+								59 text Language Choose the language used throughout the OpenCorvus interface.
+								60 pop up button (collapsed) Language English (US), ID: select-cl-882-trigger, Secondary Actions: Expand
+									61 text English (US)
+		62 container
+			63 text Project MEMORY.MD needs attention
+			64 text New content could not be incorporated within the project memory limit. Review or organize the current memory, then try again.
+			69 container
+				70 button (expanded) Details, Secondary Actions: Collapse
+					71 text Details
+				72 text Project MEMORY.MD reached its 10000-token capacity. Please ask the Memory Organizer to consolidate or remove stale project context before continuing.
+			67 button Organize now
+			68 button Dismiss
+
+The focused UI element is 70 button (expanded) Details, Secondary Actions: Collapse

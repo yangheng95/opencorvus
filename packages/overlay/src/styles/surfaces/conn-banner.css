@@ -86,9 +86,14 @@
   font-size: var(--ui-font-body);
 }
 
-.memory-banner__content > span {
+.memory-banner__notice.oc-feedback {
+  padding: 0;
+  border-inline-start: 0;
+  background: transparent;
+}
+
+.memory-banner__notice .oc-feedback__body {
   color: var(--text-muted);
-  overflow-wrap: anywhere;
 }
 
 .memory-banner__content .oc-feedback__diagnostic {

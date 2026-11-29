@@ -498,6 +498,14 @@ Each pending transaction also publishes a durable organization request. One dura
 
 When the document cannot incorporate pending meaning within the configured ceiling, the system persists `capacity_reached` and emits a durable user-facing attention event asking the user to organize/review memory. Oversized evidence and model-context incompatibility use the same visible, reconnect-safe notice contract.
 
+The desktop banner translates the structured notice status into the current
+interface language. Its notice type reuses the generated notice-event contract;
+the complete status-to-summary mapping covers all current Organizer states.
+The original diagnostic remains unchanged in the shared Feedback details
+disclosure, while the product summary, title and controls are localized. This
+presentation preserves the existing Project/connection-generation ownership,
+organize/acknowledge actions, committed document and pending input.
+
 FIFO applies only to the pending inbox when the Organizer has independently resolved the same closed missing-model configuration as unavailable on two consecutive serialized attempts and pending count exceeds the configured availability limit. A database-persisted exclusive lease carries a fencing token, expiry, current availability generation, and Project revision into both semantic commit and deletion transactions. A competing runtime cannot overwrite an unexpired lease; expiry permits crash recovery, while configuration changes immediately increment the generation and revoke the lease before another organization request is published. Known failed attempts release only their own lease. The first unavailable attempt only records a visible notice and deletes nothing. FIFO never edits Project `MEMORY.MD` and is never semantic organization. Provider request, authentication, transport, timeout, output, parse, capacity, and evidence-size failures are not closed-unavailable deletion authority.
 
 Lease identity and active write authority share one identity predicate. Semantic

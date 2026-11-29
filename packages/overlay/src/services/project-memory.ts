@@ -2,7 +2,7 @@ import { setAppStore } from "../store/app"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
-import type { ExperimentalProjectMemoryGetResponse } from "@opencorvus-ai/sdk"
+import type { EventProjectMemoryNoticeChanged, ExperimentalProjectMemoryGetResponse } from "@opencorvus-ai/sdk"
 
 export interface ProjectMemoryOptions { authority?: ApiAuthority; directory?: string }
 function memoryScope(options: ProjectMemoryOptions) {
@@ -18,8 +18,9 @@ function memoryScope(options: ProjectMemoryOptions) {
   }
 }
 
+export type ProjectMemoryNotice = Omit<EventProjectMemoryNoticeChanged["properties"], "projectID">
 export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "notice"> & {
-  notice?: { status: string; message: string; generation: string; acknowledged: boolean }
+  notice?: ProjectMemoryNotice
 }
 
 export interface ProjectMemoryProjection {
