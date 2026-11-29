@@ -1,0 +1,104 @@
+{
+  "status": "passed",
+  "label": "run244",
+  "requests": 8,
+  "streams": [
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933137161
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933136060
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933387408
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933226936
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933230586
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933233818
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933237914
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1795933250359
+      }
+    }
+  ],
+  "providerDrain": {
+    "startedAt": 1795933674241,
+    "settledAt": 1795933674241,
+    "allReadersSettled": true
+  },
+  "credentialCleanup": "passed",
+  "officePackageVerification": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

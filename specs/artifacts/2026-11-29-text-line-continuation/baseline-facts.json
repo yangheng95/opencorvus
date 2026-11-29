@@ -1,0 +1,86 @@
+{
+  "status": "passed",
+  "prefix": "baseline",
+  "sessionID": "ses_hXZW6vzGaLC8WDtt0Wf0",
+  "messages": 12,
+  "finish": "stop",
+  "tools": {
+    "glob": 1,
+    "read": 1,
+    "search_code": 7,
+    "capability_search": 1
+  },
+  "totalTools": 10,
+  "sourceBytes": 21010,
+  "physicalLines": 1,
+  "utf16Units": 7274,
+  "actualReadPages": [
+    {
+      "callID": "call_daca61a984554d44b6a422512c993e24",
+      "input": {
+        "filePath": "交接原始记录.json",
+        "limit": 2000
+      },
+      "metadata": {
+        "truncated": false,
+        "readType": "text",
+        "offset": 1,
+        "lines": 1,
+        "totalLines": 1
+      },
+      "startColumn": 1,
+      "endColumn": 2000
+    }
+  ],
+  "actualProviderBindings": [
+    {
+      "callID": "call_daca61a984554d44b6a422512c993e24",
+      "actualProviderRequests": 9,
+      "model": "openai/gpt-6.1-sol",
+      "streaming": true,
+      "result": "exact actual visible output bound"
+    }
+  ],
+  "records": [
+    {
+      "编号": "J01",
+      "状态": "已结算",
+      "金额": "15.20",
+      "末句": "最终核验位置是北仓蓝柜。"
+    },
+    {
+      "编号": "J02",
+      "状态": "已处理",
+      "金额": "-4.85",
+      "末句": "退款凭证收在第二页。"
+    },
+    {
+      "编号": "J03",
+      "状态": "已结算",
+      "金额": "0.00",
+      "末句": "免费样品无需补收款。"
+    },
+    {
+      "编号": "J04",
+      "状态": "待结算",
+      "金额": "6.35",
+      "末句": "待结算款交下一班复核。"
+    },
+    {
+      "编号": "J05",
+      "状态": "待处理",
+      "金额": "-1.15",
+      "末句": "待处理退款保留原单。"
+    },
+    {
+      "编号": "J06",
+      "状态": "已结算",
+      "金额": "2.10",
+      "末句": "最终收据交给晚班同事。"
+    }
+  ],
+  "footer": "所有六条记录均按文件原始顺序列示；封底标记为竹影🙂终页。",
+  "sum": "17.65",
+  "sourceIdentity": "exact original bytes and owned file ID",
+  "reading": "read prefix incorrectly reported EOF; actual searches recovered required business facts"
+}

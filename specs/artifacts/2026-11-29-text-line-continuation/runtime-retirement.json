@@ -1,0 +1,112 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run242",
+      "originalExecHandle": 63667,
+      "joinedExitCode": 0,
+      "processID": 21784,
+      "port": 64194,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805888",
+        "remaining": []
+      }
+    },
+    {
+      "label": "run243",
+      "originalExecHandle": 96987,
+      "joinedExitCode": 0,
+      "processID": 33500,
+      "port": 56599,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 9,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805896",
+        "remaining": []
+      }
+    },
+    {
+      "label": "run244",
+      "originalExecHandle": 81260,
+      "joinedExitCode": 0,
+      "processID": 22464,
+      "port": 55274,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805900",
+        "remaining": []
+      }
+    },
+    {
+      "label": "run245",
+      "originalExecHandle": 11577,
+      "joinedExitCode": 0,
+      "processID": 29160,
+      "port": 55274,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805900",
+        "remaining": []
+      }
+    }
+  ],
+  "totalStreams": 33,
+  "protectedRows": 6146,
+  "protectedFiles": 23,
+  "oldArtifacts": 87,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 77,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInput": {
+    "status": "passed",
+    "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接原始记录.json",
+    "parent": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+    "name": "交接原始记录.json",
+    "fileID": 2533274797163258,
+    "bytes": 21010,
+    "initiallyAbsent": true,
+    "physicalLines": 1,
+    "utf16Units": 7274,
+    "retirement": "only the previously absent owned input, after exact parent/file ID/original bytes verification; canonical task history preserved"
+  },
+  "exactSourceNavigation": {
+    "sourceColumn": 6001,
+    "selection": "native selection from revealed cursor to document end",
+    "matchesExactOriginalSuffix": true,
+    "selectedUTF16Units": 1274,
+    "expectedUTF16Units": 1274
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "limits": [
+    "Text paging retains existing inline binary redaction; it does not expose deliberately omitted embedded payloads.",
+    "Columns count UTF-16 code units and preserve complete code points, not grapheme clusters; malformed original text is not repaired.",
+    "Stage codebase reads now share physical-line counting and the common output representation; their previous synthetic terminal blank line and1200-unit clipping were replaced."
+  ]
+}

@@ -57,7 +57,11 @@ const readWindowFields = {
 /** Producer-owned read facts within Tool metadata. Directory counts refer to entries. */
 export const ReadToolResultFacts = z
   .discriminatedUnion("readType", [
-    z.object({ readType: z.literal("text"), ...readWindowFields }),
+    z.object({
+      readType: z.literal("text"), ...readWindowFields,
+      startColumn: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+      endColumn: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
     z.object({ readType: z.literal("directory"), ...readWindowFields }),
     z.object({ readType: z.literal("binary"), lines: z.literal(0), totalLines: z.literal(0) }),
   ])
@@ -66,6 +70,13 @@ export const ReadToolResultFacts = z
       value.readType === "binary" ||
       (value.lines <= value.totalLines && (value.lines === 0 || value.offset + value.lines - 1 <= value.totalLines)),
     "Read window must fit the actual total",
+  )
+  .refine(
+    (value) => value.readType !== "text" ||
+      (value.startColumn === undefined && value.endColumn === undefined) ||
+      (value.lines > 0 && value.startColumn !== undefined && value.endColumn !== undefined &&
+        (value.lines > 1 || value.endColumn >= value.startColumn)),
+    "Text columns must describe a populated window with ordered single-line bounds",
   )
 export type ReadToolResultFacts = z.infer<typeof ReadToolResultFacts>
 

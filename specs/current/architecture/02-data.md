@@ -1226,13 +1226,22 @@ harvest。
 
 ## Text file page boundaries
 
-The ordinary Read tool and both Skill supporting-file readers use one text-page
+The ordinary Read tool, both Skill supporting-file readers and stage codebase reads use one text-page
 collector for line limits, contiguous byte-bounded pages and complete file totals.
 Its long-line prefix stays within the existing 2000 UTF-16 code-unit budget and
 ends between complete code points: a boundary inside a valid surrogate pair moves
-back one code unit. The existing truncation notice and 50 KB page budget apply to
-that same prefix. Tool output and preview share it; file bytes, source identity and
-line ranges remain the original read facts. This does not promise grapheme-cluster
+back one code unit. The 50 KB page budget applies to the actual returned text.
+A page stops at the first partial physical line and reports the exact next
+one-based `offset` and UTF-16 `column`; partial lines count as truncated even on
+the last physical line. A column beyond one returns only that line. Once its
+tail is complete, continuation moves to the next physical line at column one.
+Invalid columns, including the middle of a valid surrogate pair, are explicit
+read errors. Numbered output and preview contain the original text slice; paging
+instructions remain outside it. Stage reads retain their default 300-line window;
+ordinary Read and Skill text default to 2000. File bytes and physical line numbers
+retain their identities. A single-line continuation cites its actual startColumn,
+including a final page on physical line one. Columns do not apply to directory
+entries or binary attachments/snapshots. This does not promise grapheme-cluster
 boundaries or repair malformed source text.
 
 ## 相关文档

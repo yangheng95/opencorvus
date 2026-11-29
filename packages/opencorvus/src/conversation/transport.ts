@@ -145,6 +145,8 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
       "offset",
       "lines",
       "totalLines",
+      "startColumn",
+      "endColumn",
       "count",
       "source",
       "title",

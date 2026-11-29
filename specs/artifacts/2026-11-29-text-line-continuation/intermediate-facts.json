@@ -1,0 +1,163 @@
+{
+  "status": "passed",
+  "prefix": "candidate",
+  "sessionID": "ses_hP8ph78LO0Yp90M6rsSe",
+  "messages": 7,
+  "finish": "stop",
+  "tools": {
+    "glob": 1,
+    "read": 4
+  },
+  "totalTools": 5,
+  "sourceBytes": 21010,
+  "physicalLines": 1,
+  "utf16Units": 7274,
+  "actualReadPages": [
+    {
+      "callID": "call_b7989cb8d16e40c1a08b16373c51388b",
+      "input": {
+        "filePath": "交接原始记录.json"
+      },
+      "metadata": {
+        "truncated": true,
+        "readType": "text",
+        "offset": 1,
+        "lines": 1,
+        "totalLines": 1,
+        "startColumn": 1,
+        "endColumn": 2000
+      },
+      "startColumn": 1,
+      "endColumn": 2000
+    },
+    {
+      "callID": "call_e0d579a798494bdcaf3022e33acd3b73",
+      "input": {
+        "filePath": "交接原始记录.json",
+        "offset": 1,
+        "column": 2001
+      },
+      "metadata": {
+        "truncated": true,
+        "readType": "text",
+        "offset": 1,
+        "lines": 1,
+        "totalLines": 1,
+        "startColumn": 2001,
+        "endColumn": 4000
+      },
+      "startColumn": 2001,
+      "endColumn": 4000
+    },
+    {
+      "callID": "call_f9b1d97876da456a850552e031b8d9eb",
+      "input": {
+        "filePath": "交接原始记录.json",
+        "offset": 1,
+        "column": 4001
+      },
+      "metadata": {
+        "truncated": true,
+        "readType": "text",
+        "offset": 1,
+        "lines": 1,
+        "totalLines": 1,
+        "startColumn": 4001,
+        "endColumn": 6000
+      },
+      "startColumn": 4001,
+      "endColumn": 6000
+    },
+    {
+      "callID": "call_9594cebd1f554f5f8e7db528342ec38c",
+      "input": {
+        "filePath": "交接原始记录.json",
+        "offset": 1,
+        "column": 6001
+      },
+      "metadata": {
+        "truncated": false,
+        "readType": "text",
+        "offset": 1,
+        "lines": 1,
+        "totalLines": 1,
+        "startColumn": 6001,
+        "endColumn": 7274
+      },
+      "startColumn": 6001,
+      "endColumn": 7274
+    }
+  ],
+  "actualProviderBindings": [
+    {
+      "callID": "call_b7989cb8d16e40c1a08b16373c51388b",
+      "actualProviderRequests": 4,
+      "model": "openai/gpt-6.1-sol",
+      "streaming": true,
+      "result": "exact actual visible output bound"
+    },
+    {
+      "callID": "call_e0d579a798494bdcaf3022e33acd3b73",
+      "actualProviderRequests": 3,
+      "model": "openai/gpt-6.1-sol",
+      "streaming": true,
+      "result": "exact actual visible output bound"
+    },
+    {
+      "callID": "call_f9b1d97876da456a850552e031b8d9eb",
+      "actualProviderRequests": 2,
+      "model": "openai/gpt-6.1-sol",
+      "streaming": true,
+      "result": "exact actual visible output bound"
+    },
+    {
+      "callID": "call_9594cebd1f554f5f8e7db528342ec38c",
+      "actualProviderRequests": 1,
+      "model": "openai/gpt-6.1-sol",
+      "streaming": true,
+      "result": "exact actual visible output bound"
+    }
+  ],
+  "records": [
+    {
+      "编号": "J01",
+      "状态": "已结算",
+      "金额": "15.20",
+      "末句": "最终核验位置是北仓蓝柜。"
+    },
+    {
+      "编号": "J02",
+      "状态": "已处理",
+      "金额": "-4.85",
+      "末句": "退款凭证收在第二页。"
+    },
+    {
+      "编号": "J03",
+      "状态": "已结算",
+      "金额": "0.00",
+      "末句": "免费样品无需补收款。"
+    },
+    {
+      "编号": "J04",
+      "状态": "待结算",
+      "金额": "6.35",
+      "末句": "待结算款交下一班复核。"
+    },
+    {
+      "编号": "J05",
+      "状态": "待处理",
+      "金额": "-1.15",
+      "末句": "待处理退款保留原单。"
+    },
+    {
+      "编号": "J06",
+      "状态": "已结算",
+      "金额": "2.10",
+      "末句": "最终收据交给晚班同事。"
+    }
+  ],
+  "footer": "所有六条记录均按文件原始顺序列示；封底标记为竹影🙂终页。",
+  "sum": "17.65",
+  "sourceIdentity": "exact original bytes and owned file ID",
+  "reading": "complete source reconstructed from actual model Read pages"
+}

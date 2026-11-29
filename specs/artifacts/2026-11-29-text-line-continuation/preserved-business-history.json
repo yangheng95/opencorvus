@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "sessions": [
+    {
+      "sessionID": "ses_hXZW6vzGaLC8WDtt0Wf0",
+      "messages": 12,
+      "identity": "all actual persisted messages and parts unchanged"
+    },
+    {
+      "sessionID": "ses_hP8ph78LO0Yp90M6rsSe",
+      "messages": 7,
+      "identity": "all actual persisted messages and parts unchanged"
+    },
+    {
+      "sessionID": "ses_hguXTD6w7yEZa1gh2kJT",
+      "messages": 6,
+      "identity": "all actual persisted messages and parts unchanged"
+    }
+  ]
+}

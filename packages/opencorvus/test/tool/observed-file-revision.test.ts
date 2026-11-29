@@ -144,7 +144,7 @@ test("a Task codebase range error keeps the actual read-required write contract"
     const reader = createCodebaseToolFactory(directory).materializeExact("read")!
     const options = { toolCallId: "range", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
     const result = await reader.execute!({ filePath: "range.txt", offset: 99 }, options)
-    expect(result).toBe("Error: offset 99 is past end of file (2 lines).")
+    expect(result).toBe("Error reading file: Offset 99 is out of range for this file (1 lines)")
     const outcome = await (await WriteTool.init())
       .execute({ filePath: target, content: "overwritten\n" }, ctx)
       .catch((error) => error)
@@ -163,12 +163,32 @@ test("a successful Task codebase read observes the same byte version used by the
     await fs.writeFile(target, "observed\n")
     const reader = createCodebaseToolFactory(directory).materializeExact("read")!
     const options = { toolCallId: "codebase", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-    expect(await reader.execute!({ filePath: "codebase.txt" }, options)).toBe("    1 | observed\n    2 | ")
+    expect(await reader.execute!({ filePath: "codebase.txt" }, options)).toBe("1: observed\n\n(End of file - total 1 lines)")
     const saved = await (await WriteTool.init()).execute({ filePath: target, content: "updated\n" }, ctx)
     expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({
       before: "observed\n",
       actual: "updated\n",
     })
+  })
+})
+
+test("a native Task codebase read continues the original long line and observes its complete byte version", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const target = path.join(directory, "long-codebase.txt")
+    const content = "a".repeat(1999) + "🙂tail\r\nnext\r\n"
+    await fs.writeFile(target, content)
+    const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+    const options = { toolCallId: "long-codebase", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+    expect(await reader.execute!({ filePath: "long-codebase.txt" }, options)).toBe(
+      `1: ${"a".repeat(1999)}\n\n(Showing text through line 1, column 1999 of 2 lines. Use offset=1, column=2000 to continue.)`,
+    )
+    expect(await reader.execute!({ filePath: "long-codebase.txt", offset: 1, column: 2000 }, options)).toBe(
+      "1: 🙂tail\n\n(Showing line 1, columns 2000-2005. Use offset=2 to continue.)",
+    )
+    expect(await reader.execute!({ filePath: "long-codebase.txt", offset: 2 }, options)).toBe("2: next\n\n(End of file - total 2 lines)")
+    const saved = await (await WriteTool.init()).execute({ filePath: target, content: content + "saved\n" }, ctx)
+    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: content, actual: content + "saved\n" })
   })
 })
 

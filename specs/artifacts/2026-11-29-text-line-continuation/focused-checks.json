@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "backend": {
+    "originalExecHandle": 2553,
+    "joinedExitCode": 0,
+    "tests": 68,
+    "assertions": 420,
+    "log": "focused-tests.txt"
+  },
+  "finalFormatter": {
+    "originalExecHandle": 24483,
+    "joinedExitCode": 0,
+    "tests": 32,
+    "assertions": 153,
+    "log": "focused-final.txt"
+  },
+  "protocol": {
+    "actualCommandChunk": "fc42e7",
+    "exitCode": 0,
+    "tests": 9,
+    "assertions": 12,
+    "log": "transport-tests.txt"
+  },
+  "readContracts": {
+    "actualCommandChunk": "af28f0",
+    "exitCode": 0,
+    "tests": 4,
+    "assertions": 40,
+    "log": "read-contracts.txt"
+  },
+  "coreTypes": {
+    "originalExecHandle": 43145,
+    "joinedExitCode": 0,
+    "log": "core-typecheck.txt"
+  },
+  "finalOverlayTypes": {
+    "originalExecHandle": 15510,
+    "joinedExitCode": 0,
+    "log": "overlay-typecheck-final.txt"
+  },
+  "finalOverlayBuild": {
+    "originalExecHandle": 27759,
+    "joinedExitCode": 0,
+    "log": "overlay-build-final.txt"
+  },
+  "docs": {
+    "actualCommandChunk": "76ed01",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "localization": {
+    "languages": 2,
+    "keys": 3467,
+    "countGrammar": "actual totalLines plural category"
+  },
+  "visual": "native desktop interactions, original note separation, Chinese and English ranges, native editor suffix selection personally reviewed",
+  "uiAutomation": "none",
+  "version": "0.1.56",
+  "schemaVersion": 15
+}

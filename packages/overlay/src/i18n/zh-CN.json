@@ -1301,6 +1301,8 @@
   "tool.read_original_note": "原始读取说明",
   "tool.read_entries_count": { "one": "{{count}} 项", "other": "{{count}} 项" },
   "tool.read_lines_range": { "one": "第 {{range}} 行，共 {{total}} 行", "other": "第 {{range}} 行，共 {{total}} 行" },
+  "tool.read_line_columns_range": { "one": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行", "other": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行" },
+  "tool.read_lines_columns_range": { "one": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行", "other": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行" },
   "tool.read_entries_range": { "one": "第 {{range}} 项，共 {{total}} 项", "other": "第 {{range}} 项，共 {{total}} 项" },
   "tool.read_requested_range": "请求 {{range}}",
   "tool.read_requested_window": "请求从 {{offset}} 开始，最多 {{limit}}",

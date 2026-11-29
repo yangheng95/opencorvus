@@ -508,6 +508,14 @@ export function readToolResultSummary(metadata: unknown): string | undefined {
   const parsed = ReadToolResultFacts.safeParse(metadata)
   if (!parsed.success || parsed.data.readType === "binary") return undefined
   const facts = parsed.data
+  if (facts.readType === "text" && facts.startColumn !== undefined && facts.endColumn !== undefined) {
+    const columnRange = {
+      start: facts.startColumn.toLocaleString(localeTag()), end: facts.endColumn.toLocaleString(localeTag()),
+      line: facts.offset.toLocaleString(localeTag()), total: facts.totalLines.toLocaleString(localeTag()),
+      startLine: facts.offset.toLocaleString(localeTag()), endLine: (facts.offset + facts.lines - 1).toLocaleString(localeTag()),
+    }
+    return tc(facts.lines === 1 ? "tool.read_line_columns_range" : "tool.read_lines_columns_range", facts.totalLines, columnRange)
+  }
   const unit = facts.readType === "text" ? "lines" : "entries"
   if (facts.lines === 0 || (facts.offset === 1 && facts.lines === facts.totalLines)) {
     return tc(`tool.read_${unit}_count`, facts.lines)

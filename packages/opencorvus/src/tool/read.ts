@@ -29,11 +29,13 @@ const DEFAULT_READ_LIMIT = DEFAULT_TEXT_FILE_LIMIT
  */
 export function citedReadRange(page: {
   offset: number
+  column: number
   lines: number
   lastReadLine: number
   truncated: boolean
-}): { range: { startLine: number; endLine: number } } | undefined {
+}): { range: { startLine: number; endLine: number; startColumn?: number } } | undefined {
   if (page.lines <= 0) return undefined
+  if (page.column > 1) return { range: { startLine: page.offset, endLine: page.lastReadLine, startColumn: page.column } }
   if (page.offset === 1 && !page.truncated) return undefined
   return { range: { startLine: page.offset, endLine: page.lastReadLine } }
 }
@@ -59,6 +61,8 @@ export const ReadToolParameters = z.object({
       "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path",
     ),
   offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed)").optional(),
+  column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+    .describe("1-based UTF-16 column within the offset text line (default 1). Follow the returned offset and column to continue a long line; columns beyond 1 return only that line. Text files only.").optional(),
   limit: z.coerce.number().int().min(1).describe("The maximum number of lines or directory entries to read (defaults to 2000)").optional(),
 })
 
@@ -112,6 +116,7 @@ export const ReadTool = Tool.define("read", {
     }
 
     if (stat.isDirectory()) {
+      if (params.column !== undefined) throw new Error("Column is only available for text files")
       const dirents = await files.readdir(filepath, { withFileTypes: true })
       const entries = await Promise.all(
         dirents.map(async (dirent) => {
@@ -172,6 +177,7 @@ export const ReadTool = Tool.define("read", {
       profile.mimeTypes.includes(mime),
     )
     if (office) {
+      if (params.column !== undefined) throw new Error("Column is only available for text files")
       const sizeError = () => new Error(`Office source exceeds ${office.limits.inputBytes} bytes: ${filepath}`)
       if (stat.size > office.limits.inputBytes) throw sizeError()
       ctx.abort.throwIfAborted()
@@ -202,6 +208,7 @@ export const ReadTool = Tool.define("read", {
     const isImage = mime.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/vnd.fastbidsheet"
     const isPdf = mime === "application/pdf"
     if (isImage || isPdf) {
+      if (params.column !== undefined) throw new Error("Column is only available for text files")
       const msg = `${isImage ? "Image" : "PDF"} read successfully`
       return {
         title,
@@ -230,6 +237,7 @@ export const ReadTool = Tool.define("read", {
 
     const page = readTextFilePageContent(bytes.toString("utf8"), {
       offset: params.offset,
+      column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
@@ -251,7 +259,10 @@ export const ReadTool = Tool.define("read", {
         preview,
         truncated: page.truncated,
         loaded: instructions.map((i) => i.filepath),
-        ...ReadToolResultFacts.parse({ readType: "text", offset: page.offset, lines: page.lines, totalLines: page.totalLines }),
+        ...ReadToolResultFacts.parse({
+          readType: "text", offset: page.offset, lines: page.lines, totalLines: page.totalLines,
+          ...((page.lineContinues || page.column > 1) ? { startColumn: page.column, endColumn: page.lastReadColumn } : {}),
+        }),
       },
       sources: [
         fileSource({

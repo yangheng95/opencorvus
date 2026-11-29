@@ -123,6 +123,8 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
           .min(1)
           .optional()
           .describe("Supporting text-file line to start from (1-indexed). Requires file."),
+        column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+          .describe("1-based UTF-16 column within the offset supporting text-file line (default 1). Follow the returned offset/column to continue long lines. Requires file; text only."),
         limit: z.coerce
           .number()
           .int()
@@ -135,11 +137,11 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
         if (value.file && !value.name) {
           refinement.addIssue({ code: "custom", path: ["name"], message: "name is required when file is provided" })
         }
-        if ((value.offset !== undefined || value.limit !== undefined) && !value.file) {
+        if ((value.offset !== undefined || value.limit !== undefined || value.column !== undefined) && !value.file) {
           refinement.addIssue({
             code: "custom",
             path: ["file"],
-            message: "file is required when offset or limit is provided",
+            message: "file is required when offset, column or limit is provided",
           })
         }
       })
@@ -197,6 +199,7 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
             scope: surface.scope,
           }
           if (isImage || isPdf) {
+            if (params.column !== undefined) throw new Error("Column is only available for text files")
             const message = `${isImage ? "Image" : "Portable Document Format"} Skill supporting file loaded successfully`
             return {
               title: `Loaded ${input.label} file: ${params.file}`,
@@ -216,6 +219,7 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
           }
           const page = await readTextFilePage(supporting.candidate, {
             offset: params.offset,
+            column: params.column,
             limit: params.limit,
           })
           const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
@@ -230,6 +234,8 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
               ...metadata,
               preview,
               truncated: page.truncated,
+              offset: page.offset,
+              ...((page.lineContinues || page.column > 1) ? { startColumn: page.column, endColumn: page.lastReadColumn } : {}),
               lines: page.lines,
               totalLines: page.totalLines,
             },

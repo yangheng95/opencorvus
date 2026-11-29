@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [文本长行完整续读](records/2026-11/2026-11-29-text-line-continuation.md)
 - [Office检查结果完整回读](records/2026-11/2026-11-29-office-result-recovery.md)
 - [原生金额最值](records/2026-11/2026-11-29-spreadsheet-extrema.md)
 - [预览复核与模型筛选键盘入口](records/2026-11/2026-11-29-artifact-workspace-focus.md)

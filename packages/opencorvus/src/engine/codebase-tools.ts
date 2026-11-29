@@ -18,8 +18,7 @@ import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-bind
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
 import { text } from "node:stream/consumers"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
-
-const READ_FILE_MAX_LINE_CHARS = 1200
+import { readTextFilePageContent, renderTextFilePage } from "@/tool/text-file"
 
 function detectBinaryKind(buf: Buffer, filePath: string): string | null {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "a PNG image"
@@ -57,6 +56,8 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
       .positive()
       .optional()
       .describe("1-based line number to start reading from (default 1). Use to page through large files."),
+    column: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+      .describe("1-based UTF-16 column within the offset line (default 1). Follow returned offset and column to continue long lines; columns beyond 1 return only that line."),
     limit: z.number().int().positive().optional().describe("Maximum lines to read (default 300)."),
   })
   const globInputSchema = z.object({
@@ -107,9 +108,9 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
       description:
         "Read the contents of a file. Returns the file contents with line numbers. " +
         "Use this to understand code structure, conventions, and existing patterns. " +
-        "For large files, set offset to continue from the next unread line instead of re-reading from line 1.",
+        "Follow the returned offset and column to continue bounded text pages. Line numbers refer to original physical lines.",
       inputSchema: readInputSchema,
-      execute: async ({ filePath, offset, limit }: z.infer<typeof readInputSchema>, options) => {
+      execute: async ({ filePath, offset, limit, column }: z.infer<typeof readInputSchema>, options) => {
         const abs = safePath(filePath)
         if (!abs) return "Error: path is outside the project boundary."
         try {
@@ -123,34 +124,9 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
           if (kind) {
             return `Error: ${filePath} is ${kind}. read returns text only; use a vision/multimodal channel or a dedicated binary tool.`
           }
-          const content = buf.toString("utf-8")
-          const lines = content.split("\n")
-          const lineLimit = limit ?? 300
-          const startIndex = Math.max(0, (offset ?? 1) - 1)
-          if (startIndex >= lines.length) {
-            return `Error: offset ${offset ?? 1} is past end of file (${lines.length} lines).`
-          }
-          const slice = lines.slice(startIndex, startIndex + lineLimit)
-          const numbered = slice
-            .map((line, i) => {
-              const safeLine = redactInlinePayloads(line)
-              const displayLine =
-                safeLine.length > READ_FILE_MAX_LINE_CHARS
-                  ? `${safeLine.slice(0, READ_FILE_MAX_LINE_CHARS)}... (line truncated, ${safeLine.length - READ_FILE_MAX_LINE_CHARS} more chars)`
-                  : safeLine
-              return `${String(startIndex + i + 1).padStart(5)} | ${displayLine}`
-            })
-            .join("\n")
-          const remaining = lines.length - (startIndex + slice.length)
+          const page = readTextFilePageContent(buf.toString("utf8"), { offset, column, limit: limit ?? 300 })
           FileTime.read(scope.sessionID, abs, buf)
-          if (remaining > 0) {
-            return (
-              numbered +
-              `\n... (${remaining} more lines, total ${lines.length}; ` +
-              `next chunk: read filePath="${filePath}" offset=${startIndex + slice.length + 1} limit=${lineLimit})`
-            )
-          }
-          return numbered
+          return redactInlinePayloads(renderTextFilePage(page))
         } catch (e) {
           return `Error reading file: ${e instanceof Error ? e.message : String(e)}`
         }

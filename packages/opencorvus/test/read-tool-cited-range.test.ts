@@ -17,4 +17,10 @@ describe("read citations name a location, not a receipt", () => {
     expect(page.truncated).toBe(true)
     expect(citedReadRange(page)).toEqual({ range: { startLine: 1, endLine: 50 } })
   })
+
+  test("the final tail on physical line one cites its actual start column", () => {
+    const page = readTextFilePageContent("a".repeat(1999) + "🙂tail", { offset: 1, column: 2000 })
+    expect(page.truncated).toBe(false)
+    expect(citedReadRange(page)).toEqual({ range: { startLine: 1, endLine: 1, startColumn: 2000 } })
+  })
 })

@@ -63,12 +63,12 @@ test.each([
   30_000,
 )
 
-test("UTF-8 byte bounds and line-length clipping share one page contract", async () => {
+test("UTF-8 byte bounds preserve complete lines in one contiguous page", async () => {
   await using project = await memoryProject()
   const file = path.join(project.path, "unicode.txt")
-  const content = Array.from({ length: 40 }, () => "中".repeat(2200)).join("\n")
+  const content = Array.from({ length: 40 }, () => "中".repeat(2000)).join("\n")
   await fs.writeFile(file, content)
-  const expected = "中".repeat(2000) + "... (line truncated to 2000 chars)"
+  const expected = "中".repeat(2000)
   for (const page of [await readTextFilePage(file, {}), readTextFilePageContent(content, {})]) {
     expect(page).toMatchObject({
       raw: Array(8).fill(expected),
@@ -103,20 +103,28 @@ test.each([
   await using project = await memoryProject()
   const file = path.join(project.path, name + ".txt")
   await fs.writeFile(file, content)
-  const expected = prefix + (content.length > 2000 ? "... (line truncated to 2000 chars)" : "")
+  const expected = prefix
   for (const page of [await readTextFilePage(file, {}), readTextFilePageContent(content, {})]) {
     expect(page.raw).toEqual([expected])
     expect(Buffer.from(page.raw[0], "utf8").toString("utf8")).toBe(expected)
-    expect(renderTextFilePage(page)).toBe(`1: ${expected}\n\n(End of file - total 1 lines)`)
+    expect(page).toMatchObject({ column: 1, lastReadColumn: prefix.length, lineContinues: prefix.length < content.length, truncated: prefix.length < content.length })
+    if (page.truncated) {
+      expect(renderTextFilePage(page)).toBe(`1: ${expected}\n\n(Showing text through line 1, column ${prefix.length} of 1 lines. Use offset=1, column=${prefix.length + 1} to continue.)`)
+      const tail = await readTextFilePage(file, { offset: page.nextOffset, column: page.nextColumn })
+      expect(page.raw[0] + tail.raw[0]).toBe(content)
+      expect(tail).toMatchObject({ truncated: false, nextOffset: 2, nextColumn: 1 })
+    } else {
+      expect(renderTextFilePage(page)).toBe(`1: ${expected}\n\n(End of file - total 1 lines)`)
+    }
   }
 }, 30_000)
 
 test("supplementary characters preserve the contiguous byte-capped page", async () => {
   await using project = await memoryProject()
   const file = path.join(project.path, "supplementary.txt")
-  const line = "🙂".repeat(999) + "a🙂tail"
+  const line = "🙂".repeat(999) + "a"
   const content = Array(20).fill(line).join("\n")
-  const expected = "🙂".repeat(999) + "a... (line truncated to 2000 chars)"
+  const expected = line
   await fs.writeFile(file, content)
   for (const page of [await readTextFilePage(file, {}), readTextFilePageContent(content, {})]) {
     expect(page).toMatchObject({ raw: Array(12).fill(expected), lines: 12, totalLines: 20, nextOffset: 13, truncatedByBytes: true })
@@ -139,10 +147,16 @@ test("Read publishes the exact complete-character prefix in its output and previ
       executionSurface: Tool.executionSurface(["read"], []), metadata() {},
     }
     const result = await (await ReadTool.init()).execute({ filePath: file }, context)
-    const expected = "a".repeat(1999) + "... (line truncated to 2000 chars)"
-    expect(result.metadata).toMatchObject({ preview: expected, lines: 1, totalLines: 1, readType: "text" })
-    expect(result.output).toBe(`<path>${file}</path>\n<type>file</type>\n<content>1: ${expected}\n\n(End of file - total 1 lines)\n</content>`)
+    const expected = "a".repeat(1999)
+    expect(result.metadata).toMatchObject({ preview: expected, lines: 1, totalLines: 1, readType: "text", truncated: true, startColumn: 1, endColumn: 1999 })
+    expect(result.output).toBe(`<path>${file}</path>\n<type>file</type>\n<content>1: ${expected}\n\n(Showing text through line 1, column 1999 of 1 lines. Use offset=1, column=2000 to continue.)\n</content>`)
     expect(result.sources![0]).toMatchObject({ type: "source-file", path: file, provider: "opencorvus-read" })
+    const tail = await (await ReadTool.init()).execute({ filePath: file, offset: 1, column: 2000 }, context)
+    expect(tail.metadata).toMatchObject({ preview: "🙂tail", truncated: false, startColumn: 2000, endColumn: 2005, lines: 1, totalLines: 1 })
+    expect(tail.sources![0]).toMatchObject({ type: "source-file", path: file, range: { startLine: 1, endLine: 1, startColumn: 2000 }, snippet: "🙂tail" })
+    expect(tail.output).toBe(`<path>${file}</path>\n<type>file</type>\n<content>1: 🙂tail\n\n(Showing line 1, columns 2000-2005. End of file - total 1 lines)\n</content>`)
+    const directoryColumn = await (await ReadTool.init()).execute({ filePath: project.path, column: 1 }, context).catch(error => error)
+    expect(directoryColumn).toMatchObject({ name: "Error", message: "Column is only available for text files" })
   } })
 }, 30_000)
 
@@ -195,11 +209,54 @@ test.each(["production", "mission"] as const)(
         expect(tail.metadata).toMatchObject({ lines: 1, totalLines: 301, truncated: false })
         expect(tail.output).toContain("301: END-OF-SUPPORT\n\n(End of file - total 301 lines)")
         const unicode = await tool.execute({ name: skill.name, file: "unicode.txt" }, context)
-        const expected = "a".repeat(1999) + "... (line truncated to 2000 chars)"
-        expect(unicode.metadata).toMatchObject({ preview: expected, lines: 1, totalLines: 1 })
-        expect(unicode.output).toBe(`<skill_file name="page-contract" path="unicode.txt">\n1: ${expected}\n\n(End of file - total 1 lines)\n</skill_file>`)
+        const expected = "a".repeat(1999)
+        expect(unicode.metadata).toMatchObject({ preview: expected, offset: 1, lines: 1, totalLines: 1, startColumn: 1, endColumn: 1999, truncated: true })
+        expect(unicode.output).toBe(`<skill_file name="page-contract" path="unicode.txt">\n1: ${expected}\n\n(Showing text through line 1, column 1999 of 1 lines. Use offset=1, column=2000 to continue.)\n</skill_file>`)
+        const continued = await tool.execute({ name: skill.name, file: "unicode.txt", offset: 1, column: 2000 }, context)
+        expect(continued.metadata).toMatchObject({ preview: "🙂tail", offset: 1, lines: 1, totalLines: 1, startColumn: 2000, endColumn: 2005, truncated: false })
+        expect(continued.output).toBe('<skill_file name="page-contract" path="unicode.txt">\n1: 🙂tail\n\n(Showing line 1, columns 2000-2005. End of file - total 1 lines)\n</skill_file>')
       },
     })
   },
   30_000,
 )
+
+test("physical line and column cursors reconstruct every original character across mixed pages", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "mixed-long.txt")
+  const original = ["head", "中".repeat(1999) + "🙂" + "x".repeat(2200), "", "end"]
+  const content = original.join("\r\n")
+  await fs.writeFile(file, content)
+  const restored: string[] = []
+  let cursor = { offset: 1, column: 1 }
+  const windows: number[][] = []
+  while (true) {
+    const page = await readTextFilePage(file, cursor)
+    expect(page).toEqual(readTextFilePageContent(content, cursor))
+    expect(page.totalLines).toBe(4)
+    for (const [index, text] of page.raw.entries()) {
+      const line = page.offset + index - 1
+      expect((restored[line] ?? "").length).toBe(index === 0 ? page.column - 1 : 0)
+      restored[line] = (restored[line] ?? "") + text
+    }
+    windows.push([page.offset, page.column, page.lastReadLine, page.lastReadColumn])
+    if (!page.truncated) break
+    cursor = { offset: page.nextOffset, column: page.nextColumn }
+  }
+  expect(restored).toEqual(original)
+  expect(windows).toEqual([[1, 1, 2, 1999], [2, 2000, 2, 3999], [2, 4000, 2, 4201], [3, 1, 4, 3]])
+}, 30_000)
+
+test.each([
+  ["🙂tail", 2, "Column 2 splits a Unicode character on line 1"],
+  ["🙂tail", 7, "Column 7 is out of range for line 1 (6 UTF-16 code units)"],
+  ["", 2, "Column 2 is out of range for an empty file"],
+  ["", 0, "Column must be a positive safe integer"],
+] as const)("explicit column errors preserve the actual %s position %s contract", async (content, column, message) => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "column-error.txt")
+  await fs.writeFile(file, content)
+  expect(() => readTextFilePageContent(content, { column })).toThrow(message)
+  const result = await readTextFilePage(file, { column }).catch(error => error)
+  expect(result).toMatchObject({ name: "Error", message })
+}, 30_000)

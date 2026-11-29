@@ -785,7 +785,11 @@ canonical title, input and result under the original state-integrity marker.
 The shared Tool summary uses a completed read's non-empty result title as its
 resource label. ReadToolResultFacts validates producer-owned readType and the
 existing lines/totalLines counts, with the actual offset for text and directory
-windows. Binary reads have no displayed line window; directory counts label
+windows. Text pages that begin within a line or end before that line is complete
+also carry paired positive `startColumn`/`endColumn` bounds. The same typed facts
+survive bounded transport and format as localized physical line/UTF-16 column
+windows in completed summaries and bodies; the UI never presents such a prefix
+as a complete line count. Binary reads have no displayed line window; directory counts label
 entries. Completed text ranges use the returned count, including byte caps and
 end-of-file limits. Empty content has zero lines. Read offset and limit are
 positive integers admitted by the Tool parameter schema. The bounded transport

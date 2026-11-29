@@ -5,7 +5,6 @@ import { createInterface } from "node:readline"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
-const MAX_LINE_SUFFIX = `... (line truncated to ${MAX_LINE_LENGTH} chars)`
 const MAX_BYTES = 50 * 1024
 const MAX_BYTES_LABEL = `${MAX_BYTES / 1024} KB`
 
@@ -13,33 +12,52 @@ export type TextFilePage = {
   raw: string[]
   numbered: string[]
   offset: number
+  column: number
   lines: number
   totalLines: number
   lastReadLine: number
+  lastReadColumn: number
   nextOffset: number
+  nextColumn: number
+  lineContinues: boolean
   truncated: boolean
   truncatedByBytes: boolean
 }
 
-function textFilePageCollector(input: { offset?: number; limit?: number }) {
+type TextFilePageInput = { offset?: number; limit?: number; column?: number }
+
+function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
   const offset = input.offset ?? 1
+  const column = input.column ?? 1
+  if (!Number.isSafeInteger(column) || column < 1) throw new Error("Column must be a positive safe integer")
   const start = offset - 1
   const raw: string[] = []
   let bytes = 0
   let lines = 0
   let truncatedByBytes = false
+  let lastReadColumn = 0
+  let lineContinues = false
   return {
     add(text: string) {
       lines += 1
       // Count the whole input while keeping one contiguous, bounded page.
-      if (lines <= start || raw.length >= limit || truncatedByBytes) return
-      let end = Math.min(text.length, MAX_LINE_LENGTH)
+      if (lines <= start || raw.length >= limit || truncatedByBytes || lineContinues || (column > 1 && raw.length > 0)) return
+      const begin = lines === offset ? column - 1 : 0
+      if (begin >= Math.max(1, text.length)) {
+        throw new Error(`Column ${column} is out of range for line ${offset} (${text.length} UTF-16 code units)`)
+      }
+      const preceding = text.charCodeAt(begin - 1)
+      const first = text.charCodeAt(begin)
+      if (preceding >= 0xd800 && preceding <= 0xdbff && first >= 0xdc00 && first <= 0xdfff) {
+        throw new Error(`Column ${column} splits a Unicode character on line ${offset}`)
+      }
+      let end = Math.min(text.length, begin + MAX_LINE_LENGTH)
       // The code-unit budget must end between complete Unicode code points.
       const last = text.charCodeAt(end - 1)
       const next = text.charCodeAt(end)
       if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
-      const line = text.length > end ? text.slice(0, end) + MAX_LINE_SUFFIX : text
+      const line = text.slice(begin, end)
       const size = Buffer.byteLength(line, "utf8") + (raw.length > 0 ? 1 : 0)
       if (bytes + size > MAX_BYTES) {
         truncatedByBytes = true
@@ -48,21 +66,28 @@ function textFilePageCollector(input: { offset?: number; limit?: number }) {
 
       raw.push(line)
       bytes += size
+      lastReadColumn = end
+      lineContinues = end < text.length
     },
     finish(): TextFilePage {
       if (lines < offset && !(lines === 0 && offset === 1)) {
         throw new Error(`Offset ${offset} is out of range for this file (${lines} lines)`)
       }
+      if (lines === 0 && column > 1) throw new Error(`Column ${column} is out of range for an empty file`)
       const lastReadLine = offset + raw.length - 1
       return {
         raw,
         numbered: raw.map((line, index) => `${index + offset}: ${line}`),
         offset,
+        column,
         lines: raw.length,
         totalLines: lines,
         lastReadLine,
-        nextOffset: lastReadLine + 1,
-        truncated: lastReadLine < lines,
+        lastReadColumn,
+        nextOffset: lineContinues ? lastReadLine : lastReadLine + 1,
+        nextColumn: lineContinues ? lastReadColumn + 1 : 1,
+        lineContinues,
+        truncated: lineContinues || lastReadLine < lines,
         truncatedByBytes,
       }
     },
@@ -71,7 +96,7 @@ function textFilePageCollector(input: { offset?: number; limit?: number }) {
 
 export async function readTextFilePage(
   filepath: string,
-  input: { offset?: number; limit?: number },
+  input: TextFilePageInput,
 ): Promise<TextFilePage> {
   const page = textFilePageCollector(input)
   const stream = createReadStream(filepath, { encoding: "utf8" })
@@ -91,7 +116,7 @@ export async function readTextFilePage(
 
 export function readTextFilePageContent(
   content: string,
-  input: { offset?: number; limit?: number },
+  input: TextFilePageInput,
 ): TextFilePage {
   const page = textFilePageCollector(input)
   const lines = content.length === 0 ? [] : content.split(/\r\n|[\r\n]/)
@@ -102,7 +127,14 @@ export function readTextFilePageContent(
 
 export function renderTextFilePage(page: TextFilePage) {
   let output = page.numbered.join("\n")
-  if (page.truncatedByBytes) {
+  if (page.lineContinues) {
+    output += `\n\n(Showing text through line ${page.lastReadLine}, column ${page.lastReadColumn} of ${page.totalLines} lines. Use offset=${page.nextOffset}, column=${page.nextColumn} to continue.)`
+  } else if (page.column > 1) {
+    const end = page.truncated
+      ? `Use offset=${page.nextOffset} to continue.`
+      : `End of file - total ${page.totalLines} lines`
+    output += `\n\n(Showing line ${page.offset}, columns ${page.column}-${page.lastReadColumn}. ${end})`
+  } else if (page.truncatedByBytes) {
     output += `\n\n(Output capped at ${MAX_BYTES_LABEL}. Showing lines ${page.offset}-${page.lastReadLine}. Use offset=${page.nextOffset} to continue.)`
   } else if (page.truncated) {
     output += `\n\n(Showing lines ${page.offset}-${page.lastReadLine} of ${page.totalLines}. Use offset=${page.nextOffset} to continue.)`

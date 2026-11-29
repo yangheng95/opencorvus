@@ -382,6 +382,8 @@ test("retains bounded patch identity when complete observations exceed the entir
 
 test.each([
   { readType: "text", offset: 24, lines: 2, totalLines: 30 },
+  { readType: "text", offset: 1, lines: 1, totalLines: 1, startColumn: 2000, endColumn: 3999 },
+  { readType: "text", offset: 1, lines: 3, totalLines: 5, startColumn: 1, endColumn: 1999 },
   { readType: "directory", offset: 2, lines: 2, totalLines: 3 },
   { readType: "binary", lines: 0, totalLines: 0 },
 ])("preserves actual read result facts through bounded transport: %j", (facts) => {
