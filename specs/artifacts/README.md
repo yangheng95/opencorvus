@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [原生电子表格平均金额调查证据](2026-11-29-spreadsheet-average/README.md)
 - [行内转义符代码呈现调查证据](2026-11-29-markdown-escape-codes/README.md)
 - [读取项目已有电子表格调查证据](2026-11-29-spreadsheet-project-read/README.md)
 - [原生表格多行文本调查证据](2026-11-29-spreadsheet-multiline-text/README.md)

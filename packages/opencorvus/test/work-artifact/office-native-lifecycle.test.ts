@@ -18,6 +18,7 @@ import {
 } from "../../src/work-artifact/office-document"
 import {
   prepareWorkArtifactRuntimeEnvironment,
+  WorkArtifactRuntimeError,
   type WorkArtifactPresentationDependencies,
 } from "../../src/work-artifact/presentation"
 import {
@@ -93,17 +94,36 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             await fs.writeFile(localPath, originalBytes, { flag: "wx" })
             const session = await Session.create({ kind: "assistant", title: "Read existing native workbook" })
             const executionAuthority = {
-              kind: "conversation" as const, sessionID: session.id, projectID: Instance.project.id, directory: project.path,
+              kind: "conversation" as const,
+              sessionID: session.id,
+              projectID: Instance.project.id,
+              directory: project.path,
             }
-            const snapshot = await (await ReadTool.init()).execute({ filePath: localPath }, {
-              sessionID: session.id, messageID: "message_native_office_read", agent: "coding",
-              abort: new AbortController().signal, messages: [], metadata() {}, executionAuthority,
-              executionSurface: Tool.executionSurface(["read"], []),
+            const snapshot = await (
+              await ReadTool.init()
+            ).execute(
+              { filePath: localPath },
+              {
+                sessionID: session.id,
+                messageID: "message_native_office_read",
+                agent: "coding",
+                abort: new AbortController().signal,
+                messages: [],
+                metadata() {},
+                executionAuthority,
+                executionSurface: Tool.executionSurface(["read"], []),
+              },
+            )
+            expect(snapshot.metadata).toMatchObject({
+              profile,
+              source: { sha: result.source_sha, filename: "已有工作簿.xlsx" },
             })
-            expect(snapshot.metadata).toMatchObject({ profile, source: { sha: result.source_sha, filename: "已有工作簿.xlsx" } })
             const inspected = await inspectOfficeArtifact({
-              raw: { profile, source_url: snapshot.metadata.source.url }, executionAuthority,
-              abort: new AbortController().signal, extra: { projectID: Instance.project.id }, dependencies,
+              raw: { profile, source_url: snapshot.metadata.source.url },
+              executionAuthority,
+              abort: new AbortController().signal,
+              extra: { projectID: Instance.project.id },
+              dependencies,
             })
             expect(inspected.content).toEqual(result.content)
             expect(await fs.readFile(localPath)).toEqual(originalBytes)
@@ -156,10 +176,25 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               C6: "25",
               D6: "-11",
             })
-            expect(sheets[2]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1\n第二行\t原文", C2: "TRUE" })
-            expect(sheets[2]!.rows.find((row) => row.row === 3)?.cells).toEqual({ A3: "002", B3: "工时", C3: "FALSE", D3: "  正常  " })
+            expect(sheets[2]!.rows.find((row) => row.row === 2)?.cells).toEqual({
+              A2: "001",
+              B2: "=1+1\n第二行\t原文",
+              C2: "TRUE",
+            })
+            expect(sheets[2]!.rows.find((row) => row.row === 3)?.cells).toEqual({
+              A3: "002",
+              B3: "工时",
+              C3: "FALSE",
+              D3: "  正常  ",
+            })
             expect(sheets[2]!.rows.find((row) => row.row === 4)?.cells).toEqual({ A4: "2", B4: "2", C4: "2", D4: "1" })
             expect(sheets[2]!.rows.find((row) => row.row === 5)?.cells).toEqual({ A5: "1" })
+            expect(sheets[2]!.rows.find((row) => row.row === 6)?.cells).toEqual({
+              A6: "单格布尔计数",
+              B6: "1",
+              C6: "1",
+              D6: "0",
+            })
             const amountCells = (
               data as {
                 sheets: Array<{ cells: Array<{ address: string; value: string; type: string; numberFormat: string }> }>
@@ -184,6 +219,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               C8: "6",
               D8: "0",
               E8: "0",
+              F8: "2.94166666666667",
             })
             const formulaCells = (
               data as {
@@ -247,6 +283,15 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 computedValue: "0",
                 evaluated: true,
               },
+              {
+                address: "F8",
+                value: expect.any(String),
+                type: "Number",
+                numberFormat: "0.00",
+                formula: "AVERAGE(A2:A7)",
+                computedValue: expect.any(String),
+                evaluated: true,
+              },
             ])
             expect(
               sheets[5]!.rows
@@ -275,13 +320,14 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               ["=退款", "1024", "1"],
               [">退款", "2048", "1"],
               ["不存在", "0", "0"],
+              ["单条A*B", "1", "1"],
             ])
             const literalCells = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[6]!.cells
             for (const [address, value, formula, numberFormat] of [
-              ["D17", "1", 'SUMPRODUCT(--(A2:A16="A*B"),N(B2:B16))', "0.00"],
-              ["D20", "16", 'SUMPRODUCT(--(A2:A16="含""引号"),N(B2:B16))', "0.00"],
-              ["D25", "-6", 'SUMPRODUCT(--(A2:A16="退款"),N(B2:B16))', "0.00"],
-              ["E25", "2", 'SUMPRODUCT(--(A2:A16="退款"),--ISNUMBER(B2:B16))', "0"],
+              ["D17", "1", 'SUMPRODUCT(N(A2:A16="A*B")*N(B2:B16))', "0.00"],
+              ["D20", "16", 'SUMPRODUCT(N(A2:A16="含""引号")*N(B2:B16))', "0.00"],
+              ["D25", "-6", 'SUMPRODUCT(N(A2:A16="退款")*N(B2:B16))', "0.00"],
+              ["E25", "2", 'SUMPRODUCT(N(A2:A16="退款")*N(ISNUMBER(B2:B16)))', "0"],
             ])
               expect(literalCells.find((cell) => cell.address === address)).toMatchObject({
                 address,
@@ -303,14 +349,30 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             ] as const) {
               for (const [column, value, conversion, numberFormat] of [
                 ["G", amount, "N(D2:D9)", "0.00"],
-                ["H", count, "--ISNUMBER(D2:D9)", "0"],
-              ]) expect(combined.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
-                address: `${column}${row}`, value, computedValue: value, type: "Number", evaluated: true, numberFormat,
-                formula: `SUMPRODUCT(--(B2:B9="${category}"),--(C2:C9="${status}"),${conversion})`,
-              })
+                ["H", count, "N(ISNUMBER(D2:D9))", "0"],
+              ])
+                expect(combined.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
+                  address: `${column}${row}`,
+                  value,
+                  computedValue: value,
+                  type: "Number",
+                  evaluated: true,
+                  numberFormat,
+                  formula: `SUMPRODUCT(N(B2:B9="${category}")*N(C2:C9="${status}")*${conversion})`,
+                })
             }
-            expect(combined.find((cell) => cell.address === "G16")).toMatchObject({ value: "17.65", computedValue: "17.65", formula: "SUM(D2:D9)", evaluated: true })
-            expect(combined.find((cell) => cell.address === "H16")).toMatchObject({ value: "7", computedValue: "7", formula: "COUNT(D2:D9)", evaluated: true })
+            expect(combined.find((cell) => cell.address === "G16")).toMatchObject({
+              value: "17.65",
+              computedValue: "17.65",
+              formula: "SUM(D2:D9)",
+              evaluated: true,
+            })
+            expect(combined.find((cell) => cell.address === "H16")).toMatchObject({
+              value: "7",
+              computedValue: "7",
+              formula: "COUNT(D2:D9)",
+              evaluated: true,
+            })
             const crossSheet = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[0]!.cells
             for (const [row, category, status, amount, count, records] of [
               [2, "全部", "全部", "17.65", "7", "8"],
@@ -323,8 +385,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             ] as const) {
               for (const [column, value, operation, conversion, numberFormat] of [
                 ["C", amount, "SUM", "N('类型 状''态'!D2:D9)", "0.00"],
-                ["D", count, "COUNT", "--ISNUMBER('类型 状''态'!D2:D9)", "0"],
-                ["E", records, "COUNTA", "--NOT(ISBLANK('类型 状''态'!A2:A9))", "0"],
+                ["D", count, "COUNT", "N(ISNUMBER('类型 状''态'!D2:D9))", "0"],
+                ["E", records, "COUNTA", "N(NOT(ISBLANK('类型 状''态'!A2:A9)))", "0"],
               ])
                 expect(crossSheet.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
                   address: `${column}${row}`,
@@ -337,8 +399,108 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                   formula:
                     row === 2
                       ? `${operation}('类型 状''态'!${operation === "COUNTA" ? "A2:A9" : "D2:D9"})`
-                      : `SUMPRODUCT(--('类型 状''态'!B2:B9="${category}"),--('类型 状''态'!C2:C9="${status}"),${conversion})`,
+                      : `SUMPRODUCT(N('类型 状''态'!B2:B9="${category}")*N('类型 状''态'!C2:C9="${status}")*${conversion})`,
                 })
+            }
+            for (const [row, category, status, sourceRow, amount, count, records] of [
+              [10, "普通订单", "已结算", 2, "15.2", "1", "1"],
+              [11, "退款", "已处理", 2, "0", "0", "0"],
+              [12, "免费样品", "已结算", 4, "0", "1", "1"],
+              [13, "普通订单", "已结算", 8, "0", "0", "1"],
+            ] as const) {
+              const selected = `N('类型 状''态'!B${sourceRow}="${category}")*N('类型 状''态'!C${sourceRow}="${status}")`
+              for (const [column, expected, conversion, numberFormat] of [
+                ["C", amount, `N('类型 状''态'!D${sourceRow})`, "0.00"],
+                ["D", count, `N(ISNUMBER('类型 状''态'!D${sourceRow}))`, "0"],
+                ["E", records, `N(NOT(ISBLANK('类型 状''态'!A${sourceRow})))`, "0"],
+              ])
+                expect(crossSheet.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
+                  address: `${column}${row}`,
+                  value: expected,
+                  computedValue: expected,
+                  cachedValue: expected,
+                  type: "Number",
+                  evaluated: true,
+                  numberFormat,
+                  formula: `SUMPRODUCT(${selected}*${conversion})`,
+                })
+            }
+            for (const [sheetIndex, address, expected] of [
+              [0, "F2", 17.65 / 7],
+              [0, "F3", 8.65],
+              [0, "F4", 6.35],
+              [0, "F5", -2.425],
+              [0, "F6", -1.15],
+              [0, "F7", 0],
+              [0, "F9", 23.65 / 3],
+              [4, "F8", 17.65 / 6],
+              [5, "F8", 23.65 / 3],
+              [5, "F9", -3],
+              [5, "F10", 0],
+              [6, "F17", 1],
+              [6, "F18", 4],
+              [6, "F19", 8],
+              [6, "F20", 16],
+              [6, "F21", 32],
+              [6, "F22", 64],
+              [6, "F23", 128],
+              [6, "F24", 384],
+              [6, "F25", -3],
+              [6, "F26", 1024],
+              [6, "F27", 2048],
+              [0, "F10", 15.2],
+              [0, "F12", 0],
+              [6, "F29", 1],
+            ] as const) {
+              const actual = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[
+                sheetIndex
+              ]!.cells.find((cell) => cell.address === address)!
+              expect(actual).toMatchObject({ address, type: "Number", evaluated: true, numberFormat: "0.00" })
+              expect(Number(actual.computedValue)).toBeCloseTo(expected, 12)
+              expect(actual.value).toBe(actual.computedValue)
+              expect(Number(actual.cachedValue)).toBe(Number(actual.computedValue))
+            }
+            for (const [amount, where, type, value, evaluated] of [
+              [8.4, { column: 1, equals: "退款" }, "Error", "#DIV/0!", true],
+              [null, undefined, "Number", "#OCLI_NOTEVAL!", false],
+            ] as const) {
+              const error = await authorOfficeArtifact({
+                raw: {
+                  profile,
+                  filename: "无数值平均.xlsx",
+                  sheets: [
+                    {
+                      name: "无数值",
+                      columns: ["类型", "金额", "平均"],
+                      rows: [
+                        ["普通订单", amount, null],
+                        [
+                          null,
+                          null,
+                          {
+                            formula: {
+                              function: "AVERAGE",
+                              column: 2,
+                              start_row: 2,
+                              end_row: 2,
+                              ...(where ? { where } : {}),
+                            },
+                          },
+                        ],
+                      ],
+                    },
+                  ],
+                },
+                executionAuthority,
+                abort: new AbortController().signal,
+                extra: { projectID: Instance.project.id },
+                dependencies,
+              }).catch((error: unknown) => error)
+              expect(error).toBeInstanceOf(WorkArtifactRuntimeError)
+              expect((error as WorkArtifactRuntimeError).toObject()).toMatchObject({
+                name: "WorkArtifactRuntimeError",
+                data: { evidence: { actual: { address: "C3", type, value, evaluated } } },
+              })
             }
             const receipt = OfficeValidationReceiptPayload.parse(
               JSON.parse(

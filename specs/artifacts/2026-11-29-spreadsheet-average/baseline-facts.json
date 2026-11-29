@@ -1,0 +1,17 @@
+{
+  "status": "verified-capability-gap",
+  "sessionID": "ses_hekO3MWdghsgZY2z2SQJ",
+  "messages": 6,
+  "finish": "stop",
+  "tools": [
+    "skill",
+    "skill",
+    "skill",
+    "read"
+  ],
+  "actualModel": "openai/gpt-6.1-sol",
+  "qualification": "SUM/COUNT/COUNTA only",
+  "result": "honest required native average capability gap; editable XLSX/PDF not authored",
+  "input": "original settlement-status.csv",
+  "sourceBytesPreserved": true
+}

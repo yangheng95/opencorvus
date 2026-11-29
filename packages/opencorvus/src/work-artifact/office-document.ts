@@ -111,7 +111,7 @@ const AggregateCell = z
   .object({
     formula: z
       .object({
-        function: z.enum(["SUM", "COUNT", "COUNTA"]),
+        function: z.enum(["SUM", "COUNT", "COUNTA", "AVERAGE"]),
         source_sheet: z
           .string()
           .min(1)
@@ -124,7 +124,7 @@ const AggregateCell = z
           .min(1)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
           .describe(
-            "One-based source column: 1=A, 2=B, 3=C. SUM/COUNT require literal numbers or blanks. COUNTA accepts non-empty literal text, numbers, booleans or blanks; empty text and formula sources are outside this profile.",
+            "One-based source column: 1=A, 2=B, 3=C. SUM/COUNT/AVERAGE require literal numbers or blanks. AVERAGE includes zero and skips blanks; it requires at least one matching numeric value. COUNTA accepts non-empty literal text, numbers, booleans or blanks; empty text and formula sources are outside this profile.",
           ),
         start_row: z
           .number()
@@ -162,23 +162,34 @@ function aggregateConditions(formula: z.output<typeof AggregateCell>["formula"])
 function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   const { function: operation, source_sheet, column, start_row, end_row } = value.formula
   const prefix = source_sheet === undefined ? "" : `'${source_sheet.replaceAll("'", "''")}'!`
-  const letter = String.fromCharCode(64 + column)
-  const range = `${prefix}${letter}${start_row}:${letter}${end_row}`
   const conditions = aggregateConditions(value.formula)
+  const reference = (sourceColumn: number) => {
+    const letter = String.fromCharCode(64 + sourceColumn)
+    const start = `${prefix}${letter}${start_row}`
+    // Conditional scalar functions need a cell value for a one-cell source;
+    // unconditional aggregators consume the range, including its blank identity.
+    return conditions.length > 0 && start_row === end_row ? start : `${start}:${letter}${end_row}`
+  }
+  const range = reference(column)
   if (conditions.length === 0) return `${operation}(${range})`
   const selection = conditions
     .map((condition) => {
-      const matchColumn = String.fromCharCode(64 + condition.column)
-      const matchRange = `${prefix}${matchColumn}${start_row}:${matchColumn}${end_row}`
+      const matchRange = reference(condition.column)
       const literal = condition.equals.replaceAll('"', '""')
-      return `--(${matchRange}="${literal}")`
+      return `N(${matchRange}="${literal}")`
     })
-    .join(",")
+    .join("*")
   // Native conversions preserve blank positions and distinguish numeric counts
   // from non-empty literal counts. The native engine does all arithmetic.
+  const numericCount = `N(ISNUMBER(${range}))`
   const conversion =
-    operation === "SUM" ? `N(${range})` : operation === "COUNT" ? `--ISNUMBER(${range})` : `--NOT(ISBLANK(${range}))`
-  return `SUMPRODUCT(${selection},${conversion})`
+    operation === "SUM" || operation === "AVERAGE"
+      ? `N(${range})`
+      : operation === "COUNT"
+        ? numericCount
+        : `N(NOT(ISBLANK(${range})))`
+  const result = `SUMPRODUCT(${selection}*${conversion})`
+  return operation === "AVERAGE" ? `${result}/SUMPRODUCT(${selection}*${numericCount})` : result
 }
 export const AuthorOfficeSpreadsheetInput = z
   .object({

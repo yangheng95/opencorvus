@@ -11,6 +11,17 @@ in the derived previews; do not replace whitespace with escape sequences.
 Charts, macros, external links, templates and editing existing workbooks are
 outside this profile.
 
+For an arithmetic mean, use the same native aggregate object with
+`function: "AVERAGE"`. It includes numeric zero and negative values and skips
+true blank amounts. Without conditions it writes `AVERAGE(range)`; with one or
+two existing literal text conditions it divides the native conditional sum by
+the native conditional numeric count. The source must contain only literal
+numbers or blanks, and at least one matching numeric amount must exist.
+An empty numeric selection has no defined mean: the native error is returned,
+not converted to zero. Use an explicit blank and explanation for such a group
+when the real source has no numeric amount. Formatting affects display only;
+the native formula and cached value retain the computed precision.
+
 For a recalculable total or numeric count, use an explicit cell object such as
 `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7}}` or the
 same object with `function: "COUNT"`. This writes native `SUM(C2:C7)` or
@@ -58,10 +69,12 @@ For example, `{formula: {function: "SUM", column: 3, start_row: 2, end_row: 7,
 where: {column: 2, equals: "退款"}}}` sums only amounts whose type equals 退款.
 Use COUNT with the same condition to count matching numeric amounts: zero
 counts and a blank amount does not. No matching numeric cells returns zero.
-The adapter writes one bounded native SUMPRODUCT expression with one or two equality
-arrays and native N/ISNUMBER/NOT(ISBLANK) conversion for SUM/COUNT/COUNTA respectively,
-preserving blank positions and original
-text. Inspection exposes that actual formula. Arbitrary formula strings,
+The adapter writes one bounded native SUMPRODUCT argument: the product of
+N-coerced equality predicates and N(value), N(ISNUMBER(value)) or
+N(NOT(ISBLANK(value))) for SUM, COUNT or COUNTA. A conditional one-cell range
+uses its cell reference; larger sources retain the full range. This preserves
+singleton values, blank positions and original text through the same expression.
+Inspection exposes that actual formula. Arbitrary formula strings,
 wildcard criteria, numeric comparisons and nested condition expressions are outside
 this profile; wildcard characters in `equals` are literal text.
 

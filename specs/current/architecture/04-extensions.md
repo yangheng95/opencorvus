@@ -727,12 +727,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@9；paragraphs 的文字条目可选page_break_before，table 变体保持，
+  当前组合工具声明修订为 work-artifact-office@10；paragraphs 的文字条目可选page_break_before，table 变体保持，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
-  限定公式格使用{formula:{function:SUM|COUNT|COUNTA,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
+  限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
-  SUM/COUNT只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。
+  SUM/COUNT/AVERAGE只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。
   原生writer把空字符串写成空单元格，COUNTA来源中的空字符串返回精确范围错误，不混同Excel空文本身份。
   同表（含显式自身）必须严格在当前格上方，跨表允许汇总顶部引用来源数据行。
   全部表按计划顺序声明，再先写所有表的字面来源、后写全部聚合公式、最后处理布局，支持计划后方来源；
@@ -743,9 +743,14 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   同一where可选and:{column,equals}增加第二个同范围条件，两者必须在同一行同时匹配。
   and仅含column/equals，最多两个条件；原单条件字段及已授权请求保持同一当前契约。
   条件列仅字符串/null，比较忽略大小写但保留空格、引号与通配字符原意。唯一serializer对条件聚合生成
-  SUMPRODUCT的等值数组及N/ISNUMBER/NOT(ISBLANK)逐项转换，分别对应SUM/COUNT/COUNTA，保留空位位置；
+  单参数SUMPRODUCT：N转换的等值谓词乘以N(value)/N(ISNUMBER(value))/N(NOT(ISBLANK(value)))，
+  分别对应SUM/COUNT/COUNTA，保留空位位置。条件单格来源编译为真实单格引用，多格保持完整范围，
+  避免固定原生标量函数将一格RangeData误读为0及多参数SUMPRODUCT拒绝标量；无条件仍用原范围。
   COUNT计入数字0、空金额不计；COUNTA可对非空编号统计记录，空金额记录仍可计入记录总数；
   不开放任意SUMPRODUCT、SUMIF条件语言或嵌套表达式，也不在host计算结果或预填缓存。
+  AVERAGE无条件时写原生AVERAGE(range)，有一/二条件时由同一serializer将原生条件SUM的SUMPRODUCT
+  除以原生条件COUNT的SUMPRODUCT；0与负数参与，空位不入分母。均值须有至少一个匹配数值，
+  无定义来源保留现有有限数值读回的完整原生错误，不改为0、放宽检查或在宿主计算匹配/均值。
   不接受任意公式文本、公式链、跨工作簿/外部引用、宏或原始命令，原以=开头文本仍为文本。
   可选 column_number_formats 与列标题等长，每项 null/0/0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
   可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；

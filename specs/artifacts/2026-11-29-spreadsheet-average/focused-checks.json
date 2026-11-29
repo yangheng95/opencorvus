@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "plan": {
+    "originalCommandChunk": "ef51f3",
+    "exitCode": 0,
+    "tests": 51,
+    "assertions": 55,
+    "log": "plan-final.txt"
+  },
+  "nativeLifecycle": {
+    "originalExecHandle": 66192,
+    "joinedExitCode": 0,
+    "tests": 1,
+    "assertions": 177,
+    "sheets": 8,
+    "averageCells": 25,
+    "formulaCells": 118,
+    "log": "native-checks-singleton.txt",
+    "errorContracts": [
+      "no-match mean: Error #DIV/0! evaluated=true",
+      "blank unconditional mean: Number #OCLI_NOTEVAL! evaluated=false"
+    ]
+  },
+  "packageTypecheck": {
+    "originalExecHandle": 34392,
+    "joinedExitCode": 0,
+    "log": "typecheck-singleton.txt"
+  },
+  "docs": {
+    "originalCommandChunk": "faa994",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "qualificationMatrix": {
+    "originalCommandChunk": "b53342",
+    "exitCode": 0,
+    "revision": "work-artifact-office@10"
+  },
+  "visual": {
+    "nativeQualificationPngs": 8,
+    "businessPngs": 2,
+    "desktop": "baseline, intermediate and final native screenshots personally viewed",
+    "uiAutomation": "none"
+  },
+  "version": "0.1.56",
+  "schemaVersion": 15
+}

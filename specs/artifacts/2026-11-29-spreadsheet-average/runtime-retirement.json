@@ -1,0 +1,76 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run233",
+      "originalExecHandle": 78596,
+      "joinedExitCode": 0,
+      "processID": 27956,
+      "port": 63141,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805848",
+        "freshInventoryMatches": 0
+      }
+    },
+    {
+      "label": "run234",
+      "originalExecHandle": 66395,
+      "joinedExitCode": 0,
+      "processID": 37156,
+      "port": 59900,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 15,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805852",
+        "freshInventoryMatches": 0
+      }
+    },
+    {
+      "label": "run235",
+      "originalExecHandle": 50081,
+      "joinedExitCode": 0,
+      "processID": 36524,
+      "port": 52487,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "terminal": "all EOF",
+      "tab": {
+        "status": "passed",
+        "tabID": "241805856",
+        "freshInventoryMatches": 0
+      }
+    }
+  ],
+  "totalStreams": 37,
+  "protectedRows": 5514,
+  "protectedFiles": 23,
+  "oldArtifacts": 84,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 70,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "No matching numeric values has an undefined average; actual native errors remain visible rather than converted to zero.",
+    "Native recalculation was demonstrated in a byte-identical workbook copy, with only two source cells edited. Microsoft Excel client editing was not exercised.",
+    "Native edit invalidates affected stored caches; read-only get computes updated results without writing input. Original delivered formulas and caches were independently verified.",
+    "No UI source or UI automation tests changed. Expanded preview accessibility observation did not expose its controls; native coordinate interaction switched the actual modal page after an inline control was initially activated. Investigate this separately.",
+    "Baseline honestly exposed missing average capability. Intermediate business passed before singleton qualification root was fixed; only final run235 is the final business acceptance."
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "status": "passed",
+  "originalBytes": 6149,
+  "editedCopy": "native-probe/recalculation.xlsx",
+  "nativeChanges": {
+    "明细!D5": {
+      "from": 6.35,
+      "to": 7.35
+    },
+    "明细!C5": {
+      "from": "待结算",
+      "to": "已结算"
+    }
+  },
+  "results": [
+    {
+      "cell": "B2",
+      "formula": "COUNTA('明细'!A2:A9)",
+      "computedValue": "8",
+      "expectedValue": 8,
+      "persistedCache": 8,
+      "evaluated": true
+    },
+    {
+      "cell": "B3",
+      "formula": "COUNT('明细'!D2:D9)",
+      "computedValue": "7",
+      "expectedValue": 7,
+      "persistedCache": 7,
+      "evaluated": true
+    },
+    {
+      "cell": "C4",
+      "formula": "SUM('明细'!D2:D9)",
+      "computedValue": "18.65",
+      "expectedValue": 18.65,
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C5",
+      "formula": "AVERAGE('明细'!D2:D9)",
+      "computedValue": "2.66428571428571",
+      "expectedValue": 2.664285714285714,
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C6",
+      "formula": "SUMPRODUCT(N('明细'!B2:B9=\"普通订单\")*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!B2:B9=\"普通订单\")*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.21666666666667",
+      "expectedValue": 8.216666666666667,
+      "persistedCache": null,
+      "evaluated": true
+    },
+    {
+      "cell": "C7",
+      "formula": "SUMPRODUCT(N('明细'!B2:B9=\"退款\")*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!B2:B9=\"退款\")*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "-2",
+      "expectedValue": -2,
+      "persistedCache": -2,
+      "evaluated": true
+    },
+    {
+      "cell": "C8",
+      "formula": "SUMPRODUCT(N('明细'!B2:B9=\"免费样品\")*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!B2:B9=\"免费样品\")*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "0",
+      "expectedValue": 0,
+      "persistedCache": 0,
+      "evaluated": true
+    },
+    {
+      "cell": "C9",
+      "formula": "SUMPRODUCT(N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N('明细'!D2:D9))/SUMPRODUCT(N('明细'!B2:B9=\"普通订单\")*N('明细'!C2:C9=\"已结算\")*N(ISNUMBER('明细'!D2:D9)))",
+      "computedValue": "8.21666666666667",
+      "expectedValue": 8.216666666666667,
+      "persistedCache": null,
+      "evaluated": true
+    }
+  ],
+  "originalAndDownloadedWorkbook": "unchanged exact bytes",
+  "formulaIdentity": "all eight retained",
+  "cacheBehavior": "Native edit invalidates affected persisted caches; read-only get computes current values without modifying input. Surviving caches equal current values. No host cache writes.",
+  "limits": "Managed native evaluation demonstrated; Microsoft Excel client not exercised."
+}

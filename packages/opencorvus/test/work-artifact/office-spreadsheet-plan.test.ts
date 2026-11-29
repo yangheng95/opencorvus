@@ -160,6 +160,42 @@ test("native aggregate cells retain their explicit operation and earlier numeric
 })
 
 test.each([
+  undefined,
+  { column: 1, equals: '含"引号' },
+  { column: 1, equals: '含"引号', and: { column: 2, equals: "已结算" } },
+])("native averages preserve the forward source and literal condition contract: %j", (where) => {
+  const formula = {
+    function: "AVERAGE",
+    source_sheet: "明细 北'仓",
+    column: 3,
+    start_row: 2,
+    end_row: 5,
+    ...(where ? { where } : {}),
+  }
+  const sheets = [
+    { name: "汇总", columns: ["平均金额"], column_number_formats: ["0.00"], rows: [[{ formula }]] },
+    {
+      name: "明细 北'仓",
+      columns: ["类型", "状态", "金额"],
+      rows: [
+        ['含"引号', "已结算", 8.4],
+        ['含"引号', "已结算", null],
+        ["免费样品", "已结算", 0],
+        ["退款", "已处理", -4.2],
+      ],
+    },
+  ]
+  expect(
+    AuthorOfficeSpreadsheetInput.parse({ profile: "office.spreadsheet@1", filename: "平均金额.xlsx", sheets }),
+  ).toEqual({
+    profile: "office.spreadsheet@1",
+    filename: "平均金额.xlsx",
+    locale: "en-US",
+    sheets,
+  })
+})
+
+test.each([
   {
     formula: { function: "SUM", column: 3, start_row: 2, end_row: 2 },
     field: ["column"],

@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [原生电子表格平均金额](2026-11-29-spreadsheet-average.md)
 - [行内转义符代码呈现](2026-11-29-markdown-escape-codes.md)
 - [读取项目已有电子表格](2026-11-29-spreadsheet-project-read.md)
 - [原生表格多行文本](2026-11-29-spreadsheet-multiline-text.md)
