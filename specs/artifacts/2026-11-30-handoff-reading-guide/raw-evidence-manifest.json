@@ -1,0 +1,218 @@
+{
+  "members": [
+    {
+      "name": "checks.json",
+      "bytes": 1313
+    },
+    {
+      "name": "prepare-facts.json",
+      "bytes": 400
+    },
+    {
+      "name": "baseline-task-facts.json",
+      "bytes": 798
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 4177
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1301
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 811
+    },
+    {
+      "name": "retained-native-downloads.json",
+      "bytes": 1636
+    },
+    {
+      "name": "run292-北仓接手阅读指南.md",
+      "bytes": 3946
+    },
+    {
+      "name": "run293-native-guide.md",
+      "bytes": 3946
+    },
+    {
+      "name": "run292-relative-image-native.svg",
+      "bytes": 8800
+    },
+    {
+      "name": "run292-document-payload.json",
+      "bytes": 4291
+    },
+    {
+      "name": "run293-document-payload.json",
+      "bytes": 5250
+    },
+    {
+      "name": "run292-user-request.txt",
+      "bytes": 800
+    },
+    {
+      "name": "run293-user-request.txt",
+      "bytes": 593
+    },
+    {
+      "name": "run292-final-answer.md",
+      "bytes": 1003
+    },
+    {
+      "name": "run293-final-answer.md",
+      "bytes": 482
+    },
+    {
+      "name": "run292-scoped-tools.json",
+      "bytes": 54067
+    },
+    {
+      "name": "run293-scoped-tools.json",
+      "bytes": 12782
+    },
+    {
+      "name": "run292-path-error-details.ax.txt",
+      "bytes": 1659
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 5307
+    },
+    {
+      "name": "finish.py",
+      "bytes": 6259
+    },
+    {
+      "name": "run292-original-exec-joined.json",
+      "bytes": 2133
+    },
+    {
+      "name": "run292-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "facts-run292.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run292.json",
+      "bytes": 13719
+    },
+    {
+      "name": "reference-facts-run292.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run292.json",
+      "bytes": 3069
+    },
+    {
+      "name": "run293-original-exec-joined.json",
+      "bytes": 2131
+    },
+    {
+      "name": "run293-tab-closed.json",
+      "bytes": 33
+    },
+    {
+      "name": "facts-run293.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run293.json",
+      "bytes": 13719
+    },
+    {
+      "name": "reference-facts-run293.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run293.json",
+      "bytes": 1813
+    },
+    {
+      "name": "run292-guide-artifact-inline.jpg",
+      "bytes": 177308
+    },
+    {
+      "name": "run292-guide-artifact-inline.ax.txt",
+      "bytes": 40276
+    },
+    {
+      "name": "run292-guide-artifact-expanded.jpg",
+      "bytes": 173151
+    },
+    {
+      "name": "run292-guide-artifact-expanded.ax.txt",
+      "bytes": 40416
+    },
+    {
+      "name": "run292-guide-file-preview.jpg",
+      "bytes": 283656
+    },
+    {
+      "name": "run292-guide-file-preview.ax.txt",
+      "bytes": 48540
+    },
+    {
+      "name": "run292-relative-image-reader.jpg",
+      "bytes": 290263
+    },
+    {
+      "name": "run292-relative-image-reader.ax.txt",
+      "bytes": 49695
+    },
+    {
+      "name": "run292-guide-readme-source.jpg",
+      "bytes": 274722
+    },
+    {
+      "name": "run292-guide-readme-source.ax.txt",
+      "bytes": 45614
+    },
+    {
+      "name": "run292-artifact-relative-path-error.jpg",
+      "bytes": 224800
+    },
+    {
+      "name": "run292-artifact-relative-path-error.ax.txt",
+      "bytes": 41909
+    },
+    {
+      "name": "run293-guide-expanded-top.jpg",
+      "bytes": 182479
+    },
+    {
+      "name": "run293-guide-expanded-top.ax.txt",
+      "bytes": 42063
+    },
+    {
+      "name": "run293-readme-snapshot.jpg",
+      "bytes": 184328
+    },
+    {
+      "name": "run293-readme-snapshot.ax.txt",
+      "bytes": 47411
+    },
+    {
+      "name": "run293-guide-project-source.jpg",
+      "bytes": 284679
+    },
+    {
+      "name": "run293-guide-project-source.ax.txt",
+      "bytes": 49205
+    },
+    {
+      "name": "run293-project-readme-source.jpg",
+      "bytes": 306690
+    },
+    {
+      "name": "run293-project-readme-source.ax.txt",
+      "bytes": 47234
+    }
+  ],
+  "bytes": 2996152,
+  "identity": "every member compared to original scratch bytes"
+}

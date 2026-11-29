@@ -1,0 +1,54 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run292",
+      "originalExec": 16549,
+      "actualJoin": "3ceeba",
+      "actualExit": 0,
+      "port": 64362,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 12
+    },
+    {
+      "label": "run293",
+      "originalExec": 89032,
+      "actualJoin": "f8d454",
+      "actualExit": 0,
+      "port": 58236,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "streams": 6
+    }
+  ],
+  "modelStreams": 18,
+  "initialMessages": 99,
+  "baselineMessages": 109,
+  "candidateMessages": 113,
+  "oldCandidateMessages": "exact all 109 objects",
+  "protectedOldRows": 7228,
+  "protectedPrimaryFiles": 23,
+  "oldArtifacts": 96,
+  "newArtifacts": 2,
+  "newArtifactIDs": [
+    "art_g0VcO7uC000BocDEWHs9",
+    "art_g0VcOAFZM00HYymWLfBo"
+  ],
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldCsvBytes": 59,
+  "projectDeliverables": 5,
+  "nativeDownloads": 10,
+  "screenshots": 10,
+  "memory": {
+    "revision": 114,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "fourPackageInputsAndOctoberIndex": "exact original bytes",
+  "initialStatusRows": 178,
+  "historicalUnrelatedRows": 177,
+  "schemaVersion": 15
+}

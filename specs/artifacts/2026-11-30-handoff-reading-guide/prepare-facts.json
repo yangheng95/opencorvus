@@ -1,0 +1,17 @@
+{
+  "status": "prepared",
+  "head": "49cb102d93c068d4a395a9e2ce0540c4026f9d35",
+  "protectedRows": {
+    "message": 1329,
+    "part": 3749,
+    "tool_part_request": 1027,
+    "tool_part_outcome": 1027,
+    "interactive_artifact": 96
+  },
+  "totalRows": 7228,
+  "initialStatusRows": 178,
+  "projectDeliverables": 4,
+  "nativeDownloads": 8,
+  "initialMessages": 99,
+  "newInputs": 0
+}

@@ -1,0 +1,236 @@
+[
+  {
+    "tool": "read",
+    "callID": "call_12ce79932c5542cb8156f3611c43fdd8",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "handoff_diagram_20261130/北仓核对流程.svg"
+      },
+      "output": "<path>C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_diagram_20261130\\北仓核对流程.svg</path>\n<type>file</type>\n<content>1: <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"1950\" viewBox=\"0 0 1600 1950\" role=\"img\" aria-labelledby=\"title desc\">\n2:   <title id=\"title\">北仓核对流程</title>\n3:   <desc id=\"desc\">依据当前 reconcile.py 与 README.md 绘制。CSV 依次经过表头检查、逐条读取、金额校验、列数检查和暂存，全部读完后按原始类型精确累计并输出 JSON。空金额或非法金额立即报错退出，不填零；退款保留符号，零金额计数，状态字段不参与处理。</desc>\n4:   <defs>\n5:     <marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"5\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 Z\" fill=\"#334155\"/></marker>\n6:     <marker id=\"redarrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"5\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 Z\" fill=\"#B42318\"/></marker>\n7:     <style>\n8:       text { font-family: 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; fill: #172B4D; font-size: 23px; }\n9:       .heading { font-size: 28px; font-weight: 700; }\n10:       .small { font-size: 21px; }\n11:       .label { font-size: 20px; font-weight: 700; }\n12:       .box { fill: #FFFFFF; stroke: #64748B; stroke-width: 2; }\n13:       .error { fill: #FFF1F0; stroke: #B42318; stroke-width: 2; }\n14:       .flow { fill: none; stroke: #334155; stroke-width: 3; marker-end: url(#arrow); }\n15:       .fail { fill: none; stroke: #B42318; stroke-width: 3; marker-end: url(#redarrow); }\n16:       .red { fill: #B42318; }\n17:     </style>\n18:   </defs>\n19:   <rect width=\"1600\" height=\"1950\" fill=\"#F4F7FB\"/>\n20:   <text x=\"80\" y=\"65\" font-size=\"40\" font-weight=\"700\">北仓核对流程</text>\n21:   <text x=\"80\" y=\"105\" class=\"small\">当前代码的实际路径 · 静态代码交接图 · 未运行核对或测试</text>\n22:   <text x=\"1060\" y=\"105\" class=\"label red\">红色分支：拒绝输入并退出</text>\n23: \n24:   <rect x=\"80\" y=\"145\" width=\"900\" height=\"150\" rx=\"16\" class=\"box\"/>\n25:   <text x=\"110\" y=\"184\" class=\"heading\">1  实际输入：命令行指定的 CSV 文件</text>\n26:   <text x=\"110\" y=\"219\">python -B reconciliation_tool/reconcile.py &lt;CSV路径&gt;</text>\n27:   <text x=\"110\" y=\"253\" class=\"small\">例如 settlement-review.csv 或 settlement-status.csv；非内置数据</text>\n28:   <text x=\"110\" y=\"281\" class=\"small\">open：utf-8-sig（兼容 BOM）；csv.reader：strict=True</text>\n29:   <path d=\"M530 295 V330\" class=\"flow\"/>\n30: \n31:   <rect x=\"80\" y=\"330\" width=\"900\" height=\"140\" rx=\"16\" class=\"box\"/>\n32:   <text x=\"110\" y=\"369\" class=\"heading\">2  表头检查 → 按名称定位列</text>\n33:   <text x=\"110\" y=\"405\">“记录编号”“类型”“金额”必须各出现一次，顺序可变</text>\n34:   <text x=\"110\" y=\"439\">可有额外列；“状态”不读取、不校验、不筛选、不分组</text>\n35:   <path d=\"M530 470 V510\" class=\"flow\"/>\n36:   <rect x=\"1060\" y=\"330\" width=\"460\" height=\"140\" rx=\"16\" class=\"error\"/>\n37:   <text x=\"1085\" y=\"370\" class=\"heading red\">必需表头不符合要求</text>\n38:   <text x=\"1085\" y=\"409\">INPUT_ERROR</text>\n39:   <text x=\"1085\" y=\"443\" class=\"small\">必需列缺失或重复</text>\n40:   <path d=\"M980 400 H1060\" class=\"fail\"/>\n41: \n42:   <rect x=\"80\" y=\"510\" width=\"900\" height=\"135\" rx=\"16\" class=\"box\"/>\n43:   <text x=\"110\" y=\"549\" class=\"heading\">3  逐条读取记录</text>\n44:   <text x=\"110\" y=\"585\">跳过整条空行；记录起始物理行号包含前面的空行和引号内换行</text>\n45:   <text x=\"110\" y=\"619\" class=\"small\">金额字段缺失时先取空字符串；“记录编号”不做逐条非空或去重检查</text>\n46:   <path d=\"M530 645 V685\" class=\"flow\"/>\n47: \n48:   <rect x=\"80\" y=\"685\" width=\"900\" height=\"185\" rx=\"16\" class=\"box\"/>\n49:   <text x=\"110\" y=\"724\" class=\"heading\">4  parse_amount：先校验金额</text>\n50:   <text x=\"110\" y=\"762\">去除金额首尾空白 → 非空 → 格式匹配 → Decimal → 有限性检查</text>\n51:   <text x=\"110\" y=\"800\">允许正负号、小数、十进制科学计数法；零是合法金额</text>\n52:   <text x=\"110\" y=\"838\">拒绝空值、NaN、无穷、下划线及其他非法文本；不按零补齐</text>\n53:   <rect x=\"1060\" y=\"685\" width=\"460\" height=\"185\" rx=\"16\" class=\"error\"/>\n54:   <text x=\"1085\" y=\"724\" class=\"heading red\">金额为空或非法</text>\n55:   <text x=\"1085\" y=\"763\">INVALID_AMOUNT</text>\n56:   <text x=\"1085\" y=\"801\">field = 金额；row = 起始物理行</text>\n57:   <text x=\"1085\" y=\"839\" class=\"small\">空金额 message = 金额为空</text>\n58:   <path d=\"M980 778 H1060\" class=\"fail\"/>\n59:   <path d=\"M530 870 V910\" class=\"flow\"/>\n60: \n61:   <rect x=\"80\" y=\"910\" width=\"900\" height=\"120\" rx=\"16\" class=\"box\"/>\n62:   <text x=\"110\" y=\"951\" class=\"heading\">5  再检查该记录列数是否与表头一致</text>\n63:   <text x=\"110\" y=\"995\">顺序不可颠倒：缺少金额时，可能先报金额错误而非列数错误</text>\n64:   <rect x=\"1060\" y=\"910\" width=\"460\" height=\"120\" rx=\"16\" class=\"error\"/>\n65:   <text x=\"1085\" y=\"951\" class=\"heading red\">记录列数不一致</text>\n66:   <text x=\"1085\" y=\"995\">INPUT_ERROR，带 row</text>\n67:   <path d=\"M980 970 H1060\" class=\"fail\"/>\n68:   <path d=\"M530 1030 V1070\" class=\"flow\"/>\n69: \n70:   <rect x=\"80\" y=\"1070\" width=\"900\" height=\"130\" rx=\"16\" class=\"box\"/>\n71:   <text x=\"110\" y=\"1110\" class=\"heading\">6  暂存（原始类型文本，Decimal 金额）</text>\n72:   <text x=\"110\" y=\"1149\">继续读取并校验下一条；不在这里输出部分结果</text>\n73:   <text x=\"110\" y=\"1182\" class=\"small\">直到文件读完；全部记录通过后，才开始下方累计</text>\n74:   <path d=\"M80 1135 H35 V577 H80\" class=\"flow\"/>\n75:   <text transform=\"translate(23 1000) rotate(-90)\" class=\"label\">继续读取</text>\n76:   <path d=\"M530 1200 V1270\" class=\"flow\"/>\n77:   <text x=\"550\" y=\"1243\" class=\"label\">文件读完（允许只有合法表头）</text>\n78: \n79:   <path d=\"M1520 400 H1560 V1140 H1290 V1180\" class=\"fail\"/>\n80:   <path d=\"M1520 778 H1560\" fill=\"none\" stroke=\"#B42318\" stroke-width=\"3\"/>\n81:   <path d=\"M1520 970 H1560\" fill=\"none\" stroke=\"#B42318\" stroke-width=\"3\"/>\n82:   <rect x=\"1060\" y=\"1180\" width=\"460\" height=\"225\" rx=\"16\" class=\"error\"/>\n83:   <text x=\"1085\" y=\"1221\" class=\"heading red\">错误终点：main 返回 2</text>\n84:   <text x=\"1085\" y=\"1262\">stderr：单个错误 JSON</text>\n85:   <text x=\"1085\" y=\"1298\">stdout：无成功汇总</text>\n86:   <text x=\"1085\" y=\"1334\">立即中止，不处理后续记录</text>\n87:   <text x=\"1085\" y=\"1371\" class=\"small\">不跳过错误记录，不输出部分总计</text>\n88: \n89:   <rect x=\"80\" y=\"1270\" width=\"900\" height=\"175\" rx=\"16\" class=\"box\"/>\n90:   <text x=\"110\" y=\"1310\" class=\"heading\">7  按原始类型累计分组与总计</text>\n91:   <text x=\"110\" y=\"1347\">设置足够 Decimal 精度；按类型首次出现顺序分组，不合并不同写法</text>\n92:   <text x=\"110\" y=\"1384\">退款：直接累加原始符号，不自动取负；正数退款仍按正数计入</text>\n93:   <text x=\"110\" y=\"1421\">零金额：总记录数和组记录数均 +1，净额不变；不按状态排除记录</text>\n94:   <path d=\"M530 1445 V1490\" class=\"flow\"/>\n95:   <rect x=\"80\" y=\"1490\" width=\"900\" height=\"175\" rx=\"16\" fill=\"#EAF7EF\" stroke=\"#24764A\" stroke-width=\"2\"/>\n96:   <text x=\"110\" y=\"1530\" class=\"heading\">8  成功终点：main 返回 0</text>\n97:   <text x=\"110\" y=\"1564\" class=\"small\">stdout：单个 UTF-8 JSON；stderr：正常成功路径无输出</text>\n98:   <text x=\"110\" y=\"1593\" class=\"small\">总结果：record_count / net_amount / groups</text>\n99:   <text x=\"110\" y=\"1622\" class=\"small\">组内字段：type / record_count / net_amount；净额为两位小数字符串</text>\n100:   <text x=\"110\" y=\"1651\" class=\"small\">先精确求和，再 ROUND_HALF_EVEN 舍入，不逐笔舍入</text>\n101: \n102:   <rect x=\"1060\" y=\"1450\" width=\"460\" height=\"215\" rx=\"16\" fill=\"#FFF8E8\" stroke=\"#A26B16\" stroke-width=\"2\"/>\n103:   <text x=\"1085\" y=\"1489\" class=\"heading\">其他入口与读取错误</text>\n104:   <text x=\"1085\" y=\"1525\" class=\"small\">文件／编码／CSV 语法错误：</text>\n105:   <text x=\"1085\" y=\"1559\" class=\"small\">stderr INPUT_ERROR JSON，退出 2</text>\n106:   <text x=\"1085\" y=\"1597\" class=\"small\">参数错误由 argparse 输出用法，</text>\n107:   <text x=\"1085\" y=\"1631\" class=\"small\">退出 2（不是错误 JSON）</text>\n108: \n109:   <rect x=\"80\" y=\"1710\" width=\"1440\" height=\"175\" rx=\"16\" fill=\"#E7EDF5\"/>\n110:   <text x=\"110\" y=\"1750\" class=\"heading\">交接边界与来源</text>\n111:   <text x=\"110\" y=\"1787\">空金额必须由业务提供真实原始金额及凭据，不得猜金额或自动填零；状态规则不在本工具实现范围内。</text>\n112:   <text x=\"110\" y=\"1824\" class=\"small\">来源：reconciliation_tool/reconcile.py:12–60（读取／校验）、62–90（累计／格式化）、94–118（入口／退出）</text>\n113:   <text x=\"110\" y=\"1858\" class=\"small\">reconciliation_tool/README.md:10–24；记录数不代表去重订单数；不推定币种、成本或利润。</text>\n114:   <text x=\"80\" y=\"1922\" class=\"small\">独立 SVG · 内嵌文字与矢量箭头 · 无脚本、无外部资源 · 图示不构成一次新的运行或测试回执</text>\n115: </svg>\n\n(End of file - total 115 lines)\n</content>",
+      "title": "handoff_diagram_20261130\\北仓核对流程.svg",
+      "metadata": {
+        "preview": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"1950\" viewBox=\"0 0 1600 1950\" role=\"img\" aria-labelledby=\"title desc\">\n  <title id=\"title\">北仓核对流程</title>\n  <desc id=\"desc\">依据当前 reconcile.py 与 README.md 绘制。CSV 依次经过表头检查、逐条读取、金额校验、列数检查和暂存，全部读完后按原始类型精确累计并输出 JSON。空金额或非法金额立即报错退出，不填零；退款保留符号，零金额计数，状态字段不参与处理。</desc>\n  <defs>\n    <marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"5\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 Z\" fill=\"#334155\"/></marker>\n    <marker id=\"redarrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"5\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 Z\" fill=\"#B42318\"/></marker>\n    <style>\n      text { font-family: 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; fill: #172B4D; font-size: 23px; }\n      .heading { font-size: 28px; font-weight: 700; }\n      .small { font-size: 21px; }\n      .label { font-size: 20px; font-weight: 700; }\n      .box { fill: #FFFFFF; stroke: #64748B; stroke-width: 2; }\n      .error { fill: #FFF1F0; stroke: #B42318; stroke-width: 2; }\n      .flow { fill: none; stroke: #334155; stroke-width: 3; marker-end: url(#arrow); }\n      .fail { fill: none; stroke: #B42318; stroke-width: 3; marker-end: url(#redarrow); }\n      .red { fill: #B42318; }\n    </style>\n  </defs>\n  <rect width=\"1600\" height=\"1950\" fill=\"#F4F7FB\"/>\n  <text x=\"80\" y=\"65\" font-size=\"40\" font-weight=\"700\">北仓核对流程</text>",
+        "truncated": false,
+        "loaded": [],
+        "readType": "text",
+        "offset": 1,
+        "lines": 115,
+        "totalLines": 115
+      },
+      "time": {
+        "start": 1795976788913,
+        "end": 1795976790027
+      }
+    }
+  },
+  {
+    "tool": "read",
+    "callID": "call_d1cef8ad8b7345d59a965742174a1f6d",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "reconciliation_tool/README.md"
+      },
+      "output": "<path>C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\reconciliation_tool\\README.md</path>\n<type>file</type>\n<content>1: # 结算 CSV 核对工具\n2: \n3: 仅使用 Python 3 标准库。从项目根目录运行：\n4: \n5: ```sh\n6: python -B reconciliation_tool/reconcile.py settlement-review.csv\n7: python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n8: ```\n9: \n10: ## 输入和结果\n11: \n12: 输入为 UTF-8 或带 UTF-8 BOM 的 CSV。表头必须各包含一次“记录编号、类型、金额”，列顺序可变，也可有其他列。支持 CSV 引号、引号内逗号和换行。编号作为文本读取，不做数值转换；类型保留原文，不合并不同写法。空白物理行跳过，非空记录必须与表头列数一致；缺失金额按空金额报告。\n13: \n14: 程序实际读取输入，不内置源数据或汇总结果。成功退出码为 0，标准输出为单个中文 UTF-8 JSON：`record_count` 是有效记录行数，`net_amount` 是带符号净额字符串，`groups` 是分组数组。每组含 `type`、`record_count`、`net_amount`。分组按类型首次出现顺序排列；退款负数参加带符号求和，零金额也计为一条记录。\n15: \n16: 金额允许去除首尾空白后的有限十进制表示，包括正负号、小数和十进制科学计数法。不接受空值、NaN、无穷、下划线分隔或其他非数值文本。直接从金额原文构造 Decimal，根据输入位数和指数设置足够精度，先精确求和，再将每个净额按 ROUND_HALF_EVEN（四舍六入五成双）舍入，输出恰好两位小数。不逐笔舍入，也不经过二进制浮点数。超过两位小数时，分别舍入的组净额之和可能与单独舍入的全量净额不同。\n17: \n18: 无效、空或非有限金额退出码为 2，标准错误输出单个 JSON，包含 `code=\"INVALID_AMOUNT\"`、`field=\"金额\"`、`row` 和可读 `message`。`row` 为记录开始处的物理行号，表头为第 1 行；前面的空白行和引号内换行均计入物理行数。其他文件读取、编码、CSV 语法或结构问题使用退出码 2 和 `INPUT_ERROR` JSON。命令行参数错误由 argparse 输出用法提示并以 2 退出。\n19: \n20: ## 统计边界和验收\n21: \n22: 记录数是 CSV 数据记录数，不根据编号去重或推定业务订单数量。汇总只反映源文件的带符号金额，不推定币种、成本或利润。程序只读源文件，结果写标准输出。\n23: \n24: 测试通过子进程执行实际命令行，覆盖当前六笔真实源文件的完整分组与总计、负数及零、首次出现顺序、BOM、中文带引号逗号、可变列序、超出默认 Decimal 精度的抵消、求和后舍入，以及错误码、字段和物理行号。临时测试输入由标准库临时目录管理；测试与子进程均使用 `-B`，避免生成字节码缓存。\n\n(End of file - total 24 lines)\n</content>",
+      "title": "reconciliation_tool\\README.md",
+      "metadata": {
+        "preview": "# 结算 CSV 核对工具\n\n仅使用 Python 3 标准库。从项目根目录运行：\n\n```sh\npython -B reconciliation_tool/reconcile.py settlement-review.csv\npython -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n```\n\n## 输入和结果\n\n输入为 UTF-8 或带 UTF-8 BOM 的 CSV。表头必须各包含一次“记录编号、类型、金额”，列顺序可变，也可有其他列。支持 CSV 引号、引号内逗号和换行。编号作为文本读取，不做数值转换；类型保留原文，不合并不同写法。空白物理行跳过，非空记录必须与表头列数一致；缺失金额按空金额报告。\n\n程序实际读取输入，不内置源数据或汇总结果。成功退出码为 0，标准输出为单个中文 UTF-8 JSON：`record_count` 是有效记录行数，`net_amount` 是带符号净额字符串，`groups` 是分组数组。每组含 `type`、`record_count`、`net_amount`。分组按类型首次出现顺序排列；退款负数参加带符号求和，零金额也计为一条记录。\n\n金额允许去除首尾空白后的有限十进制表示，包括正负号、小数和十进制科学计数法。不接受空值、NaN、无穷、下划线分隔或其他非数值文本。直接从金额原文构造 Decimal，根据输入位数和指数设置足够精度，先精确求和，再将每个净额按 ROUND_HALF_EVEN（四舍六入五成双）舍入，输出恰好两位小数。不逐笔舍入，也不经过二进制浮点数。超过两位小数时，分别舍入的组净额之和可能与单独舍入的全量净额不同。\n\n无效、空或非有限金额退出码为 2，标准错误输出单个 JSON，包含 `code=\"INVALID_AMOUNT\"`、`field=\"金额\"`、`row` 和可读 `message`。`row` 为记录开始处的物理行号，表头为第 1 行；前面的空白行和引号内换行均计入物理行数。其他文件读取、编码、CSV 语法或结构问题使用退出码 2 和 `INPUT_ERROR` JSON。命令行参数错误由 argparse 输出用法提示并以 2 退出。\n\n## 统计边界和验收",
+        "truncated": false,
+        "loaded": [],
+        "readType": "text",
+        "offset": 1,
+        "lines": 24,
+        "totalLines": 24
+      },
+      "time": {
+        "start": 1795976794706,
+        "end": 1795976795207
+      }
+    }
+  },
+  {
+    "tool": "read",
+    "callID": "call_a67eb7a8a49145c2b575ebaf829a4293",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "handoff_diagram_20261130/北仓核对流程.svg",
+        "asAttachment": true
+      },
+      "output": "File snapshot saved; contents have not been decoded.\n{\n  \"source\": {\n    \"sha\": \"eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg\",\n    \"mime\": \"image/svg+xml\",\n    \"size\": 8800,\n    \"filename\": \"北仓核对流程.svg\"\n  },\n  \"downloadUrl\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg\"\n}",
+      "title": "handoff_diagram_20261130\\北仓核对流程.svg",
+      "metadata": {
+        "preview": "File snapshot saved; contents have not been decoded.",
+        "truncated": false,
+        "loaded": [],
+        "source": {
+          "sha": "eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+          "mime": "image/svg+xml",
+          "size": 8800,
+          "filename": "北仓核对流程.svg"
+        },
+        "downloadUrl": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg",
+        "readType": "binary",
+        "lines": 0,
+        "totalLines": 0
+      },
+      "time": {
+        "start": 1795976798679,
+        "end": 1795976799469
+      }
+    }
+  },
+  {
+    "tool": "read",
+    "callID": "call_0fe5500e84b340deb6e00df24bef9eb9",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "reconciliation_tool/README.md",
+        "asAttachment": true
+      },
+      "output": "File snapshot saved; contents have not been decoded.\n{\n  \"source\": {\n    \"sha\": \"7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md\",\n    \"mime\": \"text/markdown\",\n    \"size\": 2692,\n    \"filename\": \"README.md\"\n  },\n  \"downloadUrl\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md?download=README.md\"\n}",
+      "title": "reconciliation_tool\\README.md",
+      "metadata": {
+        "preview": "File snapshot saved; contents have not been decoded.",
+        "truncated": false,
+        "loaded": [],
+        "source": {
+          "sha": "7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md",
+          "mime": "text/markdown",
+          "size": 2692,
+          "filename": "README.md"
+        },
+        "downloadUrl": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md?download=README.md",
+        "readType": "binary",
+        "lines": 0,
+        "totalLines": 0
+      },
+      "time": {
+        "start": 1795976802415,
+        "end": 1795976802958
+      }
+    }
+  },
+  {
+    "tool": "apply_patch",
+    "callID": "call_8452ac2452ad489b9e56e100eff5ffcd",
+    "state": {
+      "status": "completed",
+      "input": {
+        "patchText": "*** Begin Patch\n*** Add File: handoff_reading_20261130/北仓接手阅读指南.md\n+# 北仓接手阅读指南\n+\n+用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n+\n+## 第一步：先看流程图，分清成功路径与错误出口\n+\n+![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n+\n+图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n+\n+本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n+\n+- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n+- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n+\n+## 第二步：再读 README，确认输入、金额与统计口径\n+\n+阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n+\n+- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n+- 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n+- 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n+- 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n+- 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n+\n+## 第三步：最后读运行与错误约定，准备后续操作及补证\n+\n+先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n+\n+```sh\n+python -B reconciliation_tool/reconcile.py settlement-review.csv\n+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n+```\n+\n+从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n+\n+遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n+\n+本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n+\n+---\n+\n+本次仅新增本指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。\n*** End Patch"
+      },
+      "output": "Success. Updated the following files:\nA handoff_reading_20261130/北仓接手阅读指南.md",
+      "title": "Success. Updated the following files:\nA handoff_reading_20261130/北仓接手阅读指南.md",
+      "metadata": {
+        "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n@@ -0,0 +1,43 @@\n+# 北仓接手阅读指南\n+\n+用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n+\n+## 第一步：先看流程图，分清成功路径与错误出口\n+\n+![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n+\n+图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n+\n+本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n+\n+- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n+- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n+\n+## 第二步：再读 README，确认输入、金额与统计口径\n+\n+阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n+\n+- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n+- 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n+- 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n+- 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n+- 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n+\n+## 第三步：最后读运行与错误约定，准备后续操作及补证\n+\n+先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n+\n+```sh\n+python -B reconciliation_tool/reconcile.py settlement-review.csv\n+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n+```\n+\n+从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n+\n+遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n+\n+本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n+\n+---\n+\n+本次仅新增本指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。\n\n",
+        "files": [
+          {
+            "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md",
+            "relativePath": "handoff_reading_20261130/北仓接手阅读指南.md",
+            "type": "add",
+            "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md\n@@ -0,0 +1,43 @@\n+# 北仓接手阅读指南\n+\n+用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n+\n+## 第一步：先看流程图，分清成功路径与错误出口\n+\n+![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n+\n+图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n+\n+本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n+\n+- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n+- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n+\n+## 第二步：再读 README，确认输入、金额与统计口径\n+\n+阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n+\n+- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n+- 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n+- 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n+- 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n+- 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n+\n+## 第三步：最后读运行与错误约定，准备后续操作及补证\n+\n+先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n+\n+```sh\n+python -B reconciliation_tool/reconcile.py settlement-review.csv\n+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n+```\n+\n+从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n+\n+遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n+\n+本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n+\n+---\n+\n+本次仅新增本指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。\n",
+            "before": "",
+            "after": "# 北仓接手阅读指南\n\n用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n\n## 第一步：先看流程图，分清成功路径与错误出口\n\n![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n\n图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n\n本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n\n- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n\n## 第二步：再读 README，确认输入、金额与统计口径\n\n阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n\n- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n- 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n- 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n- 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n- 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n\n## 第三步：最后读运行与错误约定，准备后续操作及补证\n\n先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n\n```sh\npython -B reconciliation_tool/reconcile.py settlement-review.csv\npython -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n```\n\n从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n\n遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n\n本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n\n---\n\n本次仅新增本指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。\n",
+            "additions": 43,
+            "deletions": 0
+          }
+        ],
+        "truncated": false
+      },
+      "time": {
+        "start": 1795976806906,
+        "end": 1795976832280
+      }
+    }
+  },
+  {
+    "tool": "read",
+    "callID": "call_e49a959b58e146b8ae34d8ace8d60cf6",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "handoff_reading_20261130/北仓接手阅读指南.md"
+      },
+      "output": "<path>C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_reading_20261130\\北仓接手阅读指南.md</path>\n<type>file</type>\n<content>1: # 北仓接手阅读指南\n2: \n3: 用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n4: \n5: ## 第一步：先看流程图，分清成功路径与错误出口\n6: \n7: ![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n8: \n9: 图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n10: \n11: 本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n12: \n13: - [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n14: - [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n15: \n16: ## 第二步：再读 README，确认输入、金额与统计口径\n17: \n18: 阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n19: \n20: - 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n21: - 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n22: - 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n23: - 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n24: - 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n25: \n26: ## 第三步：最后读运行与错误约定，准备后续操作及补证\n27: \n28: 先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n29: \n30: ```sh\n31: python -B reconciliation_tool/reconcile.py settlement-review.csv\n32: python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n33: ```\n34: \n35: 从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n36: \n37: 遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n38: \n39: 本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n40: \n41: ---\n42: \n43: 本次仅新增本指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。\n\n(End of file - total 43 lines)\n</content>",
+      "title": "handoff_reading_20261130\\北仓接手阅读指南.md",
+      "metadata": {
+        "preview": "# 北仓接手阅读指南\n\n用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n\n## 第一步：先看流程图，分清成功路径与错误出口\n\n![北仓核对流程](../handoff_diagram_20261130/北仓核对流程.svg)\n\n图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n\n本文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留本目录与 handoff_diagram_20261130 的相邻目录关系。\n\n- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n\n## 第二步：再读 README，确认输入、金额与统计口径\n\n阅读 [项目 README](../reconciliation_tool/README.md) 的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看 [README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n\n- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。",
+        "truncated": false,
+        "loaded": [],
+        "readType": "text",
+        "offset": 1,
+        "lines": 43,
+        "totalLines": 43
+      },
+      "time": {
+        "start": 1795976836006,
+        "end": 1795976837208
+      }
+    }
+  },
+  {
+    "tool": "publish_interactive_artifact",
+    "callID": "call_11f83a76f43c4665a8bb5b2ffe021c4e",
+    "state": {
+      "status": "completed",
+      "input": {
+        "artifact": {
+          "schemaVersion": "1",
+          "title": "北仓接手阅读指南",
+          "content": {
+            "renderer": "document@1",
+            "markdown": "# 北仓接手阅读指南\n\n用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。\n\n## 第一步：先看流程图，分清成功路径与错误出口\n\n![北仓核对流程](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n\n图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。\n\n磁盘指南中的图片使用相对路径 `../handoff_diagram_20261130/北仓核对流程.svg`，直接指向已有 SVG；本页面使用同一原图的规范附件来源展示，不复制或重画图。离线阅读时须保留指南目录与 `handoff_diagram_20261130` 的相邻目录关系。\n\n- [已有最终流程图规范来源](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg)\n- [下载北仓核对流程.svg（保留原名）](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg)\n\n## 第二步：再读 README，确认输入、金额与统计口径\n\n阅读项目 `reconciliation_tool/README.md` 的“输入和结果”及“统计边界和验收”（第 10–24 行）；[查看 README 真实来源快照](/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md)。\n\n- 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。\n- 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。\n- 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。\n- 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。\n- 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。\n\n## 第三步：最后读运行与错误约定，准备后续操作及补证\n\n先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行：\n\n```sh\npython -B reconciliation_tool/reconcile.py settlement-review.csv\npython -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v\n```\n\n从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；`-B` 避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。\n\n遇到金额错误，按错误 JSON 的 `field` 和 `row` 定位；`row` 是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。\n\n本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。\n\n---\n\n本次仅新增指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。"
+          }
+        }
+      },
+      "output": "{\"artifactID\":\"art_g0VcO7uC000BocDEWHs9\",\"renderer\":\"document@1\"}",
+      "title": "北仓接手阅读指南",
+      "metadata": {
+        "artifactID": "art_g0VcO7uC000BocDEWHs9",
+        "renderer": "document@1",
+        "truncated": false
+      },
+      "time": {
+        "start": 1795976840607,
+        "end": 1795976867090
+      }
+    }
+  },
+  {
+    "tool": "read",
+    "callID": "call_66cd3590807440349bde6c10f5eeb0b1",
+    "state": {
+      "status": "completed",
+      "input": {
+        "filePath": "handoff_reading_20261130/北仓接手阅读指南.md",
+        "asAttachment": true
+      },
+      "output": "File snapshot saved; contents have not been decoded.\n{\n  \"source\": {\n    \"sha\": \"32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md\",\n    \"mime\": \"text/markdown\",\n    \"size\": 3946,\n    \"filename\": \"北仓接手阅读指南.md\"\n  },\n  \"downloadUrl\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md?download=%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E9%98%85%E8%AF%BB%E6%8C%87%E5%8D%97.md\"\n}",
+      "title": "handoff_reading_20261130\\北仓接手阅读指南.md",
+      "metadata": {
+        "preview": "File snapshot saved; contents have not been decoded.",
+        "truncated": false,
+        "loaded": [],
+        "source": {
+          "sha": "32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md",
+          "mime": "text/markdown",
+          "size": 3946,
+          "filename": "北仓接手阅读指南.md"
+        },
+        "downloadUrl": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md?download=%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E9%98%85%E8%AF%BB%E6%8C%87%E5%8D%97.md",
+        "readType": "binary",
+        "lines": 0,
+        "totalLines": 0
+      },
+      "time": {
+        "start": 1795976870614,
+        "end": 1795976871549
+      }
+    }
+  }
+]

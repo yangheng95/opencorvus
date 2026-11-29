@@ -1,0 +1,20 @@
+Browser tab: 241806109, Title: "OpenCorvus", URL: "http://127.0.0.1:64362/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+~										500 button (expanded) 详细信息, Secondary Actions: Collapse
++										503 text HTTP GET 400 file/content?path=..%2Fhandoff_diagram_20261130%2F%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north
+
+Request ID: 11470dc2-9ff6-4ebd-a2fc-9f355f7f04e4
+
+ApiError: API 400 file/content?path=..%2Fhandoff_diagram_20261130%2F%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north: Access denied: path escapes project directory
+    at rt (http://127.0.0.1:64362/ui/assets/main-BcAC5UxQ.js:64:154308)
+    at async ay (http://127.0.0.1:64362/ui/assets/main-BcAC5UxQ.js:297:5646)
+
+response body:
+{
+  "name": "FileInvalidPathError",
+  "data": {
+    "path": "../handoff_diagram_20261130/北仓核对流程.svg",
+    "message": "Access denied: path escapes project directory"
+  }
+}
+The focused UI element is 500 button (expanded) 详细信息, Secondary Actions: Collapse

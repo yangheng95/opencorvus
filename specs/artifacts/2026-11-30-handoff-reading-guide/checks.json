@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "promptProjection": {
+    "tests": 7,
+    "assertions": 17,
+    "actualExit": 0,
+    "toolChunk": "56d3a3"
+  },
+  "backendTypes": {
+    "originalExec": 8531,
+    "actualJoin": "9076b3",
+    "actualExit": 0
+  },
+  "documentation": "a7feaf: 354 operations /26 groups /20 architecture documents",
+  "actualProviderGuidance": "four requests declaring the publisher contain the exact shared guidance in instructions and tool description; two tool-free supporting requests separately audited for exact model and complete streaming",
+  "realResources": {
+    "projectSources": 2,
+    "canonicalAttachmentResources": 5,
+    "originalBytes": "exact expected originals"
+  },
+  "visual": "ten saved native screenshots personally reviewed; project-file relative image/source success and baseline inline path failure; candidate expanded page, actual guide project identity, README attachment and project source",
+  "uiAutomation": "none created, modified or run",
+  "uiBuild": "UI source unchanged; reuses preceding batch Node.js development UI build; no new UI build claimed",
+  "limits": "desktop Web UI only; existing immutable baseline messages/artifact kept; one natural candidate page edition and final response validated, not a proof of every future model response"
+}

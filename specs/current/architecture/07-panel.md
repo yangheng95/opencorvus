@@ -624,6 +624,15 @@ notation therefore keep their authored presentation without a word list.
 Explicit relative, drive-qualified, UNC and other existing path/location
 rules retain their links; authored Markdown destinations and Sources keep their
 separate explicit identities. This is one shared renderer rule, not path admission.
+Inline conversation and artifact Markdown has no containing-file base. The
+shared Chat/Work guidance and publication tool therefore describe local file
+links and path-like inline code as current-project identities. Content presented
+from a saved Markdown file resolves that file's document-relative references
+before presenting actionable links inline; its disk content may retain those
+references. A verbatim relative spelling can be explained in a fenced code block
+alongside the actual project or attachment link. Inline images use tool-returned
+canonical attachments and named original downloads use their downloadUrl. The
+host retains its existing file-origin resolution and project-boundary errors.
 After URL/resource classification, local Markdown file destinations and document-relative
 image paths decode URI components exactly once. Encoded filename characters such as
 `%23`, `%26` and `%2B` become literal `#`, `&` and `+`; `%2523` retains a literal `%23`.

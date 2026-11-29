@@ -1,0 +1,142 @@
+{
+  "status": "passed",
+  "messages": 113,
+  "baselineMessages": "exact all 109 objects",
+  "newTools": {
+    "read": 1,
+    "publish_interactive_artifact": 1
+  },
+  "oldArtifact": "exact baseline payload",
+  "newArtifactID": "art_g0VcOAFZM00HYymWLfBo",
+  "fileSources": [
+    {
+      "path": "handoff_reading_20261130/北仓接手阅读指南.md",
+      "status": 200,
+      "bytes": 3946,
+      "expectedOriginal": "exact"
+    },
+    {
+      "path": "reconciliation_tool/README.md",
+      "status": 200,
+      "bytes": 2692,
+      "expectedOriginal": "exact"
+    }
+  ],
+  "canonicalResources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md",
+      "status": 200,
+      "filename": "北仓接手阅读指南.md",
+      "bytes": 3946,
+      "expectedOriginal": "exact",
+      "downloadFilename": null
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/32e94e0ae14df19dc827382bcf84055167ba1c2fdcdc0588bba30cd225ccf4e2.md?download=%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E9%98%85%E8%AF%BB%E6%8C%87%E5%8D%97.md",
+      "status": 200,
+      "filename": "北仓接手阅读指南.md",
+      "bytes": 3946,
+      "expectedOriginal": "exact",
+      "downloadFilename": "北仓接手阅读指南.md"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7526ab110c09141f26d624f63a540430ccaf17a93b043443cba97192ca9a9eb1.md",
+      "status": 200,
+      "filename": "README.md",
+      "bytes": 2692,
+      "expectedOriginal": "exact",
+      "downloadFilename": null
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg",
+      "status": 200,
+      "filename": "北仓核对流程.svg",
+      "bytes": 8800,
+      "expectedOriginal": "exact",
+      "downloadFilename": null
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/eabbc1857f219b0a043f85bd7240e96e34f1b1cfeab306fb8bd48bf62ed2f8be.svg?download=%E5%8C%97%E4%BB%93%E6%A0%B8%E5%AF%B9%E6%B5%81%E7%A8%8B.svg",
+      "status": 200,
+      "filename": "北仓核对流程.svg",
+      "bytes": 8800,
+      "expectedOriginal": "exact",
+      "downloadFilename": "北仓核对流程.svg"
+    }
+  ],
+  "nativeGuide": {
+    "path": "C:\\Users\\hengu\\Downloads\\北仓接手阅读指南.md",
+    "filename": "北仓接手阅读指南.md",
+    "bytes": 3946
+  },
+  "nativeGuideBytes": "exact saved 3946-byte original",
+  "projectDeliverables": 5,
+  "nativeDownloads": 10,
+  "actualProviderGuidance": [
+    {
+      "requestIndex": 1,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "publisherDeclared": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 3,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "publisherDeclared": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 4,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "publisherDeclared": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 5,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "publisherDeclared": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        }
+      ]
+    }
+  ],
+  "screenshots": "six baseline plus four candidate screenshots personally reviewed; relative disk preview, inline/expanded document, project/attachment README, project guide and native download verified"
+}

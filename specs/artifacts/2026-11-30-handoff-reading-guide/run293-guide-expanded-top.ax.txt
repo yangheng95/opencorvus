@@ -1,0 +1,492 @@
+Browser tab: 241806113, Title: "OpenCorvus", URL: "http://127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container overlayAppHost
+		2 container titlebar
+			3 button (expanded) Description: 收起侧边栏, Secondary Actions: Collapse
+			4 menu bar Description: OpenCorvus, ID: menubar-cl-1
+				5 (collapsed) Description: 文件, ID: menubar-cl-1-menubar-menu-cl-177-trigger, Secondary Actions: Expand
+				6 (collapsed) Description: 编辑, ID: menubar-cl-1-menubar-menu-cl-179-trigger, Secondary Actions: Expand
+				7 (collapsed) Description: 视图, ID: menubar-cl-1-menubar-menu-cl-181-trigger, Secondary Actions: Expand
+				8 (collapsed) Description: 帮助, ID: menubar-cl-1-menubar-menu-cl-183-trigger, Secondary Actions: Expand
+		9 container panelBody
+			10 container Description: 对话快捷入口, ID: workspaceNavigation
+				11 container 对话快捷入口
+					12 button 对话
+					13 button 任务
+					14 button 定时
+					15 button 专家团
+					16 pop up button (collapsed) Description: 更多, ID: dropdownmenu-cl-143-trigger, Secondary Actions: Expand
+					17 button 设置
+				18 button 关于
+				19 pop up button (collapsed) Description: OpenCorvus 菜单, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+			20 container workspacePageStack
+				21 container leftActivityShell
+					22 container workspaceContextbar
+						23 link Description: OpenCorvus 官网, Value: opencorvus.com/zh-cn/
+						24 button 搜索项目、对话、工作或命令
+						25 button (collapsed) Description: 收件箱, Secondary Actions: Expand
+					26 container sidebar
+						27 container workLedgerPanel
+							28 container 对话导航
+								29 button 新对话
+							30 container workLedgerProjectsScroll
+								31 heading 项目, Value: 2
+									32 text 项目
+								33 button 定位当前工作
+								34 pop up button (collapsed) Description: 整理侧边栏, ID: dropdownmenu-cl-22-trigger, Secondary Actions: Expand
+								35 pop up button (collapsed) Description: 创建项目, ID: dropdownmenu-cl-25-trigger, Secondary Actions: Expand
+								36 container
+									44 container
+										45 button (expanded) Description: 收起 memory-handoff-north, Secondary Actions: Collapse
+										46 button 打开项目: memory-handoff-north
+									47 container cl-262
+										48 container
+											49 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											50 button 北仓代码交接｜Équipe退款核对
+											51 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-273-trigger, Secondary Actions: Expand
+										52 container
+											53 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											54 button 请本人读取当前项目《交接编号.csv》，制作可编辑Excel《交接编号格式核对》并附阅读预览。明细按原文件顺序，保留全部列名、编号中的实际单引号、状态和金...
+											55 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-279-trigger, Secondary Actions: Expand
+										56 container
+											57 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											58 button 请本人读取当前项目《交接编号.csv》，做一份给同事的可编辑Excel并附阅读预览，命名“交接编号核对”。明细按源文件顺序，原样保留标题、编号、所有单引号...
+											59 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-285-trigger, Secondary Actions: Expand
+										60 container
+											61 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											62 button 请本人制作一套可以交给同事的“原文交接核对”资料：Word说明、一页演示、Excel对照表。原句必须逐字保留“交接：甲🙂乙；符号 <>&；原件替换字符 ...
+											63 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-291-trigger, Secondary Actions: Expand
+										64 container
+											65 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											66 button 请本人读取《设计参考A.txt》和《设计参考B.txt》，逐字列出能读出的原文，并说明哪份能作为当前链路可核对的文本参考；按真实错误说明，区分原件已有字符...
+											67 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-297-trigger, Secondary Actions: Expand
+										68 button (collapsed) Description: 再显示 81 项 · memory-handoff-north, Secondary Actions: Expand
+									468 container
+										469 button (expanded) Description: 收起 匿名项目 cca014, Secondary Actions: Collapse
+										470 button 打开项目: 匿名项目 cca014
+									471 container
+										472 container 在当前项目中直接与助手完成工作。
+										473 button 290. Reply with OK.
+										474 pop up button (collapsed, opacity: 0) Description: 290. Reply with OK.的更多操作, ID: dropdownmenu-cl-259-trigger, Secondary Actions: Expand
+									69 container
+										70 button (expanded) Description: 收起 匿名项目 597dee, Secondary Actions: Collapse
+										71 button 打开项目: 匿名项目 597dee
+									72 container
+										73 container 在当前项目中直接与助手完成工作。
+										74 button 289. Reply with OK.
+										75 pop up button (collapsed, opacity: 0) Description: 289. Reply with OK.的更多操作, ID: dropdownmenu-cl-311-trigger, Secondary Actions: Expand
+									76 container
+										77 button (expanded) Description: 收起 匿名项目 f217b2, Secondary Actions: Collapse
+										78 button 打开项目: 匿名项目 f217b2
+									79 container
+										80 container 在当前项目中直接与助手完成工作。
+										81 button 288. Reply with OK.
+										82 pop up button (collapsed, opacity: 0) Description: 288. Reply with OK.的更多操作, ID: dropdownmenu-cl-325-trigger, Secondary Actions: Expand
+									83 container
+										84 button (expanded) Description: 收起 匿名项目 f06752, Secondary Actions: Collapse
+										85 button 打开项目: 匿名项目 f06752
+									86 container
+										87 container 在当前项目中直接与助手完成工作。
+										88 button 287. Reply with OK.
+										89 pop up button (collapsed, opacity: 0) Description: 287. Reply with OK.的更多操作, ID: dropdownmenu-cl-339-trigger, Secondary Actions: Expand
+									90 container
+										91 button (expanded) Description: 收起 匿名项目 d560fe, Secondary Actions: Collapse
+										92 button 打开项目: 匿名项目 d560fe
+									93 container
+										94 container 在当前项目中直接与助手完成工作。
+										95 button 286. Reply with OK.
+										96 pop up button (collapsed, opacity: 0) Description: 286. Reply with OK.的更多操作, ID: dropdownmenu-cl-353-trigger, Secondary Actions: Expand
+									97 container
+										98 button (expanded) Description: 收起 匿名项目 64da62, Secondary Actions: Collapse
+										99 button 打开项目: 匿名项目 64da62
+									100 container
+										101 container 在当前项目中直接与助手完成工作。
+										102 button 285. Reply with OK.
+										103 pop up button (collapsed, opacity: 0) Description: 285. Reply with OK.的更多操作, ID: dropdownmenu-cl-367-trigger, Secondary Actions: Expand
+									104 container
+										105 button (expanded) Description: 收起 匿名项目 bc215f, Secondary Actions: Collapse
+										106 button 打开项目: 匿名项目 bc215f
+									107 container
+										108 container 在当前项目中直接与助手完成工作。
+										109 button 284. Reply with OK.
+										110 pop up button (collapsed, opacity: 0) Description: 284. Reply with OK.的更多操作, ID: dropdownmenu-cl-381-trigger, Secondary Actions: Expand
+									111 container
+										112 button (expanded) Description: 收起 匿名项目 033f50, Secondary Actions: Collapse
+										113 button 打开项目: 匿名项目 033f50
+									114 container
+										115 container 在当前项目中直接与助手完成工作。
+										116 button 283. Reply with OK.
+										117 pop up button (collapsed, opacity: 0) Description: 283. Reply with OK.的更多操作, ID: dropdownmenu-cl-395-trigger, Secondary Actions: Expand
+									118 container
+										119 button (expanded) Description: 收起 匿名项目 b7e773, Secondary Actions: Collapse
+										120 button 打开项目: 匿名项目 b7e773
+									121 container
+										122 container 在当前项目中直接与助手完成工作。
+										123 button 282. Reply with OK.
+										124 pop up button (collapsed, opacity: 0) Description: 282. Reply with OK.的更多操作, ID: dropdownmenu-cl-409-trigger, Secondary Actions: Expand
+									125 button (collapsed) 再显示 283 个项目, Secondary Actions: Expand
+								126 container 最近
+									127 text 最近
+									132 container
+										133 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										134 button 北仓代码交接｜Équipe退款核对
+										135 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-421-trigger, Secondary Actions: Expand
+									475 container
+										476 container 在当前项目中直接与助手完成工作。
+										477 button 290. Reply with OK.
+										478 pop up button (collapsed, opacity: 0) Description: 290. Reply with OK.的更多操作, ID: dropdownmenu-cl-415-trigger, Secondary Actions: Expand
+									136 container
+										137 container 在当前项目中直接与助手完成工作。
+										138 button 289. Reply with OK.
+										139 pop up button (collapsed, opacity: 0) Description: 289. Reply with OK.的更多操作, ID: dropdownmenu-cl-427-trigger, Secondary Actions: Expand
+									140 container
+										141 container 在当前项目中直接与助手完成工作。
+										142 button 288. Reply with OK.
+										143 pop up button (collapsed, opacity: 0) Description: 288. Reply with OK.的更多操作, ID: dropdownmenu-cl-433-trigger, Secondary Actions: Expand
+									144 container
+										145 container 在当前项目中直接与助手完成工作。
+										146 button 287. Reply with OK.
+										147 pop up button (collapsed, opacity: 0) Description: 287. Reply with OK.的更多操作, ID: dropdownmenu-cl-439-trigger, Secondary Actions: Expand
+									148 container
+										149 container 在当前项目中直接与助手完成工作。
+										150 button 286. Reply with OK.
+										151 pop up button (collapsed, opacity: 0) Description: 286. Reply with OK.的更多操作, ID: dropdownmenu-cl-445-trigger, Secondary Actions: Expand
+									152 container
+										153 container 在当前项目中直接与助手完成工作。
+										154 button 285. Reply with OK.
+										155 pop up button (collapsed, opacity: 0) Description: 285. Reply with OK.的更多操作, ID: dropdownmenu-cl-451-trigger, Secondary Actions: Expand
+									156 container
+										157 container 在当前项目中直接与助手完成工作。
+										158 button 284. Reply with OK.
+										159 pop up button (collapsed, opacity: 0) Description: 284. Reply with OK.的更多操作, ID: dropdownmenu-cl-457-trigger, Secondary Actions: Expand
+						160 container 连接诊断
+							161 container Description: 连接诊断 · 在线 · 端口 58236, ID: connBadge
+								162 text 在线 · 端口 58236
+				163 splitter Description: 调整左侧面板大小, Value: 240, ID: leftPaneResizer
+				164 container centerWorkbenchConversation
+					165 container 执行记录导航
+						166 content list
+							167 container
+								168 button 查看 work · 空闲 · 执行 f0fb · 开始时间：2026年11月29日 22:07:17
+								169 button 查看 work · 空闲 · 执行 1175 · 开始时间：2026年11月29日 22:47:21
+								170 button 查看 work · 空闲 · 执行 4188 · 开始时间：2026年11月29日 22:59:18
+								171 button 查看 work · 空闲 · 执行 fab1 · 开始时间：2026年11月29日 23:17:00
+								172 button 查看 work · 空闲 · 执行 6383 · 开始时间：2026年11月29日 23:18:54
+								173 button 查看 work · 空闲 · 执行 31f3 · 开始时间：2026年11月29日 23:44:24
+								174 button 查看 work · 空闲 · 执行 a5c3 · 开始时间：2026年11月30日 00:00:58
+								175 button 查看 work · 空闲 · 执行 aefd · 开始时间：2026年11月30日 00:28:22
+								176 button 查看 work · 空闲 · 执行 124d · 开始时间：2026年11月30日 00:43:07
+								177 button 查看 work · 空闲 · 执行 a04b · 开始时间：2026年11月30日 01:02:19
+								178 button 查看 work · 空闲 · 执行 fcdc · 开始时间：2026年11月30日 01:15:42
+								179 button 查看 work · 空闲 · 执行 d88f · 开始时间：2026年11月30日 01:35:35
+								180 button 查看 work · 空闲 · 执行 7a29 · 开始时间：2026年11月30日 02:06:09
+								181 button 查看 work · 空闲 · 执行 5ee8 · 开始时间：2026年11月30日 02:26:23
+								479 button 查看 work · 空闲 · 执行 dbb7 · 开始时间：2026年11月30日 02:36:21
+					182 container chatSection
+						183 container
+							184 text 北仓代码交接｜Équipe退款核对
+							185 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-481-trigger, Secondary Actions: Expand
+							186 container Description: 空闲, ID: taskStatus
+								187 text 空闲
+							188 button 设置持续目标
+							189 button 侧聊
+							190 container solidChatHeaderRuntimeActions
+								191 pop up button (collapsed) Description: 环境信息, Secondary Actions: Expand
+								192 checkbox Description: 打开右侧面板, Value: 0
+						193 container 持续目标
+						194 container
+							195 container Description: 对话, ID: chatScroll
+								196 container
+									480 container
+										481 text 用户
+										482 text 请先读取当前已有最终“handoff_diagram_20261130/北仓核对流程.svg”和“reconciliation_tool/README.md”，为接手同事在新的handoff_reading_20261130目录创建唯一一份“北仓接手阅读指南.md”。请给出清楚的三步阅读顺序，嵌入已有流程图并在图下作简短说明，保留真实来源链接及原图真实原名下载入口。指南文件中的图片使用指向现有SVG的相对路径；同时通过当前文档作品在页面展示指南，并按该作品的实际资源合同使图可查看。只新增这份指南，不复制或重画SVG，不改程序、测试、任何输入、已有交接包/说明/图或作品，不运行核对和测试、不安装依赖、不委派、不启动草稿。请使用实际工具返回的资源身份。
+										483 button 复制消息
+										484 text 11月30日 02:26
+									485 container
+										486 text work
+										487 text 1 分 37 秒
+										488 container
+											489 text 我会先读取已有最终 SVG 和 README，再只新增一份三步阅读指南；文件内用相对路径引用原图，页面展示则使用原图真实附件来源，不复制或重画图。
+											490 button (collapsed) Description: 读取文件 · handoff_diagram_20261130\北仓核对流程.svg · 115 行, Secondary Actions: Expand
+												491 text 读取文件
+												492 text handoff_diagram_20261130\北仓核对流程.svg · 115 行
+												493 image
+											494 container 来源
+												495 button 打开来源文件: handoff_diagram_20261130/北仓核对流程.svg
+													496 text 北仓核对流程.svg
+													497 text handoff_diagram_20261130/
+												498 button 查看保存摘录：北仓核对流程.svg
+												499 button 复制来源位置：handoff_diagram_20261130/北仓核对流程.svg
+										500 container
+											501 button (collapsed) Description: 5 次操作 · 读取文件, Secondary Actions: Expand
+												502 text 5 次操作
+												503 text 读取文件
+												504 text handoff_reading_20261130\北仓接手阅读指南.md · 43 行
+												505 image
+											506 container 来源
+												507 button 打开来源文件: reconciliation_tool/README.md
+													508 text 1
+													509 text README.md
+													510 text reconciliation_tool/
+												511 button 查看保存摘录：README.md
+												512 button 复制来源位置：reconciliation_tool/README.md
+												513 button (collapsed) 展开其余 3 条来源, Secondary Actions: Expand
+													514 text 展开其余 3 条来源
+										515 container
+											516 button (collapsed) Description: 保存交互交付物 · 北仓接手阅读指南, Secondary Actions: Expand
+												517 text 保存交互交付物
+												518 text 北仓接手阅读指南
+												519 image
+											520 container 北仓接手阅读指南
+												521 container
+													522 text 文档
+													523 heading 北仓接手阅读指南, Value: 3
+														524 text 北仓接手阅读指南
+													525 button 复制文本
+													526 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-1392-trigger, Secondary Actions: Expand
+													527 button (collapsed) Description: 在应用内窗口展开 北仓接手阅读指南, Secondary Actions: Expand
+												528 container
+													529 heading 北仓接手阅读指南, Value: 1
+														530 text 北仓接手阅读指南
+													531 text 用途：按以下三步理解现有工具，再决定后续核对与补证安排。本指南仅整理已读流程图与 README，不是新的运行或测试回执。
+													532 heading 第一步：先看流程图，分清成功路径与错误出口, Value: 2
+														533 text 第一步：先看流程图，分清成功路径与错误出口
+													534 container
+														535 text 北仓核对流程  ·  加载中…
+													536 text 图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。 磁盘指南中的图片使用相对路径
+													537 link Description: ../handoff_diagram_20261130/北仓核对流程.svg, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													538 text ，直接指向已有 SVG；本页面使用同一原图的规范附件来源展示，不复制或重画图。离线阅读时须保留指南目录与
+													539 text handoff_diagram_20261130
+													540 text  的相邻目录关系。
+													541 content list
+														542 container
+															543 AXListMarker •
+															544 link Description: 已有最终流程图规范来源, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														545 container
+															546 AXListMarker •
+															547 link Description: 下载北仓核对流程.svg（保留原名）, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													548 heading 第二步：再读 README，确认输入、金额与统计口径, Value: 2
+														549 text 第二步：再读 README，确认输入、金额与统计口径
+													550 text 阅读项目
+													551 link Description: reconciliation_tool/README.md, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													552 text  的“输入和结果”及“统计边界和验收”（第 10–24 行）；
+													553 link Description: 查看 README 真实来源快照, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													554 text 。
+													555 content list
+														556 container
+															557 AXListMarker •
+															558 text 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。
+														559 container
+															560 AXListMarker •
+															561 text 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。
+														562 container
+															563 AXListMarker •
+															564 text 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。
+														565 container
+															566 AXListMarker •
+															567 text 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。
+														568 container
+															569 AXListMarker •
+															570 text 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。
+													571 heading 第三步：最后读运行与错误约定，准备后续操作及补证, Value: 2
+														572 text 第三步：最后读运行与错误约定，准备后续操作及补证
+													573 text 先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行： SH
+													574 button 复制代码
+													575 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+													576 text 从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；
+													577 text -B
+													578 text  避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。 遇到金额错误，按错误 JSON 的
+													579 text field
+													580 text  和
+													581 text row
+													582 text  定位；
+													583 text row
+													584 text  是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。 本次只读来源是已有最终 SVG 与 README；未读取或重新验证当前 CSV，因此本指南不另行宣称具体记录已补证或当前输入已通过。任何历史回执均不能代替真实原始凭据。
+													585 text 本次仅新增指南文件，未复制或重画 SVG，未修改程序、测试、输入、已有交接包、说明、图或作品；未运行核对与测试、未安装依赖、未委派、未启动草稿。
+										586 container
+											587 button (collapsed) Description: 读取文件 · handoff_reading_20261130\北仓接手阅读指南.md, Secondary Actions: Expand
+												588 text 读取文件
+												589 text handoff_reading_20261130\北仓接手阅读指南.md
+												590 image
+											591 container 来源
+												592 button 打开来源文件: handoff_reading_20261130/北仓接手阅读指南.md
+													593 text 北仓接手阅读指南.md
+													594 text handoff_reading_20261130/
+												595 button 复制来源位置：handoff_reading_20261130/北仓接手阅读指南.md
+										596 container
+											597 text 已创建唯一新增文件
+											598 link Description: handoff_reading_20261130/北仓接手阅读指南.md, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+											599 text ，并在页面发表同名文档作品，按“
+											600 text 先看流程图 → 再读输入与统计口径 → 最后读运行与补证约定
+											601 text ”组织。
+											602 content list
+												603 container
+													604 AXListMarker •
+													605 text 文件中的图片使用相对路径
+													606 link Description: ../handoff_diagram_20261130/北仓核对流程.svg, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													607 text ；页面文档使用原图的真实附件来源展示，并保留来源与原名下载链接。
+												608 container
+													609 AXListMarker •
+													610 link Description: 下载北仓接手阅读指南.md, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+												611 container
+													612 AXListMarker •
+													613 link Description: 下载原图：北仓核对流程.svg, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+											614 text 未复制或重画 SVG，未修改任何已有文件或作品，未运行核对或测试、安装依赖、委派或启动草稿。
+										615 button 复制消息
+										616 pop up button (collapsed) Description: 查看本轮模型用量：920,484 令牌, Secondary Actions: Expand
+										617 text 11月30日 02:26
+									618 container
+										619 text 用户
+										620 text 请使用已保存的handoff_reading_20261130/北仓接手阅读指南.md，再发布一份标题为“北仓接手阅读指南（页面版）”的文档作品，供同事在当前页面阅读和沿真实来源继续查看。保留三步阅读内容、已有流程图和原图/指南的原名下载入口；按当前工具与页面资源合同提供可操作来源，保持所有事实与原指南一致。只发布新作品并说明如何阅读，不修改任何磁盘文件、已有作品、程序或输入，不复制或重画图、不运行核对/测试、不委派、不启动草稿。
+										621 button 复制消息
+										622 text 11月30日 02:36
+									623 container
+										624 text work
+										625 text 49 秒
+										626 container
+											627 button (collapsed) Description: 读取文件 · handoff_reading_20261130\北仓接手阅读指南.md · 43 行, Secondary Actions: Expand
+												628 text 读取文件
+												629 text handoff_reading_20261130\北仓接手阅读指南.md · 43 行
+												630 image
+											631 container 来源
+												632 button 打开来源文件: handoff_reading_20261130/北仓接手阅读指南.md
+													633 text 北仓接手阅读指南.md
+													634 text handoff_reading_20261130/
+												635 button 查看保存摘录：北仓接手阅读指南.md
+												636 button 复制来源位置：handoff_reading_20261130/北仓接手阅读指南.md
+										637 container
+											638 text 我会按已保存指南发布新的页面版，保留三步内容，并将文档内的相对引用转换为页面可用的真实来源链接；原文件和已有作品均不改动。
+											639 button (collapsed) Description: 保存交互交付物 · 北仓接手阅读指南（页面版）, Secondary Actions: Expand
+												640 text 保存交互交付物
+												641 text 北仓接手阅读指南（页面版）
+												642 image
+											643 container 北仓接手阅读指南（页面版）
+												644 container
+													645 text 文档
+													646 heading 北仓接手阅读指南（页面版）, Value: 3
+														647 text 北仓接手阅读指南（页面版）
+													648 button 复制文本
+													649 pop up button (collapsed) Description: 下载, ID: dropdownmenu-cl-1278-trigger, Secondary Actions: Expand
+													650 button (expanded) Description: 关闭 北仓接手阅读指南（页面版） 作品视图, Secondary Actions: Collapse
+												651 container
+													652 heading 北仓接手阅读指南（页面版）, Value: 1
+														653 text 北仓接手阅读指南（页面版）
+													654 text 依据已保存的
+													655 link Description: handoff_reading_20261130/北仓接手阅读指南.md, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													656 text  展示。三步阅读内容及事实保持一致；仅将原文件的相对引用转换为页面可操作的来源。不是新的运行或测试回执。
+													657 text 原件与下载
+													658 content list
+														659 container
+															660 AXListMarker •
+															661 link Description: 查看已保存指南的真实来源, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														662 container
+															663 AXListMarker •
+															664 link Description: 下载北仓接手阅读指南.md（原名）, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														665 container
+															666 AXListMarker •
+															667 link Description: 下载北仓核对流程.svg（原名）, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													668 text 用途：按以下三步理解现有工具，再决定后续核对与补证安排。原指南仅整理已读流程图与 README，不是新的运行或测试回执。
+													669 heading 第一步：先看流程图，分清成功路径与错误出口, Value: 2
+														670 text 第一步：先看流程图，分清成功路径与错误出口
+													671 button 打开图片预览：北仓核对流程
+														672 image 北仓核对流程
+													673 text 图示说明：CSV 先经过表头检查，再逐条读取、校验金额、检查列数并暂存；全部记录通过后才按原始类型累计。成功时向 stdout 输出 JSON 并退出 0；空金额或非法金额会向 stderr 输出错误 JSON 并退出 2，不输出部分汇总。退款保留源金额符号，零金额计入记录数，状态字段不读取、不筛选、不分组。 原指南文件的图片相对路径直接指向已有 SVG，未复制或重画图；离线阅读时须保留指南目录与
+													674 text handoff_diagram_20261130
+													675 text  的相邻目录关系。本页面没有文件所在目录，图片改用同一已有 SVG 的规范附件来源。
+													676 content list
+														677 container
+															678 AXListMarker •
+															679 link Description: 已有最终流程图规范来源, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+														680 container
+															681 AXListMarker •
+															682 link Description: 下载北仓核对流程.svg（保留原名）, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													683 heading 第二步：再读 README，确认输入、金额与统计口径, Value: 2
+														684 text 第二步：再读 README，确认输入、金额与统计口径
+													685 text 阅读项目
+													686 link Description: reconciliation_tool/README.md, Value: 127.0.0.1:58236/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+													687 text  的“输入和结果”及“统计边界和验收”（第 10–24 行）；页面可查看
+													688 link Description: README 真实来源快照, Value: …
+													689 text 。
+													690 content list
+														691 container
+															692 AXListMarker •
+															693 text 输入为 UTF-8 或带 BOM 的 CSV；“记录编号、类型、金额”各出现一次，列序可变，可有额外列，非空记录列数须与表头一致。
+														694 container
+															695 AXListMarker •
+															696 text 金额去除首尾空白后须为有限十进制数；空值、NaN、无穷及非法文本均拒绝，缺失金额不能自动填零。
+														697 container
+															698 AXListMarker •
+															699 text 类型保留原文并按首次出现顺序分组；记录数不按编号去重。退款负数参加带符号求和，零金额也计一条记录。
+														700 container
+															701 AXListMarker •
+															702 text 用 Decimal 精确累加后才按 ROUND_HALF_EVEN 舍入，净额输出两位小数字符串；不逐笔舍入。分别舍入的组净额之和可能与单独舍入的全量净额不同。
+														703 container
+															704 AXListMarker •
+															705 text 状态处理以流程图所述为界：不能把当前工具理解为仅统计已结算或已处理记录；不推定币种、成本或利润。
+													706 heading 第三步：最后读运行与错误约定，准备后续操作及补证, Value: 2
+														707 text 第三步：最后读运行与错误约定，准备后续操作及补证
+													708 text 先读 README 第 3–8 行的运行方式和第 18 行的错误约定；以下仅列命令供接手后参考，本次没有执行： SH
+													709 button 复制代码
+													710 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+													711 text 从项目根目录运行，需要已安装 Python 3，仅用标准库。程序只读输入，测试会使用临时目录；
+													712 text -B
+													713 text  避免生成字节码缓存。核对时分别记录每条命令的退出码、stdout 和 stderr，不把测试通过视为所有业务输入均成功。 遇到金额错误，按错误 JSON 的
+													714 text field
+													715 text  和
+													716 text row
+													717 text  定位；
+													718 text row
+													719 text  是记录起始物理行号，包含前面的空行及引号内换行。须取得可核实该笔真实原始金额与符号的原始记录或凭据，再由获授权人员处理并重新核对，不能猜金额或填零。文件、编码、CSV 语法和结构错误为 INPUT_ERROR；参数错误由 argparse 输出用法提示并退出 2，不是错误 JSON。 原指南的只读来源是已有最终 SVG 与 README，未读取或重新验证当时的当前 CSV，因此原指南不另行宣称具体记录已补证或当前输入已通过。本次页面发布同样未验证 CSV。任何历史回执均不能代替真实原始凭据。
+													720 text 操作边界
+													721 text ：原指南创建时仅新增该指南文件；本次仅发布这份新的页面版作品，未修改任何磁盘文件或已有作品，未复制或重画 SVG，未运行核对或测试、未委派、未启动草稿。
+										722 container
+											723 text 已发布
+											724 text 《北仓接手阅读指南（页面版）》
+											725 text 。请按作品中的三步顺序阅读：先看流程图，再看 README 的输入与统计口径，最后看运行、错误定位与补证约定。 作品内保留了原图、README 和指南的真实来源链接，以及原图和指南的原名下载入口。本次仅新增页面作品，未修改任何磁盘文件或已有作品，未复制或重画图，未运行核对或测试、未委派、未启动草稿。
+										726 button 复制消息
+										727 pop up button (collapsed) Description: 查看本轮模型用量：327,278 令牌, Secondary Actions: Expand
+										728 text 11月30日 02:36
+								729 container
+									730 text 文件修改 · 4 条记录
+									731 text 行数未知
+									732 button 无法提供完整的汇总对比；请逐条查看修改记录及其说明。
+									733 button 查看修改
+									734 text 点击记录查看当时的修改详情。 无法计算总行数，请查看各条修改记录；同一文件的多次修改不能直接相加。
+									735 button handoff_delivery_20261130/交接说明.md 新增 新增 70 行 删除 0 行, Help: handoff_delivery_20261130/交接说明.md
+										736 text handoff_delivery_20261130/交接说明.md
+										737 text 新增
+										738 container 新增 70 行
+											739 text +70
+										740 container 删除 0 行
+											741 text -0
+									742 button handoff_delivery_20261130/北仓交接包（复核版）.zip 新增 非文本, Help: handoff_delivery_20261130/北仓交接包（复核版）.zip
+										743 text handoff_delivery_20261130/北仓交接包（复核版）.zip
+										744 text 新增
+										745 text 非文本
+									746 button handoff_diagram_20261130/北仓核对流程.svg 新增 行数未知, Help: handoff_diagram_20261130/北仓核对流程.svg
+										747 text handoff_diagram_20261130/北仓核对流程.svg
+										748 text 新增
+										749 text 行数未知
+									750 button handoff_reading_20261130/北仓接手阅读指南.md 新增 新增 43 行 删除 0 行, Help: handoff_reading_20261130/北仓接手阅读指南.md
+										751 text handoff_reading_20261130/北仓接手阅读指南.md
+										752 text 新增
+										753 container 新增 43 行
+											754 text +43
+										755 container 删除 0 行
+											756 text -0
+							459 container chatHomeComposition
+								757 container solidChatComposer
+									758 container chatForm
+										759 splitter Description: 拖拽调整消息输入框大小, Value: 42
+										760 text entry area (settable) Description: 支持拖拽文件 · 拖动上边缘调整输入框大小, ID: chatTextarea
+										761 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-41-trigger, Secondary Actions: Expand
+										762 pop up button (collapsed) Description: 通用 · 对话, Secondary Actions: Expand
+										763 pop up button (collapsed) Description: 授权模式，当前为 完全访问, Help: 授权模式：完全访问, ID: dropdownmenu-cl-46-trigger, Secondary Actions: Expand
+										764 pop up button (collapsed) Description: OpenCorvus 模型 openai/gpt-6.1-sol，点击切换, Help: OpenCorvus 模型：openai/gpt-6.1-sol, Secondary Actions: Expand
+											765 text openai/gpt-6.1-sol
+										766 button (disabled) Description: 发送, Help: 输入消息后即可发送。, ID: chatSend
+									767 button 滚动到底部
+
+The focused UI element is 650 button (expanded) Description: 关闭 北仓接手阅读指南（页面版） 作品视图, Secondary Actions: Collapse

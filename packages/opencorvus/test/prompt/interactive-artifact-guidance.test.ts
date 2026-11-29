@@ -6,6 +6,7 @@ import {
   CHART_ARTIFACT_TIME_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
+  INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
   PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION,
 } from "../../src/prompt/fragments/interactive-artifact-guidance"
 import { PublishInteractiveArtifactParameters } from "../../src/tool/publish-interactive-artifact"
@@ -50,5 +51,11 @@ describe("interactive artifact prompt guidance", () => {
     expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
     expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
     expect(WORK_RUNTIME_PROMPT).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
+  })
+
+  test("projects the same inline Markdown resource context through the tool, Chat and Work", () => {
+    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
+    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
+    expect(WORK_RUNTIME_PROMPT).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
   })
 })
