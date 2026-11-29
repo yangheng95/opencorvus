@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hBXMWq3M4Ydam9DwgYP7",
+  "messages": 4,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "naturalToolOutcomes": [
+    {
+      "input": {
+        "filePath": "交接名单A.csv"
+      },
+      "status": "error",
+      "callID": "call_bb0cb399939b47c7bf8e452e5c83cf04",
+      "actualStreamingRequestIndices": [
+        4,
+        5
+      ],
+      "identity": "exact persisted natural outcome"
+    },
+    {
+      "input": {
+        "filePath": "交接名单B.csv"
+      },
+      "status": "completed",
+      "callID": "call_d140527f8dae43e6b1f7a1a71343e3a1",
+      "actualStreamingRequestIndices": [
+        5
+      ],
+      "identity": "exact persisted natural outcome"
+    }
+  ],
+  "invalidOriginal": "actual TextDecodingError, exact failure forwarded to Provider",
+  "validOriginal": "all four original lines and literal N U+FFFD 3 preserved",
+  "sourceFilesAndDesktopDownloads": [
+    {
+      "name": "交接名单A.csv",
+      "bytes": 81,
+      "fileReadType": "binary",
+      "downloadBytesEqualOriginal": true,
+      "downloadedDuringOwnedCandidateRun": true,
+      "originalFileID": 844424936901260,
+      "originalBytesRetained": true
+    },
+    {
+      "name": "交接名单B.csv",
+      "bytes": 83,
+      "fileReadType": "text",
+      "downloadBytesEqualOriginal": true,
+      "downloadedDuringOwnedCandidateRun": true,
+      "originalFileID": 844424936901262,
+      "originalBytesRetained": true
+    }
+  ],
+  "baselineHistory": "all exact original messages and parts retained",
+  "visual": "candidate error details, legal source text and original-file downloads personally reviewed",
+  "limits": [
+    "Successful strict UTF-8 decoding proves current-byte text fidelity; it does not establish semantic business correctness or recover losses predating the original file.",
+    "The natural model final retains caution about business/history accuracy while correctly reporting A failure, B complete text and the strict-decoder contract.",
+    "No Microsoft Excel or other user application was opened. No original input was repaired."
+  ]
+}

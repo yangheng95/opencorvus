@@ -108,7 +108,8 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
       description:
         "Read the contents of a file. Returns the file contents with line numbers. " +
         "Use this to understand code structure, conventions, and existing patterns. " +
-        "Follow the returned offset and column to continue bounded text pages. Line numbers refer to original physical lines.",
+        "Follow the returned offset and column to continue bounded text pages. Line numbers refer to original physical lines. " +
+        "Text reads require valid UTF-8 bytes; invalid encoding returns an explicit error instead of substituted characters.",
       inputSchema: readInputSchema,
       execute: async ({ filePath, offset, limit, column }: z.infer<typeof readInputSchema>, options) => {
         const abs = safePath(filePath)
@@ -124,7 +125,7 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
           if (kind) {
             return `Error: ${filePath} is ${kind}. read returns text only; use a vision/multimodal channel or a dedicated binary tool.`
           }
-          const page = readTextFilePageContent(buf.toString("utf8"), { offset, column, limit: limit ?? 300 })
+          const page = readTextFilePageContent(buf, { offset, column, limit: limit ?? 300 })
           FileTime.read(scope.sessionID, abs, buf)
           return redactInlinePayloads(renderTextFilePage(page))
         } catch (e) {

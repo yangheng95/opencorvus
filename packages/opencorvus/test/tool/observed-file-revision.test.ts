@@ -172,6 +172,35 @@ test("a successful Task codebase read observes the same byte version used by the
   })
 })
 
+test.each(["conversation", "task"] as const)("a %s text read preserves valid original characters and returns the strict invalid-byte contract", async kind => {
+  await scope(async (directory, ctx) => {
+    if (kind === "task") await nativeTask(ctx, directory)
+    const text = "\ufeff原字面�🙂\r\n末行\r\n"
+    const valid = path.join(directory, "literal.txt")
+    const invalid = path.join(directory, "invalid.txt")
+    await fs.writeFile(valid, text)
+    await fs.writeFile(invalid, Buffer.from([0xff]))
+    if (kind === "task") {
+      const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+      const options = { toolCallId: "encoding", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+      expect(await reader.execute!({ filePath: "literal.txt" }, options)).toBe("1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)")
+      expect(await reader.execute!({ filePath: "invalid.txt" }, options)).toBe("Error reading file: Invalid utf-8 text")
+    } else {
+      const reader = await ReadTool.init()
+      const result = await reader.execute({ filePath: valid }, ctx)
+      expect(result.output).toBe(`<path>${valid}</path>\n<type>file</type>\n<content>1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)\n</content>`)
+      expect(result.metadata).toMatchObject({ readType: "text", lines: 2, totalLines: 2, truncated: false })
+      expect(await reader.execute({ filePath: invalid }, ctx).catch(error => error)).toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8", message: "Invalid utf-8 text" })
+    }
+    const writer = await WriteTool.init()
+    expect(await writer.execute({ filePath: invalid, content: "new text\n" }, ctx).catch(error => error)).toMatchObject({
+      name: "Error", message: `You must read file ${invalid} before overwriting it. Use the Read tool first`,
+    })
+    const saved = await writer.execute({ filePath: valid, content: text + "saved\n" }, ctx)
+    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(valid, "utf8") }).toEqual({ before: text, actual: text + "saved\n" })
+  })
+})
+
 test("a native Task codebase read continues the original long line and observes its complete byte version", async () => {
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory)

@@ -324,6 +324,15 @@ or change the GUI's cross-process save ownership.
 Valid replacement characters, BOM, empty content and line separators retain
 their original text. Dedicated image/PDF previews and existing extension/MIME
 classifications keep their contracts; no alternate encoding is guessed.
+The bounded Read, Task codebase and both Skill supporting-file readers also
+decode original UTF-8 strictly before publishing text pages or observed-byte
+receipts. In-memory paths pass authorized bytes to the shared page reader;
+streamed supporting files share its fatal decoder, retain original BOMs, validate
+through the final flush and explicitly settle source/decoder/readline errors and
+closure. Invalid encoding uses the existing TextDecodingError and
+INVALID_TEXT_ENCODING contract; a literal U+FFFD remains valid original text.
+Page limits never exempt later bytes from validation. Other attachment charset
+selection and binary readers keep their separate declared contracts.
 
 Read sources resolved from canonical attachments carry origin=attachment and
 the exact original filename from AttachmentStore metadata, including Unicode and

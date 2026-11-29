@@ -12,6 +12,72 @@ import { readTextFilePage, readTextFilePageContent, renderTextFilePage } from ".
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+const encodingError = {
+  name: "TextDecodingError",
+  code: "INVALID_TEXT_ENCODING",
+  encoding: "utf-8",
+  message: "Invalid utf-8 text",
+  cause: { name: "TypeError" },
+}
+
+test.each([
+  ["original-bom", "\ufeff编号,金额\r\nN�3,0.00\r\n", ["\ufeff编号,金额", "N�3,0.00"]],
+  ["original-replacement", "原字面�🙂\n末行", ["原字面�🙂", "末行"]],
+  ["empty-bytes", "", []],
+] as const)("strict byte and file pages retain %s exactly", async (name, text, raw) => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, name)
+  const bytes = Buffer.from(text, "utf8")
+  await fs.writeFile(file, bytes)
+  for (const page of [readTextFilePageContent(bytes, {}), await readTextFilePage(file, {})]) {
+    expect(page).toMatchObject({ raw, offset: 1, column: 1, lines: raw.length, totalLines: raw.length, truncated: false })
+  }
+})
+
+test("a four-byte character across the file stream boundary retains its original column", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "stream-boundary.txt")
+  const bytes = Buffer.from("x".repeat(65_535) + "🙂tail\r\n结束\r\n", "utf8")
+  await fs.writeFile(file, bytes)
+  for (const page of [readTextFilePageContent(bytes, { column: 65_536 }), await readTextFilePage(file, { column: 65_536 })]) {
+    expect(page).toMatchObject({ raw: ["🙂tail"], column: 65_536, lastReadColumn: 65_541, nextOffset: 2, nextColumn: 1, totalLines: 2 })
+  }
+})
+
+test.each([
+  ["invalid-byte", [0xff]],
+  ["continuation", [0x80]],
+  ["incomplete-eof", [0xe2, 0x82]],
+  ["overlong", [0xc0, 0xaf]],
+  ["surrogate", [0xed, 0xa0, 0x80]],
+  ["out-of-unicode", [0xf4, 0x90, 0x80, 0x80]],
+] as const)("%s returns the actual strict encoding error from bytes and file stream", async (name, invalid) => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, name)
+  const bytes = Buffer.concat([Buffer.from("valid first line\n"), Buffer.from(invalid)])
+  await fs.writeFile(file, bytes)
+  let error: unknown
+  try { readTextFilePageContent(bytes, { limit: 1 }) } catch (cause) { error = cause }
+  expect(error).toMatchObject(encodingError)
+  expect(await readTextFilePage(file, { limit: 1 }).catch(error => error)).toMatchObject(encodingError)
+})
+
+test("a later invalid byte returns the encoding contract even for an earlier one-line page", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "later-invalid.txt")
+  const bytes = Buffer.concat([Buffer.from("first\n" + "x".repeat(100_000)), Buffer.from([0xff])])
+  await fs.writeFile(file, bytes)
+  let error: unknown
+  try { readTextFilePageContent(bytes, { limit: 1 }) } catch (cause) { error = cause }
+  expect(error).toMatchObject(encodingError)
+  expect(await readTextFilePage(file, { limit: 1 }).catch(error => error)).toMatchObject(encodingError)
+})
+
+test("a file-stream filesystem failure retains its actual I/O error contract", async () => {
+  await using project = await memoryProject()
+  expect(await readTextFilePage(path.join(project.path, "missing.txt"), {}).catch(error => error)).toMatchObject({ code: "ENOENT" })
+})
 const longLines = Array.from({ length: 300 }, (_, index) => `${index + 1}:` + "x".repeat(1990))
 const lines = [...longLines, "END-OF-SUPPORT"]
 
@@ -173,6 +239,8 @@ test.each(["production", "mission"] as const)(
     await fs.writeFile(location, "---\nname: page-contract\ndescription: Text page contract\n---\nRead support.txt.\n")
     await fs.writeFile(path.join(directory, "support.txt"), lines.join("\n"))
     await fs.writeFile(path.join(directory, "unicode.txt"), "a".repeat(1999) + "🙂tail")
+    await fs.writeFile(path.join(directory, "literal.txt"), "\ufeff原字面�🙂\r\n末行\r\n")
+    await fs.writeFile(path.join(directory, "invalid.txt"), Buffer.from([0xff]))
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -215,6 +283,10 @@ test.each(["production", "mission"] as const)(
         const continued = await tool.execute({ name: skill.name, file: "unicode.txt", offset: 1, column: 2000 }, context)
         expect(continued.metadata).toMatchObject({ preview: "🙂tail", offset: 1, lines: 1, totalLines: 1, startColumn: 2000, endColumn: 2005, truncated: false })
         expect(continued.output).toBe('<skill_file name="page-contract" path="unicode.txt">\n1: 🙂tail\n\n(Showing line 1, columns 2000-2005. End of file - total 1 lines)\n</skill_file>')
+        const literal = await tool.execute({ name: skill.name, file: "literal.txt" }, context)
+        expect(literal.metadata).toMatchObject({ offset: 1, lines: 2, totalLines: 2, truncated: false })
+        expect(literal.output).toBe('<skill_file name="page-contract" path="literal.txt">\n1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)\n</skill_file>')
+        expect(await tool.execute({ name: skill.name, file: "invalid.txt" }, context).catch(error => error)).toMatchObject(encodingError)
       },
     })
   },

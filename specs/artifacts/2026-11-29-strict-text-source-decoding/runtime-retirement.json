@@ -1,0 +1,101 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run248",
+      "originalExecHandle": 74620,
+      "joinedExitCode": 0,
+      "processID": 29840,
+      "port": 54603,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 6,
+      "terminal": "all EOF",
+      "tab": {
+        "ownedTabID": "241805920",
+        "matchingOwnedTabs": 0,
+        "otherTabsLeftOpen": 5
+      }
+    },
+    {
+      "label": "run249",
+      "originalExecHandle": 63221,
+      "joinedExitCode": 0,
+      "processID": 19884,
+      "port": 61202,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 6,
+      "terminal": "all EOF",
+      "tab": {
+        "ownedTabID": "241805924",
+        "matchingOwnedTabs": 0,
+        "otherTabsLeftOpen": 5
+      }
+    },
+    {
+      "label": "run250",
+      "originalExecHandle": 25644,
+      "joinedExitCode": 0,
+      "processID": 11596,
+      "port": 51499,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 6,
+      "terminal": "all EOF",
+      "tab": {
+        "ownedTabID": "241805928",
+        "matchingOwnedTabs": 0,
+        "otherTabsLeftOpen": 5
+      }
+    }
+  ],
+  "totalStreams": 18,
+  "protectedRows": 6377,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 82,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputs": {
+    "status": "passed",
+    "ownedInputs": [
+      {
+        "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接名单A.csv",
+        "parent": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+        "name": "交接名单A.csv",
+        "fileID": 844424936901260,
+        "bytes": 81,
+        "initiallyAbsent": true
+      },
+      {
+        "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接名单B.csv",
+        "parent": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north",
+        "name": "交接名单B.csv",
+        "fileID": 844424936901262,
+        "bytes": 83,
+        "initiallyAbsent": true
+      }
+    ],
+    "retirement": "only the two previously absent owned originals, after exact parent/file ID/original bytes verification; natural history and downloads preserved"
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "limits": [
+    "Strict decoding proves fidelity to current UTF-8 original bytes, not business semantics or historical losses.",
+    "Binary formats, unsupported original encodings and the separate attachment BOM/charset policy retain their existing contracts.",
+    "Historical tool results are retained exactly, including the earlier lossy successful reads; they are not rewritten."
+  ]
+}

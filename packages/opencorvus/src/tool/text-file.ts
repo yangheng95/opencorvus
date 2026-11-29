@@ -2,6 +2,9 @@ import { createReadStream } from "node:fs"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import { createInterface } from "node:readline"
+import { Readable } from "node:stream"
+import { finished } from "node:stream/promises"
+import { TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
@@ -25,6 +28,17 @@ export type TextFilePage = {
 }
 
 type TextFilePageInput = { offset?: number; limit?: number; column?: number }
+
+function textFileDecoder() {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  return (bytes?: Uint8Array, stream = false) => {
+    try {
+      return decoder.decode(bytes, { stream })
+    } catch (cause) {
+      throw new TextDecodingError(decoder.encoding, cause)
+    }
+  }
+}
 
 function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
@@ -99,28 +113,49 @@ export async function readTextFilePage(
   input: TextFilePageInput,
 ): Promise<TextFilePage> {
   const page = textFilePageCollector(input)
-  const stream = createReadStream(filepath, { encoding: "utf8" })
+  const source = createReadStream(filepath)
+  const decode = textFileDecoder()
+  async function* decodedChunks() {
+    for await (const bytes of source) yield decode(bytes, true)
+    yield decode()
+  }
+  const stream = Readable.from(decodedChunks())
   const reader = createInterface({
     input: stream,
     // CR LF means Carriage Return + Line Feed. Treat the pair as one line ending.
     crlfDelay: Infinity,
   })
   try {
-    for await (const text of reader) page.add(text)
+    // readline's async iterator does not forward every input-stream error.
+    await new Promise<void>((resolve, reject) => {
+      reader.on("line", (text) => {
+        try {
+          page.add(text)
+        } catch (cause) {
+          reject(cause)
+        }
+      })
+      reader.once("close", resolve)
+      reader.once("error", reject)
+      stream.once("error", reject)
+    })
   } finally {
     reader.close()
     stream.destroy()
+    source.destroy()
+    await Promise.allSettled([finished(stream, { cleanup: true }), finished(source, { cleanup: true })])
   }
   return page.finish()
 }
 
 export function readTextFilePageContent(
-  content: string,
+  content: string | Uint8Array,
   input: TextFilePageInput,
 ): TextFilePage {
   const page = textFilePageCollector(input)
-  const lines = content.length === 0 ? [] : content.split(/\r\n|[\r\n]/)
-  if (/[\r\n]$/.test(content)) lines.pop()
+  const text = typeof content === "string" ? content : textFileDecoder()(content)
+  const lines = text.length === 0 ? [] : text.split(/\r\n|[\r\n]/)
+  if (/[\r\n]$/.test(text)) lines.pop()
   for (const line of lines) page.add(line)
   return page.finish()
 }

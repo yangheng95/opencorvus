@@ -235,7 +235,7 @@ export const ReadTool = Tool.define("read", {
     const isBinary = isBinaryBytes(filepath, bytes)
     if (isBinary) throw new Error(`Cannot read binary file: ${filepath}`)
 
-    const page = readTextFilePageContent(bytes.toString("utf8"), {
+    const page = readTextFilePageContent(bytes, {
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,

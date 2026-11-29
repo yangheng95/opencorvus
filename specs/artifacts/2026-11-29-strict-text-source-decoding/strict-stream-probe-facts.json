@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "runtime": "v25.7.0",
+  "cases": [
+    {
+      "name": "valid-original",
+      "inputBytes": 24,
+      "result": {
+        "lines": 2,
+        "lastLine": "末行",
+        "originalBOMAndReplacementRetained": true
+      },
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "split-four-byte",
+      "inputBytes": 65544,
+      "result": {
+        "lines": 2,
+        "lastLine": "end",
+        "originalBOMAndReplacementRetained": false
+      },
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "invalid-first",
+      "inputBytes": 1,
+      "result": "TypeError",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "invalid-after-page",
+      "inputBytes": 100007,
+      "result": "TypeError",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "incomplete-eof",
+      "inputBytes": 3,
+      "result": "TypeError",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "missing-input",
+      "code": "ENOENT"
+    }
+  ]
+}

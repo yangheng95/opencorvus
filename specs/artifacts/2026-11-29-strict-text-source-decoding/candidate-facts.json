@@ -1,0 +1,63 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hw9C5KQ9erkXj64Xnafq",
+  "messages": 4,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "naturalToolOutcomes": [
+    {
+      "input": {
+        "filePath": "交接名单A.csv"
+      },
+      "status": "error",
+      "callID": "call_b03a72332a76496cb029df49985c3dd3",
+      "actualStreamingRequestIndices": [
+        4,
+        5
+      ],
+      "identity": "exact persisted natural outcome"
+    },
+    {
+      "input": {
+        "filePath": "交接名单B.csv"
+      },
+      "status": "completed",
+      "callID": "call_3237ccc92a1d46e49f55166bff9d83cb",
+      "actualStreamingRequestIndices": [
+        5
+      ],
+      "identity": "exact persisted natural outcome"
+    }
+  ],
+  "invalidOriginal": "actual TextDecodingError, exact failure forwarded to Provider",
+  "validOriginal": "all four original lines and literal N U+FFFD 3 preserved",
+  "formalDescription": "actual streaming Provider input explicitly distinguishes current-byte fidelity from business/history correctness",
+  "sourceFilesAndDesktopDownloads": [
+    {
+      "name": "交接名单A.csv",
+      "actualDownloadedFilename": "交接名单A (1).csv",
+      "bytes": 81,
+      "fileReadType": "binary",
+      "downloadBytesEqualOriginal": true,
+      "downloadedDuringOwnedCandidateRun": true,
+      "originalFileID": 844424936901260,
+      "originalBytesRetained": true
+    },
+    {
+      "name": "交接名单B.csv",
+      "actualDownloadedFilename": "交接名单B (1).csv",
+      "bytes": 83,
+      "fileReadType": "text",
+      "downloadBytesEqualOriginal": true,
+      "downloadedDuringOwnedCandidateRun": true,
+      "originalFileID": 844424936901262,
+      "originalBytesRetained": true
+    }
+  ],
+  "baselineAndFirstCandidateHistory": "all exact original messages and parts retained",
+  "visual": "final natural answer, legal source text and original-file downloads personally reviewed; first candidate error details also reviewed",
+  "limits": [
+    "Successful strict UTF-8 decoding proves current-byte text fidelity; it does not establish semantic business correctness or recover losses predating the original file.",
+    "No user application was opened or original input repaired."
+  ]
+}
