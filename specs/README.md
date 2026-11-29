@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [代码复制的原生剪贴板闭环](records/2026-11/2026-11-29-clipboard-native-roundtrip.md)
 - [PDF 阅读的键盘交互调查](records/2026-11/2026-11-29-pdf-keyboard-reading.md)
 - [附件文本的严格解码与完整字符预算](records/2026-11/2026-11-29-attachment-text-decoding.md)
 - [行内分隔符的代码语义](records/2026-11/2026-11-29-markdown-separator-codes.md)

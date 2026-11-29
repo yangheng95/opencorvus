@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "run": {
+    "label": "run261",
+    "originalExecHandle": 97044,
+    "joinedExitCode": 0,
+    "processID": 28296,
+    "port": 54512,
+    "listener": "retired",
+    "credentialsAndModelCatalog": "paired copies removed",
+    "streams": 2,
+    "terminal": "all EOF"
+  },
+  "nativeChrome": {
+    "processID": 32692,
+    "process": "exited",
+    "window": {
+      "windowID": 105054300,
+      "matchingOwnedWindows": 0,
+      "confirmedAt": "2026-11-29T09:54:47.427Z"
+    },
+    "profile": "new isolated owned native-chrome directory; private profile retained outside repository, never archived"
+  },
+  "protectedRows": 6505,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 86,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 0,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "two native Windows window screenshots personally reviewed; real code Copy and app Control+V into initially empty draft show original source beginning/end, draft cleared without sending",
+  "productChange": "none; independent native round trip excludes the suspected current product copy failure and corrects browser-tool versus system clipboard evidence scope",
+  "limits": [
+    "Native accessibility flattens whitespace; these screenshots do not certify each raw clipboard byte. Public 7650-byte code payload and original file identity are checked separately.",
+    "Computer-use browser clipboard internals remain unavailable; observations localize the previous difference to the evidence route, without a guessed adapter implementation.",
+    "Two exact Sol streams are paired credential/model projection preflights, not a new business answer."
+  ]
+}
