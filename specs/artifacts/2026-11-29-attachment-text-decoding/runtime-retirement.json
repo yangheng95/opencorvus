@@ -1,0 +1,50 @@
+{
+  "status": "passed",
+  "run": {
+    "label": "run256",
+    "originalExecHandle": 3822,
+    "joinedExitCode": 0,
+    "processID": 15960,
+    "port": 56911,
+    "listener": "retired",
+    "credentialsAndModelCatalog": "paired copies removed",
+    "streams": 6,
+    "terminal": "all EOF",
+    "tab": {
+      "tab": "241805952",
+      "remainingOwnedTabs": 0,
+      "confirmedAt": "2026-11-29T09:13:01.710Z"
+    }
+  },
+  "protectedRows": 6487,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 86,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputBytes": [
+    3,
+    5
+  ],
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "three native desktop screenshots personally reviewed: natural final answer, actual TextDecodingError diagnostic, original source A�B with no unsaved changes; native download is exactly 5 original bytes",
+  "limits": [
+    "The actual Sol task and desktop interaction use ordinary Read, proving the shared strict decoder and current source identity, not frontend-design stage model consumption.",
+    "Decisive changed-stage evidence is the actual production createReadAttachmentTool with isolated AttachmentStore, full-source/budget positive contract tests and before/after production probes.",
+    "Declared-charset Provider attachment replay retains its separate replacement decoding contract.",
+    "Current source fidelity does not establish historical business meaning or recover lost original characters."
+  ]
+}

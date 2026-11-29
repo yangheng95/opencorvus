@@ -339,9 +339,14 @@ single binary-extension list and the existing first-4096-byte control ratio;
 streamed Skill reads classify the actual stream rather than a second pre-read.
 BinaryTextFileError / BINARY_TEXT_FILE reports extension, NUL (with zero-based
 byte offset), or control-byte admission, separately from invalid UTF-8.
-Frontend-design attachment reads use this same complete-byte admission before
-their existing 200000-byte display limit. Their encoding/truncation policy remains
-separate. Task image/PDF/ZIP signature guidance and specialized media paths keep
+Frontend-design attachment reads use the same strict incremental UTF-8 decoder
+and byte admission across the complete original, including beyond their existing
+200000-source-byte display prefix. A split character is held for validation with
+later bytes; only complete prefix characters are displayed, and the truncation
+notice counts all undisplayed original bytes. The initial UTF-8 BOM is omitted
+from this tool's display as before, while file pages retain their BOM. Invalid
+encoding returns its explicit attachment-read error. Declared-charset Provider
+attachment replay retains its separate contract. Task image/PDF/ZIP signature guidance and specialized media paths keep
 their roles. Literal backslash escapes, numeric zero and the word NUL are original
 text; the host neither strips control bytes nor invents replacement file content.
 

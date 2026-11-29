@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hcAVzC4wfn9vm56Bmhfs",
+  "model": "openai/gpt-6.1-sol",
+  "finish": "stop",
+  "messages": 4,
+  "naturalToolOutcomes": [
+    {
+      "file": "设计参考A.txt",
+      "callID": "call_6c1f6721fc04476fab0384c994187b17",
+      "state": "error",
+      "actualStreamingRequestIndices": [
+        4,
+        5
+      ],
+      "identity": "exact natural persisted result forwarded to Provider"
+    },
+    {
+      "file": "设计参考B.txt",
+      "callID": "call_973a432d973b4e0a9bd24f17ecca3f33",
+      "state": "completed",
+      "actualStreamingRequestIndices": [
+        5
+      ],
+      "identity": "exact natural persisted result forwarded to Provider"
+    }
+  ],
+  "resources": [
+    {
+      "file": "设计参考B.txt",
+      "download": "设计参考B.txt",
+      "bytes": 5,
+      "downloadedDuringOwnedRun": true,
+      "bytesEqualOriginal": true
+    }
+  ],
+  "scope": "ordinary Read regression verifies the shared strict decoder and exact source identity; it is not a frontend-design stage read_attachment model run",
+  "decisiveStageEvidence": "actual createReadAttachmentTool plus isolated AttachmentStore probe and positive source-byte/budget contract tests",
+  "visual": "personally review final result, actual error detail and original literal source/download"
+}

@@ -21,7 +21,7 @@ import { tool } from "ai"
 import z from "zod"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Log } from "@/util/log"
-import { assertTextFileBytes } from "@/tool/text-file"
+import { createTextFileDecoder } from "@/tool/text-file"
 
 const log = Log.create({ service: "frontend-design-tools" })
 
@@ -54,7 +54,7 @@ export function createReadAttachmentTool(defaultProjectID: string) {
         "Use this for text / markdown / JSON / CSS reference material listed in the task's attachment manifest — " +
         "design tokens, style guides, brand docs, etc. " +
         "Binary image / PDF / audio / video refs are rejected here unless they decode as text; use visual/runtime evidence tooling for pixel-level inspection. " +
-        "The complete original bytes must pass text admission, including no actual NUL byte anywhere. Literal backslash escapes remain original text. Returns a UTF-8 decoded string truncated to 200 KB.",
+        "The complete original bytes must be valid UTF-8 and pass text admission, including no actual NUL byte anywhere, even beyond the output budget. Literal replacement characters and backslash escapes remain original text. Returns complete characters within a 200000-source-byte prefix, omitting the initial UTF-8 BOM, with an exact undisplayed-byte count when truncated. Invalid text returns an explicit error without substituted characters.",
       inputSchema: attachmentReadInputSchema,
       execute: async ({ reference, projectID }: z.infer<typeof attachmentReadInputSchema>) => {
         let resolved: { projectID: string; name: string } | undefined
@@ -81,17 +81,26 @@ export function createReadAttachmentTool(defaultProjectID: string) {
           return `Error: attachment not readable (${reference}): ${msg}`
         }
 
+        const truncated = bytes.length > MAX_DECODE_BYTES
+        let decoded: string
         try {
-          assertTextFileBytes(bytes, resolved.name)
+          const decode = createTextFileDecoder(resolved.name, { ignoreBOM: false })
+          decoded = decode(bytes.subarray(0, MAX_DECODE_BYTES), truncated)
+          if (truncated) {
+            // Validate all remaining source bytes with the same decoder, keeping
+            // only the complete-character prefix for this bounded tool result.
+            for (let offset = MAX_DECODE_BYTES; offset < bytes.length; offset += MAX_DECODE_BYTES) {
+              decode(bytes.subarray(offset, offset + MAX_DECODE_BYTES), true)
+            }
+            decode()
+          }
         } catch (error) {
           return `Error reading attachment: ${error instanceof Error ? error.message : String(error)}`
         }
 
-        const truncated = bytes.length > MAX_DECODE_BYTES
-        const decoded = new TextDecoder("utf-8", { fatal: false }).decode(
-          truncated ? bytes.subarray(0, MAX_DECODE_BYTES) : bytes,
-        )
-        const suffix = truncated ? `\n\n[truncated: ${bytes.length - MAX_DECODE_BYTES} more bytes not shown]` : ""
+        const bomBytes = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
+        const shownBytes = Buffer.byteLength(decoded, "utf8") + bomBytes
+        const suffix = truncated ? `\n\n[truncated: ${bytes.length - shownBytes} more bytes not shown]` : ""
         return decoded + suffix
       },
     }),

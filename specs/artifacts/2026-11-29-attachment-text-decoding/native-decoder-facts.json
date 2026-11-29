@@ -1,0 +1,141 @@
+{
+  "status": "passed",
+  "runtime": "v25.7.0",
+  "checks": [
+    {
+      "character": "é",
+      "bom": false,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199999,
+      "undisplayedBytes": 5
+    },
+    {
+      "character": "é",
+      "bom": false,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199999,
+      "undisplayedBytes": 3
+    },
+    {
+      "character": "é",
+      "bom": true,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199996,
+      "undisplayedBytes": 5
+    },
+    {
+      "character": "é",
+      "bom": true,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199996,
+      "undisplayedBytes": 3
+    },
+    {
+      "character": "中",
+      "bom": false,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199999,
+      "undisplayedBytes": 6
+    },
+    {
+      "character": "中",
+      "bom": false,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199998,
+      "undisplayedBytes": 6
+    },
+    {
+      "character": "中",
+      "bom": false,
+      "bytesIncluded": 3,
+      "prefixCharacters": 199998,
+      "undisplayedBytes": 3
+    },
+    {
+      "character": "中",
+      "bom": true,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199996,
+      "undisplayedBytes": 6
+    },
+    {
+      "character": "中",
+      "bom": true,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199995,
+      "undisplayedBytes": 6
+    },
+    {
+      "character": "中",
+      "bom": true,
+      "bytesIncluded": 3,
+      "prefixCharacters": 199995,
+      "undisplayedBytes": 3
+    },
+    {
+      "character": "🙂",
+      "bom": false,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199999,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": false,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199998,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": false,
+      "bytesIncluded": 3,
+      "prefixCharacters": 199997,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": false,
+      "bytesIncluded": 4,
+      "prefixCharacters": 199998,
+      "undisplayedBytes": 3
+    },
+    {
+      "character": "🙂",
+      "bom": true,
+      "bytesIncluded": 1,
+      "prefixCharacters": 199996,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": true,
+      "bytesIncluded": 2,
+      "prefixCharacters": 199995,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": true,
+      "bytesIncluded": 3,
+      "prefixCharacters": 199994,
+      "undisplayedBytes": 7
+    },
+    {
+      "character": "🙂",
+      "bom": true,
+      "bytesIncluded": 4,
+      "prefixCharacters": 199995,
+      "undisplayedBytes": 3
+    },
+    {
+      "name": "late-invalid",
+      "code": "INVALID_TEXT_ENCODING"
+    },
+    {
+      "name": "incomplete-eof",
+      "code": "INVALID_TEXT_ENCODING"
+    }
+  ],
+  "production": "actual bundled createTextFileDecoder; one-byte tail chunks and strict final flush, existing page BOM preserved"
+}

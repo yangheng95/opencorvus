@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [附件文本的严格解码与完整字符预算](records/2026-11/2026-11-29-attachment-text-decoding.md)
 - [行内分隔符的代码语义](records/2026-11/2026-11-29-markdown-separator-codes.md)
 - [文本空字节完整边界](records/2026-11/2026-11-29-nul-text-boundary.md)
 - [文本读取严格编码保真](records/2026-11/2026-11-29-strict-text-source-decoding.md)

@@ -13,6 +13,64 @@ import { createReadAttachmentTool } from "../src/frontend-design/read-attachment
 
 afterAll(resetMemoryDatabase)
 
+test("stage attachment reads preserve complete UTF-8 characters at every prefix boundary and count exact undisplayed bytes", async () => {
+  await using project = await memoryProject("attachment-character-budget")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const options = { toolCallId: "attachment-character-budget", messages: [] }
+    for (const bom of ["", "\ufeff"]) {
+      for (const char of ["é", "中", "🙂"]) {
+        const width = Buffer.byteLength(char, "utf8")
+        for (let included = 1; included <= width; included++) {
+          const prefix = "a".repeat(200_000 - included - Buffer.byteLength(bom, "utf8"))
+          const bytes = Buffer.from(bom + prefix + char + "尾", "utf8")
+          const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", `boundary-${bom.length}-${width}-${included}.txt`)
+          const expected = prefix + (included === width ? char : "")
+          const remaining = bytes.length - Buffer.byteLength(bom + expected, "utf8")
+          expect(await reader.execute!({ reference: reference.url }, options)).toBe(expected + `\n\n[truncated: ${remaining} more bytes not shown]`)
+          const located = AttachmentStore.nameFromUrl(reference.url)!
+          expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(bytes)
+        }
+      }
+    }
+  } })
+}, 30_000)
+
+test("stage attachment reads return the strict encoding error for actual malformed bytes inside and beyond the output prefix", async () => {
+  await using project = await memoryProject("attachment-strict-encoding")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const options = { toolCallId: "attachment-strict-encoding", messages: [] }
+    for (const invalid of [[0xff], [0x80], [0xe2, 0x82], [0xc0, 0xaf], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]]) {
+      for (const prefix of ["A", "a".repeat(200_007)]) {
+        const bytes = Buffer.concat([Buffer.from(prefix), Buffer.from(invalid)])
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "malformed.txt")
+        expect(await reader.execute!({ reference: reference.url }, options)).toBe("Error reading attachment: Invalid utf-8 text")
+        const located = AttachmentStore.nameFromUrl(reference.url)!
+        expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(bytes)
+      }
+    }
+    const splitAtBudget = Buffer.concat([Buffer.from("a".repeat(199_999)), Buffer.from([0xe2, 0x82])])
+    const truncated = await AttachmentStore.write(Instance.project.id, splitAtBudget, "text/plain", "incomplete-eof.txt")
+    expect(await reader.execute!({ reference: truncated.url }, options)).toBe("Error reading attachment: Invalid utf-8 text")
+  } })
+}, 30_000)
+
+test("stage attachment reads retain empty text, original replacement characters, literal escapes and their existing BOM display", async () => {
+  await using project = await memoryProject("attachment-original-characters")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const options = { toolCallId: "attachment-original-characters", messages: [] }
+    for (const text of ["", "\ufeff", "A�B", "\ufeffA�🙂B\r\n", "状态\\0\\u0000 NUL 0 null", "a".repeat(199_996) + "🙂"]) {
+      const bytes = Buffer.from(text, "utf8")
+      const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "literal.txt")
+      expect(await reader.execute!({ reference: reference.url }, options)).toBe(text.startsWith("\ufeff") ? text.slice(1) : text)
+      const located = AttachmentStore.nameFromUrl(reference.url)!
+      expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(bytes)
+    }
+  } })
+}, 30_000)
+
 test("attachment text admission checks actual NUL beyond the display budget and preserves literal escapes", async () => {
   await using project = await memoryProject("attachment-nul-boundary")
   await Instance.provide({ directory: project.path, fn: async () => {

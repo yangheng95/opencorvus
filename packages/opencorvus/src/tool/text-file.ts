@@ -74,15 +74,15 @@ function textFileByteGuard(filepath?: string) {
   }
 }
 
-export function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
+function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
   const guard = textFileByteGuard(filepath)
   guard.add(bytes)
   guard.finish()
 }
 
-function textFileDecoder(filepath?: string) {
+export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean } = {}) {
   const guard = textFileByteGuard(filepath)
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: options.ignoreBOM ?? true })
   return (bytes?: Uint8Array, stream = false) => {
     if (bytes !== undefined) guard.add(bytes)
     if (!stream) guard.finish()
@@ -168,7 +168,7 @@ export async function readTextFilePage(
 ): Promise<TextFilePage> {
   const page = textFilePageCollector(input)
   const source = createReadStream(filepath)
-  const decode = textFileDecoder(filepath)
+  const decode = createTextFileDecoder(filepath)
   async function* decodedChunks() {
     for await (const bytes of source) yield decode(bytes, true)
     yield decode()
@@ -209,7 +209,7 @@ export function readTextFilePageContent(
 ): TextFilePage {
   const page = textFilePageCollector(input)
   if (typeof content === "string") assertTextFileBytes(Buffer.from(content, "utf8"), filepath)
-  const text = typeof content === "string" ? content : textFileDecoder(filepath)(content)
+  const text = typeof content === "string" ? content : createTextFileDecoder(filepath)(content)
   const lines = text.length === 0 ? [] : text.split(/\r\n|[\r\n]/)
   if (/[\r\n]$/.test(text)) lines.pop()
   for (const line of lines) page.add(line)

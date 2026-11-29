@@ -1,0 +1,34 @@
+{
+  "status": "observed",
+  "implementation": "actual createReadAttachmentTool and actual isolated AttachmentStore",
+  "cases": [
+    {
+      "name": "invalid-first.txt",
+      "inputBytes": 3,
+      "resultCharacters": 3,
+      "resultTail": "A�B",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "literal-replacement.txt",
+      "inputBytes": 5,
+      "resultCharacters": 3,
+      "resultTail": "A�B",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "split-valid.txt",
+      "inputBytes": 200006,
+      "resultCharacters": 200037,
+      "resultTail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�\n\n[truncated: 6 more bytes not shown]",
+      "sourceBytesRetained": true
+    },
+    {
+      "name": "invalid-beyond-cap.txt",
+      "inputBytes": 200008,
+      "resultCharacters": 200037,
+      "resultTail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n[truncated: 8 more bytes not shown]",
+      "sourceBytesRetained": true
+    }
+  ]
+}

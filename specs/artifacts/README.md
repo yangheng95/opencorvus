@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [附件文本严格解码证据](2026-11-29-attachment-text-decoding/README.md)
 - [行内分隔符的代码语义证据](2026-11-29-markdown-separator-codes/README.md)
 - [文本空字节完整边界证据](2026-11-29-nul-text-boundary/README.md)
 - [文本读取严格编码保真证据](2026-11-29-strict-text-source-decoding/README.md)

@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "facts": [
+    {
+      "name": "invalid-first.txt",
+      "originalResultTail": "A�B",
+      "actualCandidateTail": "Error reading attachment: Invalid utf-8 text",
+      "output": "exact expected actual production tool response"
+    },
+    {
+      "name": "literal-replacement.txt",
+      "originalResultTail": "A�B",
+      "actualCandidateTail": "A�B",
+      "output": "exact expected actual production tool response"
+    },
+    {
+      "name": "split-valid.txt",
+      "originalResultTail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�\n\n[truncated: 6 more bytes not shown]",
+      "actualCandidateTail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n[truncated: 7 more bytes not shown]",
+      "output": "exact expected actual production tool response"
+    },
+    {
+      "name": "invalid-beyond-cap.txt",
+      "originalResultTail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n[truncated: 8 more bytes not shown]",
+      "actualCandidateTail": "Error reading attachment: Invalid utf-8 text",
+      "output": "exact expected actual production tool response"
+    }
+  ],
+  "source": "same actual production AttachmentStore and createReadAttachmentTool; exact original bytes checked in each probe, no UI/model assertion"
+}
