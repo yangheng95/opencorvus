@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PDF 键盘阅读调查证据](2026-11-29-pdf-keyboard-reading/README.md)
 - [附件文本严格解码证据](2026-11-29-attachment-text-decoding/README.md)
 - [行内分隔符的代码语义证据](2026-11-29-markdown-separator-codes/README.md)
 - [文本空字节完整边界证据](2026-11-29-nul-text-boundary/README.md)

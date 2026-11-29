@@ -6228,6 +6228,13 @@ the same mounted renderer in a centered, bounded in-app window through the
 platform auto-popover primitive, with outside-click/Escape dismissal and the
 existing Close action. It retains inline geometry and local editor state;
 there is no second renderer tree, payload copy or browser fullscreen request.
+When keyboard focus moves to a real target outside the expanded work surface,
+the same workspace closes so that the new target is visible. Focus order and the
+new target remain native; internal controls and their owned portals stay within
+the workspace, and window blur without a page focus target leaves it open.
+The existing reading-viewport transition carries this actual outside target to
+its transcript owner, whose new reading intent retires the covered viewport's
+saved scroll restoration. Ordinary closure retains its existing reading anchor.
 MCP Apps retain protocol-owned displayMode values; their fullscreen projection
 uses this same in-app workspace, and pip retains its existing manual popover.
 Delegated Markdown file links close their owning workspace before opening the

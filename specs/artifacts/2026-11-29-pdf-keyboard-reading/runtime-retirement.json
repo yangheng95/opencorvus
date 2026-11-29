@@ -1,0 +1,97 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run257",
+      "originalExecHandle": 23976,
+      "joinedExitCode": 0,
+      "processID": 36560,
+      "port": 63603,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805956",
+        "matchingOwnedTabs": 0,
+        "confirmedAt": "2026-11-29T09:27:49.487Z"
+      }
+    },
+    {
+      "label": "run258",
+      "originalExecHandle": 70831,
+      "joinedExitCode": 0,
+      "processID": 7144,
+      "port": 54884,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805960",
+        "matchingOwnedTabs": 0,
+        "confirmedAt": "2026-11-29T09:32:37.614Z"
+      }
+    },
+    {
+      "label": "run259",
+      "originalExecHandle": 74489,
+      "joinedExitCode": 0,
+      "processID": 36584,
+      "port": 57388,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805964",
+        "matchingOwnedTabs": 0,
+        "confirmedAt": "2026-11-29T09:38:28.969Z"
+      }
+    },
+    {
+      "label": "run260",
+      "originalExecHandle": 41200,
+      "joinedExitCode": 0,
+      "processID": 15412,
+      "port": 50767,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF",
+      "tab": {
+        "tab": "241805968",
+        "matchingOwnedTabs": 0,
+        "confirmedAt": "2026-11-29T09:42:51.118Z"
+      }
+    }
+  ],
+  "totalStreams": 8,
+  "protectedRows": 6505,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 86,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 0,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "fourteen native desktop screenshots personally reviewed; actual forward Tab from expanded PDF returns to visible original download link, internal menu/find retain workspace and dismiss in layers; reverse Shift+Tab from original code returns to visible preceding tool disclosure",
+  "limits": [
+    "Desktop focus scope is native PDF and code artifacts plus their owned menu/find, not every renderer or MCP iframe fullscreen/pip instance.",
+    "Eight real Sol requests are paired credential/catalog/exact model streaming preflights; existing natural task histories were used without generating replacement business answers.",
+    "Clipboard delivery remains unverified: UI copied feedback conflicts with the tool clipboard and native-paste observation of an earlier 330-byte input. Product native writer versus computer-use clipboard interaction is not yet attributed; public code source remains exactly 7650 original bytes. This separate candidate remains for the next investigation."
+  ]
+}

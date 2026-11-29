@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "label": "run259",
+  "mode": "candidate",
+  "facts": [
+    {
+      "sessionID": "ses_-zUNjaRz2zzST43XCl66",
+      "messages": 2,
+      "identity": "actual natural participant messages and all parts retained exactly"
+    },
+    {
+      "sessionID": "ses_hy9R4PBBweq8HyKiskvX",
+      "messages": 12,
+      "identity": "actual natural participant messages and all parts retained exactly"
+    }
+  ],
+  "resources": [
+    {
+      "resource": "handbook",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/05df85ae997a5bfb2ba3862cdab14822d5f3f8165ef5f89a9327a97c618f0b46.pdf",
+      "bytes": 357419,
+      "identity": "exact baseline original source bytes"
+    },
+    {
+      "resource": "threshold",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ed4b5724ca4fbde702da50718a92b3725efc8db248fe20c6055638e9a8dc55d7.pdf",
+      "bytes": 419393,
+      "identity": "exact baseline original source bytes"
+    }
+  ],
+  "scope": "public original messages/artifact payloads/resource bytes only; native keyboard interactions and screenshots are manually reviewed separately, no UI assertions"
+}

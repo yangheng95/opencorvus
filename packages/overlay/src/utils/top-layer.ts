@@ -1,5 +1,17 @@
 const VIEWPORT_COVERAGE_TRANSITION_EVENT = "opencorvus:viewport-coverage-transition"
 const pendingRequests = new Set<{ element: HTMLElement }>()
+type ViewportCoverageTransition = { beforeRequest: boolean; focusTarget?: Node }
+
+function closeWorkspaceOnFocusOut(event: FocusEvent): void {
+  const workspace = event.currentTarget as HTMLElement
+  if (event.relatedTarget instanceof Node && !workspace.contains(event.relatedTarget)) {
+    closeArtifactWorkspace(workspace)
+    workspace.ownerDocument.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(
+      VIEWPORT_COVERAGE_TRANSITION_EVENT,
+      { detail: { beforeRequest: false, focusTarget: event.relatedTarget } },
+    ))
+  }
+}
 
 /** Keep floating controls in their nearest dialog or page-owned top layer. */
 export function topLayerPortalMount(anchor: Element | undefined): Element | undefined {
@@ -16,7 +28,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
   const request = { element }
   const document = element.ownerDocument
   pendingRequests.add(request)
-  document.dispatchEvent(new CustomEvent(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: true }))
+  document.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: true } }))
   try {
     const slot = element.parentElement
     if (slot?.classList.contains("msg-artifact-slot")) {
@@ -25,13 +37,15 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     element.setAttribute("data-artifact-workspace", "")
     element.setAttribute("popover", "auto")
     element.showPopover()
+    element.addEventListener("focusout", closeWorkspaceOnFocusOut)
   } finally {
     pendingRequests.delete(request)
-    document.dispatchEvent(new CustomEvent(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: false }))
+    document.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: false } }))
   }
 }
 
 export function closeArtifactWorkspace(element: HTMLElement): void {
+  element.removeEventListener("focusout", closeWorkspaceOnFocusOut)
   if (element.matches(":popover-open")) element.hidePopover()
   element.removeAttribute("popover")
   element.removeAttribute("data-artifact-workspace")
@@ -51,9 +65,12 @@ export function isReadingViewportVisible(viewport: HTMLElement): boolean {
   return true
 }
 
-export function observeReadingViewport(viewport: HTMLElement, changed: (beforeRequest: boolean) => void): () => void {
+export function observeReadingViewport(viewport: HTMLElement, changed: (beforeRequest: boolean, focusTarget?: Node) => void): () => void {
   const document = viewport.ownerDocument
-  const transitionChanged = (event: Event) => changed((event as CustomEvent<boolean>).detail)
+  const transitionChanged = (event: Event) => {
+    const { beforeRequest, focusTarget } = (event as CustomEvent<ViewportCoverageTransition>).detail
+    changed(beforeRequest, focusTarget)
+  }
   const fullscreenChanged = () => changed(false)
   const workspaceChanged = (event: Event) => {
     if (event.target instanceof Element && event.target.hasAttribute("data-artifact-workspace")) changed(false)

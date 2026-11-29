@@ -420,8 +420,9 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   el.addEventListener("scroll", onScroll, { passive: true })
   window.addEventListener("pointerup", clearPointerScrollIntent)
   window.addEventListener("pointercancel", clearPointerScrollIntent)
-  const stopObservingFullscreen = observeReadingViewport(el, (beforeRequest) => {
+  const stopObservingFullscreen = observeReadingViewport(el, (beforeRequest, focusTarget) => {
     if (beforeRequest) pauseCoveredViewport(true)
+    else if (focusTarget && ownsTranscriptInput(focusTarget)) releaseFollowForReading()
     scheduleFollowScroll()
   })
   syncObservedContentElements()
