@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "sourceBytes": 24509,
+  "actualNativeNotes": 4,
+  "noteLengths": [
+    178,
+    182,
+    176,
+    187
+  ],
+  "languages": [
+    "zh-CN",
+    "zh-CN",
+    "zh-CN",
+    "zh-CN"
+  ],
+  "identity": "native query/get, authored canonical notes, inspect/validate/deliver, public payload, personally viewed UI and downloaded Markdown agree",
+  "readonlyOriginal": "exact bytes after five native read operations"
+}

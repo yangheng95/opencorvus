@@ -1,0 +1,36 @@
+{
+  "receipts": [
+    {
+      "name": "notes-add-page2",
+      "exit": 0,
+      "bytes": 118
+    },
+    {
+      "name": "notes-query-two",
+      "exit": 0,
+      "bytes": 935
+    },
+    {
+      "name": "notes-get-page2",
+      "exit": 0,
+      "bytes": 504
+    },
+    {
+      "name": "notes-native-validate",
+      "exit": 0,
+      "bytes": 79
+    },
+    {
+      "name": "notes-view-html",
+      "exit": 0,
+      "bytes": 49233
+    }
+  ],
+  "packageCheck": {
+    "status": "current_profile_error",
+    "name": "Error",
+    "message": "Office package contains an unsupported create-only OOXML part: ppt/notesSlides/notesSlide1.xml"
+  },
+  "originalSourceBytes": 17042,
+  "originalSourceUnchanged": true
+}

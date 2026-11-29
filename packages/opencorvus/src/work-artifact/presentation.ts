@@ -26,6 +26,7 @@ import {
 import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manifest"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import { renderOfficeHtml } from "./office-html-render"
 
@@ -247,6 +248,7 @@ export const AuthorWorkArtifactInput = z
           .object({
             title: z.string().trim().min(1).max(160),
             background: Color.default("#FFFFFF"),
+            notes: officeXmlText().max(PRESENTATION_NOTES_MAX_CHARACTERS).optional(),
             elements: z.array(PresentationElement).max(80),
           })
           .strict(),
@@ -360,6 +362,10 @@ type OfficeCliCommand = {
   command: "add"
   parent: string
   type: "slide" | "shape" | "picture" | "chart"
+  props: Record<string, string>
+} | {
+  command: "set"
+  path: string
   props: Record<string, string>
 }
 
@@ -674,6 +680,12 @@ async function authorCommands(
       },
     })
     const parent = `/slide[${slideIndex + 1}]`
+    if (slide.notes !== undefined) {
+      commands.push(
+        { command: "set", path: parent, props: { notes: presentationNotesText(slide.notes) } },
+        { command: "set", path: `${parent}/notes`, props: { lang: input.locale } },
+      )
+    }
     for (const element of slide.elements) {
       const base = {
         x: cm(element.x),
@@ -849,6 +861,69 @@ export function assertWorkArtifactRuntimeIssues(result: Record<string, unknown>,
   return parsed.data
 }
 
+function presentationNotesText(text: string | undefined): string {
+  return text?.replace(/\r\n?/g, "\n") ?? ""
+}
+
+function presentationRunner(
+  input: {
+    executionAuthority: SessionExecutionAuthority
+    abort: AbortSignal
+    dependencies?: WorkArtifactPresentationDependencies
+  },
+  directory: string,
+  deadline: number,
+  limits: { outputBytes: number; wallClockMs: number },
+) {
+  let bytes = 0
+  return {
+    get bytes() { return bytes },
+    async run(args: string[]) {
+      const maxOutputBytes = limits.outputBytes - bytes
+      if (maxOutputBytes < 1) throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
+      const result = await (input.dependencies ?? defaultWorkArtifactPresentationDependencies).runOfficeCli({
+        executionAuthority: input.executionAuthority,
+        args,
+        cwd: directory,
+        abort: input.abort,
+        timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
+        maxOutputBytes,
+      })
+      bytes += result.stdout.byteLength + result.stderr.byteLength
+      if (bytes > limits.outputBytes) throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
+      return result
+    },
+  }
+}
+
+const presentationNotesPath = /^\/slide\[([1-9][0-9]*)\]\/notes$/
+
+async function readPresentationNotes(run: (args: string[]) => Promise<Process.Result>, sourcePath: string, slideCount: number) {
+  const native = parseJsonResult(await run(["query", sourcePath, "notes", "--json"]), "OfficeCLI presentation notes")
+  const { data } = z.object({
+    data: z.object({
+      matches: z.number().int().nonnegative(),
+      results: z.array(z.object({
+        path: z.string().regex(presentationNotesPath),
+        type: z.literal("notes"),
+        text: officeXmlText().max(PRESENTATION_NOTES_MAX_CHARACTERS),
+      })),
+    }),
+  }).parse(native)
+  if (data.matches !== data.results.length || data.results.length > slideCount)
+    throw new Error("OfficeCLI presentation notes returned an invalid slide inventory")
+  const notes = Array<string>(slideCount).fill("")
+  const seen = new Set<number>()
+  for (const result of data.results) {
+    const index = Number(result.path.match(presentationNotesPath)![1]) - 1
+    if (index >= slideCount || seen.has(index))
+      throw new Error("OfficeCLI presentation notes returned an invalid slide inventory")
+    seen.add(index)
+    notes[index] = result.text
+  }
+  return notes
+}
+
 export async function authorWorkArtifactPresentation(input: {
   raw: unknown
   executionAuthority: SessionExecutionAuthority
@@ -866,26 +941,8 @@ export async function authorWorkArtifactPresentation(input: {
     { executionAuthority: input.executionAuthority, projectID: currentProjectID },
     async (directory) => {
       requireOperationBudget(deadline, limits.wallClockMs, input.abort)
-      let outputBytes = 0
-      const run = async (args: string[]) => {
-        const timeoutMs = Math.floor(deadline - performance.now())
-        const maxOutputBytes = limits.outputBytes - outputBytes
-        if (timeoutMs <= 0) throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
-        if (maxOutputBytes <= 0) throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
-        const result = await dependencies.runOfficeCli({
-          executionAuthority: input.executionAuthority,
-          args,
-          cwd: directory,
-          abort: input.abort,
-          timeoutMs,
-          maxOutputBytes,
-        })
-        outputBytes += result.stdout.byteLength + result.stderr.byteLength
-        if (outputBytes > limits.outputBytes) {
-          throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
-        }
-        return result
-      }
+      const runner = presentationRunner(input, directory, deadline, limits)
+      const run = runner.run
       await dependencies.officeCliPath()
       const outputPath = path.join(directory, parsed.filename)
       const created = await run(["create", outputPath, "--type", "pptx", "--locale", parsed.locale, "--json"])
@@ -898,6 +955,11 @@ export async function authorWorkArtifactPresentation(input: {
       })
       const batched = await run(["batch", outputPath, "--input", batchPath, "--stop-on-error", "--json"])
       assertCompleteWorkArtifactBatch(parseJsonResult(batched, "OfficeCLI batch"), commands.length)
+      if (parsed.slides.some((slide) => slide.notes !== undefined)) {
+        const notes = await readPresentationNotes(run, outputPath, parsed.slides.length)
+        if (notes.some((note, index) => note !== presentationNotesText(parsed.slides[index]!.notes)))
+          throw new Error("OfficeCLI presentation notes do not match the authored slide notes")
+      }
       const bytes = await readBoundedFile(outputPath, MAX_PRESENTATION_BYTES, "authored presentation")
       requireOperationBudget(deadline, limits.wallClockMs, input.abort)
       if (bytes.byteLength > MAX_PRESENTATION_BYTES) {
@@ -936,6 +998,11 @@ function isSupportedCreatedPptxPart(name: string): boolean {
     /^ppt\/slideLayouts\/_rels\/slideLayout[1-9][0-9]*\.xml\.rels$/.test(name) ||
     /^ppt\/slides\/slide[1-9][0-9]*\.xml$/.test(name) ||
     /^ppt\/slides\/_rels\/slide[1-9][0-9]*\.xml\.rels$/.test(name) ||
+    /^ppt\/notesSlides\/notesSlide[1-9][0-9]*\.xml$/.test(name) ||
+    /^ppt\/notesSlides\/_rels\/notesSlide[1-9][0-9]*\.xml\.rels$/.test(name) ||
+    /^ppt\/notesMasters\/notesMaster[1-9][0-9]*\.xml$/.test(name) ||
+    /^ppt\/notesMasters\/_rels\/notesMaster[1-9][0-9]*\.xml\.rels$/.test(name) ||
+    /^ppt\/notesMasters\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
     /^ppt\/slides\/charts\/(?:chart|style|colors)[1-9][0-9]*\.xml$/.test(name) ||
     /^ppt\/slides\/charts\/_rels\/chart[1-9][0-9]*\.xml\.rels$/.test(name) ||
     /^ppt\/embeddings\/[A-Za-z0-9][A-Za-z0-9._-]*\.xlsx$/i.test(name) ||
@@ -1204,11 +1271,10 @@ export async function inspectWorkArtifactPresentation(input: {
   abort: AbortSignal
   extra?: Record<string, unknown>
   dependencies?: WorkArtifactPresentationDependencies
-}): Promise<{ source: AttachmentStore.Reference; inspection: PptxInspection; content: Record<string, unknown> }> {
+}): Promise<{ source: AttachmentStore.Reference; inspection: PptxInspection; content: Record<string, unknown>; notes: string[] }> {
   const startedAt = performance.now()
   const parsed = InspectWorkArtifactInput.parse(input.raw)
   const limits = WorkArtifactProfileRegistry.require(parsed.profile).limits
-  const dependencies = input.dependencies ?? defaultWorkArtifactPresentationDependencies
   const deadline = startedAt + limits.wallClockMs
   const currentProjectID = projectID(input.extra)
   const snapshot = await AttachmentStore.readVerifiedReference({
@@ -1221,27 +1287,25 @@ export async function inspectWorkArtifactPresentation(input: {
     abort: input.abort,
     timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
   })
-  const content = await withOfficeWorkspace(
+  const inspected = await withOfficeWorkspace(
     { executionAuthority: input.executionAuthority, projectID: currentProjectID },
     async (directory) => {
       const sourcePath = path.join(directory, "candidate.pptx")
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
-      const result = await dependencies.runOfficeCli({
-        executionAuthority: input.executionAuthority,
-        args: ["get", sourcePath, "/", "--depth", "2", "--json"],
-        cwd: directory,
-        abort: input.abort,
-        timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
-        maxOutputBytes: limits.outputBytes,
-      })
-      return parseJsonResult(result, "OfficeCLI presentation content inspection")
+      const runner = presentationRunner(input, directory, deadline, limits)
+      const content = parseJsonResult(
+        await runner.run(["get", sourcePath, "/", "--depth", "2", "--json"]),
+        "OfficeCLI presentation content inspection",
+      )
+      const notes = await readPresentationNotes(runner.run, sourcePath, inspection.slideCount)
+      return { content, notes }
     },
   )
   requireOperationBudget(deadline, limits.wallClockMs, input.abort)
   return {
     source: snapshot.reference,
     inspection,
-    content,
+    ...inspected,
   }
 }
 
@@ -1289,6 +1353,7 @@ export async function validateWorkArtifactPresentation(input: {
   inspection: PptxInspection
   validation: Record<string, unknown>
   issues: Record<string, unknown>
+  notes: string[]
   renders: z.output<typeof RenderReference>[]
   resourceUsage: WorkArtifactValidationReceiptPayload["resource_usage"]
   receipt: WorkArtifactValidationReceipt
@@ -1318,34 +1383,17 @@ export async function validateWorkArtifactPresentation(input: {
       const startedAt = operationStartedAt
       const limits = operationLimits
       const deadline = operationDeadline
-      let runtimeOutputBytes = 0
       let renderBytes = 0
       await dependencies.officeCliPath()
       const sourcePath = path.join(directory, source.filename ?? "presentation.pptx")
       await fs.writeFile(sourcePath, sourceBytes, { flag: "wx", mode: 0o600 })
-      const run = async (args: string[]) => {
-        const timeoutMs = Math.floor(deadline - performance.now())
-        const maxOutputBytes = limits.outputBytes - runtimeOutputBytes - renderBytes
-        if (timeoutMs <= 0) throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
-        if (maxOutputBytes <= 0) throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
-        const result = await dependencies.runOfficeCli({
-          executionAuthority: input.executionAuthority,
-          args,
-          cwd: directory,
-          abort: input.abort,
-          timeoutMs,
-          maxOutputBytes,
-        })
-        runtimeOutputBytes += result.stdout.byteLength + result.stderr.byteLength
-        if (runtimeOutputBytes + renderBytes > limits.outputBytes) {
-          throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
-        }
-        return result
-      }
+      const runner = presentationRunner(input, directory, deadline, limits)
+      const run = runner.run
       const validation = parseJsonResult(await run(["validate", sourcePath, "--json"]), "OfficeCLI validate")
       assertZeroWorkArtifactRuntimeIssueCount(validation, "OfficeCLI validation")
       const issues = parseJsonResult(await run(["view", sourcePath, "issues", "--json"]), "OfficeCLI issues")
       assertWorkArtifactRuntimeIssues(issues, "OfficeCLI issue inspection")
+      const notes = await readPresentationNotes(run, sourcePath, inspection.slideCount)
       const html = await run(["view", sourcePath, "html"])
       const rendered = await renderOfficeHtml({
         html: html.stdout.toString("utf8"),
@@ -1354,7 +1402,7 @@ export async function validateWorkArtifactPresentation(input: {
         executionAuthority: input.executionAuthority,
         abort: input.abort,
         timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
-        maxBytes: limits.outputBytes - runtimeOutputBytes,
+        maxBytes: limits.outputBytes - runner.bytes,
         maxUnits: limits.pagesOrFrames,
       })
       if (rendered.renders.length !== inspection.slideCount)
@@ -1364,12 +1412,12 @@ export async function validateWorkArtifactPresentation(input: {
         const slide = index + 1
         const bytes = await readBoundedFile(
           path.join(directory, render.name),
-          limits.outputBytes - runtimeOutputBytes - renderBytes,
+          limits.outputBytes - runner.bytes - renderBytes,
           "Office rendered slide",
         )
         requireOperationBudget(deadline, limits.wallClockMs, input.abort)
         renderBytes += bytes.byteLength
-        if (runtimeOutputBytes + renderBytes > limits.outputBytes) {
+        if (runner.bytes + renderBytes > limits.outputBytes) {
           throw new Error(`Work Artifact operation output exceeded ${limits.outputBytes} bytes`)
         }
         await assertWorkArtifactRenderPng(bytes, `OfficeCLI rendered slide ${slide}`)
@@ -1381,7 +1429,7 @@ export async function validateWorkArtifactPresentation(input: {
       requireOperationBudget(deadline, limits.wallClockMs, input.abort)
       const resourceUsage = {
         input_bytes: sourceBytes.byteLength,
-        runtime_output_bytes: runtimeOutputBytes,
+        runtime_output_bytes: runner.bytes,
         render_bytes: renderBytes,
         wall_clock_ms: Math.max(1, Math.ceil(performance.now() - startedAt)),
       }
@@ -1399,6 +1447,7 @@ export async function validateWorkArtifactPresentation(input: {
         inspection,
         validation,
         issues,
+        notes,
         renders,
         resourceUsage,
         receipt,
@@ -1437,6 +1486,7 @@ export async function prepareWorkArtifactPresentationDeliverable(input: {
   renders: AttachmentStore.Reference[]
   receipt: WorkArtifactValidationReceipt
   priorReceiptPayload: WorkArtifactValidationReceiptPayload
+  notes: string[]
 }> {
   const startedAt = performance.now()
   const parsed = DeliverWorkArtifactInput.parse(input.raw)
@@ -1528,5 +1578,6 @@ export async function prepareWorkArtifactPresentationDeliverable(input: {
     renders: reviewedWorkArtifactRenders(receipt.payload.renders, renders),
     receipt: validated.receipt,
     priorReceiptPayload: receipt.payload,
+    notes: validated.notes,
   }
 }

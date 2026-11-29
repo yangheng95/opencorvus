@@ -5,7 +5,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.presentation@1",
     "qualification": "office-presentation-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@14",
+    "tool_schema_revision": "work-artifact-office@15",
     "tools": [
       {
         "id": "work_artifact_inspect"
@@ -131,7 +131,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.document@1",
     "qualification": "office-document-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@14",
+    "tool_schema_revision": "work-artifact-office@15",
     "tools": [
       {
         "id": "work_artifact_inspect"
@@ -257,7 +257,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.spreadsheet@1",
     "qualification": "office-spreadsheet-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@14",
+    "tool_schema_revision": "work-artifact-office@15",
     "tools": [
       {
         "id": "work_artifact_inspect"

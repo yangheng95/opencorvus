@@ -1,0 +1,24 @@
+{
+  "success": true,
+  "data": {
+    "results": [
+      {
+        "index": 0,
+        "success": true,
+        "output": "Updated /slide[3]: notes=LF: A\nB\n\nCRLF: C\nD\nCR: E\tTab / literal \\n / 中文 < > &"
+      },
+      {
+        "index": 1,
+        "success": true,
+        "output": "Updated /slide[3]/notes: lang=zh-CN"
+      }
+    ],
+    "summary": {
+      "total": 2,
+      "executed": 2,
+      "succeeded": 2,
+      "failed": 0,
+      "skipped": 0
+    }
+  }
+}

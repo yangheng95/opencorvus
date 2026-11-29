@@ -23,6 +23,14 @@ qualified.
   attachments, connected tools, or cited research.
 - Do not invent metrics, quotes, logos, or source claims.
 - Supply a safe basename ending in `.pptx` and all ordered slides in one call.
+- Each slide may supply `notes` as plain text, up to 50000 characters, stored as
+  real PowerPoint speaker notes in the authoring locale. Keep notes separate
+  from the visible slide elements. CRLF and CR become LF; blank lines, tabs,
+  literal backslashes and XML-safe characters remain source text.
+- Inspect and validate return the actual source `notes` array in slide order;
+  an empty entry means that page has no note text. Delivery reads notes from
+  the final validated PPTX for the existing page-by-page Speaker notes view
+  and Markdown export; no separate notes input is supplied to deliver.
 - Inspect reads the actual editable file and returns its native presentation,
   slides and elements in `content.data.results`. Element `path`, `text` and
   `format` include the identifiers used by validation, actual geometry and

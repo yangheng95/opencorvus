@@ -1,0 +1,6 @@
+LF: A
+B
+
+CRLF: C
+D
+CR: E	Tab / literal \n / 中文 < > &

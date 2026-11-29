@@ -1,0 +1,49 @@
+{
+  "status": "observed_capability_gap_with_preserved_capacity_attention",
+  "originalMessages": 23,
+  "finalMessages": 26,
+  "oldPrefix": "all23 complete raw objects exact",
+  "newTools": [
+    "skill"
+  ],
+  "modelAnswer": "native author and source-to-page note support unavailable; checked against actual code/native evidence separately",
+  "newUserMessageID": "msg_c5950b7b-dbd9-47f5-bfdd-18a86fefdb46",
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "capacityContract": "candidate over10000token branch settles exact lease and retains original document/coverage/pending input; not a scheduling or lost-data failure",
+  "unchangedMemoryRows": 28,
+  "expectedNorthDocumentChanges": [
+    {
+      "table": "memory_file",
+      "id": "mem_hZHzrD4GgaH44pwbhxK8",
+      "fields": [
+        "time_updated"
+      ]
+    },
+    {
+      "table": "memory_chunk",
+      "id": "mck_hcb3PJs66SrLyAgzCiwS",
+      "fields": [
+        "content",
+        "time_updated"
+      ]
+    }
+  ],
+  "addedPendingRows": {
+    "file": "mem_hHNaIcjdL3NlfsYxeDK1",
+    "chunk": "mck_hdQudRsdg9y9GHnToNKA",
+    "exactNaturalInput": true
+  },
+  "finalMemoryRows": 32,
+  "modelStreams": 5,
+  "canonicalResources": 13,
+  "nativeDownloads": 18,
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "oldPresentationArtifact": "exact payload and downloads"
+}

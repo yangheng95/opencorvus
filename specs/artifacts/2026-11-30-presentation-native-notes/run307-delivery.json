@@ -1,0 +1,95 @@
+{
+  "artifactID": "art_g0VcPC5md001B4TdPA5u",
+  "source": {
+    "sha": "ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 24509,
+    "filename": "北仓接手讲解稿.pptx"
+  },
+  "renders": [
+    {
+      "sha": "28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1.png",
+      "mime": "image/png",
+      "size": 113929,
+      "filename": "slide-1.png"
+    },
+    {
+      "sha": "8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638.png",
+      "mime": "image/png",
+      "size": 125700,
+      "filename": "slide-2.png"
+    },
+    {
+      "sha": "c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4.png",
+      "mime": "image/png",
+      "size": 163118,
+      "filename": "slide-3.png"
+    },
+    {
+      "sha": "e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77.png",
+      "mime": "image/png",
+      "size": 129784,
+      "filename": "slide-4.png"
+    }
+  ],
+  "notes": [
+    "这份讲解稿面向刚接手的同事，目的是把既有阅读路径、工具口径和补证要求讲清楚，而不是提供新的业务结论。内容依据已交付的四页简报、接手阅读指南及项目说明整理。本次没有执行当前核对或测试，也没有重新验证当前输入。请特别区分资料整理、历史运行回执和当前输入通过这三件事；历史回执不能代替本次核对，更不能代替真实原始凭据。未知的日期、金额、币种、成本和利润均不推定。",
+    "接手时建议按三步推进。第一步沿阅读指南打开已有流程图，分清全部校验通过后的成功路径和金额错误出口。第二步阅读项目说明的输入和结果、统计边界章节，确认记录数、原始类型与带符号净额的含义。第三步再读运行和错误约定，了解项目根目录、标准库环境及避免字节码缓存的参数，同时准备退出码、标准输出和标准错误的记录方式。这是阅读与准备顺序，不表示本次已经执行命令或完成任何补证。",
+    "输入须为规定编码的逗号分隔文件，必需表头各出现一次。金额去除首尾空白后必须是有限十进制数，空值和非法值不能填零。退款保留源金额符号，零金额仍计一条；状态不参与筛选，记录也不按编号去重。净额先精确累加，再按规定舍入。全部通过才输出成功结果；金额错误走标准错误出口并退出二，不输出部分汇总。定位时使用字段名和记录起始物理行号，前方空行及引号内换行也须计入。",
+    "接手记录应把阅读完成情况、当前输入及版本、错误字段和行号、原始凭据位置及后续跟进安排分开留存，未确认的项目保持待填，不虚构日期、人员或承诺。遇到金额错误，要先取得能够核实真实原始金额与符号的记录或凭据，不能猜金额或自动补零。后续由获授权人员处理并重新核对，每条命令分别保留退出码、标准输出和标准错误。测试回执与业务核对结果分开记录，本讲解稿不表示补证完成或当前输入已经通过。"
+  ],
+  "final_validation_receipt": {
+    "sha": "0c917468ea9c634ce4ccde7a1886990b40f003b69b33d7b8744131631448e04c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/0c917468ea9c634ce4ccde7a1886990b40f003b69b33d7b8744131631448e04c.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1389,
+    "filename": "work-artifact-validation-receipt.json"
+  },
+  "final_validation_receipt_payload": {
+    "schema_version": 1,
+    "profile": "office.presentation@1",
+    "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80.pptx",
+    "source_sha": "ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "resource_usage": {
+      "input_bytes": 24509,
+      "runtime_output_bytes": 52121,
+      "render_bytes": 532531,
+      "wall_clock_ms": 11872
+    },
+    "renders": [
+      {
+        "slide": 1,
+        "sha": "28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1.png"
+      },
+      {
+        "slide": 2,
+        "sha": "8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638.png"
+      },
+      {
+        "slide": 3,
+        "sha": "c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4.png"
+      },
+      {
+        "slide": 4,
+        "sha": "e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77.png"
+      }
+    ]
+  },
+  "next": "A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact.",
+  "fidelity": "OfficeCLI v1.0.158 package validation and local browser rendering of its HTML; Microsoft PowerPoint pixel fidelity is not claimed."
+}

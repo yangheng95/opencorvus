@@ -96,11 +96,17 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         "image/png",
         "qualification-picture.png",
       )
+      const expectedNotes = [
+        "第1页讲解｜中文与 Latin。\n\n保留制表符\t与字面 \\n，特殊字符 < > &。\n最后一行。",
+        "",
+        "第3页讲解：保留退款 −4.85 与零金额 0.00。\n历史回执不等于当前输入通过。",
+      ]
       const authored = await tools.author.init().then((tool) => tool.execute({
         profile: "office.presentation@1", filename: "演示资格验证.pptx", locale: "en-US", aspect_ratio: "16:9",
         slides: [{
           title: "Packaged qualification",
           background: "#FFFFFF",
+          notes: "第1页讲解｜中文与 Latin。\r\n\r\n保留制表符\t与字面 \\n，特殊字符 < > &。\r最后一行。",
           elements: [{
             kind: "chart", x: 2, y: 2, width: 29, height: 14, chart_type: "column",
             title: "Qualified values", categories: ["A", "B"],
@@ -117,6 +123,14 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
             kind: "shape", x: 2, y: 16.3, width: 29, height: 2.25, geometry: "rect",
             fill: "none", text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", font_size: 18,
           }],
+        }, {
+          title: "Plain notes page", background: "#FFFFFF", notes: "",
+          elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
+            text: "A slide with an empty speaker-notes value.", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
+        }, {
+          title: "Chinese notes page", background: "#FFFFFF", notes: expectedNotes[2],
+          elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
+            text: "中文讲解与 source identity", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
         }],
       }, context))
       const source = JSON.parse(authored.output).source as { url: string; sha: string; filename: string }
@@ -150,10 +164,28 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       )
       expect(inspection.content).toMatchObject({
         success: true,
-        data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 1,
+        data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 3,
           format: { slideWidth: "960pt", slideHeight: "540pt" },
-          children: [{ path: "/slide[1]", type: "slide", childCount: 4 }] }] },
+          children: [
+            { path: "/slide[1]", type: "slide", childCount: 4 },
+            { path: "/slide[2]", type: "slide", childCount: 1 },
+            { path: "/slide[3]", type: "slide", childCount: 1 },
+          ] }] },
       })
+      expect(inspection.notes).toEqual(expectedNotes)
+      const nativeNotes = []
+      for (const slide of [1, 3]) {
+        const result = await dependencies.runOfficeCli({
+          executionAuthority: authority, args: ["get", sourcePath, "/slide[" + slide + "]/notes", "--json"],
+          cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+        })
+        const note = JSON.parse(result.stdout.toString()).data.results[0]
+        nativeNotes.push({ code: result.code, text: note.text, lang: note.format.lang })
+      }
+      expect(nativeNotes).toEqual([
+        { code: 0, text: expectedNotes[0], lang: "en-US" },
+        { code: 0, text: expectedNotes[2], lang: "en-US" },
+      ])
       const elements = inspection.content.data.results[0].children[0].children as Array<{
         path: string; type: string; text: string; format: Record<string, unknown>
       }>
@@ -169,6 +201,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       expect(await fs.readFile(sourcePath)).toEqual(originalSource)
       const validated = await tools.validate.init().then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
       const validation = JSON.parse(validated.output)
+      expect(validation.notes).toEqual(expectedNotes)
       let unpublishedReceiptError: unknown
       try {
         await requireWorkArtifactValidationAuthority({
@@ -206,7 +239,11 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         profile: "office.presentation@1", title: "Packaged qualification", source_url: source.url,
         validation_receipt_url: validation.validation_receipt.url,
         validation_receipt_sha: validation.validation_receipt.sha,
-        slides: [{ slide: 1, title: "Packaged qualification", markdown: "Real packaged runtime evidence." }],
+        slides: [
+          { slide: 1, title: "Packaged qualification", markdown: "Real packaged runtime evidence." },
+          { slide: 2, title: "Plain notes page", markdown: "An empty speaker-notes value." },
+          { slide: 3, title: "Chinese notes page", markdown: "Actual native speaker notes." },
+        ],
       }, context))
       await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: Date.now() }, finish: "tool-calls" })
       expect({ authored: source.filename, delivered: JSON.parse(delivered.output).source.filename }).toEqual({
@@ -220,7 +257,11 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         })?.payload,
       ).toMatchObject({
         renderer: "presentation@1",
-        slides: [{ title: "Packaged qualification", imageAlt: "Packaged qualification" }],
+        slides: [
+          { title: "Packaged qualification", imageAlt: "Packaged qualification", notes: expectedNotes[0] },
+          { title: "Plain notes page", imageAlt: "Plain notes page", notes: "" },
+          { title: "Chinese notes page", imageAlt: "Chinese notes page", notes: expectedNotes[2] },
+        ],
       })
       expect({
         sourceSha: source.sha,
@@ -231,7 +272,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         display: delivered.display?.[0]?.type,
       }).toEqual({
         sourceSha: source.sha, inspectedSha: source.sha, deliveredSha: source.sha,
-        receiptDigest: validation.validation_receipt.sha, attachments: 3, display: "interactive-artifact",
+        receiptDigest: validation.validation_receipt.sha, attachments: 5, display: "interactive-artifact",
       })
     },
   })

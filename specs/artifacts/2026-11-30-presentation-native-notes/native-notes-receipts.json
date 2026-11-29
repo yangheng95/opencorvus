@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "runtime": {
+    "id": "officecli",
+    "label": "OfficeCLI v1.0.158",
+    "lockRevision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+    "version": "1.0.158",
+    "packageSha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+  },
+  "receipts": [
+    {
+      "name": "notes-set",
+      "exit": 0,
+      "bytes": 360
+    },
+    {
+      "name": "notes-get-root",
+      "exit": 0,
+      "bytes": 76311
+    },
+    {
+      "name": "notes-get-page1",
+      "exit": 0,
+      "bytes": 574
+    }
+  ],
+  "originalSourceBytes": 17042,
+  "originalSourceUnchanged": true
+}

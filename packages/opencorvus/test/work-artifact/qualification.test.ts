@@ -125,6 +125,13 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           if (input.args[0] === "view" && input.args[2] === "html") {
             return { code: 0, stdout: renderHtml, stderr: Buffer.alloc(0) }
           }
+          if (input.args[0] === "query") {
+            return {
+              code: 0,
+              stdout: Buffer.from(JSON.stringify({ success: true, data: { matches: 0, results: [] } })),
+              stderr: Buffer.alloc(0),
+            }
+          }
           if (input.args[0] === "get") {
             return {
               code: 0,
@@ -199,6 +206,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 1,
           children: [{ path: "/slide[1]", type: "slide", childCount: 0, children: [] }] }] },
       })
+      expect(JSON.parse(inspected.output).notes).toEqual([""])
       const validation = await tools.validate
         .init()
         .then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
@@ -292,11 +300,14 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           "create qualification.pptx --type",
           "batch qualification.pptx --input",
           "get candidate.pptx /",
+          "query candidate.pptx notes",
           "validate qualification.pptx --json",
           "view qualification.pptx issues",
+          "query qualification.pptx notes",
           "view qualification.pptx html",
           "validate qualification.pptx --json",
           "view qualification.pptx issues",
+          "query qualification.pptx notes",
           "view qualification.pptx html",
         ],
       })

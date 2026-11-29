@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [PPTX原生讲者备注](2026-11-30-presentation-native-notes.md)
 - [Markdown宽表阅读密度](2026-11-30-markdown-table-density.md)
 - [北仓接手简报真实交付](2026-11-30-handoff-presentation-delivery.md)
 - [PDF内联阅读密度](2026-11-30-pdf-inline-reading-density.md)

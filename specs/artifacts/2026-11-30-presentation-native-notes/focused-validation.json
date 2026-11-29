@@ -1,0 +1,77 @@
+{
+  "qualification": {
+    "originalExec": 44274,
+    "actualJoin": "39163b",
+    "actualExit": 0,
+    "tests": 19,
+    "assertions": 38
+  },
+  "nativeMixedNotes": {
+    "originalExec": 7529,
+    "actualJoin": "c20714",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 13,
+    "seconds": 58.83
+  },
+  "backendTypecheck": {
+    "originalExec": 7706,
+    "actualJoin": "a2a618",
+    "actualExit": 0
+  },
+  "profileCatalog": {
+    "receipt": "fdf84b",
+    "actualExit": 0
+  },
+  "documents": {
+    "receipt": "1b0d8d",
+    "operations": 354,
+    "groups": 26,
+    "currentArchitecture": 20
+  },
+  "initialFixtureFailure": {
+    "originalExec": 81276,
+    "actualJoin": "d98283",
+    "actualExit": 1,
+    "root": "two new text samples omitted required color; corrected samples, retained product schema"
+  },
+  "UI": "existing delivered main-DIsO9T78.js2675765bytes; no UI source change or UI automated test",
+  "status": "passed_focused_native_and_real_business_desktop_acceptance",
+  "nativeLifecycleFinal": {
+    "originalExec": 56428,
+    "actualJoin": "dfbf9d",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 13,
+    "seconds": 60.44,
+    "scope": "three pages, two nonempty notes plus explicit empty note, native source language, CR/CRLF canonicalization, LF blank lines,tab,literal backslash,XML characters,inspect/validate/final published notes and original geometry"
+  },
+  "independentNativeRead": {
+    "receipt": "f05b7f",
+    "actualExit": 0,
+    "operations": 5,
+    "notes": 4,
+    "language": "zh-CN",
+    "sourceBytes": 24509
+  },
+  "realTask": {
+    "model": "openai/gpt-6.1-sol",
+    "streams": 27,
+    "completed": true,
+    "authors": 2,
+    "finalArtifact": "art_g0VcPC5md001B4TdPA5u",
+    "nativeNotes": 4,
+    "noteLengths": [
+      178,
+      182,
+      176,
+      187
+    ]
+  },
+  "nativeDownloads": {
+    "PPTX": 24509,
+    "Markdown": 2864,
+    "originalIdentity": "exact",
+    "notes": "all four full strings in original order"
+  }
+}

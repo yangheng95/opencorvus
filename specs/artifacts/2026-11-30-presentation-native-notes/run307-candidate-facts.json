@@ -1,0 +1,180 @@
+{
+  "status": "passed_actual_delivery_downloads_and_protection",
+  "messages": 46,
+  "oldPrefix": "26 complete objects exact",
+  "tools": [
+    {
+      "name": "skill",
+      "state": "completed"
+    },
+    {
+      "name": "skill",
+      "state": "completed"
+    },
+    {
+      "name": "skill",
+      "state": "completed"
+    },
+    {
+      "name": "skill",
+      "state": "completed"
+    },
+    {
+      "name": "read",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_inspect",
+      "state": "completed"
+    },
+    {
+      "name": "read",
+      "state": "completed"
+    },
+    {
+      "name": "read",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_author",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_inspect",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_validate",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_author",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_inspect",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_validate",
+      "state": "completed"
+    },
+    {
+      "name": "skill",
+      "state": "completed"
+    },
+    {
+      "name": "bash",
+      "state": "completed"
+    },
+    {
+      "name": "work_artifact_deliver",
+      "state": "completed"
+    },
+    {
+      "name": "RetainCompactionUserText",
+      "state": "completed"
+    },
+    {
+      "name": "ReadCompactionEvidence",
+      "state": "completed"
+    },
+    {
+      "name": "ReadCompactionEvidence",
+      "state": "completed"
+    },
+    {
+      "name": "ReadCompactionEvidence",
+      "state": "completed"
+    }
+  ],
+  "artifactID": "art_g0VcPC5md001B4TdPA5u",
+  "source": {
+    "sha": "ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ccc8aec9d83c733eeb17bfab719f13e789f75e5b06e5cada2017e24ddf522c80.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 24509,
+    "filename": "北仓接手讲解稿.pptx"
+  },
+  "renders": [
+    {
+      "sha": "28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/28777ae46827fafa569224c9655bb6a27991da6e51353fbf8c5e36d4d32e05e1.png",
+      "mime": "image/png",
+      "size": 113929,
+      "filename": "slide-1.png"
+    },
+    {
+      "sha": "8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/8b17485cffc956631a0c508f67d6d3c688fe07ba0c48e5257ec9d8a514fcd638.png",
+      "mime": "image/png",
+      "size": 125700,
+      "filename": "slide-2.png"
+    },
+    {
+      "sha": "c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c0eba6bcb60a6f59dec1ae6fa8ca5717c6cf21af59470416e75b7531eac74eb4.png",
+      "mime": "image/png",
+      "size": 163118,
+      "filename": "slide-3.png"
+    },
+    {
+      "sha": "e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/e1d7ccc38a7374b1165acf9952015f74a7c07351ad87e8a4a427ccfc2ca9fa77.png",
+      "mime": "image/png",
+      "size": 129784,
+      "filename": "slide-4.png"
+    }
+  ],
+  "noteLengths": [
+    178,
+    182,
+    176,
+    187
+  ],
+  "sourceNotes": "author/inspect/validate/deliver/public payload and downloaded Markdown agree; independent native read still required",
+  "nativeDownloads": [
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手讲解稿.pptx",
+      "filename": "北仓接手讲解稿.pptx",
+      "bytes": 24509
+    },
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手讲解稿｜含原件讲者备注.md",
+      "filename": "北仓接手讲解稿｜含原件讲者备注.md",
+      "bytes": 2864
+    }
+  ],
+  "oldNativeDownloads": 18,
+  "oldCanonicalResources": 13,
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "capacity_reached",
+    "pendingCount": 2,
+    "droppedPendingCount": 0
+  },
+  "oldMemoryRowsExact": 30,
+  "expectedMainDocumentChanges": [
+    {
+      "table": "memory_file",
+      "id": "mem_hZHzrD4GgaH44pwbhxK8",
+      "fields": [
+        "time_updated"
+      ]
+    },
+    {
+      "table": "memory_chunk",
+      "id": "mck_hcb3PJs66SrLyAgzCiwS",
+      "fields": [
+        "content",
+        "time_updated"
+      ]
+    }
+  ],
+  "currentMemoryRows": 34,
+  "coverage": "123 exact original IDs; original pending and new natural input retained, no organizer lease",
+  "newUserMessageID": "msg_9f630d9f-ec57-41c4-87ca-f7de075f8054"
+}

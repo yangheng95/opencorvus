@@ -1,0 +1,26 @@
+{
+  "observations": [
+    {
+      "requestIndex": 18,
+      "callID": "call_cxXc46V18iQHa0rj4xhPlfTd",
+      "tool": "work_artifact_validate",
+      "textParts": 1,
+      "actualModelImageInputs": 4
+    },
+    {
+      "requestIndex": 19,
+      "callID": "call_cxXc46V18iQHa0rj4xhPlfTd",
+      "tool": "work_artifact_validate",
+      "textParts": 1,
+      "actualModelImageInputs": 4
+    },
+    {
+      "requestIndex": 20,
+      "callID": "call_cxXc46V18iQHa0rj4xhPlfTd",
+      "tool": "work_artifact_validate",
+      "textParts": 1,
+      "actualModelImageInputs": 4
+    }
+  ],
+  "boundary": "Counts actual Provider request input_image content blocks from final validation tool result; no inference from model self-report."
+}

@@ -1,0 +1,33 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 0.20s
+[1/1] START test/work-artifact/qualification.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) canonical validation receipt authorizes a fresh delivery revalidation [40454.76ms]
+(pass) PPTX parser supervision maps its wall-clock budget to a bounded error [115.96ms]
+(pass) PPTX inspection accepts the pinned OfficeCLI chart part closure [6019.13ms]
+(pass) xlsx inspection accepts native dynamic-array metadata [5888.46ms]
+(pass) xlsx dynamic-array inspection maps entity declarations and external relationships to explicit errors [12139.39ms]
+(pass) embedded inspection accepts native dynamic-array metadata [5756.61ms]
+(pass) embedded dynamic-array inspection maps entity declarations and external relationships to explicit errors [11594.53ms]
+(pass) PPTX inspection maps corrupt, macro, and external relationship inputs to explicit errors [12107.98ms]
+(pass) PPTX inspection bounds actual highly-compressed output instead of trusting directory sizes [6097.23ms]
+(pass) PPTX inspection recursively rejects executable content in a chart workbook [5894.58ms]
+(pass) pinned runtime download bounds a chunked body before buffering the overrun [2.39ms]
+(pass) canonical attachment reads reject same-size digest tampering before Work Artifact parsing [1098.78ms]
+(pass) canonical attachment reads reject metadata-sized over-limit input before allocating its body [1412.67ms]
+(pass) target package manifest binds binary architecture, digests, and deterministic file kinds [75.29ms]
+(pass) container package smoke checks the unified Work Artifact lock and complete OfficeCLI notices [0.68ms]
+(pass) POSIX manifest and archive contracts preserve executable 0755 and data 0644 [1.23ms]
+(pass) Windows archive path validation maps reserved and normalized-collision names to explicit errors [0.28ms]
+(pass) Windows Work Artifact directory grants a non-inherited private ACL to the current user [149.60ms]
+(pass) process runner enforces wall-clock and combined output limits independently of activity [222.35ms]
+
+ 19 pass
+ 0 fail
+ 38 expect() calls
+Ran 19 tests across 1 file. [112.67s]
+[1/1] DONE test/work-artifact/qualification.test.ts exit=0 duration=113.38s

@@ -1,0 +1,27 @@
+[
+  {
+    "name": "native-candidate-query",
+    "exitCode": 0,
+    "outputBytes": 5253
+  },
+  {
+    "name": "native-candidate-notes-1",
+    "exitCode": 0,
+    "outputBytes": 1390
+  },
+  {
+    "name": "native-candidate-notes-2",
+    "exitCode": 0,
+    "outputBytes": 1414
+  },
+  {
+    "name": "native-candidate-notes-3",
+    "exitCode": 0,
+    "outputBytes": 1378
+  },
+  {
+    "name": "native-candidate-notes-4",
+    "exitCode": 0,
+    "outputBytes": 1444
+  }
+]

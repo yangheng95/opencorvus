@@ -1,0 +1,37 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run306-task-start.jpg",
+    "run306-native-notes-capability-gap.jpg"
+  ],
+  "candidateInput": [
+    "run307-task-start.jpg"
+  ],
+  "finalAccepted": [
+    "run307-slide1-expanded.jpg",
+    "run307-slide1-notes.jpg",
+    "run307-slide2-notes.jpg",
+    "run307-slide3-notes.jpg",
+    "run307-slide4-notes.jpg",
+    "run307-slide4-notes-hidden.jpg",
+    "run307-slide4-inline.jpg"
+  ],
+  "supplemental": [
+    "run307-native-downloads-completed.jpg"
+  ],
+  "excludedPrivateFrames": {
+    "run307-slide1-inline.jpg": "scroll still showing earlier compaction; not slide acceptance",
+    "run307-task-current.jpg": "completion text and compaction instead of target artwork; not slide acceptance"
+  },
+  "observations": [
+    "Four actual source-derived slide bodies and four per-page notes personally viewed; source references, signed refund/zero/counting and error exits remain explicit.",
+    "Expanded notes panel shows complete separate text while preview remains readable; switching by next button and Right key changes source-derived corresponding note.",
+    "Disabling notes restores large body preview; closing expanded view preserves fourth-page position inline.",
+    "Actual native PPTX and Markdown download menu actions completed; independently compared original source bytes and four exact ordered note strings."
+  ],
+  "limits": [
+    "Desktop only; no UI automation added, modified or run.",
+    "No Microsoft PowerPoint application rendering/fidelity claim; pinned OfficeCLI1.0.158 and actual local-browser derived previews.",
+    "Three-page native lifecycle and four-page business case qualified; no claim of maximum40-page/full-rich-notes qualification."
+  ]
+}

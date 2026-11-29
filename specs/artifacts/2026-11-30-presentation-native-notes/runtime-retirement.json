@@ -1,0 +1,51 @@
+{
+  "status": "passed",
+  "runs": {
+    "run306": {
+      "originalExec": 91018,
+      "actualJoin": "62e0e9",
+      "actualExit": 0
+    },
+    "run307": {
+      "originalExec": 8680,
+      "actualJoin": "91dbab",
+      "actualExit": 0
+    }
+  },
+  "modelStreams": 32,
+  "baselineStreams": 5,
+  "candidateStreams": 27,
+  "model": "gpt-6.1-sol",
+  "allStreaming": true,
+  "allReaders": "settled EOF",
+  "pairedCredentialsAndCataloguesRemoved": true,
+  "portsRetired": [
+    51472,
+    50774
+  ],
+  "tabsRetired": true,
+  "presentationMessages": 46,
+  "baselinePrefix": 26,
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "oldPresentationArtifact": 1,
+  "primaryFiles": 23,
+  "completedTaskRows": 23,
+  "projectOutputs": 5,
+  "oldNativeDownloads": 18,
+  "newNativeDownloads": 2,
+  "oldCanonicalResources": 13,
+  "newDeliveredSourceAndRenders": 5,
+  "referencePDFs": 2,
+  "currentMemoryRows": 34,
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "capacity_reached",
+    "pendingCount": 2,
+    "droppedPendingCount": 0
+  },
+  "pendingInputContract": "Both natural user inputs retained, original markdown/revision/123 coverage unchanged, exact lease settled; no dropped/ignored/cleared input."
+}

@@ -1,0 +1,254 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 447
+    },
+    {
+      "name": "run306-baseline-facts.json",
+      "bytes": 1483
+    },
+    {
+      "name": "run306-gap-answer.md",
+      "bytes": 992
+    },
+    {
+      "name": "run307-candidate-facts.json",
+      "bytes": 4857
+    },
+    {
+      "name": "run307-delivery.json",
+      "bytes": 6749
+    },
+    {
+      "name": "native-candidate-facts.json",
+      "bytes": 451
+    },
+    {
+      "name": "native-candidate-receipts.json",
+      "bytes": 461
+    },
+    {
+      "name": "native-candidate-query.json",
+      "bytes": 5253
+    },
+    {
+      "name": "native-candidate-notes-1.json",
+      "bytes": 1390
+    },
+    {
+      "name": "native-candidate-notes-2.json",
+      "bytes": 1414
+    },
+    {
+      "name": "native-candidate-notes-3.json",
+      "bytes": 1378
+    },
+    {
+      "name": "native-candidate-notes-4.json",
+      "bytes": 1444
+    },
+    {
+      "name": "native-notes-current-package-check.json",
+      "bytes": 170
+    },
+    {
+      "name": "native-notes-normalization-facts.json",
+      "bytes": 391
+    },
+    {
+      "name": "native-notes-receipts.json",
+      "bytes": 630
+    },
+    {
+      "name": "native-notes-qualification-receipts.json",
+      "bytes": 704
+    },
+    {
+      "name": "native-notes-normalized-expected.txt",
+      "bytes": 56
+    },
+    {
+      "name": "notes-query-empty.json",
+      "bytes": 82
+    },
+    {
+      "name": "notes-batch-normalized-set.json",
+      "bytes": 497
+    },
+    {
+      "name": "notes-get-batch-normalized-page3.json",
+      "bytes": 448
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 2049
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1316
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1770
+    },
+    {
+      "name": "run307-model-render-input-facts.json",
+      "bytes": 752
+    },
+    {
+      "name": "run307-before-ui-facts.json",
+      "bytes": 954
+    },
+    {
+      "name": "facts-run306.json",
+      "bytes": 192
+    },
+    {
+      "name": "facts-run307.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run307.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run307.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run306.json",
+      "bytes": 1604
+    },
+    {
+      "name": "stream-facts-run307.json",
+      "bytes": 6204
+    },
+    {
+      "name": "run306-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run307-original-handle.json",
+      "bytes": 77
+    },
+    {
+      "name": "qualification-tests.txt",
+      "bytes": 2444
+    },
+    {
+      "name": "native-lifecycle-tests-initial-input-error.txt",
+      "bytes": 3954
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 455
+    },
+    {
+      "name": "backend-typecheck.txt",
+      "bytes": 75
+    },
+    {
+      "name": "profile-catalog-check.txt",
+      "bytes": 915
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 6985
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "native-candidate-notes.ts",
+      "bytes": 2393
+    },
+    {
+      "name": "finish.py",
+      "bytes": 15039
+    },
+    {
+      "name": "run307-final-source.pptx",
+      "bytes": 24509
+    },
+    {
+      "name": "run307-downloaded-notes.md",
+      "bytes": 2864
+    },
+    {
+      "name": "run307-final-slide-1.png",
+      "bytes": 113929
+    },
+    {
+      "name": "run307-final-slide-2.png",
+      "bytes": 125700
+    },
+    {
+      "name": "run307-final-slide-3.png",
+      "bytes": 163118
+    },
+    {
+      "name": "run307-final-slide-4.png",
+      "bytes": 129784
+    },
+    {
+      "name": "run306-task-start.jpg",
+      "bytes": 195876
+    },
+    {
+      "name": "run306-native-notes-capability-gap.jpg",
+      "bytes": 204072
+    },
+    {
+      "name": "run307-task-start.jpg",
+      "bytes": 217441
+    },
+    {
+      "name": "run307-slide1-expanded.jpg",
+      "bytes": 162867
+    },
+    {
+      "name": "run307-slide1-notes.jpg",
+      "bytes": 163476
+    },
+    {
+      "name": "run307-slide2-notes.jpg",
+      "bytes": 169926
+    },
+    {
+      "name": "run307-slide3-notes.jpg",
+      "bytes": 185012
+    },
+    {
+      "name": "run307-slide4-notes.jpg",
+      "bytes": 175675
+    },
+    {
+      "name": "run307-slide4-notes-hidden.jpg",
+      "bytes": 178023
+    },
+    {
+      "name": "run307-slide4-inline.jpg",
+      "bytes": 212202
+    },
+    {
+      "name": "run307-native-downloads-completed.jpg",
+      "bytes": 175715
+    }
+  ],
+  "bytes": 2701827,
+  "identity": "each member compared directly with original scratch bytes"
+}

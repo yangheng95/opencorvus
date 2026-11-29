@@ -5,6 +5,7 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 export const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
 export const INTERACTIVE_ARTIFACT_MIN_HEIGHT = 180
 export const INTERACTIVE_ARTIFACT_MAX_HEIGHT = 720
+export const PRESENTATION_NOTES_MAX_CHARACTERS = 50_000
 
 const JsonScalar = z.union([z.string(), z.number().finite(), z.boolean(), z.null()])
 const JsonObject = z.record(z.string(), z.unknown())
@@ -239,7 +240,7 @@ const PresentationSlide = z
     id: StableID,
     title: z.string().trim().min(1).max(160),
     markdown: z.string().max(100_000),
-    notes: z.string().max(50_000).optional(),
+    notes: z.string().max(PRESENTATION_NOTES_MAX_CHARACTERS).optional(),
     image: InteractiveArtifactAttachment.optional(),
     imageAlt: z.string().trim().min(1).max(500).optional(),
   })

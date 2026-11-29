@@ -693,6 +693,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   返回实际原件content及既有包摘要；路径可直接定位原生检查问题，格式保留原生几何和字号。
   该读取沿同一profile剩余时间/输出预算与取消信号，未暴露任意命令或路径参数。
   三格式inspect均返回缩进JSON，超长正文仍通过既有Tool结果文件/read分页恢复。
+  PPTX每页可选notes纯文本与presentation@1共用50,000字符上限，XML1.0字符验证、CR/CRLF规范为LF，
+  由同一原生batch set slide notes写入，再set notes lang保留作者locale；原件query notes逐页读回后才保存附件。
+  原生备注页/母版/其关系及母版主题沿同一受限部件与公共包安全检查；不写自定义XML。
+  根get树不包含备注，inspect/validate通过唯一query notes读取实际完整页序notes数组，空正文页为明确空字符串。
+  作者、检查与校验共用PPTX累积输出/剩余时间runner；备注读取计入原120秒/80MiB预算。
+  最终delivery的notes取自重新校验的同一不可变PPTX，传入既有presentation@1页备注；deliver不接收第二份模型备注。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
@@ -741,7 +747,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@14；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@15；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，

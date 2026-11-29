@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "nativeOperation": "same batch set slide notes then set note language",
+  "normalizedNote": "LF: A\nB\n\nCRLF: C\nD\nCR: E\tTab / literal \\n / 中文 < > &",
+  "readback": "LF: A\nB\n\nCRLF: C\nD\nCR: E\tTab / literal \\n / 中文 < > &",
+  "language": "zh-CN",
+  "preserved": "LF blank line,tab,literal backslash+n,Chinese/Latin,XML special characters"
+}

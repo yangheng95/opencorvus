@@ -1,0 +1,130 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `release` profile [optimized] target(s) in 0.19s
+[1/1] START test/work-artifact/packaged-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+ 96 |           } catch (error) {
+ 97 |             if (error instanceof z.ZodError && toolInfo.formatValidationError) {
+ 98 |               throw new Error(toolInfo.formatValidationError(error), { cause: error })
+ 99 |             }
+100 |             const err = asError(error)
+101 |             throw new Error(
+                            ^
+error: The work_artifact_author tool was called with invalid arguments: [
+  {
+    "code": "invalid_union",
+    "errors": [
+      [
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [
+            "slides",
+            1,
+            "elements",
+            0,
+            "color"
+          ],
+          "message": "Invalid input: expected string, received undefined"
+        },
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [
+            "slides",
+            2,
+            "elements",
+            0,
+            "color"
+          ],
+          "message": "Invalid input: expected string, received undefined"
+        }
+      ],
+      [
+        {
+          "code": "invalid_union",
+          "errors": [],
+          "note": "No matching discriminator",
+          "discriminator": "profile",
+          "options": [
+            "office.document@1",
+            "office.spreadsheet@1"
+          ],
+          "path": [
+            "profile"
+          ],
+          "message": "Invalid discriminator value. Expected 'office.document@1' | 'office.spreadsheet@1'"
+        }
+      ]
+    ],
+    "path": [],
+    "message": "Invalid input"
+  }
+].
+Please rewrite the input so it satisfies the expected schema.
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:101:23)
+
+ZodError: [
+  {
+    "code": "invalid_union",
+    "errors": [
+      [
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [
+            "slides",
+            1,
+            "elements",
+            0,
+            "color"
+          ],
+          "message": "Invalid input: expected string, received undefined"
+        },
+        {
+          "expected": "string",
+          "code": "invalid_type",
+          "path": [
+            "slides",
+            2,
+            "elements",
+            0,
+            "color"
+          ],
+          "message": "Invalid input: expected string, received undefined"
+        }
+      ],
+      [
+        {
+          "code": "invalid_union",
+          "errors": [],
+          "note": "No matching discriminator",
+          "discriminator": "profile",
+          "options": [
+            "office.document@1",
+            "office.spreadsheet@1"
+          ],
+          "path": [
+            "profile"
+          ],
+          "message": "Invalid discriminator value. Expected 'office.document@1' | 'office.spreadsheet@1'"
+        }
+      ]
+    ],
+    "path": [],
+    "message": "Invalid input"
+  }
+]
+(fail) packaged Work Artifact runtime completes the production typed Tool lifecycle [4736.06ms]
+
+ 0 pass
+ 1 fail
+Ran 1 test across 1 file. [8.38s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\packaged-lifecycle.test.ts
+[1/1] DONE test/work-artifact/packaged-lifecycle.test.ts exit=1 duration=9.17s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\packaged-lifecycle.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-1M6jC3
+Physical/output settlement confirmed: true

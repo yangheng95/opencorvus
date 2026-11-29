@@ -6454,7 +6454,12 @@ original. Theme tokens style that native region, and expanded stages retain its
 Markdown tables inside authored slides inherit the stage's text size; the shared
 chat-table caption scale does not override presentation reading size.
 Render-backed PowerPoint slides contain the exact OfficeCLI image without a
-second semantic overlay. Canonical attachments referenced by a durable
+second semantic overlay. Work Artifact PPTX speaker notes come from the native
+notes query against the final revalidated editable source, in the same slide order.
+They use the existing plain-text notes region and Markdown export; an empty
+source note is an empty value. The shared source/presentation note limit is
+50,000 characters. Notes are independent of the raster slide image and are not
+a second model-supplied delivery field. Canonical attachments referenced by a durable
 `interactive_artifact.payload` are part of AttachmentStore's live-reference
 union, so startup sweep cannot delete review media that the artifact still
 owns.
