@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "promptContract": {
+    "chunk": "b11218",
+    "actualExit": 0,
+    "tests": 8,
+    "positiveAssertions": 21
+  },
+  "PPTXResultContract": {
+    "originalExec": 1311,
+    "actualJoin": "b9a520",
+    "actualExit": 0,
+    "selectedTests": 1,
+    "positiveAssertions": 4,
+    "filteredOut": 18,
+    "scope": "local fixture-backed delivery result/provenance; not native PPTX E2E"
+  },
+  "backendTypes": {
+    "originalExec": 66132,
+    "actualJoin": "9994d0",
+    "actualExit": 0
+  },
+  "documentation": {
+    "chunk": "80535b",
+    "actualExit": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "uiSourceChanged": false,
+  "uiAutomationRun": false
+}

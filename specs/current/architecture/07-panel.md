@@ -3969,6 +3969,13 @@ readers retain their actual media types; the browser still owns filesystem
 sanitizing, collisions and security checks.
 For native Office delivery cards, `InteractiveArtifactRecord.downloads` is a
 read projection of the exact producing display Part's completed Tool outcome.
+The successful `work_artifact_deliver` result's `artifactID` identifies the
+already-published inline delivery card, with its editable original download and
+format-specific review; DOCX/XLSX include the derived PDF on that same card.
+One shared prompt fragment describes that completed presentation in Chat/Work,
+the publisher/delivery tool descriptions and both successful delivery results'
+`next` field. A separately requested extra view or different content remains a
+normal published artifact; all real Tool/display Parts remain visible.
 The shared tool presentation registry maps all four `work_artifact_*` operations
 to localized action names. Author/deliver retain the real filename/title;
 inspect/validate show the localized format selected by the declared profile.

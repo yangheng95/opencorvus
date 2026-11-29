@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "messages": 53,
+  "old40Messages": "exact complete objects",
+  "allTools": "completed",
+  "tools": {
+    "skill": 2,
+    "read": 4,
+    "work_artifact_inspect": 2,
+    "work_artifact_author": 1,
+    "work_artifact_validate": 1,
+    "work_artifact_deliver": 1
+  },
+  "sourceTable": "all3 original header/cell columns and5 rows exact; fourth column5 native blanks",
+  "nativeReadback": "exact6 rows/19 original literal text cells",
+  "newPresentation": {
+    "artifactID": "art_g0VcOSBKI00hp7Jz0vhy",
+    "renderer": "file-preview@1",
+    "purpose": "final workbook delivery; editable original and derived PDF on same card",
+    "newCards": 1,
+    "downloads": 2
+  },
+  "sourceBytes": 5656,
+  "previewBytes": 483166,
+  "pages": 1,
+  "nativeDownloads": [
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手记录表.xlsx",
+      "filename": "北仓接手记录表.xlsx",
+      "bytes": 5656
+    },
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓接手记录表-preview.pdf",
+      "filename": "北仓接手记录表-preview.pdf",
+      "bytes": 483166
+    }
+  ],
+  "retainedNativeDownloads": 16,
+  "actualGuidance": {
+    "declarationRequests": 13,
+    "resultInputRequests": 3
+  },
+  "visual": "actual one-page spreadsheet and final existing-card explanation personally reviewed in two native screenshots",
+  "knownLimit": "project memory remains capacity_reached at revision117/token9937, pending1/dropped0; durable capacity attention separately investigated, not claimed idle"
+}

@@ -1,0 +1,38 @@
+{
+  "status": "passed_with_explicit_capacity_attention",
+  "run": {
+    "label": "run296",
+    "originalExec": 71366,
+    "actualJoin": "cca6ae",
+    "actualExit": 0,
+    "port": 62635,
+    "portRetired": true,
+    "pairedCredentialsRemoved": true,
+    "streams": 15
+  },
+  "modelStreams": 15,
+  "candidateMessages": 53,
+  "oldMessages": "exact all40 raw objects",
+  "oldNorthMessages": 113,
+  "protectedOldRows": 7531,
+  "protectedPrimaryFiles": 23,
+  "oldArtifacts": 102,
+  "newArtifactID": "art_g0VcOSBKI00hp7Jz0vhy",
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldCsvBytes": 59,
+  "projectDeliverables": 5,
+  "nativeDownloads": 16,
+  "protectedOfficeCanonicalResources": 8,
+  "screenshots": 2,
+  "memory": {
+    "revision": 117,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "capacity": "expected durable attention with released organizer lease; pending1 retained, not claimed idle",
+  "fourPackageInputsAndOctoberIndex": "exact original bytes",
+  "initialStatusRows": 177,
+  "schemaVersion": 15
+}

@@ -1,0 +1,71 @@
+{
+  "artifactID": "art_g0VcOSBKI00hp7Jz0vhy",
+  "source": {
+    "sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5656,
+    "filename": "北仓接手记录表.xlsx"
+  },
+  "preview": {
+    "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+    "mime": "application/pdf",
+    "size": 483166,
+    "filename": "北仓接手记录表-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png",
+      "mime": "image/png",
+      "size": 115320,
+      "filename": "xlsx-page-1.png"
+    }
+  ],
+  "final_validation_receipt": {
+    "sha": "5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1128,
+    "filename": "work-artifact-validation-receipt.json"
+  },
+  "final_validation_receipt_payload": {
+    "schema_version": 1,
+    "profile": "office.spreadsheet@1",
+    "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+    "source_sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "renderer": {
+      "id": "officecli-html-browser@1",
+      "version": "157.0.8103.38; xlsx-layout@1",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0"
+    },
+    "resource_usage": {
+      "input_bytes": 5656,
+      "runtime_output_bytes": 13311,
+      "render_bytes": 598486,
+      "wall_clock_ms": 10691
+    },
+    "renders": [
+      {
+        "page": 1,
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png",
+        "sha": "f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94"
+      }
+    ],
+    "preview": {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+      "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0"
+    }
+  },
+  "next": "A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact.",
+  "fidelity": "OfficeCLI package validation and local browser-derived review; Microsoft Office pixel fidelity is not claimed."
+}

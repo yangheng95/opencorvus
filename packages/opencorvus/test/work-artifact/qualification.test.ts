@@ -28,6 +28,7 @@ import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { Tool } from "../../src/tool/tool"
+import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "../../src/prompt/fragments/interactive-artifact-guidance"
 
 afterAll(async () => {
   await resetMemoryDatabase()
@@ -240,6 +241,10 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         ),
       )
       const deliveredOutput = JSON.parse(delivered.output)
+      expect({ next: deliveredOutput.next, display: delivered.display }).toEqual({
+        next: WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
+        display: [{ type: "interactive-artifact", artifactID: deliveredOutput.artifactID }],
+      })
       expect({
         authoredSourceSha: source.sha,
         inspectedSourceSha: JSON.parse(inspected.output).source.sha,

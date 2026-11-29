@@ -1,0 +1,193 @@
+{
+  "source": {
+    "sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 5656,
+    "filename": "北仓接手记录表.xlsx"
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "sheets": [
+        {
+          "name": "接手记录",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "检查项",
+                "B1": "动作或来源依据",
+                "C1": "完成记录（待填）",
+                "D1": "经办/日期"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "① 先看流程图",
+                "B2": "按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。",
+                "C2": "日期：________\n记录：________"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "② 再确认输入与口径",
+                "B3": "读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。",
+                "C3": "来源版本：____\n疑问：________"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "② 金额与统计准备",
+                "B4": "金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。",
+                "C4": "口径确认：____\n待确认：______"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "③ 最后准备后续操作",
+                "B5": "读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。",
+                "C5": "输入身份：____\n后续安排：____"
+              }
+            },
+            {
+              "row": 6,
+              "cells": {
+                "A6": "③ 金额异常与补证",
+                "B6": "按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。",
+                "C6": "行号/字段：___\n凭据/经办：___"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "检查项",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "动作或来源依据",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "完成记录（待填）",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "经办/日期",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "① 先看流程图",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "日期：________\n记录：________",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A3",
+              "value": "② 再确认输入与口径",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "来源版本：____\n疑问：________",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A4",
+              "value": "② 金额与统计准备",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "口径确认：____\n待确认：______",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A5",
+              "value": "③ 最后准备后续操作",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "输入身份：____\n后续安排：____",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A6",
+              "value": "③ 金额异常与补证",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B6",
+              "value": "按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C6",
+              "value": "行号/字段：___\n凭据/经办：___",
+              "type": "String",
+              "numberFormat": "General"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "inspection": {
+    "entryCount": 10,
+    "uncompressedBytes": 9982,
+    "sheetCount": 1
+  },
+  "profile": "office.spreadsheet@1",
+  "next": "Validate this exact source URL before delivery."
+}

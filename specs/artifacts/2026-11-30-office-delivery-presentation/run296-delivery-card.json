@@ -1,0 +1,27 @@
+{
+  "id": "art_g0VcOSBKI00hp7Jz0vhy",
+  "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+  "messageID": "msg_g0VcOS4e200DD8RJW18d",
+  "payload": {
+    "schemaVersion": "1",
+    "title": "北仓接手记录表",
+    "renderer": "file-preview@1",
+    "kind": "pdf",
+    "source": {
+      "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+      "mime": "application/pdf",
+      "size": 483166,
+      "filename": "北仓接手记录表-preview.pdf"
+    }
+  },
+  "downloads": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "filename": "北仓接手记录表.xlsx"
+    }
+  ],
+  "timeCreated": 1795981699510,
+  "timeUpdated": 1795981699510
+}

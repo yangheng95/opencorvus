@@ -1,0 +1,142 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 466
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 1570
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 745
+    },
+    {
+      "name": "capacity-attention-facts.json",
+      "bytes": 1091
+    },
+    {
+      "name": "protected-canonical-resource-facts.json",
+      "bytes": 1509
+    },
+    {
+      "name": "retained-canonical-resources.json",
+      "bytes": 3704
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 811
+    },
+    {
+      "name": "retained-native-downloads.json",
+      "bytes": 2662
+    },
+    {
+      "name": "run296-author-plan.json",
+      "bytes": 2287
+    },
+    {
+      "name": "run296-spreadsheet-inspect.json",
+      "bytes": 8027
+    },
+    {
+      "name": "run296-delivery-output.json",
+      "bytes": 3607
+    },
+    {
+      "name": "run296-delivery-card.json",
+      "bytes": 974
+    },
+    {
+      "name": "run296-delivery-resource-facts.json",
+      "bytes": 3086
+    },
+    {
+      "name": "run296-office-tools.json",
+      "bytes": 32777
+    },
+    {
+      "name": "run296-actual-guidance.json",
+      "bytes": 6995
+    },
+    {
+      "name": "run296-user-request.txt",
+      "bytes": 976
+    },
+    {
+      "name": "run296-final-answer.md",
+      "bytes": 1273
+    },
+    {
+      "name": "run296-source.xlsx",
+      "bytes": 5656
+    },
+    {
+      "name": "run296-preview.pdf",
+      "bytes": 483166
+    },
+    {
+      "name": "run296-render-page-1.png",
+      "bytes": 115320
+    },
+    {
+      "name": "run296-native-source.xlsx",
+      "bytes": 5656
+    },
+    {
+      "name": "run296-native-preview.pdf",
+      "bytes": 483166
+    },
+    {
+      "name": "run296-original-handle.json",
+      "bytes": 255
+    },
+    {
+      "name": "facts-run296.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run296.json",
+      "bytes": 14528
+    },
+    {
+      "name": "reference-facts-run296.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run296.json",
+      "bytes": 3696
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1096
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 6663
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7243
+    },
+    {
+      "name": "run296-record-fit-page.jpg",
+      "bytes": 178913
+    },
+    {
+      "name": "run296-record-fit-page.ax.txt",
+      "bytes": 56414
+    },
+    {
+      "name": "run296-delivery-and-capacity-notice.jpg",
+      "bytes": 179922
+    },
+    {
+      "name": "run296-delivery-and-capacity-notice.ax.txt",
+      "bytes": 56927
+    }
+  ],
+  "bytes": 1673902,
+  "identity": "every member compared to original scratch bytes"
+}

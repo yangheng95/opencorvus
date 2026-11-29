@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Office交付现成呈现语义](records/2026-11/2026-11-30-office-delivery-presentation.md)
 - [中文接手清单Office交付](records/2026-11/2026-11-30-handoff-office-checklist.md)
 - [接手阅读指南](records/2026-11/2026-11-30-handoff-reading-guide.md)
 - [正文附件图片呈现](records/2026-11/2026-11-30-markdown-stored-image-display.md)

@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92ecfb3f96f7d401a34d63a76a2295d4d0d47de761b492639c06038f03723fc4.docx",
+      "bytes": 7220,
+      "filename": "北仓接手核对清单.docx",
+      "httpStatus": 200,
+      "identity": "exact protected original"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5027f7a8d5eadf9fa8a11c85690efed9a24cb6ded027dcdcaabd1c2e582f8fb9.pdf",
+      "bytes": 101555,
+      "filename": "北仓接手核对清单-preview.pdf",
+      "httpStatus": 200,
+      "identity": "exact protected original"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05.docx",
+      "bytes": 7221,
+      "filename": "北仓接手核对清单（宽列版）.docx",
+      "httpStatus": 200,
+      "identity": "exact protected original"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/4a5477b40b6a1d844d461310cc9cc98c2a592285de5dd2f8309b85b6c29b1a09.pdf",
+      "bytes": 101587,
+      "filename": "北仓接手核对清单（宽列版）-preview.pdf",
+      "httpStatus": 200,
+      "identity": "exact protected original"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d598e7f62eb11a14d6affebb2d44f99e6daaa6b6e274865fd7af302560dc3000.png",
+      "bytes": 135168,
+      "filename": "docx-page-1.png",
+      "httpStatus": 200,
+      "identity": "exact protected original"
+    }
+  ]
+}

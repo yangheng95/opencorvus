@@ -1,0 +1,284 @@
+[
+  {
+    "id": "prt_g0VcORgVW00PKCDWnsli",
+    "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+    "messageID": "msg_g0VcOReBo00b510gGP4T",
+    "type": "tool",
+    "callID": "call_hiAkVUJtPnSGxLLB8WTx41MO",
+    "tool": "work_artifact_inspect",
+    "state": {
+      "status": "completed",
+      "input": {
+        "profile": "office.document@1",
+        "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05.docx"
+      },
+      "output": "{\n  \"source\": {\n    \"sha\": \"7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05.docx\",\n    \"mime\": \"application/vnd.openxmlformats-officedocument.wordprocessingml.document\",\n    \"size\": 7221,\n    \"filename\": \"北仓接手核对清单（宽列版）.docx\"\n  },\n  \"content\": {\n    \"success\": true,\n    \"data\": {\n      \"totalElements\": 6,\n      \"elements\": [\n        {\n          \"path\": \"/body/p[@paraId=00100000]\",\n          \"type\": \"paragraph\",\n          \"text\": \"北仓接手核对清单\"\n        },\n        {\n          \"path\": \"/body/p[@paraId=00100002]\",\n          \"type\": \"paragraph\",\n          \"text\": \"接手人：____________　日期：____________\\u000b用途：阅读与核对准备；完成记录由接手人填写，不代表输入已通过。\"\n        },\n        {\n          \"path\": \"/body/tbl[1]\",\n          \"type\": \"table\",\n          \"text\": \"[Table: 6 rows]\"\n        },\n        {\n          \"path\": \"/body/p[@paraId=0010003A]\",\n          \"type\": \"paragraph\",\n          \"text\": \"本次边界：仅整理清单，未执行核对或测试，未读取或验证当前 CSV；历史回执不作为当前输入已通过的证据，也不能替代原始金额凭据。\"\n        },\n        {\n          \"path\": \"/body/p[@paraId=0010003C]\",\n          \"type\": \"paragraph\",\n          \"text\": \"来源：handoff_reading_20261130/北仓接手阅读指南.md（三步阅读及补证约定）；reconciliation_tool/README.md（运行方式、输入和结果、统计边界和验收）。\"\n        }\n      ],\n      \"tables\": [\n        {\n          \"path\": \"/body/tbl[1]\",\n          \"columns\": 3,\n          \"columnWidthsTwips\": [\n            1800,\n            4904,\n            1600\n          ],\n          \"rows\": [\n            {\n              \"header\": true,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"检查项\",\n                \"动作或来源依据\",\n                \"完成记录（待填）\"\n              ]\n            },\n            {\n              \"header\": false,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"① 先看流程图\",\n                \"按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。\",\n                \"日期：________\\n记录：________\"\n              ]\n            },\n            {\n              \"header\": false,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"② 再确认输入与口径\",\n                \"读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。\",\n                \"来源版本：____\\n疑问：________\"\n              ]\n            },\n            {\n              \"header\": false,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"② 金额与统计准备\",\n                \"金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。\",\n                \"口径确认：____\\n待确认：______\"\n              ]\n            },\n            {\n              \"header\": false,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"③ 最后准备后续操作\",\n                \"读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。\",\n                \"输入身份：____\\n后续安排：____\"\n              ]\n            },\n            {\n              \"header\": false,\n              \"keepTogether\": true,\n              \"cells\": [\n                \"③ 金额异常与补证\",\n                \"按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。\",\n                \"行号/字段：___\\n凭据/经办：___\"\n              ]\n            }\n          ]\n        }\n      ],\n      \"paragraphs\": [\n        {\n          \"path\": \"/body/p[@paraId=00100000]\",\n          \"text\": \"北仓接手核对清单\",\n          \"pageBreakBefore\": false\n        },\n        {\n          \"path\": \"/body/p[@paraId=00100002]\",\n          \"text\": \"接手人：____________　日期：____________\\n用途：阅读与核对准备；完成记录由接手人填写，不代表输入已通过。\",\n          \"pageBreakBefore\": false\n        },\n        {\n          \"path\": \"/body/p[@paraId=0010003A]\",\n          \"text\": \"本次边界：仅整理清单，未执行核对或测试，未读取或验证当前 CSV；历史回执不作为当前输入已通过的证据，也不能替代原始金额凭据。\",\n          \"pageBreakBefore\": false\n        },\n        {\n          \"path\": \"/body/p[@paraId=0010003C]\",\n          \"text\": \"来源：handoff_reading_20261130/北仓接手阅读指南.md（三步阅读及补证约定）；reconciliation_tool/README.md（运行方式、输入和结果、统计边界和验收）。\",\n          \"pageBreakBefore\": false\n        }\n      ]\n    }\n  },\n  \"inspection\": {\n    \"entryCount\": 11,\n    \"uncompressedBytes\": 17884\n  },\n  \"profile\": \"office.document@1\",\n  \"next\": \"Validate this exact source URL before delivery.\"\n}",
+      "title": "Inspected 北仓接手核对清单（宽列版）.docx",
+      "metadata": {
+        "profile": "office.document@1",
+        "sourceSha": "7cfde94b7632f9e0de72118ec7e44f4f2602e5270d3fcc31d5bd36e2c1c87b05",
+        "entryCount": 11,
+        "uncompressedBytes": 17884,
+        "truncated": false
+      },
+      "time": {
+        "start": 1795981581042,
+        "end": 1795981594043
+      }
+    },
+    "metadata": {
+      "openai": {
+        "itemId": "fc_07cf2762faab93ee016b0c810ce33c87d08a66cdb91af22f1f"
+      }
+    },
+    "orderKey": "v1:0001795981583073:0000000000000031:0000000000000000:part:prt_g0VcORgVW00PKCDWnsli"
+  },
+  {
+    "id": "prt_g0VcORlq000d0GE0HSvk",
+    "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+    "messageID": "msg_g0VcORjvH00cbAVyeHj5",
+    "type": "tool",
+    "callID": "call_mwMANlPRnN1IFOizmSR32E42",
+    "tool": "work_artifact_author",
+    "state": {
+      "status": "completed",
+      "input": {
+        "profile": "office.spreadsheet@1",
+        "filename": "北仓接手记录表.xlsx",
+        "locale": "zh-CN",
+        "sheets": [
+          {
+            "name": "接手记录",
+            "columns": [
+              "检查项",
+              "动作或来源依据",
+              "完成记录（待填）",
+              "经办/日期"
+            ],
+            "rows": [
+              [
+                "① 先看流程图",
+                "按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。",
+                "日期：________\n记录：________",
+                null
+              ],
+              [
+                "② 再确认输入与口径",
+                "读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。",
+                "来源版本：____\n疑问：________",
+                null
+              ],
+              [
+                "② 金额与统计准备",
+                "金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。",
+                "口径确认：____\n待确认：______",
+                null
+              ],
+              [
+                "③ 最后准备后续操作",
+                "读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。",
+                "输入身份：____\n后续安排：____",
+                null
+              ],
+              [
+                "③ 金额异常与补证",
+                "按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。",
+                "行号/字段：___\n凭据/经办：___",
+                null
+              ]
+            ],
+            "column_widths": [
+              24,
+              80,
+              28,
+              22
+            ]
+          }
+        ]
+      },
+      "output": "{\"profile\":\"office.spreadsheet@1\",\"source\":{\"sha\":\"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\"mime\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\",\"size\":5656,\"filename\":\"北仓接手记录表.xlsx\"},\"next\":\"Inspect and validate this exact source URL. Review every returned render before delivery.\"}",
+      "title": "Authored 北仓接手记录表.xlsx",
+      "metadata": {
+        "profile": "office.spreadsheet@1",
+        "sourceSha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "truncated": false
+      },
+      "time": {
+        "start": 1795981601532,
+        "end": 1795981626865
+      }
+    },
+    "metadata": {
+      "openai": {
+        "itemId": "fc_03726379454ff2ce016b0c81215f0087d0a5596412eef68464"
+      }
+    },
+    "orderKey": "v1:0001795981611655:0000000000000031:0000000000000000:part:prt_g0VcORlq000d0GE0HSvk"
+  },
+  {
+    "id": "prt_g0VcORuHH006YurEXki8",
+    "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+    "messageID": "msg_g0VcORsTW008eXawmUa1",
+    "type": "tool",
+    "callID": "call_FGETZnQrc9n3vSmn5Griclfa",
+    "tool": "work_artifact_inspect",
+    "state": {
+      "status": "completed",
+      "input": {
+        "profile": "office.spreadsheet@1",
+        "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx"
+      },
+      "output": "{\n  \"source\": {\n    \"sha\": \"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\n    \"mime\": \"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\",\n    \"size\": 5656,\n    \"filename\": \"北仓接手记录表.xlsx\"\n  },\n  \"content\": {\n    \"success\": true,\n    \"data\": {\n      \"sheets\": [\n        {\n          \"name\": \"接手记录\",\n          \"rows\": [\n            {\n              \"row\": 1,\n              \"cells\": {\n                \"A1\": \"检查项\",\n                \"B1\": \"动作或来源依据\",\n                \"C1\": \"完成记录（待填）\",\n                \"D1\": \"经办/日期\"\n              }\n            },\n            {\n              \"row\": 2,\n              \"cells\": {\n                \"A2\": \"① 先看流程图\",\n                \"B2\": \"按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。\",\n                \"C2\": \"日期：________\\n记录：________\"\n              }\n            },\n            {\n              \"row\": 3,\n              \"cells\": {\n                \"A3\": \"② 再确认输入与口径\",\n                \"B3\": \"读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。\",\n                \"C3\": \"来源版本：____\\n疑问：________\"\n              }\n            },\n            {\n              \"row\": 4,\n              \"cells\": {\n                \"A4\": \"② 金额与统计准备\",\n                \"B4\": \"金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。\",\n                \"C4\": \"口径确认：____\\n待确认：______\"\n              }\n            },\n            {\n              \"row\": 5,\n              \"cells\": {\n                \"A5\": \"③ 最后准备后续操作\",\n                \"B5\": \"读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。\",\n                \"C5\": \"输入身份：____\\n后续安排：____\"\n              }\n            },\n            {\n              \"row\": 6,\n              \"cells\": {\n                \"A6\": \"③ 金额异常与补证\",\n                \"B6\": \"按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。\",\n                \"C6\": \"行号/字段：___\\n凭据/经办：___\"\n              }\n            }\n          ],\n          \"cells\": [\n            {\n              \"address\": \"A1\",\n              \"value\": \"检查项\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B1\",\n              \"value\": \"动作或来源依据\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C1\",\n              \"value\": \"完成记录（待填）\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"D1\",\n              \"value\": \"经办/日期\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"A2\",\n              \"value\": \"① 先看流程图\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B2\",\n              \"value\": \"按《北仓接手阅读指南》第一步查看已有流程图，分清成功路径与金额错误出口；金额异常时不输出部分汇总。\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C2\",\n              \"value\": \"日期：________\\n记录：________\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"A3\",\n              \"value\": \"② 再确认输入与口径\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B3\",\n              \"value\": \"读 README“输入和结果”“统计边界和验收”：UTF-8/BOM；记录编号、类型、金额各一列；非空记录列数一致。编号按文本、类型保留原文；不按编号去重。\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C3\",\n              \"value\": \"来源版本：____\\n疑问：________\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"A4\",\n              \"value\": \"② 金额与统计准备\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B4\",\n              \"value\": \"金额须为有限十进制数；退款保留源符号，零金额计数，空值不等于零。Decimal 精确求和后才按 ROUND_HALF_EVEN 输出两位小数，不逐笔舍入。状态不作为筛选或分组依据，不推定币种、成本、利润。\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C4\",\n              \"value\": \"口径确认：____\\n待确认：______\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"A5\",\n              \"value\": \"③ 最后准备后续操作\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B5\",\n              \"value\": \"读 README 运行方式及错误约定；确认项目根目录与已安装的 Python 3（仅标准库，使用 -B）。后续实际运行时，分别记录输入文件、命令、退出码、stdout、stderr；测试通过不等于所有业务输入成功。\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C5\",\n              \"value\": \"输入身份：____\\n后续安排：____\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"A6\",\n              \"value\": \"③ 金额异常与补证\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"B6\",\n              \"value\": \"按错误 JSON 的 field、row 定位；row 是记录起始物理行号，含此前空行及引号内换行。取得可核实真实原始金额及正负符号的原始记录或凭据，由获授权人员处理后重新核对；不能猜值或填零。\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            },\n            {\n              \"address\": \"C6\",\n              \"value\": \"行号/字段：___\\n凭据/经办：___\",\n              \"type\": \"String\",\n              \"numberFormat\": \"General\"\n            }\n          ]\n        }\n      ]\n    }\n  },\n  \"inspection\": {\n    \"entryCount\": 10,\n    \"uncompressedBytes\": 9982,\n    \"sheetCount\": 1\n  },\n  \"profile\": \"office.spreadsheet@1\",\n  \"next\": \"Validate this exact source URL before delivery.\"\n}",
+      "title": "Inspected 北仓接手记录表.xlsx",
+      "metadata": {
+        "profile": "office.spreadsheet@1",
+        "sourceSha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "entryCount": 10,
+        "uncompressedBytes": 9982,
+        "sheetCount": 1,
+        "truncated": false
+      },
+      "time": {
+        "start": 1795981633975,
+        "end": 1795981644099
+      }
+    },
+    "metadata": {
+      "openai": {
+        "itemId": "fc_014ca2883d3be589016b0c8141d55887d0a1f33b1636daa35b"
+      }
+    },
+    "orderKey": "v1:0001795981635772:0000000000000031:0000000000000000:part:prt_g0VcORuHH006YurEXki8"
+  },
+  {
+    "id": "prt_g0VcORyqu004ZzPfViHg",
+    "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+    "messageID": "msg_g0VcORwwO00JUL3ffcFW",
+    "type": "tool",
+    "callID": "call_yQ4gj59yePB2VjSW8NeUgJww",
+    "tool": "work_artifact_validate",
+    "state": {
+      "status": "completed",
+      "input": {
+        "profile": "office.spreadsheet@1",
+        "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx"
+      },
+      "output": "{\"source\":{\"sha\":\"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\"mime\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\",\"size\":5656,\"filename\":\"北仓接手记录表.xlsx\"},\"inspection\":{\"unitCount\":1,\"entryCount\":10,\"uncompressedBytes\":9982},\"validation\":{\"success\":true,\"data\":{\"count\":0,\"errors\":[]}},\"issues\":{\"success\":true,\"data\":{\"count\":0,\"issues\":[]}},\"renders\":[{\"page\":1,\"sha\":\"f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png\",\"mime\":\"image/png\",\"size\":115320,\"filename\":\"xlsx-page-1.png\"}],\"preview\":{\"sha\":\"fcb11aeed8d483033936c0eec041eb65e07fda487f120dc61a220a204a794f07\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/fcb11aeed8d483033936c0eec041eb65e07fda487f120dc61a220a204a794f07.pdf\",\"mime\":\"application/pdf\",\"size\":483166,\"filename\":\"北仓接手记录表-preview.pdf\"},\"resource_usage\":{\"input_bytes\":5656,\"runtime_output_bytes\":13311,\"render_bytes\":598486,\"wall_clock_ms\":10802},\"validation_receipt\":{\"sha\":\"b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78.json\",\"mime\":\"application/vnd.opencorvus.work-artifact-validation-receipt+json\",\"size\":1128,\"filename\":\"work-artifact-validation-receipt.json\"},\"validation_receipt_payload\":{\"schema_version\":1,\"profile\":\"office.spreadsheet@1\",\"source_url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\"source_sha\":\"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\"runtime\":{\"id\":\"officecli\",\"version\":\"1.0.158\",\"lock_revision\":\"9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8\",\"package_sha\":\"117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f\"},\"renderer\":{\"id\":\"officecli-html-browser@1\",\"version\":\"157.0.8103.38; xlsx-layout@1\",\"playwright_version\":\"1.59.1\",\"node_version\":\"25.7.0\"},\"resource_usage\":{\"input_bytes\":5656,\"runtime_output_bytes\":13311,\"render_bytes\":598486,\"wall_clock_ms\":10802},\"renders\":[{\"page\":1,\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png\",\"sha\":\"f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94\"}],\"preview\":{\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/fcb11aeed8d483033936c0eec041eb65e07fda487f120dc61a220a204a794f07.pdf\",\"sha\":\"fcb11aeed8d483033936c0eec041eb65e07fda487f120dc61a220a204a794f07\"}},\"next\":\"Inspect every render, then deliver this exact source and receipt.\"}",
+      "title": "Validated 北仓接手记录表.xlsx",
+      "metadata": {
+        "profile": "office.spreadsheet@1",
+        "sourceSha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "pageCount": 1,
+        "receiptSha": "b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78",
+        "truncated": false
+      },
+      "time": {
+        "start": 1795981651560,
+        "end": 1795981664612
+      },
+      "attachments": [
+        {
+          "id": "prt_g0VcOS2FJ00ki4JwTD2S",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcORwwO00JUL3ffcFW",
+          "type": "file",
+          "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+          "filename": "work-artifact-validation-receipt.json",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78.json"
+        },
+        {
+          "id": "prt_g0VcOS2FJ013aTPltt84",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcORwwO00JUL3ffcFW",
+          "type": "file",
+          "mime": "image/png",
+          "filename": "xlsx-page-1.png",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png"
+        }
+      ]
+    },
+    "metadata": {
+      "openai": {
+        "itemId": "fc_089858d54222176c016b0c81536b2c87d0a89c1411b0359836"
+      }
+    },
+    "orderKey": "v1:0001795981653384:0000000000000031:0000000000000000:part:prt_g0VcORyqu004ZzPfViHg"
+  },
+  {
+    "id": "prt_g0VcOS7LM000prLbZFtQ",
+    "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+    "messageID": "msg_g0VcOS4e200DD8RJW18d",
+    "type": "tool",
+    "callID": "call_YR4PO7y70B0bvxIn8evoTGp9",
+    "tool": "work_artifact_deliver",
+    "state": {
+      "status": "completed",
+      "input": {
+        "profile": "office.spreadsheet@1",
+        "title": "北仓接手记录表",
+        "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+        "validation_receipt_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78.json",
+        "validation_receipt_sha": "b158f1585e833c225da2bc765d7b3ef3bdfc3f89235a3fc7442c3c1b8f9c9f78"
+      },
+      "output": "{\"artifactID\":\"art_g0VcOSBKI00hp7Jz0vhy\",\"source\":{\"sha\":\"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\"mime\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\",\"size\":5656,\"filename\":\"北仓接手记录表.xlsx\"},\"preview\":{\"sha\":\"92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf\",\"mime\":\"application/pdf\",\"size\":483166,\"filename\":\"北仓接手记录表-preview.pdf\"},\"renders\":[{\"page\":1,\"sha\":\"f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png\",\"mime\":\"image/png\",\"size\":115320,\"filename\":\"xlsx-page-1.png\"}],\"final_validation_receipt\":{\"sha\":\"5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b\",\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b.json\",\"mime\":\"application/vnd.opencorvus.work-artifact-validation-receipt+json\",\"size\":1128,\"filename\":\"work-artifact-validation-receipt.json\"},\"final_validation_receipt_payload\":{\"schema_version\":1,\"profile\":\"office.spreadsheet@1\",\"source_url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx\",\"source_sha\":\"7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6\",\"runtime\":{\"id\":\"officecli\",\"version\":\"1.0.158\",\"lock_revision\":\"9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8\",\"package_sha\":\"117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f\"},\"renderer\":{\"id\":\"officecli-html-browser@1\",\"version\":\"157.0.8103.38; xlsx-layout@1\",\"playwright_version\":\"1.59.1\",\"node_version\":\"25.7.0\"},\"resource_usage\":{\"input_bytes\":5656,\"runtime_output_bytes\":13311,\"render_bytes\":598486,\"wall_clock_ms\":10691},\"renders\":[{\"page\":1,\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png\",\"sha\":\"f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94\"}],\"preview\":{\"url\":\"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf\",\"sha\":\"92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0\"}},\"next\":\"A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact.\",\"fidelity\":\"OfficeCLI package validation and local browser-derived review; Microsoft Office pixel fidelity is not claimed.\"}",
+      "title": "北仓接手记录表",
+      "metadata": {
+        "artifactID": "art_g0VcOSBKI00hp7Jz0vhy",
+        "renderer": "file-preview@1",
+        "profile": "office.spreadsheet@1",
+        "sourceSha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+        "pageCount": 1,
+        "validationReceiptSha": "5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b",
+        "truncated": false
+      },
+      "time": {
+        "start": 1795981684200,
+        "end": 1795981699518
+      },
+      "attachments": [
+        {
+          "id": "prt_g0VcOSBKL00pu2ZOZVba",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcOS4e200DD8RJW18d",
+          "type": "file",
+          "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "filename": "北仓接手记录表.xlsx",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx"
+        },
+        {
+          "id": "prt_g0VcOSBKL01LYcFMcBEO",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcOS4e200DD8RJW18d",
+          "type": "file",
+          "mime": "application/pdf",
+          "filename": "北仓接手记录表-preview.pdf",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf"
+        },
+        {
+          "id": "prt_g0VcOSBKL0270fnvSHA2",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcOS4e200DD8RJW18d",
+          "type": "file",
+          "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+          "filename": "work-artifact-validation-receipt.json",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/5a78088a6b7c7d88071a1d1f573f867a90dce2d7a0f95b9edd5638e92e86db4b.json"
+        },
+        {
+          "id": "prt_g0VcOSBKL03mBdwMt0he",
+          "sessionID": "ses_hDELRyyuMRRQqtfWjNCI",
+          "messageID": "msg_g0VcOS4e200DD8RJW18d",
+          "type": "file",
+          "mime": "image/png",
+          "filename": "xlsx-page-1.png",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png"
+        }
+      ]
+    },
+    "metadata": {
+      "openai": {
+        "itemId": "fc_0644155d469fb0ea016b0c81740c7487d0b35f04d8bcaaad35"
+      }
+    },
+    "orderKey": "v1:0001795981688684:0000000000000031:0000000000000000:part:prt_g0VcOS7LM000prLbZFtQ"
+  }
+]

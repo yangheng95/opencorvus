@@ -8,11 +8,20 @@ import {
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
   PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION,
+  WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 } from "../../src/prompt/fragments/interactive-artifact-guidance"
 import { PublishInteractiveArtifactParameters } from "../../src/tool/publish-interactive-artifact"
+import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
 import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
+  test("projects the completed Office delivery presentation through both tools, Chat and Work", async () => {
+    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    expect((await WorkArtifactDeliverTool.init()).description).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    expect(WORK_RUNTIME_PROMPT).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+  })
+
   test("keeps every shared example executable through the current Tool schema", () => {
     expect(
       Object.values(CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS).map((input) =>

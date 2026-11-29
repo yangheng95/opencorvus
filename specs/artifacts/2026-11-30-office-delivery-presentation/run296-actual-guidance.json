@@ -1,0 +1,331 @@
+{
+  "status": "passed",
+  "declarationRequests": [
+    {
+      "requestIndex": 1,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 3,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 4,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 5,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 6,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 7,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 8,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 9,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 10,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 11,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 13,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 14,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    }
+  ],
+  "successfulResultRequests": [
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 13,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    },
+    {
+      "requestIndex": 14,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "matches": [
+        {
+          "pointer": "/input/123/output/0/text",
+          "role": null
+        },
+        {
+          "pointer": "/instructions",
+          "role": null
+        },
+        {
+          "pointer": "/tools/25/description",
+          "role": null
+        },
+        {
+          "pointer": "/tools/36/description",
+          "role": null
+        }
+      ]
+    }
+  ]
+}

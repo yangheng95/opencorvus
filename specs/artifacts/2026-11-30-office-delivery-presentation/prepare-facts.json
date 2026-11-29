@@ -1,0 +1,19 @@
+{
+  "status": "prepared",
+  "head": "6a1ca95c1f5953c895428bb6472a4aa419d01071",
+  "protectedRows": {
+    "message": 1383,
+    "part": 3904,
+    "tool_part_request": 1071,
+    "tool_part_outcome": 1071,
+    "interactive_artifact": 102
+  },
+  "totalRows": 7531,
+  "initialStatusRows": 177,
+  "projectDeliverables": 5,
+  "nativeDownloads": 14,
+  "oldNorthMessages": 113,
+  "oldOfficeMessages": 40,
+  "canonicalOfficeResources": 5,
+  "newInputs": 0
+}

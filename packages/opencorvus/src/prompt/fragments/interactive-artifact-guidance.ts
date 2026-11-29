@@ -25,6 +25,9 @@ export const INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE =
 export const INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE =
   "Inline assistant messages and Markdown artifacts have no containing file. Their local file links and path-like inline code refer to the current project directory, or to exact absolute paths already observed through tools. When presenting content from a saved Markdown file inline, resolve its document-relative references against that file first and present the actual project file identities. Inline Markdown images use canonical attachment URLs returned by tools; named original downloads use the returned downloadUrl. The saved Markdown file may keep its document-relative references. To explain a document-relative spelling verbatim, use a fenced code block and provide a separate actionable link with the actual project or attachment identity."
 
+export const WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE =
+  "A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact."
+
 export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   "Publish an interactive artifact owned by and displayed inline in this assistant message.",
   "Choose",
@@ -34,6 +37,7 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
+  WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
 
 export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING = "# Interactive artifacts"
@@ -101,6 +105,7 @@ export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   `- ${DASHBOARD_ARTIFACT_REVIEW_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE}`,
+  `- ${WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE}`,
   "- A terminal artifact replays existing American National Standards Institute (ANSI) output. It never starts a shell, process, socket, or pseudoterminal.",
   "- Media, file previews, presentation images, notebook media outputs, and three-dimensional (3D) models require a canonical attachment object with its 64-character SHA-256 (Secure Hash Algorithm 256-bit) digest, `/attachment/<projectID>/<name>` URL, Multipurpose Internet Mail Extensions (MIME) type, byte size, and optional filename. Never guess an attachment reference, publish raw remote URLs, or embed base64 bytes.",
   "- A JavaScript Object Notation (JSON) glTF attachment must be version 2.0 and contain only internally embedded resources; relative or remote buffer, image, and extension resource references are rejected.",

@@ -1,4 +1,5 @@
 import { publishInteractiveArtifact } from "@/interactive-artifact/persist"
+import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
 import {
   AuthorWorkArtifactInput as AuthorPresentationInput,
   DeliverWorkArtifactInput as DeliverPresentationInput,
@@ -221,8 +222,10 @@ export function createWorkArtifactTools(
   })
 
   const deliver = Tool.define<typeof DeliverWorkArtifactInput, Record<string, unknown>>("work_artifact_deliver", {
-    description:
+    description: [
       "Consume the exact validation receipt from this Session, revalidate and freshly render the final Work Artifact, then publish the actual editable PPTX/DOCX/XLSX attachment on the current authorized Work or Task message. Every final page image must match the complete ordered reviewed images; if rendering changes, validate and review the fresh images before delivery. PPTX has a presentation review; DOCX/XLSX have a derived PDF preview. The preview does not replace the source file.",
+      WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
+    ].join(" "),
     parameters: DeliverWorkArtifactInput,
     async execute(args, ctx) {
       const limits = WorkArtifactProfileRegistry.require(args.profile).limits
@@ -267,6 +270,7 @@ export function createWorkArtifactTools(
             renders: checked.renders,
             final_validation_receipt: checked.receipt.reference,
             final_validation_receipt_payload: checked.receipt.payload,
+            next: WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
             fidelity:
               "OfficeCLI package validation and local browser-derived review; Microsoft Office pixel fidelity is not claimed.",
           }),
@@ -334,6 +338,7 @@ export function createWorkArtifactTools(
           renders: checked.renders,
           final_validation_receipt: checked.receipt.reference,
           final_validation_receipt_payload: checked.receipt.payload,
+          next: WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
           fidelity: `${runtime.label} package validation and local browser rendering of its HTML; Microsoft PowerPoint pixel fidelity is not claimed.`,
         }),
         attachments: [

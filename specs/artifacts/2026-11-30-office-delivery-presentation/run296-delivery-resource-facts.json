@@ -1,0 +1,72 @@
+[
+  {
+    "kind": "source",
+    "reference": {
+      "sha": "7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/7375e498a66044c149348b9e37867c58972f52d636a949868b23fdc19811aef6.xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "size": 5656,
+      "filename": "北仓接手记录表.xlsx"
+    },
+    "httpStatus": 200,
+    "headers": {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E8%AE%B0%E5%BD%95%E8%A1%A8.xlsx",
+      "Access-Control-Expose-Headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Vary": "Origin",
+      "x-opencorvus-request-id": "0ec6efc3-20f9-4efb-8ba9-4ceebc5456a6",
+      "Date": "Sun, 29 Nov 2026 19:55:21 GMT",
+      "Content-Length": "5656"
+    },
+    "bytes": 5656
+  },
+  {
+    "kind": "preview",
+    "reference": {
+      "sha": "92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/92527a29d11bd8578b94ef9832986bfe4db79ad92baf462f65747d6314f2ffd0.pdf",
+      "mime": "application/pdf",
+      "size": 483166,
+      "filename": "北仓接手记录表-preview.pdf"
+    },
+    "httpStatus": 200,
+    "headers": {
+      "Content-Type": "application/pdf",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "inline; filename*=UTF-8''%E5%8C%97%E4%BB%93%E6%8E%A5%E6%89%8B%E8%AE%B0%E5%BD%95%E8%A1%A8-preview.pdf",
+      "Access-Control-Expose-Headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Vary": "Origin",
+      "x-opencorvus-request-id": "ffffa881-be3b-43e1-a160-b131eaa2b380",
+      "Date": "Sun, 29 Nov 2026 19:55:21 GMT",
+      "Content-Length": "483166"
+    },
+    "bytes": 483166
+  },
+  {
+    "kind": "render-page-1",
+    "reference": {
+      "page": 1,
+      "sha": "f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f82027952462a12e2a92be570ff05862bfc4ef48158fb25947ffc15863fa8e94.png",
+      "mime": "image/png",
+      "size": 115320,
+      "filename": "xlsx-page-1.png"
+    },
+    "httpStatus": 200,
+    "headers": {
+      "Content-Type": "image/png",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "inline; filename*=UTF-8''xlsx-page-1.png",
+      "Access-Control-Expose-Headers": "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Vary": "Origin",
+      "x-opencorvus-request-id": "a37e99e3-6a9a-4c33-bbf4-a8d91fe9c02a",
+      "Date": "Sun, 29 Nov 2026 19:55:21 GMT",
+      "Content-Length": "115320"
+    },
+    "bytes": 115320
+  }
+]
