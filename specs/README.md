@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [原生工作簿记录计数](records/2026-11/2026-11-29-spreadsheet-record-count.md)
 - [PDF阅读旋转](records/2026-11/2026-11-29-pdf-reading-rotation.md)
 - [跨表原生汇总](records/2026-11/2026-11-29-cross-sheet-aggregates.md)
 - [PDF密码解锁](records/2026-11/2026-11-29-pdf-password-unlock.md)

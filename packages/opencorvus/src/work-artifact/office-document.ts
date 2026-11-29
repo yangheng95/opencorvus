@@ -111,7 +111,7 @@ const AggregateCell = z
   .object({
     formula: z
       .object({
-        function: z.enum(["SUM", "COUNT"]),
+        function: z.enum(["SUM", "COUNT", "COUNTA"]),
         source_sheet: z
           .string()
           .min(1)
@@ -124,7 +124,7 @@ const AggregateCell = z
           .min(1)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
           .describe(
-            "One-based source column: 1=A, 2=B, 3=C. Source cells must be literal numbers or blanks in the selected worksheet.",
+            "One-based source column: 1=A, 2=B, 3=C. SUM/COUNT require literal numbers or blanks. COUNTA accepts non-empty literal text, numbers, booleans or blanks; empty text and formula sources are outside this profile.",
           ),
         start_row: z
           .number()
@@ -174,9 +174,11 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
       return `--(${matchRange}="${literal}")`
     })
     .join(",")
-  // Native element-wise conversion preserves blank positions; COUNT includes
-  // numeric zero while excluding blanks. The native engine does all arithmetic.
-  return `SUMPRODUCT(${selection},${operation === "SUM" ? `N(${range})` : `--ISNUMBER(${range})`})`
+  // Native conversions preserve blank positions and distinguish numeric counts
+  // from non-empty literal counts. The native engine does all arithmetic.
+  const conversion =
+    operation === "SUM" ? `N(${range})` : operation === "COUNT" ? `--ISNUMBER(${range})` : `--NOT(ISBLANK(${range}))`
+  return `SUMPRODUCT(${selection},${conversion})`
 }
 export const AuthorOfficeSpreadsheetInput = z
   .object({
@@ -306,12 +308,22 @@ export const AuthorOfficeSpreadsheetInput = z
             return
           }
           for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
-            const numeric = source.rows[sourceRow - 2]?.[formula.column - 1]
-            if (numeric !== null && typeof numeric !== "number") {
+            const literal = source.rows[sourceRow - 2]?.[formula.column - 1]
+            const validSource =
+              formula.function === "COUNTA"
+                ? literal === null ||
+                  typeof literal === "number" ||
+                  typeof literal === "boolean" ||
+                  (typeof literal === "string" && literal.length > 0)
+                : literal === null || typeof literal === "number"
+            if (!validSource) {
               ctx.addIssue({
                 code: "custom",
                 path: field,
-                message: "formula range must contain only literal numbers or blanks",
+                message:
+                  formula.function === "COUNTA"
+                    ? "COUNTA range must contain only non-empty literal text, numbers, booleans or blanks"
+                    : "formula range must contain only literal numbers or blanks",
               })
               break
             }
@@ -624,32 +636,38 @@ export async function authorOfficeArtifact(input: Operation) {
               : { command: "add", parent: "/", type: "sheet", props: { name: sheet.name } },
           )
         })
+        // Populate all literal sources before evaluating any aggregate, so native
+        // persisted caches and text readback agree for forward sheet references.
+        for (const formulas of [false, true]) {
+          plan.sheets.forEach((sheet) => {
+            const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
+            rows.forEach((row, rowIndex) =>
+              row.forEach((value, columnIndex) => {
+                if (value === null || isAggregateCell(value) !== formulas) return
+                commands.push({
+                  command: "set",
+                  path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
+                  props: {
+                    ...(isAggregateCell(value)
+                      ? { formula: aggregateFormula(value) }
+                      : {
+                          value: String(value),
+                          type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
+                        }),
+                    "font.size": "11pt",
+                    ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
+                    ...(rowIndex > 0 &&
+                    (typeof value === "number" || isAggregateCell(value)) &&
+                    sheet.column_number_formats?.[columnIndex]
+                      ? { numberFormat: sheet.column_number_formats[columnIndex] }
+                      : {}),
+                  },
+                })
+              }),
+            )
+          })
+        }
         plan.sheets.forEach((sheet) => {
-          const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
-          rows.forEach((row, rowIndex) =>
-            row.forEach((value, columnIndex) => {
-              if (value === null) return
-              commands.push({
-                command: "set",
-                path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
-                props: {
-                  ...(isAggregateCell(value)
-                    ? { formula: aggregateFormula(value) }
-                    : {
-                        value: String(value),
-                        type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
-                      }),
-                  "font.size": "11pt",
-                  ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
-                  ...(rowIndex > 0 &&
-                  (typeof value === "number" || isAggregateCell(value)) &&
-                  sheet.column_number_formats?.[columnIndex]
-                    ? { numberFormat: sheet.column_number_formats[columnIndex] }
-                    : {}),
-                },
-              })
-            }),
-          )
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
           sheet.column_widths?.forEach((width, column) => {
             if (width === null) return

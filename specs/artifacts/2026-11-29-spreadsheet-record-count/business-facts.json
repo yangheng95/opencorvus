@@ -1,0 +1,344 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hUlpkPbs9g0tCYfExcrQ",
+  "messages": 12,
+  "finish": "stop",
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_author",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_validate",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_deliver",
+      "status": "completed"
+    }
+  ],
+  "sheetNames": [
+    "核验汇总",
+    "明细 北仓"
+  ],
+  "sourceRows": 8,
+  "nativeFormulaCells": [
+    {
+      "address": "C2",
+      "function": "COUNTA",
+      "formula": "COUNTA('明细 北仓'!A2:A9)",
+      "computedValue": "8",
+      "cachedValue": "8",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D2",
+      "function": "COUNT",
+      "formula": "COUNT('明细 北仓'!D2:D9)",
+      "computedValue": "7",
+      "cachedValue": "7",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E2",
+      "function": "SUM",
+      "formula": "SUM('明细 北仓'!D2:D9)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C3",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "3",
+      "cachedValue": "3",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D3",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E3",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "17.30",
+      "cachedValue": "17.3",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C4",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D4",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E4",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "-4.85",
+      "cachedValue": "-4.85",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C5",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D5",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E5",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "0.00",
+      "cachedValue": "0",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C6",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D6",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E6",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "6.35",
+      "cachedValue": "6.35",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C7",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D7",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E7",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "-1.15",
+      "cachedValue": "-1.15",
+      "numberFormat": "0.00",
+      "evaluated": true
+    },
+    {
+      "address": "C8",
+      "function": "COUNTA",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "D8",
+      "function": "COUNT",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "numberFormat": "0",
+      "evaluated": true
+    },
+    {
+      "address": "E8",
+      "function": "SUM",
+      "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "numberFormat": "0.00",
+      "evaluated": true
+    }
+  ],
+  "groups": [
+    {
+      "kind": "全量",
+      "status": "全部",
+      "records": "8",
+      "numericAmounts": "7",
+      "net": "17.65"
+    },
+    {
+      "kind": "普通订单",
+      "status": "已结算",
+      "records": "3",
+      "numericAmounts": "2",
+      "net": "17.30"
+    },
+    {
+      "kind": "退款",
+      "status": "已处理",
+      "records": "2",
+      "numericAmounts": "2",
+      "net": "-4.85"
+    },
+    {
+      "kind": "免费样品",
+      "status": "已结算",
+      "records": "1",
+      "numericAmounts": "1",
+      "net": "0.00"
+    },
+    {
+      "kind": "普通订单",
+      "status": "待结算",
+      "records": "1",
+      "numericAmounts": "1",
+      "net": "6.35"
+    },
+    {
+      "kind": "退款",
+      "status": "待处理",
+      "records": "1",
+      "numericAmounts": "1",
+      "net": "-1.15"
+    },
+    {
+      "kind": "未出现",
+      "status": "已结算",
+      "records": "0",
+      "numericAmounts": "0",
+      "net": "0"
+    }
+  ],
+  "resources": [
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/62e84142533ef2d7a00a7d7ef1eb6963418575d50a8b94940a40912f92292dc5.xlsx",
+      "name": "北仓记录与金额双口径核验.xlsx",
+      "bytes": 5889,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/d98c195c842d71292b32119e722132b09e08dc5fe48dc0f8032322b7f7c62d51.pdf",
+      "name": "final-preview.pdf",
+      "bytes": 172651,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/1a69b353ad7b571086155a735e91581dad92fd4ead81f2a5ca5ca9c3f0ee18ed.png",
+      "name": "final-page-1.png",
+      "bytes": 27219,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    },
+    {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/ba2936bb1490f0f5f43aa29d697081c0228d37b380e213e2361007865d03d7ac.png",
+      "name": "final-page-2.png",
+      "bytes": 25430,
+      "httpStatus": 200,
+      "immutablePublishedIdentity": "verified"
+    }
+  ],
+  "downloads": [
+    {
+      "name": "北仓记录与金额双口径核验.xlsx",
+      "bytes": 5889,
+      "equalsCanonicalPublishedBytes": true
+    },
+    {
+      "name": "北仓记录与金额双口径核验-preview.pdf",
+      "bytes": 172651,
+      "equalsCanonicalPublishedBytes": true
+    }
+  ],
+  "actualProviderFunctionEnum": [
+    "SUM",
+    "COUNT",
+    "COUNTA"
+  ],
+  "originalSourceAndPriorSessions": "preserved",
+  "packageAndLockBytes": "exact baseline"
+}

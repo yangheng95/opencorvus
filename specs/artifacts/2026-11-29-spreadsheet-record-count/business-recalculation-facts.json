@@ -1,0 +1,335 @@
+{
+  "status": "passed",
+  "stages": [
+    {
+      "label": "amount_and_status",
+      "formulaCells": [
+        {
+          "address": "C2",
+          "function": "COUNTA",
+          "formula": "COUNTA('明细 北仓'!A2:A9)",
+          "computedValue": "8",
+          "evaluated": true
+        },
+        {
+          "address": "D2",
+          "function": "COUNT",
+          "formula": "COUNT('明细 北仓'!D2:D9)",
+          "computedValue": "7",
+          "evaluated": true
+        },
+        {
+          "address": "E2",
+          "function": "SUM",
+          "formula": "SUM('明细 北仓'!D2:D9)",
+          "computedValue": "18.65",
+          "evaluated": true
+        },
+        {
+          "address": "C3",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "4",
+          "evaluated": true
+        },
+        {
+          "address": "D3",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "3",
+          "evaluated": true
+        },
+        {
+          "address": "E3",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "24.65",
+          "evaluated": true
+        },
+        {
+          "address": "C4",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "2",
+          "evaluated": true
+        },
+        {
+          "address": "D4",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "2",
+          "evaluated": true
+        },
+        {
+          "address": "E4",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "-4.85",
+          "evaluated": true
+        },
+        {
+          "address": "C5",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "D5",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "E5",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0.00",
+          "evaluated": true
+        },
+        {
+          "address": "C6",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "D6",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "E6",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "C7",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "D7",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "E7",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "-1.15",
+          "evaluated": true
+        },
+        {
+          "address": "C8",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "D8",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "E8",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        }
+      ],
+      "total": [
+        "8",
+        "7",
+        "18.65"
+      ],
+      "settled": [
+        "4",
+        "3",
+        "24.65"
+      ]
+    },
+    {
+      "label": "identifier_cleared",
+      "formulaCells": [
+        {
+          "address": "C2",
+          "function": "COUNTA",
+          "formula": "COUNTA('明细 北仓'!A2:A9)",
+          "computedValue": "7",
+          "evaluated": true
+        },
+        {
+          "address": "D2",
+          "function": "COUNT",
+          "formula": "COUNT('明细 北仓'!D2:D9)",
+          "computedValue": "7",
+          "evaluated": true
+        },
+        {
+          "address": "E2",
+          "function": "SUM",
+          "formula": "SUM('明细 北仓'!D2:D9)",
+          "computedValue": "18.65",
+          "evaluated": true
+        },
+        {
+          "address": "C3",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "3",
+          "evaluated": true
+        },
+        {
+          "address": "D3",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "3",
+          "evaluated": true
+        },
+        {
+          "address": "E3",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "24.65",
+          "evaluated": true
+        },
+        {
+          "address": "C4",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "2",
+          "evaluated": true
+        },
+        {
+          "address": "D4",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "2",
+          "evaluated": true
+        },
+        {
+          "address": "E4",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"已处理\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "-4.85",
+          "evaluated": true
+        },
+        {
+          "address": "C5",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "D5",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "E5",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"免费样品\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0.00",
+          "evaluated": true
+        },
+        {
+          "address": "C6",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "D6",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "E6",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"普通订单\"),--('明细 北仓'!C2:C9=\"待结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "C7",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "D7",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "1",
+          "evaluated": true
+        },
+        {
+          "address": "E7",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"退款\"),--('明细 北仓'!C2:C9=\"待处理\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "-1.15",
+          "evaluated": true
+        },
+        {
+          "address": "C8",
+          "function": "COUNTA",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--NOT(ISBLANK('明细 北仓'!A2:A9)))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "D8",
+          "function": "COUNT",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),--ISNUMBER('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        },
+        {
+          "address": "E8",
+          "function": "SUM",
+          "formula": "SUMPRODUCT(--('明细 北仓'!B2:B9=\"未出现\"),--('明细 北仓'!C2:C9=\"已结算\"),N('明细 北仓'!D2:D9))",
+          "computedValue": "0",
+          "evaluated": true
+        }
+      ],
+      "total": [
+        "7",
+        "7",
+        "18.65"
+      ],
+      "settled": [
+        "3",
+        "3",
+        "24.65"
+      ]
+    }
+  ],
+  "nativeComputedValuesChecked": 42,
+  "editedCopy": "business-review/recalculation.xlsx",
+  "originalDownloadedSource": "exact unchanged published bytes",
+  "nativeEngine": "OfficeCLI1.0.158 / five managed files verified",
+  "scope": "native computed values after actual source edits; Microsoft Excel client edits and edited-copy render not exercised",
+  "host": "independent Decimal oracle; no workbook calculation values written"
+}

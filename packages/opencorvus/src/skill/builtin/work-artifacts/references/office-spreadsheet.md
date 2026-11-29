@@ -20,12 +20,22 @@ zero; COUNT includes numeric zero. Numeric references to text, booleans, other f
 external workbooks or arbitrary formula strings are outside this
 profile. Do not put `=SUM(...)` in a string cell to request a calculation.
 
+For a recalculable record count, use the same object with `function: "COUNTA"`
+over the identifier column. COUNTA counts non-empty literal text, numbers and
+booleans (including zero and false); null represents a real blank and is skipped.
+A string containing spaces is non-empty. Empty text `""` and formula sources are
+outside this COUNTA profile: the native writer stores an empty string as a blank
+cell, so that input returns an explicit range error. Use null for an actual blank.
+For example, a record with a non-empty identifier and a null amount contributes to
+COUNTA(identifier), but not COUNT(amount). Distinguish record totals from numeric
+amount counts. The same row bounds and optional text conditions apply.
+
 For a separate summary worksheet, add optional `source_sheet` inside the same
 formula object, for example `{formula: {function: "SUM", source_sheet: "明细 北仓",
 column: 4, start_row: 2, end_row: 9}}`. The name must exactly match a worksheet
 declared in this plan, including case. Omit it to select the current sheet.
 The adapter writes native `SUM('明细 北仓'!D2:D9)` and quotes the real sheet name,
-including internal apostrophes. Every numeric and condition column uses this
+including internal apostrophes. Every aggregate source and condition column uses this
 one source sheet and row range. A summary formula can start at row 2 and refer
 to a source sheet anywhere in the plan, including a later sheet. An explicit
 reference to the current sheet still requires the range to be above its cell.
@@ -46,7 +56,8 @@ where: {column: 2, equals: "退款"}}}` sums only amounts whose type equals 退�
 Use COUNT with the same condition to count matching numeric amounts: zero
 counts and a blank amount does not. No matching numeric cells returns zero.
 The adapter writes one bounded native SUMPRODUCT expression with one or two equality
-array and native N/ISNUMBER conversion, preserving blank positions and original
+arrays and native N/ISNUMBER/NOT(ISBLANK) conversion for SUM/COUNT/COUNTA respectively,
+preserving blank positions and original
 text. Inspection exposes that actual formula. Arbitrary formula strings,
 wildcard criteria, numeric comparisons and nested condition expressions are outside
 this profile; wildcard characters in `equals` are literal text.

@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run224",
+      "originalExecHandle": 75059,
+      "joinedExitCode": 0,
+      "processID": 2404,
+      "port": 49502,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 8,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run225",
+      "originalExecHandle": 30437,
+      "joinedExitCode": 0,
+      "processID": 23192,
+      "port": 52102,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 9,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run226",
+      "originalExecHandle": 24831,
+      "joinedExitCode": 0,
+      "processID": 22712,
+      "port": 49940,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 14,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 31,
+  "ownedTabs": [
+    {
+      "id": "241805812",
+      "closed": true,
+      "freshInventoryMatches": 0
+    },
+    {
+      "id": "241805816",
+      "closed": true,
+      "freshInventoryMatches": 0
+    },
+    {
+      "id": "241805820",
+      "closed": true,
+      "freshInventoryMatches": 0
+    }
+  ],
+  "protectedRows": 5179,
+  "protectedFiles": 23,
+  "oldArtifacts": 81,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalCsvBytes": 59,
+  "memory": {
+    "revision": 63,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "COUNTA source profile accepts non-empty literal text, numbers, booleans and null; explicit empty text returns a precise range error because the managed native writer creates a blank cell.",
+    "The actual model read the two-page validation PDF; separate PNG read calls were not observed. Final PNGs and native desktop screenshots were personally reviewed.",
+    "Source-edit recalculation verified 42 actual native computed values in an owned copy. Microsoft Excel client edits and edited-copy rendering were not exercised.",
+    "Failure screenshot was captured after an owned service stop; its offline notice is cleanup context, not a product failure."
+  ]
+}

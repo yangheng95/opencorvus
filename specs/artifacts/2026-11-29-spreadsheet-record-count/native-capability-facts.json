@@ -1,0 +1,33 @@
+{
+  "status": "qualified_bounded_nonempty_count",
+  "runtime": "OfficeCLI 1.0.158",
+  "managedFiles": 5,
+  "before": [
+    6,
+    4,
+    3,
+    3,
+    3,
+    0
+  ],
+  "afterAddingTextToBlank": [
+    7,
+    4,
+    4,
+    4,
+    3,
+    0
+  ],
+  "countaRows": [
+    2,
+    4,
+    5,
+    6,
+    7
+  ],
+  "nativeRecalculation": true,
+  "sourceSheet": "字面 北'仓",
+  "forwardReference": true,
+  "emptyTextWriterFact": "set value empty string creates no source cell; new COUNTA source contract will return an explicit error for literal empty text",
+  "mixedCountOutsideExistingContract": "native COUNT includes two booleans in mixed probe; production SUM/COUNT remain number/null only"
+}

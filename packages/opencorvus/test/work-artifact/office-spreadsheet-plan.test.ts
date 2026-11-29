@@ -2,6 +2,91 @@ import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
+const recordCountPlan = {
+  profile: "office.spreadsheet@1",
+  filename: "记录计数.xlsx",
+  locale: "zh-CN",
+  sheets: [
+    {
+      name: "汇总",
+      columns: ["记录总数"],
+      rows: [[{ formula: {
+        function: "COUNTA", source_sheet: "字面 北'仓", column: 1, start_row: 2, end_row: 8,
+        where: { column: 2, equals: "类型 *", and: { column: 3, equals: "已处理" } },
+      } }]],
+    },
+    {
+      name: "字面 北'仓",
+      columns: ["编号", "类型", "状态"],
+      rows: [
+        ["N01", "类型 *", "已处理"], [0, "类型 *", "已处理"], [-2.5, "类型 *", "已处理"],
+        [false, "类型 *", "已处理"], [true, "类型 *", "已处理"], [null, "类型 *", "已处理"],
+        [" ", "其他", "待处理"],
+      ],
+    },
+  ],
+}
+
+test("COUNTA retains mixed literal identities, a later named source and both text conditions", () => {
+  expect(AuthorOfficeSpreadsheetInput.parse(recordCountPlan)).toEqual(recordCountPlan)
+})
+
+test.each([undefined, { column: 2, equals: "类型 *" }])("COUNTA retains its earlier same-sheet range: %j", (where) => {
+  const sheets = [{
+    ...recordCountPlan.sheets[1]!,
+    rows: [
+      ...recordCountPlan.sheets[1]!.rows,
+      [{ formula: { function: "COUNTA", column: 1, start_row: 2, end_row: 8, ...(where ? { where } : {}) } }, null, null],
+    ],
+  }]
+  const plan = { ...recordCountPlan, sheets }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each(["", { formula: { function: "COUNTA", column: 2, start_row: 2, end_row: 2 } }])(
+  "an unqualified COUNTA source returns its exact literal-range error: %j", (value) => {
+    const plan = structuredClone(recordCountPlan)
+    ;(plan.sheets[1]!.rows[1] as unknown[])[0] = value
+    expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+      code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula"],
+      message: "COUNTA range must contain only non-empty literal text, numbers, booleans or blanks",
+    }] } })
+  },
+)
+
+test.each([
+  { change: { source_sheet: "字面 北仓" }, field: ["source_sheet"], message: "formula source_sheet must exactly match a declared worksheet name" },
+  { change: { end_row: 9 }, field: ["end_row"], message: "formula range must be ordered and within the source worksheet data rows" },
+  { change: { source_sheet: "汇总", column: 1 }, field: ["end_row"], message: "formula range must be ordered and strictly above its cell" },
+])("COUNTA retains the source boundary error: $message", ({ change, field, message }) => {
+  const plan = structuredClone(recordCountPlan)
+  Object.assign((plan.sheets[0]!.rows[0]![0] as { formula: Record<string, unknown> }).formula, change)
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", ...field], message,
+  }] } })
+})
+
+test("COUNTA Provider null for the optional second condition maps to the same single-condition plan", () => {
+  const expected = structuredClone(recordCountPlan)
+  const expectedFormula = (expected.sheets[0]!.rows[0]![0] as { formula: { where: Record<string, unknown> } }).formula
+  delete expectedFormula.where.and
+  const provider = structuredClone(expected)
+  ;(provider.sheets[0]!.rows[0]![0] as { formula: { where: Record<string, unknown> } }).formula.where.and = null
+  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
+})
+
+test.each([
+  { column: 1, field: [] },
+  { column: 2, field: ["and"] },
+])("COUNTA validates the same literal condition columns: $column", ({ column, field }) => {
+  const plan = structuredClone(recordCountPlan)
+  ;(plan.sheets[1]!.rows[0] as unknown[])[column] = true
+  expect(AuthorOfficeSpreadsheetInput.safeParse(plan)).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", "where", ...field],
+    message: "formula condition range must contain only literal text or blanks",
+  }] } })
+})
+
 test("a numeric-format plan retains signed numbers, zero, text, booleans and blanks", () => {
   const sheets = [
     {

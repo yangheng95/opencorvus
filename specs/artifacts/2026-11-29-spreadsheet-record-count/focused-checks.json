@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "plan": {
+    "tests": 53,
+    "assertions": 57,
+    "actualExitCode": 0
+  },
+  "typecheck": {
+    "originalExecHandle": 41400,
+    "joinedExitCode": 0
+  },
+  "nativeLifecycle": {
+    "originalExecHandle": 77067,
+    "joinedExitCode": 0,
+    "tests": 1,
+    "assertions": 55,
+    "elapsedSeconds": 99.59,
+    "worksheets": 8,
+    "worksheetOrder": "cross-sheet summary first; all seven source worksheets later",
+    "crossSheetFormulaCaches": 21
+  },
+  "docs": {
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20,
+    "qualificationMatrix": "current"
+  },
+  "productionUI": "source unchanged; ordinary backend /ui reused the verified rotation build; native CUA interactions only",
+  "actualProvider": "openai/gpt-6.1-sol, all streaming HTTP200 EOF",
+  "runtime": "OfficeCLI1.0.158/five managed files; Node25.7.0; Playwright1.59.1 production document renderer",
+  "limits": "native source-edit computed values checked; Microsoft Excel client edits not exercised"
+}

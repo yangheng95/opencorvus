@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "sameSourceAndFormulas": true,
+  "originalFormulaFirstView": [
+    "#OCLI_NOTEVAL!",
+    "#OCLI_NOTEVAL!",
+    "#OCLI_NOTEVAL!",
+    "#OCLI_NOTEVAL!",
+    "#OCLI_NOTEVAL!",
+    "0"
+  ],
+  "allLiteralsBeforeFormulasView": [
+    "6",
+    "4",
+    "3",
+    "3",
+    "3",
+    "0"
+  ],
+  "persistedNativeCachedValues": [
+    "6",
+    "4",
+    "3",
+    "3",
+    "3",
+    "0"
+  ],
+  "producerOrder": "declare all sheets, write all literal sources, then aggregate formulas",
+  "same49Commands": true,
+  "nativeVersion": "1.0.158",
+  "COUNTMixedProbeOutsideQualifiedNumericContract": true
+}

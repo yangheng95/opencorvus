@@ -126,6 +126,48 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               locale: "zh-CN",
               sheets: [
                 {
+                  name: "跨表汇总",
+                  columns: ["类型", "状态", "金额", "数值笔数", "记录总数"],
+                  column_number_formats: [null, null, "0.00", "0", "0"],
+                  column_widths: [22, 18, 16, 14, 14],
+                  rows: [
+                    [
+                      "全部",
+                      "全部",
+                      { formula: { function: "SUM", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 } },
+                      {
+                        formula: { function: "COUNT", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 },
+                      },
+                      {
+                        formula: { function: "COUNTA", source_sheet: "类型 状'态", column: 1, start_row: 2, end_row: 9 },
+                      },
+                    ],
+                    ...(
+                      [
+                        ["普通订单", "已结算"],
+                        ["普通订单", "待结算"],
+                        ["退款", "已处理"],
+                        ["退款", "待处理"],
+                        ["免费样品", "已结算"],
+                        ["未出现", "已结算"],
+                      ] as const
+                    ).map(([category, status]) => [
+                      category,
+                      status,
+                      ...(["SUM", "COUNT", "COUNTA"] as const).map((operation) => ({
+                        formula: {
+                          function: operation,
+                          source_sheet: "类型 状'态",
+                          column: operation === "COUNTA" ? 1 : 4,
+                          start_row: 2,
+                          end_row: 9,
+                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
+                        },
+                      })),
+                    ]),
+                  ],
+                },
+                {
                   name: "工时汇总",
                   columns: ["模块", "计划", "实际", "差值"],
                   rows: [
@@ -142,6 +184,18 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                   rows: [
                     ["001", "=1+1", true, null],
                     ["002", "工时", false, "正常"],
+                    [1, 2, 3, 4].map((column) => ({
+                      formula: { function: "COUNTA", column, start_row: 2, end_row: 3 },
+                    })),
+                    [
+                      {
+                        formula: {
+                          function: "COUNTA", column: 3, start_row: 2, end_row: 3,
+                          where: { column: 2, equals: "工时" },
+                        },
+                      },
+                      null, null, null,
+                    ],
                   ],
                 },
                 {
@@ -280,45 +334,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                     ],
                   ],
                 },
-                {
-                  name: "跨表汇总",
-                  columns: ["类型", "状态", "金额", "数值笔数"],
-                  column_number_formats: [null, null, "0.00", "0"],
-                  column_widths: [22, 18, 16, 14],
-                  rows: [
-                    [
-                      "全部",
-                      "全部",
-                      { formula: { function: "SUM", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 } },
-                      {
-                        formula: { function: "COUNT", source_sheet: "类型 状'态", column: 4, start_row: 2, end_row: 9 },
-                      },
-                    ],
-                    ...(
-                      [
-                        ["普通订单", "已结算"],
-                        ["普通订单", "待结算"],
-                        ["退款", "已处理"],
-                        ["退款", "待处理"],
-                        ["免费样品", "已结算"],
-                        ["未出现", "已结算"],
-                      ] as const
-                    ).map(([category, status]) => [
-                      category,
-                      status,
-                      ...(["SUM", "COUNT"] as const).map((operation) => ({
-                        formula: {
-                          function: operation,
-                          source_sheet: "类型 状'态",
-                          column: 4,
-                          start_row: 2,
-                          end_row: 9,
-                          where: { column: 2, equals: category, and: { column: 3, equals: status } },
-                        },
-                      })),
-                    ]),
-                  ],
-                },
+
               ],
             }
           : {

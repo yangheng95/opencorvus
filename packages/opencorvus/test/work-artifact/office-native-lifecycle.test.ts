@@ -118,6 +118,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               data as { sheets: Array<{ name: string; rows: Array<{ row: number; cells: Record<string, string> }> }> }
             ).sheets
             expect(sheets.map((sheet) => sheet.name)).toEqual([
+              "跨表汇总",
               "工时汇总",
               "类型",
               "金额",
@@ -125,20 +126,21 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               "分类汇总",
               "原文匹配",
               "类型 状'态",
-              "跨表汇总",
             ])
-            expect(sheets[0]!.rows.find((row) => row.row === 6)?.cells).toEqual({
+            expect(sheets[1]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
               B6: "36",
               C6: "25",
               D6: "-11",
             })
-            expect(sheets[1]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1", C2: "TRUE" })
+            expect(sheets[2]!.rows.find((row) => row.row === 2)?.cells).toEqual({ A2: "001", B2: "=1+1", C2: "TRUE" })
+            expect(sheets[2]!.rows.find((row) => row.row === 4)?.cells).toEqual({ A4: "2", B4: "2", C4: "2", D4: "1" })
+            expect(sheets[2]!.rows.find((row) => row.row === 5)?.cells).toEqual({ A5: "1" })
             const amountCells = (
               data as {
                 sheets: Array<{ cells: Array<{ address: string; value: string; type: string; numberFormat: string }> }>
               }
-            ).sheets[2]!.cells
+            ).sheets[3]!.cells
             expect(amountCells.filter((cell) => cell.address.startsWith("C"))).toEqual([
               { address: "C1", value: "金额", type: "String", numberFormat: "General" },
               { address: "C2", value: "15.2", type: "Number", numberFormat: "0.00" },
@@ -153,7 +155,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               { address: "E3", value: "TRUE", type: "Boolean", numberFormat: "General" },
               { address: "D5", value: "0", type: "Number", numberFormat: "0" },
             ])
-            expect(sheets[3]!.rows.find((row) => row.row === 8)?.cells).toEqual({
+            expect(sheets[4]!.rows.find((row) => row.row === 8)?.cells).toEqual({
               B8: "17.65",
               C8: "6",
               D8: "0",
@@ -173,7 +175,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                   }>
                 }>
               }
-            ).sheets[3]!.cells.filter((cell) => cell.formula !== undefined)
+            ).sheets[4]!.cells.filter((cell) => cell.formula !== undefined)
             expect(
               formulaCells.map(({ address, value, type, numberFormat, formula, computedValue, evaluated }) => ({
                 address,
@@ -223,7 +225,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               },
             ])
             expect(
-              sheets[4]!.rows
+              sheets[5]!.rows
                 .filter((row) => row.row >= 8)
                 .map(({ row, cells }) => [cells[`C${row}`], cells[`D${row}`], cells[`E${row}`]]),
             ).toEqual([
@@ -233,7 +235,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               ["未出现", "0", "0"],
             ])
             expect(
-              sheets[5]!.rows
+              sheets[6]!.rows
                 .filter((row) => row.row >= 17)
                 .map(({ row, cells }) => [cells[`C${row}`], cells[`D${row}`], cells[`E${row}`]]),
             ).toEqual([
@@ -250,7 +252,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               [">退款", "2048", "1"],
               ["不存在", "0", "0"],
             ])
-            const literalCells = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[5]!.cells
+            const literalCells = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[6]!.cells
             for (const [address, value, formula, numberFormat] of [
               ["D17", "1", 'SUMPRODUCT(--(A2:A16="A*B"),N(B2:B16))', "0.00"],
               ["D20", "16", 'SUMPRODUCT(--(A2:A16="含""引号"),N(B2:B16))', "0.00"],
@@ -266,7 +268,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 type: "Number",
                 evaluated: true,
               })
-            const combined = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[6]!.cells
+            const combined = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[7]!.cells
             for (const [row, category, status, amount, count] of [
               [10, "普通订单", "已结算", "17.3", "2"],
               [11, "普通订单", "待结算", "6.35", "1"],
@@ -285,30 +287,32 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             }
             expect(combined.find((cell) => cell.address === "G16")).toMatchObject({ value: "17.65", computedValue: "17.65", formula: "SUM(D2:D9)", evaluated: true })
             expect(combined.find((cell) => cell.address === "H16")).toMatchObject({ value: "7", computedValue: "7", formula: "COUNT(D2:D9)", evaluated: true })
-            const crossSheet = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[7]!.cells
-            for (const [row, category, status, amount, count] of [
-              [2, "全部", "全部", "17.65", "7"],
-              [3, "普通订单", "已结算", "17.3", "2"],
-              [4, "普通订单", "待结算", "6.35", "1"],
-              [5, "退款", "已处理", "-4.85", "2"],
-              [6, "退款", "待处理", "-1.15", "1"],
-              [7, "免费样品", "已结算", "0", "1"],
-              [8, "未出现", "已结算", "0", "0"],
+            const crossSheet = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[0]!.cells
+            for (const [row, category, status, amount, count, records] of [
+              [2, "全部", "全部", "17.65", "7", "8"],
+              [3, "普通订单", "已结算", "17.3", "2", "3"],
+              [4, "普通订单", "待结算", "6.35", "1", "1"],
+              [5, "退款", "已处理", "-4.85", "2", "2"],
+              [6, "退款", "待处理", "-1.15", "1", "1"],
+              [7, "免费样品", "已结算", "0", "1", "1"],
+              [8, "未出现", "已结算", "0", "0", "0"],
             ] as const) {
               for (const [column, value, operation, conversion, numberFormat] of [
                 ["C", amount, "SUM", "N('类型 状''态'!D2:D9)", "0.00"],
                 ["D", count, "COUNT", "--ISNUMBER('类型 状''态'!D2:D9)", "0"],
+                ["E", records, "COUNTA", "--NOT(ISBLANK('类型 状''态'!A2:A9))", "0"],
               ])
                 expect(crossSheet.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
                   address: `${column}${row}`,
                   value,
+                  cachedValue: value,
                   computedValue: value,
                   type: "Number",
                   evaluated: true,
                   numberFormat,
                   formula:
                     row === 2
-                      ? `${operation}('类型 状''态'!D2:D9)`
+                      ? `${operation}('类型 状''态'!${operation === "COUNTA" ? "A2:A9" : "D2:D9"})`
                       : `SUMPRODUCT(--('类型 状''态'!B2:B9="${category}"),--('类型 状''态'!C2:C9="${status}"),${conversion})`,
                 })
             }
