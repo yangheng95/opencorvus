@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "scope": "actual production author field errors, original editable packages, scalar boundaries, three-format tab/LF source and original native PowerPoint soft break",
+  "schemaErrorContracts": 6,
+  "nativePackages": [
+    {
+      "file": "candidate-docx-original.docx",
+      "bytes": 5345,
+      "parsedXmlParts": 9
+    },
+    {
+      "file": "candidate-docx-boundaries.docx",
+      "bytes": 5298,
+      "parsedXmlParts": 9
+    },
+    {
+      "file": "candidate-xlsx-boundaries.xlsx",
+      "bytes": 4523,
+      "parsedXmlParts": 8
+    },
+    {
+      "file": "candidate-pptx-original.pptx",
+      "bytes": 10037,
+      "parsedXmlParts": 13
+    },
+    {
+      "file": "candidate-pptx-boundaries.pptx",
+      "bytes": 9973,
+      "parsedXmlParts": 13
+    },
+    {
+      "file": "followup-docx-linebreaks.docx",
+      "bytes": 5328,
+      "parsedXmlParts": 9
+    },
+    {
+      "file": "followup-xlsx-linebreaks.xlsx",
+      "bytes": 4538,
+      "parsedXmlParts": 8
+    },
+    {
+      "file": "followup-pptx-linebreaks.pptx",
+      "bytes": 10017,
+      "parsedXmlParts": 13
+    },
+    {
+      "file": "presentation-baseline-vt.pptx",
+      "bytes": 9960,
+      "parsedXmlParts": 13
+    }
+  ],
+  "limits": [
+    "Excel CR/CRLF source fidelity remains an observed native 1.0.158 limitation. The existing author correctly blocks publication; the failing native output is retained separately, never presented as a successful deliverable.",
+    "This backend package checker is not visual acceptance. Real UI/model artifact review is recorded separately."
+  ]
+}

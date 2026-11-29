@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "run": {
+    "label": "run262",
+    "originalExecHandle": 20538,
+    "joinedExitCode": 0,
+    "processID": 9452,
+    "port": 61355,
+    "listener": "retired",
+    "credentialsAndModelCatalog": "paired copies removed",
+    "streams": 24,
+    "terminal": "all EOF"
+  },
+  "protectedRows": 6505,
+  "protectedFiles": 23,
+  "oldArtifacts": 88,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 87,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputsCreated": 0,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "dependencies": "four original package/lock byte snapshots unchanged",
+  "visual": "three real Office artifacts expanded, original UI downloads byte-verified; own tab closed",
+  "limits": [
+    "Excel CR/CRLF remains a retained native 1.0.158 fidelity limitation; existing readback blocks publication.",
+    "Baseline font-FFFE native io_error is retained without an inferred underlying cause.",
+    "No Microsoft Office client or all-font glyph parity is claimed."
+  ]
+}

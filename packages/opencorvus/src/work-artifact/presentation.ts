@@ -25,6 +25,7 @@ import {
 } from "./runtime/runtime-lock"
 import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manifest"
 import { workArtifactFilename } from "./filename"
+import { officeXmlText } from "./office-xml-text"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import { renderOfficeHtml } from "./office-html-render"
 
@@ -94,16 +95,11 @@ export async function secureWorkArtifactPrivateDirectory(directory: string): Pro
 }
 
 const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
-const SafeText = z
-  .string()
-  .max(8_000)
-  .refine((value) => !value.includes("\u0000"), "text must not contain NUL")
-const NonEmptySafeText = z
-  .string()
+const SafeText = officeXmlText({ allowSoftBreak: true }).max(8_000)
+const NonEmptySafeText = officeXmlText({ allowSoftBreak: true })
   .trim()
   .min(1)
   .max(8_000)
-  .refine((value) => !value.includes("\u0000"), "text must not contain NUL")
 const Position = z.number().finite().nonnegative()
 const Dimension = z.number().finite().positive()
 const PresentationTextFontSize = z.number().finite().min(8).max(72).describe(
@@ -121,7 +117,7 @@ const TextElement = BaseElement.extend({
   text: NonEmptySafeText,
   font_size: PresentationTextFontSize,
   color: Color,
-  font: z.string().trim().min(1).max(120).default("Arial"),
+  font: officeXmlText().trim().min(1).max(120).default("Arial"),
   bold: z.boolean().default(false),
   align: z.enum(["left", "center", "right", "justify"]).default("left"),
   valign: z.enum(["top", "middle", "bottom"]).default("top"),
@@ -147,15 +143,14 @@ const ShapeElement = BaseElement.extend({
 const PictureElement = BaseElement.extend({
   kind: z.literal("picture"),
   source_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
-  alt: z.string().trim().min(1).max(500),
+  alt: officeXmlText().trim().min(1).max(500),
   crop: z
     .string()
     .regex(/^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){0,3}$/)
     .optional(),
 }).strict()
 
-const ChartLabel = z
-  .string()
+const ChartLabel = officeXmlText()
   .trim()
   .min(1)
   .max(120)
@@ -164,7 +159,7 @@ const ChartLabel = z
 const ChartElement = BaseElement.extend({
   kind: z.literal("chart"),
   chart_type: z.enum(["bar", "column", "line", "pie", "doughnut", "area"]),
-  title: z.string().trim().min(1).max(200),
+  title: officeXmlText().trim().min(1).max(200),
   categories: z.array(ChartLabel).min(1).max(40),
   series: z
     .array(
@@ -189,8 +184,7 @@ const ChartElement = BaseElement.extend({
   axis_font_size_pt: z.number().finite().min(8).max(72)
     .describe("Native category and value axis tick-label font size in points.")
     .optional(),
-  data_label_number_format: z
-    .string()
+  data_label_number_format: officeXmlText()
     .trim()
     .min(1)
     .max(64)

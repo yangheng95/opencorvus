@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hKDmvBHabrre2gyXlwek",
+  "naturalMessages": 22,
+  "tools": {
+    "skill": 6,
+    "work_artifact_author": 3,
+    "work_artifact_inspect": 3,
+    "work_artifact_validate": 3,
+    "read": 2,
+    "work_artifact_deliver": 3
+  },
+  "finish": "stop",
+  "artifacts": [
+    {
+      "profile": "office.document@1",
+      "source": {
+        "sha": "275b63fcd8295c7b5091f0e7186349f741723c05749d1e7b5e8a838de09d5f35",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/275b63fcd8295c7b5091f0e7186349f741723c05749d1e7b5e8a838de09d5f35.docx",
+        "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 5520,
+        "filename": "原文交接核对说明.docx"
+      },
+      "download": "actual UI download equals public canonical bytes",
+      "package": "original text, replacement character, symbols and amounts verified",
+      "artifactID": "art_g0VcM9d5w00c1cnFCw5z",
+      "renderer": "file-preview@1",
+      "preview": {
+        "file": "business-preview-docx.pdf",
+        "bytes": 52085
+      }
+    },
+    {
+      "profile": "office.presentation@1",
+      "source": {
+        "sha": "6d17282354c2ed73a214de7a593136c9de8e20145e84ac70ff7cdb51d899d145",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6d17282354c2ed73a214de7a593136c9de8e20145e84ac70ff7cdb51d899d145.pptx",
+        "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "size": 10265,
+        "filename": "原文交接核对演示.pptx"
+      },
+      "download": "actual UI download equals public canonical bytes",
+      "package": "original text, replacement character, symbols and amounts verified",
+      "artifactID": "art_g0VcM9kyJ00u6NoJlqqS",
+      "renderer": "presentation@1",
+      "preview": {
+        "file": "business-preview-pptx.png",
+        "bytes": 36580
+      }
+    },
+    {
+      "profile": "office.spreadsheet@1",
+      "source": {
+        "sha": "c4f36a3f426f5deb207bc7010ecd3d286e7bc82bc2dfe6bdc3247b4fe4105901",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/c4f36a3f426f5deb207bc7010ecd3d286e7bc82bc2dfe6bdc3247b4fe4105901.xlsx",
+        "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "size": 4652,
+        "filename": "原文交接核对表.xlsx"
+      },
+      "download": "actual UI download equals public canonical bytes",
+      "package": "original text, replacement character, symbols and amounts verified",
+      "artifactID": "art_g0VcM9rFJ001SFfRj9If",
+      "renderer": "file-preview@1",
+      "preview": {
+        "file": "business-preview-xlsx.pdf",
+        "bytes": 123376
+      }
+    }
+  ],
+  "visual": "Word, PowerPoint and Excel expanded real desktop screenshots personally reviewed; original UI downloads checked byte-for-byte",
+  "limits": [
+    "Backend error contracts, not this healthy business task, directly verify invalid XML inputs.",
+    "No Microsoft Office client or all-font glyph parity is claimed. Excel CR/CRLF remains a retained native limitation."
+  ]
+}

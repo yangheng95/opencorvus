@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
+import { officeXmlText } from "./office-xml-text"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import {
   OFFICE_DOCUMENT_PLAN_LIMITS,
@@ -31,10 +32,7 @@ import { renderOfficeHtml } from "./office-html-render"
 const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
-const Text = z
-  .string()
-  .max(8_000)
-  .refine((value) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value), "text must use valid XML characters")
+const Text = officeXmlText().max(8_000)
 const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
@@ -134,8 +132,7 @@ const AggregateCell = z
     formula: z
       .object({
         function: z.enum(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"]),
-        source_sheet: z
-          .string()
+        source_sheet: officeXmlText()
           .min(1)
           .max(31)
           .optional()
@@ -223,8 +220,7 @@ export const AuthorOfficeSpreadsheetInput = z
       .array(
         z
           .object({
-            name: z
-              .string()
+            name: officeXmlText()
               .trim()
               .min(1)
               .max(31)

@@ -696,6 +696,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
   在私有workspace写入前返回原schema校验错误；既有产物清单与源文件身份不改写。
+  三类作者写入XML的文本、名称、字体/替代文字和图表字符串复用officeXmlText完整XML1.0码点校验，
+  非法控制字符、BMP末尾FFFE/FFFF和未配对代理项返回真实字段路径的输入错误，不清洗原文；
+  输入校验保留合法辅助平面字符、真实替换字符及制表/换行/回车的原字符串，实际作者仍逐原件读回核对；
+  原生写入不保真时返回现有错误，不放宽比较。只有PPT正文/形状允许原生VT软换行协议，
+  Word的同段换行仍在其唯一原生适配边界编码；独立文件名和仅回传的slide.title沿各自合同。
   PPTX原生图表计划通过可选`data_label_number_format`直接投影OfficeCLI的`dataLabels.numFmt`，
   例如`0.00`保留金额标签的两位小数；自动标签可能舍入，必须复核实际渲染与源数值。
   可选`data_label_font_size_pt`/`axis_font_size_pt`在8–72pt范围直接投影原生标签/轴字号，

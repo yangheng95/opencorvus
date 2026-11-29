@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [Office 文本字符合同调查](2026-11-29-office-xml-text.md)
 - [代码复制的原生剪贴板闭环](2026-11-29-clipboard-native-roundtrip.md)
 - [PDF 阅读的键盘交互调查](2026-11-29-pdf-keyboard-reading.md)
 - [附件文本的严格解码与完整字符预算](2026-11-29-attachment-text-decoding.md)
