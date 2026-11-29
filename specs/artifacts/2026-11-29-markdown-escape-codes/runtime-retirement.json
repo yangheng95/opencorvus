@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run231",
+      "originalExecHandle": 51611,
+      "joinedExitCode": 0,
+      "processID": 21568,
+      "port": 60026,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run232",
+      "originalExecHandle": 55532,
+      "joinedExitCode": 0,
+      "processID": 22804,
+      "port": 52364,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 2,
+      "terminal": "all EOF"
+    }
+  ],
+  "totalStreams": 4,
+  "ownedTabs": [
+    {
+      "tab": "241805840",
+      "freshInventoryMatches": 0
+    },
+    {
+      "tab": "241805844",
+      "freshInventoryMatches": 0
+    }
+  ],
+  "protectedRows": 5514,
+  "protectedFiles": 23,
+  "oldArtifacts": 84,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalCsvBytes": 59,
+  "memory": {
+    "revision": 67,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "UI-only change in the single Markdown code-span path classifier. No UI automation tests were run.",
+    "All nine native desktop screenshots were personally reviewed, including one intermediate animation and one corrected direct-link navigation mistake.",
+    "Existing real six-message and fifteen-message model histories were read unchanged; no new business task or model answer was authored. Four exact Sol requests were credential/model preflights only.",
+    "Native visual checks cover the main conversation and one real relative Python file link; no claim of every shared renderer consumer or every path syntax being visually exercised."
+  ]
+}

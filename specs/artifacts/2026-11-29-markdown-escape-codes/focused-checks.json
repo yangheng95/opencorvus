@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "typecheckAndLocaleStyle": {
+    "originalExecHandle": 80894,
+    "joinedExitCode": 0,
+    "localeKeys": 3464,
+    "cssTokenReferences": 9471
+  },
+  "build": {
+    "originalExecHandle": 53154,
+    "joinedExitCode": 0,
+    "seconds": 63,
+    "modules": 7615,
+    "rendererSurface": "passed"
+  },
+  "docs": {
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "visualReview": {
+    "nativeDesktopScreenshots": 9,
+    "baseline": "actual escape link opened missing n file",
+    "candidate": "both escape texts remain readable code; clicks retain conversation; real relative source link opens preserved Python code"
+  },
+  "uiAutomation": "none run or added",
+  "modelScope": "four exact streaming Sol preflight requests; actual existing participant histories reused unchanged",
+  "scope": "single UI classifier grammar and current architecture"
+}
