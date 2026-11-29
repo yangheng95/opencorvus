@@ -1890,6 +1890,13 @@ identity, including the directory suffix. Windows native and portable separators
 therefore match the same file; POSIX literal backslashes retain their identity.
 Hidden-directory preference consumes that same matching projection. The index,
 API result paths and file-opening authority remain the original sources.
+Fuzzy matching keys fold non-ASCII code points through the pinned Unicode 17
+simple case data while retaining ASCII capitals for the fixed fuzzy scorer's
+word-boundary ranking. Query and candidate keys use the same projection; results
+retain the original candidate object, path and directory suffix. Exact absolute
+and displayed-path branches keep their existing identity contract. Composer
+reference-name fuzzy ranking reuses this key after its existing NFKC projection;
+the library's existing accent handling, score ordering and result limits remain.
 Same-name results display their shortest distinguishing parent path on a
 separate line that can wrap at the Explorer's current width. The existing
 virtual list measures those rows; a focus target taller than the viewport can

@@ -1,0 +1,81 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run269",
+      "originalExecHandle": 80051,
+      "joinedExitCode": 0,
+      "processID": 19828,
+      "port": 56572,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 6,
+      "terminal": "all EOF"
+    },
+    {
+      "label": "run270",
+      "originalExecHandle": 72055,
+      "joinedExitCode": 0,
+      "processID": 38580,
+      "port": 53953,
+      "listener": "retired",
+      "pairedCredentialsAndModelCatalog": "removed",
+      "streams": 4,
+      "terminal": "all EOF"
+    }
+  ],
+  "requests": 10,
+  "protectedRows": 6830,
+  "protectedFiles": 23,
+  "oldArtifacts": 93,
+  "completedTasks": 2,
+  "protectedTaskRows": {
+    "engine_task": 2,
+    "engine_artifact": 19,
+    "engine_artifact_version": 0,
+    "engine_task_creation_contract": 2
+  },
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 97,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInputs": [
+    {
+      "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\定位-ΟΣ",
+      "kind": "directory",
+      "initiallyAbsent": true,
+      "originalFileID": "89227567624057767"
+    },
+    {
+      "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\交接-ΟΣ",
+      "kind": "file",
+      "bytes": 94,
+      "originalBytes": "owned-file.txt",
+      "initiallyAbsent": true,
+      "originalFileID": "7318349401257271"
+    },
+    {
+      "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\定位-ΟΣ\\核对说明.txt",
+      "kind": "file",
+      "bytes": 72,
+      "originalBytes": "owned-nested.txt",
+      "initiallyAbsent": true,
+      "originalFileID": "562949960201638"
+    }
+  ],
+  "ownedInputsRetired": "all three creation identities and both original byte sequences checked before exact file unlink and empty-directory rmdir",
+  "ownedConversation": "active, 22 natural messages, exact baseline 20 and saved Sources retained",
+  "ownedDraft": "archived, exact request, zero Tasks and messages",
+  "visual": "8 real desktop captures personally reviewed; two owned tabs closed",
+  "dependencies": "four package/lock byte snapshots and October index unchanged",
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "limits": [
+    "Unicode non-ASCII simple C+S key projection; existing fuzzy library accent handling and local NFKC retained.",
+    "Unicode candidate scores can change under the new projection; ASCII code-name boundaries retained.",
+    "Reference selector covered actual installed work-artifacts skill using full-width WA; no Greek custom skill was installed or independently desktop-tested."
+  ]
+}

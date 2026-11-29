@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "node": "v25.7.0",
+  "publishedModule": "packages/util/dist/unicode-search.js",
+  "fuzzyLibrary": "3.1.0",
+  "officialMappings": 1512,
+  "nativeFuzzyQueries": 3024,
+  "originalObjects": "exact original candidate returned",
+  "asciiCodeRanking": [
+    "UserInterfaceController.ts",
+    "uniformincrementcoordinator.ts"
+  ]
+}

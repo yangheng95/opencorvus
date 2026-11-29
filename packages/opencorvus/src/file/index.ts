@@ -20,6 +20,7 @@ import { Global } from "../global"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
 import { randomUUID } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import { withKeyedLock } from "../util/lock"
@@ -1758,7 +1759,11 @@ export namespace File {
       return indexedPath === undefined ? [] : [indexedPath]
     }
 
-    const match = (candidates: string[]) => Array.from(fuzzysort.go(query, candidates, { key: searchKey, limit }))
+    const fuzzyQuery = unicodeFuzzySearchKey(query)
+    const match = (candidates: string[]) => Array.from(fuzzysort.go(fuzzyQuery, candidates, {
+      key: (item) => unicodeFuzzySearchKey(searchKey(item)),
+      limit,
+    }))
       .sort((a, b) => b.score - a.score || (a.obj < b.obj ? -1 : a.obj > b.obj ? 1 : 0))
       .map((r) => r.obj)
     const output = kind === "directory" && !preferHidden

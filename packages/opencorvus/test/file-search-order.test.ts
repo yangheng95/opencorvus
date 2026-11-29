@@ -162,3 +162,31 @@ test("ranks visible directory matches before hidden matches within every result 
   expect(await publicAPI.search("match", "directory", 1)).toEqual(visible.slice(0, 1))
   expect(await publicAPI.search("match", "directory", 2)).toEqual(visible)
 })
+
+test("Unicode fuzzy queries return original file and directory identities while retaining code-name ranking", async () => {
+  await using left = await memoryProject("unicode-file-search-left")
+  await using right = await memoryProject("unicode-file-search-right")
+  const nested = path.join("定位-ΟΣ", "核对说明.txt")
+  await fs.mkdir(path.join(left.path, "定位-ΟΣ"))
+  for (const name of ["交接-ΟΣ", nested, "UserInterfaceController.ts", "uniformincrementcoordinator.ts", "КЛИЕНТ", "𐐀"]) {
+    await fs.writeFile(path.join(left.path, name), `Left original: ${name}\n`)
+  }
+  await fs.writeFile(path.join(right.path, "独立-ΟΣ"), "Right original\n")
+  await using leftAPI = await api(left.path)
+  await using rightAPI = await api(right.path)
+
+  expect(await leftAPI.search("uic")).toEqual(["UserInterfaceController.ts", "uniformincrementcoordinator.ts"])
+  for (const query of ["οσ", "ος", "ΟΣ"]) {
+    expect(await leftAPI.search(query)).toEqual(["交接-ΟΣ", nested])
+    expect(await leftAPI.search(query, "file", 1)).toEqual(["交接-ΟΣ"])
+    expect(await leftAPI.search(query, "directory", 1)).toEqual(["定位-ΟΣ/"])
+    expect(await Promise.all([leftAPI.search(query), rightAPI.search(query)]))
+      .toEqual([["交接-ΟΣ", nested], ["独立-ΟΣ"]])
+  }
+  expect(await leftAPI.search("клиент")).toEqual(["КЛИЕНТ"])
+  expect(await leftAPI.search("𐐨")).toEqual(["𐐀"])
+  expect(await leftAPI.search(path.join(left.path, nested))).toEqual([nested])
+  await Instance.provide({ directory: left.path, fn: async () => {
+    expect(await File.read(nested)).toMatchObject({ type: "text", content: `Left original: ${nested}\n` })
+  } })
+}, 30_000)

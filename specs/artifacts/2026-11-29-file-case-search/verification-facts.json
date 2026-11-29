@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "receiptKind": "structured facts from actual tool outputs",
+  "baseline": {
+    "originalExecHandle": 24932,
+    "joinedReceipt": "5bacef",
+    "exitCode": 1,
+    "passed": 6,
+    "failed": 1,
+    "assertions": 41,
+    "failingContract": "ordinary sigma returns original files"
+  },
+  "focusedBackend": {
+    "originalExecHandle": 1416,
+    "joinedReceipt": "308bc6",
+    "exitCode": 0,
+    "tests": 34,
+    "assertions": 10758,
+    "seconds": 65.31
+  },
+  "utilBuild": {
+    "receipt": "123ea9",
+    "exitCode": 0
+  },
+  "publishedNode": {
+    "receipt": "dcc143",
+    "exitCode": 0,
+    "mappings": 1512,
+    "fuzzyQueries": 3024
+  },
+  "overlayTypecheck": {
+    "originalExecHandle": 5177,
+    "joinedReceipt": "0950e7",
+    "exitCode": 0
+  },
+  "overlayBuild": {
+    "originalExecHandle": 92835,
+    "joinedReceipt": "ed27f9",
+    "exitCode": 0,
+    "seconds": 57.76
+  },
+  "rendererAndI18n": {
+    "receipt": "b429ea",
+    "exitCode": 0,
+    "assignments": 1,
+    "globals": 1,
+    "locales": 2,
+    "keys": 3467
+  },
+  "docsAndArchitecture": {
+    "receipt": "ce5b08",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "desktopScreenshots": 8,
+  "appVersion": "0.1.56",
+  "schemaVersion": 15
+}

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { readFile } from "node:fs/promises"
-import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes, unicodeSimpleCaseFold } from "../src/unicode-search"
+import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes, unicodeFuzzySearchKey, unicodeSimpleCaseFold } from "../src/unicode-search"
 
 test("every official simple case mapping selects the same literal substring in SQLite and the shared matcher", async () => {
   const source = await readFile(new URL("../../../specs/artifacts/2026-11-29-archive-recovery/CaseFolding-17.0.0.txt", import.meta.url), "utf8")
@@ -45,6 +45,16 @@ test.each([
   expect(index).toBe(text.indexOf(original))
   expect(text.slice(index, index + needle.length)).toBe(original)
   expect(folded.length).toBe(text.length)
+})
+
+test.each([
+  ["UserInterfaceController.ts", "UserInterfaceController.ts"],
+  ["éÉ-ΟΣ-ος-οσ", "éé-οσ-οσ-οσ"],
+  ["KK Sſ ẞß", "Kk Ss ßß"],
+  ["İ🙂𐐀-КЛИЕНТ", "İ🙂𐐨-клиент"],
+])("fuzzy keys preserve scoring boundaries and project case-equivalent non-ASCII code points in %s", (text, expected) => {
+  expect(unicodeFuzzySearchKey(text)).toBe(expected)
+  expect(unicodeFuzzySearchKey(text).length).toBe(text.length)
 })
 
 test.each([

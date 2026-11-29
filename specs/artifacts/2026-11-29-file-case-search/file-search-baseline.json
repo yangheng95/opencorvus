@@ -1,0 +1,65 @@
+[
+  {
+    "kind": "file",
+    "query": "οσ",
+    "paths": []
+  },
+  {
+    "kind": "file",
+    "query": "ος",
+    "paths": [
+      "交接-ΟΣ",
+      "定位-ΟΣ\\核对说明.txt"
+    ]
+  },
+  {
+    "kind": "file",
+    "query": "ΟΣ",
+    "paths": [
+      "交接-ΟΣ",
+      "定位-ΟΣ\\核对说明.txt"
+    ]
+  },
+  {
+    "kind": "directory",
+    "query": "οσ",
+    "paths": []
+  },
+  {
+    "kind": "directory",
+    "query": "ος",
+    "paths": [
+      "定位-ΟΣ/"
+    ]
+  },
+  {
+    "kind": "directory",
+    "query": "ΟΣ",
+    "paths": [
+      "定位-ΟΣ/"
+    ]
+  },
+  {
+    "kind": "all",
+    "query": "οσ",
+    "paths": []
+  },
+  {
+    "kind": "all",
+    "query": "ος",
+    "paths": [
+      "交接-ΟΣ",
+      "定位-ΟΣ/",
+      "定位-ΟΣ\\核对说明.txt"
+    ]
+  },
+  {
+    "kind": "all",
+    "query": "ΟΣ",
+    "paths": [
+      "交接-ΟΣ",
+      "定位-ΟΣ/",
+      "定位-ΟΣ\\核对说明.txt"
+    ]
+  }
+]

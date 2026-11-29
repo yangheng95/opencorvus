@@ -14,6 +14,11 @@ export function unicodeSimpleCaseFold(text: string): string {
   return result
 }
 
+/** Preserve ASCII capitals as fuzzy-scoring word boundaries; fold other case variants with the same data. */
+export function unicodeFuzzySearchKey(text: string): string {
+  return text.replace(/[^\x00-\x7f]/gu, unicodeSimpleCaseFold)
+}
+
 /** Literal substring matching using the pinned, locale-independent Unicode simple case fold. */
 export function unicodeCaseInsensitiveIncludes(text: string, term: string): boolean {
   return unicodeSimpleCaseFold(text).includes(unicodeSimpleCaseFold(term))
