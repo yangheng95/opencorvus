@@ -1,0 +1,115 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/read-file-snapshot.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+57 |     if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+58 |     if (sampled > 0 && nonPrintable / sampled > 0.3) throw new BinaryTextFileError("control-bytes", filepath)
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+                                      ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-sDhAOf\test-6324-N1WUgS\fixtures\memory-egi2bu\交接包 #1🙂.zip (binary extension)
+     reason: "extension",
+ byteOffset: undefined,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:62:34)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:55:50)
+(fail) an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename [2058.07ms]
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+63 |       const nul = bytes.indexOf(0)
+64 |       if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
+                               ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-sDhAOf\test-6324-N1WUgS\fixtures\memory-pS9G0t\原始数据.txt (NUL byte at offset 1)
+     reason: "nul",
+ byteOffset: 1,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:64:27)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:81:33)
+(fail) explicit opaque snapshots preserve malformed text bytes under Task authority %s [1966.83ms]
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+63 |       const nul = bytes.indexOf(0)
+64 |       if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
+                               ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-sDhAOf\test-6324-N1WUgS\fixtures\memory-2w1rbq\原始数据.txt (NUL byte at offset 1)
+     reason: "nul",
+ byteOffset: 1,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:64:27)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:81:33)
+(fail) explicit opaque snapshots preserve malformed text bytes under Task authority %s [1801.24ms]
+ 99 |     const located = AttachmentStore.nameFromUrl(ref.url)!
+100 |     expect(located.projectID).toBe(Instance.project.id)
+101 |     expect((await AttachmentStore.readVerifiedReference({ projectID: located.projectID, url: ref.url })).bytes).toEqual(bytes)
+102 |     return located.projectID
+103 |   } })))
+104 |   expect(new Set(results).size).toBe(2)
+                                            ^
+SuppressedError:
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:104:39)
+(fail) two Projects publish their own canonical snapshots in parallel [2512.81ms]
+107 | test("a directory snapshot returns its explicit file-required error", async () => {
+108 |   await using project = await memoryProject()
+109 |   await Instance.provide({ directory: project.path, fn: async () => {
+110 |     await expect((await ReadTool.init()).execute({ filePath: project.path, asAttachment: true }, await context()))
+111 |       .rejects.toThrow("Attachment snapshots require a regular file")
+112 |   } })
+           ^
+SuppressedError:
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:112:6)
+(fail) a directory snapshot returns its explicit file-required error [1024.19ms]
+117 |   const filePath = path.join(project.path, "交付.zip")
+118 |   await fs.writeFile(filePath, Buffer.from([0, 255]))
+119 |   await Instance.provide({ directory: project.path, fn: async () => {
+120 |     await expect((await ReadTool.init()).execute({ filePath, asAttachment: true, column: 1 }, await context()))
+121 |       .rejects.toThrow("Column is only available for text files")
+122 |   } })
+           ^
+SuppressedError:
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:122:6)
+(fail) a snapshot column returns the existing binary-input error contract [1117.92ms]
+539 |     commit(): void
+540 |     rollback(): () => Promise<void>
+541 |   }
+542 |
+543 |   export function acquireProcessSettlementGate(): ProcessSettlementGate {
+544 |     if (processSettlementGate) throw new Error("Bus process settlement is already in progress")
+                                               ^
+error: Bus process settlement is already in progress
+      at acquireProcessSettlementGate (D:\myhexin-local\opencorvus\packages\opencorvus\src\bus\index.ts:544:42)
+      at settleMemoryInstances (D:\myhexin-local\opencorvus\packages\opencorvus\test\fixture\memory.ts:19:28)
+      at async resetMemoryDatabase (D:\myhexin-local\opencorvus\packages\opencorvus\test\fixture\memory.ts:54:9)
+(fail) (unnamed) [0.40ms]
+
+ 0 pass
+ 7 fail
+ 2 expect() calls
+Ran 7 tests across 1 file. [12.67s]
+[1/1] DONE test/read-file-snapshot.test.ts exit=1 duration=13.17s
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-sDhAOf
+Physical/output settlement confirmed: true

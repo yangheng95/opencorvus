@@ -1,0 +1,71 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run284",
+      "originalExec": 24246,
+      "actualJoinChunk": "94bc0f",
+      "actualExit": 0,
+      "port": 64220,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelStreams": 15
+    },
+    {
+      "label": "run285",
+      "originalExec": 64563,
+      "actualJoinChunk": "12801a",
+      "actualExit": 0,
+      "port": 50889,
+      "portRetired": true,
+      "pairedCredentialsRemoved": true,
+      "modelStreams": 5
+    }
+  ],
+  "modelStreams": 20,
+  "protectedRows": 7016,
+  "protectedFiles": 23,
+  "oldArtifacts": 95,
+  "completedTasks": 2,
+  "protectedTaskRows": 23,
+  "oldTaskCsvBytes": 59,
+  "naturalMessages": 74,
+  "initialMessages": 58,
+  "candidateBaselineMessages": 71,
+  "newInputs": 0,
+  "oldInputs": 9,
+  "codeFiles": 3,
+  "retainedDeliverables": [
+    {
+      "path": "handoff_delivery_20261130/北仓交接包.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_delivery_20261130/交接说明.md",
+      "bytes": 4968
+    }
+  ],
+  "nativeDownload": {
+    "path": "C:/Users/hengu/Downloads/北仓交接包.zip",
+    "bytes": 8423,
+    "initiallyAbsent": true,
+    "exactGeneratedArchive": true,
+    "source": "actual native download button click, then Windows file read"
+  },
+  "screenshots": 5,
+  "memory": {
+    "revision": 108,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "dependencies": "four package/lock files and October index exact original bytes",
+  "schemaVersion": 15,
+  "appVersion": "0.1.56",
+  "limits": [
+    "The requested ZIP download is exercised through actual desktop controls and a new Windows Downloads file; other file formats receive backend byte/reference contract coverage, not separate UI tasks.",
+    "Native Task filesystem authority is tested; execution capsules and Mission scheduling are unchanged and not independently launched.",
+    "No overlay code changed and no UI automated tests were added, changed or run.",
+    "Whole-file snapshots use the existing read/upload byte boundary; very large generic files were not acceptance-tested."
+  ]
+}

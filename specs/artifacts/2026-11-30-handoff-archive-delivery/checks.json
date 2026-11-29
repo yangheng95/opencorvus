@@ -1,0 +1,14 @@
+{
+ "status":"passed",
+ "initialRed":{"originalExec":20725,"actualJoin":"eb9020","actualExit":1,"tests":7,"failed":7,"qualification":"Six requested snapshot cases plus a poisoned teardown. Own fail-fast parallel test returned before the second read settled; not counted as the qualified defect red."},
+ "validRed":{"originalExec":9044,"actualJoin":"857516","actualExit":1,"tests":6,"failed":6,"physicalOutputSettlement":true,"fix":"Own parallel case awaits all results before any project fixture retires."},
+ "green":{"originalExec":17204,"actualJoin":"580fda","actualExit":0,"files":[{"name":"read-file-snapshot.test.ts","tests":6,"assertions":24},{"name":"read-office-source.test.ts","tests":2,"assertions":32},{"name":"read-tool-error-contract.test.ts","tests":2,"assertions":8}],"tests":10,"assertions":64},
+ "typecheck":{"originalExec":44260,"actualJoin":"e36e11","actualExit":0,"scope":"backend including new snapshot contracts"},
+ "docs":{"chunk":"f35fb8","actualExit":0,"operations":354,"groups":26,"architectureDocuments":20},
+ "ui":{"sourceChanges":0,"newBuild":false,"servedAsset":"main-Ch3cUvry.js","bytes":2674049,"identityChunk":"444a84","identity":"exact existing build loaded from actual dev /ui","screenshots":5,"reviewer":"primary agent personally viewed all five","automatedUiTests":"none added, changed or run"},
+ "baseline":{"originalExec":24246,"actualJoin":"94bc0f","actualExit":0,"requests":15,"allEof":true,"taskMessages":71,"initialMessages":58,"tools":11,"completedTools":10,"toolErrors":1,"outcome":"ZIP correctly generated; requested downloadable attachment not delivered"},
+ "candidate":{"originalExec":64563,"actualJoin":"12801a","actualExit":0,"requests":5,"allEof":true,"taskMessages":74,"candidateBaseline":71,"newTools":1,"outcome":"Natural read asAttachment=true returns actual canonical reference; final link matches it; actual desktop download creates exact 8423-byte Windows file"},
+ "business":{"chunk":"87d56a","actualExit":0,"messages":74,"initialRetained":58,"candidateBaselineRetained":71,"zipBytes":8423,"members":6,"originalByteMembers":5,"nativeDownloadExact":true,"modelDeclarationAndActualInputAgree":true},
+ "protection":{"chunk":"33e845","actualExit":0,"rows":7016,"files":23,"completedTasks":2,"taskRows":23,"originalCsvBytes":59,"publicArtifacts":95,"memoryRevision":108,"memoryState":"idle","pending":0,"dropped":0},
+ "retention":{"projectOutputs":["handoff_delivery_20261130/北仓交接包.zip","handoff_delivery_20261130/交接说明.md"],"nativeDownload":"C:/Users/hengu/Downloads/北仓交接包.zip","decision":"Keep actual deliverables and their natural Source targets for review; no test input was created. This replaces the initial proposed output cleanup before any deletion occurs."}
+}

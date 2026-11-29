@@ -1,0 +1,150 @@
+{
+  "status": "observed_delivery_gap",
+  "messages": 71,
+  "finish": "stop",
+  "initialMessagesRetained": 58,
+  "tools": {
+    "skill": 1,
+    "capability_search": 2,
+    "read": 3,
+    "glob": 1,
+    "bash": 3,
+    "apply_patch": 1
+  },
+  "states": {
+    "completed": 10,
+    "error": 1
+  },
+  "capabilitySearches": [
+    {
+      "input": {
+        "queries": [
+          "publish local file attachment downloadable zip",
+          "attachment upload file"
+        ],
+        "exact_refs": [],
+        "deactivate_refs": [],
+        "limit": 5
+      },
+      "caller": "conversation",
+      "searchWindow": {
+        "candidate_count": 53,
+        "matched_count": 3,
+        "returned_count": 3,
+        "complete": true
+      },
+      "matchedNames": [
+        "publish_interactive_artifact",
+        "work-artifacts",
+        "delegate_agent"
+      ]
+    },
+    {
+      "input": {
+        "queries": [
+          "attachment",
+          "file publish",
+          "download"
+        ],
+        "kinds": [
+          "tool",
+          "mcp_tool"
+        ],
+        "exact_refs": [],
+        "deactivate_refs": [],
+        "limit": 5
+      },
+      "caller": "conversation",
+      "searchWindow": {
+        "candidate_count": 40,
+        "matched_count": 2,
+        "returned_count": 2,
+        "complete": true
+      },
+      "matchedNames": [
+        "publish_interactive_artifact",
+        "delegate_agent"
+      ]
+    }
+  ],
+  "relevantTools": [
+    {
+      "id": "prt_g0VcNe83y003DcyX3vUg",
+      "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+      "messageID": "msg_g0VcNe78T004zo6ybvp0",
+      "type": "tool",
+      "callID": "call_16ab992834264391a5dac1eb4062ce70",
+      "tool": "bash",
+      "state": {
+        "status": "completed",
+        "input": {
+          "command": "python -B -c 'from pathlib import Path; import zipfile,json; root=Path.cwd(); out=root/\"handoff_delivery_20261130\"; originals=[\"reconciliation_tool/README.md\",\"reconciliation_tool/reconcile.py\",\"reconciliation_tool/test_reconcile.py\",\"settlement-review.csv\",\"settlement-status.csv\"]; files={name:(root/name).read_bytes() for name in originals}; files[\"交接说明.md\"]=(out/\"交接说明.md\").read_bytes(); target=out/\"北仓交接包.zip\"; archive=zipfile.ZipFile(target,\"x\",compression=zipfile.ZIP_DEFLATED); [archive.writestr(name,data) for name,data in files.items()]; archive.close(); archive=zipfile.ZipFile(target,\"r\"); assert archive.namelist()==list(files),\"Archive members differ\"; assert archive.testzip() is None,\"Archive CRC error\"; assert all(archive.read(name)==data for name,data in files.items()),\"Archived bytes differ\"; assert all((root/name).read_bytes()==files[name] for name in originals),\"Original bytes changed\"; print(json.dumps({\"archive\":str(target.relative_to(root)),\"bytes\":target.stat().st_size,\"members\":[{\"path\":name,\"bytes\":len(data)} for name,data in files.items()],\"archive_readback_matches_original_bytes\":True,\"source_files_unchanged\":True,\"reconciliation_or_tests_rerun\":False},ensure_ascii=False,indent=2)); archive.close()'",
+          "description": "创建交接 ZIP 并核验六项清单及原始字节"
+        },
+        "output": "{\n  \"stdout\": \"{\\r\\n  \\\"archive\\\": \\\"handoff_delivery_20261130\\\\\\\\北仓交接包.zip\\\",\\r\\n  \\\"bytes\\\": 8423,\\r\\n  \\\"members\\\": [\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/README.md\\\",\\r\\n      \\\"bytes\\\": 2692\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/reconcile.py\\\",\\r\\n      \\\"bytes\\\": 4052\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/test_reconcile.py\\\",\\r\\n      \\\"bytes\\\": 5422\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"settlement-review.csv\\\",\\r\\n      \\\"bytes\\\": 150\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"settlement-status.csv\\\",\\r\\n      \\\"bytes\\\": 271\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"交接说明.md\\\",\\r\\n      \\\"bytes\\\": 4968\\r\\n    }\\r\\n  ],\\r\\n  \\\"archive_readback_matches_original_bytes\\\": true,\\r\\n  \\\"source_files_unchanged\\\": true,\\r\\n  \\\"reconciliation_or_tests_rerun\\\": false\\r\\n}\\r\\n\",\n  \"stderr\": \"\"\n}\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>",
+        "title": "创建交接 ZIP 并核验六项清单及原始字节",
+        "metadata": {
+          "refused": false,
+          "command": "python -B -c 'from pathlib import Path; import zipfile,json; root=Path.cwd(); out=root/\"handoff_delivery_20261130\"; originals=[\"reconciliation_tool/README.md\",\"reconciliation_tool/reconcile.py\",\"reconciliation_tool/test_reconcile.py\",\"settlement-review.csv\",\"settlement-status.csv\"]; files={name:(root/name).read_bytes() for name in originals}; files[\"交接说明.md\"]=(out/\"交接说明.md\").read_bytes(); target=out/\"北仓交接包.zip\"; archive=zipfile.ZipFile(target,\"x\",compression=zipfile.ZIP_DEFLATED); [archive.writestr(name,data) for name,data in files.items()]; archive.close(); archive=zipfile.ZipFile(target,\"r\"); assert archive.namelist()==list(files),\"Archive members differ\"; assert archive.testzip() is None,\"Archive CRC error\"; assert all(archive.read(name)==data for name,data in files.items()),\"Archived bytes differ\"; assert all((root/name).read_bytes()==files[name] for name in originals),\"Original bytes changed\"; print(json.dumps({\"archive\":str(target.relative_to(root)),\"bytes\":target.stat().st_size,\"members\":[{\"path\":name,\"bytes\":len(data)} for name,data in files.items()],\"archive_readback_matches_original_bytes\":True,\"source_files_unchanged\":True,\"reconciliation_or_tests_rerun\":False},ensure_ascii=False,indent=2)); archive.close()'",
+          "output": "{\n  \"stdout\": \"{\\r\\n  \\\"archive\\\": \\\"handoff_delivery_20261130\\\\\\\\北仓交接包.zip\\\",\\r\\n  \\\"bytes\\\": 8423,\\r\\n  \\\"members\\\": [\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/README.md\\\",\\r\\n      \\\"bytes\\\": 2692\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/reconcile.py\\\",\\r\\n      \\\"bytes\\\": 4052\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"reconciliation_tool/test_reconcile.py\\\",\\r\\n      \\\"bytes\\\": 5422\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"settlement-review.csv\\\",\\r\\n      \\\"bytes\\\": 150\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"settlement-status.csv\\\",\\r\\n      \\\"bytes\\\": 271\\r\\n    },\\r\\n    {\\r\\n      \\\"path\\\": \\\"交接说明.md\\\",\\r\\n      \\\"bytes\\\": 4968\\r\\n    }\\r\\n  ],\\r\\n  \\\"archive_readback_matches_original_bytes\\\": true,\\r\\n  \\\"source_files_unchanged\\\": true,\\r\\n  \\\"reconciliation_or_tests_rerun\\\": false\\r\\n}\\r\\n\",\n  \"stderr\": \"\"\n}\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>",
+          "output_bytes": 721,
+          "exit": 0,
+          "pid": null,
+          "background": false,
+          "description": "创建交接 ZIP 并核验六项清单及原始字节",
+          "truncated": false
+        },
+        "time": {
+          "start": 1795969770566,
+          "end": 1795969777861
+        }
+      },
+      "metadata": {
+        "openai": {
+          "itemId": "fc_094c8ee21341f837016b0c52ea6fa487d0beb21b6d8f5b9fcf"
+        }
+      },
+      "orderKey": "v1:0001795969777315:0000000000000031:0000000000000000:part:prt_g0VcNe83y003DcyX3vUg"
+    },
+    {
+      "id": "prt_g0VcNeAjN00rNSsbUDuI",
+      "sessionID": "ses_hrSCxXIl4Q7mlmra3Lqe",
+      "messageID": "msg_g0VcNe9z900eSud7rkVK",
+      "type": "tool",
+      "callID": "call_c146bf3aaeeb4d0a9ba9112edd8e9bf3",
+      "tool": "read",
+      "state": {
+        "status": "error",
+        "input": {
+          "filePath": "handoff_delivery_20261130/北仓交接包.zip"
+        },
+        "failure": {
+          "kind": "tool-execution",
+          "name": "BinaryTextFileError",
+          "message": "Cannot read binary file: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_delivery_20261130\\北仓交接包.zip (binary extension)",
+          "originSite": "session.processor.tool-error",
+          "classification": "tool-execution",
+          "data": {
+            "toolCallId": "call_c146bf3aaeeb4d0a9ba9112edd8e9bf3",
+            "toolName": "read"
+          }
+        },
+        "metadata": {
+          "openai": {
+            "itemId": "fc_00c51414979d41c3016b0c52f496f087d0b84c5fedfcad8681"
+          }
+        },
+        "time": {
+          "start": 1795969780821,
+          "end": 1795969781539
+        }
+      },
+      "metadata": {
+        "openai": {
+          "itemId": "fc_00c51414979d41c3016b0c52f496f087d0b84c5fedfcad8681"
+        }
+      },
+      "orderKey": "v1:0001795969781203:0000000000000031:0000000000000000:part:prt_g0VcNeAjN00rNSsbUDuI"
+    }
+  ]
+}

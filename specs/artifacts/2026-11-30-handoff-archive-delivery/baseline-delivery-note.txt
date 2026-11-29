@@ -1,0 +1,70 @@
+# 北仓结算核对工具交接说明
+
+## 包内内容与使用条件
+
+本包仅含以下六个文件，前三个保留 reconciliation_tool 相对目录；五份原文件以原始字节打包，未修改程序、测试或输入。交接说明为本次新增文件。压缩包自身不在包内。
+
+- reconciliation_tool/README.md
+- reconciliation_tool/reconcile.py
+- reconciliation_tool/test_reconcile.py
+- settlement-review.csv
+- settlement-status.csv
+- 交接说明.md
+
+需要已安装 Python 3，仅使用标准库，不需要安装额外依赖。请完整解压到同一目录，从包含两份 CSV 的解压根目录打开终端。
+
+## 同事如何运行
+
+逐条执行以下命令：
+
+```sh
+python -B reconciliation_tool/reconcile.py settlement-review.csv
+python -B reconciliation_tool/reconcile.py settlement-status.csv
+python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+```
+
+`-B` 避免生成 Python 字节码缓存。程序只读源 CSV；现有测试会在系统临时目录创建测试输入并自动清理。成功结果写 stdout，输入错误写 stderr。不要把三条命令的退出码混为一条。
+
+## 历史实际执行回执（非本次重跑）
+
+以下引用本会话此前三条命令独立执行的真实工具回执；本次仅制作交接包，没有重新运行核对程序或测试，因此不是对打包后程序的新一轮运行验收，也不保证接收方环境中的执行结果。
+
+| 历史执行对象 | 退出码 | stdout | stderr |
+|---|---:|---|---|
+| settlement-review.csv | 0 | 6 条记录，净额 17.65；普通订单 3 条 / 23.65，退款 2 条 / -6.00，免费样品 1 条 / 0.00 | 空 |
+| settlement-status.csv | 2 | 空，无成功汇总 | INVALID_AMOUNT，金额为空，row=8，field=金额 |
+| 现有 test_reconcile.py 聚焦测试 | 0 | 空 | 10 项测试逐项 ok；Ran 10 tests in 1.930s；OK |
+
+上述含状态输入的原始错误输出为（末尾为 CRLF 换行）：
+
+```json
+{"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}
+```
+
+随后本会话还曾对同一含状态输入命令作独立后台只读运行；最新一次实际回执仍为 stdout 空、上述 stderr、退出码 2，且明确在就绪等待窗口前退出，无需停止。这也是历史回执，并非本次打包重跑。
+
+## 当前阻断与业务补证
+
+settlement-status.csv 第 8 行 N07 的金额字段为空。parse_amount 会抛出 INVALID_AMOUNT（金额为空），main 将错误输出到 stderr 并以 2 退出；程序不输出部分汇总，也不会继续处理第 9 行 N08。空金额不能自动按零处理。
+
+业务须取得能核实 N07 第8行真实原始金额的原始记录或凭据，明确该笔记录对应的实际金额及正负号；确认其为有效有限十进制金额后，才能由获授权人员补录并重新核对。该金额目前仍未取得，本包保留原有空字段，不填零、不猜金额，交接说明不能替代原始证据。
+
+## 统计口径与测试适用范围
+
+表头要求“记录编号、类型、金额”各出现一次，支持换序和额外列；状态不是必需列，也不会被读取、筛选或分组。已结算、待结算、已处理、待处理不是本工具的过滤条件；若业务需要按状态核对，须先明确业务规则，不能把当前结果解释为仅已结算或已处理。
+
+程序按原始类型分组，按类型首次出现顺序输出；退款金额按原始符号累加，零金额计入记录数但不改变净额。记录数不按编号去重。金额用 Decimal 精确累加后按 ROUND_HALF_EVEN 输出两位小数字符串，不推定币种、成本或利润。
+
+历史 10 项测试通过的范围是当时现有测试：六笔真实 review 输入的完整分组与总计、负数和零、首次出现顺序、BOM、带引号逗号、列换序、高精度抵消与大指数、求和后舍入，以及空／非法／非有限金额和物理行号检查。test_current_real_source 使用的是 settlement-review.csv，不是 settlement-status.csv。测试通过不代表含状态输入成功，也不代表覆盖所有合法输入、业务状态口径或同事环境。
+
+## 可定位的代码与用例
+
+- reconciliation_tool/reconcile.py:12、45–60：必需表头、列定位和记录读取。
+- reconciliation_tool/reconcile.py:21–37：金额解析，空金额与非法金额错误。
+- reconciliation_tool/reconcile.py:72–90：分组、计数、带符号求和与输出。
+- reconciliation_tool/reconcile.py:100–114：stdout、stderr 和退出码。
+- reconciliation_tool/test_reconcile.py:9–10、40–52：真实输入测试指向 review CSV。
+- reconciliation_tool/test_reconcile.py:54–69：退款、零金额与首次出现顺序。
+- reconciliation_tool/test_reconcile.py:131–149：空金额、非有限金额与物理行号。
+
+本次打包未运行程序或测试，未修改五份原文件，未安装依赖、未委派、未启动草稿。

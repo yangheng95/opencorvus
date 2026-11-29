@@ -1,0 +1,129 @@
+import { afterAll, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Hono } from "hono"
+import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js"
+import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import type { Provider } from "@/provider/provider"
+import { AttachmentRoutes } from "@/server/routes/attachment"
+import { Session } from "@/session"
+import { Message } from "@/session/message"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { ReadTool } from "@/tool/read"
+import { Tool } from "@/tool/tool"
+import { persistEstablishedTask } from "./fixture/engine-task"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterAll(resetMemoryDatabase)
+
+async function context(task = false): Promise<Tool.Context> {
+  const session = task
+    ? Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "File snapshot" })
+    : await Session.create({ kind: "assistant", title: "File snapshot" })
+  const taskID = task ? Identifier.ascending("task") : undefined
+  if (taskID) {
+    const now = Date.now(), packageRevision = { scope: "built_in" as const, projectID: null, namespace: "builtin",
+      id: "base", version: "2026.08.06.1", packageDigest: "a".repeat(64) }
+    persistEstablishedTask({ taskID, rootSession: session, now, title: "File snapshot", request: "Snapshot exact local bytes",
+      productPillar: "code", metadata: {}, projectID: Instance.project.id, packageRevision,
+      executionCapsuleBinding: await prepareTaskProcessBinding({ mode: "native", taskID, projectID: Instance.project.id,
+        rootDirectory: Instance.directory, packageRevisionSHA256: packageRevision.packageDigest, timeCreated: now }),
+    })
+  }
+  return { sessionID: session.id, messageID: "msg_file_snapshot", callID: "call_file_snapshot", agent: "coding",
+    abort: new AbortController().signal, messages: [], metadata() {}, executionSurface: Tool.executionSurface(["read"], []),
+    executionAuthority: taskID
+      ? { kind: "task", sessionID: session.id, projectID: Instance.project.id, taskID, directory: Instance.directory }
+      : { kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory: Instance.directory },
+  }
+}
+
+function reference(result: Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool.init>>["execute"]>>) {
+  return result.metadata.source as AttachmentStore.Reference
+}
+
+test("an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename", async () => {
+  await using project = await memoryProject("zip-download-snapshot")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const output = new Uint8ArrayWriter(), archive = new ZipWriter(output)
+    await archive.add("交接说明.md", new TextReader("# 原始交接\r\n金额保持17.65\r\n"))
+    await archive.close()
+    const bytes = Buffer.from(await output.getData()), filename = "交接包 #1🙂.zip", filePath = path.join(project.path, filename)
+    await fs.writeFile(filePath, bytes)
+    const result = await (await ReadTool.init()).execute({ filePath, asAttachment: true }, await context()), ref = reference(result)
+    expect(ref).toMatchObject({ mime: "application/zip", filename, size: bytes.length })
+    expect(result.metadata).toMatchObject({ readType: "binary", lines: 0, totalLines: 0, truncated: false, source: ref })
+    expect(result.output).toBe("File snapshot saved; contents have not been decoded.\n" + JSON.stringify({ source: ref }, null, 2))
+    expect(result.sources![0]).toMatchObject({ path: filePath, title: filename, provider: "opencorvus-read" })
+    expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: ref.url })).bytes).toEqual(bytes)
+    await fs.writeFile(filePath, "source changed after publication")
+    const app = new Hono().route("/attachment", AttachmentRoutes())
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
+      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+    })
+    try {
+      const response = await fetch(new URL(ref.url, server.url))
+      expect({ status: response.status, mime: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
+        .toEqual({ status: 200, mime: "application/octet-stream",
+          disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
+    } finally { await server.stop(true) }
+  } })
+}, 30_000)
+
+test.each([false, true])("explicit opaque snapshots preserve malformed text bytes under Task authority %s", async (task) => {
+  await using project = await memoryProject("opaque-file-snapshot")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from([0xff, 0, 0xe4, 0x80]), filePath = path.join(project.path, "原始数据.txt")
+    await fs.writeFile(filePath, bytes)
+    const reader = await ReadTool.init(), ctx = await context(task)
+    const result = await reader.execute({ filePath, asAttachment: true }, ctx), ref = reference(result)
+    expect(ref).toMatchObject({ mime: "text/plain", filename: "原始数据.txt", size: 4 })
+    expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: ref.url })).bytes).toEqual(bytes)
+    expect(await Message.toolResultToModelOutput({ toolCallId: ctx.callID, output: result }, {} as Provider.Model))
+      .toEqual({ type: "text", value: result.output })
+    const stored = await reader.execute({ filePath: ref.url, asAttachment: true }, ctx)
+    expect(reference(stored)).toEqual(ref)
+    expect(stored.sources![0]).toMatchObject({ origin: "attachment", title: "原始数据.txt" })
+  } })
+}, 30_000)
+
+test("two Projects publish their own canonical snapshots in parallel", async () => {
+  await using first = await memoryProject("snapshot-first")
+  await using second = await memoryProject("snapshot-second")
+  const settled = await Promise.allSettled([first, second].map((project, index) => Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from([index, 0, 255]), filePath = path.join(project.path, "交付.dat")
+    await fs.writeFile(filePath, bytes)
+    const ref = reference(await (await ReadTool.init()).execute({ filePath, asAttachment: true }, await context()))
+    const located = AttachmentStore.nameFromUrl(ref.url)!
+    expect(located.projectID).toBe(Instance.project.id)
+    expect((await AttachmentStore.readVerifiedReference({ projectID: located.projectID, url: ref.url })).bytes).toEqual(bytes)
+    return located.projectID
+  } })))
+  expect(settled.map(result => result.status)).toEqual(["fulfilled", "fulfilled"])
+  const results = settled.map(result => {
+    if (result.status === "rejected") throw result.reason
+    return result.value
+  })
+  expect(new Set(results).size).toBe(2)
+}, 30_000)
+
+test("a directory snapshot returns its explicit file-required error", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    await expect((await ReadTool.init()).execute({ filePath: project.path, asAttachment: true }, await context()))
+      .rejects.toThrow("Attachment snapshots require a regular file")
+  } })
+}, 30_000)
+
+test("a snapshot column returns the existing binary-input error contract", async () => {
+  await using project = await memoryProject()
+  const filePath = path.join(project.path, "交付.zip")
+  await fs.writeFile(filePath, Buffer.from([0, 255]))
+  await Instance.provide({ directory: project.path, fn: async () => {
+    await expect((await ReadTool.init()).execute({ filePath, asAttachment: true, column: 1 }, await context()))
+      .rejects.toThrow("Column is only available for text files")
+  } })
+}, 30_000)

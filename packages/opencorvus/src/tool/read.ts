@@ -60,6 +60,9 @@ export const ReadToolParameters = z.object({
     .describe(
       "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path",
     ),
+  asAttachment: z.boolean().describe(
+    "Save the complete original file bytes as an immutable project attachment and return its canonical download URL. Use to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply.",
+  ).optional(),
   offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed)").optional(),
   column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
     .describe("1-based UTF-16 column within the offset text line (default 1). Follow the returned offset and column to continue a long line; columns beyond 1 return only that line. Text files only.").optional(),
@@ -113,6 +116,10 @@ export const ReadTool = Tool.define("read", {
           ? `File not found: ${filepath}\n\nDid you mean one of these?\n${suggestions.join("\n")}`
           : `File not found: ${filepath}`,
       })
+    }
+
+    if (params.asAttachment && !stat.isFile()) {
+      throw new Error(`Attachment snapshots require a regular file: ${filepath}`)
     }
 
     if (stat.isDirectory()) {
@@ -176,13 +183,14 @@ export const ReadTool = Tool.define("read", {
     const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
       profile.mimeTypes.includes(mime),
     )
-    if (office) {
+    if (office || params.asAttachment) {
       if (params.column !== undefined) throw new Error("Column is only available for text files")
-      const sizeError = () => new Error(`Office source exceeds ${office.limits.inputBytes} bytes: ${filepath}`)
-      if (stat.size > office.limits.inputBytes) throw sizeError()
+      const inputLimit = office?.limits.inputBytes
+      const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
+      if (inputLimit !== undefined && stat.size > inputLimit) throw sizeError()
       ctx.abort.throwIfAborted()
       const bytes = await files.readFile(filepath)
-      if (bytes.byteLength > office.limits.inputBytes) throw sizeError()
+      if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
       ctx.abort.throwIfAborted()
       const reference = await AttachmentStore.write(
         Tool.requireExecutionAuthority(ctx).projectID,
@@ -190,15 +198,18 @@ export const ReadTool = Tool.define("read", {
         mime,
         viaAttachment ? title : path.basename(filepath),
       )
-      const preview = "Office source snapshot saved; contents have not been decoded."
+      const preview = office
+        ? "Office source snapshot saved; contents have not been decoded."
+        : "File snapshot saved; contents have not been decoded."
+      const profile = office ? { profile: office.id } : {}
       return {
         title,
-        output: `${preview}\n${JSON.stringify({ profile: office.id, source: reference }, null, 2)}`,
+        output: `${preview}\n${JSON.stringify({ ...profile, source: reference }, null, 2)}`,
         metadata: {
           preview,
           truncated: false,
           loaded: instructions.map((i) => i.filepath),
-          profile: office.id,
+          ...profile,
           source: reference,
           ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
         },

@@ -1,0 +1,174 @@
+{
+  "members": [
+    {
+      "name": "checks.json",
+      "bytes": 2750
+    },
+    {
+      "name": "business-facts.json",
+      "bytes": 4041
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 2199
+    },
+    {
+      "name": "served-ui-facts.json",
+      "bytes": 153
+    },
+    {
+      "name": "baseline-task-summary.json",
+      "bytes": 9094
+    },
+    {
+      "name": "baseline-archive-facts.json",
+      "bytes": 761
+    },
+    {
+      "name": "baseline-delivery-note.txt",
+      "bytes": 5038
+    },
+    {
+      "name": "baseline-generated.zip",
+      "bytes": 8423
+    },
+    {
+      "name": "native-downloaded.zip",
+      "bytes": 8423
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 213
+    },
+    {
+      "name": "downloads-before.json",
+      "bytes": 69
+    },
+    {
+      "name": "retained-output-files.json",
+      "bytes": 487
+    },
+    {
+      "name": "run284-result.txt",
+      "bytes": 1219
+    },
+    {
+      "name": "run285-result.txt",
+      "bytes": 304
+    },
+    {
+      "name": "run284-user-request.txt",
+      "bytes": 915
+    },
+    {
+      "name": "run285-user-request.txt",
+      "bytes": 416
+    },
+    {
+      "name": "tests-red.log",
+      "bytes": 7339
+    },
+    {
+      "name": "tests-valid-red.log",
+      "bytes": 7254
+    },
+    {
+      "name": "tests-green.log",
+      "bytes": 1803
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 75
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 6001
+    },
+    {
+      "name": "finish.py",
+      "bytes": 5472
+    },
+    {
+      "name": "facts-run284.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run284.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run284.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run284.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run284-tab-closed.json",
+      "bytes": 148
+    },
+    {
+      "name": "facts-run285.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run285.json",
+      "bytes": 13592
+    },
+    {
+      "name": "reference-facts-run285.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run285.json",
+      "bytes": 1604
+    },
+    {
+      "name": "run285-tab-closed.json",
+      "bytes": 148
+    },
+    {
+      "name": "run284-delivery-blocked.png",
+      "bytes": 204378
+    },
+    {
+      "name": "run284-delivery-blocked-ax.txt",
+      "bytes": 31616
+    },
+    {
+      "name": "run284-binary-read-error.png",
+      "bytes": 170249
+    },
+    {
+      "name": "run284-binary-read-error-ax.txt",
+      "bytes": 46593
+    },
+    {
+      "name": "run285-canonical-snapshot.png",
+      "bytes": 168766
+    },
+    {
+      "name": "run285-canonical-snapshot-ax.txt",
+      "bytes": 27401
+    },
+    {
+      "name": "run285-download-dialog.png",
+      "bytes": 138124
+    },
+    {
+      "name": "run285-download-dialog-ax.txt",
+      "bytes": 27886
+    },
+    {
+      "name": "run285-download-return-focus.png",
+      "bytes": 168981
+    },
+    {
+      "name": "run285-download-return-focus-ax.txt",
+      "bytes": 27522
+    }
+  ],
+  "bytes": 1122187,
+  "identity": "each member compared with its original scratch bytes"
+}

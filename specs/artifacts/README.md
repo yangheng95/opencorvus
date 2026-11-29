@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [北仓交接压缩包交付证据](2026-11-30-handoff-archive-delivery/README.md)
 - [多段转义串的行内代码呈现证据](2026-11-30-markdown-compound-escapes/README.md)
 - [后台命令终态回执证据](2026-11-29-background-command-receipt/README.md)
 - [真实结算核对任务交付证据](2026-11-29-reconciliation-task-delivery/README.md)

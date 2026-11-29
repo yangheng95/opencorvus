@@ -1527,6 +1527,14 @@ the canonical path, streams an opened ordinary file and preserves AttachmentStor
 filenames through the same name reader as previews. Unknown absolute source files
 retain their existing preview contract. Original downloads represent the current
 file read, rather than an immutable historical Artifact snapshot.
+Ordinary Read also accepts an explicit `asAttachment` mode for an existing
+authorized regular file. It joins the current Office-source snapshot branch and
+publishes the exact complete bytes through AttachmentStore, returning its
+canonical source reference and original filename. The mode does not decode or
+validate the file or automatically inject its contents into Provider input.
+Models can link that exact reference through the existing attachment preview and
+download surface. Default text/binary reads, Office profile limits, execution
+filesystem authority and the attachment download route retain their contracts.
 The same pane retains one current action failure. Starting a download does not
 retire it; a current successful browser download handoff retires only an existing
 download failure. Successful draft export preserves an unresolved save conflict,

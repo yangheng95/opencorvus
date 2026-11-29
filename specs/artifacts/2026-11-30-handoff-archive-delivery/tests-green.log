@@ -1,0 +1,41 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/3] START test/read-file-snapshot.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename [2347.83ms]
+(pass) explicit opaque snapshots preserve malformed text bytes under Task authority %s [2190.90ms]
+(pass) explicit opaque snapshots preserve malformed text bytes under Task authority %s [2214.86ms]
+(pass) two Projects publish their own canonical snapshots in parallel [2727.11ms]
+(pass) a directory snapshot returns its explicit file-required error [1246.98ms]
+(pass) a snapshot column returns the existing binary-input error contract [1254.59ms]
+
+ 6 pass
+ 0 fail
+ 24 expect() calls
+Ran 6 tests across 1 file. [14.07s]
+[1/3] DONE test/read-file-snapshot.test.ts exit=0 duration=14.59s
+[2/3] START test/read-office-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) project Office reads capture exact immutable bytes, names, profiles and local source identity [2060.71ms]
+(pass) oversized Office input returns its exact qualified size error [1511.11ms]
+
+ 2 pass
+ 0 fail
+ 32 expect() calls
+Ran 2 tests across 1 file. [4.40s]
+[2/3] DONE test/read-office-source.test.ts exit=0 duration=4.53s
+[3/3] START test/read-tool-error-contract.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) Read Tool preserves typed Execution Capsule runtime failures [0.21ms]
+(pass) Read Tool reports canonical missing paths and preserves nearby-path guidance [2421.41ms]
+
+ 2 pass
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [3.20s]
+[3/3] DONE test/read-tool-error-contract.test.ts exit=0 duration=3.32s

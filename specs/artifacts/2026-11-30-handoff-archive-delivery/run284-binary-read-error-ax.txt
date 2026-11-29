@@ -1,0 +1,764 @@
+Browser tab: 241806072, Title: "OpenCorvus", URL: "http://127.0.0.1:64220/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work".
+0 AXWebArea OpenCorvus, URL: 127.0.0.1:64220/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work
+	1 container overlayAppHost
+		2 container titlebar
+			3 button (expanded) Description: 收起侧边栏, Secondary Actions: Collapse
+			4 menu bar Description: OpenCorvus, ID: menubar-cl-1
+				5 (collapsed) Description: 文件, ID: menubar-cl-1-menubar-menu-cl-177-trigger, Secondary Actions: Expand
+				6 (collapsed) Description: 编辑, ID: menubar-cl-1-menubar-menu-cl-179-trigger, Secondary Actions: Expand
+				7 (collapsed) Description: 视图, ID: menubar-cl-1-menubar-menu-cl-181-trigger, Secondary Actions: Expand
+				8 (collapsed) Description: 帮助, ID: menubar-cl-1-menubar-menu-cl-183-trigger, Secondary Actions: Expand
+		9 container panelBody
+			10 container Description: 对话快捷入口, ID: workspaceNavigation
+				11 container 对话快捷入口
+					12 button 对话
+					13 button 任务
+					14 button 定时
+					15 button 专家团
+					16 pop up button (collapsed) Description: 更多, ID: dropdownmenu-cl-143-trigger, Secondary Actions: Expand
+					17 button 设置
+				18 button 关于
+				19 pop up button (collapsed) Description: OpenCorvus 菜单, Help: https://github.com/yangheng95/opencorvus, ID: chatVersion, Secondary Actions: Expand
+			20 container workspacePageStack
+				21 container leftActivityShell
+					22 container workspaceContextbar
+						23 link Description: OpenCorvus 官网, Value: opencorvus.com/zh-cn/
+						24 button 搜索项目、对话、工作或命令
+						25 button (collapsed) Description: 收件箱, Secondary Actions: Expand
+					26 container sidebar
+						27 container workLedgerPanel
+							28 container 对话导航
+								29 button 新对话
+							30 container workLedgerProjectsScroll
+								31 heading 项目, Value: 2
+									32 text 项目
+								33 button 定位当前工作
+								34 pop up button (collapsed) Description: 整理侧边栏, ID: dropdownmenu-cl-22-trigger, Secondary Actions: Expand
+								35 pop up button (collapsed) Description: 创建项目, ID: dropdownmenu-cl-25-trigger, Secondary Actions: Expand
+								41 container
+									341 container
+										342 button (expanded) Description: 收起 memory-handoff-north, Secondary Actions: Collapse
+										343 button 打开项目: memory-handoff-north
+									344 container cl-416
+										345 container
+											346 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											347 button 北仓代码交接｜Équipe退款核对
+											348 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-427-trigger, Secondary Actions: Expand
+										349 container
+											350 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											351 button 请本人读取当前项目《交接编号.csv》，制作可编辑Excel《交接编号格式核对》并附阅读预览。明细按原文件顺序，保留全部列名、编号中的实际单引号、状态和金...
+											352 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-433-trigger, Secondary Actions: Expand
+										353 container
+											354 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											355 button 请本人读取当前项目《交接编号.csv》，做一份给同事的可编辑Excel并附阅读预览，命名“交接编号核对”。明细按源文件顺序，原样保留标题、编号、所有单引号...
+											356 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-439-trigger, Secondary Actions: Expand
+										357 container
+											358 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											359 button 请本人制作一套可以交给同事的“原文交接核对”资料：Word说明、一页演示、Excel对照表。原句必须逐字保留“交接：甲🙂乙；符号 <>&；原件替换字符 ...
+											360 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-445-trigger, Secondary Actions: Expand
+										361 container
+											362 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+											363 button 请本人读取《设计参考A.txt》和《设计参考B.txt》，逐字列出能读出的原文，并说明哪份能作为当前链路可核对的文本参考；按真实错误说明，区分原件已有字符...
+											364 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-451-trigger, Secondary Actions: Expand
+										365 button (collapsed) Description: 再显示 81 项 · memory-handoff-north, Secondary Actions: Expand
+									42 container
+										43 button (expanded) Description: 收起 匿名项目 033d7c, Secondary Actions: Collapse
+										44 button 打开项目: 匿名项目 033d7c
+									45 container
+										46 container 在当前项目中直接与助手完成工作。
+										47 button 281. Reply with OK.
+										48 pop up button (collapsed, opacity: 0) Description: 281. Reply with OK.的更多操作, ID: dropdownmenu-cl-385-trigger, Secondary Actions: Expand
+									49 container
+										50 button (expanded) Description: 收起 匿名项目 299130, Secondary Actions: Collapse
+										51 button 打开项目: 匿名项目 299130
+									52 container
+										53 container 在当前项目中直接与助手完成工作。
+										54 button 280. Reply with OK.
+										55 pop up button (collapsed, opacity: 0) Description: 280. Reply with OK.的更多操作, ID: dropdownmenu-cl-399-trigger, Secondary Actions: Expand
+									56 container
+										57 button (expanded) Description: 收起 匿名项目 85e43b, Secondary Actions: Collapse
+										58 button 打开项目: 匿名项目 85e43b
+									59 container
+										60 container 在当前项目中直接与助手完成工作。
+										61 button 279. Reply with OK.
+										62 pop up button (collapsed, opacity: 0) Description: 279. Reply with OK.的更多操作, ID: dropdownmenu-cl-413-trigger, Secondary Actions: Expand
+									88 container
+										89 button (expanded) Description: 收起 匿名项目 6b8bc3, Secondary Actions: Collapse
+										90 button 打开项目: 匿名项目 6b8bc3
+									91 container
+										92 container 在当前项目中直接与助手完成工作。
+										93 button 278. Reply with OK.
+										94 pop up button (collapsed, opacity: 0) Description: 278. Reply with OK.的更多操作, ID: dropdownmenu-cl-465-trigger, Secondary Actions: Expand
+									95 container
+										96 button (expanded) Description: 收起 匿名项目 150193, Secondary Actions: Collapse
+										97 button 打开项目: 匿名项目 150193
+									98 container
+										99 container 在当前项目中直接与助手完成工作。
+										100 button 277. Reply with OK.
+										101 pop up button (collapsed, opacity: 0) Description: 277. Reply with OK.的更多操作, ID: dropdownmenu-cl-479-trigger, Secondary Actions: Expand
+									102 container
+										103 button (expanded) Description: 收起 匿名项目 8716b3, Secondary Actions: Collapse
+										104 button 打开项目: 匿名项目 8716b3
+									105 container
+										106 container 在当前项目中直接与助手完成工作。
+										107 button 276. Reply with OK.
+										108 pop up button (collapsed, opacity: 0) Description: 276. Reply with OK.的更多操作, ID: dropdownmenu-cl-493-trigger, Secondary Actions: Expand
+									109 container
+										110 button (expanded) Description: 收起 匿名项目 61cd0b, Secondary Actions: Collapse
+										111 button 打开项目: 匿名项目 61cd0b
+									112 container
+										113 container 在当前项目中直接与助手完成工作。
+										114 button 275. Reply with OK.
+										115 pop up button (collapsed, opacity: 0) Description: 275. Reply with OK.的更多操作, ID: dropdownmenu-cl-507-trigger, Secondary Actions: Expand
+									116 container
+										117 button (expanded) Description: 收起 匿名项目 37229a, Secondary Actions: Collapse
+										118 button 打开项目: 匿名项目 37229a
+									119 container
+										120 container 在当前项目中直接与助手完成工作。
+										121 button 274. Reply with OK.
+										122 pop up button (collapsed, opacity: 0) Description: 274. Reply with OK.的更多操作, ID: dropdownmenu-cl-521-trigger, Secondary Actions: Expand
+									123 container
+										124 button (expanded) Description: 收起 匿名项目 b1b6c7, Secondary Actions: Collapse
+										125 button 打开项目: 匿名项目 b1b6c7
+									126 container
+										127 container 在当前项目中直接与助手完成工作。
+										128 button 273. Reply with OK.
+										129 pop up button (collapsed, opacity: 0) Description: 273. Reply with OK.的更多操作, ID: dropdownmenu-cl-535-trigger, Secondary Actions: Expand
+									130 button (collapsed) 再显示 274 个项目, Secondary Actions: Expand
+								131 container 最近
+									132 text 最近
+									366 container
+										367 container 用于调研、分析和生成可复核交互式交付物的长程多步对话。
+										368 button 北仓代码交接｜Équipe退款核对
+										369 pop up button (collapsed, opacity: 0) Description: 更多操作, ID: dropdownmenu-cl-559-trigger, Secondary Actions: Expand
+									133 container
+										134 container 在当前项目中直接与助手完成工作。
+										135 button 281. Reply with OK.
+										136 pop up button (collapsed, opacity: 0) Description: 281. Reply with OK.的更多操作, ID: dropdownmenu-cl-541-trigger, Secondary Actions: Expand
+									137 container
+										138 container 在当前项目中直接与助手完成工作。
+										139 button 280. Reply with OK.
+										140 pop up button (collapsed, opacity: 0) Description: 280. Reply with OK.的更多操作, ID: dropdownmenu-cl-547-trigger, Secondary Actions: Expand
+									141 container
+										142 container 在当前项目中直接与助手完成工作。
+										143 button 279. Reply with OK.
+										144 pop up button (collapsed, opacity: 0) Description: 279. Reply with OK.的更多操作, ID: dropdownmenu-cl-553-trigger, Secondary Actions: Expand
+									149 container
+										150 container 在当前项目中直接与助手完成工作。
+										151 button 278. Reply with OK.
+										152 pop up button (collapsed, opacity: 0) Description: 278. Reply with OK.的更多操作, ID: dropdownmenu-cl-565-trigger, Secondary Actions: Expand
+									153 container
+										154 container 在当前项目中直接与助手完成工作。
+										155 button 277. Reply with OK.
+										156 pop up button (collapsed, opacity: 0) Description: 277. Reply with OK.的更多操作, ID: dropdownmenu-cl-571-trigger, Secondary Actions: Expand
+									157 container
+										158 container 在当前项目中直接与助手完成工作。
+										159 button 276. Reply with OK.
+										160 pop up button (collapsed, opacity: 0) Description: 276. Reply with OK.的更多操作, ID: dropdownmenu-cl-577-trigger, Secondary Actions: Expand
+									161 container
+										162 container 在当前项目中直接与助手完成工作。
+										163 button 275. Reply with OK.
+										164 pop up button (collapsed, opacity: 0) Description: 275. Reply with OK.的更多操作, ID: dropdownmenu-cl-583-trigger, Secondary Actions: Expand
+						37 container 连接诊断
+							38 container Description: 连接诊断 · 在线 · 端口 64220, ID: connBadge
+								39 text 在线 · 端口 64220
+				40 splitter Description: 调整左侧面板大小, Value: 240, ID: leftPaneResizer
+				165 container centerWorkbenchConversation
+					166 container 执行记录导航
+						167 content list
+							168 container
+								169 button 查看 work · 空闲 · 执行 3b33 · 开始时间：2026年11月29日 19:27:29
+								170 button 查看 work · 空闲 · 执行 0f91 · 开始时间：2026年11月29日 19:30:47
+								171 button 查看 work · 空闲 · 执行 e1f8 · 开始时间：2026年11月29日 19:56:43
+								172 button 查看 work · 空闲 · 执行 91b6 · 开始时间：2026年11月29日 20:21:55
+								173 button 查看 work · 空闲 · 执行 f18a · 开始时间：2026年11月29日 20:29:12
+								174 button 查看 work · 空闲 · 执行 ecca · 开始时间：2026年11月29日 20:37:28
+								175 button 查看 work · 空闲 · 执行 d9ab · 开始时间：2026年11月29日 20:52:23
+								176 button 查看 work · 空闲 · 执行 f596 · 开始时间：2026年11月29日 21:01:44
+								177 button 查看 work · 空闲 · 执行 2bfc · 开始时间：2026年11月29日 21:22:33
+								178 button 查看 work · 空闲 · 执行 a96d · 开始时间：2026年11月29日 21:35:00
+								179 button 查看 work · 空闲 · 执行 f0fb · 开始时间：2026年11月29日 22:07:17
+								180 button 查看 work · 空闲 · 执行 1175 · 开始时间：2026年11月29日 22:47:21
+								181 button 查看 work · 空闲 · 执行 4188 · 开始时间：2026年11月29日 22:59:18
+								182 button 查看 work · 空闲 · 执行 fab1 · 开始时间：2026年11月29日 23:17:00
+								183 button 查看 work · 空闲 · 执行 6383 · 开始时间：2026年11月29日 23:18:54
+								184 button 查看 work · 空闲 · 执行 31f3 · 开始时间：2026年11月29日 23:44:24
+								185 button 查看 work · 空闲 · 执行 a5c3 · 开始时间：2026年11月30日 00:00:58
+								370 button 查看 work · 空闲 · 执行 aefd · 开始时间：2026年11月30日 00:28:22
+					186 container chatSection
+						187 container
+							188 text 北仓代码交接｜Équipe退款核对
+							189 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-370-trigger, Secondary Actions: Expand
+							190 container Description: 空闲, ID: taskStatus
+								191 text 空闲
+							192 button 设置持续目标
+							193 button 侧聊
+							194 container solidChatHeaderRuntimeActions
+								195 pop up button (collapsed) Description: 环境信息, Secondary Actions: Expand
+								196 checkbox Description: 打开右侧面板, Value: 0
+						197 container 持续目标
+						198 container
+							199 container Description: 对话, ID: chatScroll
+								980 container
+									981 text work
+									982 text 1 分 36 秒
+									983 button (collapsed) Description: 搜索技能 · zip archive downloadable attachment publish file · 显示 1 个技能, Secondary Actions: Expand
+										984 text 搜索技能
+										985 text zip archive downloadable attachment publish file · 显示 1 个技能
+										986 image
+									987 container
+										988 text 我会在指定的新目录中制作压缩包，逐项检查包内文件清单及原文件字节是否一致，并将历史回执明确标注为“非本次重跑”；同时确认可下载附件的发布能力，避免只交付磁盘路径。
+										989 button (expanded) Description: 9 次操作 · 读取文件 · 1 次失败, Secondary Actions: Collapse
+											990 text 9 次操作
+											991 text 读取文件
+											992 text 工具操作未完成 · handoff_delivery_20261130/北仓交接包.zip
+											993 text 1 次失败
+										994 container 查找专业能力 · Capability search
+											995 text 查找专业能力
+											996 text Capability search
+											997 image
+										998 container 输入 · capability_search
+											999 text 输入 · capability_search
+											1000 button 原始内容：输入 · capability_search
+											1001 button (collapsed) Description: 展开全文：输入 · capability_search, Secondary Actions: Expand
+											1002 button 复制输入 · capability_search
+										1003 container 输出
+											1004 text 输出
+											1005 button 原始内容：输出
+											1006 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1007 button 复制输出
+											1008 container
+												1009 button (expanded) 11 个字段, Secondary Actions: Collapse
+													1010 text 11 个字段
+												1011 definition list
+													1012 container catalog_snapshot_hash
+														1013 text catalog_snapshot_hash
+													1014 text f1ae621afdda63765de66de7d919edf7c7e4773c1e0c18bea97612a94cf997f8
+													1015 container catalog_revision
+														1016 text catalog_revision
+													1017 text f7593c4e6a07122dee92e1dbd87771361ec2fa229a41737fac9aab092e36ce39
+													1018 container caller
+														1019 text caller
+													1020 text conversation
+													1021 container reveal_revision
+														1022 text reveal_revision
+													1023 text 1
+													1024 container active_refs
+														1025 text active_refs
+													1026 button (collapsed) 0 项, Secondary Actions: Expand
+														1027 text 0 项
+													1028 container active_payload_chars
+														1029 text active_payload_chars
+													1030 text 165430
+													1031 container active_payload_tokens
+														1032 text active_payload_tokens
+													1033 text 40649
+													1034 container visible_expert_squad_count
+														1035 text visible_expert_squad_count
+													1036 text 5
+													1037 container filter_diagnostic
+														1038 text filter_diagnostic
+													1039 text null
+													1040 container search_window
+														1041 text search_window
+													1042 button (collapsed) 4 个字段, Secondary Actions: Expand
+														1043 text 4 个字段
+													1044 container results
+														1045 text results
+													1046 button (collapsed) 3 项, Secondary Actions: Expand
+														1047 text 3 项
+										1048 container 查找专业能力 · Capability search
+											1049 text 查找专业能力
+											1050 text Capability search
+											1051 image
+										1052 container 输入 · capability_search
+											1053 text 输入 · capability_search
+											1054 button 原始内容：输入 · capability_search
+											1055 button (collapsed) Description: 展开全文：输入 · capability_search, Secondary Actions: Expand
+											1056 button 复制输入 · capability_search
+										1057 container 输出
+											1058 text 输出
+											1059 button 原始内容：输出
+											1060 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1061 button 复制输出
+											1062 container
+												1063 button (expanded) 11 个字段, Secondary Actions: Collapse
+													1064 text 11 个字段
+												1065 definition list
+													1066 container catalog_snapshot_hash
+														1067 text catalog_snapshot_hash
+													1068 text f1ae621afdda63765de66de7d919edf7c7e4773c1e0c18bea97612a94cf997f8
+													1069 container catalog_revision
+														1070 text catalog_revision
+													1071 text f7593c4e6a07122dee92e1dbd87771361ec2fa229a41737fac9aab092e36ce39
+													1072 container caller
+														1073 text caller
+													1074 text conversation
+													1075 container reveal_revision
+														1076 text reveal_revision
+													1077 text 2
+													1078 container active_refs
+														1079 text active_refs
+													1080 button (collapsed) 0 项, Secondary Actions: Expand
+														1081 text 0 项
+													1082 container active_payload_chars
+														1083 text active_payload_chars
+													1084 text 165430
+													1085 container active_payload_tokens
+														1086 text active_payload_tokens
+													1087 text 40649
+													1088 container visible_expert_squad_count
+														1089 text visible_expert_squad_count
+													1090 text 5
+													1091 container filter_diagnostic
+														1092 text filter_diagnostic
+													1093 text null
+													1094 container search_window
+														1095 text search_window
+													1096 button (collapsed) 4 个字段, Secondary Actions: Expand
+														1097 text 4 个字段
+													1098 container results
+														1099 text results
+													1100 button (collapsed) 2 项, Secondary Actions: Expand
+														1101 text 2 项
+										1102 container 读取目录 · . · 12 项
+											1103 text 读取目录
+											1104 text . · 12 项
+											1105 image
+										1106 container 输入 · read
+											1107 text 输入 · read
+											1108 button 原始内容：输入 · read
+											1109 button (collapsed) Description: 展开全文：输入 · read, Secondary Actions: Expand
+											1110 button 复制输入 · read
+										1111 container 输出
+											1112 text 输出
+											1113 text 代码
+											1114 button 复制代码
+											1115 text .gitattributes
+.gitignore
+.opencorvus/
+.ruff_cache/
+events.csv
+fit-page-handbook.pdf
+handoff.md
+reconciliation_tool/
+records.csv
+settlement-review.csv
+settlement-status.csv
+整页阅读结算合册.pdf
+
+(12 entries)
+										1116 container 查找文件 · **/AGENTS.md
+											1117 text 查找文件
+											1118 text **/AGENTS.md
+											1119 image
+										1120 container 输入 · glob
+											1121 text 输入 · glob
+											1122 button 原始内容：输入 · glob
+											1123 button (collapsed) Description: 展开全文：输入 · glob, Secondary Actions: Expand
+											1124 button 复制输入 · glob
+										1125 container 输出
+											1126 text 输出
+											1127 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1128 button 复制输出
+											1129 text No files found
+										1130 container 运行命令 · 退出码 0 · ls
+											1131 text 运行命令
+											1132 text ls 退出码 0
+										1133 container 输入 · bash
+											1134 text 输入 · bash
+											1135 button 原始内容：输入 · bash
+											1136 button (collapsed) Description: 展开全文：输入 · bash, Secondary Actions: Expand
+											1137 button 复制输入 · bash
+										1138 text 退出码 0
+										1139 text ls
+										1140 container 输出
+											1141 text 输出
+											1142 button 原始内容：输出
+											1143 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1144 button 复制原始内容：输出
+											1145 container
+												1146 button (expanded) 2 个字段, Secondary Actions: Collapse
+													1147 text 2 个字段
+												1148 definition list
+													1149 container stdout
+														1150 text stdout
+													1151 text events.csv
+fit-page-handbook.pdf
+handoff.md
+reconciliation_tool
+records.csv
+settlement-review.csv
+settlement-status.csv
+整页阅读结算合册.pdf
+
+													1152 container stderr
+														1153 text stderr
+										1154 container 运行命令 · 退出码 0 · mkdir handoff_delivery_20261130
+											1155 text 运行命令
+											1156 text mkdir handoff_delivery_20261130 退出码 0
+										1157 container 输入 · bash
+											1158 text 输入 · bash
+											1159 button 原始内容：输入 · bash
+											1160 button (collapsed) Description: 展开全文：输入 · bash, Secondary Actions: Expand
+											1161 button 复制输入 · bash
+										1162 text 退出码 0
+										1163 text mkdir handoff_delivery_20261130
+										1164 container 输出
+											1165 text 输出
+											1166 button 原始内容：输出
+											1167 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1168 button 复制原始内容：输出
+											1169 text 命令没有输出。
+										1170 container 修改文件 · handoff_delivery_20261130/交接说明.md
+											1171 text 修改文件
+											1172 text handoff_delivery_20261130/交接说明.md
+											1173 image
+										1174 container 输入 · apply_patch
+											1175 text 输入 · apply_patch
+											1176 button 原始内容：输入 · apply_patch
+											1177 button (collapsed) Description: 展开全文：输入 · apply_patch, Secondary Actions: Expand
+											1178 button 复制输入 · apply_patch
+										1179 container
+											1180 text 1 个文件
+											1181 container 新增 70 行
+												1182 text +70
+											1183 container 删除 0 行
+												1184 text -0
+											1185 container
+												1186 button handoff_delivery_20261130/交接说明.md, Help: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-vN8ljL\runner-32260-XefI2X\artifact-delivery\memory-handoff-north\handoff_delivery_20261130\交接说明.md
+												1187 text 新增
+												1188 container 新增 70 行
+													1189 text +70
+												1190 container 删除 0 行
+													1191 text -0
+											1192 text 原行
+											1193 text 新行
+											1194 text −  已删除 +  新增 +
+											1195 text 1
+											1196 text # 北仓结算核对工具交接说明
+											1197 text +
+											1198 text 2
+											1199 text +
+											1200 text 3
+											1201 text ## 包内内容与使用条件
+											1202 text +
+											1203 text 4
+											1204 text +
+											1205 text 5
+											1206 text 本包仅含以下六个文件，前三个保留 reconciliation_tool 相对目录；五份原文件以原始字节打包，未修改程序、测试或输入。交接说明为本次新增文件。压缩包自身不在包内。
+											1207 text +
+											1208 text 6
+											1209 text +
+											1210 text 7
+											1211 text - reconciliation_tool/README.md
+											1212 text +
+											1213 text 8
+											1214 text - reconciliation_tool/reconcile.py
+											1215 text +
+											1216 text 9
+											1217 text - reconciliation_tool/test_reconcile.py
+											1218 text +
+											1219 text 10
+											1220 text - settlement-review.csv
+											1221 text +
+											1222 text 11
+											1223 text - settlement-status.csv
+											1224 text +
+											1225 text 12
+											1226 text - 交接说明.md
+											1227 text +
+											1228 text 13
+											1229 text +
+											1230 text 14
+											1231 text 需要已安装 Python 3，仅使用标准库，不需要安装额外依赖。请完整解压到同一目录，从包含两份 CSV 的解压根目录打开终端。
+											1232 text +
+											1233 text 15
+											1234 text +
+											1235 text 16
+											1236 text ## 同事如何运行
+											1237 text +
+											1238 text 17
+											1239 text +
+											1240 text 18
+											1241 text 逐条执行以下命令：
+											1242 text +
+											1243 text 19
+											1244 text +
+											1245 text 20
+											1246 text ```sh
+											1247 text +
+											1248 text 21
+											1249 text python -B reconciliation_tool/reconcile.py settlement-review.csv
+											1250 text +
+											1251 text 22
+											1252 text python -B reconciliation_tool/reconcile.py settlement-status.csv
+											1253 text +
+											1254 text 23
+											1255 text python -B -m unittest discover -s reconciliation_tool -p test_reconcile.py -v
+											1256 text +
+											1257 text 24
+											1258 text ```
+											1259 text +
+											1260 text 25
+											1261 text +
+											1262 text 26
+											1263 text `-B` 避免生成 Python 字节码缓存。程序只读源 CSV；现有测试会在系统临时目录创建测试输入并自动清理。成功结果写 stdout，输入错误写 stderr。不要把三条命令的退出码混为一条。
+											1264 text +
+											1265 text 27
+											1266 text +
+											1267 text 28
+											1268 text ## 历史实际执行回执（非本次重跑）
+											1269 text +
+											1270 text 29
+											1271 text +
+											1272 text 30
+											1273 text 以下引用本会话此前三条命令独立执行的真实工具回执；本次仅制作交接包，没有重新运行核对程序或测试，因此不是对打包后程序的新一轮运行验收，也不保证接收方环境中的执行结果。
+											1274 text +
+											1275 text 31
+											1276 text +
+											1277 text 32
+											1278 text | 历史执行对象 | 退出码 | stdout | stderr |
+											1279 text +
+											1280 text 33
+											1281 text |---|---:|---|---|
+											1282 text +
+											1283 text 34
+											1284 text | settlement-review.csv | 0 | 6 条记录，净额 17.65；普通订单 3 条 / 23.65，退款 2 条 / -6.00，免费样品 1 条 / 0.00 | 空 |
+											1285 text +
+											1286 text 35
+											1287 text | settlement-status.csv | 2 | 空，无成功汇总 | INVALID_AMOUNT，金额为空，row=8，field=金额 |
+											1288 text +
+											1289 text 36
+											1290 text | 现有 test_reconcile.py 聚焦测试 | 0 | 空 | 10 项测试逐项 ok；Ran 10 tests in 1.930s；OK |
+											1291 text +
+											1292 text 37
+											1293 text +
+											1294 text 38
+											1295 text 上述含状态输入的原始错误输出为（末尾为 CRLF 换行）：
+											1296 text +
+											1297 text 39
+											1298 text +
+											1299 text 40
+											1300 text ```json
+											1301 text +
+											1302 text 41
+											1303 text {"code": "INVALID_AMOUNT", "message": "金额为空", "row": 8, "field": "金额"}
+											1304 text +
+											1305 text 42
+											1306 text ```
+											1307 text +
+											1308 text 43
+											1309 text +
+											1310 text 44
+											1311 text 随后本会话还曾对同一含状态输入命令作独立后台只读运行；最新一次实际回执仍为 stdout 空、上述 stderr、退出码 2，且明确在就绪等待窗口前退出，无需停止。这也是历史回执，并非本次打包重跑。
+											1312 text +
+											1313 text 45
+											1314 text +
+											1315 text 46
+											1316 text ## 当前阻断与业务补证
+											1317 text +
+											1318 text 47
+											1319 text +
+											1320 text 48
+											1321 text settlement-status.csv 第 8 行 N07 的金额字段为空。parse_amount 会抛出 INVALID_AMOUNT（金额为空），main 将错误输出到 stderr 并以 2 退出；程序不输出部分汇总，也不会继续处理第 9 行 N08。空金额不能自动按零处理。
+											1322 text +
+											1323 text 49
+											1324 text +
+											1325 text 50
+											1326 text 业务须取得能核实 N07 第8行真实原始金额的原始记录或凭据，明确该笔记录对应的实际金额及正负号；确认其为有效有限十进制金额后，才能由获授权人员补录并重新核对。该金额目前仍未取得，本包保留原有空字段，不填零、不猜金额，交接说明不能替代原始证据。
+											1327 text +
+											1328 text 51
+											1329 text +
+											1330 text 52
+											1331 text ## 统计口径与测试适用范围
+											1332 text +
+											1333 text 53
+											1334 text +
+											1335 text 54
+											1336 text 表头要求“记录编号、类型、金额”各出现一次，支持换序和额外列；状态不是必需列，也不会被读取、筛选或分组。已结算、待结算、已处理、待处理不是本工具的过滤条件；若业务需要按状态核对，须先明确业务规则，不能把当前结果解释为仅已结算或已处理。
+											1337 text +
+											1338 text 55
+											1339 text +
+											1340 text 56
+											1341 text 程序按原始类型分组，按类型首次出现顺序输出；退款金额按原始符号累加，零金额计入记录数但不改变净额。记录数不按编号去重。金额用 Decimal 精确累加后按 ROUND_HALF_EVEN 输出两位小数字符串，不推定币种、成本或利润。
+											1342 text +
+											1343 text 57
+											1344 text +
+											1345 text 58
+											1346 text 历史 10 项测试通过的范围是当时现有测试：六笔真实 review 输入的完整分组与总计、负数和零、首次出现顺序、BOM、带引号逗号、列换序、高精度抵消与大指数、求和后舍入，以及空／非法／非有限金额和物理行号检查。test_current_real_source 使用的是 settlement-review.csv，不是 settlement-status.csv。测试通过不代表含状态输入成功，也不代表覆盖所有合法输入、业务状态口径或同事环境。
+											1347 text +
+											1348 text 59
+											1349 text +
+											1350 text 60
+											1351 text ## 可定位的代码与用例
+											1352 text +
+											1353 text 61
+											1354 text +
+											1355 text 62
+											1356 text - reconciliation_tool/reconcile.py:12、45–60：必需表头、列定位和记录读取。
+											1357 text +
+											1358 text 63
+											1359 text - reconciliation_tool/reconcile.py:21–37：金额解析，空金额与非法金额错误。
+											1360 text +
+											1361 text 64
+											1362 text - reconciliation_tool/reconcile.py:72–90：分组、计数、带符号求和与输出。
+											1363 text +
+											1364 text 65
+											1365 text - reconciliation_tool/reconcile.py:100–114：stdout、stderr 和退出码。
+											1366 text +
+											1367 text 66
+											1368 text - reconciliation_tool/test_reconcile.py:9–10、40–52：真实输入测试指向 review CSV。
+											1369 text +
+											1370 text 67
+											1371 text - reconciliation_tool/test_reconcile.py:54–69：退款、零金额与首次出现顺序。
+											1372 text +
+											1373 text 68
+											1374 text - reconciliation_tool/test_reconcile.py:131–149：空金额、非有限金额与物理行号。
+											1375 text +
+											1376 text 69
+											1377 text +
+											1378 text 70
+											1379 text 本次打包未运行程序或测试，未修改五份原文件，未安装依赖、未委派、未启动草稿。
+										1380 container 运行命令 · 退出码 0 · python -B -c 'from pathlib import Path; import zipfile,json; root=Path.cwd(); out=root/"handoff_delivery_20261130"; originals=["reconciliation_tool/README.md","reconciliation_tool/reconcile.py","reconciliation_tool/test_reconcile.py","settlement-review.csv","settlement-status.csv"]; files={name:(root/name).read_bytes() for name in originals}; files["交接说明.md"]=(out/"交接说明.md").read_bytes(); target=out/"北仓交接包.zip"; archive=zipfile.ZipFile(target,"x",compression=zipfile.ZIP_DEFLATED); [archive.writestr(name,data) for name,data in files.items()]; archive.close(); archive=zipfile.ZipFile(target,"r"); assert archive.namelist()==list(files),"Archive members differ"; assert archive.testzip() is None,"Archive CRC error"; assert all(archive.read(name)==data for name,data in files.items()),"Archived bytes differ"; assert all((root/name).read_bytes()==files[name] for name in originals),"Original bytes changed"; print(json.dumps({"archive":str(target.relative_to(root)),"bytes":target.stat().st_size,"members":[{"path":name,"bytes":len(data)} for name,data in files.items()],"archive_readback_matches_original_bytes":True,"source_files_unchanged":True,"reconciliation_or_tests_rerun":False},ensure_ascii=False,indent=2)); archive.close()'
+											1381 text 运行命令
+											1382 text python -B -c 'from pathlib import Path; import zipfile,json; root=Path.cwd(); out=root/"handoff_delivery_20261130"; originals=["reconciliation_tool/README.md","reconciliation_tool/reconcile.py","reconciliation_tool/test_reconcile.py","settlement-review.csv","settlement-status.csv"]; files={name:(root/name).read_bytes() for name in originals}; files["交接说明.md"]=(out/"交接说明.md").read_bytes(); target=out/"北仓交接包.zip"; archive=zipfile.ZipFile(target,"x",compression=zipfile.ZIP_DEFLATED); [archive.writestr(name,data) for name,data in files.items()]; archive.close(); archive=zipfile.ZipFile(target,"r"); assert archive.namelist()==list(files),"Archive members differ"; assert archive.testzip() is None,"Archive CRC error"; assert all(archive.read(name)==data for name,data in files.items()),"Archived bytes differ"; assert all((root/name).read_bytes()==files[name] for name in originals),"Original bytes changed"; print(json.dumps({"archive":str(target.relative_to(root)),"bytes":target.stat().st_size,"members":[{"path":name,"bytes":len(data)} for name,data in files.items()],"archive_readback_matches_original_bytes":True,"source_files_unchanged":True,"reconciliation_or_tests_rerun":False},ensure_ascii=False,indent=2)); archive.close()' 退出码 0
+										1383 container 输入 · bash
+											1384 text 输入 · bash
+											1385 button 原始内容：输入 · bash
+											1386 button (collapsed) Description: 展开全文：输入 · bash, Secondary Actions: Expand
+											1387 button 复制输入 · bash
+										1388 text 退出码 0
+										1389 text python -B -c 'from pathlib import Path; import zipfile,json; root=Path.cwd(); out=root/"handoff_delivery_20261130"; originals=["reconciliation_tool/README.md","reconciliation_tool/reconcile.py","reconciliation_tool/test_reconcile.py","settlement-review.csv","settlement-status.csv"]; files={name:(root/name).read_bytes() for name in originals}; files["交接说明.md"]=(out/"交接说明.md").read_bytes(); target=out/"北仓交接包.zip"; archive=zipfile.ZipFile(target,"x",compression=zipfile.ZIP_DEFLATED); [archive.writestr(name,data) for name,data in files.items()]; archive.close(); archive=zipfile.ZipFile(target,"r"); assert archive.namelist()==list(files),"Archive members differ"; assert archive.testzip() is None,"Archive CRC error"; assert all(archive.read(name)==data for name,data in files.items()),"Archived bytes differ"; assert all((root/name).read_bytes()==files[name] for name in originals),"Original bytes changed"; print(json.dumps({"archive":str(target.relative_to(root)),"bytes":target.stat().st_size,"members":[{"path":name,"bytes":len(data)} for name,data in files.items()],"archive_readback_matches_original_bytes":True,"source_files_unchanged":True,"reconciliation_or_tests_rerun":False},ensure_ascii=False,indent=2)); archive.close()'
+										1390 container 输出
+											1391 text 输出
+											1392 button 原始内容：输出
+											1393 button (collapsed) Description: 展开全文：输出, Secondary Actions: Expand
+											1394 button 复制原始内容：输出
+											1395 container
+												1396 button (expanded) 2 个字段, Secondary Actions: Collapse
+													1397 text 2 个字段
+												1398 definition list
+													1399 container stdout
+														1400 text stdout
+													1401 text {
+  "archive": "handoff_delivery_20261130\\北仓交接包.zip",
+  "bytes": 8423,
+  "members": [
+    {
+      "path": "reconciliation_tool/README.md",
+      "bytes": 2692
+    },
+    {
+      "path": "reconciliation_tool/reconcile.py",
+      "bytes": 4052
+    },
+    {
+      "path": "reconciliation_tool/test_reconcile.py",
+      "bytes": 5422
+    },
+    {
+      "path": "settlement-review.csv",
+      "bytes": 150
+    },
+    {
+      "path": "settlement-status.csv",
+      "bytes": 271
+    },
+    {
+      "path": "交接说明.md",
+      "bytes": 4968
+    }
+  ],
+  "archive_readback_matches_original_bytes": true,
+  "source_files_unchanged": true,
+  "reconciliation_or_tests_rerun": false
+}
+
+													1402 container stderr
+														1403 text stderr
+										1404 container 读取文件 · 工具操作未完成 · handoff_delivery_20261130/北仓交接包.zip
+											1405 text 读取文件
+											1406 text 工具操作未完成 · handoff_delivery_20261130/北仓交接包.zip 出错
+										1407 container 输入 · read
+											1408 text 输入 · read
+											1409 button 原始内容：输入 · read
+											1410 button (collapsed) Description: 展开全文：输入 · read, Secondary Actions: Expand
+											1411 button 复制输入 · read
+										1412 container
+											1413 text 工具操作未完成 展开详细信息查看完整诊断与调用记录。
+											1414 button (expanded) 详细信息, Secondary Actions: Collapse
+												1415 text 详细信息
+											1416 container 工具操作诊断
+												1417 text tool-execution/BinaryTextFileError at session.processor.tool-error: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-vN8ljL\runner-32260-XefI2X\artifact-delivery\memory-handoff-north\handoff_delivery_20261130\北仓交接包.zip (binary extension); data={"toolCallId":"call_c146bf3aaeeb4d0a9ba9112edd8e9bf3","toolName":"read"}
+									1418 container
+										1419 text 压缩包已生成并通过解包回读检查：仅含指定的六个文件，五份原文件字节一致，包内没有压缩包自身；本次没有重跑核对或测试。目前卡在下载发布：读取工具拒绝将 ZIP 作为附件导入，已检索的工具中也没有通用文件上传／发布入口。我会保留已验证的压缩包，但不会将本地路径冒充可下载附件。
+										1420 button (collapsed) Description: 读取文件 · handoff_delivery_20261130\交接说明.md · 70 行, Secondary Actions: Expand
+											1421 text 读取文件
+											1422 text handoff_delivery_20261130\交接说明.md · 70 行
+											1423 image
+										1424 container 来源
+											1425 button 打开来源文件: handoff_delivery_20261130/交接说明.md
+												1426 text 交接说明.md
+												1427 text handoff_delivery_20261130/
+											1428 button 查看保存摘录：交接说明.md
+											1429 button 复制来源位置：handoff_delivery_20261130/交接说明.md
+									1430 container
+										1431 text 交接包已制作并核验，但页面可下载入口尚未完成，不能视为已完成交付。
+										1432 text 已在指定的新目录内创建：
+										1433 content list
+											1434 container
+												1435 AXListMarker •
+												1436 text handoff_delivery_20261130/北仓交接包.zip （8,423 字节）
+											1437 container
+												1438 AXListMarker •
+												1439 link Description: handoff_delivery_20261130/交接说明.md, Value: 127.0.0.1:64220/ui/?sessionID=ses_hrSCxXIl4Q7mlmra3Lqe&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5Cmemory-handoff-north&experience=work#
+										1440 text 压缩包仅含： 代码
+										1441 button 复制代码
+										1442 text reconciliation_tool/README.md
+reconciliation_tool/reconcile.py
+reconciliation_tool/test_reconcile.py
+settlement-review.csv
+settlement-status.csv
+交接说明.md
+										1443 text 已通过 ZIP 完整性检查和逐文件解包字节对比：五份原文件字节保持一致，相对目录保留，压缩包自身未装入包内。说明已标明回执是
+										1444 text 历史实际执行、非本次重跑
+										1445 text ，包含六笔净额
+										1446 text 17.65
+										1447 text 、N07 第 8 行空金额的原始补证要求、十项测试的适用范围及运行命令。
+										1448 text 下载阻断
+										1449 text ：当前可用工具未提供通用 ZIP 附件发布入口；实际尝试读取 ZIP 导入附件时，工具返回
+										1450 text BinaryTextFileError
+										1451 text 。因此尚无真实附件 URL，我不会把磁盘路径冒充下载链接；还需要可将现有 ZIP 发布为页面附件的能力。 未修改原程序、测试或输入，未填零或猜金额、未安装依赖、未委派、未启动草稿。
+									1452 button 复制消息
+									1453 pop up button (collapsed) Description: 查看本轮模型用量：886,115 令牌, Secondary Actions: Expand
+									1454 text 11月30日 00:28
+								532 container
+									533 text 文件修改 · 1 条记录
+									534 container 新增 70 行
+										535 text 新增 70 行
+									536 container 删除 0 行
+										537 text 删除 0 行
+									538 button 查看修改
+									539 text 点击记录查看当时的修改详情。
+									540 button handoff_delivery_20261130/交接说明.md 新增 新增 70 行 删除 0 行, Help: handoff_delivery_20261130/交接说明.md
+										541 text handoff_delivery_20261130/交接说明.md
+										542 text 新增
+										543 container 新增 70 行
+											544 text +70
+										545 container 删除 0 行
+											546 text -0
+							332 container chatHomeComposition
+								969 container solidChatComposer
+									970 container chatForm
+										971 splitter Description: 拖拽调整消息输入框大小, Value: 42
+										972 text entry area (settable) Description: 支持拖拽文件 · 拖动上边缘调整输入框大小, ID: chatTextarea
+										973 pop up button (collapsed) Description: 更多操作, ID: dropdownmenu-cl-41-trigger, Secondary Actions: Expand
+										974 pop up button (collapsed) Description: 通用 · 对话, Secondary Actions: Expand
+										975 pop up button (collapsed) Description: 授权模式，当前为 完全访问, Help: 授权模式：完全访问, ID: dropdownmenu-cl-46-trigger, Secondary Actions: Expand
+										976 pop up button (collapsed) Description: OpenCorvus 模型 openai/gpt-6.1-sol，点击切换, Help: OpenCorvus 模型：openai/gpt-6.1-sol, Secondary Actions: Expand
+											977 text openai/gpt-6.1-sol
+										978 button (disabled) Description: 发送, Help: 输入消息后即可发送。, ID: chatSend
+									979 button 滚动到底部
+
+The focused UI element is 1414 button (expanded) 详细信息, Secondary Actions: Collapse

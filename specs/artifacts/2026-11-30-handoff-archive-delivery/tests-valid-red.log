@@ -1,0 +1,122 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/1] START test/read-file-snapshot.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+57 |     if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+58 |     if (sampled > 0 && nonPrintable / sampled > 0.3) throw new BinaryTextFileError("control-bytes", filepath)
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+                                      ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-kM5gOy\test-34352-9os4af\fixtures\memory-DkGVe8\交接包 #1🙂.zip (binary extension)
+     reason: "extension",
+ byteOffset: undefined,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:62:34)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:55:50)
+(fail) an actual ZIP snapshot downloads its exact immutable bytes and original Unicode filename [2466.93ms]
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+63 |       const nul = bytes.indexOf(0)
+64 |       if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
+                               ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-kM5gOy\test-34352-9os4af\fixtures\memory-QT30Mh\原始数据.txt (NUL byte at offset 1)
+     reason: "nul",
+ byteOffset: 1,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:64:27)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:81:33)
+(fail) explicit opaque snapshots preserve malformed text bytes under Task authority %s [2113.25ms]
+59 |   }
+60 |   return {
+61 |     add(bytes: Uint8Array) {
+62 |       if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+63 |       const nul = bytes.indexOf(0)
+64 |       if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
+                               ^
+BinaryTextFileError: Cannot read binary file: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-kM5gOy\test-34352-9os4af\fixtures\memory-SIanXh\原始数据.txt (NUL byte at offset 1)
+     reason: "nul",
+ byteOffset: 1,
+       code: "BINARY_TEXT_FILE"
+
+      at add (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:64:27)
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:87:36)
+      at readTextFilePageContent (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\text-file.ts:212:86)
+      at execute (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\read.ts:235:18)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\src\tool\tool.ts:113:28)
+      at async <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:81:33)
+(fail) explicit opaque snapshots preserve malformed text bytes under Task authority %s [1859.68ms]
+ 99 |     const located = AttachmentStore.nameFromUrl(ref.url)!
+100 |     expect(located.projectID).toBe(Instance.project.id)
+101 |     expect((await AttachmentStore.readVerifiedReference({ projectID: located.projectID, url: ref.url })).bytes).toEqual(bytes)
+102 |     return located.projectID
+103 |   } })))
+104 |   expect(settled.map(result => result.status)).toEqual(["fulfilled", "fulfilled"])
+                                                     ^
+error: expect(received).toEqual(expected)
+
+  [
+-   "fulfilled",
+-   "fulfilled",
++   "rejected",
++   "rejected",
+  ]
+
+- Expected  - 2
++ Received  + 2
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:104:48)
+(fail) two Projects publish their own canonical snapshots in parallel [2424.87ms]
+111 |
+112 | test("a directory snapshot returns its explicit file-required error", async () => {
+113 |   await using project = await memoryProject()
+114 |   await Instance.provide({ directory: project.path, fn: async () => {
+115 |     await expect((await ReadTool.init()).execute({ filePath: project.path, asAttachment: true }, await context()))
+116 |       .rejects.toThrow("Attachment snapshots require a regular file")
+                     ^
+error: expect(received).rejects.toThrow(expected)
+
+Expected promise that rejects
+Received promise that resolved: Promise { <resolved> }
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:116:16)
+(fail) a directory snapshot returns its explicit file-required error [1151.94ms]
+121 |   await using project = await memoryProject()
+122 |   const filePath = path.join(project.path, "交付.zip")
+123 |   await fs.writeFile(filePath, Buffer.from([0, 255]))
+124 |   await Instance.provide({ directory: project.path, fn: async () => {
+125 |     await expect((await ReadTool.init()).execute({ filePath, asAttachment: true, column: 1 }, await context()))
+126 |       .rejects.toThrow("Column is only available for text files")
+                     ^
+error: expect(received).toThrow(expected)
+
+Expected substring: "Column is only available for text files"
+Received message: "Cannot read binary file: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-kM5gOy\\test-34352-9os4af\\fixtures\\memory-D5RCgT\\交付.zip (binary extension)"
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts:126:16)
+(fail) a snapshot column returns the existing binary-input error contract [1125.84ms]
+
+ 0 pass
+ 6 fail
+ 3 expect() calls
+Ran 6 tests across 1 file. [13.15s]
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+[1/1] DONE test/read-file-snapshot.test.ts exit=1 duration=13.77s
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\read-file-snapshot.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-kM5gOy
+Physical/output settlement confirmed: true

@@ -1,0 +1,21 @@
+**交接包已制作并核验，但页面可下载入口尚未完成，不能视为已完成交付。**
+
+已在指定的新目录内创建：
+- `handoff_delivery_20261130/北仓交接包.zip`（8,423 字节）
+- `handoff_delivery_20261130/交接说明.md`
+
+压缩包仅含：
+```text
+reconciliation_tool/README.md
+reconciliation_tool/reconcile.py
+reconciliation_tool/test_reconcile.py
+settlement-review.csv
+settlement-status.csv
+交接说明.md
+```
+
+已通过 ZIP 完整性检查和逐文件解包字节对比：五份原文件字节保持一致，相对目录保留，压缩包自身未装入包内。说明已标明回执是**历史实际执行、非本次重跑**，包含六笔净额 **17.65**、N07 第 8 行空金额的原始补证要求、十项测试的适用范围及运行命令。
+
+**下载阻断**：当前可用工具未提供通用 ZIP 附件发布入口；实际尝试读取 ZIP 导入附件时，工具返回 `BinaryTextFileError`。因此尚无真实附件 URL，我不会把磁盘路径冒充下载链接；还需要可将现有 ZIP 发布为页面附件的能力。
+
+未修改原程序、测试或输入，未填零或猜金额、未安装依赖、未委派、未启动草稿。

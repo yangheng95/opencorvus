@@ -1,0 +1,26 @@
+{
+  "status": "members_verified",
+  "files": [
+    {
+      "path": "交接说明.md",
+      "bytes": 4968
+    },
+    {
+      "path": "北仓交接包.zip",
+      "bytes": 8423
+    }
+  ],
+  "members": [
+    "reconciliation_tool/README.md",
+    "reconciliation_tool/reconcile.py",
+    "reconciliation_tool/test_reconcile.py",
+    "settlement-review.csv",
+    "settlement-status.csv",
+    "交接说明.md"
+  ],
+  "zipBytes": 8423,
+  "originalMembers": 5,
+  "originalMemberBytes": "exact actual source bytes",
+  "reportCharacters": 2576,
+  "generatedPath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\handoff_delivery_20261130\\北仓交接包.zip"
+}

@@ -1,0 +1,90 @@
+{
+  "status": "passed",
+  "naturalMessages": 74,
+  "originalMessagesExactlyRetained": 58,
+  "candidateBaselineExactlyRetained": 71,
+  "currentTool": {
+    "callID": "call_cd359116e90446e9a36fef97b01d0268",
+    "input": {
+      "filePath": "handoff_delivery_20261130/北仓交接包.zip",
+      "asAttachment": true
+    },
+    "metadata": {
+      "preview": "File snapshot saved; contents have not been decoded.",
+      "truncated": false,
+      "loaded": [],
+      "source": {
+        "sha": "49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+        "mime": "application/zip",
+        "size": 8423,
+        "filename": "北仓交接包.zip"
+      },
+      "readType": "binary",
+      "lines": 0,
+      "totalLines": 0
+    },
+    "output": "File snapshot saved; contents have not been decoded.\n{\n  \"source\": {\n    \"sha\": \"49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735\",\n    \"url\": \"/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip\",\n    \"mime\": \"application/zip\",\n    \"size\": 8423,\n    \"filename\": \"北仓交接包.zip\"\n  }\n}"
+  },
+  "actualReadDeclaration": {
+    "requests": 3,
+    "asAttachment": {
+      "anyOf": [
+        {
+          "type": "boolean",
+          "description": "Save the complete original file bytes as an immutable project attachment and return its canonical download URL. Use to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply."
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "exactModel": "gpt-6.1-sol",
+    "streaming": true
+  },
+  "returnedDownloadLink": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/49084f2164e52bfa8efcd36b00811838e9b315b8b0d9212ca2c79abe17da3735.zip",
+  "publicReference": "exact canonical tool reference",
+  "nativeDownload": {
+    "path": "C:/Users/hengu/Downloads/北仓交接包.zip",
+    "bytes": 8423,
+    "initiallyAbsent": true,
+    "exactGeneratedArchive": true,
+    "source": "actual native download button click, then Windows file read"
+  },
+  "httpDownload": {
+    "contentType": "application/octet-stream",
+    "disposition": "attachment; filename*=UTF-8''%E5%8C%97%E4%BB%93%E4%BA%A4%E6%8E%A5%E5%8C%85.zip",
+    "length": "8423"
+  },
+  "members": [
+    "reconciliation_tool/README.md",
+    "reconciliation_tool/reconcile.py",
+    "reconciliation_tool/test_reconcile.py",
+    "settlement-review.csv",
+    "settlement-status.csv",
+    "交接说明.md"
+  ],
+  "memberBytes": "five source members and note equal actual originals; complete downloaded archive equals generated archive",
+  "deliveredFiles": [
+    {
+      "path": "handoff_delivery_20261130/北仓交接包.zip",
+      "bytes": 8423
+    },
+    {
+      "path": "handoff_delivery_20261130/交接说明.md",
+      "bytes": 4968
+    }
+  ],
+  "candidateMutations": "one read snapshot; archive/note/source files byte-identical",
+  "draft": "exact archived timestamp, saved request and zero Tasks",
+  "oldInputs": 9,
+  "codeFiles": 3,
+  "newSourceInputs": 0,
+  "screenshots": "two baseline failures and three candidate snapshots/dialog/download-return views personally reviewed",
+  "limits": [
+    "The requested ZIP download is exercised through actual desktop controls and a new Windows Downloads file; other file formats receive backend byte/reference contract coverage, not separate UI tasks.",
+    "Native Task filesystem authority is tested; execution capsules and Mission scheduling are unchanged and not independently launched.",
+    "No overlay code changed and no UI automated tests were added, changed or run.",
+    "Whole-file snapshots use the existing read/upload byte boundary; very large generic files were not acceptance-tested."
+  ]
+}
