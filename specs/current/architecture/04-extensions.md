@@ -691,6 +691,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
+  DOCX/XLSX inspect正文将同一完整结构序列化为带缩进JSON；超限仍经既有Tool结果文件和read物理行分页恢复，
+  不以摘要替换单元格/段落，原件字节及JSON字段/类型保持，页内继续遵守通用读取边界。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，
   在私有workspace写入前返回原schema校验错误；既有产物清单与源文件身份不改写。

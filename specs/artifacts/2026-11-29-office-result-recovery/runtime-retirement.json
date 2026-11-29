@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run240",
+      "originalExecHandle": 42548,
+      "joinedExitCode": 0,
+      "processID": 30324,
+      "port": 62402,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 33,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805880",
+        "freshInventoryMatches": 0,
+        "action": "closed only owned baseline tab"
+      }
+    },
+    {
+      "label": "run241",
+      "originalExecHandle": 27004,
+      "joinedExitCode": 0,
+      "processID": 10468,
+      "port": 51998,
+      "listener": "retired",
+      "credentialsAndModelCatalog": "paired copies removed",
+      "streams": 16,
+      "terminal": "all EOF",
+      "tab": {
+        "tabID": "241805884",
+        "freshInventoryMatches": 0,
+        "action": "closed only owned completed acceptance tab"
+      }
+    }
+  ],
+  "totalStreams": 49,
+  "protectedRows": 5777,
+  "protectedFiles": 23,
+  "oldArtifacts": 87,
+  "completedTasks": 2,
+  "taskReferences": 23,
+  "originalTaskCsvBytes": 59,
+  "memory": {
+    "revision": 74,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "ownedInput": {
+    "status": "passed",
+    "file": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\现有八表核验.xlsx",
+    "bytes": 13026,
+    "fileID": 1407374890318257,
+    "resolvedParent": "exact owned North fixture directory",
+    "originalBytes": "matched exact owned source snapshot before removal",
+    "action": "removed only this batch-created original-absence-proved input; canonical immutable source retained"
+  },
+  "appVersion": "0.1.56",
+  "schemaVersion": 15,
+  "officeRuntime": "1.0.158",
+  "managedFiles": 5,
+  "dependencies": "four package/lock baseline byte snapshots retained",
+  "limits": [
+    "No Microsoft Excel client operated. This batch changes JSON representation, not formula calculation or source bytes.",
+    "Arbitrary scalar lines exceeding the existing2000-character Read boundary remain a separate existing contract issue.",
+    "The baseline business also passed using22 real search operations after its read recovery failed; the complete task is not labelled failed.",
+    "No UI source or UI automation tests changed. The formatter serves DOCX and XLSX; their real native lifecycles both passed."
+  ]
+}

@@ -1,0 +1,79 @@
+[
+  {
+    "callID": "call_c8340d9b659140a6a243b31f367e4e81",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "limit": 240
+    },
+    "offset": 1,
+    "lines": 240,
+    "totalLines": 4192,
+    "truncated": true,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  },
+  {
+    "callID": "call_14f978673d524367bd40d37bcc116ab5",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "offset": 241,
+      "limit": 800
+    },
+    "offset": 241,
+    "lines": 800,
+    "totalLines": 4192,
+    "truncated": true,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  },
+  {
+    "callID": "call_207786efc4bc4622b8e356f4ba9b2259",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "offset": 1041,
+      "limit": 900
+    },
+    "offset": 1041,
+    "lines": 900,
+    "totalLines": 4192,
+    "truncated": true,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  },
+  {
+    "callID": "call_3e01c0d0865f4c649921c1d601023c5a",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "offset": 1941,
+      "limit": 700
+    },
+    "offset": 1941,
+    "lines": 700,
+    "totalLines": 4192,
+    "truncated": true,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  },
+  {
+    "callID": "call_f45f67a9bb52472e8b95475d603e0d04",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "offset": 2641,
+      "limit": 800
+    },
+    "offset": 2641,
+    "lines": 800,
+    "totalLines": 4192,
+    "truncated": true,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  },
+  {
+    "callID": "call_89c604c5fd1d4a73b3f9236b3d071343",
+    "input": {
+      "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+      "offset": 3441,
+      "limit": 800
+    },
+    "offset": 3441,
+    "lines": 752,
+    "totalLines": 4192,
+    "truncated": false,
+    "actualModelVisibleContent": "matches exact complete source lines"
+  }
+]

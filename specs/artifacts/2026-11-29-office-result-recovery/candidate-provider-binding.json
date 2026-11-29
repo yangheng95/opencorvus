@@ -1,0 +1,58 @@
+[
+  {
+    "tool": "work_artifact_inspect",
+    "callID": "call_a9a1dd74e20d40f6971cd753622e2568",
+    "actualProviderRequests": 8,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_c8340d9b659140a6a243b31f367e4e81",
+    "actualProviderRequests": 7,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_14f978673d524367bd40d37bcc116ab5",
+    "actualProviderRequests": 5,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_207786efc4bc4622b8e356f4ba9b2259",
+    "actualProviderRequests": 4,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_3e01c0d0865f4c649921c1d601023c5a",
+    "actualProviderRequests": 3,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_f45f67a9bb52472e8b95475d603e0d04",
+    "actualProviderRequests": 2,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  },
+  {
+    "tool": "read",
+    "callID": "call_89c604c5fd1d4a73b3f9236b3d071343",
+    "actualProviderRequests": 1,
+    "streaming": true,
+    "model": "openai/gpt-6.1-sol",
+    "toolOutput": "actual model input contains exact visible result"
+  }
+]

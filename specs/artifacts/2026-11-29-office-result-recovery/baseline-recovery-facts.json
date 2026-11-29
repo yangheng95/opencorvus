@@ -1,0 +1,99 @@
+{
+  "status": "recovery_gap_reproduced",
+  "sessionID": "ses_h6rqEo2HFHfQmBXs7Ggl",
+  "fullResultBytes": 66671,
+  "fullResultPhysicalLines": 1,
+  "fullResultFormulaCells": 182,
+  "inspectToolTruncated": true,
+  "persistedOutputPath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_h6rqEo2HFHfQmBXs7Ggl\\tool-output\\tool_g0VcKxrNl00OzwhGKt4",
+  "readInput": {
+    "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_h6rqEo2HFHfQmBXs7Ggl\\tool-output\\tool_g0VcKxrNl00OzwhGKt4",
+    "limit": 180
+  },
+  "readMetadata": {
+    "truncated": false,
+    "readType": "text",
+    "offset": 1,
+    "lines": 1,
+    "totalLines": 1
+  },
+  "readOutputBytes": 2582,
+  "readLineTruncationMarker": true,
+  "readEndOfFileMarker": true,
+  "lastFinish": null,
+  "tools": [
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "skill",
+      "status": "completed"
+    },
+    {
+      "tool": "glob",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "work_artifact_inspect",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "capability_search",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    },
+    {
+      "tool": "search_code",
+      "status": "completed"
+    }
+  ],
+  "limits": "Natural baseline still allowed to finish; alternate search recovery is recorded separately, not misreported as task failure."
+}

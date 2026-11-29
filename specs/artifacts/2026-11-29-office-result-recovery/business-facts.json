@@ -1,0 +1,261 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hagQeSxKJRFTvyEkj6Ih",
+  "messages": 14,
+  "finish": "stop",
+  "model": "openai/gpt-6.1-sol",
+  "sourceBytes": 13026,
+  "decodedInspectionIdentity": "exactly equals original compact baseline result",
+  "formattedOutputBytes": 130865,
+  "physicalLines": 4192,
+  "maxLineChars": 209,
+  "actualReadPages": [
+    {
+      "callID": "call_c8340d9b659140a6a243b31f367e4e81",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "limit": 240
+      },
+      "offset": 1,
+      "lines": 240,
+      "totalLines": 4192,
+      "truncated": true,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    },
+    {
+      "callID": "call_14f978673d524367bd40d37bcc116ab5",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "offset": 241,
+        "limit": 800
+      },
+      "offset": 241,
+      "lines": 800,
+      "totalLines": 4192,
+      "truncated": true,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    },
+    {
+      "callID": "call_207786efc4bc4622b8e356f4ba9b2259",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "offset": 1041,
+        "limit": 900
+      },
+      "offset": 1041,
+      "lines": 900,
+      "totalLines": 4192,
+      "truncated": true,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    },
+    {
+      "callID": "call_3e01c0d0865f4c649921c1d601023c5a",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "offset": 1941,
+        "limit": 700
+      },
+      "offset": 1941,
+      "lines": 700,
+      "totalLines": 4192,
+      "truncated": true,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    },
+    {
+      "callID": "call_f45f67a9bb52472e8b95475d603e0d04",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "offset": 2641,
+        "limit": 800
+      },
+      "offset": 2641,
+      "lines": 800,
+      "totalLines": 4192,
+      "truncated": true,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    },
+    {
+      "callID": "call_89c604c5fd1d4a73b3f9236b3d071343",
+      "input": {
+        "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\.opencorvus\\.r\\conversations\\ses_hagQeSxKJRFTvyEkj6Ih\\tool-output\\tool_g0VcL0fVU004YoWwelM",
+        "offset": 3441,
+        "limit": 800
+      },
+      "offset": 3441,
+      "lines": 752,
+      "totalLines": 4192,
+      "truncated": false,
+      "actualModelVisibleContent": "matches exact complete source lines"
+    }
+  ],
+  "actualProviderBindings": [
+    {
+      "tool": "work_artifact_inspect",
+      "callID": "call_a9a1dd74e20d40f6971cd753622e2568",
+      "actualProviderRequests": 8,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_c8340d9b659140a6a243b31f367e4e81",
+      "actualProviderRequests": 7,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_14f978673d524367bd40d37bcc116ab5",
+      "actualProviderRequests": 5,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_207786efc4bc4622b8e356f4ba9b2259",
+      "actualProviderRequests": 4,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_3e01c0d0865f4c649921c1d601023c5a",
+      "actualProviderRequests": 3,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_f45f67a9bb52472e8b95475d603e0d04",
+      "actualProviderRequests": 2,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    },
+    {
+      "tool": "read",
+      "callID": "call_89c604c5fd1d4a73b3f9236b3d071343",
+      "actualProviderRequests": 1,
+      "streaming": true,
+      "model": "openai/gpt-6.1-sol",
+      "toolOutput": "actual model input contains exact visible result"
+    }
+  ],
+  "sheets": [
+    {
+      "name": "跨表汇总",
+      "formulaCells": 66,
+      "lastFormula": {
+        "address": "H13",
+        "value": "0",
+        "type": "Number",
+        "numberFormat": "0.00",
+        "formula": "MAX(FILTER('类型 状''态'!D8:D8,N('类型 状''态'!B8=\"普通订单\")*N('类型 状''态'!C8=\"已结算\")*N(ISNUMBER('类型 状''态'!D8)),0))",
+        "computedValue": "0",
+        "cachedValue": "0",
+        "evaluated": true
+      }
+    },
+    {
+      "name": "工时汇总",
+      "formulaCells": 0,
+      "lastFormula": null
+    },
+    {
+      "name": "类型",
+      "formulaCells": 8,
+      "lastFormula": {
+        "address": "D6",
+        "value": "0",
+        "type": "Number",
+        "numberFormat": "General",
+        "formula": "SUMPRODUCT(N(A2=\"001\")*N(NOT(ISBLANK(D2))))",
+        "computedValue": "0",
+        "cachedValue": "0",
+        "evaluated": true
+      }
+    },
+    {
+      "name": "金额",
+      "formulaCells": 0,
+      "lastFormula": null
+    },
+    {
+      "name": "原生汇总",
+      "formulaCells": 11,
+      "lastFormula": {
+        "address": "H10",
+        "value": "-4.85",
+        "type": "Number",
+        "numberFormat": "0.00",
+        "formula": "MAX(A3:A3)",
+        "computedValue": "-4.85",
+        "cachedValue": "-4.85",
+        "evaluated": true
+      }
+    },
+    {
+      "name": "分类汇总",
+      "formulaCells": 19,
+      "lastFormula": {
+        "address": "H11",
+        "value": "0",
+        "type": "Number",
+        "numberFormat": "0.00",
+        "formula": "MAX(FILTER(B2:B7,N(A2:A7=\"未出现\")*N(ISNUMBER(B2:B7)),0))",
+        "computedValue": "0",
+        "cachedValue": "0",
+        "evaluated": true
+      }
+    },
+    {
+      "name": "原文匹配",
+      "formulaCells": 64,
+      "lastFormula": {
+        "address": "H29",
+        "value": "1",
+        "type": "Number",
+        "numberFormat": "0.00",
+        "formula": "MAX(FILTER(B2:B2,N(A2=\"A*B\")*N(ISNUMBER(B2)),0))",
+        "computedValue": "1",
+        "cachedValue": "1",
+        "evaluated": true
+      }
+    },
+    {
+      "name": "类型 状'态",
+      "formulaCells": 14,
+      "lastFormula": {
+        "address": "H16",
+        "value": "7",
+        "type": "Number",
+        "numberFormat": "0",
+        "formula": "COUNT(D2:D9)",
+        "computedValue": "7",
+        "cachedValue": "7",
+        "evaluated": true
+      }
+    }
+  ],
+  "formulaCells": 182,
+  "allNativeComputedAndCachedValues": "182 agree",
+  "toolCounts": {
+    "skill": 2,
+    "glob": 1,
+    "read": 7,
+    "work_artifact_inspect": 1,
+    "search_code": 1
+  },
+  "totalToolOperations": 12,
+  "baseline": "31 messages and29 completed tools, including22 code searches; business also passed",
+  "originalWorkbookAndBaselineMessages": "exactly preserved",
+  "limits": [
+    "No Microsoft Excel client operated. This batch changes JSON representation, not formula calculation or source bytes.",
+    "Arbitrary scalar lines exceeding the existing2000-character Read boundary remain a separate existing contract issue."
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "status": "passed",
+  "nativeSpreadsheet": {
+    "originalExecHandle": 66992,
+    "joinedExitCode": 0,
+    "assertions": 565,
+    "sheets": 8,
+    "formulas": 182,
+    "realToolReadRecovery": "all complete native content reconstructed through contiguous actual ReadTool pages",
+    "log": "native-checks.txt"
+  },
+  "nativeDocument": {
+    "originalExecHandle": 42043,
+    "joinedExitCode": 0,
+    "assertions": 74,
+    "tableRows": 40,
+    "tablePages": 5,
+    "log": "native-document-checks.txt"
+  },
+  "packageTypecheck": {
+    "originalExecHandle": 47359,
+    "joinedExitCode": 0,
+    "log": "typecheck.txt"
+  },
+  "docs": {
+    "originalCommandChunk": "45787b",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "currentArchitectureDocuments": 20
+  },
+  "actualProvider": {
+    "baselineTools": 29,
+    "candidateTools": 12,
+    "baselineSearches": 22,
+    "candidateSearches": 1,
+    "candidateReadPages": 6,
+    "completeLines": 4192,
+    "exactActualProviderToolBindings": 7
+  },
+  "visual": {
+    "nativeSpreadsheetPngsPersonallyViewed": 8,
+    "nativeTablePngsPersonallyViewed": 5,
+    "desktop": "baseline, final summary, complete formula tail and actual last read personally viewed",
+    "uiAutomation": "none"
+  },
+  "version": "0.1.56",
+  "schemaVersion": 15,
+  "declarationRevision": "work-artifact-office@11"
+}

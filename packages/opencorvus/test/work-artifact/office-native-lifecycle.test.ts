@@ -9,6 +9,7 @@ import { AttachmentStore } from "../../src/storage/attachment-store"
 import { Process } from "../../src/util/process"
 import { ReadTool } from "../../src/tool/read"
 import { Tool } from "../../src/tool/tool"
+import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { runPackagedWorkArtifactAcceptance } from "../../src/work-artifact/packaged-acceptance"
 import {
   authorOfficeArtifact,
@@ -99,21 +100,19 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               projectID: Instance.project.id,
               directory: project.path,
             }
-            const snapshot = await (
-              await ReadTool.init()
-            ).execute(
-              { filePath: localPath },
-              {
-                sessionID: session.id,
-                messageID: "message_native_office_read",
-                agent: "coding",
-                abort: new AbortController().signal,
-                messages: [],
-                metadata() {},
-                executionAuthority,
-                executionSurface: Tool.executionSurface(["read"], []),
-              },
-            )
+            const readContext: Tool.Context = {
+              sessionID: session.id,
+              messageID: "message_native_office_read",
+              agent: "coding",
+              abort: new AbortController().signal,
+              messages: [],
+              metadata() {},
+              executionAuthority,
+              executionSurface: Tool.executionSurface(["read", "work_artifact_inspect"], []),
+              extra: { projectID: Instance.project.id },
+            }
+            const read = await ReadTool.init()
+            const snapshot = await read.execute({ filePath: localPath }, readContext)
             expect(snapshot.metadata).toMatchObject({
               profile,
               source: { sha: result.source_sha, filename: "已有工作簿.xlsx" },
@@ -126,6 +125,40 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               dependencies,
             })
             expect(inspected.content).toEqual(result.content)
+            const inspectedTool = await (
+              await createWorkArtifactTools(dependencies).inspect.init()
+            ).execute({ profile, source_url: snapshot.metadata.source.url }, readContext)
+            expect(inspectedTool.metadata.truncated).toBe(true)
+            expect(typeof inspectedTool.metadata.outputPath).toBe("string")
+            const recoveredLines: string[] = []
+            let readPages = 0
+            let offset = 1
+            while (true) {
+              const page = await read.execute(
+                { filePath: String(inspectedTool.metadata.outputPath), offset, limit: 200 },
+                readContext,
+              )
+              const count = Number(page.metadata.lines)
+              expect(Number.isSafeInteger(count) && count > 0).toBe(true)
+              expect(page.metadata.offset).toBe(offset)
+              const content = page.output.slice(
+                page.output.indexOf("<content>") + "<content>".length,
+                page.output.indexOf("</content>"),
+              )
+              const numbered = [...content.matchAll(/^(\d+): (.*)$/gm)]
+              expect(numbered.map((line) => Number(line[1]))).toEqual(
+                Array.from({ length: count }, (_, index) => offset + index),
+              )
+              recoveredLines.push(...numbered.map((line) => line[2]!))
+              readPages++
+              offset += count
+              if (offset > Number(page.metadata.totalLines)) break
+            }
+            expect(readPages).toBeGreaterThan(1)
+            expect(JSON.parse(recoveredLines.join("\n"))).toMatchObject({
+              source: { sha: result.source_sha },
+              content: result.content,
+            })
             expect(await fs.readFile(localPath)).toEqual(originalBytes)
             for (const [columnPath, expectedWidth] of [
               ["/工时汇总/col[A]", undefined],

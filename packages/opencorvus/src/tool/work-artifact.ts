@@ -49,11 +49,15 @@ export function createWorkArtifactTools(
         return {
           title: `Inspected ${inspected.source.filename}`,
           metadata: { profile: args.profile, sourceSha: inspected.source.sha, ...inspected.inspection },
-          output: JSON.stringify({
-            ...inspected,
-            profile: args.profile,
-            next: "Validate this exact source URL before delivery.",
-          }),
+          output: JSON.stringify(
+            {
+              ...inspected,
+              profile: args.profile,
+              next: "Validate this exact source URL before delivery.",
+            },
+            null,
+            2,
+          ),
         }
       }
       const inspected = await inspectWorkArtifactPresentation({ raw: args, abort: ctx.abort, extra: ctx.extra })
