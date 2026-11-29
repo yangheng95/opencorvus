@@ -1,0 +1,1935 @@
+{
+  "profile": "office.presentation@1",
+  "source": {
+    "sha": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 17042,
+    "filename": "北仓接手简报.pptx"
+  },
+  "inspection": {
+    "entryCount": 28,
+    "uncompressedBytes": 70590,
+    "slideCount": 4
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "matches": 1,
+      "results": [
+        {
+          "path": "/",
+          "type": "presentation",
+          "childCount": 4,
+          "format": {
+            "slideWidth": "960pt",
+            "slideHeight": "540pt",
+            "slideSize": "widescreen",
+            "defaultFont": "Calibri",
+            "author": "OfficeCLI",
+            "lastModifiedBy": "OfficeCLI",
+            "created": "2026-11-30T05:08:01.0000000+08:00",
+            "modified": "2026-11-30T05:08:01.0000000+08:00",
+            "theme.name": "Office Theme",
+            "theme.colorScheme": "Office",
+            "theme.color.dk1": "#000000",
+            "theme.color.lt1": "#FFFFFF",
+            "theme.color.dk2": "#44546A",
+            "theme.color.lt2": "#E7E6E6",
+            "theme.color.accent1": "#4472C4",
+            "theme.color.accent2": "#ED7D31",
+            "theme.color.accent3": "#A5A5A5",
+            "theme.color.accent4": "#FFC000",
+            "theme.color.accent5": "#5B9BD5",
+            "theme.color.accent6": "#70AD47",
+            "theme.color.hlink": "#0563C1",
+            "theme.color.folHlink": "#954F72",
+            "theme.fontScheme": "Office",
+            "theme.font.major.latin": "Calibri Light",
+            "theme.font.major.eastAsia": "等线",
+            "theme.font.minor.latin": "Calibri",
+            "theme.font.minor.eastAsia": "等线",
+            "theme.formatScheme": "Office",
+            "extended.application": "OfficeCLI/1.0.158"
+          },
+          "children": [
+            {
+              "path": "/slide[1]",
+              "type": "slide",
+              "preview": "(untitled)",
+              "childCount": 8,
+              "format": {
+                "layout": "Blank",
+                "background": "#F5F7FA"
+              },
+              "children": [
+                {
+                  "path": "/slide[1]/shape[@id=100000]",
+                  "type": "shape",
+                  "text": "北仓接手简报  /  01 用途与边界",
+                  "preview": "北仓接手简报  /  01 用途与边界",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 1",
+                    "id": 100000,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "0.8cm",
+                    "width": "30cm",
+                    "height": "1.2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 1,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100000]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "北仓接手简报  /  01 用途与边界",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100001]",
+                  "type": "shape",
+                  "text": "先理解既有约定，再安排后续核对",
+                  "preview": "先理解既有约定，再安排后续核对",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 2",
+                    "id": 100001,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "2.1cm",
+                    "width": "30cm",
+                    "height": "2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "32pt",
+                    "bold": true,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 2,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100001]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "先理解既有约定，再安排后续核对",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100002]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 3",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 3",
+                    "id": 100002,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "4.6cm",
+                    "width": "30cm",
+                    "height": "5.8cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 3,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100002]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100003]",
+                  "type": "shape",
+                  "text": "给刚接手的同事：建立一致的阅读与记录方法",
+                  "preview": "给刚接手的同事：建立一致的阅读与记录方法",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 4",
+                    "id": 100003,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "5cm",
+                    "width": "29cm",
+                    "height": "1.5cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "24pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 4,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100003]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "给刚接手的同事：建立一致的阅读与记录方法",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100004]",
+                  "type": "shape",
+                  "text": "本次只整理既有指南与 README，不是新的执行回执。\n没有执行当前核对或测试，也未重新验证当前 CSV。\n不推定日期、金额、币种、成本或利润。",
+                  "preview": "本次只整理既有指南与 README，不是新的执行回执。\n没有执行当前核对或测试，也未重新验证当前 C...",
+                  "childCount": 3,
+                  "format": {
+                    "name": "TextBox 5",
+                    "id": 100004,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "6.7cm",
+                    "width": "29cm",
+                    "height": "3.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 5,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100004]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "本次只整理既有指南与 README，不是新的执行回执。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[1]/shape[@id=100004]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "没有执行当前核对或测试，也未重新验证当前 CSV。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[1]/shape[@id=100004]/paragraph[3]",
+                      "type": "paragraph",
+                      "text": "不推定日期、金额、币种、成本或利润。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100005]",
+                  "type": "shape",
+                  "text": "历史回执 ≠ 当前输入已通过，也不能代替原始凭据",
+                  "preview": "历史回执 ≠ 当前输入已通过，也不能代替原始凭据",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 6",
+                    "id": 100005,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "11cm",
+                    "width": "30cm",
+                    "height": "1.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "24pt",
+                    "bold": true,
+                    "color": "#9A4C16",
+                    "line": "none",
+                    "zorder": 6,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100005]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "历史回执 ≠ 当前输入已通过，也不能代替原始凭据",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100006]",
+                  "type": "shape",
+                  "text": "本简报来源索引（后页沿用）\n[1] handoff_reading_20261130/北仓接手阅读指南.md\n[2] reconciliation_tool/README.md",
+                  "preview": "本简报来源索引（后页沿用）\n[1] handoff_reading_20261130/北仓接手阅读指...",
+                  "childCount": 3,
+                  "format": {
+                    "name": "TextBox 7",
+                    "id": 100006,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "13cm",
+                    "width": "30cm",
+                    "height": "3.4cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "19pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 7,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100006]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "本简报来源索引（后页沿用）",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[1]/shape[@id=100006]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "[1] handoff_reading_20261130/北仓接手阅读指南.md",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[1]/shape[@id=100006]/paragraph[3]",
+                      "type": "paragraph",
+                      "text": "[2] reconciliation_tool/README.md",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[1]/shape[@id=100007]",
+                  "type": "shape",
+                  "text": "依据：[1] 第3、35–39行；[2] 第22–24行  ｜  1 / 4",
+                  "preview": "依据：[1] 第3、35–39行；[2] 第22–24行  ｜  1 / 4",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 8",
+                    "id": 100007,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "17.2cm",
+                    "width": "30cm",
+                    "height": "1cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "16pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 8,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[1]/shape[@id=100007]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "依据：[1] 第3、35–39行；[2] 第22–24行  ｜  1 / 4",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "path": "/slide[2]",
+              "type": "slide",
+              "preview": "(untitled)",
+              "childCount": 13,
+              "format": {
+                "layout": "Blank",
+                "background": "#F5F7FA"
+              },
+              "children": [
+                {
+                  "path": "/slide[2]/shape[@id=100008]",
+                  "type": "shape",
+                  "text": "北仓接手简报  /  02 阅读与接手路径",
+                  "preview": "北仓接手简报  /  02 阅读与接手路径",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 1",
+                    "id": 100008,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "0.8cm",
+                    "width": "30cm",
+                    "height": "1.2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 1,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100008]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "北仓接手简报  /  02 阅读与接手路径",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100009]",
+                  "type": "shape",
+                  "text": "按三步阅读，再决定后续操作",
+                  "preview": "按三步阅读，再决定后续操作",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 2",
+                    "id": 100009,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "2.1cm",
+                    "width": "30cm",
+                    "height": "2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "32pt",
+                    "bold": true,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 2,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100009]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "按三步阅读，再决定后续操作",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100010]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 3",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 3",
+                    "id": 100010,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "4.5cm",
+                    "width": "30cm",
+                    "height": "3.2cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 3,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100010]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100011]",
+                  "type": "shape",
+                  "text": "01 先看流程图\n分清成功与错误出口",
+                  "preview": "01 先看流程图\n分清成功与错误出口",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 4",
+                    "id": 100011,
+                    "isTitle": false,
+                    "x": "2.2cm",
+                    "y": "4.8cm",
+                    "width": "8cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 4,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100011]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "01 先看流程图",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100011]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "分清成功与错误出口",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100012]",
+                  "type": "shape",
+                  "text": "沿指南中的现有流程图理解路径：\n检查表头 → 校验并暂存 → 全部通过后汇总。",
+                  "preview": "沿指南中的现有流程图理解路径：\n检查表头 → 校验并暂存 → 全部通过后汇总。",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 5",
+                    "id": 100012,
+                    "isTitle": false,
+                    "x": "10.6cm",
+                    "y": "4.8cm",
+                    "width": "20.5cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 5,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100012]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "沿指南中的现有流程图理解路径：",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100012]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "检查表头 → 校验并暂存 → 全部通过后汇总。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100013]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 6",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 6",
+                    "id": 100013,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "8.1cm",
+                    "width": "30cm",
+                    "height": "3.2cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 6,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100013]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100014]",
+                  "type": "shape",
+                  "text": "02 再读输入口径\n确认怎样读、怎样算",
+                  "preview": "02 再读输入口径\n确认怎样读、怎样算",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 7",
+                    "id": 100014,
+                    "isTitle": false,
+                    "x": "2.2cm",
+                    "y": "8.4cm",
+                    "width": "8cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 7,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100014]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "02 再读输入口径",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100014]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "确认怎样读、怎样算",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100015]",
+                  "type": "shape",
+                  "text": "读 README“输入和结果”“统计边界和验收”。\n分清记录数、带符号净额与类型分组。",
+                  "preview": "读 README“输入和结果”“统计边界和验收”。\n分清记录数、带符号净额与类型分组。",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 8",
+                    "id": 100015,
+                    "isTitle": false,
+                    "x": "10.6cm",
+                    "y": "8.4cm",
+                    "width": "20.5cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 8,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100015]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "读 README“输入和结果”“统计边界和验收”。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100015]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "分清记录数、带符号净额与类型分组。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100016]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 9",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 9",
+                    "id": 100016,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "11.7cm",
+                    "width": "30cm",
+                    "height": "3.2cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 9,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100016]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100017]",
+                  "type": "shape",
+                  "text": "03 最后读运行约定\n准备记录与补证",
+                  "preview": "03 最后读运行约定\n准备记录与补证",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 10",
+                    "id": 100017,
+                    "isTitle": false,
+                    "x": "2.2cm",
+                    "y": "12cm",
+                    "width": "8cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 10,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100017]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "03 最后读运行约定",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100017]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "准备记录与补证",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100018]",
+                  "type": "shape",
+                  "text": "确认项目根目录、Python 3 标准库及 -B 约定。\n先明确错误定位、原始凭据与后续授权。",
+                  "preview": "确认项目根目录、Python 3 标准库及 -B 约定。\n先明确错误定位、原始凭据与后续授权。",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 11",
+                    "id": 100018,
+                    "isTitle": false,
+                    "x": "10.6cm",
+                    "y": "12cm",
+                    "width": "20.5cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 11,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100018]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "确认项目根目录、Python 3 标准库及 -B 约定。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[2]/shape[@id=100018]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "先明确错误定位、原始凭据与后续授权。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100019]",
+                  "type": "shape",
+                  "text": "现有图：handoff_diagram_20261130/北仓核对流程.svg（见指南链接）",
+                  "preview": "现有图：handoff_diagram_20261130/北仓核对流程.svg（见指南链接）",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 12",
+                    "id": 100019,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "15.5cm",
+                    "width": "30cm",
+                    "height": "1.1cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "17pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 12,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100019]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "现有图：handoff_diagram_20261130/北仓核对流程.svg（见指南链接）",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[2]/shape[@id=100020]",
+                  "type": "shape",
+                  "text": "依据：[1] 第5–37行；[2] 第3–24行  ｜  2 / 4",
+                  "preview": "依据：[1] 第5–37行；[2] 第3–24行  ｜  2 / 4",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 13",
+                    "id": 100020,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "17.2cm",
+                    "width": "30cm",
+                    "height": "1cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "16pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 13,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[2]/shape[@id=100020]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "依据：[1] 第5–37行；[2] 第3–24行  ｜  2 / 4",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "path": "/slide[3]",
+              "type": "slide",
+              "preview": "(untitled)",
+              "childCount": 8,
+              "format": {
+                "layout": "Blank",
+                "background": "#F5F7FA"
+              },
+              "children": [
+                {
+                  "path": "/slide[3]/shape[@id=100021]",
+                  "type": "shape",
+                  "text": "北仓接手简报  /  03 输入、金额与错误约定",
+                  "preview": "北仓接手简报  /  03 输入、金额与错误约定",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 1",
+                    "id": 100021,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "0.8cm",
+                    "width": "30cm",
+                    "height": "1.2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 1,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100021]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "北仓接手简报  /  03 输入、金额与错误约定",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100022]",
+                  "type": "shape",
+                  "text": "金额先校验再汇总；错误先定位再补证",
+                  "preview": "金额先校验再汇总；错误先定位再补证",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 2",
+                    "id": 100022,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "2.1cm",
+                    "width": "30cm",
+                    "height": "2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "30pt",
+                    "bold": true,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 2,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100022]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "金额先校验再汇总；错误先定位再补证",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100023]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 3",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 3",
+                    "id": 100023,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "4.5cm",
+                    "width": "30cm",
+                    "height": "11.8cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 3,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100023]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100024]",
+                  "type": "shape",
+                  "text": "输入｜UTF-8 / BOM CSV；“记录编号、类型、金额”表头各一次，列序可变。\n非空记录列数须与表头一致；编号按文本读取，类型保留原文。",
+                  "preview": "输入｜UTF-8 / BOM CSV；“记录编号、类型、金额”表头各一次，列序可变。\n非空记录列数须...",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 4",
+                    "id": 100024,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "4.8cm",
+                    "width": "29cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 4,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100024]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "输入｜UTF-8 / BOM CSV；“记录编号、类型、金额”表头各一次，列序可变。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[3]/shape[@id=100024]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "非空记录列数须与表头一致；编号按文本读取，类型保留原文。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100025]",
+                  "type": "shape",
+                  "text": "金额｜须为有限十进制数；空值、NaN、无穷及非法文本均拒绝。\nDecimal 精确累加后按 ROUND_HALF_EVEN 舍入至两位，不逐笔舍入。",
+                  "preview": "金额｜须为有限十进制数；空值、NaN、无穷及非法文本均拒绝。\nDecimal 精确累加后按 ROUN...",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 5",
+                    "id": 100025,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "7.6cm",
+                    "width": "29cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 5,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100025]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "金额｜须为有限十进制数；空值、NaN、无穷及非法文本均拒绝。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[3]/shape[@id=100025]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "Decimal 精确累加后按 ROUND_HALF_EVEN 舍入至两位，不逐笔舍入。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100026]",
+                  "type": "shape",
+                  "text": "汇总｜退款保留符号、零金额计数、不按编号去重；按类型首次出现顺序分组。\n状态不读取、不筛选、不分组。全部通过才向 stdout 输出 JSON，退出 0。",
+                  "preview": "汇总｜退款保留符号、零金额计数、不按编号去重；按类型首次出现顺序分组。\n状态不读取、不筛选、不分组。...",
+                  "childCount": 2,
+                  "format": {
+                    "name": "TextBox 6",
+                    "id": 100026,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "10.4cm",
+                    "width": "29cm",
+                    "height": "2.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 6,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100026]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "汇总｜退款保留符号、零金额计数、不按编号去重；按类型首次出现顺序分组。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[3]/shape[@id=100026]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "状态不读取、不筛选、不分组。全部通过才向 stdout 输出 JSON，退出 0。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100027]",
+                  "type": "shape",
+                  "text": "错误｜金额错误：INVALID_AMOUNT JSON → stderr，退出 2；不输出部分汇总。\n按 field、row 定位；row 为起始物理行，前方空行及引号内换行均计入。\n文件、编码、CSV、结构问题：INPUT_ERROR；参数错误：用法提示。均退出 2。",
+                  "preview": "错误｜金额错误：INVALID_AMOUNT JSON → stderr，退出 2；不输出部分汇总。...",
+                  "childCount": 3,
+                  "format": {
+                    "name": "TextBox 7",
+                    "id": 100027,
+                    "isTitle": false,
+                    "x": "2.3cm",
+                    "y": "13.2cm",
+                    "width": "29cm",
+                    "height": "2.9cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "19pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 7,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100027]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "错误｜金额错误：INVALID_AMOUNT JSON → stderr，退出 2；不输出部分汇总。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[3]/shape[@id=100027]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "按 field、row 定位；row 为起始物理行，前方空行及引号内换行均计入。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[3]/shape[@id=100027]/paragraph[3]",
+                      "type": "paragraph",
+                      "text": "文件、编码、CSV、结构问题：INPUT_ERROR；参数错误：用法提示。均退出 2。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[3]/shape[@id=100028]",
+                  "type": "shape",
+                  "text": "依据：[1] 第9、20–24、35–39行；[2] 第12–22行  ｜  3 / 4",
+                  "preview": "依据：[1] 第9、20–24、35–39行；[2] 第12–22行  ｜  3 / 4",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 8",
+                    "id": 100028,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "17.2cm",
+                    "width": "30cm",
+                    "height": "1cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "16pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 8,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[3]/shape[@id=100028]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "依据：[1] 第9、20–24、35–39行；[2] 第12–22行  ｜  3 / 4",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "path": "/slide[4]",
+              "type": "slide",
+              "preview": "(untitled)",
+              "childCount": 10,
+              "format": {
+                "layout": "Blank",
+                "background": "#F5F7FA"
+              },
+              "children": [
+                {
+                  "path": "/slide[4]/shape[@id=100029]",
+                  "type": "shape",
+                  "text": "北仓接手简报  /  04 接手记录、补证与后续安排",
+                  "preview": "北仓接手简报  /  04 接手记录、补证与后续安排",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 1",
+                    "id": 100029,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "0.8cm",
+                    "width": "30cm",
+                    "height": "1.2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 1,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100029]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "北仓接手简报  /  04 接手记录、补证与后续安排",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100030]",
+                  "type": "shape",
+                  "text": "先留记录，补齐凭据后再获授权核对",
+                  "preview": "先留记录，补齐凭据后再获授权核对",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 2",
+                    "id": 100030,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "2.1cm",
+                    "width": "30cm",
+                    "height": "2cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "32pt",
+                    "bold": true,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 2,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100030]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "先留记录，补齐凭据后再获授权核对",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100031]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 3",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 3",
+                    "id": 100031,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "4.5cm",
+                    "width": "14.7cm",
+                    "height": "9.8cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 3,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100031]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100032]",
+                  "type": "shape",
+                  "text": "",
+                  "preview": "TextBox 4",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 4",
+                    "id": 100032,
+                    "isTitle": false,
+                    "x": "17.1cm",
+                    "y": "4.5cm",
+                    "width": "14.7cm",
+                    "height": "9.8cm",
+                    "fill": "#FFFFFF",
+                    "opacity": "1",
+                    "geometry": "roundRect",
+                    "size": "18pt",
+                    "bold": false,
+                    "color": "#111827",
+                    "line": "none",
+                    "zorder": 4,
+                    "valign": "middle",
+                    "align": "center",
+                    "effective.font.latin": "Calibri",
+                    "effective.font.latin.src": "/theme/minorFont",
+                    "effective.font.ea": "等线",
+                    "effective.font.ea.src": "/theme/minorFont",
+                    "effective.font": "Calibri",
+                    "effective.font.src": "/theme/minorFont"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100032]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "",
+                      "childCount": 0,
+                      "format": {
+                        "align": "center",
+                        "size": "18pt"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100033]",
+                  "type": "shape",
+                  "text": "建议接手记录（均待填写）",
+                  "preview": "建议接手记录（均待填写）",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 5",
+                    "id": 100033,
+                    "isTitle": false,
+                    "x": "2.2cm",
+                    "y": "4.9cm",
+                    "width": "13.9cm",
+                    "height": "1.4cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "23pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 5,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100033]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "建议接手记录（均待填写）",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100034]",
+                  "type": "shape",
+                  "text": "阅读完成情况：________________\n当前输入及版本：______________\n错误 field / row：______________\n原始凭据位置：________________\n跟进人／后续安排：____________",
+                  "preview": "阅读完成情况：________________\n当前输入及版本：______________\n错误 ...",
+                  "childCount": 5,
+                  "format": {
+                    "name": "TextBox 6",
+                    "id": 100034,
+                    "isTitle": false,
+                    "x": "2.2cm",
+                    "y": "6.7cm",
+                    "width": "13.9cm",
+                    "height": "6.8cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 6,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100034]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "阅读完成情况：________________",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100034]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "当前输入及版本：______________",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100034]/paragraph[3]",
+                      "type": "paragraph",
+                      "text": "错误 field / row：______________",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100034]/paragraph[4]",
+                      "type": "paragraph",
+                      "text": "原始凭据位置：________________",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100034]/paragraph[5]",
+                      "type": "paragraph",
+                      "text": "跟进人／后续安排：____________",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100035]",
+                  "type": "shape",
+                  "text": "后续动作（本次未执行）",
+                  "preview": "后续动作（本次未执行）",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 7",
+                    "id": 100035,
+                    "isTitle": false,
+                    "x": "17.5cm",
+                    "y": "4.9cm",
+                    "width": "13.9cm",
+                    "height": "1.4cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "23pt",
+                    "bold": true,
+                    "color": "#087F8C",
+                    "line": "none",
+                    "zorder": 7,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100035]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "后续动作（本次未执行）",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100036]",
+                  "type": "shape",
+                  "text": "1. 按错误定位取得原始记录或凭据，\n   核实真实金额与符号；不猜填、不补零。\n2. 由获授权人员处理后重新核对。\n3. 每条命令分别保留退出码、stdout、\n   stderr；测试结果与业务核对分开记录。",
+                  "preview": "1. 按错误定位取得原始记录或凭据，\n   核实真实金额与符号；不猜填、不补零。\n2. 由获授权人员...",
+                  "childCount": 5,
+                  "format": {
+                    "name": "TextBox 8",
+                    "id": 100036,
+                    "isTitle": false,
+                    "x": "17.5cm",
+                    "y": "6.7cm",
+                    "width": "13.9cm",
+                    "height": "6.8cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "21pt",
+                    "bold": false,
+                    "color": "#12263A",
+                    "line": "none",
+                    "zorder": 8,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100036]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "1. 按错误定位取得原始记录或凭据，",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100036]/paragraph[2]",
+                      "type": "paragraph",
+                      "text": "   核实真实金额与符号；不猜填、不补零。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100036]/paragraph[3]",
+                      "type": "paragraph",
+                      "text": "2. 由获授权人员处理后重新核对。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100036]/paragraph[4]",
+                      "type": "paragraph",
+                      "text": "3. 每条命令分别保留退出码、stdout、",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    },
+                    {
+                      "path": "/slide[4]/shape[@id=100036]/paragraph[5]",
+                      "type": "paragraph",
+                      "text": "   stderr；测试结果与业务核对分开记录。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100037]",
+                  "type": "shape",
+                  "text": "交接结论：这是既有资料整理，不是补证完成或当前输入通过的证明。",
+                  "preview": "交接结论：这是既有资料整理，不是补证完成或当前输入通过的证明。",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 9",
+                    "id": 100037,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "14.8cm",
+                    "width": "30cm",
+                    "height": "1.6cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "22pt",
+                    "bold": true,
+                    "color": "#9A4C16",
+                    "line": "none",
+                    "zorder": 9,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100037]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "交接结论：这是既有资料整理，不是补证完成或当前输入通过的证明。",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "/slide[4]/shape[@id=100038]",
+                  "type": "shape",
+                  "text": "依据：[1] 第26–39行；[2] 第3–8、18、22–24行；左栏为建议记录项  ｜  4 / 4",
+                  "preview": "依据：[1] 第26–39行；[2] 第3–8、18、22–24行；左栏为建议记录项  ｜  4 /...",
+                  "childCount": 1,
+                  "format": {
+                    "name": "TextBox 10",
+                    "id": 100038,
+                    "isTitle": false,
+                    "x": "1.8cm",
+                    "y": "17.2cm",
+                    "width": "30cm",
+                    "height": "1cm",
+                    "fill": "none",
+                    "geometry": "rect",
+                    "font": "Microsoft YaHei",
+                    "font.latin": "Microsoft YaHei",
+                    "font.ea": "Microsoft YaHei",
+                    "size": "16pt",
+                    "bold": false,
+                    "color": "#526579",
+                    "line": "none",
+                    "zorder": 10,
+                    "valign": "top",
+                    "align": "left"
+                  },
+                  "children": [
+                    {
+                      "path": "/slide[4]/shape[@id=100038]/paragraph[1]",
+                      "type": "paragraph",
+                      "text": "依据：[1] 第26–39行；[2] 第3–8、18、22–24行；左栏为建议记录项  ｜  4 / 4",
+                      "childCount": 1,
+                      "format": {
+                        "align": "left"
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "next": "For a newly authored presentation, call work_artifact_validate on this exact source URL."
+}

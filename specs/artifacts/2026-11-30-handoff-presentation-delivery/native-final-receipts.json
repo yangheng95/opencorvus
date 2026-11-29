@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "receipts": [
+    {
+      "name": "native-final-pptx-tree",
+      "exit": 0,
+      "bytes": 76311
+    }
+  ],
+  "sourceBytes": 17042,
+  "sourceUnchanged": true
+}

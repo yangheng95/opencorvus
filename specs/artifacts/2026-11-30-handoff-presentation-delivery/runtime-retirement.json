@@ -1,0 +1,42 @@
+{
+  "status": "passed",
+  "runs": {
+    "run301": {
+      "originalExec": 63501,
+      "actualJoin": "51f3f9",
+      "actualExit": 0
+    },
+    "run302": {
+      "originalExec": 47045,
+      "actualJoin": "3bc838",
+      "actualExit": 0
+    }
+  },
+  "modelStreams": 28,
+  "baselineStreams": 22,
+  "candidateStreams": 6,
+  "businessMessages": {
+    "oldOffice": 53,
+    "oldNorth": 113,
+    "presentation": 23
+  },
+  "protectedOldRows": 7601,
+  "oldArtifacts": 103,
+  "protectedPrimaryFiles": 23,
+  "protectedTaskRows": 23,
+  "projectDeliverables": 5,
+  "nativeDownloads": 18,
+  "canonicalResources": 13,
+  "referencePDFs": 2,
+  "memoryRows": 30,
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "pairedCredentialsRemoved": true,
+  "portsRetired": true,
+  "tabsRetired": true
+}

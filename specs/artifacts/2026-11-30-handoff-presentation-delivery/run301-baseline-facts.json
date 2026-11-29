@@ -1,0 +1,133 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hfVjKsYYPzBiP1RBfqf8",
+  "messages": 19,
+  "tools": {
+    "skill": 4,
+    "read": 3,
+    "work_artifact_author": 3,
+    "work_artifact_inspect": 3,
+    "work_artifact_validate": 3,
+    "work_artifact_deliver": 1
+  },
+  "validationAttempts": 3,
+  "validationIssueCounts": [
+    4,
+    1,
+    0
+  ],
+  "finalArtifactID": "art_g0VcOmX2400ZnIcv9LWQ",
+  "source": {
+    "sha": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 17042,
+    "filename": "北仓接手简报.pptx"
+  },
+  "renderCount": 4,
+  "renderDimensions": [
+    [
+      1280,
+      720
+    ],
+    [
+      1280,
+      720
+    ],
+    [
+      1280,
+      720
+    ],
+    [
+      1280,
+      720
+    ]
+  ],
+  "canonicalResources": 13,
+  "nativeDownloads": 18,
+  "sourceDownloadIdentity": "exact canonical original bytes",
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "oldMessages": "all raw objects exact",
+  "screenshots": [
+    "run301-slide1-inline.jpg",
+    "run301-slide1-expanded.jpg",
+    "run301-slide2-expanded.jpg",
+    "run301-slide3-expanded.jpg",
+    "run301-slide4-expanded.jpg"
+  ],
+  "memory": "normal shared organizer commit117to119 verified separately",
+  "newResourceReferences": [
+    {
+      "reference": {
+        "sha": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+        "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "size": 17042,
+        "filename": "北仓接手简报.pptx"
+      },
+      "saved": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+      "bytes": 17042
+    },
+    {
+      "reference": {
+        "sha": "1f2662172a56d0a67de8b046e9a27040b8a02bf06e9c2fcaf29dc0756d3b684e",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/1f2662172a56d0a67de8b046e9a27040b8a02bf06e9c2fcaf29dc0756d3b684e.png",
+        "mime": "image/png",
+        "size": 120317,
+        "filename": "slide-1.png"
+      },
+      "saved": "1f2662172a56d0a67de8b046e9a27040b8a02bf06e9c2fcaf29dc0756d3b684e.png",
+      "bytes": 120317,
+      "dimensions": [
+        1280,
+        720
+      ]
+    },
+    {
+      "reference": {
+        "sha": "42cfe8108c0aa698b2413c2d34c45d9db648a3444c5261941346ce034036c47a",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/42cfe8108c0aa698b2413c2d34c45d9db648a3444c5261941346ce034036c47a.png",
+        "mime": "image/png",
+        "size": 143232,
+        "filename": "slide-2.png"
+      },
+      "saved": "42cfe8108c0aa698b2413c2d34c45d9db648a3444c5261941346ce034036c47a.png",
+      "bytes": 143232,
+      "dimensions": [
+        1280,
+        720
+      ]
+    },
+    {
+      "reference": {
+        "sha": "51e7e8bbfe68c3f5e442fabc0b448e28f760bcbf2c4674e68e13ebcc520c4831",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/51e7e8bbfe68c3f5e442fabc0b448e28f760bcbf2c4674e68e13ebcc520c4831.png",
+        "mime": "image/png",
+        "size": 181277,
+        "filename": "slide-3.png"
+      },
+      "saved": "51e7e8bbfe68c3f5e442fabc0b448e28f760bcbf2c4674e68e13ebcc520c4831.png",
+      "bytes": 181277,
+      "dimensions": [
+        1280,
+        720
+      ]
+    },
+    {
+      "reference": {
+        "sha": "56909a6e17f9ca29899c15c81dddae36037553736c5a324549d2b996575bbb09",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/56909a6e17f9ca29899c15c81dddae36037553736c5a324549d2b996575bbb09.png",
+        "mime": "image/png",
+        "size": 146652,
+        "filename": "slide-4.png"
+      },
+      "saved": "56909a6e17f9ca29899c15c81dddae36037553736c5a324549d2b996575bbb09.png",
+      "bytes": 146652,
+      "dimensions": [
+        1280,
+        720
+      ]
+    }
+  ]
+}

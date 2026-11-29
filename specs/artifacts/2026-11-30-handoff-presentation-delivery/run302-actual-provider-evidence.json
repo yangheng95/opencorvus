@@ -1,0 +1,206 @@
+[
+  {
+    "requestIndex": 3,
+    "id": "native-pptx-inspect-description",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/tools/37/description",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "id": "native-pptx-inspect-description",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/tools/37/description",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "id": "native-pptx-third-frame-1",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "id": "native-pptx-third-frame-2",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "id": "native-pptx-third-frame-3",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "id": "native-pptx-third-frame-4",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "id": "native-pptx-inspect-description",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/tools/37/description",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "id": "native-pptx-third-frame-1",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "id": "native-pptx-third-frame-2",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "id": "native-pptx-third-frame-3",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "id": "native-pptx-third-frame-4",
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "matches": [
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      },
+      {
+        "pointer": "/input/52/output",
+        "role": null
+      }
+    ]
+  }
+]

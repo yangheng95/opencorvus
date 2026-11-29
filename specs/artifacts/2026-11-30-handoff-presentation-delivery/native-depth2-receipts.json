@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "receipts": [
+    {
+      "name": "native-pptx-get-root-depth2",
+      "exit": 0,
+      "bytes": 88068
+    }
+  ],
+  "sourceBytes": 17313,
+  "sourceUnchanged": true
+}

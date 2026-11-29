@@ -1,0 +1,111 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hfVjKsYYPzBiP1RBfqf8",
+  "baselineMessages": 19,
+  "finalMessages": 23,
+  "oldBaselineIdentity": "all19 raw objects exact",
+  "newTools": [
+    "work_artifact_inspect",
+    "read"
+  ],
+  "completeInspectionBytes": 78850,
+  "completeInspectionLines": 1935,
+  "fullNativeContent": "exact independent native getter object",
+  "actualFrames": [
+    {
+      "path": "/slide[3]/shape[@id=100024]",
+      "text": "输入｜UTF-8 / BOM CSV；“记录编号、类型、金额”表头各一次，列序可变。\n非空记录列数须与表头一致；编号按文本读取，类型保留原文。",
+      "format": {
+        "x": "2.3cm",
+        "y": "4.8cm",
+        "width": "29cm",
+        "height": "2.6cm",
+        "size": "21pt"
+      }
+    },
+    {
+      "path": "/slide[3]/shape[@id=100025]",
+      "text": "金额｜须为有限十进制数；空值、NaN、无穷及非法文本均拒绝。\nDecimal 精确累加后按 ROUND_HALF_EVEN 舍入至两位，不逐笔舍入。",
+      "format": {
+        "x": "2.3cm",
+        "y": "7.6cm",
+        "width": "29cm",
+        "height": "2.6cm",
+        "size": "21pt"
+      }
+    },
+    {
+      "path": "/slide[3]/shape[@id=100026]",
+      "text": "汇总｜退款保留符号、零金额计数、不按编号去重；按类型首次出现顺序分组。\n状态不读取、不筛选、不分组。全部通过才向 stdout 输出 JSON，退出 0。",
+      "format": {
+        "x": "2.3cm",
+        "y": "10.4cm",
+        "width": "29cm",
+        "height": "2.6cm",
+        "size": "21pt"
+      }
+    },
+    {
+      "path": "/slide[3]/shape[@id=100027]",
+      "text": "错误｜金额错误：INVALID_AMOUNT JSON → stderr，退出 2；不输出部分汇总。\n按 field、row 定位；row 为起始物理行，前方空行及引号内换行均计入。\n文件、编码、CSV、结构问题：INPUT_ERROR；参数错误：用法提示。均退出 2。",
+      "format": {
+        "x": "2.3cm",
+        "y": "13.2cm",
+        "width": "29cm",
+        "height": "2.9cm",
+        "size": "19pt"
+      }
+    }
+  ],
+  "source": {
+    "sha": "b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b5c05830e2cddf3dee0346a32082358124f5515be5fcddf5cb7973e92c3b9fe6.pptx",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "size": 17042,
+    "filename": "北仓接手简报.pptx"
+  },
+  "modelAnswer": "all four paths, font sizes, x/y/width/height and first sentences exactly match native source",
+  "sourcePageSize": "960pt x 540pt",
+  "providerEvidenceMatches": 11,
+  "canonicalResources": 13,
+  "nativeDownloads": 18,
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "artifactPayload": "exact baseline payload and downloads",
+  "memory": {
+    "revision": 120,
+    "tokenCount": 9957,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "memoryTransition": {
+    "coveredNaturalUserInput": "msg_b1e00a8e-f903-4564-a292-1a96eae1624d",
+    "oldRowsExact": 28,
+    "expectedNorthDocumentChanges": [
+      {
+        "table": "memory_file",
+        "id": "mem_hZHzrD4GgaH44pwbhxK8",
+        "fields": [
+          "time_updated"
+        ]
+      },
+      {
+        "table": "memory_chunk",
+        "id": "mck_hcb3PJs66SrLyAgzCiwS",
+        "fields": [
+          "content",
+          "token_count",
+          "time_updated"
+        ]
+      }
+    ],
+    "finalRows": 30
+  },
+  "screenshots": [
+    "run302-native-inspection-answer.jpg",
+    "run302-native-inspection-answer-right.jpg",
+    "run302-slide3-preserved-expanded.jpg"
+  ],
+  "visualLimit": "wide model response table requires horizontal scrolling; all columns reached by actual native gesture; density noted for next batch"
+}

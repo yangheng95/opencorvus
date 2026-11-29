@@ -1,0 +1,15 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 0.19s
+[1/1] START test/work-artifact/packaged-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) packaged Work Artifact runtime completes the production typed Tool lifecycle [57163.16ms]
+
+ 1 pass
+ 0 fail
+ 10 expect() calls
+Ran 1 test across 1 file. [60.57s]
+[1/1] DONE test/work-artifact/packaged-lifecycle.test.ts exit=0 duration=61.22s

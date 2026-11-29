@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "qualification": {
+    "originalExec": 58173,
+    "join": "ef6087",
+    "exit": 0,
+    "tests": 19,
+    "assertions": 37
+  },
+  "actualNativeLifecycle": {
+    "originalExec": 18110,
+    "join": "792437",
+    "exit": 0,
+    "tests": 1,
+    "assertions": 10,
+    "runtime": "OfficeCLI1.0.158",
+    "scope": "actual native element paths, complete Chinese/Latin text, multiline shape text,32pt/18pt and physical geometry, source identity and production lifecycle"
+  },
+  "backendTypecheck": {
+    "originalExec": 55153,
+    "join": "6989b3",
+    "exit": 0
+  },
+  "profileCatalog": {
+    "receipt": "cee66a",
+    "exit": 0
+  },
+  "builtinPayload": "regenerated current sole source; a9fee1",
+  "uiTests": "none added, modified or run",
+  "documents": {
+    "receipt": "302fe7",
+    "operations": 354,
+    "groups": 26,
+    "currentArchitecture": 20
+  },
+  "servedUI": {
+    "asset": "main-CShU5VoH.js",
+    "bytes": 2675765,
+    "identity": "exact existing dist-vite bytes; UI source unchanged"
+  }
+}

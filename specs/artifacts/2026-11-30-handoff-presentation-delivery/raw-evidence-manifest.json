@@ -1,0 +1,190 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 584
+    },
+    {
+      "name": "candidate-acceptance.json",
+      "bytes": 3919
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1062
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 910
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1482
+    },
+    {
+      "name": "run301-baseline-facts.json",
+      "bytes": 4125
+    },
+    {
+      "name": "run301-native-download-facts.json",
+      "bytes": 544
+    },
+    {
+      "name": "run301-memory-organization-facts.json",
+      "bytes": 1558
+    },
+    {
+      "name": "run301-business-request.txt",
+      "bytes": 1038
+    },
+    {
+      "name": "run302-business-request.txt",
+      "bytes": 576
+    },
+    {
+      "name": "run302-final-answer.md",
+      "bytes": 1386
+    },
+    {
+      "name": "run302-actual-provider-evidence.json",
+      "bytes": 4059
+    },
+    {
+      "name": "expected-third-slide-frames.json",
+      "bytes": 1679
+    },
+    {
+      "name": "native-inspection-receipts.json",
+      "bytes": 275
+    },
+    {
+      "name": "native-depth2-receipts.json",
+      "bytes": 192
+    },
+    {
+      "name": "native-final-receipts.json",
+      "bytes": 187
+    },
+    {
+      "name": "native-pptx-view-text.json",
+      "bytes": 4178
+    },
+    {
+      "name": "native-pptx-get-root-depth2.json",
+      "bytes": 88068
+    },
+    {
+      "name": "native-final-pptx-tree.json",
+      "bytes": 76311
+    },
+    {
+      "name": "run302-complete-native-inspection.json",
+      "bytes": 78850
+    },
+    {
+      "name": "facts-run301.json",
+      "bytes": 192
+    },
+    {
+      "name": "facts-run302.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run302.json",
+      "bytes": 14650
+    },
+    {
+      "name": "reference-facts-run302.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run301.json",
+      "bytes": 5159
+    },
+    {
+      "name": "stream-facts-run302.json",
+      "bytes": 1813
+    },
+    {
+      "name": "run301-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run302-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "qualification-tests.txt",
+      "bytes": 2389
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 616
+    },
+    {
+      "name": "backend-typecheck.txt",
+      "bytes": 75
+    },
+    {
+      "name": "profile-catalog-check.txt",
+      "bytes": 915
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 6887
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 11588
+    },
+    {
+      "name": "run301-slide1-expanded.jpg",
+      "bytes": 180576
+    },
+    {
+      "name": "run301-slide1-inline.jpg",
+      "bytes": 208946
+    },
+    {
+      "name": "run301-slide2-expanded.jpg",
+      "bytes": 191422
+    },
+    {
+      "name": "run301-slide3-expanded.jpg",
+      "bytes": 216083
+    },
+    {
+      "name": "run301-slide4-expanded.jpg",
+      "bytes": 195857
+    },
+    {
+      "name": "run302-native-inspection-answer-right.jpg",
+      "bytes": 178919
+    },
+    {
+      "name": "run302-native-inspection-answer.jpg",
+      "bytes": 168788
+    },
+    {
+      "name": "run302-slide3-preserved-expanded.jpg",
+      "bytes": 208690
+    }
+  ],
+  "bytes": 1875127,
+  "identity": "each member compared to original scratch bytes"
+}

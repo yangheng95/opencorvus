@@ -1,0 +1,24 @@
+{
+  "status": "prepared",
+  "head": "96daa25fd7fb774259b9e788bbc804def8b50952",
+  "initialStatusRows": 177,
+  "protectedOldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "completedTaskRows": 23,
+  "nativeDownloads": 17,
+  "canonicalOfficeResources": 8,
+  "referencePDFs": 2,
+  "projectDeliverables": 5,
+  "OfficeMessages": 53,
+  "NorthMessages": 113,
+  "memoryRows": 32,
+  "memory": {
+    "revision": 117,
+    "tokenCount": 9937,
+    "status": "capacity_reached",
+    "pendingCount": 1,
+    "droppedPendingCount": 0
+  },
+  "sourceRun": "run300"
+}

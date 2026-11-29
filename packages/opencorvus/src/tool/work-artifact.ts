@@ -36,7 +36,7 @@ export function createWorkArtifactTools(
 ) {
   const inspect = Tool.define<typeof InspectWorkArtifactInput, Record<string, unknown>>("work_artifact_inspect", {
     description:
-      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package structure and safety facts. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
+      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package safety facts plus actual native content. PPTX content includes the presentation, slides and elements with native paths, text and format (including geometry and typography); use these paths to locate validation findings in the actual source. DOCX includes paragraphs and tables; XLSX includes sheet cells. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
     parameters: InspectWorkArtifactInput,
     async execute(args, ctx) {
       if (args.profile !== "office.presentation@1") {
@@ -61,7 +61,13 @@ export function createWorkArtifactTools(
           ),
         }
       }
-      const inspected = await inspectWorkArtifactPresentation({ raw: args, abort: ctx.abort, extra: ctx.extra })
+      const inspected = await inspectWorkArtifactPresentation({
+        raw: args,
+        executionAuthority: Tool.requireExecutionAuthority(ctx),
+        abort: ctx.abort,
+        extra: ctx.extra,
+        dependencies,
+      })
       return {
         title: `Inspected ${inspected.source.filename ?? "presentation.pptx"}`,
         metadata: {
@@ -71,12 +77,15 @@ export function createWorkArtifactTools(
           entryCount: inspected.inspection.entryCount,
           uncompressedBytes: inspected.inspection.uncompressedBytes,
         },
-        output: JSON.stringify({
-          profile: args.profile,
-          source: inspected.source,
-          inspection: inspected.inspection,
-          next: "For a newly authored presentation, call work_artifact_validate on this exact source URL.",
-        }),
+        output: JSON.stringify(
+          {
+            profile: args.profile,
+            ...inspected,
+            next: "For a newly authored presentation, call work_artifact_validate on this exact source URL.",
+          },
+          null,
+          2,
+        ),
       }
     },
   })

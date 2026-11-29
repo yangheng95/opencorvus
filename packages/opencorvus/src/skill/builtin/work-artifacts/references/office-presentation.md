@@ -23,6 +23,12 @@ qualified.
   attachments, connected tools, or cited research.
 - Do not invent metrics, quotes, logos, or source claims.
 - Supply a safe basename ending in `.pptx` and all ordered slides in one call.
+- Inspect reads the actual editable file and returns its native presentation,
+  slides and elements in `content.data.results`. Element `path`, `text` and
+  `format` include the identifiers used by validation, actual geometry and
+  typography. Use this source content to locate a finding; do not infer the
+  current file from an earlier authoring plan or preview image. If the Tool
+  result is stored in a file, read the relevant complete sections there.
 - All `x`, `y`, `width`, and `height` values are centimeters, never inches or pixels. The 16:9 slide is exactly 33.867 cm wide by 19.05 cm high.
 - Keep every element within those centimeter slide bounds and allocate enough physical height for the requested font size and line count.
 - Reference pictures only with canonical attachment URLs.

@@ -143,7 +143,30 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         { code: 0, text: "中文标题与 Latin caption", format: { size: "32pt", width: "26cm", height: "1.9cm" } },
         { code: 0, text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", format: { size: "18pt", width: "29cm", height: "2.25cm" } },
       ])
+      const originalSource = await fs.readFile(sourcePath)
       const inspected = await tools.inspect.init().then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
+      const inspection = JSON.parse(
+        inspected.metadata.truncated ? await fs.readFile(String(inspected.metadata.outputPath), "utf8") : inspected.output,
+      )
+      expect(inspection.content).toMatchObject({
+        success: true,
+        data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 1,
+          format: { slideWidth: "960pt", slideHeight: "540pt" },
+          children: [{ path: "/slide[1]", type: "slide", childCount: 4 }] }] },
+      })
+      const elements = inspection.content.data.results[0].children[0].children as Array<{
+        path: string; type: string; text: string; format: Record<string, unknown>
+      }>
+      expect(elements.filter((element) => element.type === "shape").map((element) => ({
+        path: element.path, text: element.text,
+        size: element.format.size, width: element.format.width, height: element.format.height,
+      }))).toEqual([
+        { path: expect.stringMatching(/^\/slide\[1\]\/shape\[@id=\d+\]$/), text: "中文标题与 Latin caption",
+          size: "32pt", width: "26cm", height: "1.9cm" },
+        { path: expect.stringMatching(/^\/slide\[1\]\/shape\[@id=\d+\]$/),
+          text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", size: "18pt", width: "29cm", height: "2.25cm" },
+      ])
+      expect(await fs.readFile(sourcePath)).toEqual(originalSource)
       const validated = await tools.validate.init().then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
       const validation = JSON.parse(validated.output)
       let unpublishedReceiptError: unknown
@@ -201,7 +224,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       })
       expect({
         sourceSha: source.sha,
-        inspectedSha: JSON.parse(inspected.output).source.sha,
+        inspectedSha: inspection.source.sha,
         deliveredSha: JSON.parse(delivered.output).source.sha,
         receiptDigest: createHash("sha256").update(JSON.stringify(validation.validation_receipt_payload)).digest("hex"),
         attachments: delivered.attachments?.length,

@@ -1,0 +1,46 @@
+[
+  {
+    "path": "/slide[3]/shape[@id=100024]",
+    "text": "输入｜UTF-8 / BOM CSV；“记录编号、类型、金额”表头各一次，列序可变。\n非空记录列数须与表头一致；编号按文本读取，类型保留原文。",
+    "format": {
+      "x": "2.3cm",
+      "y": "4.8cm",
+      "width": "29cm",
+      "height": "2.6cm",
+      "size": "21pt"
+    }
+  },
+  {
+    "path": "/slide[3]/shape[@id=100025]",
+    "text": "金额｜须为有限十进制数；空值、NaN、无穷及非法文本均拒绝。\nDecimal 精确累加后按 ROUND_HALF_EVEN 舍入至两位，不逐笔舍入。",
+    "format": {
+      "x": "2.3cm",
+      "y": "7.6cm",
+      "width": "29cm",
+      "height": "2.6cm",
+      "size": "21pt"
+    }
+  },
+  {
+    "path": "/slide[3]/shape[@id=100026]",
+    "text": "汇总｜退款保留符号、零金额计数、不按编号去重；按类型首次出现顺序分组。\n状态不读取、不筛选、不分组。全部通过才向 stdout 输出 JSON，退出 0。",
+    "format": {
+      "x": "2.3cm",
+      "y": "10.4cm",
+      "width": "29cm",
+      "height": "2.6cm",
+      "size": "21pt"
+    }
+  },
+  {
+    "path": "/slide[3]/shape[@id=100027]",
+    "text": "错误｜金额错误：INVALID_AMOUNT JSON → stderr，退出 2；不输出部分汇总。\n按 field、row 定位；row 为起始物理行，前方空行及引号内换行均计入。\n文件、编码、CSV、结构问题：INPUT_ERROR；参数错误：用法提示。均退出 2。",
+    "format": {
+      "x": "2.3cm",
+      "y": "13.2cm",
+      "width": "29cm",
+      "height": "2.9cm",
+      "size": "19pt"
+    }
+  }
+]

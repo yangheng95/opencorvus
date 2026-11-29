@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "receipts": [
+    {
+      "name": "native-pptx-view-text",
+      "exit": 0,
+      "bytes": 4178
+    },
+    {
+      "name": "native-pptx-get-root",
+      "exit": 0,
+      "bytes": 139715
+    }
+  ],
+  "sourceBytes": 17313,
+  "sourceUnchanged": true
+}

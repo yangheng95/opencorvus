@@ -688,6 +688,11 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
   该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。
+  PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，
+  通过唯一原生get根路径/depth2读取presentation、slide及element的path/text/format，
+  返回实际原件content及既有包摘要；路径可直接定位原生检查问题，格式保留原生几何和字号。
+  该读取沿同一profile剩余时间/输出预算与取消信号，未暴露任意命令或路径参数。
+  三格式inspect均返回缩进JSON，超长正文仍通过既有Tool结果文件/read分页恢复。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。

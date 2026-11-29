@@ -1,0 +1,50 @@
+{
+  "status": "normal_organization_verified",
+  "beforeRevision": 117,
+  "afterRevision": 119,
+  "afterTokenCount": 9794,
+  "afterStatus": "idle",
+  "pendingCount": 0,
+  "droppedPendingCount": 0,
+  "appendedCoveredOccurrences": [
+    "msg_3aff8c4f-4601-4ee9-830b-4a6c8eaae50e",
+    "msg_7a7d1db0-04b4-458c-8bf9-525b7773af6b"
+  ],
+  "previousCoverage": "exact prefix retained",
+  "oldRowsExact": 28,
+  "expectedNorthRowTransitions": [
+    {
+      "table": "memory_file",
+      "id": "mem_hZHzrD4GgaH44pwbhxK8",
+      "projectID": "prj_hZ6Mj0J1wZUIfIIkFSeE",
+      "change": [
+        "time_updated"
+      ]
+    },
+    {
+      "table": "memory_file",
+      "id": "mem_hv0tXUxt9JT6JWvNtbDL",
+      "projectID": "prj_hZ6Mj0J1wZUIfIIkFSeE",
+      "change": "consumed pending row"
+    },
+    {
+      "table": "memory_chunk",
+      "id": "mck_hcb3PJs66SrLyAgzCiwS",
+      "projectID": "prj_hZ6Mj0J1wZUIfIIkFSeE",
+      "change": [
+        "content",
+        "token_count",
+        "time_updated"
+      ]
+    },
+    {
+      "table": "memory_chunk",
+      "id": "mck_heYoGzNX0N81apdzvbfK",
+      "projectID": "prj_hZ6Mj0J1wZUIfIIkFSeE",
+      "change": "consumed pending row"
+    }
+  ],
+  "otherProjects": "all old rows exact",
+  "cause": "project-open redrive and one natural user ingress, through shared serialized organizer and atomic commit; consumed raw pending entries removed after coverage",
+  "sources": "project-memory-organizer.ts init/schedule/run and project-memory.ts commitOrganizationInTransaction"
+}

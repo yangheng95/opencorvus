@@ -1200,12 +1200,15 @@ export async function inspectOfficePackage(
 
 export async function inspectWorkArtifactPresentation(input: {
   raw: unknown
-  abort?: AbortSignal
+  executionAuthority: SessionExecutionAuthority
+  abort: AbortSignal
   extra?: Record<string, unknown>
-}): Promise<{ source: AttachmentStore.Reference; inspection: PptxInspection }> {
+  dependencies?: WorkArtifactPresentationDependencies
+}): Promise<{ source: AttachmentStore.Reference; inspection: PptxInspection; content: Record<string, unknown> }> {
   const startedAt = performance.now()
   const parsed = InspectWorkArtifactInput.parse(input.raw)
   const limits = WorkArtifactProfileRegistry.require(parsed.profile).limits
+  const dependencies = input.dependencies ?? defaultWorkArtifactPresentationDependencies
   const deadline = startedAt + limits.wallClockMs
   const currentProjectID = projectID(input.extra)
   const snapshot = await AttachmentStore.readVerifiedReference({
@@ -1218,10 +1221,27 @@ export async function inspectWorkArtifactPresentation(input: {
     abort: input.abort,
     timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
   })
+  const content = await withOfficeWorkspace(
+    { executionAuthority: input.executionAuthority, projectID: currentProjectID },
+    async (directory) => {
+      const sourcePath = path.join(directory, "candidate.pptx")
+      await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
+      const result = await dependencies.runOfficeCli({
+        executionAuthority: input.executionAuthority,
+        args: ["get", sourcePath, "/", "--depth", "2", "--json"],
+        cwd: directory,
+        abort: input.abort,
+        timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
+        maxOutputBytes: limits.outputBytes,
+      })
+      return parseJsonResult(result, "OfficeCLI presentation content inspection")
+    },
+  )
   requireOperationBudget(deadline, limits.wallClockMs, input.abort)
   return {
     source: snapshot.reference,
     inspection,
+    content,
   }
 }
 

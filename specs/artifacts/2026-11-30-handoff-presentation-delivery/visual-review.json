@@ -1,0 +1,27 @@
+{
+  "status": "personally_reviewed",
+  "baselineScreens": [
+    "run301-slide1-expanded.jpg",
+    "run301-slide1-inline.jpg",
+    "run301-slide2-expanded.jpg",
+    "run301-slide3-expanded.jpg",
+    "run301-slide4-expanded.jpg"
+  ],
+  "candidateScreens": [
+    "run302-native-inspection-answer-right.jpg",
+    "run302-native-inspection-answer.jpg",
+    "run302-slide3-preserved-expanded.jpg"
+  ],
+  "observations": [
+    "All four actual presentation slides expanded and personally reviewed; native Chinese text/shapes are readable and complete.",
+    "Native PPTX download exact final canonical17042bytes; four rendered page resources1280x720.",
+    "Candidate model table returns four actual third-slide native paths, font sizes, coordinates and first sentences exactly.",
+    "Native horizontal scroll reaches final excerpt column; long numeric table allocation is a density follow-up, not missing data.",
+    "Existing third-slide expanded preview personally revisited after read-only inspect; actual artifact/source/render bytes preserved."
+  ],
+  "limits": [
+    "First authoring attempt had four native overflow findings, second one; third passed. Missing inspection content does not prove it caused those layout failures.",
+    "Depth2 exposes current authored flat elements; no comprehensive claim for arbitrary grouped shapes or run-level rich text.",
+    "Wide model table density reserved for next batch; current native scrolling works."
+  ]
+}
