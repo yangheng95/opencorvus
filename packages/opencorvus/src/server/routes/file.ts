@@ -175,9 +175,9 @@ export const FileRoutes = lazy(() =>
     .get(
       "/file/download",
       describeRoute({
-        summary: "Download an original project file",
+        summary: "Download an original file",
         description:
-          "Stream the original bytes of a project-relative file as application/octet-stream, with its canonical filename in Content-Disposition, without preview conversion or execution model initialization.",
+          "Stream original file bytes as application/octet-stream, with the canonical filename in Content-Disposition, without preview conversion or execution model initialization. The default project scope requires a project-relative path; source scope uses the absolute source reader's path resolution.",
         operationId: "file.download",
         responses: {
           200: {
@@ -189,9 +189,10 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
-      validator("query", z.object({ path: z.string() })),
+      validator("query", z.object({ path: z.string(), scope: z.enum(["project", "source"]).optional() })),
       async (c) => {
-        const download = await File.openDownload(c.req.valid("query").path, c.req.raw.signal)
+        const { path, scope } = c.req.valid("query")
+        const download = await File.openDownload(path, c.req.raw.signal, scope)
         try {
           const filename = encodeURIComponent(download.filename).replace(
             /[!'()*]/g,

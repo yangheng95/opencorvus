@@ -22,10 +22,10 @@ async function configure(directory: string) {
   await fs.writeFile(config, JSON.stringify({ model: "missing-file-download/model", small_model: "missing-file-download/model" }))
 }
 
-async function download(directory: string, file: string) {
+async function download(directory: string, file: string, scope?: "project" | "source") {
   await Instance.disposeAll()
   return runOutsideInstanceContext(() => Server.App().request(
-    `/file/download?${new URLSearchParams({ path: file })}`,
+    `/file/download?${new URLSearchParams({ path: file, ...(scope && { scope }) })}`,
     { headers: { "x-opencorvus-directory": directory } },
   ))
 }
@@ -60,6 +60,40 @@ test("empty original files have a successful exact byte response", async () => {
   expect(response.status).toBe(200)
   expect(response.headers.get("content-type")).toBe("application/octet-stream")
   expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.alloc(0))
+}, 30_000)
+
+test("absolute source downloads retain original UTF-16 bytes and filenames in each Project context", async () => {
+  await using first = await memoryProject("download-source-first")
+  await using second = await memoryProject("download-source-second")
+  for (const [directory, text] of [[first.path, "甲\r\nCafé 😀\r末行"], [second.path, "乙\n€ 😀\r\n另一个项目"]] as const) {
+    await configure(directory)
+    for (const endian of ["le", "be"] as const) {
+      const filename = `来源 UTF-16${endian}.txt`
+      const bytes = Buffer.from(`\ufeff${text}`, "utf16le")
+      if (endian === "be") bytes.swap16()
+      await fs.writeFile(path.join(directory, filename), bytes)
+      const response = await download(directory, path.join(directory, filename), "source")
+      expect(response.status).toBe(200)
+      expect(response.headers.get("content-type")).toBe("application/octet-stream")
+      expect(decodeURIComponent(response.headers.get("content-disposition")!.split("filename*=UTF-8''")[1]!)).toBe(filename)
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes)
+    }
+  }
+}, 30_000)
+
+test("source download paths share the absolute reader's explicit path and missing-file errors", async () => {
+  await using project = await memoryProject("download-source-errors")
+  await configure(project.path)
+  const relative = await download(project.path, "relative.txt", "source")
+  expect({ status: relative.status, body: await relative.json() }).toEqual({
+    status: 400,
+    body: { name: "FileInvalidPathError", data: { path: "relative.txt", message: "Source file path must be absolute: relative.txt" } },
+  })
+  const absolute = path.join(project.path, "missing.txt")
+  const missing = await download(project.path, absolute, "source")
+  expect({ status: missing.status, body: await missing.json() }).toMatchObject({
+    status: 404, body: { name: "FileNotFoundError", data: { path: absolute } },
+  })
 }, 30_000)
 
 test("text and JSON originals retain the binary download response contract", async () => {

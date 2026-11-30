@@ -21,6 +21,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
+import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { randomUUID } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import { withKeyedLock } from "../util/lock"
@@ -721,12 +722,18 @@ export namespace File {
   }
 
   /** An explicit original-file read, independent of preview encoding and models. */
-  export async function openDownload(file: string, signal?: AbortSignal) {
-    const full = path.resolve(Instance.directory, file)
-    await assertAllowedFilePath({ file, fullPath: full })
-    const physical = await realpathIfExists(full)
-    if (!physical) throw fileNotFound({ path: file })
-    await assertAllowedFilePath({ file, fullPath: physical })
+  export async function openDownload(file: string, signal?: AbortSignal, scope: "project" | "source" = "project") {
+    let physical: string
+    if (scope === "source") {
+      physical = await resolveSourceFilePath(file)
+    } else {
+      const full = path.resolve(Instance.directory, file)
+      await assertAllowedFilePath({ file, fullPath: full })
+      const resolved = await realpathIfExists(full)
+      if (!resolved) throw fileNotFound({ path: file })
+      await assertAllowedFilePath({ file, fullPath: resolved })
+      physical = resolved
+    }
     await statReadableFile(file, physical)
     const filename = await attachmentFileDisplayName(file, physical) ?? path.basename(file)
     const handle = await fs.promises.open(physical, "r").catch((error) => {
@@ -882,27 +889,37 @@ export namespace File {
     }
 
     const bytes = await readFileBytes(file, full)
-    if (!isUtf8Text(bytes)) return { type: "binary", content: "", sizeBytes: bytes.byteLength }
-    const editable = identity !== undefined && !AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
+    let content: string
+    try {
+      content = decodeText(bytes, undefined, { ignoreBOM: true })
+    } catch (error) {
+      if (!(error instanceof TextDecodingError)) throw error
+      return { type: "binary", content: "", sizeBytes: bytes.byteLength }
+    }
+    if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength }
+    const editable = isUtf8Text(bytes) && identity !== undefined && !AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
     return {
       type: "text",
-      content: bytes.toString("utf8"),
+      content,
       ...(editable ? { revision: contentRevision(identity!, bytes), resourceID: contentResourceID(identity!) } : {}),
     }
   }
 
   export async function readSource(file: string): Promise<Content> {
     using _ = log.time("read-source", { file })
+    return readResolvedContent(file, await resolveSourceFilePath(file))
+  }
+
+  async function resolveSourceFilePath(file: string): Promise<string> {
     if (!path.isAbsolute(file)) {
       throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
     }
-    const full = await PromotionJournal.resolveSourcePath({
+    return PromotionJournal.resolveSourcePath({
       projectID: Instance.project.id,
       projectGeneration: Instance.projectGeneration,
       worktree: Instance.worktree,
       file: path.resolve(file),
     })
-    return readResolvedContent(file, full)
   }
 
   async function readGitFileBaseline(file: string, full: string): Promise<string | undefined> {
@@ -1008,7 +1025,7 @@ export namespace File {
     const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical))
     const displayName = await attachmentFileDisplayName(file, physical)
     if (displayName !== undefined) return { ...result, displayName }
-    if (result.type !== "text" || result.encoding) return result
+    if (result.type !== "text" || result.encoding || result.revision === undefined) return result
     const content = result.content
 
     if (Project.isGitRepo(Instance.directory)) {

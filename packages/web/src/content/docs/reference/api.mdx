@@ -465,7 +465,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/file` | List files Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.list` |
 | GET | `/file/content` | Read file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
 | PATCH | `/file/content` | Write file Body: `content`, `expectedRevision`, `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
-| GET | `/file/download` | Download an original project file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
+| GET | `/file/download` | Download an original file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
 | DELETE | `/file/item` | Delete file item Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
 | PATCH | `/file/item` | Move file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |

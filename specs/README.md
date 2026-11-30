@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [UTF-16只读阅读与原件下载](records/2026-11/2026-11-30-unicode-project-reading.md)
 - [日历真实交付与时间线显示时区](records/2026-11/2026-11-30-calendar-file-delivery.md)
 - [逐次审阅保留汇总限制原因](records/2026-11/2026-11-30-created-file-review.md)
 - [显式文件链接与SQLite账本交付](records/2026-11/2026-11-30-sqlite-ledger-delivery.md)

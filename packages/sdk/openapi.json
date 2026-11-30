@@ -74402,7 +74402,7 @@
     },
     "/file/download": {
       "get": {
-        "description": "Stream the original bytes of a project-relative file as application/octet-stream, with its canonical filename in Content-Disposition, without preview conversion or execution model initialization.",
+        "description": "Stream original file bytes as application/octet-stream, with the canonical filename in Content-Disposition, without preview conversion or execution model initialization. The default project scope requires a project-relative path; source scope uses the absolute source reader's path resolution.",
         "operationId": "file.download",
         "parameters": [
           {
@@ -74419,6 +74419,17 @@
             "name": "path",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "project",
+                "source"
+              ],
               "type": "string"
             }
           }
@@ -74473,7 +74484,7 @@
             "description": "File operation failed"
           }
         },
-        "summary": "Download an original project file",
+        "summary": "Download an original file",
         "x-codeSamples": [
           {
             "lang": "js",

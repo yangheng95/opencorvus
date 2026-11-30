@@ -657,10 +657,14 @@ export function FileEditorPane(props: {
       let blob: Blob
       if (file.encoding === "base64") {
         blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
-      } else if (file.type === "text") {
+      } else if (file.type === "text" && writable()) {
         blob = new Blob([draft()], { type: "text/plain;charset=utf-8" })
       } else {
-        const requestPath = `file/download?${new URLSearchParams({ path: resource.path, directory: resource.directory })}`
+        const requestPath = `file/download?${new URLSearchParams({
+          path: resource.sourceAbsolutePath || resource.path,
+          directory: resource.directory,
+          ...(resource.sourceAbsolutePath ? { scope: "source" } : {}),
+        })}`
         const response = await apiRequest<Uint8Array>(requestPath, { authority, responseKind: "binary", signal: controller.signal })
         if (!response.ok) throw new ApiError(response.status, requestPath, response.body, response.headers, "GET")
         blob = new Blob([bytesToArrayBuffer(response.body)], { type: response.headers["content-type"] ?? "application/octet-stream" })

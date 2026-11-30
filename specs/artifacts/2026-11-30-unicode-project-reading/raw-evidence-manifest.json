@@ -1,0 +1,369 @@
+{
+  "members": [
+    {
+      "name": "run355-task-submitted-zh.jpg",
+      "bytes": 128819
+    },
+    {
+      "name": "run355-task-complete-zh.jpg",
+      "bytes": 182483
+    },
+    {
+      "name": "run355-project-utf16le-binary-zh.jpg",
+      "bytes": 194353
+    },
+    {
+      "name": "run355-attachment-utf16le-preview-zh.jpg",
+      "bytes": 143875
+    },
+    {
+      "name": "run356-project-utf16le-stable-zh.jpg",
+      "bytes": 198760
+    },
+    {
+      "name": "run356-project-utf16le-emoji-found-zh.jpg",
+      "bytes": 200734
+    },
+    {
+      "name": "run356-project-utf16be-readonly-zh.jpg",
+      "bytes": 196369
+    },
+    {
+      "name": "run356-project-utf16be-wrap-off-zh.jpg",
+      "bytes": 196087
+    },
+    {
+      "name": "run356-project-utf8bom-editable-zh.jpg",
+      "bytes": 199216
+    },
+    {
+      "name": "run356-project-utf8-stable-zh.jpg",
+      "bytes": 196617
+    },
+    {
+      "name": "run356-project-utf16be-readonly-en.jpg",
+      "bytes": 200177
+    },
+    {
+      "name": "run357-source-utf16le-original-zh.jpg",
+      "bytes": 186432
+    },
+    {
+      "name": "run357-source-utf16be-original-zh.jpg",
+      "bytes": 187175
+    },
+    {
+      "name": "run357-project-utf16le-original-zh.jpg",
+      "bytes": 214915
+    },
+    {
+      "name": "run357-project-utf16be-original-zh.jpg",
+      "bytes": 215077
+    },
+    {
+      "name": "baseline-file-read-facts.json",
+      "bytes": 1515
+    },
+    {
+      "name": "candidate-file-read-facts.json",
+      "bytes": 847
+    },
+    {
+      "name": "read-tool-errors.json",
+      "bytes": 1375
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 229
+    },
+    {
+      "name": "failed-native-download-facts.json",
+      "bytes": 341
+    },
+    {
+      "name": "native-downloads-final.json",
+      "bytes": 947
+    },
+    {
+      "name": "source-original-facts.json",
+      "bytes": 517
+    },
+    {
+      "name": "served-build-facts.json",
+      "bytes": 137
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 372
+    },
+    {
+      "name": "model-project-files.json",
+      "bytes": 654
+    },
+    {
+      "name": "unicode-project-input.json",
+      "bytes": 2241
+    },
+    {
+      "name": "unicode-project.json",
+      "bytes": 2708
+    },
+    {
+      "name": "submitted-prompt.txt",
+      "bytes": 866
+    },
+    {
+      "name": "submitted-source-prompt.txt",
+      "bytes": 695
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 394
+    },
+    {
+      "name": "protected.log",
+      "bytes": 2661
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 5175
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1135
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 910
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 596
+    },
+    {
+      "name": "check-independent-reviewed.py",
+      "bytes": 3355
+    },
+    {
+      "name": "check-candidate-http.py",
+      "bytes": 2342
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 2055
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 5920
+    },
+    {
+      "name": "run355-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run355-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run356-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run356-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run357-runtime.json",
+      "bytes": 2026
+    },
+    {
+      "name": "run357-process.json",
+      "bytes": 138
+    },
+    {
+      "name": "stream-facts-run355.json",
+      "bytes": 6622
+    },
+    {
+      "name": "stream-facts-run356.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run357.json",
+      "bytes": 1813
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 165
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 45
+    },
+    {
+      "name": "model-project-after/inspect_text.py",
+      "bytes": 1650
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 4544
+    },
+    {
+      "name": "model-project-after/test_inspect_text.py",
+      "bytes": 5836
+    },
+    {
+      "name": "model-project-after/data/文本 UTF-16BE.txt",
+      "bytes": 90
+    },
+    {
+      "name": "model-project-after/data/文本 UTF-16LE.txt",
+      "bytes": 90
+    },
+    {
+      "name": "model-project-after/data/文本 UTF-8 BOM.txt",
+      "bytes": 106
+    },
+    {
+      "name": "model-project-after/data/文本 UTF-8.txt",
+      "bytes": 103
+    },
+    {
+      "name": "model-project-after/reports/编码 核对.json",
+      "bytes": 1622
+    },
+    {
+      "name": "absolute-source-originals/文本 UTF-16BE.txt",
+      "bytes": 90
+    },
+    {
+      "name": "absolute-source-originals/文本 UTF-16LE.txt",
+      "bytes": 90
+    },
+    {
+      "name": "failed-native-downloads/文本 UTF-16BE.txt",
+      "bytes": 106
+    },
+    {
+      "name": "failed-native-downloads/文本 UTF-16LE (1).txt",
+      "bytes": 106
+    },
+    {
+      "name": "independent-cli-accepted/完整 原件.json",
+      "bytes": 1622
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-0.json",
+      "bytes": 419
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-0.txt",
+      "bytes": 0
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-1.json",
+      "bytes": 437
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-1.txt",
+      "bytes": 13
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-2.json",
+      "bytes": 439
+    },
+    {
+      "name": "independent-cli-accepted/边界 0-2.txt",
+      "bytes": 14
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-0.json",
+      "bytes": 419
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-0.txt",
+      "bytes": 3
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-1.json",
+      "bytes": 437
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-1.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-2.json",
+      "bytes": 439
+    },
+    {
+      "name": "independent-cli-accepted/边界 1-2.txt",
+      "bytes": 17
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-0.json",
+      "bytes": 422
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-0.txt",
+      "bytes": 2
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-1.json",
+      "bytes": 440
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-1.txt",
+      "bytes": 20
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-2.json",
+      "bytes": 442
+    },
+    {
+      "name": "independent-cli-accepted/边界 2-2.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-0.json",
+      "bytes": 422
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-0.txt",
+      "bytes": 2
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-1.json",
+      "bytes": 440
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-1.txt",
+      "bytes": 20
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-2.json",
+      "bytes": 442
+    },
+    {
+      "name": "independent-cli-accepted/边界 3-2.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/错误 0.txt",
+      "bytes": 1
+    },
+    {
+      "name": "independent-cli-accepted/错误 1.txt",
+      "bytes": 4
+    },
+    {
+      "name": "independent-cli-accepted/错误 2.txt",
+      "bytes": 3
+    },
+    {
+      "name": "independent-cli-accepted/错误 3.txt",
+      "bytes": 4
+    }
+  ],
+  "bytes": 2916600
+}

@@ -197,3 +197,59 @@ test("file writes preserve their bytes and revision independently of the executi
   })
   expect(await fs.readFile(path.join(project.path, "README.md"), "utf8")).toBe("New content\n")
 }, 30_000)
+
+test("BOM UTF-16 file readers expose exact read-only text and original downloads in both scopes", async () => {
+  await using project = await memoryProject("file-reader-utf16")
+  await configure(project.path, "Read-only Unicode files\n")
+  const text = '编码核对\r\nCafé € 😀\n反斜杠\\与引号"\'\r末行'
+  for (const endian of ["le", "be"] as const) {
+    for (const body of [text, ""]) {
+      const name = `原件 UTF-16${endian} ${body ? "完整" : "空"}.txt`
+      const absolute = path.join(project.path, name)
+      const bytes = Buffer.from(`\ufeff${body}`, "utf16le")
+      if (endian === "be") bytes.swap16()
+      await fs.writeFile(absolute, bytes)
+      const expected = { status: 200, body: { type: "text", content: `\ufeff${body}` } }
+      expect(await read(project.path, "/file/content?" + new URLSearchParams({ path: name }))).toEqual(expected)
+      expect(await read(project.path, "/file/source-content?" + new URLSearchParams({ path: absolute }))).toEqual(expected)
+      const download = await runOutsideInstanceContext(() => Server.App().request(
+        "/file/download?" + new URLSearchParams({ path: name }),
+        { headers: { "x-opencorvus-directory": project.path } },
+      ))
+      expect({ status: download.status, bytes: Buffer.from(await download.arrayBuffer()) }).toEqual({ status: 200, bytes })
+      const save = await runOutsideInstanceContext(() => Server.App().request("/file/content", {
+        method: "PATCH",
+        headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
+        body: JSON.stringify({ path: name, content: "new text", expectedRevision: "0".repeat(64) }),
+      }))
+      expect({ status: save.status, body: await save.json() }).toEqual({
+        status: 400,
+        body: { name: "FileInvalidPathError", data: { path: name, message: `Cannot edit read-only file: ${name}` } },
+      })
+      expect(await fs.readFile(absolute)).toEqual(bytes)
+    }
+  }
+}, 30_000)
+
+test("malformed Unicode and NUL file candidates retain complete binary responses", async () => {
+  await using project = await memoryProject("file-reader-invalid-unicode")
+  await configure(project.path, "Strict original file classification\n")
+  const inputs = [
+    Buffer.from([0xff, 0xfe, 0x41]),
+    Buffer.from([0xfe, 0xff, 0xd8, 0x00]),
+    Buffer.from([0xff, 0xfe, 0x00, 0xdc]),
+    Buffer.from([0xef, 0xbb, 0xbf, 0xe4, 0xb8]),
+    Buffer.from([0xff, 0xfe, 0x00, 0x00]),
+    Buffer.from([0xfe, 0xff, 0x00, 0x00]),
+    Buffer.from("ASCII without BOM", "utf16le"),
+  ]
+  for (const [index, bytes] of inputs.entries()) {
+    const name = `原字节 ${index}.txt`
+    const absolute = path.join(project.path, name)
+    await fs.writeFile(absolute, bytes)
+    const expected = { status: 200, body: { type: "binary", content: "", sizeBytes: bytes.length } }
+    expect(await read(project.path, "/file/content?" + new URLSearchParams({ path: name }))).toEqual(expected)
+    expect(await read(project.path, "/file/source-content?" + new URLSearchParams({ path: absolute }))).toEqual(expected)
+    expect(await fs.readFile(absolute)).toEqual(bytes)
+  }
+}, 30_000)

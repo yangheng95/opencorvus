@@ -297,10 +297,16 @@ image preview trigger or, after PDF rendering, its existing reading controls.
 The same preview focus owner handles Markdown and retires stale file or
 connection results. Other image and PDF surfaces keep their focus behavior.
 
-File readers admit existing text candidates only when their complete original
-bytes are valid UTF-8 and contain no NUL. Invalid candidates use the existing
-binary response before text decoding, diff generation or editable revision
-publication. The same byte predicate guards text saves after the existing path,
+Project and absolute-source file readers decode existing text candidates with
+the shared strict complete-byte util decoder: a Unicode BOM selects UTF-8 or
+UTF-16LE/BE; files without a BOM use UTF-8. Display retains the original BOM,
+Unicode characters and line separators. Malformed encoding or decoded NUL uses
+the existing binary response with the original byte size. Existing media and
+binary-extension classifications still precede text decoding. Only valid UTF-8
+bytes without NUL admit editable revisions and resource identities. BOM UTF-16
+text is read-only and returns before the Git UTF-8 baseline/diff path; original
+downloads stream the unchanged source bytes. The UTF-8 byte predicate guards
+text saves after the existing path,
 read-only and revision checks. Submitted strings must also round-trip through
 UTF-8 exactly; NUL and isolated UTF-16 surrogates produce FileInvalidPathError.
 Successful atomic writes and revision receipts share the same validated bytes.
@@ -1599,16 +1605,21 @@ receives focus if the current reveal still owns it. Background reads and
 focus moved to another control leave that focus alone. Successful Retry uses
 the existing Source or Preview focus handoff.
 
-The File editor's existing download action exports the current text draft or the
+The File editor's existing download action exports an editable text draft or the
 complete loaded base64 image/PDF bytes with their MIME type and canonical file
 title. Binary preview downloads use the shared transport decoder and Blob
 download primitive; they do not stringify base64 or refetch the file. Content
-without a byte payload uses the explicit original-file action only for a Project
-file. `GET /file/download` reads that exact relative path under the existing
-Project identity context, independently of execution model readiness. It checks
+without a byte payload, including read-only decoded text, uses the explicit
+original-file action. `GET /file/download` defaults to project scope and reads
+that exact relative path under the existing Project identity context,
+independently of execution model readiness. It checks
 the canonical path, streams an opened ordinary file and preserves AttachmentStore
-filenames through the same name reader as previews. Unknown absolute source files
-retain their existing preview contract. Original downloads represent the current
+filenames through the same name reader as previews. Explicit `scope=source`
+downloads use the same absolute path resolution, including committed source
+relocations, as the read-only source-content reader. Both scopes share one
+ordinary-file stream and cancellation contract. Read-only downloads preserve
+the original encoding and bytes instead of exporting a UTF-8 text projection.
+Original downloads represent the current
 file read, rather than an immutable historical Artifact snapshot.
 Ordinary Read also accepts an explicit `asAttachment` mode for an existing
 authorized regular file. It joins the current Office-source snapshot branch and

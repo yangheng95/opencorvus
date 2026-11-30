@@ -4532,14 +4532,15 @@ export class File_ extends HeyApiClient {
   }
 
   /**
-   * Download an original project file
+   * Download an original file
    *
-   * Stream the original bytes of a project-relative file as application/octet-stream, with its canonical filename in Content-Disposition, without preview conversion or execution model initialization.
+   * Stream original file bytes as application/octet-stream, with the canonical filename in Content-Disposition, without preview conversion or execution model initialization. The default project scope requires a project-relative path; source scope uses the absolute source reader's path resolution.
    */
   public download<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
       path: string
+      scope?: "project" | "source"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4550,6 +4551,7 @@ export class File_ extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "query", key: "path" },
+            { in: "query", key: "scope" },
           ],
         },
       ],

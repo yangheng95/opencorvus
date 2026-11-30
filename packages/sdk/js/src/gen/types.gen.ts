@@ -19598,6 +19598,7 @@ export type FileDownloadData = {
      */
     directory?: string
     path: string
+    scope?: "project" | "source"
   }
   url: "/file/download"
 }
