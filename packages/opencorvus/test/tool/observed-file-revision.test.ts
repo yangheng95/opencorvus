@@ -18,6 +18,34 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
+for (const task of [false, true]) {
+  test(`BOM UTF-16 reads publish complete original text and retain strict mutation source errors (${task ? "Task native/codebase" : "conversation"})`, async () => {
+    await scope(async (directory, ctx) => {
+      if (task) await nativeTask(ctx, directory)
+      const text = "\ufeffA Ā�😀\r\n交接原文\r\n"
+      const le = Buffer.from(text, "utf16le")
+      for (const [name, bytes] of [["LE", le], ["BE", Buffer.from(le).swap16()]] as const) {
+        const target = path.join(directory, name + ".txt")
+        await fs.writeFile(target, bytes)
+        if (task) {
+          const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+          expect(await reader.execute!({ filePath: name + ".txt" }, { toolCallId: "unicode", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } })).toBe(
+            "1: \ufeffA Ā�😀\n2: 交接原文\n\n(End of file - total 2 lines)",
+          )
+        }
+        const result = await (await ReadTool.init()).execute({ filePath: target }, ctx)
+        expect(result.output).toBe(`<path>${target}</path>\n<type>file</type>\n<content>1: \ufeffA Ā�😀\n2: 交接原文\n\n(End of file - total 2 lines)\n</content>`)
+        expect(result.metadata).toMatchObject({ preview: "\ufeffA Ā�😀\n交接原文", readType: "text", lines: 2, totalLines: 2, truncated: false })
+        expect(result.sources![0]).toMatchObject({ path: target, snippet: "\ufeffA Ā�😀\n交接原文" })
+        const failure = { name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8" }
+        expect(await (await WriteTool.init()).execute({ filePath: target, content: "新文字\n" }, ctx).catch(error => error)).toMatchObject(failure)
+        expect(await (await EditTool.init()).execute({ filePath: target, oldString: "A", newString: "C" }, ctx).catch(error => error)).toMatchObject(failure)
+        expect(await fs.readFile(target)).toEqual(bytes)
+      }
+    })
+  })
+}
+
 async function context(directory: string): Promise<Tool.Context> {
   const session = await Session.create({ kind: "assistant", title: "Observed file revision contract" })
   return {

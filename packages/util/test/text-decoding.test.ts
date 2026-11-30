@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { decodeText, decodeUtf8Text, TextDecodingError } from "../src/text-decoding"
+import { createTextDecoder, decodeText, decodeUtf8Text, detectTextBOM, TextDecodingError } from "../src/text-decoding"
 
 describe("original text decoding", () => {
   const text = "原文核对788\r\n中文与😀应完整显示。\r\n"
@@ -98,4 +98,34 @@ describe("UTF-8 mutation source decoding", () => {
       expect(failure).toMatchObject({ code: "INVALID_TEXT_ENCODING", encoding: "utf-8" })
     })
   }
+})
+
+describe("shared original encoding facts and incremental decoder", () => {
+  for (const encoding of ["utf-8", "utf-16le", "utf-16be"] as const) {
+    test(`${encoding} has an exact original BOM fact and retains complete streamed characters`, () => {
+      const text = "\ufeff原�😀\r\nAĀ"
+      const le = Buffer.from(text, "utf16le")
+      const bytes = encoding === "utf-8" ? Buffer.from(text) : encoding === "utf-16le" ? le : le.swap16()
+      expect(detectTextBOM(bytes)).toEqual({ encoding, byteLength: encoding === "utf-8" ? 3 : 2 })
+      const decoder = createTextDecoder(encoding, { ignoreBOM: true })
+      let result = ""
+      for (const value of bytes) result += decoder.decode(Uint8Array.of(value), true)
+      result += decoder.decode()
+      expect(decoder.encoding).toBe(encoding)
+      expect(result).toBe(text)
+    })
+
+    test(`${encoding} final flush returns the exact incomplete-source error`, () => {
+      const decoder = createTextDecoder(encoding)
+      const tail = Uint8Array.of(encoding === "utf-8" ? 0xe4 : 0x41)
+      expect(decoder.decode(tail, true)).toBe("")
+      let failure: unknown
+      try { decoder.decode() } catch (error) { failure = error }
+      expect(failure).toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding, cause: { name: "TypeError" } })
+    })
+  }
+
+  test("the existing nonfatal replay option retains its explicit replacement result", () => {
+    expect(decodeText(Uint8Array.from([0x41, 0xff]), undefined, { fatal: false, ignoreBOM: true })).toBe("A�")
+  })
 })

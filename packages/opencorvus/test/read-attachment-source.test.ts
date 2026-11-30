@@ -13,6 +13,41 @@ import { createReadAttachmentTool } from "../src/frontend-design/read-attachment
 
 afterAll(resetMemoryDatabase)
 
+test("BOM UTF-16 attachment prefixes retain complete characters and count original source bytes", async () => {
+  await using project = await memoryProject("attachment-unicode-source-budget")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const options = { toolCallId: "unicode-source-budget", messages: [] }
+    for (const endian of ["LE", "BE"] as const) {
+      for (const count of [99997, 99998, 99999]) {
+        const text = "\ufeff" + "a".repeat(count) + "😀尾"
+        const le = Buffer.from(text, "utf16le"), bytes = endian === "LE" ? le : le.swap16()
+        const ref = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", `原件-${endian}-${count}.txt`)
+        const shown = "a".repeat(count) + (count === 99997 ? "😀" : "")
+        const remaining = bytes.length - (shown.length * 2 + 2)
+        expect(await reader.execute!({ reference: ref.url }, options)).toBe(shown + `\n\n[truncated: ${remaining} more bytes not shown]`)
+        const located = AttachmentStore.nameFromUrl(ref.url)!
+        expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(bytes)
+      }
+      for (const body of ["", "原�😀\r\n"]) {
+        const le = Buffer.from("\ufeff" + body, "utf16le"), bytes = endian === "LE" ? le : le.swap16()
+        const ref = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", `原件-${endian}.txt`)
+        expect(await reader.execute!({ reference: ref.url }, options)).toBe(body)
+      }
+      const prefixLE = Buffer.from("\ufeff" + "a".repeat(100007), "utf16le")
+      const prefix = endian === "LE" ? prefixLE : prefixLE.swap16()
+      const malformed = Buffer.concat([prefix, Buffer.from([0x41])])
+      const invalid = await AttachmentStore.write(Instance.project.id, malformed, "text/plain", `畸形-${endian}.txt`)
+      expect(await reader.execute!({ reference: invalid.url }, options)).toBe(`Error reading attachment: Invalid utf-16${endian.toLowerCase()} text`)
+      const nul = Buffer.concat([prefix, Buffer.from([0, 0])])
+      const binary = await AttachmentStore.write(Instance.project.id, nul, "text/plain", `NUL-${endian}.txt`)
+      const located = AttachmentStore.nameFromUrl(binary.url)!
+      expect(await reader.execute!({ reference: binary.url }, options)).toBe(`Error reading attachment: Cannot read binary file: ${located.name} (NUL byte at offset ${prefix.length})`)
+      expect(await AttachmentStore.read(located.projectID, located.name)).toEqual(nul)
+    }
+  } })
+}, 30_000)
+
 test("stage attachment reads preserve complete UTF-8 characters at every prefix boundary and count exact undisplayed bytes", async () => {
   await using project = await memoryProject("attachment-character-budget")
   await Instance.provide({ directory: project.path, fn: async () => {

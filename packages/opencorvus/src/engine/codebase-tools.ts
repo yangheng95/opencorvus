@@ -104,7 +104,7 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         "Read the contents of a file. Returns the file contents with line numbers. " +
         "Use this to understand code structure, conventions, and existing patterns. " +
         "Follow the returned offset and column to continue bounded text pages. Line numbers refer to original physical lines. " +
-        "Text reads require valid UTF-8 and no actual NUL byte anywhere in the complete original file, including outside the requested page. Literal backslash escapes remain original text; binary content and invalid encoding return explicit errors.",
+        "Text reads use an explicit UTF-8 or UTF-16LE/BE byte-order mark; unmarked sources require strict UTF-8. Complete original bytes are validated, including outside the requested page. An actual U+0000 character returns its original byte offset; UTF-16 padding and literal backslash escapes remain original text. Binary content and invalid encoding return explicit errors. Text modification tools retain their UTF-8 source requirement.",
       inputSchema: readInputSchema,
       execute: async ({ filePath, offset, limit, column }: z.infer<typeof readInputSchema>, options) => {
         const abs = safePath(filePath)

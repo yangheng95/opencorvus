@@ -312,6 +312,9 @@ test.each(["production", "mission"] as const)(
     await fs.writeFile(path.join(directory, "invalid.txt"), Buffer.from([0xff]))
     await fs.writeFile(path.join(directory, "nul.txt"), "first\n" + "x".repeat(70_000) + "\0")
     await fs.writeFile(path.join(directory, "escaped.txt"), "待处理\\0待复核\r\nNUL,0,null\r\n")
+    const unicodeLE = Buffer.from("\ufeffA Ā�😀\r\n支持原文\r\n", "utf16le")
+    await fs.writeFile(path.join(directory, "unicode-LE.txt"), unicodeLE)
+    await fs.writeFile(path.join(directory, "unicode-BE.txt"), Buffer.from(unicodeLE).swap16())
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -364,6 +367,11 @@ test.each(["production", "mission"] as const)(
         const escaped = await tool.execute({ name: skill.name, file: "escaped.txt" }, context)
         expect(escaped.output).toBe('<skill_file name="page-contract" path="escaped.txt">\n1: 待处理\\0待复核\n2: NUL,0,null\n\n(End of file - total 2 lines)\n</skill_file>')
         expect(escaped.metadata).toMatchObject({ file: "escaped.txt", lines: 2, totalLines: 2, truncated: false })
+        for (const endian of ["LE", "BE"]) {
+          const unicodeSource = await tool.execute({ name: skill.name, file: `unicode-${endian}.txt` }, context)
+          expect(unicodeSource.metadata).toMatchObject({ file: `unicode-${endian}.txt`, offset: 1, lines: 2, totalLines: 2, truncated: false })
+          expect(unicodeSource.output).toBe(`<skill_file name="page-contract" path="unicode-${endian}.txt">\n1: \ufeffA Ā�😀\n2: 支持原文\n\n(End of file - total 2 lines)\n</skill_file>`)
+        }
       },
     })
   },

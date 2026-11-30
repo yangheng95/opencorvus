@@ -18,11 +18,14 @@ export function decodeText(
   mime?: string,
   options: { maxBytes?: number; fatal?: boolean; ignoreBOM?: boolean } = {},
 ): string {
-  const bom = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
-    : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be"
-    : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? "utf-8"
-    : undefined
-  return decodeBytes(bytes, bom ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8", options)
+  return decodeBytes(bytes, detectTextBOM(bytes)?.encoding ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8", options)
+}
+
+/** Identify only an explicit Unicode byte-order mark in the original prefix. */
+export function detectTextBOM(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return { encoding: "utf-16le", byteLength: 2 } as const
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return { encoding: "utf-16be", byteLength: 2 } as const
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { encoding: "utf-8", byteLength: 3 } as const
 }
 
 /** Read a UTF-8 mutation source exactly, retaining its BOM and rejecting lossy decoding. */
@@ -35,12 +38,30 @@ function decodeBytes(
   encoding: string,
   options: { maxBytes?: number; fatal?: boolean; ignoreBOM?: boolean },
 ): string {
+  const decoder = createTextDecoder(encoding, options)
+  const maxBytes = options.maxBytes ?? bytes.byteLength
+  return decoder.decode(bytes.subarray(0, maxBytes), bytes.byteLength > maxBytes)
+}
+
+/** One native decoder and error contract for complete or incremental source reads. */
+export function createTextDecoder(
+  encoding: string,
+  options: { fatal?: boolean; ignoreBOM?: boolean } = {},
+) {
+  let decoder: TextDecoder
   try {
-    const decoder = new TextDecoder(encoding, { fatal: options.fatal ?? true, ignoreBOM: options.ignoreBOM ?? false })
-    encoding = decoder.encoding
-    const maxBytes = options.maxBytes ?? bytes.byteLength
-    return decoder.decode(bytes.subarray(0, maxBytes), { stream: bytes.byteLength > maxBytes })
+    decoder = new TextDecoder(encoding, { fatal: options.fatal ?? true, ignoreBOM: options.ignoreBOM ?? false })
   } catch (cause) {
     throw new TextDecodingError(encoding, cause)
+  }
+  return {
+    encoding: decoder.encoding,
+    decode(bytes?: Uint8Array, stream = false) {
+      try {
+        return decoder.decode(bytes, { stream })
+      } catch (cause) {
+        throw new TextDecodingError(decoder.encoding, cause)
+      }
+    },
   }
 }

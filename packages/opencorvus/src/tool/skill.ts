@@ -93,7 +93,7 @@ export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: S
       "When the exact Skill name is already visible in the request, call this Tool with that name directly. Otherwise use search before planning when the task may match a specialized workflow. Search is fuzzy across mounted skill names, declared aliases, titles, descriptions, required tool hints, and SKILL.md contents.",
       "",
       `Search output returns up to ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT} names, descriptions, required tool hints, and locations only. Loading by name returns a \`<skill_content name="...">\` block with the full SKILL.md body and sampled bundled file paths. Read those paths through this tool's \`file\` parameter, never through the project \`read\` tool.`,
-      "Text supporting files require valid UTF-8 and no actual NUL byte anywhere in the original file, including outside the requested page. Literal backslash escapes remain original text. Binary or invalid text returns an explicit error.",
+      "Text supporting files use an explicit UTF-8 or UTF-16LE/BE byte-order mark; unmarked sources require strict UTF-8. Complete original bytes are validated, including outside the requested page. An actual U+0000 character returns its original byte offset; UTF-16 padding and literal backslash escapes remain original text. Binary or invalid text returns an explicit error.",
     ].join("\n")
 
     const parameters = z

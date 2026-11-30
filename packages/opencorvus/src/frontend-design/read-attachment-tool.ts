@@ -2,26 +2,16 @@
  * read_attachment tool — lets the frontend-design agent actually consume the
  * text/markdown/JSON references listed in the task's attachment manifest.
  *
- * Why this exists:
- *   Task attachments are surfaced as refs in
- *   `AttachmentStore.renderAttachmentInventory`. Text-family attachments
- *   (design tokens JSON, style-guide markdown, brand-voice docs) can be read
- *   through this tool; binary media refs remain evidence refs for tools that
- *   can actually inspect that MIME.
- *   `AttachmentStore.renderAttachmentInventory`'s textual ledger.
- *   Before this tool existed, the agent could see the URL but had no way to
- *   actually open it: `webfetch` requires http(s) and the attachment URLs
- *   are server-relative, and `read` only covers paths inside the
- *   project worktree — not the per-project attachment store.
- *
- *   Without a dedicated reader, "here's a reference, now analyze it" forced
- *   the agent to either hallucinate the contents or silently ignore them.
+ * Task attachment manifests supply canonical refs. This reader returns a
+ * source-byte-bounded text prefix while validating the complete original;
+ * binary media refs retain their dedicated evidence and inspection tools.
  */
 import { tool } from "ai"
 import z from "zod"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Log } from "@/util/log"
 import { createTextFileDecoder } from "@/tool/text-file"
+import { detectTextBOM } from "@opencorvus-ai/util/text-decoding"
 
 const log = Log.create({ service: "frontend-design-tools" })
 
@@ -54,7 +44,7 @@ export function createReadAttachmentTool(defaultProjectID: string) {
         "Use this for text / markdown / JSON / CSS reference material listed in the task's attachment manifest — " +
         "design tokens, style guides, brand docs, etc. " +
         "Binary image / PDF / audio / video refs are rejected here unless they decode as text; use visual/runtime evidence tooling for pixel-level inspection. " +
-        "The complete original bytes must be valid UTF-8 and pass text admission, including no actual NUL byte anywhere, even beyond the output budget. Literal replacement characters and backslash escapes remain original text. Returns complete characters within a 200000-source-byte prefix, omitting the initial UTF-8 BOM, with an exact undisplayed-byte count when truncated. Invalid text returns an explicit error without substituted characters.",
+        "An explicit UTF-8 or UTF-16LE/BE byte-order mark selects the encoding; unmarked sources require strict UTF-8. Complete original bytes must pass text admission, including no actual U+0000 character even beyond the output budget. UTF-16 padding, literal replacement characters and backslash escapes remain original text. Returns complete characters within a 200000-source-byte prefix, omitting the initial byte-order mark, with an exact undisplayed-source-byte count. Invalid text returns an explicit error without substituted characters or encoding guesses.",
       inputSchema: attachmentReadInputSchema,
       execute: async ({ reference, projectID }: z.infer<typeof attachmentReadInputSchema>) => {
         let resolved: { projectID: string; name: string } | undefined
@@ -98,8 +88,11 @@ export function createReadAttachmentTool(defaultProjectID: string) {
           return `Error reading attachment: ${error instanceof Error ? error.message : String(error)}`
         }
 
-        const bomBytes = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
-        const shownBytes = Buffer.byteLength(decoded, "utf8") + bomBytes
+        const bom = detectTextBOM(bytes)
+        const textBytes = bom?.encoding === "utf-16le" || bom?.encoding === "utf-16be"
+          ? decoded.length * 2
+          : Buffer.byteLength(decoded, "utf8")
+        const shownBytes = textBytes + (bom?.byteLength ?? 0)
         const suffix = truncated ? `\n\n[truncated: ${bytes.length - shownBytes} more bytes not shown]` : ""
         return decoded + suffix
       },

@@ -1,0 +1,229 @@
+{
+  "members": [
+    {
+      "name": "run360-task-started-zh.jpg",
+      "bytes": 129206
+    },
+    {
+      "name": "run360-utf16-continuation-source-zh.jpg",
+      "bytes": 298236
+    },
+    {
+      "name": "run360-task-complete-stable-zh.jpg",
+      "bytes": 165329
+    },
+    {
+      "name": "run360-delivery-csv-preview-zh.jpg",
+      "bytes": 248246
+    },
+    {
+      "name": "run360-delivery-csv-tail-visible-zh.jpg",
+      "bytes": 238333
+    },
+    {
+      "name": "run360-delivery-audit-preview-zh.jpg",
+      "bytes": 135561
+    },
+    {
+      "name": "run360-utf16be-original-source-zh.jpg",
+      "bytes": 143159
+    },
+    {
+      "name": "run360-delivery-csv-tail-zh.jpg",
+      "bytes": 270565
+    },
+    {
+      "name": "run360-delivery-csv-tail-found-zh.jpg",
+      "bytes": 270565
+    },
+    {
+      "name": "run360-delivery-csv-tail-scrolled-zh.jpg",
+      "bytes": 270554
+    },
+    {
+      "name": "run360-read-continuation-result-zh.jpg",
+      "bytes": 134234
+    },
+    {
+      "name": "run360-task-complete-zh.jpg",
+      "bytes": 131728
+    },
+    {
+      "name": "baseline-reading-facts.json",
+      "bytes": 5152
+    },
+    {
+      "name": "baseline-tests.log",
+      "bytes": 13216
+    },
+    {
+      "name": "candidate-focused-tests.log",
+      "bytes": 2605
+    },
+    {
+      "name": "accepted-reading-tests.log",
+      "bytes": 10703
+    },
+    {
+      "name": "node-build.log",
+      "bytes": 55452
+    },
+    {
+      "name": "handoff-project-input.json",
+      "bytes": 15180
+    },
+    {
+      "name": "submitted-prompt.txt",
+      "bytes": 858
+    },
+    {
+      "name": "model-project-files.json",
+      "bytes": 732
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1299
+    },
+    {
+      "name": "read-acceptance-facts.json",
+      "bytes": 16426
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 556
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 1505
+    },
+    {
+      "name": "served-build-facts.json",
+      "bytes": 138
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 412
+    },
+    {
+      "name": "protected.log",
+      "bytes": 3329
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 5480
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 990
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 836
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 383
+    },
+    {
+      "name": "run360-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run360-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "stream-facts-run360.json",
+      "bytes": 6204
+    },
+    {
+      "name": "observe-reading.ts",
+      "bytes": 1654
+    },
+    {
+      "name": "check-independent.py",
+      "bytes": 5391
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1699
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 7037
+    },
+    {
+      "name": "baseline-reading/UTF-16BE.txt",
+      "bytes": 36
+    },
+    {
+      "name": "baseline-reading/UTF-16LE.txt",
+      "bytes": 36
+    },
+    {
+      "name": "baseline-reading/UTF-8 BOM.txt",
+      "bytes": 29
+    },
+    {
+      "name": "original-inputs/华东 UTF-8.csv",
+      "bytes": 94
+    },
+    {
+      "name": "original-inputs/华南 UTF-8 BOM.csv",
+      "bytes": 80
+    },
+    {
+      "name": "original-inputs/支持 UTF-16BE.csv",
+      "bytes": 112
+    },
+    {
+      "name": "original-inputs/研发 UTF-16LE.csv",
+      "bytes": 4064
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 183
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 58
+    },
+    {
+      "name": "model-project-after/data/华东 UTF-8.csv",
+      "bytes": 94
+    },
+    {
+      "name": "model-project-after/data/华南 UTF-8 BOM.csv",
+      "bytes": 80
+    },
+    {
+      "name": "model-project-after/data/支持 UTF-16BE.csv",
+      "bytes": 112
+    },
+    {
+      "name": "model-project-after/data/研发 UTF-16LE.csv",
+      "bytes": 4064
+    },
+    {
+      "name": "model-project-after/merge_handoffs.py",
+      "bytes": 3813
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 4684
+    },
+    {
+      "name": "model-project-after/reports/合并 交接.csv",
+      "bytes": 6443
+    },
+    {
+      "name": "model-project-after/reports/来源 审计.json",
+      "bytes": 7574
+    },
+    {
+      "name": "model-project-after/test_merge_handoffs.py",
+      "bytes": 10897
+    }
+  ],
+  "bytes": 2637574
+}

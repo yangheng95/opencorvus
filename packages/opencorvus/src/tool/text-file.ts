@@ -3,7 +3,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { Readable } from "node:stream"
 import { finished } from "node:stream/promises"
-import { TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import { createTextDecoder, detectTextBOM } from "@opencorvus-ai/util/text-decoding"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
@@ -44,22 +44,47 @@ export class BinaryTextFileError extends Error {
   }
 }
 
-function textFileByteGuard(filepath?: string) {
+function assertTextFileExtension(filepath?: string) {
   const binaryExtension = filepath !== undefined && [
     ".zip", ".tar", ".gz", ".exe", ".dll", ".so", ".class", ".jar", ".war", ".7z",
     ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".bin",
     ".dat", ".obj", ".o", ".a", ".lib", ".wasm", ".pyc", ".pyo",
   ].includes(path.extname(filepath).toLowerCase())
+  if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+}
+
+function textFileByteGuard(filepath?: string, encoding: "utf-8" | "utf-16le" | "utf-16be" = "utf-8") {
   let position = 0
   let sampled = 0
   let nonPrintable = 0
+  let leadingByte: number | undefined
   function checkSample() {
-    if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+    assertTextFileExtension(filepath)
     if (sampled > 0 && nonPrintable / sampled > 0.3) throw new BinaryTextFileError("control-bytes", filepath)
   }
   return {
     add(bytes: Uint8Array) {
-      if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+      assertTextFileExtension(filepath)
+      if (encoding !== "utf-8") {
+        for (const value of bytes) {
+          if (leadingByte === undefined) {
+            leadingByte = value
+            position++
+            continue
+          }
+          const unit = encoding === "utf-16le" ? leadingByte + (value << 8) : (leadingByte << 8) + value
+          leadingByte = undefined
+          const byteOffset = position - 1
+          position++
+          if (unit === 0) throw new BinaryTextFileError("nul", filepath, byteOffset)
+          if (sampled < 2048) {
+            if (unit < 9 || (unit > 13 && unit < 32)) nonPrintable++
+            sampled++
+            if (sampled === 2048) checkSample()
+          }
+        }
+        return
+      }
       const nul = bytes.indexOf(0)
       if (nul >= 0) throw new BinaryTextFileError("nul", filepath, position + nul)
       const sample = bytes.subarray(0, Math.min(4096 - sampled, bytes.byteLength))
@@ -81,16 +106,31 @@ function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
 }
 
 export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean } = {}) {
-  const guard = textFileByteGuard(filepath)
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: options.ignoreBOM ?? true })
-  return (bytes?: Uint8Array, stream = false) => {
+  let prefix = new Uint8Array(0)
+  let guard: ReturnType<typeof textFileByteGuard>
+  let decoder: ReturnType<typeof createTextDecoder> | undefined
+  function consume(bytes?: Uint8Array, stream = false): string {
     if (bytes !== undefined) guard.add(bytes)
     if (!stream) guard.finish()
-    try {
-      return decoder.decode(bytes, { stream })
-    } catch (cause) {
-      throw new TextDecodingError(decoder.encoding, cause)
-    }
+    return decoder!.decode(bytes, stream)
+  }
+  return (bytes?: Uint8Array, stream = false): string => {
+    assertTextFileExtension(filepath)
+    if (decoder) return consume(bytes, stream)
+    const input = bytes ?? new Uint8Array(0)
+    const taken = Math.min(3 - prefix.length, input.length)
+    const head = new Uint8Array(prefix.length + taken)
+    head.set(prefix)
+    head.set(input.subarray(0, taken), prefix.length)
+    prefix = head
+    const rest = input.subarray(taken)
+    if (prefix.length < 3 && stream) return ""
+    const encoding = detectTextBOM(prefix)?.encoding ?? "utf-8"
+    guard = textFileByteGuard(filepath, encoding)
+    decoder = createTextDecoder(encoding, { ignoreBOM: options.ignoreBOM ?? true })
+    const first = consume(prefix, rest.length > 0 || stream)
+    prefix = new Uint8Array(0)
+    return first + (rest.length > 0 ? consume(rest, stream) : "")
   }
 }
 

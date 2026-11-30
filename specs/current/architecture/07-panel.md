@@ -351,25 +351,38 @@ Valid replacement characters, BOM, empty content and line separators retain
 their original text. Dedicated image/PDF previews and existing extension/MIME
 classifications keep their contracts; no alternate encoding is guessed.
 The bounded Read, Task codebase and both Skill supporting-file readers also
-decode original UTF-8 strictly before publishing text pages or observed-byte
+decode original text strictly before publishing text pages or observed-byte
 receipts. In-memory paths pass authorized bytes to the shared page reader;
 streamed supporting files share its fatal decoder, retain original BOMs, validate
 through the final flush and explicitly settle source/decoder/readline errors and
 closure. Invalid encoding uses the existing TextDecodingError and
 INVALID_TEXT_ENCODING contract; a literal U+FFFD remains valid original text.
 Page limits never exempt later bytes from validation. Other attachment charset
-selection and binary readers keep their separate declared contracts.
-The same text-file byte admission now checks every actual source chunk for NUL,
-including bytes after the first 4096 and outside the requested page. It owns the
-single binary-extension list and the existing first-4096-byte control ratio;
+selection and binary readers keep their separate declared contracts. A shared
+util BOM detector selects explicit UTF-8 or UTF-16LE/BE; unmarked model-tool
+sources use UTF-8. At most three prefix bytes are buffered across chunks. The
+same native decoder/error wrapper serves complete and incremental util reads;
+fixed UTF-8 mutation sources do not select an encoding from their BOM.
+The same text-file admission checks every actual source chunk for U+0000,
+including content after the first 4096 source bytes and outside the page. It owns
+the single binary-extension list and the existing UTF-8 first-4096-byte control ratio;
 streamed Skill reads classify the actual stream rather than a second pre-read.
 BinaryTextFileError / BINARY_TEXT_FILE reports extension, NUL (with zero-based
-byte offset), or control-byte admission, separately from invalid UTF-8.
-Frontend-design attachment reads use the same strict incremental UTF-8 decoder
+source byte offset), or control admission, separately from invalid encoding.
+For explicit UTF-16, zero padding is encoding rather than U+0000; complete code
+units are admitted in byte order, with one pending byte across chunks. A NUL
+reports its first encoded byte. The control ratio uses complete code units in
+the first 4096 source bytes, including the BOM, with the same greater-than-30%
+threshold. Odd trailing bytes and unpaired surrogates reach the strict final
+decoder flush. Page shape, source citations, UTF-16 columns and the 50 KiB UTF-8
+display budget remain unchanged. A successful UTF-16 read records original
+bytes but text Edit/Write/ApplyPatch still require valid UTF-8 source bytes.
+Frontend-design attachment reads use the same strict incremental text decoder
 and byte admission across the complete original, including beyond their existing
 200000-source-byte display prefix. A split character is held for validation with
 later bytes; only complete prefix characters are displayed, and the truncation
-notice counts all undisplayed original bytes. The initial UTF-8 BOM is omitted
+notice counts all undisplayed original bytes using the selected source encoding
+and the common original BOM length. The initial Unicode BOM is omitted
 from this tool's display as before, while file pages retain their BOM. Invalid
 encoding returns its explicit attachment-read error. Declared-charset Provider
 attachment replay retains its separate contract. Task image/PDF/ZIP signature guidance and specialized media paths keep
