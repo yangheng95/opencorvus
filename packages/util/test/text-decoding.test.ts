@@ -106,7 +106,9 @@ describe("shared original encoding facts and incremental decoder", () => {
       const text = "\ufeff原�😀\r\nAĀ"
       const le = Buffer.from(text, "utf16le")
       const bytes = encoding === "utf-8" ? Buffer.from(text) : encoding === "utf-16le" ? le : le.swap16()
-      expect(detectTextBOM(bytes)).toEqual({ encoding, byteLength: encoding === "utf-8" ? 3 : 2 })
+      const bom = detectTextBOM(bytes)
+      expect(bom?.encoding).toBe(encoding)
+      expect(bom?.byteLength).toBe(encoding === "utf-8" ? 3 : 2)
       const decoder = createTextDecoder(encoding, { ignoreBOM: true })
       let result = ""
       for (const value of bytes) result += decoder.decode(Uint8Array.of(value), true)

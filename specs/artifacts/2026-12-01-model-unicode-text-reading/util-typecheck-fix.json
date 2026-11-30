@@ -1,0 +1,9 @@
+{
+  "scope": "test expected-value type representation only; production code and accepted task unchanged",
+  "firstNormalPush": { "originalExec": 9065, "actualJoinChunk": "d20624", "actualExit": 1, "checker": "util tsc --noEmit", "error": "TS2769 at test/text-decoding.test.ts109" },
+  "cause": "Constructed expected object loses the correlation between encoding and BOM byteLength in the discriminated union",
+  "fix": "One actual detector result; positive exact encoding and byteLength assertions separately, without casting or widening production type",
+  "utilTypecheck": { "chunk": "59b6eb", "actualExit": 0 },
+  "focusedTests": { "chunk": "c33838", "actualExit": 0, "tests": 34, "assertions": 58 },
+  "rawEvidenceZIP": "unchanged immutable first acceptance snapshot"
+}
