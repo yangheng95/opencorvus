@@ -1,0 +1,13 @@
+{
+  "generatedRun": "run343",
+  "sourceBatch": "2026-11-30-code-line-wrapping",
+  "projectID": "prj_hCjQoDCHRN6BYjx1nxxd",
+  "sessionID": "ses_h1Nd2PIehjcVgPDvj2PL",
+  "frozenMessages": 16,
+  "completedTools": 14,
+  "originalInputBytes": 1677,
+  "records": 4,
+  "currentBatchBusinessMessagesAdded": 0,
+  "currentBatchLLM": "only two exact authorized preflight streams; no regenerated task or model answer",
+  "currentSource": "exact original file and six project files preserved"
+}

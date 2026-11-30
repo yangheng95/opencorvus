@@ -1,0 +1,25 @@
+{
+  "method": "actual native Chrome extension desktop interaction, personally viewed screenshots; no DOM/component/source-copy UI tests",
+  "screens": [
+    {
+      "file": "run344-jsonl-link-navigation-observed.jpg",
+      "phase": "preceding batch actual baseline, same untouched renderer",
+      "observed": "original JSONL link navigated to ordinary /ui/data URL and lost conversation"
+    },
+    {
+      "file": "run346-jsonl-link-opened-zh.jpg",
+      "phase": "current final build",
+      "observed": "same model answer link opens original four-record JSONL file in clean workbench; conversation retained"
+    },
+    {
+      "file": "run346-jsonl-original-lines-zh.jpg",
+      "phase": "current final build",
+      "observed": "four original logical rows remain in same file, same conversation and current Chinese UI"
+    }
+  ],
+  "currentAsset": "main-CG961Zh8.js",
+  "body": "1677 original bytes preserved; no file/message/model-answer edits",
+  "language": "zh-CN; no new interface text",
+  "documentPreview": "actual existing README has no JSONL Markdown link; no claim of native preview-return exercise",
+  "nativeHost": "Chrome Web UI; existing Tauri/system route code reviewed, not claimed desktop executable acceptance"
+}

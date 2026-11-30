@@ -1,0 +1,19 @@
+{
+  "run": "run346",
+  "originalExec": 56279,
+  "actualJoin": "49299b",
+  "actualExit": 0,
+  "streams": 2,
+  "model": "openai/gpt-6.1-sol",
+  "streaming": true,
+  "terminal": "all200/EOF",
+  "credentialAndModelCatalogue": "paired cleanup passed",
+  "port": 57858,
+  "portRetired": true,
+  "tab": "241806381",
+  "tabRetired": true,
+  "locale": "zh-CN",
+  "newBusinessMessages": 0,
+  "completeMessageSnapshots": 29,
+  "protectedMemoryRows": 56
+}

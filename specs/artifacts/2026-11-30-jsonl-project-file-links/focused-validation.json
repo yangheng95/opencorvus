@@ -1,0 +1,51 @@
+{
+  "status": "passed",
+  "baseline": {
+    "chunk": "0969b2",
+    "exit": 1,
+    "passed": 31,
+    "failed": 8
+  },
+  "accepted": {
+    "chunk": "2397d4",
+    "exit": 0,
+    "tests": 39,
+    "positiveAssertions": 63
+  },
+  "types": {
+    "originalExec": 38669,
+    "actualJoin": "2c9f31",
+    "exit": 0
+  },
+  "build": {
+    "originalExec": 76279,
+    "actualJoin": "1ce107",
+    "exit": 0,
+    "seconds": 71,
+    "asset": "main-CG961Zh8.js",
+    "renderer": "1/1"
+  },
+  "productionMessageReader": {
+    "snapshots": 29,
+    "chunk": "a2f7f1",
+    "exit": 0
+  },
+  "protectedFiles": {
+    "originalExec": 22073,
+    "actualJoin": "00dd79",
+    "exit": 0,
+    "memoryRows": 56,
+    "logFiles": 6,
+    "primaryRows": 7601,
+    "resources": 72,
+    "downloads": 48,
+    "PDFs": 3
+  },
+  "http": {
+    "protectionAndPublic": "c8a5a5 actual0",
+    "referenceAndOriginalSnapshots": "9f79b8 actual0"
+  },
+  "uiAutomation": "none; only pure data mapping tests and real native desktop review",
+  "schema": 15,
+  "version": "0.1.57"
+}

@@ -1,0 +1,13 @@
+{
+  "status": "observed",
+  "tab": "241806381",
+  "actualURL": "http://127.0.0.1:57858/ui/?sessionID=ses_h1Nd2PIehjcVgPDvj2PL&sessionKind=conversation&directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5C%E9%95%BF%E8%A1%8C%E9%98%85%E8%AF%BB+%E9%AA%8C%E6%94%B6%E9%A1%B9%E7%9B%AE&experience=chat",
+  "projectID": "prj_hCjQoDCHRN6BYjx1nxxd",
+  "sessionID": "ses_h1Nd2PIehjcVgPDvj2PL",
+  "activated": "original model Markdown link data/服务 请求.jsonl",
+  "opened": "file workbench data/服务 请求.jsonl",
+  "visual": "original four JSONL records, source unchanged and clean; same conversation retained",
+  "modelMessagesAdded": 0,
+  "language": "zh-CN",
+  "nativeHost": "Chrome Web UI, no Tauri open-path claim"
+}

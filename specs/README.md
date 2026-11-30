@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [JSONL 项目文件链接的真实路由](records/2026-11/2026-11-30-jsonl-project-file-links.md)
 - [代码长行的可控阅读方式](records/2026-11/2026-11-30-code-line-wrapping.md)
 - [连续补丁的真实版本汇总](records/2026-11/2026-11-30-patch-review-composition.md)
 - [WSL 系统 Bash 的原始程序传输](records/2026-11/2026-11-30-wsl-shell-program-source.md)

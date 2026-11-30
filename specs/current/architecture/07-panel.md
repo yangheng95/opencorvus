@@ -650,6 +650,9 @@ notation therefore keep their authored presentation without a word list.
 Explicit relative, drive-qualified, UNC and other existing path/location
 rules retain their links; authored Markdown destinations and Sources keep their
 separate explicit identities. This is one shared renderer rule, not path admission.
+Known file-format evidence includes JSON Lines (`.jsonl`) destinations and
+path-like citations. They retain the same project/document origin, exact decoded
+filename and existing cited line/column/range grammar as other known files.
 Inline conversation and artifact Markdown has no containing-file base. The
 shared Chat/Work guidance and publication tool therefore describe local file
 links and path-like inline code as current-project identities. Content presented

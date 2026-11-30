@@ -4,6 +4,42 @@ import { markdownProjectFileReference } from "../src/utils/markdown"
 import { resolveDocumentFilePath } from "../src/utils/server-path"
 
 test.each([
+  ["data/服务%20请求.jsonl", "data/服务 请求.jsonl"],
+  ["data/服务 请求.jsonl", "data/服务 请求.jsonl"],
+  ["reports/REQUESTS.JSONL", "reports/REQUESTS.JSONL"],
+  ["data/part%2520name.jsonl", "data/part%20name.jsonl"],
+])("JSON Lines destinations retain their exact project path: %s", (raw, path) => {
+  expect(markdownProjectFileReference(raw)).toEqual({ path })
+})
+
+test("JSON Lines document links retain their source range and document origin", () => {
+  const reference = markdownProjectFileReference("../data/服务%20请求.jsonl#L2-L4")
+  expect(reference).toEqual({ path: "../data/服务 请求.jsonl", line: 2, endLine: 4 })
+  expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 4 })
+  expect(resolveDocumentFilePath(reference!.path, { directory: "C:/project", path: "notes/guide.md" })).toBe(
+    "data/服务 请求.jsonl",
+  )
+})
+
+test("a Windows JSON Lines destination retains its actual cited column", () => {
+  const reference = markdownProjectFileReference("C:\\logs\\服务 请求.jsonl:2:3")
+  expect(reference).toEqual({ path: "C:\\logs\\服务 请求.jsonl", line: 2, column: 3 })
+  expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 2, startColumn: 3 })
+})
+
+test("an authored JSON Lines en-dash range maps to its inclusive editor range", () => {
+  const reference = markdownProjectFileReference("data/服务 请求.jsonl:2–4")
+  expect(reference).toEqual({ path: "data/服务 请求.jsonl", line: 2, endLine: 4 })
+  expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 4 })
+})
+
+test("a located JSON Lines filename retains its real line", () => {
+  const reference = markdownProjectFileReference("requests.jsonl#L4")
+  expect(reference).toEqual({ path: "requests.jsonl", line: 4 })
+  expect(fileReferenceReveal(reference!)).toEqual({ startLine: 4, endLine: 4 })
+})
+
+test.each([
   ["../release%20bundle.zip", "../release bundle.zip", "release bundle.zip"],
   ["../LICENSE", "../LICENSE", "LICENSE"],
   ["./报告%20%2523.bundle", "./报告 %23.bundle", "notes/报告 %23.bundle"],

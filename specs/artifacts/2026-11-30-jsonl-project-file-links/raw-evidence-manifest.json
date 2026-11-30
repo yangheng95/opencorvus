@@ -1,0 +1,147 @@
+{
+  "members": [
+    {
+      "name": "focused-validation.json",
+      "bytes": 1078
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1262
+    },
+    {
+      "name": "link-navigation-facts.json",
+      "bytes": 794
+    },
+    {
+      "name": "source-business-facts.json",
+      "bytes": 495
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 463
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4264
+    },
+    {
+      "name": "baseline-data.log",
+      "bytes": 9933
+    },
+    {
+      "name": "accepted-data.log",
+      "bytes": 3704
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "node-vite-build.log",
+      "bytes": 55631
+    },
+    {
+      "name": "docs-check.log",
+      "bytes": 106
+    },
+    {
+      "name": "architecture-check.log",
+      "bytes": 141
+    },
+    {
+      "name": "protected-final.log",
+      "bytes": 1533
+    },
+    {
+      "name": "message-reader-final.log",
+      "bytes": 3801
+    },
+    {
+      "name": "http-protection.log",
+      "bytes": 171
+    },
+    {
+      "name": "http-public.log",
+      "bytes": 194
+    },
+    {
+      "name": "http-reference.log",
+      "bytes": 133
+    },
+    {
+      "name": "http-freeze.log",
+      "bytes": 372
+    },
+    {
+      "name": "facts-run346.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run346.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run346.json",
+      "bytes": 2529
+    },
+    {
+      "name": "run346-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run346-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run346-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run346-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run346-tab-retired.json",
+      "bytes": 65
+    },
+    {
+      "name": "run346-page.json",
+      "bytes": 694
+    },
+    {
+      "name": "stream-facts-run346.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-audit-run346.log",
+      "bytes": 80
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 595
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 4285
+    },
+    {
+      "name": "recorded-input.jsonl",
+      "bytes": 1677
+    },
+    {
+      "name": "run344-jsonl-link-navigation-observed.jpg",
+      "bytes": 81665
+    },
+    {
+      "name": "run346-jsonl-link-opened-zh.jpg",
+      "bytes": 269060
+    },
+    {
+      "name": "run346-jsonl-original-lines-zh.jpg",
+      "bytes": 203056
+    }
+  ],
+  "bytes": 666272,
+  "identity": "direct comparison to every original scratch byte; no mutable source checksum gate",
+  "excluded": "private complete messages, AX, memory bodies, DB, auth, model catalogue"
+}
