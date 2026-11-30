@@ -1231,7 +1231,10 @@ Session/actor, exact endpoint lineage and completed normal step controls with
 unique completed Tool membership. Message placement and clocks do not establish
 mutation causality. Missing/deferred/control/error/changed-batch or unsupported
 lifecycle evidence remains explicitly incomplete; a single actual completed Tool
-comparison remains separately inspectable. Incomplete message facts retain the
+comparison remains separately inspectable. The individual-edit view presents the
+aggregate's original localized incomplete reason before its reading guidance;
+opening complete individual comparisons does not erase that aggregate reason.
+Incomplete message facts retain the
 received receipt order, rather than inventing a proved chronology. Patch updates retain their producer's
 actual update operation and file index; creation, deletion and movement do not
 become an existing-file update chain. Net counts compare the first complete before

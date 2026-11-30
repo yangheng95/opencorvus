@@ -1484,7 +1484,7 @@
   "diff.incomplete.non_normal_step": "执行记录未提供可用于合并编辑的完整顺序。请分别查看原始工具结果。",
   "diff.incomplete.changed_input_batch": "这些编辑属于不同请求。请分别查看原始工具结果。",
   "diff.incomplete.endpoint_discontinuity": "已记录的编辑无法形成连续的修改前后比较。",
-  "diff.incomplete.unsupported_lifecycle": "这些文件操作缺少可靠的合并比较。请分别查看原始工具结果。",
+  "diff.incomplete.unsupported_lifecycle": "新增、删除、移动或类型未确认的操作无法合并为一份连续更新对比。请分别查看原始工具结果。",
   "diff.incomplete.conflicting_receipt": "此项修改的记录相互冲突。请查看原始工具结果。",
   "diff.incomplete.unknown_resource": "已保存的内容引用不完整，无法提供可靠预览。",
   "diff.non_text": "该文件不是文本差异。",

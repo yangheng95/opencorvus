@@ -72,6 +72,9 @@ export function RecordedToolComparisons(props: { item: FileChange }) {
   return (
     <Show when={receipts().length > 0} fallback={<DiffView item={props.item} />}>
       <section class="msg-tool-diffs" aria-label={t("diff.original_changes")}>
+        <Show when={props.item.evidence.kind === "incomplete" ? props.item.evidence : undefined}>
+          {(evidence) => <p class="empty-hint">{t(`diff.incomplete.${evidence().reason}`)}</p>}
+        </Show>
         <p class="empty-hint">{t("diff.original_changes_hint")}</p>
         <For each={receipts()}>
           {(receipt, index) => (

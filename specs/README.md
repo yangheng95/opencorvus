@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [逐次审阅保留汇总限制原因](records/2026-11/2026-11-30-created-file-review.md)
 - [显式文件链接与SQLite账本交付](records/2026-11/2026-11-30-sqlite-ledger-delivery.md)
 - [定位当前工作时只补显所需项目](records/2026-11/2026-11-30-task-outcome-navigation.md)
 - [JSONL 项目文件链接的真实路由](records/2026-11/2026-11-30-jsonl-project-file-links.md)
