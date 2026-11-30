@@ -1,0 +1,44 @@
+[
+  {
+    "name": "native-line-create",
+    "exitCode": 0,
+    "stdoutBytes": 348,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-batch",
+    "exitCode": 0,
+    "stdoutBytes": 3834,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-get",
+    "exitCode": 0,
+    "stdoutBytes": 9219,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-chart",
+    "exitCode": 0,
+    "stdoutBytes": 1574,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-total",
+    "exitCode": 0,
+    "stdoutBytes": 521,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-line-html",
+    "exitCode": 0,
+    "stdoutBytes": 24058,
+    "stderrBytes": 0
+  }
+]

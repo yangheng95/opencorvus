@@ -464,7 +464,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 },
                 {
                   name: "类型 状'态",
-                  charts: [{ chart_type: "column", title: "带符号金额与零", category_column: 1, value_column: 4, end_row: 7, anchor: "A18:H34" }],
+                  charts: [{ chart_type: "line", title: "带符号金额与零", category_column: 1, value_column: 4, end_row: 7, anchor: "A18:H34" }],
                   columns: ["编号", "类型", "状态", "金额", "汇总类型", "汇总状态", "汇总金额", "数值笔数"],
                   column_number_formats: [null, null, null, "0.00", null, null, "0.00", "0"],
                   column_widths: [14, 18, 18, 14, 18, 18, 16, 14],

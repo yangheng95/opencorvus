@@ -1,0 +1,14 @@
+{
+  "commit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "sources": [
+    {
+      "path": "src/officecli/Handlers/Excel/ExcelHandler.Add.Chart.cs",
+      "url": "https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/2900a4a20f49d6a94384d6ea7fb8cc0120999825/src/officecli/Handlers/Excel/ExcelHandler.Add.Chart.cs",
+      "bytes": 30943
+    },
+    {
+      "path": "src/officecli/Handlers/Excel/ExcelHandler.HtmlPreview.Charts.cs",
+      "bytes": 26292
+    }
+  ]
+}

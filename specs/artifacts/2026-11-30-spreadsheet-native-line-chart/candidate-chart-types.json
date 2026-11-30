@@ -1,0 +1,170 @@
+[
+  {
+    "requestIndex": 3,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 6,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 7,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 8,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 9,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 10,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 11,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 12,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 13,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 14,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "enum": [
+          "column",
+          "line"
+        ]
+      }
+    ]
+  }
+]

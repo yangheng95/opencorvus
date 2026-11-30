@@ -700,8 +700,9 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   作者、检查与校验共用PPTX累积输出/剩余时间runner；备注读取计入原120秒/80MiB预算。
   最终delivery的notes取自重新校验的同一不可变PPTX，传入既有presentation@1页备注；deliver不接收第二份模型备注。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
-  XLSX每表可选最多4项原生column图表，分类/数值列均指向同表第2行至end_row，
+  XLSX每表可选最多4项原生column/line图表，分类/数值列均指向同表第2行至end_row，
   数值列第1行标题命名系列，数据只有当前字面值/原生汇总单元格这一份事实；
+  line按源格行序连接等距文字类别，不声称连续时间轴；时间顺序由真实时间戳含原时区决定源行，原时间戳另保留，host不另排序/改值。
   同一batch在全部单元格/公式和列宽后追加原生add chart，dataRange/categories仅使用同表局部范围，
   原生写出真实带宿主表名的引用，title.lang保留locale；不接受第二份图表数值或任意引用。
   anchor为当前列/行限额内正向格矩形，源列/行/分类字面文本/数字或汇总值均在严格计划校验。
@@ -756,7 +757,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@17；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@18；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，

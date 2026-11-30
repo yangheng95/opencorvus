@@ -1,0 +1,134 @@
+[
+  {
+    "requestIndex": 3,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 6,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 7,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 8,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 9,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 10,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 11,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 12,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 13,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  },
+  {
+    "requestIndex": 14,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "chartTypes": [
+      {
+        "type": "string",
+        "const": "column"
+      }
+    ]
+  }
+]

@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/事件顺序/C7",
+        "type": "cell",
+        "text": "18",
+        "preview": "C7",
+        "childCount": 0,
+        "format": {
+          "type": "Number",
+          "formula": "SUM(C2:C5)",
+          "cachedValue": "18",
+          "computedValue": "18",
+          "evaluated": true,
+          "numFmtId": 2,
+          "numberformat": "0.00"
+        },
+        "children": []
+      }
+    ]
+  }
+}

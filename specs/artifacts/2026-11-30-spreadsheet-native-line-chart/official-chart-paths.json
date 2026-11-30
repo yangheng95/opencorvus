@@ -1,0 +1,12 @@
+{
+  "commit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "treeURL": "https://api.github.com/repos/iOfficeAI/OfficeCLI/git/trees/2900a4a20f49d6a94384d6ea7fb8cc0120999825?recursive=1",
+  "paths": [
+    "src/officecli/Handlers/Excel/ExcelHandler.Add.Chart.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.Add.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.ChartCache.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.Helpers.Chart.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.HtmlPreview.Charts.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.Set.Charts.cs"
+  ]
+}

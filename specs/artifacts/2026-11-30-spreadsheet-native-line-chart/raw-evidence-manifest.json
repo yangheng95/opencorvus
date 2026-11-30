@@ -1,0 +1,246 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 843
+    },
+    {
+      "name": "request-baseline.txt",
+      "bytes": 1099
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 1019
+    },
+    {
+      "name": "baseline-visible-answer.txt",
+      "bytes": 1799
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 1824
+    },
+    {
+      "name": "run320-baseline-facts.json",
+      "bytes": 6848
+    },
+    {
+      "name": "baseline-chart-types.json",
+      "bytes": 2266
+    },
+    {
+      "name": "run321-candidate-facts.json",
+      "bytes": 7007
+    },
+    {
+      "name": "run321-final-facts.json",
+      "bytes": 7572
+    },
+    {
+      "name": "candidate-chart-types.json",
+      "bytes": 2770
+    },
+    {
+      "name": "run321-download-facts.json",
+      "bytes": 680
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 950
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2281
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1210
+    },
+    {
+      "name": "facts-run321.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run321.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run321.json",
+      "bytes": 2529
+    },
+    {
+      "name": "collect-baseline.py",
+      "bytes": 6308
+    },
+    {
+      "name": "collect-candidate.py",
+      "bytes": 6867
+    },
+    {
+      "name": "check-native-line.py",
+      "bytes": 1741
+    },
+    {
+      "name": "check-final.py",
+      "bytes": 6771
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 8905
+    },
+    {
+      "name": "official-chart-paths.json",
+      "bytes": 597
+    },
+    {
+      "name": "official-line-sources.json",
+      "bytes": 479
+    },
+    {
+      "name": "native-line-facts.json",
+      "bytes": 780
+    },
+    {
+      "name": "native-line-receipts.json",
+      "bytes": 750
+    },
+    {
+      "name": "native-line-package.json",
+      "bytes": 138
+    },
+    {
+      "name": "native-line-render.json",
+      "bytes": 231
+    },
+    {
+      "name": "native-line-chart.json",
+      "bytes": 1574
+    },
+    {
+      "name": "native-line-total.json",
+      "bytes": 521
+    },
+    {
+      "name": "native-line-validate.json",
+      "bytes": 79
+    },
+    {
+      "name": "plan-tests.txt",
+      "bytes": 13312
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 685
+    },
+    {
+      "name": "profile-check.txt",
+      "bytes": 658
+    },
+    {
+      "name": "native-line-probe/native-line.xlsx",
+      "bytes": 7064
+    },
+    {
+      "name": "native-line-probe/office-unit-1.png",
+      "bytes": 34319
+    },
+    {
+      "name": "run320-baseline-source.xlsx",
+      "bytes": 7612
+    },
+    {
+      "name": "stream-facts-run320.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run320-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run320-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "stream-facts-run321.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run321-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run321-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "run320-task-start.jpg",
+      "bytes": 218195
+    },
+    {
+      "name": "run320-original-records.jpg",
+      "bytes": 148113
+    },
+    {
+      "name": "run320-utc-order.jpg",
+      "bytes": 149797
+    },
+    {
+      "name": "run320-formula-results.jpg",
+      "bytes": 140605
+    },
+    {
+      "name": "run320-capability-notes.jpg",
+      "bytes": 206601
+    },
+    {
+      "name": "run321-task-start.jpg",
+      "bytes": 231830
+    },
+    {
+      "name": "run321-original-records.jpg",
+      "bytes": 144428
+    },
+    {
+      "name": "run321-native-line-chart.jpg",
+      "bytes": 152128
+    },
+    {
+      "name": "run321-formula-results.jpg",
+      "bytes": 136972
+    },
+    {
+      "name": "run321-updated-notes.jpg",
+      "bytes": 206818
+    },
+    {
+      "name": "run321-notes-after-downloads.jpg",
+      "bytes": 206739
+    },
+    {
+      "name": "native-downloads/南仓事件顺序金额（原生折线图）.xlsx",
+      "bytes": 10002
+    },
+    {
+      "name": "native-downloads/南仓事件顺序金额（原生折线图）-preview.pdf",
+      "bytes": 598811
+    }
+  ],
+  "bytes": 2721305,
+  "identity": "each member compared directly with original scratch bytes"
+}

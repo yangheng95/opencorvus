@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "originalExec": 27555,
+  "actualJoin": "a0ae0b",
+  "actualExit": 0,
+  "commands": 7,
+  "sourceBytes": 7064,
+  "nativeType": "line",
+  "orderedIDs": [
+    "R02",
+    "R04",
+    "R03",
+    "R01"
+  ],
+  "amounts": [
+    "-2.50",
+    "8.00",
+    "0.00",
+    "12.50"
+  ],
+  "netAmount": "18.00",
+  "sourceReferences": [
+    "事件顺序!$A$2:$A$5",
+    "事件顺序!$C$2:$C$5"
+  ],
+  "sourceLineChartParts": 1,
+  "preview": "personally viewed726x545: four chronological labels, negative start below zero, zero point, positive8 and12.5; complete source table and chart anchor below total",
+  "nativeFormatAndFormula": "red negative literal-2.5 and SUM(C2:C5)=18.00 preserved",
+  "renderer": "current production xlsx-layout@2"
+}

@@ -1,0 +1,33 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run320-task-start.jpg",
+    "run320-original-records.jpg",
+    "run320-utc-order.jpg",
+    "run320-formula-results.jpg",
+    "run320-capability-notes.jpg"
+  ],
+  "candidate": [
+    "run321-task-start.jpg",
+    "run321-original-records.jpg",
+    "run321-native-line-chart.jpg",
+    "run321-formula-results.jpg",
+    "run321-updated-notes.jpg",
+    "run321-notes-after-downloads.jpg"
+  ],
+  "nativeProbe": "native-line-probe/office-unit-1.png",
+  "observations": [
+    "Pinned native runtime and current production renderer show native line/source references, all4 categories, negative-2.5, zero0, positive8 and12.5, total18.00.",
+    "320 complete four-page baseline preserves original timestamp strings and original row order, actualUTC orderR02/R04/R03/R01, both native4/18.00 formula rows; notes honestly state unsupported native line chart.",
+    "321 original record page preserves all4 raw timestamp strings/values; second page shows a complete native line below the sorted source table, including negative first point, zero third point, four labels and readable title/legend.",
+    "Third page retains both count4/net18.00 rows. Fourth page includes10 complete notes, source references and category-axis semantics, fixed source range, static conversion/sort and independent data tables.",
+    "Actual source/PDF menu clicks produce10002/598811-byte downloads equal to the public canonical source and preview. Source is an editable native lineChart bound to the sameA2:A5/C2:C5 cells.",
+    "Expanded views keep surrounding application/menu visible. All four pages were personally reviewed; no DOM, component, snapshot or pixel assertions."
+  ],
+  "limits": [
+    "Only column/line chart types, existing4-per-sheet limit and bounded source cells.",
+    "Line text categories are equally spaced and follow source-row order; elapsed-time spacing or continuity between events is not implied.",
+    "Datetime values remain original/native text and the sorted table is a current snapshot; original and sorted tables are not automatically linked. Formula/chart range2–5 does not auto-expand.",
+    "Desktop Chinese preview; no Microsoft Excel client pixel-fidelity or mobile claim."
+  ]
+}

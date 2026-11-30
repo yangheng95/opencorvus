@@ -248,7 +248,7 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
 const SpreadsheetChart = z.object({
-  chart_type: z.literal("column"),
+  chart_type: z.enum(["column", "line"]),
   title: officeXmlText().trim().min(1).max(160),
   category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
   value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
@@ -279,7 +279,7 @@ export const AuthorOfficeSpreadsheetInput = z
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
             charts: z.array(SpreadsheetChart).max(OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet).optional()
-              .describe("Native column charts using this sheet's existing cells. Categories and values cover row 2 through end_row; the value column heading names the series. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
+              .describe("Native column or line charts using this sheet's existing cells. Categories and values cover row 2 through end_row; the value column heading names the series. Line charts connect text categories in source-row order on an equally spaced category axis, not a continuous time axis. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
             column_number_formats: z
               .array(OfficeNumberFormat.nullable())
               .min(1)

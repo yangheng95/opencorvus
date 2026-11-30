@@ -1,0 +1,55 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/事件顺序/chart[1]",
+        "type": "chart",
+        "childCount": 1,
+        "format": {
+          "anchor": "A9:H25",
+          "x": "0cm",
+          "y": "120pt",
+          "width": "336pt",
+          "height": "240pt",
+          "chartType": "line",
+          "title": "逐笔金额（等距类别轴）",
+          "title.size": "14pt",
+          "title.bold": "true",
+          "title.lang": "zh-CN",
+          "legend": "bottom",
+          "gridlines": "true",
+          "majorTickMark": "out",
+          "minorTickMark": "none",
+          "tickLabelPos": "nextTo",
+          "crosses": "autoZero",
+          "crossBetween": "between",
+          "dispBlanksAs": "gap",
+          "varyColors": "false",
+          "seriesCount": 1,
+          "series1": "金额:-2.5,8,0,12.5",
+          "categories": "R02,R04,R03,R01",
+          "categoriesRef": "事件顺序!$A$2:$A$5"
+        },
+        "children": [
+          {
+            "path": "/事件顺序/chart[1]/series[1]",
+            "type": "series",
+            "text": "金额",
+            "childCount": 0,
+            "format": {
+              "name": "金额",
+              "values": "-2.5,8,0,12.5",
+              "valuesRef": "事件顺序!$C$2:$C$5",
+              "categoriesRef": "事件顺序!$A$2:$A$5",
+              "color": "#4472C4",
+              "lineWidth": 2
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

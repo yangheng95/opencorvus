@@ -255,13 +255,13 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             const charts = (data as {
               sheets: Array<{ charts: Array<{ path: string; format: Record<string, unknown>; children: Array<{ format: Record<string, unknown> }> }> }>
             }).sheets
-            for (const [index, sheetName, sheetReference, title, anchor, categoryColumn, valueColumn, endRow, values] of [
-              [0, "跨表汇总", "跨表汇总", "跨表原生金额", "A29:H41", "A", "C", 8, "17.65,17.3,6.35,-4.85,-1.15,0,0"],
-              [7, "类型 状'态", "'类型 状''态'", "带符号金额与零", "A18:H34", "A", "D", 7, "15.2,-4.85,0,6.35,-1.15,2.1"],
+            for (const [index, sheetName, sheetReference, chartType, title, anchor, categoryColumn, valueColumn, endRow, values] of [
+              [0, "跨表汇总", "跨表汇总", "column", "跨表原生金额", "A29:H41", "A", "C", 8, "17.65,17.3,6.35,-4.85,-1.15,0,0"],
+              [7, "类型 状'态", "'类型 状''态'", "line", "带符号金额与零", "A18:H34", "A", "D", 7, "15.2,-4.85,0,6.35,-1.15,2.1"],
             ] as const) {
               const chart = charts[index]!.charts[0]!
               expect(chart.path).toBe(`/${sheetName}/chart[1]`)
-              expect(chart.format).toMatchObject({ chartType: "column", title, anchor, "title.lang": "zh-CN", seriesCount: 1 })
+              expect(chart.format).toMatchObject({ chartType, title, anchor, "title.lang": "zh-CN", seriesCount: 1 })
               expect(chart.children[0]!.format).toMatchObject({
                 values,
                 categoriesRef: `${sheetReference}!$${categoryColumn}$2:$${categoryColumn}$${endRow}`,

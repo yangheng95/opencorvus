@@ -14,8 +14,8 @@ in the derived previews; do not replace whitespace with escape sequences.
 Macros, external links, templates and editing existing workbooks are outside
 this profile.
 
-Each sheet can optionally declare up to four native editable `charts`. Only
-`chart_type: "column"` is qualified. Supply a plain-text `title`, distinct
+Each sheet can optionally declare up to four native editable `charts` with
+`chart_type: "column"` or `"line"`. Supply a plain-text `title`, distinct
 one-based `category_column` and `value_column`, `end_row`, and a cell rectangle
 `anchor` such as `"D2:L18"`. The anchor must run forward within A1:L41.
 Categories come from nonempty literal text cells in rows 2 through `end_row`;
@@ -25,12 +25,20 @@ The chart contains actual references to these cells; do not provide another set
 of chart values, category labels or series names. For example:
 `{chart_type:"column",title:"类型净额",category_column:1,value_column:3,end_row:4,anchor:"E2:L18"}`.
 
+Use `chart_type: "line"` to connect the existing numeric values in source-row
+order. The text categories are equally spaced; this is a category axis, not a
+continuous time axis. For chronological events, order the source rows by their
+actual timestamps, accounting for supplied time-zone offsets, and retain the
+original timestamps separately. Explain that equal category spacing does not
+represent elapsed time or establish continuous change between events.
+
 Declare all source cells and native summary formulas in the same complete plan.
 Place the chart beside or below populated cells, retaining enough space for its
 title, axes and legend; the anchor uses native worksheet cells, not pixels.
 Inspect returns each sheet's `cells` and complete native `charts`, including
 paths, anchor, language, actual series values and cell references. Review the
-complete fresh sheet image/PDF, including negative bars and zero categories.
+complete fresh sheet image/PDF, including negative values, zero categories and
+the actual column or line chart.
 The final editable workbook and derived preview come from the same source.
 This profile does not claim Microsoft Excel application pixel fidelity.
 

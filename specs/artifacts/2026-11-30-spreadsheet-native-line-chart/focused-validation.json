@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "change": "native line chart in the existing bounded spreadsheet chart type enum",
+  "toolSchemaRevision": "work-artifact-office@18",
+  "plan": {
+    "receipt": "d6a583",
+    "tests": 121,
+    "assertions": 135,
+    "exit": 0,
+    "seconds": 4.41,
+    "log": "plan-tests.txt"
+  },
+  "native": {
+    "originalExec": 76599,
+    "actualJoin": "f0beee",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 927,
+    "seconds": 191.8,
+    "profile": "office.spreadsheet@1",
+    "log": "native-lifecycle-tests.txt"
+  },
+  "profile": {
+    "receipt": "91f968",
+    "actualToolDefinitions": true,
+    "generatedMatrixCurrent": true
+  },
+  "docs": {
+    "receipt": "6b5cf1",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "frontend": "No frontend implementation or assets changed. Actual native desktop interaction and screenshots only; no UI automated tests."
+}

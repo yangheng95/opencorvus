@@ -1,0 +1,319 @@
+{
+  "status": "passed",
+  "messages": 52,
+  "oldPrefixExact": 39,
+  "completedTools": 11,
+  "source": {
+    "sha": "735b438761c50fbd575a67243b3ef1854c19f509929ee87eeb14c64892b0c9f4",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/735b438761c50fbd575a67243b3ef1854c19f509929ee87eeb14c64892b0c9f4.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 10002,
+    "filename": "南仓事件顺序金额（原生折线图）.xlsx"
+  },
+  "preview": {
+    "sha": "dfe4f8bfbbedcf0275bc5ca374de3c2a94249daf4f4e048005431bb689da8824",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/dfe4f8bfbbedcf0275bc5ca374de3c2a94249daf4f4e048005431bb689da8824.pdf",
+    "mime": "application/pdf",
+    "size": 598811,
+    "filename": "南仓事件顺序金额（原生折线图）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "ae95e2091e77cacf129bb35cd923dd3b94cda9f402443f1927a912360aba43cb",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ae95e2091e77cacf129bb35cd923dd3b94cda9f402443f1927a912360aba43cb.png",
+      "mime": "image/png",
+      "size": 17939,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "ce1abc330388826e2b909527abad2f59c6a160bc435ecab2d044da947920c785",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ce1abc330388826e2b909527abad2f59c6a160bc435ecab2d044da947920c785.png",
+      "mime": "image/png",
+      "size": 41323,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "54b945d349af18c98f2b49898750cbcf2149c7f27fb7d7d8862d599361022fa2",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/54b945d349af18c98f2b49898750cbcf2149c7f27fb7d7d8862d599361022fa2.png",
+      "mime": "image/png",
+      "size": 9875,
+      "filename": "xlsx-page-3.png"
+    },
+    {
+      "page": 4,
+      "sha": "80db69a1c51cf1e32efab92e365940bfc3e7b910ec4ded9bc90b4a4a7f5735f4",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/80db69a1c51cf1e32efab92e365940bfc3e7b910ec4ded9bc90b4a4a7f5735f4.png",
+      "mime": "image/png",
+      "size": 120807,
+      "filename": "xlsx-page-4.png"
+    }
+  ],
+  "nativeChartParts": 1,
+  "nativeChartType": "line",
+  "sourceReferences": [
+    "UTC事件顺序!$A$2:$A$5",
+    "UTC事件顺序!$C$2:$C$5"
+  ],
+  "originalRows": [
+    [
+      {
+        "address": "A2",
+        "value": "R01",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B2",
+        "value": "普通订单",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C2",
+        "value": "12.5",
+        "type": "n",
+        "formula": null
+      },
+      {
+        "address": "D2",
+        "value": "2026-11-28T23:30:00-05:00",
+        "type": "str",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A3",
+        "value": "R02",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B3",
+        "value": "退款",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C3",
+        "value": "-2.5",
+        "type": "n",
+        "formula": null
+      },
+      {
+        "address": "D3",
+        "value": "2026-11-29T01:00:00+14:00",
+        "type": "str",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A4",
+        "value": "R03",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B4",
+        "value": "免费样品",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C4",
+        "value": "0",
+        "type": "n",
+        "formula": null
+      },
+      {
+        "address": "D4",
+        "value": "2026-11-28T18:00:00Z",
+        "type": "str",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A5",
+        "value": "R04",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B5",
+        "value": "普通订单",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C5",
+        "value": "8",
+        "type": "n",
+        "formula": null
+      },
+      {
+        "address": "D5",
+        "value": "2026-11-27T23:30:00-12:00",
+        "type": "str",
+        "formula": null
+      }
+    ]
+  ],
+  "chronologicalRows": [
+    [
+      {
+        "address": "A2",
+        "value": "R02",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B2",
+        "value": "2026-11-28T11:00:00Z",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C2",
+        "value": "-2.5",
+        "type": "n",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A3",
+        "value": "R04",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B3",
+        "value": "2026-11-28T11:30:00Z",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C3",
+        "value": "8",
+        "type": "n",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A4",
+        "value": "R03",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B4",
+        "value": "2026-11-28T18:00:00Z",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C4",
+        "value": "0",
+        "type": "n",
+        "formula": null
+      }
+    ],
+    [
+      {
+        "address": "A5",
+        "value": "R01",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "B5",
+        "value": "2026-11-29T04:30:00Z",
+        "type": "str",
+        "formula": null
+      },
+      {
+        "address": "C5",
+        "value": "12.5",
+        "type": "n",
+        "formula": null
+      }
+    ]
+  ],
+  "formulaReview": [
+    [
+      {
+        "address": "B2",
+        "value": "4",
+        "type": "n",
+        "formula": "COUNTA('原序明细'!A2:A5)"
+      },
+      {
+        "address": "C2",
+        "value": "18",
+        "type": "n",
+        "formula": "SUM('原序明细'!C2:C5)"
+      }
+    ],
+    [
+      {
+        "address": "B3",
+        "value": "4",
+        "type": "n",
+        "formula": "COUNTA('UTC事件顺序'!A2:A5)"
+      },
+      {
+        "address": "C3",
+        "value": "18",
+        "type": "n",
+        "formula": "SUM('UTC事件顺序'!C2:C5)"
+      }
+    ]
+  ],
+  "netAmount": "18.00",
+  "records": 4,
+  "orderedIDs": [
+    "R02",
+    "R04",
+    "R03",
+    "R01"
+  ],
+  "actualAuthorSchemaRequests": 12,
+  "canonicalResources": 49,
+  "memory": {
+    "revision": 10,
+    "tokenCount": 4153,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "unchangedOtherMemoryRows": 32,
+  "streams": 15,
+  "artifactID": "art_g0VcQDIVv00OmB6XWBu1",
+  "baselinePrefixExact": 39,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10
+  ],
+  "oldSelectedSouthMessages": 4,
+  "oldSouthRows": 123,
+  "oldSouthWorkbooks": 2,
+  "oldSouthCurrentMessages": 26,
+  "nativeDownloads": 30,
+  "memoryRows": 34,
+  "coverage": 10,
+  "actualChartSchemaRequests": 12,
+  "retainedOutputs": 13,
+  "referencePDFs": 3,
+  "visualReview": "Separately recorded actual desktop four-page preview, native line with negative/zero/positive values, notes and source/PDF downloads"
+}

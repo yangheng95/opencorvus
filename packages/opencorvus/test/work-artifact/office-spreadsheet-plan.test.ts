@@ -13,8 +13,9 @@ function chartPlan() {
   }
 }
 
-test("native column chart plan binds signed and zero source cells with a bounded anchor", () => {
+test.each(["column", "line"])("native %s chart plan binds signed and zero source cells with a bounded anchor", (chartType) => {
   const plan = chartPlan()
+  plan.sheets[0]!.charts[0]!.chart_type = chartType
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
@@ -23,7 +24,7 @@ test("native chart plan reports precise source and anchor input errors", () => {
     ["category_column", 3, "custom"], ["value_column", 1, "custom"],
     ["end_row", 5, "custom"], ["anchor", "L18:D2", "custom"],
     ["anchor", "D2:M18", "custom"], ["anchor", "D2:L42", "custom"],
-    ["anchor", "D2", "invalid_format"], ["chart_type", "line", "invalid_value"],
+    ["anchor", "D2", "invalid_format"], ["chart_type", "pie", "invalid_value"],
   ] as const) {
     const plan = chartPlan()
     Object.assign(plan.sheets[0]!.charts[0]!, { [field]: value })

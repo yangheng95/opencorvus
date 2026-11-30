@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [南仓原生折线图调查证据](2026-11-30-spreadsheet-native-line-chart/README.md)
 - [南仓负数数字格式调查证据](2026-11-30-spreadsheet-negative-format/README.md)
 - [结算交互表格调查证据](2026-11-30-settlement-table-review/README.md)
 - [结算脚本执行与结果交付证据](2026-11-30-settlement-cli-delivery/README.md)
