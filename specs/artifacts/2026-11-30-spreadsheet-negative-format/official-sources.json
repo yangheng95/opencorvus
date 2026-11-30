@@ -1,0 +1,15 @@
+{
+  "commit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "sources": [
+    {
+      "path": "src/officecli/Handlers/Excel/ExcelDataFormatter.cs",
+      "url": "https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/2900a4a20f49d6a94384d6ea7fb8cc0120999825/src/officecli/Handlers/Excel/ExcelDataFormatter.cs",
+      "bytes": 16550
+    },
+    {
+      "path": "src/officecli/Handlers/Excel/ExcelHandler.HtmlPreview.cs",
+      "url": "https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/2900a4a20f49d6a94384d6ea7fb8cc0120999825/src/officecli/Handlers/Excel/ExcelHandler.HtmlPreview.cs",
+      "bytes": 215229
+    }
+  ]
+}

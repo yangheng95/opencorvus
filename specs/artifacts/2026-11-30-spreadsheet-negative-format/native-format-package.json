@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "bytes": 4782,
+  "inspection": {
+    "unitCount": 1,
+    "entryCount": 10,
+    "uncompressedBytes": 8609
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "status": "passed",
+  "sessionID": "ses_h948RauktNftkTwzBRQx",
+  "artifactID": "art_g0VcQ65MR00whM10tUoy",
+  "messages": 26,
+  "baselinePrefixExact": 13,
+  "candidateCompletedTools": 11,
+  "source": {
+    "sha": "351c3c300fee6c823229373c891dda17c7d9c16bd8b6a262e15d2d440a2588b4",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/351c3c300fee6c823229373c891dda17c7d9c16bd8b6a262e15d2d440a2588b4.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 6779,
+    "filename": "南仓退款复核（红色负数）.xlsx"
+  },
+  "preview": {
+    "sha": "e3ae411b8c7e2ada1bcfa837fc731a150dc4ae1d966230cf85ffca58883f597c",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/e3ae411b8c7e2ada1bcfa837fc731a150dc4ae1d966230cf85ffca58883f597c.pdf",
+    "mime": "application/pdf",
+    "size": 416339,
+    "filename": "南仓退款复核（红色负数）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "e9f71846063cc2e784a0daa0afc38d09057d068fcdbba7184398eb9101d417ce",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/e9f71846063cc2e784a0daa0afc38d09057d068fcdbba7184398eb9101d417ce.png",
+      "mime": "image/png",
+      "size": 11812,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "d60edb053112c863470f56a3ca4a6beb733bdfb6732f739407a032ec95cec2b9",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/d60edb053112c863470f56a3ca4a6beb733bdfb6732f739407a032ec95cec2b9.png",
+      "mime": "image/png",
+      "size": 13050,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "cea97b903c44d8687e8888c83dc36ffff9d530ef7fef27b691f01b13f7d6bc82",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/cea97b903c44d8687e8888c83dc36ffff9d530ef7fef27b691f01b13f7d6bc82.png",
+      "mime": "image/png",
+      "size": 90585,
+      "filename": "xlsx-page-3.png"
+    }
+  ],
+  "nativeDetailCells": [
+    {
+      "address": "C2",
+      "value": "20",
+      "formula": null,
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C3",
+      "value": "-3",
+      "formula": null,
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C4",
+      "value": "0",
+      "formula": null,
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C5",
+      "value": "5",
+      "formula": null,
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    }
+  ],
+  "nativeSubtotalCells": [
+    {
+      "address": "C2",
+      "value": "25",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"普通订单\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C3",
+      "value": "-3",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"退款\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C4",
+      "value": "0",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"免费样品\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    },
+    {
+      "address": "C5",
+      "value": "22",
+      "formula": "SUM('原始记录'!C2:C5)",
+      "numberFormat": "0.00;[Red]-0.00;0.00"
+    }
+  ],
+  "nativeCountCells": [
+    {
+      "address": "B2",
+      "value": "2",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"普通订单\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B3",
+      "value": "1",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"退款\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B4",
+      "value": "1",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"免费样品\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B5",
+      "value": "4",
+      "formula": "COUNTA('原始记录'!A2:A5)",
+      "numberFormat": "0"
+    }
+  ],
+  "totalRecords": 4,
+  "netAmount": "22.00",
+  "nativeDownloads": 28,
+  "canonicalResources": 38,
+  "oldSouthRows": 123,
+  "oldSelectedSouthMessages": 4,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10
+  ],
+  "memoryRows": 34,
+  "unchangedOtherMemoryRows": 32,
+  "southMemory": {
+    "revision": 8,
+    "tokenCount": 3206,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 8,
+  "streams": 15,
+  "actualSchemaRequests": 12,
+  "visibleReview": "Recorded separately after personally reviewing all three native desktop preview pages and actual source/PDF downloads"
+}

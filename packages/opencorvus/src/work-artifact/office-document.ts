@@ -33,7 +33,7 @@ const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
 const Text = officeXmlText().max(8_000)
-const OfficeNumberFormat = z.enum(["0", "0.00"])
+const OfficeNumberFormat = z.enum(["0", "0.00", "0.00;[Red]-0.00;0.00"])
 const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
@@ -177,7 +177,7 @@ const AggregateCell = z
       })
       .strict(),
     number_format: OfficeNumberFormat.optional().describe(
-      "Display format for this aggregate cell: 0 for integers or 0.00 for two decimals. Overrides its column number format; omit to inherit the column format. Keeps the formula and computed precision unchanged.",
+      "Display format for this aggregate cell: 0 for integers, 0.00 for two decimals, or 0.00;[Red]-0.00;0.00 for two decimals with red negative values, a minus sign, and zero as 0.00. Overrides its column number format; omit to inherit the column format. Keeps the formula and computed precision unchanged.",
     ),
   })
   .strict()
@@ -286,7 +286,7 @@ export const AuthorOfficeSpreadsheetInput = z
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
               .describe(
-                "One entry per column: 0 for integers, 0.00 for two decimal places, or null for General. Applies to numbers and native aggregate results, including optional text equality or numeric comparison conditions; headings, strings, booleans and blanks keep their original types.",
+                "One entry per column: 0 for integers, 0.00 for two decimal places, 0.00;[Red]-0.00;0.00 for two decimals with red negative values, a minus sign, and zero as 0.00, or null for General. Applies to numbers and native aggregate results, including optional text equality or numeric comparison conditions; headings, strings, booleans and blanks keep their original types.",
               ),
             column_widths: z
               .array(

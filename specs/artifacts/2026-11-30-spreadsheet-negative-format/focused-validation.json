@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "change": "one qualified native red-negative number format in the existing bounded author schema",
+  "toolSchemaRevision": "work-artifact-office@17",
+  "plan": {
+    "receipt": "150caa",
+    "tests": 120,
+    "assertions": 134,
+    "exit": 0,
+    "log": "plan-tests.txt"
+  },
+  "native": {
+    "originalExec": 52081,
+    "actualJoin": "c04a9c",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 927,
+    "seconds": 183.94,
+    "profile": "office.spreadsheet@1",
+    "log": "native-lifecycle-tests.txt"
+  },
+  "initialNativeFailure": {
+    "originalExec": 26354,
+    "actualJoin": "2409c8",
+    "exit": 1,
+    "cause": "Old extremaCases duplicated G8 and required ordinary0.00; G8 now has its own complete positive formula/cache/value/format contract. Product implementation unchanged.",
+    "log": "native-lifecycle-initial-failure.txt"
+  },
+  "profile": {
+    "receipt": "ce7b7f",
+    "actualToolDefinitions": true,
+    "generatedMatrixCurrent": true
+  },
+  "docs": {
+    "receipt": "19ddcd",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "frontend": "No frontend code/assets changed. Native desktop interactions/screenshots only; no UI automated tests."
+}

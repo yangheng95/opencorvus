@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/南仓明细/C7",
+        "type": "cell",
+        "text": "22",
+        "preview": "C7",
+        "childCount": 0,
+        "format": {
+          "type": "Number",
+          "formula": "SUM(C2:C5)",
+          "cachedValue": "22",
+          "computedValue": "22",
+          "evaluated": true,
+          "numFmtId": 164,
+          "numberformat": "0.00;[Red]-0.00;0.00"
+        },
+        "children": []
+      }
+    ]
+  }
+}

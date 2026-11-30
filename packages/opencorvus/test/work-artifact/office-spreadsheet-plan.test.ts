@@ -73,8 +73,20 @@ function aggregateFormatPlan(format: unknown) {
   }
 }
 
-test.each(["0", "0.00"])("aggregate cell %s format retains the complete original plan and column default", format => {
+test.each(["0", "0.00", "0.00;[Red]-0.00;0.00"])("aggregate cell %s format retains the complete original plan and column default", format => {
   const plan = aggregateFormatPlan(format)
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("native red negative column formatting preserves signed, zero and positive numeric data", () => {
+  const plan = {
+    profile: "office.spreadsheet@1", filename: "退款格式.xlsx", locale: "zh-CN",
+    sheets: [{
+      name: "明细", columns: ["编号", "金额", "记录数"],
+      column_number_formats: [null, "0.00;[Red]-0.00;0.00", "0"],
+      rows: [["001", 15.2, 1], ["002", -6, 1], ["003", 0, 1]],
+    }],
+  }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
@@ -91,7 +103,7 @@ test("an unsupported aggregate format returns the bounded field error", () => {
     error: { issues: [{
       code: "invalid_union", path: ["sheets", 1, "rows", 0, 1],
       errors: expect.arrayContaining([expect.arrayContaining([expect.objectContaining({
-        code: "invalid_value", values: ["0", "0.00"], path: ["number_format"],
+        code: "invalid_value", values: ["0", "0.00", "0.00;[Red]-0.00;0.00"], path: ["number_format"],
       })])]),
     }] },
   })

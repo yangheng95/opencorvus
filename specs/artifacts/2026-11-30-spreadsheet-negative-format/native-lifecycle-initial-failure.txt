@@ -1,0 +1,46 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `release` profile [optimized] target(s) in 0.08s
+[1/1] START test/work-artifact/office-native-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(skip) office.document@1 native author, inspect, validate and receipt-authorized delivery
+669 |             ]
+670 |             for (const [sheetIndex, address, expected] of extremaCases) {
+671 |               const actual = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[
+672 |                 sheetIndex
+673 |               ]!.cells.find((cell) => cell.address === address)!
+674 |               expect(actual).toMatchObject({ address, type: "Number", evaluated: true, numberFormat: "0.00" })
+                                   ^
+error: expect(received).toMatchObject(expected)
+
+  {
+    "address": "G8",
++   "cachedValue": "-4.85",
++   "computedValue": "-4.85",
+    "evaluated": true,
+-   "numberFormat": "0.00",
++   "formula": "MIN(A2:A7)",
++   "numberFormat": "0.00;[Red]-0.00;0.00",
+    "type": "Number",
++   "value": "-4.85",
+  }
+
+- Expected  - 1
++ Received  + 5
+
+      at <anonymous> (D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\office-native-lifecycle.test.ts:674:30)
+(fail) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [174764.03ms]
+
+ 0 pass
+ 1 skip
+ 1 fail
+ 727 expect() calls
+Ran 2 tests across 1 file. [177.97s]
+[1/1] DONE test/work-artifact/office-native-lifecycle.test.ts exit=1 duration=178.66s
+OpenCorvus test file failed (exit=1): D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\office-native-lifecycle.test.ts
+OpenCorvus failed test files (1):
+D:\myhexin-local\opencorvus\packages\opencorvus\test\work-artifact\office-native-lifecycle.test.ts
+Test runtime retained after unsuccessful run: C:\Users\hengu\AppData\Local\Temp\opencorvus-test-run-boMua9
+Physical/output settlement confirmed: true

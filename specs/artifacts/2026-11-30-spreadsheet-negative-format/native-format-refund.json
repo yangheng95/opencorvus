@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/南仓明细/C3",
+        "type": "cell",
+        "text": "-3",
+        "preview": "C3",
+        "childCount": 0,
+        "format": {
+          "type": "Number",
+          "numFmtId": 164,
+          "numberformat": "0.00;[Red]-0.00;0.00"
+        },
+        "children": []
+      }
+    ]
+  }
+}

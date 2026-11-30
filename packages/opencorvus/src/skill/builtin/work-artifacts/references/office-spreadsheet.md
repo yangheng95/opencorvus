@@ -35,7 +35,9 @@ The final editable workbook and derived preview come from the same source.
 This profile does not claim Microsoft Excel application pixel fidelity.
 
 An aggregate cell can set `number_format` alongside `formula`: `"0"` displays
-integers and `"0.00"` displays two decimals. This overrides that cell's column
+integers, `"0.00"` displays two decimals, and `"0.00;[Red]-0.00;0.00"` displays
+two decimals with red negative values and a minus sign, and zero as `0.00`.
+This overrides that cell's column
 format; omit it to inherit the column format. For a summary containing counts
 and amounts in the same result column, use `"0"` on count cells and `"0.00"`
 on amounts. Formatting changes display only, preserving the native formula and
@@ -142,12 +144,17 @@ requirements above continue to apply.
 
 For numeric display precision, supply optional `column_number_formats` with
 exactly one entry per column: `"0"` for integers, `"0.00"` for two decimal
-places, or `null` for General. The format applies to numbers and aggregate results;
+places, `"0.00;[Red]-0.00;0.00"` for two decimals with red negative values and a
+minus sign, or `null` for General. The format applies to numbers and aggregate results;
 headings, text, booleans and blank cells retain their types. For example,
 `columns: ["编号", "金额", "记录数"]` can use
 `column_number_formats: [null, "0.00", "0"]` and
 `rows: [["001", 15.2, 3], ["002", -6, 2], ["003", 0, 1]]`.
 The amounts remain numbers while displaying `15.20`, `-6.00` and `0.00`.
+Use `[null, "0.00;[Red]-0.00;0.00", "0"]` for the same values with a red
+`-6.00`, ordinary positive `15.20` and zero `0.00`. The native workbook format
+and its derived preview use the same source; review negative, zero and positive
+values in the actual preview.
 Do not turn amounts into strings to preserve trailing zeros. This profile does
 not accept arbitrary number-format codes, dates or currency assumptions.
 

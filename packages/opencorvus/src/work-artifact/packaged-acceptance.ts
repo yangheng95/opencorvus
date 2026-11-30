@@ -317,7 +317,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 {
                   name: "金额",
                   columns: ["编号", "类型", "金额", "记录数", "原文"],
-                  column_number_formats: ["0", null, "0.00", "0", "0.00"],
+                  column_number_formats: ["0", null, "0.00;[Red]-0.00;0.00", "0", "0.00"],
                   rows: [
                     ["001", "普通订单", 15.2, 3, "=1+1"],
                     ["002", "退款", -6, 2, true],
@@ -347,7 +347,10 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                       { formula: { function: "SUM", column: 4, start_row: 2, end_row: 7 } },
                       { formula: { function: "COUNT", column: 5, start_row: 2, end_row: 7 } },
                       { formula: { function: "AVERAGE", column: 1, start_row: 2, end_row: 7 } },
-                      { formula: { function: "MIN", column: 1, start_row: 2, end_row: 7 } },
+                      {
+                        formula: { function: "MIN", column: 1, start_row: 2, end_row: 7 },
+                        number_format: "0.00;[Red]-0.00;0.00",
+                      },
                       { formula: { function: "MAX", column: 1, start_row: 2, end_row: 7 } },
                     ],
                     [

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "native-format-create",
+    "exitCode": 0,
+    "stdoutBytes": 356,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-batch",
+    "exitCode": 0,
+    "stdoutBytes": 3673,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-get",
+    "exitCode": 0,
+    "stdoutBytes": 8239,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-refund",
+    "exitCode": 0,
+    "stdoutBytes": 407,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-total",
+    "exitCode": 0,
+    "stdoutBytes": 539,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-format-html",
+    "exitCode": 0,
+    "stdoutBytes": 11376,
+    "stderrBytes": 0
+  }
+]

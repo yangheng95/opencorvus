@@ -1,0 +1,31 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run318-task-start.jpg",
+    "run318-baseline-workbook-expanded.jpg",
+    "run318-baseline-summary-page.jpg",
+    "run318-baseline-limitation-notes.jpg"
+  ],
+  "candidate": [
+    "run319-task-start.jpg",
+    "run319-detail-expanded.jpg",
+    "run319-summary-expanded.jpg",
+    "run319-notes-expanded.jpg",
+    "run319-notes-after-downloads.jpg"
+  ],
+  "nativeProbe": "native-format-probe/office-unit-1.png",
+  "observations": [
+    "Existing native runtime and production HTML renderer show red-3.00, ordinary positives and zero0.00 in the original seven-command probe.",
+    "318 actual model task preserved all4 records, native totals/counts and all3 readable pages, but refund-3.00 remained black and the third page honestly recorded the unsupported red format.",
+    "319 new editable source/detail and summary refunds appear red-3.00, positives20.00/5.00 and zero0.00 remain ordinary; summary counts2/1/1/4 and values25.00/-3.00/0.00/22.00 are complete.",
+    "Updated third page preserves actual owner/checkpoints/information boundaries and states exact native format and fixed source range; all nine rows are readable.",
+    "Clicked the candidate card source and derivedPDF menu items; actual6779/416339-byte downloads equal canonical source/preview.",
+    "Native accessibility exposes both cards while the modal is expanded. One first next-page action selected the old baseline card; corrected by targeting the current candidate card. Only a normal preview page state changed, no old messages/artifacts/source bytes changed.",
+    "First expand screenshot captured a transition before modal paint, then replaced with personally reviewed actual expanded page. No DOM, component, snapshot or pixel tests."
+  ],
+  "limits": [
+    "Desktop Chinese review, no mobile or Microsoft Excel client pixel-fidelity claim.",
+    "Qualified formats remain0,0.00 and exactly0.00;[Red]-0.00;0.00. No arbitrary format strings/date/currency support.",
+    "Source summary references the existing four data rows; extra appended records require a revised complete plan."
+  ]
+}

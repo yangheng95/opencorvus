@@ -3989,6 +3989,10 @@ format-specific review; DOCX/XLSX include the derived PDF on that same card.
 Qualified XLSX column charts remain editable native drawings bound to the
 workbook's own cells. Their complete source-derived sheet rendering appears in
 the existing PDF preview; the panel does not recreate a second chart or dataset.
+Qualified XLSX number formats include native `0.00;[Red]-0.00;0.00`: negative
+values appear red with a minus sign, positive values and zero retain two decimals.
+Column and aggregate-cell formats come from the same workbook source and its
+derived preview, preserving numeric values and formula precision.
 One shared prompt fragment describes that completed presentation in Chat/Work,
 the publisher/delivery tool descriptions and both successful delivery results'
 `next` field. A separately requested extra view or different content remains a

@@ -1,0 +1,214 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 894
+    },
+    {
+      "name": "request-baseline.txt",
+      "bytes": 790
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 876
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 1253
+    },
+    {
+      "name": "run318-baseline-facts.json",
+      "bytes": 4501
+    },
+    {
+      "name": "run318-format-schema-facts.json",
+      "bytes": 6994
+    },
+    {
+      "name": "run319-final-facts.json",
+      "bytes": 4695
+    },
+    {
+      "name": "candidate-format-schema-facts.json",
+      "bytes": 8410
+    },
+    {
+      "name": "run319-download-facts.json",
+      "bytes": 623
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1264
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2155
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1144
+    },
+    {
+      "name": "facts-run319.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run319.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run319.json",
+      "bytes": 2529
+    },
+    {
+      "name": "check-final.py",
+      "bytes": 9570
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 8860
+    },
+    {
+      "name": "official-locked-paths.json",
+      "bytes": 552
+    },
+    {
+      "name": "official-sources.json",
+      "bytes": 634
+    },
+    {
+      "name": "native-format-receipts.json",
+      "bytes": 764
+    },
+    {
+      "name": "native-format-package.json",
+      "bytes": 137
+    },
+    {
+      "name": "native-format-render.json",
+      "bytes": 231
+    },
+    {
+      "name": "native-format-refund.json",
+      "bytes": 407
+    },
+    {
+      "name": "native-format-total.json",
+      "bytes": 539
+    },
+    {
+      "name": "native-format-validate.json",
+      "bytes": 79
+    },
+    {
+      "name": "plan-tests.txt",
+      "bytes": 13161
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 579
+    },
+    {
+      "name": "native-lifecycle-initial-failure.txt",
+      "bytes": 2074
+    },
+    {
+      "name": "profile-check.txt",
+      "bytes": 658
+    },
+    {
+      "name": "native-format-probe/negative-format.xlsx",
+      "bytes": 4782
+    },
+    {
+      "name": "native-format-probe/office-unit-1.png",
+      "bytes": 13223
+    },
+    {
+      "name": "stream-facts-run318.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run318-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run318-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "stream-facts-run319.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run319-original-handle.json",
+      "bytes": 72
+    },
+    {
+      "name": "run319-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "run318-task-start.jpg",
+      "bytes": 123824
+    },
+    {
+      "name": "run318-baseline-workbook-expanded.jpg",
+      "bytes": 159723
+    },
+    {
+      "name": "run318-baseline-summary-page.jpg",
+      "bytes": 158977
+    },
+    {
+      "name": "run318-baseline-limitation-notes.jpg",
+      "bytes": 217172
+    },
+    {
+      "name": "run319-task-start.jpg",
+      "bytes": 204762
+    },
+    {
+      "name": "run319-detail-expanded.jpg",
+      "bytes": 157351
+    },
+    {
+      "name": "run319-summary-expanded.jpg",
+      "bytes": 149173
+    },
+    {
+      "name": "run319-notes-expanded.jpg",
+      "bytes": 223034
+    },
+    {
+      "name": "run319-notes-after-downloads.jpg",
+      "bytes": 225252
+    },
+    {
+      "name": "native-downloads/南仓退款复核（红色负数）.xlsx",
+      "bytes": 6779
+    },
+    {
+      "name": "native-downloads/南仓退款复核（红色负数）-preview.pdf",
+      "bytes": 416339
+    }
+  ],
+  "bytes": 2164941,
+  "identity": "each member compared directly with original scratch bytes"
+}

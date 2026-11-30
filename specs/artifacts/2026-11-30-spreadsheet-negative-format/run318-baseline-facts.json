@@ -1,0 +1,140 @@
+{
+  "status": "passed_baseline_with_confirmed_capability_gap",
+  "sessionID": "ses_h948RauktNftkTwzBRQx",
+  "artifactID": "art_g0VcQ1Rpq0032CD2dFqB",
+  "messages": 13,
+  "completedTools": 11,
+  "source": {
+    "sha": "bcf92f6b018968983f67d6eafd4aa0b2d8dc4aae7cd0c7996975eee2749d2159",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/bcf92f6b018968983f67d6eafd4aa0b2d8dc4aae7cd0c7996975eee2749d2159.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 6567,
+    "filename": "南仓退款复核.xlsx"
+  },
+  "preview": {
+    "sha": "444a0e4aad1cd5930a6fd252d8cdd28118b499a365dbad39b08a41d8d04445a7",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/444a0e4aad1cd5930a6fd252d8cdd28118b499a365dbad39b08a41d8d04445a7.pdf",
+    "mime": "application/pdf",
+    "size": 382699,
+    "filename": "南仓退款复核-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "99a1c274153566dab1ba98edfc528f262fbf7e1354fffc4b05c9ebe416a39eef",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/99a1c274153566dab1ba98edfc528f262fbf7e1354fffc4b05c9ebe416a39eef.png",
+      "mime": "image/png",
+      "size": 11477,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "5f827cb114fb80e7ba0b2f1711521c9a5d4a82825f80fac0bb87f2b201caa0aa",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/5f827cb114fb80e7ba0b2f1711521c9a5d4a82825f80fac0bb87f2b201caa0aa.png",
+      "mime": "image/png",
+      "size": 12665,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "261478167cfe515158d068daa2f5fce3262abe14eb951755e51dfa208d7cf9e9",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/261478167cfe515158d068daa2f5fce3262abe14eb951755e51dfa208d7cf9e9.png",
+      "mime": "image/png",
+      "size": 75684,
+      "filename": "xlsx-page-3.png"
+    }
+  ],
+  "nativeDetailCells": [
+    {
+      "address": "C2",
+      "value": "20",
+      "formula": null,
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C3",
+      "value": "-3",
+      "formula": null,
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C4",
+      "value": "0",
+      "formula": null,
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C5",
+      "value": "5",
+      "formula": null,
+      "numberFormat": "0.00"
+    }
+  ],
+  "nativeSubtotalCells": [
+    {
+      "address": "C2",
+      "value": "25",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"普通订单\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C3",
+      "value": "-3",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"退款\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C4",
+      "value": "0",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"免费样品\")*N('原始记录'!C2:C5))",
+      "numberFormat": "0.00"
+    },
+    {
+      "address": "C5",
+      "value": "22",
+      "formula": "SUM('原始记录'!C2:C5)",
+      "numberFormat": "0.00"
+    }
+  ],
+  "nativeCountCells": [
+    {
+      "address": "B2",
+      "value": "2",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"普通订单\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B3",
+      "value": "1",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"退款\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B4",
+      "value": "1",
+      "formula": "SUMPRODUCT(N('原始记录'!B2:B5=\"免费样品\")*N(NOT(ISBLANK('原始记录'!A2:A5))))",
+      "numberFormat": "0"
+    },
+    {
+      "address": "B5",
+      "value": "4",
+      "formula": "COUNTA('原始记录'!A2:A5)",
+      "numberFormat": "0"
+    }
+  ],
+  "totalRecords": 4,
+  "netAmount": "22.00",
+  "canonicalResources": 33,
+  "oldSouthRows": 123,
+  "oldSelectedSouthMessages": 4,
+  "southMemory": {
+    "revision": 7,
+    "tokenCount": 2505,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "other32MemoryRows": "exact before/after South task, including North capacity2 inbox",
+  "streams": 15,
+  "gap": "native engine and production renderer support red negative three-section format, but current typed author/actual model enum exposes only0 and0.00; real source/refund preview stays black and real model explicitly reports limitation"
+}

@@ -300,10 +300,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             ).sheets[3]!.cells
             expect(amountCells.filter((cell) => cell.address.startsWith("C"))).toEqual([
               { address: "C1", value: "金额", type: "String", numberFormat: "General" },
-              { address: "C2", value: "15.2", type: "Number", numberFormat: "0.00" },
-              { address: "C3", value: "-6", type: "Number", numberFormat: "0.00" },
-              { address: "C4", value: "0", type: "Number", numberFormat: "0.00" },
-              { address: "C5", value: "2.1", type: "Number", numberFormat: "0.00" },
+              { address: "C2", value: "15.2", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C3", value: "-6", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C4", value: "0", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C5", value: "2.1", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
             ])
             expect(amountCells.filter((cell) => ["A2", "D2", "D5", "E2", "E3"].includes(cell.address))).toEqual([
               { address: "A2", value: "001", type: "String", numberFormat: "General" },
@@ -320,6 +320,12 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               F8: "2.94166666666667",
               G8: "-4.85",
               H8: "15.2",
+            })
+            expect((data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[4]!.cells
+              .find((cell) => cell.address === "G8")).toMatchObject({
+              address: "G8", value: "-4.85", type: "Number",
+              formula: "MIN(A2:A7)", computedValue: "-4.85", cachedValue: "-4.85", evaluated: true,
+              numberFormat: "0.00;[Red]-0.00;0.00",
             })
             const formulaCells = (
               data as {
@@ -623,7 +629,6 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                     [0, `H${row}`, max],
                   ] as const,
               ),
-              [4, "G8", -4.85],
               [4, "H8", 15.2],
               [4, "G9", 0],
               [4, "H9", 0],

@@ -756,7 +756,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@16；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@17；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，
@@ -765,7 +765,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
   列头与数据格复用唯一字面props构造，对开头原文单引号编码原生literal前缀，保留全部原引号；
   公开输入和读回期望仍是原字符串，显式公式/数字/布尔/空位沿原类型合同，不在读回清洗或放宽比较。
-  同一聚合单元格对象可在formula旁声明number_format（0或0.00），优先于列格式，省略则继承现列格式；
+  同一聚合单元格对象可在formula旁声明number_format（0、0.00或0.00;[Red]-0.00;0.00），优先于列格式，省略则继承现列格式；
   唯一格式选择器同时服务原生写入和读回，列/单元格共用同一有界格式枚举，原生公式及计算精度保持。
   限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
@@ -796,7 +796,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   只给原生writer无前缀FILTER语义，它自动保存_xlfn._xlws.FILTER、单格数组ref及关联动态元数据；
   host不后处理XML或建立第二种公式身份。条件极值需Excel2021及以上/365的FILTER支持才能客户端重算。
   不接受任意公式文本、公式链、跨工作簿/外部引用、宏或原始命令，原以=开头文本仍为文本。
-  可选 column_number_formats 与列标题等长，每项 null/0/0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
+  可选 column_number_formats 与列标题等长，每项 null/0/0.00/0.00;[Red]-0.00;0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
+  三节格式保留正数两位小数、红色带负号的负数及零0.00，格式由同一原生作者写入/读回，预览读取同一源；不改变数值或公式精度。
   可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；
   唯一作者在autofit之后写显式列宽，再用原生get核对width/customWidth。默认原生测量可能低估格式化金额，
   不声称已修复该上游算法；模型可根据真实溢出报告重新author指定宽度的完整计划，原校验保持。

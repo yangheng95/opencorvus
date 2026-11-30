@@ -1,0 +1,29 @@
+{
+  "catalog": {
+    "profile": "office.spreadsheet@1",
+    "qualification": "office-spreadsheet-packaged-lifecycle@1",
+    "runtime": "officecli",
+    "tools": [
+      "work_artifact_inspect",
+      "work_artifact_author",
+      "work_artifact_validate",
+      "work_artifact_deliver"
+    ],
+    "toolSchemaRevision": "work-artifact-office@17",
+    "toolSchemas": [
+      {
+        "id": "work_artifact_inspect"
+      },
+      {
+        "id": "work_artifact_author"
+      },
+      {
+        "id": "work_artifact_validate"
+      },
+      {
+        "id": "work_artifact_deliver"
+      }
+    ],
+    "skill": "work-artifacts"
+  }
+}

@@ -1,0 +1,290 @@
+[
+  {
+    "requestIndex": 3,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 4,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 5,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 6,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 7,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 8,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 9,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 10,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 11,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 12,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 13,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  },
+  {
+    "requestIndex": 14,
+    "model": "gpt-6.1-sol",
+    "streaming": true,
+    "tool": "work_artifact_author",
+    "numberFormatDeclarations": [
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/rows/items/items/anyOf/4/properties/number_format/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      },
+      {
+        "pointer": "/properties/operation/anyOf/1/oneOf/1/properties/sheets/items/properties/column_number_formats/anyOf/0/items/anyOf/0",
+        "values": [
+          "0",
+          "0.00",
+          "0.00;[Red]-0.00;0.00"
+        ]
+      }
+    ]
+  }
+]
