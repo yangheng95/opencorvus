@@ -434,6 +434,12 @@ Work Artifact receipt provenance failures use the canonical
 Tool failure presentation localizes its compact headline and actionable message;
 the original diagnostic and canonical metadata remain in the existing details.
 Historical generic errors retain their recorded facts without text-based reclassification.
+Canonical tool-execution failures named `TextDecodingError` use one localized
+headline and explanation for unsupported original encoding or invalid bytes.
+The shared presentation does not infer a particular encoding or byte defect from
+the diagnostic string; the recorded message, origin and call data remain intact
+in the same details disclosure. Live failures and persisted history use this
+same presentation, without rerunning tools or rewriting messages.
 Other canonical, non-cancelled Tool failures use one localized compact summary
 and a diagnostic disclosure hint. The original failure message, origin and call
 metadata remain complete in the existing details; a historical classification

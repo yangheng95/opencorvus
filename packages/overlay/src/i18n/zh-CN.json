@@ -1327,6 +1327,8 @@
   "settings.page_load_retry": "请检查连接后重试，也可以切换到其他设置页。",
   "tool.file_write_conflict": "文件已更改，请重新读取",
   "tool.file_not_found": "找不到文件或文件夹",
+  "tool.text_decoding_failed": "当前操作无法处理此文本编码",
+  "tool.text_decoding_failed_hint": "原始文本采用当前操作不支持的编码，或包含无效字节。请核对原始编码；展开详细信息查看完整诊断。",
   "tool.work_artifact_receipt_source": "校验收据来源不匹配",
   "tool.work_artifact_receipt_source_hint": "请使用当前对话中“校验文件与预览”生成的收据。",
   "tool.failure_summary": "工具操作未完成",

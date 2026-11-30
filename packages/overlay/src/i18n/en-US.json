@@ -1327,6 +1327,8 @@
   "settings.page_load_retry": "Check your connection and try again, or open another settings page.",
   "tool.file_write_conflict": "File changed; read it again",
   "tool.file_not_found": "File or folder not found",
+  "tool.text_decoding_failed": "This operation cannot process the text encoding",
+  "tool.text_decoding_failed_hint": "The original text uses an encoding this operation does not support, or contains invalid bytes. Check the original encoding; expand Details for the complete diagnostic.",
   "tool.work_artifact_receipt_source": "Validation receipt source mismatch",
   "tool.work_artifact_receipt_source_hint": "Use a receipt produced by Validate file and previews in this conversation.",
   "tool.failure_summary": "Tool operation did not complete",

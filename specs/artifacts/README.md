@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [编码失败说明实页证据](2026-12-01-text-decoding-feedback/README.md)
 - [文本变更编码完整性证据](2026-11-30-unicode-tool-integrity/README.md)
 - [UTF-16阅读与原件下载证据](2026-11-30-unicode-project-reading/README.md)
 - [日历交付与时间线时区证据](2026-11-30-calendar-file-delivery/README.md)
