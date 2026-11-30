@@ -812,6 +812,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   XLSX 审阅图片在既有列宽内换行并按内容增长行高，不沿用交互 HTML 的单元格省略号裁切；
   同一审阅样式在逐表图片和 PDF 渲染前应用，仍由原尺寸和字节限额约束。
   XLSX 的每张 PDF 页面由对应工作表真实内容边界加固定页边生成，保留不同工作表的独立宽高；
+  打印媒介中body与sheet-slider均使用普通块布局，退出交互flex根，保留原生字体/图表尺度，避免多表打印整体缩小。
   DOCX 使用原生页面尺寸/页边距（当前作者为 A4）。预览尺寸不修改原生源文件。
   所有格式在私有 workspace 单次 batch 完成写入并检查完整原生结果；DOCX/XLSX 在发布源附件前
   还必须从实际文件完整读回段落/单元格，与 typed plan 对应。PDF 源文件生产、existing-file
@@ -843,7 +844,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   保留原生br换行、重复空格/缩进与TAB，同时按原列宽折行并自适应行高。
   可见caption/审阅行高重排后，XLSX原生图表按HTML已有data-from-row/col绑定实际源格起点，
   保留原生HTML绘图尺寸和原SVG；工作表外框覆盖表格及所有图表，不以旧绝对偏移后备。
-  缺少原生锚点或实际格返回明确渲染错误。XLSX收据追加xlsx-layout@2，
+  缺少原生锚点或实际格返回明确渲染错误。XLSX收据追加xlsx-layout@3，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，

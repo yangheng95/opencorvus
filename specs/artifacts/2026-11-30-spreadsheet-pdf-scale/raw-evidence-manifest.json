@@ -1,0 +1,206 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 846
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 853
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 1948
+    },
+    {
+      "name": "baseline-published-facts.json",
+      "bytes": 1182
+    },
+    {
+      "name": "baseline-published.pdf",
+      "bytes": 598811
+    },
+    {
+      "name": "native-print-probe.ts",
+      "bytes": 3058
+    },
+    {
+      "name": "native-body-only-probe.ts",
+      "bytes": 1367
+    },
+    {
+      "name": "postfix-print-probe.ts",
+      "bytes": 1397
+    },
+    {
+      "name": "inspect-pdf-font-items.mjs",
+      "bytes": 601
+    },
+    {
+      "name": "native-print-variants.json",
+      "bytes": 2307
+    },
+    {
+      "name": "print-variant-facts.json",
+      "bytes": 5083
+    },
+    {
+      "name": "native-body-only-render.json",
+      "bytes": 495
+    },
+    {
+      "name": "body-only-facts.json",
+      "bytes": 1223
+    },
+    {
+      "name": "print-content-preservation.json",
+      "bytes": 447
+    },
+    {
+      "name": "postfix-print-render.json",
+      "bytes": 981
+    },
+    {
+      "name": "postfix-print-facts.json",
+      "bytes": 1816
+    },
+    {
+      "name": "run322-candidate-facts.json",
+      "bytes": 2914
+    },
+    {
+      "name": "run322-final-facts.json",
+      "bytes": 3317
+    },
+    {
+      "name": "run322-pdf-facts.json",
+      "bytes": 1703
+    },
+    {
+      "name": "run322-download-facts.json",
+      "bytes": 1146
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1108
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2304
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1095
+    },
+    {
+      "name": "facts-run322.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run322.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run322.json",
+      "bytes": 2529
+    },
+    {
+      "name": "check-candidate.py",
+      "bytes": 8621
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 8851
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 616
+    },
+    {
+      "name": "stream-facts-run322.json",
+      "bytes": 3278
+    },
+    {
+      "name": "run322-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run322-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "native-print-probe/source.xlsx",
+      "bytes": 10002
+    },
+    {
+      "name": "baseline-original-records.jpg",
+      "bytes": 144428
+    },
+    {
+      "name": "baseline-line-chart.jpg",
+      "bytes": 152128
+    },
+    {
+      "name": "run322-task-start.jpg",
+      "bytes": 229801
+    },
+    {
+      "name": "run322-original-records.jpg",
+      "bytes": 161727
+    },
+    {
+      "name": "run322-line-chart-restored-size.jpg",
+      "bytes": 173763
+    },
+    {
+      "name": "run322-formula-results.jpg",
+      "bytes": 147759
+    },
+    {
+      "name": "run322-complete-notes.jpg",
+      "bytes": 254769
+    },
+    {
+      "name": "run322-notes-fit-page.jpg",
+      "bytes": 242792
+    },
+    {
+      "name": "run322-notes-after-downloads.jpg",
+      "bytes": 242724
+    },
+    {
+      "name": "native-print-probe/block-body/pdf-page-2.png",
+      "bytes": 44287
+    },
+    {
+      "name": "body-only-pdf-page-4.png",
+      "bytes": 115482
+    },
+    {
+      "name": "native-downloads/南仓事件顺序金额（原生折线图） (1).xlsx",
+      "bytes": 10002
+    },
+    {
+      "name": "native-downloads/南仓事件顺序金额（原生折线图）-preview (1).pdf",
+      "bytes": 610975
+    }
+  ],
+  "bytes": 3223207,
+  "identity": "each member compared directly with original scratch bytes"
+}

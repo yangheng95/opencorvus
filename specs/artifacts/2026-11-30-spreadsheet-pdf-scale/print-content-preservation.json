@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "pages": [
+    {
+      "page": 1,
+      "completeNormalizedText": "same",
+      "pageRect": "same"
+    },
+    {
+      "page": 2,
+      "completeNormalizedText": "same",
+      "pageRect": "same"
+    },
+    {
+      "page": 3,
+      "completeNormalizedText": "same",
+      "pageRect": "same"
+    },
+    {
+      "page": 4,
+      "completeNormalizedText": "same",
+      "pageRect": "same"
+    }
+  ]
+}

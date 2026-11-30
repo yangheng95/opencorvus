@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "filename": "南仓事件顺序金额（原生折线图） (1).xlsx",
+      "canonicalFilename": "南仓事件顺序金额（原生折线图）.xlsx",
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/735b438761c50fbd575a67243b3ef1854c19f509929ee87eeb14c64892b0c9f4.xlsx",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件顺序金额（原生折线图） (1).xlsx",
+      "bytes": 10002,
+      "identity": "exact canonical bytes from actual native download; browser collision suffix preserved"
+    },
+    {
+      "filename": "南仓事件顺序金额（原生折线图）-preview (1).pdf",
+      "canonicalFilename": "南仓事件顺序金额（原生折线图）-preview.pdf",
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/4ea58e47c1154d4207a14c333b0a5caa3db1780b55bca87cd6b282e8a9cc80f6.pdf",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件顺序金额（原生折线图）-preview (1).pdf",
+      "bytes": 610975,
+      "identity": "exact canonical bytes from actual native download; browser collision suffix preserved"
+    }
+  ]
+}

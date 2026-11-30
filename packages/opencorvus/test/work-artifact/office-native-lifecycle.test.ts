@@ -736,7 +736,36 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@2")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@3")
+            const pdfjs = await import(
+              pathToFileURL(
+                path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
+              ).href
+            )
+            const previewPDF = await pdfjs.getDocument({
+              data: new Uint8Array(await fs.readFile(
+                AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(receipt.preview.url))!,
+              )),
+            }).promise
+            try {
+              expect(previewPDF.numPages).toBe(receipt.renders.length)
+              for (const render of receipt.renders) {
+                const page = await previewPDF.getPage(render.page)
+                const image = await fs.readFile(
+                  AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(render.url))!,
+                )
+                expect(Math.abs(page.view[2] - page.view[0] - (image.readUInt32BE(16) + 32) * 0.75)).toBeLessThan(1)
+                expect(Math.abs(page.view[3] - page.view[1] - (image.readUInt32BE(20) + 32) * 0.75)).toBeLessThan(1)
+              }
+              const amountText = await (await previewPDF.getPage(4)).getTextContent()
+              for (const value of ["15.20", "-6.00", "0.00", "2.10"]) {
+                const item = amountText.items.find((item: { str?: string }) => item.str?.trim() === value)
+                expect(item).toMatchObject({ str: value })
+                expect(Math.abs(item.transform[3] - 11)).toBeLessThan(0.02)
+              }
+            } finally {
+              await previewPDF.destroy()
+            }
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {
               await fs.mkdir(evidenceDirectory, { recursive: true })

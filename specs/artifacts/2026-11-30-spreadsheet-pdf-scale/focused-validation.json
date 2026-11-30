@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "change": "XLSX print body uses block flow; native font scale retained on independent sheet pages",
+  "renderer": "xlsx-layout@3",
+  "toolSchemaRevision": "work-artifact-office@18 unchanged",
+  "native": {
+    "originalExec": 30872,
+    "actualJoin": "02c8f2",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 952,
+    "seconds": 197.93,
+    "profile": "office.spreadsheet@1",
+    "log": "native-lifecycle-tests.txt"
+  },
+  "nativeProbes": {
+    "before": "aa48cd reproduces7.485957pt from11pt source; block-body restores10.995pt",
+    "minimal": "f475b5/f5bd2c only print body display:block restores all4 pages",
+    "content": "f72c9d exact normalized complete text and physical rectangles",
+    "after": "ab7ade/d4b42a actual production@3 single1 and multiple4 pages preserve11pt"
+  },
+  "docs": {
+    "receipt": "6ef459",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "frontend": "No app frontend/assets changed. Actual desktop interactions/screenshots and backend nativePDF checks; no UI automated tests."
+}

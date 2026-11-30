@@ -1,0 +1,34 @@
+{
+  "status": "personally_reviewed",
+  "desktopScreens": [
+    "baseline-original-records.jpg",
+    "baseline-line-chart.jpg",
+    "run322-task-start.jpg",
+    "run322-original-records.jpg",
+    "run322-line-chart-restored-size.jpg",
+    "run322-formula-results.jpg",
+    "run322-complete-notes.jpg",
+    "run322-notes-fit-page.jpg",
+    "run322-notes-after-downloads.jpg"
+  ],
+  "nativePDFImages": [
+    "native-print-probe/block-body/pdf-page-2.png",
+    "body-only-pdf-page-4.png"
+  ],
+  "observations": [
+    "Previous actual source/artifact desktop frames show reduced table/chart content inside the measured paper; the same10002-byte workbook is used throughout.",
+    "Body-only realPDF raster shows full source table/line and all ten notes, preserving all data and native11pt typography.",
+    "322 actual new card has readable original records with complete original timezone strings, a full native line and source table, both4/18.00 formula rows, and unchanged ten notes.",
+    "At100% the long notes require scrolling; using the actual85% fit-page control exposes all ten rows including information boundaries and version note. No missing text is claimed from the cropped100% viewport.",
+    "Clicked both real source/PDF menu items; browser adds normal collision suffix(1), preserving all30 prior downloads. Actual new10002/610975-byte files equal canonical source/newPDF.",
+    "A normal context-compaction continuation appeared after the already-published card, so final reply was below the card. Scrolled the actual conversation upward to find and expand the correct new title; no old message or source was changed.52 complete prior messages remain exact."
+  ],
+  "excludedPrivateFrame": {
+    "run322-current-delivery-state.jpg": "Intermediate context continuation view, not the target artifact; full internal context is not archived."
+  },
+  "limits": [
+    "Desktop Chinese app controls; model-authored source/prose retains original language and content.",
+    "No Microsoft Excel client pixel-fidelity/mobile claim. Source values, staticUTC ordering, category-axis/fixed-range limits remain original.",
+    "No DOM/component/snapshot/pixel tests. PDF font/text/page geometry are file-output contracts, not substitutes for manual visual review."
+  ]
+}

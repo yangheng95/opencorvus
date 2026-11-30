@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "sourceBytes": 10002,
+  "sameSourceAs321": true,
+  "renderer": "xlsx-layout@3",
+  "pages": [
+    {
+      "page": 1,
+      "fontSizesPt": {
+        "12.0": 4,
+        "10.995": 46,
+        "7.5": 9
+      },
+      "physicalPoints": [
+        0.0,
+        0.0,
+        517.9199829101562,
+        157.9199981689453
+      ],
+      "canonicalPixels": [
+        658,
+        179
+      ],
+      "completeNormalizedText": "exact previous published content"
+    },
+    {
+      "page": 2,
+      "fontSizesPt": {
+        "12.0": 5,
+        "10.995": 26,
+        "7.5": 35,
+        "13.995": 26,
+        "8.46": 13,
+        "7.995": 2
+      },
+      "physicalPoints": [
+        0.0,
+        0.0,
+        756.0,
+        431.03997802734375
+      ],
+      "canonicalPixels": [
+        976,
+        543
+      ],
+      "completeNormalizedText": "exact previous published content"
+    },
+    {
+      "page": 3,
+      "fontSizesPt": {
+        "12.0": 4,
+        "10.995": 22,
+        "7.5": 6
+      },
+      "physicalPoints": [
+        0.0,
+        0.0,
+        360.0,
+        124.07999420166016
+      ],
+      "canonicalPixels": [
+        448,
+        133
+      ],
+      "completeNormalizedText": "exact previous published content"
+    },
+    {
+      "page": 4,
+      "fontSizesPt": {
+        "12.0": 4,
+        "10.995": 512,
+        "7.5": 13
+      },
+      "physicalPoints": [
+        0.0,
+        0.0,
+        601.9199829101562,
+        419.03997802734375
+      ],
+      "canonicalPixels": [
+        770,
+        527
+      ],
+      "completeNormalizedText": "exact previous published content"
+    }
+  ]
+}

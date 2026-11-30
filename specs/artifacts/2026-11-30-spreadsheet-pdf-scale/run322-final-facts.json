@@ -1,0 +1,97 @@
+{
+  "status": "passed",
+  "artifactID": "art_g0VcQJ9Gw00zDpE2nuF5",
+  "messages": 61,
+  "baselinePrefixExact": 52,
+  "completedTools": 8,
+  "source": {
+    "sha": "735b438761c50fbd575a67243b3ef1854c19f509929ee87eeb14c64892b0c9f4",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/735b438761c50fbd575a67243b3ef1854c19f509929ee87eeb14c64892b0c9f4.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 10002,
+    "filename": "南仓事件顺序金额（原生折线图）.xlsx"
+  },
+  "preview": {
+    "sha": "4ea58e47c1154d4207a14c333b0a5caa3db1780b55bca87cd6b282e8a9cc80f6",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/4ea58e47c1154d4207a14c333b0a5caa3db1780b55bca87cd6b282e8a9cc80f6.pdf",
+    "mime": "application/pdf",
+    "size": 610975,
+    "filename": "南仓事件顺序金额（原生折线图）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "ae95e2091e77cacf129bb35cd923dd3b94cda9f402443f1927a912360aba43cb",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ae95e2091e77cacf129bb35cd923dd3b94cda9f402443f1927a912360aba43cb.png",
+      "mime": "image/png",
+      "size": 17939,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "ce1abc330388826e2b909527abad2f59c6a160bc435ecab2d044da947920c785",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ce1abc330388826e2b909527abad2f59c6a160bc435ecab2d044da947920c785.png",
+      "mime": "image/png",
+      "size": 41323,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "54b945d349af18c98f2b49898750cbcf2149c7f27fb7d7d8862d599361022fa2",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/54b945d349af18c98f2b49898750cbcf2149c7f27fb7d7d8862d599361022fa2.png",
+      "mime": "image/png",
+      "size": 9875,
+      "filename": "xlsx-page-3.png"
+    },
+    {
+      "page": 4,
+      "sha": "80db69a1c51cf1e32efab92e365940bfc3e7b910ec4ded9bc90b4a4a7f5735f4",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/80db69a1c51cf1e32efab92e365940bfc3e7b910ec4ded9bc90b4a4a7f5735f4.png",
+      "mime": "image/png",
+      "size": 120807,
+      "filename": "xlsx-page-4.png"
+    }
+  ],
+  "sameSourceBytes": 10002,
+  "pdfPages": 4,
+  "fontSizePt": 10.995,
+  "completePDFContent": "all four pages match previous source-derived text",
+  "renderer": "xlsx-layout@3",
+  "toolSchemaRevision": "work-artifact-office@18 unchanged",
+  "canonicalResources": 50,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10
+  ],
+  "oldSouthMessages": 4,
+  "oldSouthRows": 123,
+  "oldSouthWorkbooks": 4,
+  "memory": {
+    "revision": 11,
+    "tokenCount": 4447,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 11,
+  "memoryRows": 34,
+  "unchangedOtherMemoryRows": 32,
+  "streams": 13,
+  "nativeDownloads": 32,
+  "actualDownloads": [
+    {
+      "filename": "南仓事件顺序金额（原生折线图） (1).xlsx",
+      "bytes": 10002
+    },
+    {
+      "filename": "南仓事件顺序金额（原生折线图）-preview (1).pdf",
+      "bytes": 610975
+    }
+  ],
+  "visualReview": "personally viewed all4 native desktop pages, complete notes at85% fit-page, actual source/PDF download clicks"
+}

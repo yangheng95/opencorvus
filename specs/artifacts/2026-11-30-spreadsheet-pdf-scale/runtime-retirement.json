@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "runs": {
+    "run322": {
+      "originalExec": 99687,
+      "chunk": "3473ea",
+      "actualExit": 0
+    }
+  },
+  "streams": 13,
+  "readers": "all exact Sol streaming requests200/settledEOF",
+  "pairedCredentialAndCatalogueCleanup": true,
+  "portsRetired": [
+    62365
+  ],
+  "tabsRetired": true,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10
+  ],
+  "southOldRows": 123,
+  "oldSelectedSouthMessages": 4,
+  "baselineMessages": 52,
+  "finalMessages": 61,
+  "completedTools": 8,
+  "sourceBytesUnchanged": 10002,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "retainedOutputs": 13,
+  "nativeDownloads": 32,
+  "canonicalResources": 50,
+  "referencePDFs": 3,
+  "memoryRows": 34,
+  "southMemory": {
+    "revision": 11,
+    "tokenCount": 4447,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 11,
+  "unchangedOtherMemoryRows": 32,
+  "northCapacityInbox": "Both pre-existing pending occurrence IDs and capacity state exact; no manual memory mutation."
+}

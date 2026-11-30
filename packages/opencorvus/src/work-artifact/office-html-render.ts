@@ -195,7 +195,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       }
     }
     if (input.format === 'xlsx') await page.addStyleTag({content:
-      printPages.join('\n') + '\n@media print { html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } .sheet-slider { display:block !important; } .sheet-content { margin:0 !important; break-after:page; } .sheet-content:last-child { break-after:auto; } }'});
+      printPages.join('\n') + '\n@media print { html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } body, .sheet-slider { display:block !important; } .sheet-content { margin:0 !important; break-after:page; } .sheet-content:last-child { break-after:auto; } }'});
     if (input.format !== 'pptx') {
       const pdf = await page.pdf({ ...(input.format === 'docx' ? { format:'A4' } : {}),
         printBackground:true, preferCSSPageSize:true });
@@ -204,7 +204,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@2' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@3' : ''),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

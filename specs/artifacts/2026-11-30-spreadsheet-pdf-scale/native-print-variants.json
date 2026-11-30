@@ -1,0 +1,101 @@
+[
+  {
+    "name": "baseline",
+    "css": "",
+    "sourceBytes": 10002,
+    "rendered": {
+      "ok": true,
+      "version": "157.0.8103.38; xlsx-layout@2",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0",
+      "renders": [
+        {
+          "name": "office-unit-1.png",
+          "width": 658,
+          "height": 179
+        },
+        {
+          "name": "office-unit-2.png",
+          "width": 976,
+          "height": 542
+        },
+        {
+          "name": "office-unit-3.png",
+          "width": 448,
+          "height": 133
+        },
+        {
+          "name": "office-unit-4.png",
+          "width": 770,
+          "height": 527
+        }
+      ]
+    }
+  },
+  {
+    "name": "block-body",
+    "css": "@media print { html, body { display:block !important; width:auto !important; max-width:none !important; } }",
+    "sourceBytes": 10002,
+    "rendered": {
+      "ok": true,
+      "version": "157.0.8103.38; xlsx-layout@2",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0",
+      "renders": [
+        {
+          "name": "office-unit-1.png",
+          "width": 658,
+          "height": 179
+        },
+        {
+          "name": "office-unit-2.png",
+          "width": 976,
+          "height": 542
+        },
+        {
+          "name": "office-unit-3.png",
+          "width": 448,
+          "height": 133
+        },
+        {
+          "name": "office-unit-4.png",
+          "width": 770,
+          "height": 527
+        }
+      ]
+    }
+  },
+  {
+    "name": "contained-sheets",
+    "css": "@media print { html, body { display:block !important; } .sheet-content { contain:inline-size !important; } }",
+    "sourceBytes": 10002,
+    "rendered": {
+      "ok": true,
+      "version": "157.0.8103.38; xlsx-layout@2",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0",
+      "renders": [
+        {
+          "name": "office-unit-1.png",
+          "width": 658,
+          "height": 179
+        },
+        {
+          "name": "office-unit-2.png",
+          "width": 976,
+          "height": 542
+        },
+        {
+          "name": "office-unit-3.png",
+          "width": 448,
+          "height": 133
+        },
+        {
+          "name": "office-unit-4.png",
+          "width": 770,
+          "height": 527
+        }
+      ]
+    }
+  }
+]
