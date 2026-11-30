@@ -1,0 +1,361 @@
+{
+  "members": [
+    {
+      "name": "run363-attachment-zip-download-only-zh.jpg",
+      "bytes": 143339
+    },
+    {
+      "name": "run363-native-resume-started-zh.jpg",
+      "bytes": 171146
+    },
+    {
+      "name": "run363-project-zip-download-only-zh.jpg",
+      "bytes": 188351
+    },
+    {
+      "name": "run363-resume-progress-zh.jpg",
+      "bytes": 169192
+    },
+    {
+      "name": "run363-task-started-zh.jpg",
+      "bytes": 129447
+    },
+    {
+      "name": "run363-user-stop-origin-zh.jpg",
+      "bytes": 151888
+    },
+    {
+      "name": "run363-user-stopped-summary-zh.jpg",
+      "bytes": 137498
+    },
+    {
+      "name": "run364-first-candidate-placeholder-zh.jpg",
+      "bytes": 178659
+    },
+    {
+      "name": "run364-repeat-stopped-settled-zh.jpg",
+      "bytes": 127876
+    },
+    {
+      "name": "run364-repeat-user-stop-zh.jpg",
+      "bytes": 130525
+    },
+    {
+      "name": "run365-attachment-six-members-settled-zh.jpg",
+      "bytes": 134140
+    },
+    {
+      "name": "run365-attachment-six-members-zh.jpg",
+      "bytes": 137112
+    },
+    {
+      "name": "run365-delivery-json-original-zh.jpg",
+      "bytes": 128060
+    },
+    {
+      "name": "run365-empty-zip-en.jpg",
+      "bytes": 207892
+    },
+    {
+      "name": "run365-invalid-details-en.jpg",
+      "bytes": 215511
+    },
+    {
+      "name": "run365-invalid-retry-en.jpg",
+      "bytes": 209026
+    },
+    {
+      "name": "run365-project-keyboard-reopen-en.jpg",
+      "bytes": 203099
+    },
+    {
+      "name": "run365-project-six-members-en.jpg",
+      "bytes": 202646
+    },
+    {
+      "name": "run365-project-six-members-zh.jpg",
+      "bytes": 196964
+    },
+    {
+      "name": "run366-invalid-complete-cause-zh.jpg",
+      "bytes": 222224
+    },
+    {
+      "name": "run366-valid-resource-recovery-zh.jpg",
+      "bytes": 215641
+    },
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 278
+    },
+    {
+      "name": "first-candidate-build-facts.json",
+      "bytes": 205
+    },
+    {
+      "name": "member-candidate-build-facts.json",
+      "bytes": 279
+    },
+    {
+      "name": "candidate-final-build.log",
+      "bytes": 55561
+    },
+    {
+      "name": "candidate-cause-build.log",
+      "bytes": 55560
+    },
+    {
+      "name": "archive-task-facts.json",
+      "bytes": 1551
+    },
+    {
+      "name": "probe-accepted-facts.json",
+      "bytes": 1399
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 3956
+    },
+    {
+      "name": "stopped-facts.json",
+      "bytes": 1043
+    },
+    {
+      "name": "stopped-reader-facts.json",
+      "bytes": 2974
+    },
+    {
+      "name": "probe-stopped-facts.json",
+      "bytes": 351
+    },
+    {
+      "name": "run364-expected-user-cancellation.json",
+      "bytes": 170
+    },
+    {
+      "name": "stream-facts.json",
+      "bytes": 12080
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1554
+    },
+    {
+      "name": "run363-retirement-facts.json",
+      "bytes": 296
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2954
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1336
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 1015
+    },
+    {
+      "name": "project-zip-download-facts.json",
+      "bytes": 144
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 436
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 6167
+    },
+    {
+      "name": "desktop-worker-before.ts",
+      "bytes": 20020
+    },
+    {
+      "name": "desktop-worker-after.ts",
+      "bytes": 22160
+    },
+    {
+      "name": "desktop-worker-fix.patch",
+      "bytes": 2922
+    },
+    {
+      "name": "submitted-first-prompt.txt",
+      "bytes": 890
+    },
+    {
+      "name": "submitted-resume-prompt.txt",
+      "bytes": 587
+    },
+    {
+      "name": "submitted-probe-first-prompt.txt",
+      "bytes": 497
+    },
+    {
+      "name": "submitted-probe-resume-prompt.txt",
+      "bytes": 408
+    },
+    {
+      "name": "check-independent.py",
+      "bytes": 5474
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 2922
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 8493
+    },
+    {
+      "name": "audit-retired-streams.py",
+      "bytes": 2797
+    },
+    {
+      "name": "original-inputs/data/.隐藏/空 文件.txt",
+      "bytes": 0
+    },
+    {
+      "name": "original-inputs/data/二进制/样本[1].bin",
+      "bytes": 19
+    },
+    {
+      "name": "original-inputs/data/支持 组/说明[交付].md",
+      "bytes": 50
+    },
+    {
+      "name": "original-inputs/data/研发 #1/末行无换行.txt",
+      "bytes": 42
+    },
+    {
+      "name": "original-inputs/data/研发 #1/说明[交付].md",
+      "bytes": 57
+    },
+    {
+      "name": "original-inputs/data/符号 %20+号/数据 #1.csv",
+      "bytes": 66
+    },
+    {
+      "name": "original-inputs/handoff-input.json",
+      "bytes": 257
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 159
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 44
+    },
+    {
+      "name": "model-project-after/archive_handoff.py",
+      "bytes": 4328
+    },
+    {
+      "name": "model-project-after/data/.隐藏/空 文件.txt",
+      "bytes": 0
+    },
+    {
+      "name": "model-project-after/data/二进制/样本[1].bin",
+      "bytes": 19
+    },
+    {
+      "name": "model-project-after/data/支持 组/说明[交付].md",
+      "bytes": 50
+    },
+    {
+      "name": "model-project-after/data/研发 #1/末行无换行.txt",
+      "bytes": 42
+    },
+    {
+      "name": "model-project-after/data/研发 #1/说明[交付].md",
+      "bytes": 57
+    },
+    {
+      "name": "model-project-after/data/符号 %20+号/数据 #1.csv",
+      "bytes": 66
+    },
+    {
+      "name": "model-project-after/handoff-input.json",
+      "bytes": 257
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 6309
+    },
+    {
+      "name": "model-project-after/reports/交付 原件.zip",
+      "bytes": 1098
+    },
+    {
+      "name": "model-project-after/reports/归档 清单.json",
+      "bytes": 542
+    },
+    {
+      "name": "model-project-after/test_archive_handoff.py",
+      "bytes": 9737
+    },
+    {
+      "name": "probe-project-accepted/.gitattributes",
+      "bytes": 158
+    },
+    {
+      "name": "probe-project-accepted/.gitignore",
+      "bytes": 55
+    },
+    {
+      "name": "probe-project-accepted/inspect_members.py",
+      "bytes": 1442
+    },
+    {
+      "name": "probe-project-accepted/README.md",
+      "bytes": 1305
+    },
+    {
+      "name": "probe-project-accepted/reports/执行记录.txt",
+      "bytes": 3121
+    },
+    {
+      "name": "probe-project-accepted/reports/模型成员清单.json",
+      "bytes": 864
+    },
+    {
+      "name": "probe-project-accepted/test_inspect_members.py",
+      "bytes": 8637
+    },
+    {
+      "name": "probe-project-accepted/交付 #1[原件]+%20.zip",
+      "bytes": 1098
+    },
+    {
+      "name": "probe-project-accepted/损坏 样本.zip",
+      "bytes": 19
+    },
+    {
+      "name": "probe-project-accepted/空 包.zip",
+      "bytes": 22
+    },
+    {
+      "name": "native-downloads/交付 #1[原件]+%20.zip",
+      "bytes": 1098
+    },
+    {
+      "name": "native-downloads/交付 原件 (1).zip",
+      "bytes": 1098
+    },
+    {
+      "name": "native-downloads/交付 原件.zip",
+      "bytes": 1098
+    },
+    {
+      "name": "native-downloads/归档 清单.json",
+      "bytes": 542
+    },
+    {
+      "name": "native-downloads/损坏 样本.zip",
+      "bytes": 19
+    }
+  ],
+  "bytes": 3860490
+}

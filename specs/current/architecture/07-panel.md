@@ -490,6 +490,19 @@ selection changes and disposal retire the current action before delivery.
 Short documents use their natural reading height; the editor's internal
 scroller bounds longer documents to the viewport. Other
 file presentations and unknown binary formats retain their current behavior.
+ZIP project originals and ZIP attachments share one explicit member disclosure.
+It reads the original resource through the current authorized read primitive and
+the pinned zip.js central-directory reader, preserving member order and decoded
+archive names without interpreting them as filesystem paths. Sizes describe
+declared uncompressed bytes; member viewing performs no extraction or integrity
+verification. Its single policy bounds archive bytes and member count. Typed
+limits and invalid-archive errors retain original diagnostics, a localized retry,
+and the separate original download. Closing an active read, changing resource,
+authority or selection, and disposal retire that read before presentation.
+The shared error-detail formatter preserves nested `Error.cause` diagnostics
+and aggregate members with their original HTTP and request identities. Ancestor
+cycles produce an explicit reference diagnostic; committed configuration errors
+continue to use the canonical public receipt projection.
 Authorized image, audio, video and PDF reads expose the same explicit source
 refetch through their current resource, retaining captured authority and shared
 Blob ownership. Localized Feedback includes complete read diagnostics, a named

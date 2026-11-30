@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createSignal, lazy, Match, on, onClean
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { ApiError, apiJson, apiRequest, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import {
   closeFileEditor,
@@ -61,6 +61,8 @@ import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
 import { TextDiffView } from "./DiffView"
 import { SegmentedControl } from "./ui/SegmentedControl"
+import { isZipArchive } from "../services/zip-archive"
+import { ZipPreview } from "./ZipPreview"
 
 function fileContentPath(target: FileEditorTarget): string {
   const query = new URLSearchParams({
@@ -73,6 +75,19 @@ function fileContentPath(target: FileEditorTarget): string {
 async function readFileContent(target: FileEditorTarget | null, authority: ApiAuthority, signal?: AbortSignal): Promise<FileContent | null> {
   if (!target) return null
   return (await apiJson(fileContentPath(target), { authority, signal })) as FileContent
+}
+
+async function readFileOriginal(resource: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal): Promise<Blob> {
+  const requestPath = `file/download?${new URLSearchParams({
+    path: resource.sourceAbsolutePath || resource.path,
+    directory: resource.directory,
+    ...(resource.sourceAbsolutePath ? { scope: "source" } : {}),
+  })}`
+  const response = await apiRequest<Uint8Array>(requestPath, { authority, responseKind: "binary", signal })
+  assertApiAuthorityCurrent(authority)
+  signal.throwIfAborted()
+  if (!response.ok) throw new ApiError(response.status, requestPath, response.body, response.headers, "GET")
+  return new Blob([bytesToArrayBuffer(response.body)], { type: response.headers["content-type"] ?? "application/octet-stream" })
 }
 
 async function writeFileContent(
@@ -334,6 +349,22 @@ export function FileEditorPane(props: {
     return t("file_editor.no_unsaved_changes")
   }
   const projectBinary = createMemo(() => content()?.type === "binary" && !target()?.sourceAbsolutePath)
+  const zipSource = createMemo(() => {
+    const file = content()
+    const resource = target()
+    if (!projectBinary() || !file || !resource || !isZipArchive(file.mimeType, resource.path)) return undefined
+    const authority = captureApiAuthority()
+    boardStore.selectEpoch
+    return { size: file.sizeBytes, read: async (signal: AbortSignal) => {
+      const blob = file.encoding === "base64"
+        ? new Blob([bytesToArrayBuffer(base64ToUint8(file.content))])
+        : await readFileOriginal(resource, authority, signal)
+      signal.throwIfAborted()
+      assertApiAuthorityCurrent(authority)
+      if (!ownsFileTarget(resource)) throw new Error("ZIP preview resource changed")
+      return blob
+    } }
+  })
   const originalDownloadOnly = () => projectBinary() && content()?.encoding !== "base64"
   const binarySizeLabel = createMemo(() => {
     const size = originalDownloadOnly() ? content()?.sizeBytes : undefined
@@ -660,14 +691,7 @@ export function FileEditorPane(props: {
       } else if (file.type === "text" && writable()) {
         blob = new Blob([draft()], { type: "text/plain;charset=utf-8" })
       } else {
-        const requestPath = `file/download?${new URLSearchParams({
-          path: resource.sourceAbsolutePath || resource.path,
-          directory: resource.directory,
-          ...(resource.sourceAbsolutePath ? { scope: "source" } : {}),
-        })}`
-        const response = await apiRequest<Uint8Array>(requestPath, { authority, responseKind: "binary", signal: controller.signal })
-        if (!response.ok) throw new ApiError(response.status, requestPath, response.body, response.headers, "GET")
-        blob = new Blob([bytesToArrayBuffer(response.body)], { type: response.headers["content-type"] ?? "application/octet-stream" })
+        blob = await readFileOriginal(resource, authority, controller.signal)
       }
       if (current()) {
         downloadBlob(blob, filename)
@@ -1261,10 +1285,11 @@ export function FileEditorPane(props: {
               }
             >
               <Switch fallback={
-                <div class="file-editor-empty">
-                  <Icon name="file-document" size="medium" />
-                  <p>{t(projectBinary() ? "file_editor.binary_download_hint" : "file_editor.binary")}</p>
+                <div class="file-editor-empty" classList={{ "file-editor-empty--archive": Boolean(zipSource()) }}>
+                  <Show when={!zipSource()}><Icon name="file-document" size="medium" /></Show>
+                  <Show when={!zipSource()}><p>{t(projectBinary() ? "file_editor.binary_download_hint" : "file_editor.binary")}</p></Show>
                   <Show when={binarySizeLabel()}>{(size) => <p>{size()}</p>}</Show>
+                  <Show when={zipSource()}>{(source) => <ZipPreview name={fileTitle()} source={source()} />}</Show>
                   <Show when={projectBinary()}>
                     <Button
                       type="button"

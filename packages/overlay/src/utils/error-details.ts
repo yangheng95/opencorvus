@@ -8,11 +8,20 @@ import { configMutationReceiptDiagnostic, readConfigMutationReceipt } from "../s
  * exclusively on the original error.
  */
 export function formatErrorDetails(err: unknown): string {
+  return errorDetails(err, new Set())
+}
+
+function errorDetails(err: unknown, ancestors: Set<Error>): string {
   if (err == null) return ""
-  if (err instanceof AggregateError && err.errors.length) {
-    return [err.stack || err.message, ...err.errors.map(formatErrorDetails)].filter(Boolean).join("\n\n")
-  }
   if (err instanceof Error) {
+    if (ancestors.has(err)) return `[Circular error reference: ${err.name}: ${err.message}]`
+    const branch = new Set(ancestors)
+    branch.add(err)
+    const cause = err.cause === undefined ? "" : errorDetails(err.cause, branch)
+    if (err instanceof AggregateError && err.errors.length) {
+      return [err.stack || err.message, ...err.errors.map(error => errorDetails(error, branch)), cause ? `cause:\n${cause}` : ""]
+        .filter(Boolean).join("\n\n")
+    }
     const parts: string[] = []
     const meta = err as Error & {
       status?: unknown
@@ -37,6 +46,7 @@ export function formatErrorDetails(err: unknown): string {
       }
       if (rendered) parts.push(`response body:\n${rendered}`)
     }
+    if (cause) parts.push(`cause:\n${cause}`)
     return parts.join("\n\n")
   }
   if (typeof err === "string") return err

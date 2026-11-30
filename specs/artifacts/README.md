@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [ZIP 成员查看、完整诊断与中断续做证据](2026-12-01-archive-resume-delivery/README.md)
 - [长折行搜索定位实页证据](2026-12-01-wrapped-search-location/README.md)
 - [模型Unicode文本读取证据](2026-12-01-model-unicode-text-reading/README.md)
 - [编码失败说明实页证据](2026-12-01-text-decoding-feedback/README.md)

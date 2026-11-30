@@ -995,6 +995,67 @@
   gap: var(--ui-gap-xs);
 }
 
+.msg-zip-attachment {
+  max-width: 100%;
+  margin-block: var(--ui-gap-sm);
+}
+
+.zip-preview {
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  color: var(--text);
+}
+
+.file-editor-empty.file-editor-empty--archive {
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow: auto;
+  padding: var(--ui-gap-md);
+  text-align: start;
+  color: var(--text);
+}
+
+.zip-preview__note,
+.zip-preview__flag {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.zip-preview__flag {
+  display: block;
+}
+
+.zip-preview__members {
+  max-height: 45vh;
+  overflow: auto;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+}
+
+.zip-preview__members table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--ui-font-caption);
+}
+
+.zip-preview__members :is(th, td) {
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.zip-preview__members :is(th, td):last-child {
+  width: 8em;
+}
+
+.zip-preview__path {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .msg-file-chip {
   display: inline-flex;
   align-items: center;

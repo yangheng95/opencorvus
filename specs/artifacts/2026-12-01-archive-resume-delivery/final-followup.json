@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "delta": "current connected member table or live disclosure trigger receives owned retry focus",
+  "originalEvidence": "raw-evidence.zip89 members unchanged,21 original screenshots retained",
+  "finalBuild": {
+    "bundle": "main-CtPYX-DI.js",
+    "bytes": 2687502,
+    "identity": "full built bytes equal actual served resource",
+    "build": "82246/71b313 actual0, Node59.12sec",
+    "types": "5207/dcf4b1 actual0",
+    "uiURL": "http://127.0.0.1:54355/ui/"
+  },
+  "originalExec": 38268,
+  "actualJoinChunk": "66614e",
+  "actualExit": 0,
+  "closedPort": 54355,
+  "closedTab": "486;second inventory confirmed",
+  "finalScreenshot": "run367-final-members-zh.jpg",
+  "finalScreenshotBytes": 215047,
+  "review": "personally viewed six exact member paths,234 declared bytes and independent original download;Chinese",
+  "additionalModelRequests": 2,
+  "additionalStreams": "accurate Sol200/EOF,allsettled,pairedcleanup passed",
+  "totalBatchModelRequests": 55,
+  "totalNormalEOF": 53,
+  "intentionalUserStops": 2,
+  "focusQualification": "transient transport retry-to-success focus not separately exercised"
+}

@@ -5,7 +5,7 @@ import {
   LOCAL_DIRECTORY_REFERENCE_MIME,
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
 } from "@opencorvus-ai/transport-protocol"
-import { createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup } from "solid-js"
+import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup } from "solid-js"
 import {
   captureApiAuthority,
   fetchResourceAsObjectUrl,
@@ -28,6 +28,9 @@ import { activeDirectory } from "../services/workspace"
 import { boardStore, selectedConversationDirectory } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { serverFileUrlPath } from "../utils/server-path"
+import { artifactExportBlob } from "../services/file-download"
+import { isZipArchive } from "../services/zip-archive"
+import { ZipPreview } from "./ZipPreview"
 
 const LazyPdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 
@@ -153,9 +156,22 @@ export function FilePart(props: {
     (mimeOf(props.part) === LOCAL_DIRECTORY_REFERENCE_MIME || mimeOf(props.part) === DIRECTORY_REFERENCE_MIME)
   const historicalText = () => userHistory() && url() && kind() === "other" &&
     isDecodableText(mimeOf(props.part), props.part.filename)
+  const zipSource = createMemo(() => {
+    if (!url() || !isZipArchive(mimeOf(props.part), name())) return undefined
+    const resource = { url: url(), filename: name(), mime: mimeOf(props.part) }
+    const authority = authed() ? captureApiAuthority() : undefined
+    boardStore.selectEpoch
+    return { read: (signal: AbortSignal) => artifactExportBlob(resource, { authority, signal }) }
+  })
 
   return (
     <Switch fallback={<FallbackDownload url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} />}>
+      <Match when={zipSource()}>{(source) => (
+        <div class="msg-zip-attachment">
+          <ZipPreview name={label()} source={source()} />
+          <OriginalFileDownload url={url()} name={name()} displayLabel={props.displayLabel} />
+        </div>
+      )}</Match>
       <Match when={folderReference()}>
         <FolderReference url={url()} name={name()} label={label()} stored={mimeOf(props.part) === DIRECTORY_REFERENCE_MIME} />
       </Match>
