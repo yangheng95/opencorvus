@@ -3209,6 +3209,7 @@
   "artifact.file.link_failed": "无法打开文档链接",
   "artifact.file.find": "查找文档",
   "artifact.file.find_query": "在 PDF 中查找",
+  "artifact.file.find_match_case": "区分大小写",
   "artifact.file.find_hint": "输入文字查找全部页面",
   "artifact.file.find_pending": "正在查找…",
   "artifact.file.find_empty": "未找到匹配内容",

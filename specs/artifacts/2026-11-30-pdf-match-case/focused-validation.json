@@ -1,0 +1,47 @@
+{
+  "status": "passed_real_desktop_three_entry_review",
+  "typecheck": {
+    "originalExec": 17478,
+    "actualJoin": "b646a5",
+    "actualExit": 0
+  },
+  "build": {
+    "originalExec": 26557,
+    "actualJoin": "8c4c3f",
+    "actualExit": 0,
+    "seconds": 73,
+    "mainAsset": "main-CK-ambXh.js"
+  },
+  "i18nCssDocs": {
+    "receipt": "407671",
+    "exit": 0,
+    "locales": 2,
+    "keys": 3475,
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "rendererSurface": {
+    "receipt": "55b0c8",
+    "exit": 0
+  },
+  "initialTypeCommand": {
+    "receipt": "d49b3e",
+    "exit": 1,
+    "root": "private command used absent package-local TypeScript entrypoint; reran existing package typecheck script successfully"
+  },
+  "realTask": {
+    "model": "openai/gpt-6.1-sol",
+    "messages": 4,
+    "completedTools": [
+      "glob",
+      "read"
+    ],
+    "inputBytes": 3710,
+    "literalCaseCounts": [
+      2,
+      2,
+      2
+    ]
+  }
+}

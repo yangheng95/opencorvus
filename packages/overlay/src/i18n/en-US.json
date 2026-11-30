@@ -3210,6 +3210,7 @@
   "artifact.file.link_failed": "Could not open the document link",
   "artifact.file.find": "Find in document",
   "artifact.file.find_query": "Find in PDF",
+  "artifact.file.find_match_case": "Match case",
   "artifact.file.find_hint": "Enter text to search all pages",
   "artifact.file.find_pending": "Searching…",
   "artifact.file.find_empty": "No matches found",

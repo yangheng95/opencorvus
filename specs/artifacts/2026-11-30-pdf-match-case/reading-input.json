@@ -1,0 +1,20 @@
+{
+  "status": "created_owned_manual_reading_input",
+  "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\memory-handoff-north\\case-sensitive-handoff-review.pdf",
+  "filename": "case-sensitive-handoff-review.pdf",
+  "bytes": 3710,
+  "fileIdentity": 12103424000241111,
+  "pages": 2,
+  "literalTokensPerPage": [
+    "INPUT_ERROR",
+    "input_error",
+    "Input_Error"
+  ],
+  "expectedDefaultMatches": 6,
+  "expectedEachCaseMatches": 2,
+  "text": [
+    "Technical handoff\nCase review / controlled reading document\nThis document is a manual product-review input.\nThe three symbols below are distinct literal identifiers.\nThey do not establish production behavior or an error outcome.\nError code\nINPUT_ERROR\nLog field\ninput_error\nDraft label\nInput_Error\nManual review input | 2026-11-30\n1 / 2\n",
+    "Technical handoff\nCase review / controlled reading document\nThis document is a manual product-review input.\nThe three symbols below are distinct literal identifiers.\nThey do not establish production behavior or an error outcome.\nCLI output\nINPUT_ERROR\nJSON property\ninput_error\nReview label\nInput_Error\nManual review input | 2026-11-30\n2 / 2\n"
+  ],
+  "meaning": "controlled review input, not business facts"
+}

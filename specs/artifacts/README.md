@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PDF查找大小写选项证据](2026-11-30-pdf-match-case/README.md)
 - [Excel原生汇总图表证据](2026-11-30-spreadsheet-native-charts/README.md)
 - [PPTX原生讲者备注证据](2026-11-30-presentation-native-notes/README.md)
 - [Markdown宽表阅读密度证据](2026-11-30-markdown-table-density/README.md)

@@ -1,0 +1,27 @@
+{
+  "status": "protected",
+  "priorHead": "aee2d8f4d072da608508f42855dc27376d593172",
+  "priorDeliveryReceipt": "9775a3",
+  "priorPushOriginal": 65349,
+  "priorPushJoin": "1e6480",
+  "priorPushExit": 0,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "oldMessages": [
+    53,
+    113,
+    46,
+    34
+  ],
+  "memoryRows": 30,
+  "memoryRevision": 123,
+  "memoryTokens": 9882,
+  "memoryStatus": "idle",
+  "memoryPending": 0,
+  "memoryDropped": 0,
+  "nativeDownloads": 22,
+  "canonicalResources": 25,
+  "referencePDFs": 2,
+  "historicalStatusRows": 177
+}

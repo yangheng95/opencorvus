@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [PDF查找大小写选项](records/2026-11/2026-11-30-pdf-match-case.md)
 - [Excel原生汇总图表](records/2026-11/2026-11-30-spreadsheet-native-charts.md)
 - [PPTX原生讲者备注](records/2026-11/2026-11-30-presentation-native-notes.md)
 - [Markdown宽表阅读密度](records/2026-11/2026-11-30-markdown-table-density.md)

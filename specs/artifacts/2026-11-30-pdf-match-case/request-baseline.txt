@@ -1,0 +1,1 @@
+请只读本项目新增的 case-sensitive-handoff-review.pdf。这是人工校对阅读输入，不是生产业务事实。请按两页原文分别列出三个符号及对应标签，精确保留大小写；再说明 INPUT_ERROR、input_error、Input_Error 在文档中各出现几次。只依据该PDF，不运行程序或测试、不改写文件、不制作新文件、不委派、不创建执行任务或启动草稿。

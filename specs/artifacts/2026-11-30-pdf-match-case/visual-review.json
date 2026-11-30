@@ -1,0 +1,43 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run311-task-start-stable.jpg",
+    "run311-source-initial.jpg",
+    "run311-case-insensitive-six-matches.jpg"
+  ],
+  "candidate": [
+    "run312-default-six-matches.jpg",
+    "run312-upper-case-two-matches.jpg",
+    "run312-upper-case-page2.jpg",
+    "run312-lower-case-two-matches.jpg",
+    "run312-mixed-case-two-matches.jpg",
+    "run312-keyboard-restored-six.jpg",
+    "run312-reopen-retains-option.jpg",
+    "run312-english-case-sidebar.jpg",
+    "run312-english-enter-wrapped.jpg",
+    "run312-independent-attachment-sidebar.jpg",
+    "run312-independent-exact-highlights.jpg",
+    "run312-source-switch-resets-option-stable.jpg",
+    "run312-artifact-expanded-case-keyboard.jpg",
+    "run312-artifact-expanded-case-label-stable.jpg"
+  ],
+  "excludedPrivateFrames": {
+    "run311-task-start.jpg": "composer transition",
+    "run312-source-switch-resets-option.jpg": "find bar before repaint",
+    "run312-artifact-expanded-case.jpg": "inline after initial mouse action, not expanded acceptance",
+    "run312-artifact-expanded-before-keyboard.jpg": "supplemental unselected view",
+    "run312-artifact-expanded-case-label-click.jpg": "query recalculation pending"
+  },
+  "observations": [
+    "Default INPUT_ERROR six matches; each exact-case spelling yields two corresponding literal highlights in sidebar and attachment.",
+    "Next match and Enter cross pages; English wrapped count and complete narrow sidebar controls personally viewed. Space returns to six results.",
+    "Same document close/reopen retains selection with cleared query. PDF to original CSV to PDF resets file reader to first page, blank query, default case option; separate attachment state retained.",
+    "Two real readers show independent lower/upper queries and corresponding highlights.",
+    "Existing artifact expanded preview N01 has one actual match; native keyboard and visible-label mouse toggles work. This artifact does not contain three case variants, so its single result is not claimed as six-to-two semantic proof."
+  ],
+  "limits": [
+    "Desktop only; no UI automated test or Microsoft PDF client fidelity claim.",
+    "Two initial mouse attempts dismissed the expanded surface; exact input-geometry cause unproven. Visible label and keyboard subsequently passed without product patch.",
+    "Actual source input retained as third protected manual reference, not business facts."
+  ]
+}

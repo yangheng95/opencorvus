@@ -10,6 +10,7 @@ import { externalUrl } from "../utils/external-url"
 import { PDF_MIN_ZOOM, PDF_MAX_ZOOM, PdfDestinationError, pdfDestinationView, pdfFitZoom } from "../utils/pdf-destination"
 import { pdfMatchRange } from "../utils/pdf-match-range"
 import { Button } from "./ui/Button"
+import { Checkbox } from "./ui/Checkbox"
 import { Feedback } from "./ui/Feedback"
 import { TextField } from "./ui/TextField"
 
@@ -44,6 +45,7 @@ export function PdfPreview(props: {
   const [passwordEmpty, setPasswordEmpty] = createSignal(false)
   const [findOpen, setFindOpen] = createSignal(false)
   const [findQuery, setFindQuery] = createSignal("")
+  const [findCaseSensitive, setFindCaseSensitive] = createSignal(false)
   const [findState, setFindState] = createSignal(FindState.FOUND)
   const [findCount, setFindCount] = createSignal({ current: 0, total: 0 })
   const [findError, setFindError] = createSignal<unknown>()
@@ -209,7 +211,7 @@ export function PdfPreview(props: {
     revealFindMatch = Boolean(value)
     target.events.dispatch("find", {
       source: target.controller, type: again ? "again" : "", query: value,
-      caseSensitive: false, entireWord: false, highlightAll: true,
+      caseSensitive: findCaseSensitive(), entireWord: false, highlightAll: true,
       findPrevious: previous, matchDiacritics: false,
     })
   }
@@ -254,6 +256,7 @@ export function PdfPreview(props: {
     const loaded = currentDocument()
     setFindQuery("")
     setFindOpen(false)
+    setFindCaseSensitive(false)
     setFindState(FindState.FOUND)
     setFindCount({ current: 0, total: 0 })
     setFindError(undefined)
@@ -834,6 +837,10 @@ export function PdfPreview(props: {
                     find(findQuery(), true, event.shiftKey)
                   }} />
               </TextField.Root>
+              <Checkbox checked={findCaseSensitive()} onChange={value => {
+                setFindCaseSensitive(value)
+                if (findQuery()) find(findQuery())
+              }}>{t("artifact.file.find_match_case")}</Checkbox>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
                 onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}

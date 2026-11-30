@@ -1,0 +1,202 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 596
+    },
+    {
+      "name": "create-reading-input.py",
+      "bytes": 2514
+    },
+    {
+      "name": "reading-input.json",
+      "bytes": 1318
+    },
+    {
+      "name": "case-sensitive-handoff-review.pdf",
+      "bytes": 3710
+    },
+    {
+      "name": "input-page-1.png",
+      "bytes": 44285
+    },
+    {
+      "name": "input-page-2.png",
+      "bytes": 45712
+    },
+    {
+      "name": "request-baseline.txt",
+      "bytes": 424
+    },
+    {
+      "name": "run311-baseline-facts.json",
+      "bytes": 763
+    },
+    {
+      "name": "run312-before-ui-facts.json",
+      "bytes": 632
+    },
+    {
+      "name": "run312-final-facts.json",
+      "bytes": 844
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1009
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2484
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1043
+    },
+    {
+      "name": "facts-run312.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run312.json",
+      "bytes": 14650
+    },
+    {
+      "name": "reference-facts-run312.json",
+      "bytes": 2529
+    },
+    {
+      "name": "overlay-build.txt",
+      "bytes": 55282
+    },
+    {
+      "name": "overlay-typecheck.txt",
+      "bytes": 16
+    },
+    {
+      "name": "overlay-typecheck-initial-path-error.txt",
+      "bytes": 725
+    },
+    {
+      "name": "check-baseline.py",
+      "bytes": 5132
+    },
+    {
+      "name": "check-final.py",
+      "bytes": 4808
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 10415
+    },
+    {
+      "name": "stream-facts-run311.json",
+      "bytes": 1813
+    },
+    {
+      "name": "run311-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run311-tab-retired.json",
+      "bytes": 99
+    },
+    {
+      "name": "stream-facts-run312.json",
+      "bytes": 977
+    },
+    {
+      "name": "run312-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run312-tab-retired.json",
+      "bytes": 135
+    },
+    {
+      "name": "run311-task-start-stable.jpg",
+      "bytes": 113881
+    },
+    {
+      "name": "run311-source-initial.jpg",
+      "bytes": 164803
+    },
+    {
+      "name": "run311-case-insensitive-six-matches.jpg",
+      "bytes": 169068
+    },
+    {
+      "name": "run312-default-six-matches.jpg",
+      "bytes": 169705
+    },
+    {
+      "name": "run312-upper-case-two-matches.jpg",
+      "bytes": 168885
+    },
+    {
+      "name": "run312-upper-case-page2.jpg",
+      "bytes": 169065
+    },
+    {
+      "name": "run312-lower-case-two-matches.jpg",
+      "bytes": 169948
+    },
+    {
+      "name": "run312-mixed-case-two-matches.jpg",
+      "bytes": 169946
+    },
+    {
+      "name": "run312-keyboard-restored-six.jpg",
+      "bytes": 168774
+    },
+    {
+      "name": "run312-reopen-retains-option.jpg",
+      "bytes": 170140
+    },
+    {
+      "name": "run312-english-case-sidebar.jpg",
+      "bytes": 172663
+    },
+    {
+      "name": "run312-english-enter-wrapped.jpg",
+      "bytes": 172815
+    },
+    {
+      "name": "run312-independent-attachment-sidebar.jpg",
+      "bytes": 169889
+    },
+    {
+      "name": "run312-independent-exact-highlights.jpg",
+      "bytes": 165222
+    },
+    {
+      "name": "run312-source-switch-resets-option-stable.jpg",
+      "bytes": 146602
+    },
+    {
+      "name": "run312-artifact-expanded-case-keyboard.jpg",
+      "bytes": 153174
+    },
+    {
+      "name": "run312-artifact-expanded-case-label-stable.jpg",
+      "bytes": 153174
+    }
+  ],
+  "bytes": 2977719,
+  "identity": "each member compared directly with original scratch bytes"
+}

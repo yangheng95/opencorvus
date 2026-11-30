@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "memoryRows": 30,
+  "memory": {
+    "revision": 124,
+    "tokenCount": 9608,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "servedResources": [
+    {
+      "filename": "main-CK-ambXh.js",
+      "bytes": 2675765,
+      "identity": "exact Node build original bytes"
+    },
+    {
+      "filename": "PdfPreview-OgqtJy6H.js",
+      "bytes": 582887,
+      "identity": "exact Node build original bytes"
+    }
+  ],
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

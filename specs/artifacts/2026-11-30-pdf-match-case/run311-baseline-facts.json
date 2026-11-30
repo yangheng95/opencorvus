@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "sessionID": "ses_h90mwdhNeXWt3obS4kV1",
+  "messages": 4,
+  "completedTools": 2,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34
+  ],
+  "oldArtifacts": 4,
+  "oldCanonicalResources": 25,
+  "oldNativeDownloads": 22,
+  "inputBytes": 3710,
+  "inputIdentity": "exact owned file ID and original bytes",
+  "memoryRows": 30,
+  "unchangedOtherMemoryRows": 28,
+  "memory": {
+    "revision": 124,
+    "tokenCount": 9608,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": "original128 plus this natural input, now129",
+  "streams": 6,
+  "visual": "Native sidebar INPUT_ERROR query shows six results and all three original case variants highlighted; no case selection"
+}
