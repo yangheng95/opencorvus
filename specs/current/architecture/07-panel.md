@@ -337,6 +337,16 @@ the Tool observed-byte precondition. This extraction preserves the GUI's existin
 resource-identity/byte algorithm and response shape. Tool read receipts remain
 Session-scoped runtime facts; they do not create another persisted editor baseline
 or change the GUI's cross-process save ownership.
+Existing source bytes entering Edit, text Write, and ApplyPatch update/move
+operations use the shared fixed strict UTF-8 decoder before text replacement,
+overwrite or before-comparison publication. A UTF-8 BOM remains original text;
+literal U+FFFD is valid. Unsupported or malformed source bytes return
+TextDecodingError / INVALID_TEXT_ENCODING with encoding utf-8 before mutation.
+An observed raw-byte revision, including one naturally recorded by attachment
+copy, does not establish text encoding. Original attachment copy, new string
+encoding, pure deletion and committed-byte/formatter receipts retain their
+existing contracts. Public Patch byte readers use the same decoder; batched
+updates validate their source records during preparation before writing files.
 Valid replacement characters, BOM, empty content and line separators retain
 their original text. Dedicated image/PDF previews and existing extension/MIME
 classifications keep their contracts; no alternate encoding is guessed.

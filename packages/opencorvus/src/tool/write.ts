@@ -14,6 +14,7 @@ import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import type { FileDiff } from "../snapshot/types"
 import { Format } from "../format"
+import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 export const WriteTool = Tool.define("write", {
   description: DESCRIPTION,
@@ -70,7 +71,7 @@ export const WriteTool = Tool.define("write", {
       } else {
         const beforeBytes = exists ? await files.readFile(filepath) : Buffer.alloc(0)
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
-        const contentOld = beforeBytes.toString("utf8")
+        const contentOld = decodeUtf8Text(beforeBytes)
 
         await files.mkdir(path.dirname(filepath), { recursive: true })
         await files.writeFile(filepath, params.content)

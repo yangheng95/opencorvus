@@ -1,0 +1,437 @@
+{
+  "members": [
+    {
+      "name": "run358-task-started-stable-zh.jpg",
+      "bytes": 129829
+    },
+    {
+      "name": "run358-patch-encoding-error-zh.jpg",
+      "bytes": 158662
+    },
+    {
+      "name": "run358-task-complete-zh.jpg",
+      "bytes": 174837
+    },
+    {
+      "name": "run358-delivery-utf16le-preview-zh.jpg",
+      "bytes": 129574
+    },
+    {
+      "name": "run358-delivery-utf16be-stable-zh.jpg",
+      "bytes": 129621
+    },
+    {
+      "name": "run358-delivery-report-zh.jpg",
+      "bytes": 119480
+    },
+    {
+      "name": "baseline-patch-observation.json",
+      "bytes": 9283
+    },
+    {
+      "name": "baseline-attachment-mutation-observation.json",
+      "bytes": 4778
+    },
+    {
+      "name": "observe-patch-encoding.ts",
+      "bytes": 3590
+    },
+    {
+      "name": "observe-attachment-mutation.ts",
+      "bytes": 3972
+    },
+    {
+      "name": "mutation-project-input.json",
+      "bytes": 2024
+    },
+    {
+      "name": "mutation-project.json",
+      "bytes": 2518
+    },
+    {
+      "name": "submitted-prompt.txt",
+      "bytes": 881
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 340
+    },
+    {
+      "name": "served-build-facts.json",
+      "bytes": 145
+    },
+    {
+      "name": "model-project-files.json",
+      "bytes": 1018
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 424
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1813
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 418
+    },
+    {
+      "name": "protected.log",
+      "bytes": 2993
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 5328
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 585
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 910
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 342
+    },
+    {
+      "name": "run358-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run358-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "stream-facts-run358.json",
+      "bytes": 5577
+    },
+    {
+      "name": "check-independent.py",
+      "bytes": 4028
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1683
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 6479
+    },
+    {
+      "name": "baseline-patch-observation/malformed-utf8.after",
+      "bytes": 19
+    },
+    {
+      "name": "baseline-patch-observation/malformed-utf8.before",
+      "bytes": 4
+    },
+    {
+      "name": "baseline-patch-observation/utf16be.after",
+      "bytes": 31
+    },
+    {
+      "name": "baseline-patch-observation/utf16be.before",
+      "bytes": 14
+    },
+    {
+      "name": "baseline-patch-observation/utf16le.after",
+      "bytes": 32
+    },
+    {
+      "name": "baseline-patch-observation/utf16le.before",
+      "bytes": 14
+    },
+    {
+      "name": "baseline-patch-observation/valid-utf8.after",
+      "bytes": 29
+    },
+    {
+      "name": "baseline-patch-observation/valid-utf8.before",
+      "bytes": 16
+    },
+    {
+      "name": "baseline-attachment-mutation-observation/edit.after",
+      "bytes": 18
+    },
+    {
+      "name": "baseline-attachment-mutation-observation/edit.before",
+      "bytes": 14
+    },
+    {
+      "name": "baseline-attachment-mutation-observation/write.after",
+      "bytes": 6
+    },
+    {
+      "name": "baseline-attachment-mutation-observation/write.before",
+      "bytes": 14
+    },
+    {
+      "name": "original-inputs/交接 UTF-16BE.txt",
+      "bytes": 54
+    },
+    {
+      "name": "original-inputs/交接 UTF-16LE.txt",
+      "bytes": 54
+    },
+    {
+      "name": "original-inputs/交接 UTF-8 BOM.txt",
+      "bytes": 52
+    },
+    {
+      "name": "original-inputs/交接 UTF-8.txt",
+      "bytes": 49
+    },
+    {
+      "name": "independent-cli-accepted/report.json",
+      "bytes": 20081
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16BE 0.txt",
+      "bytes": 2
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16BE 1.txt",
+      "bytes": 10
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16BE 2.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16BE 3.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16BE 4.txt",
+      "bytes": 10
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16LE 0.txt",
+      "bytes": 2
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16LE 1.txt",
+      "bytes": 10
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16LE 2.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16LE 3.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/UTF-16LE 4.txt",
+      "bytes": 10
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 0.txt",
+      "bytes": 0
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 1.txt",
+      "bytes": 10
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 2.txt",
+      "bytes": 13
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 3.txt",
+      "bytes": 17
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 4.txt",
+      "bytes": 8
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 BOM 0.txt",
+      "bytes": 3
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 BOM 1.txt",
+      "bytes": 13
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 BOM 2.txt",
+      "bytes": 16
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 BOM 3.txt",
+      "bytes": 20
+    },
+    {
+      "name": "independent-cli-accepted/UTF-8 BOM 4.txt",
+      "bytes": 11
+    },
+    {
+      "name": "independent-cli-accepted/错误 0.txt",
+      "bytes": 1
+    },
+    {
+      "name": "independent-cli-accepted/错误 1.txt",
+      "bytes": 5
+    },
+    {
+      "name": "independent-cli-accepted/错误 2.txt",
+      "bytes": 3
+    },
+    {
+      "name": "independent-cli-accepted/错误 3.txt",
+      "bytes": 3
+    },
+    {
+      "name": "independent-cli-accepted/错误 4.txt",
+      "bytes": 4
+    },
+    {
+      "name": "independent-cli-accepted/错误 5.txt",
+      "bytes": 4
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16BE 0.txt",
+      "bytes": 34
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16BE 1.txt",
+      "bytes": 46
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16BE 2.txt",
+      "bytes": 48
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16BE 3.txt",
+      "bytes": 48
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16BE 4.txt",
+      "bytes": 42
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16LE 0.txt",
+      "bytes": 34
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16LE 1.txt",
+      "bytes": 46
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16LE 2.txt",
+      "bytes": 48
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16LE 3.txt",
+      "bytes": 48
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-16LE 4.txt",
+      "bytes": 42
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 0.txt",
+      "bytes": 31
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 1.txt",
+      "bytes": 43
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 2.txt",
+      "bytes": 44
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 3.txt",
+      "bytes": 48
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 4.txt",
+      "bytes": 39
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 BOM 0.txt",
+      "bytes": 34
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 BOM 1.txt",
+      "bytes": 46
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 BOM 2.txt",
+      "bytes": 47
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 BOM 3.txt",
+      "bytes": 51
+    },
+    {
+      "name": "independent-cli-accepted/out/UTF-8 BOM 4.txt",
+      "bytes": 42
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 202
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 45
+    },
+    {
+      "name": "model-project-after/append_handoff.py",
+      "bytes": 2596
+    },
+    {
+      "name": "model-project-after/data/交接 UTF-16BE.txt",
+      "bytes": 54
+    },
+    {
+      "name": "model-project-after/data/交接 UTF-16LE.txt",
+      "bytes": 54
+    },
+    {
+      "name": "model-project-after/data/交接 UTF-8 BOM.txt",
+      "bytes": 52
+    },
+    {
+      "name": "model-project-after/data/交接 UTF-8.txt",
+      "bytes": 49
+    },
+    {
+      "name": "model-project-after/outgoing/交接 UTF-16BE.txt",
+      "bytes": 86
+    },
+    {
+      "name": "model-project-after/outgoing/交接 UTF-16LE.txt",
+      "bytes": 86
+    },
+    {
+      "name": "model-project-after/outgoing/交接 UTF-8 BOM.txt",
+      "bytes": 83
+    },
+    {
+      "name": "model-project-after/outgoing/交接 UTF-8.txt",
+      "bytes": 80
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 3733
+    },
+    {
+      "name": "model-project-after/reports/交接 追加.json",
+      "bytes": 8495
+    },
+    {
+      "name": "model-project-after/test_append_handoff.py",
+      "bytes": 7032
+    },
+    {
+      "name": "model-project-after/working/交接 UTF-16LE.txt",
+      "bytes": 86
+    }
+  ],
+  "bytes": 947634
+}

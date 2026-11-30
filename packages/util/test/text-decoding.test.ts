@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { decodeText, TextDecodingError } from "../src/text-decoding"
+import { decodeText, decodeUtf8Text, TextDecodingError } from "../src/text-decoding"
 
 describe("original text decoding", () => {
   const text = "原文核对788\r\n中文与😀应完整显示。\r\n"
@@ -81,4 +81,21 @@ describe("original text decoding", () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8].map((maxBytes) => decodeText(bytes, "text/plain; charset=utf-16le", { maxBytes })))
       .toEqual(["", "A", "A", "A", "A", "A😀", "A😀", "A😀Z"])
   })
+})
+
+describe("UTF-8 mutation source decoding", () => {
+  test("retains the full original BOM, literal replacement character, emoji and line endings", () => {
+    const text = "\ufeffA�😀\r\n中文\r尾\n\0"
+    expect(decodeUtf8Text(new TextEncoder().encode(text))).toBe(text)
+    expect(decodeUtf8Text(new Uint8Array())).toBe("")
+  })
+
+  for (const bytes of [[0xff, 0xfe, 0x41, 0], [0xfe, 0xff, 0, 0x41], [0xe4, 0xb8], [0xed, 0xa0, 0x80]]) {
+    test(`returns the explicit UTF-8 error for original bytes ${bytes.join(",")}`, () => {
+      let failure: unknown
+      try { decodeUtf8Text(Uint8Array.from(bytes)) } catch (error) { failure = error }
+      expect(failure).toBeInstanceOf(TextDecodingError)
+      expect(failure).toMatchObject({ code: "INVALID_TEXT_ENCODING", encoding: "utf-8" })
+    })
+  }
 })

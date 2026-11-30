@@ -22,7 +22,19 @@ export function decodeText(
     : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be"
     : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? "utf-8"
     : undefined
-  let encoding = bom ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8"
+  return decodeBytes(bytes, bom ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8", options)
+}
+
+/** Read a UTF-8 mutation source exactly, retaining its BOM and rejecting lossy decoding. */
+export function decodeUtf8Text(bytes: Uint8Array): string {
+  return decodeBytes(bytes, "utf-8", { ignoreBOM: true })
+}
+
+function decodeBytes(
+  bytes: Uint8Array,
+  encoding: string,
+  options: { maxBytes?: number; fatal?: boolean; ignoreBOM?: boolean },
+): string {
   try {
     const decoder = new TextDecoder(encoding, { fatal: options.fatal ?? true, ignoreBOM: options.ignoreBOM ?? false })
     encoding = decoder.encoding

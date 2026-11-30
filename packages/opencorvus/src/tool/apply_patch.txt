@@ -1,5 +1,7 @@
 Use the `apply_patch` tool to edit files. Your patch language is a stripped‑down, file‑oriented diff format designed to be easy to parse and safe to apply. You can think of it as a high‑level envelope:
 
+Update File and Move to operations require complete valid UTF-8 source bytes. The source's initial UTF-8 BOM is retained in its decoded text; unsupported or malformed source bytes return TextDecodingError (INVALID_TEXT_ENCODING) before applying the patch.
+
 *** Begin Patch
 [ one or more file sections ]
 *** End Patch

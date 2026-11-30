@@ -18,6 +18,7 @@ import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-d
 import { Patch } from "../patch"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
+import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n")
@@ -88,7 +89,7 @@ export const EditTool = Tool.define("edit", {
       if (stats.isDirectory()) throw new Error(`Path is a directory, not a file: ${filePath}`)
       const beforeBytes = await files.readFile(filePath)
       FileTime.assert(ctx.sessionID, filePath, beforeBytes)
-      contentOld = beforeBytes.toString("utf8")
+      contentOld = decodeUtf8Text(beforeBytes)
       const ending = detectLineEnding(contentOld)
       const old = convertToLineEnding(normalizeLineEndings(params.oldString), ending)
       const next = convertToLineEnding(normalizeLineEndings(params.newString), ending)

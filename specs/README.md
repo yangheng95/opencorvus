@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [文本变更工具编码完整性调查](records/2026-11/2026-11-30-unicode-tool-integrity.md)
 - [UTF-16只读阅读与原件下载](records/2026-11/2026-11-30-unicode-project-reading.md)
 - [日历真实交付与时间线显示时区](records/2026-11/2026-11-30-calendar-file-delivery.md)
 - [逐次审阅保留汇总限制原因](records/2026-11/2026-11-30-created-file-review.md)

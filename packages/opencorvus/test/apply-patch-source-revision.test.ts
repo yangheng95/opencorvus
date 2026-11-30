@@ -12,6 +12,7 @@ import { Filesystem } from "@/util/filesystem"
 import { Bus } from "@/bus"
 import { File } from "@/file"
 import { FileWatcher } from "@/file/watcher"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Session } from "@/session"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
@@ -23,6 +24,49 @@ afterAll(resetMemoryDatabase)
 const before = "状态：待复核\n交接正文\n"
 const after = "状态：已复核\n交接正文\n"
 const external = before + "外部同事新补充：单据已收到\n"
+
+for (const task of [false, true]) {
+  test(`text mutations return explicit encoding errors for exact attachment copies (${task ? "Task native" : "conversation"})`, async () => {
+    await scope(async (directory, ctx) => {
+      const le = Buffer.from("\ufeffA\r\nB\r\n", "utf16le")
+      const inputs = [le, Buffer.from(le).swap16(), Buffer.from([0xe4, 0xb8]), Buffer.from([0xed, 0xa0, 0x80]),
+        Buffer.concat([Buffer.from("A".repeat(4200)), Buffer.from([0xff])])]
+      const writer = await WriteTool.init(), editor = await EditTool.init(), patcher = await ApplyPatchTool.init()
+      for (const [index, bytes] of inputs.entries()) {
+        const source = await AttachmentStore.write(Instance.project.id, bytes, "application/octet-stream", `原件 ${index}.txt`)
+        for (const mode of ["edit", "write", "update", "move"] as const) {
+          const name = `encoding-${index}-${mode}.txt`, filePath = path.join(directory, name)
+          await writer.execute({ filePath, attachmentUrl: source.url }, ctx)
+          const result = await (mode === "edit"
+            ? editor.execute({ filePath, oldString: "A", newString: "C" }, ctx)
+            : mode === "write" ? writer.execute({ filePath, content: "新正文\n" }, ctx)
+            : patcher.execute({ patchText: patch(`*** Update File: ${name}\n${mode === "move" ? `*** Move to: moved-${index}.txt\n` : ""}@@\n+追加核对`) }, ctx))
+            .catch((error) => error)
+          expect(result).toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8" })
+          expect(await fs.readFile(filePath)).toEqual(bytes)
+        }
+      }
+    }, task)
+  })
+
+  test(`UTF-8 mutations retain original BOM and literal Unicode in complete comparisons (${task ? "Task native" : "conversation"})`, async () => {
+    await scope(async (directory, ctx) => {
+      const filePath = path.join(directory, "unicode.txt"), original = "\ufeffA�😀\r\nB\r\n"
+      const source = await AttachmentStore.write(Instance.project.id, Buffer.from(original), "text/plain", "原文.txt")
+      const writer = await WriteTool.init()
+      await writer.execute({ filePath, attachmentUrl: source.url }, ctx)
+      const edited = await (await EditTool.init()).execute({ filePath, oldString: "A", newString: "C" }, ctx)
+      const changed = original.replace("A", "C")
+      expect(edited.metadata.filediff).toMatchObject({ before: original, after: changed })
+      expect(await fs.readFile(filePath)).toEqual(Buffer.from(changed))
+      const written = await writer.execute({ filePath, content: original }, ctx)
+      expect(written.metadata.filediff).toMatchObject({ before: changed, after: original })
+      const updated = await (await ApplyPatchTool.init()).execute({ patchText: patch("*** Update File: unicode.txt\n@@\n+追加核对") }, ctx)
+      expect(updated.metadata.files).toMatchObject([{ before: original, after: original + "追加核对\n" }])
+      expect(await fs.readFile(filePath)).toEqual(Buffer.from(original + "追加核对\n"))
+    }, task)
+  })
+}
 
 async function context(directory: string): Promise<Tool.Context> {
   const session = await Session.create({ kind: "assistant", title: "Patch source revision" })

@@ -13,6 +13,7 @@ import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { FileTime } from "../file/time"
+import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 const PatchParams = z.object({
   patchText: z.string().describe("The full patch text that describes all changes to be made"),
@@ -85,7 +86,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
 
           const oldBytes = await taskFileHost.readFile(filePath)
-          const oldContent = oldBytes.toString("utf-8")
+          const oldContent = decodeUtf8Text(oldBytes)
           let newContent = oldContent
 
           // Apply the update chunks to get new content

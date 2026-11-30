@@ -4,6 +4,7 @@ import * as fs from "fs/promises"
 import { readFileSync } from "fs"
 import { Log } from "../util/log"
 import { FileWriteConflictError } from "../file/content-revision"
+import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 export namespace Patch {
   const log = Log.create({ service: "patch" })
@@ -349,14 +350,14 @@ export namespace Patch {
 
   export function deriveNewContentsFromChunks(filePath: string, chunks: UpdateFileChunk[]): ApplyPatchFileUpdate {
     // Read original file content
-    let originalContent: string
+    let originalBytes: Buffer
     try {
-      originalContent = readFileSync(filePath, "utf-8")
+      originalBytes = readFileSync(filePath)
     } catch (error) {
       throw new Error(`Failed to read file ${filePath}: ${error}`)
     }
 
-    return deriveNewContentsFromContent(filePath, originalContent, chunks)
+    return deriveNewContentsFromContent(filePath, decodeUtf8Text(originalBytes), chunks)
   }
 
   export function deriveNewContentsFromContent(
@@ -570,14 +571,20 @@ export namespace Patch {
     const added: string[] = []
     const modified: string[] = []
     const deleted: string[] = []
-    const originalBytes = new Map<string, Buffer>()
+    const originals = new Map<string, { bytes: Buffer; content?: string }>()
 
     for (const hunk of hunks) {
       if (hunk.type === "add") await assertNewFileTargetDoesNotExist(hunk.path, "Add File")
-      else originalBytes.set(hunk.path, await fs.readFile(hunk.path))
+      else originals.set(hunk.path, { bytes: await fs.readFile(hunk.path) })
       if (hunk.type === "update" && hunk.move_path) {
         await assertNewFileTargetDoesNotExist(hunk.move_path, "Move to")
       }
+    }
+
+    for (const hunk of hunks) {
+      if (hunk.type !== "update") continue
+      const source = originals.get(hunk.path)!
+      source.content ??= decodeUtf8Text(source.bytes)
     }
 
     for (const hunk of hunks) {
@@ -595,15 +602,16 @@ export namespace Patch {
           break
 
         case "delete":
-          await assertFileContentsUnchanged(hunk.path, originalBytes.get(hunk.path)!)
+          await assertFileContentsUnchanged(hunk.path, originals.get(hunk.path)!.bytes)
           await fs.unlink(hunk.path)
           deleted.push(hunk.path)
           log.info(`Deleted file: ${hunk.path}`)
           break
 
         case "update":
-          const sourceBytes = originalBytes.get(hunk.path)!
-          const fileUpdate = deriveNewContentsFromContent(hunk.path, sourceBytes.toString("utf-8"), hunk.chunks)
+          const source = originals.get(hunk.path)!
+          const sourceBytes = source.bytes
+          const fileUpdate = deriveNewContentsFromContent(hunk.path, source.content!, hunk.chunks)
 
           if (hunk.move_path) {
             // Handle file move
