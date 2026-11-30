@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [启动布局就绪与失败恢复证据](2026-12-01-startup-style-readiness/README.md)
 - [制表符表格交付阅读证据](2026-12-01-tsv-delivery-reading/README.md)
 - [大 ZIP 成员定位与阅读证据](2026-12-01-zip-member-navigation/README.md)
 - [ZIP 成员查看、完整诊断与中断续做证据](2026-12-01-archive-resume-delivery/README.md)

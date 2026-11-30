@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [启动布局就绪与失败恢复调查](records/2026-12/2026-12-01-startup-style-readiness.md)
 - [制表符表格交付阅读调查](records/2026-12/2026-12-01-tsv-delivery-reading.md)
 - [大 ZIP 成员定位与阅读调查](records/2026-12/2026-12-01-zip-member-navigation.md)
 - [ZIP 成员查看、完整诊断与中断续做](records/2026-12/2026-12-01-archive-resume-delivery.md)

@@ -6,7 +6,7 @@
 import "@fontsource-variable/geist/index.css"
 import "@fontsource-variable/noto-sans-sc/index.css"
 import "@fontsource-variable/jetbrains-mono/index.css"
-import { insert, render } from "solid-js/web"
+import { insert } from "solid-js/web"
 import {
   batch,
   createRoot,
@@ -3642,12 +3642,29 @@ const startup = (window as Window & { __opencorvusStartup?: { ready: Promise<voi
   .__opencorvusStartup
 if (!startup) throw new Error("Overlay startup lifecycle contract is missing from index.html")
 await startup.ready
-disposers.push(startComposerDraftStorage())
-// The static loading surface is present before this module is evaluated so the
-// native window never exposes an empty WebView. Solid appends to its host, so
-// remove that one pre-mount child before the application takes ownership.
-overlayAppHost.replaceChildren()
-disposers.push(render(() => <OverlayRoot />, overlayAppHost))
+const startupSurface = overlayAppHost.firstElementChild
+if (!startupSurface) throw new Error("Overlay startup surface is missing before application mount")
+try {
+  disposers.push(startComposerDraftStorage())
+  overlayAppHost.replaceChildren()
+  // Register ownership before constructing components: render() cannot return
+  // its disposer when the initial component tree throws.
+  createRoot((dispose) => {
+    disposers.push(() => {
+      dispose()
+      overlayAppHost.replaceChildren()
+    })
+    insert(overlayAppHost, <OverlayRoot />)
+  })
+} catch (error) {
+  try {
+    runModuleTeardown()
+  } catch (cleanupError) {
+    console.error("[overlay-startup] failed to clean up the initial mount", cleanupError)
+  }
+  overlayAppHost.replaceChildren(startupSurface)
+  throw error
+}
 startup.mounted()
 await firstPaintedFrame()
 await showOverlayWindow()

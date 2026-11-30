@@ -147,6 +147,11 @@ mounts, retaining the original diagnostic and a page reload action. Native
 environment preparation failures keep their existing native retry command.
 One startup lifecycle hands readiness and listener disposal to the renderer;
 pre-catalog error reporting does not query unavailable translations.
+Initial application mounting registers its Solid root disposer before constructing
+components. A failed initial tree releases that root and the existing module
+listeners, restores the same static startup surface, and rethrows the original
+error to its startup owner. Its original reload action remains usable; successful
+mounting alone hands error ownership to the running application.
 
 Provider rows display model counts, summaries, complete ID tooltips and model-ID
 search from the same public catalog used by model selection, through the existing

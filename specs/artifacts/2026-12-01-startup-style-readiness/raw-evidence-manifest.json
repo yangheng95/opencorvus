@@ -1,0 +1,183 @@
+{
+  "format": 1,
+  "identity": "complete original artifact bytes compared with frozen local files and Git;no mutable source hash gates",
+  "members": [
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 387
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 896
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 360
+    },
+    {
+      "name": "readback-project.json",
+      "bytes": 1252
+    },
+    {
+      "name": "readback-facts.json",
+      "bytes": 1407
+    },
+    {
+      "name": "readback-result.json",
+      "bytes": 435
+    },
+    {
+      "name": "submitted-readback-prompt.txt",
+      "bytes": 439
+    },
+    {
+      "name": "freeze-readback.py",
+      "bytes": 4074
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1866
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1155
+    },
+    {
+      "name": "build-ownership-retirement.json",
+      "bytes": 396
+    },
+    {
+      "name": "manual-fault-ownership.json",
+      "bytes": 339
+    },
+    {
+      "name": "owned-shared-build.css.original",
+      "bytes": 144112
+    },
+    {
+      "name": "run375-build-resources.json",
+      "bytes": 803
+    },
+    {
+      "name": "run375-cold-console.json",
+      "bytes": 2
+    },
+    {
+      "name": "run375-cold-layout-observation.json",
+      "bytes": 468
+    },
+    {
+      "name": "run376-frozen-dependency-observation.json",
+      "bytes": 259
+    },
+    {
+      "name": "run376-mount-failure-console.json",
+      "bytes": 1047
+    },
+    {
+      "name": "run376-mount-failure-dom-observation.json",
+      "bytes": 94
+    },
+    {
+      "name": "run377-frozen-dependency-observation.json",
+      "bytes": 259
+    },
+    {
+      "name": "run377-original-mount-error.json",
+      "bytes": 1047
+    },
+    {
+      "name": "run378-restored-resource-facts.json",
+      "bytes": 747
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55560
+    },
+    {
+      "name": "candidate-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "renderer.log",
+      "bytes": 123
+    },
+    {
+      "name": "docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "architecture.log",
+      "bytes": 141
+    },
+    {
+      "name": "stream-facts-run375.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run376.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run377.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run378.json",
+      "bytes": 1813
+    },
+    {
+      "name": "run375-cold-first-desktop-zh.jpg",
+      "bytes": 210030
+    },
+    {
+      "name": "run376-mount-failure-blank-baseline.jpg",
+      "bytes": 20440
+    },
+    {
+      "name": "run377-restored-startup-error-en.jpg",
+      "bytes": 35345
+    },
+    {
+      "name": "run378-original-retry-restored-workspace-zh.jpg",
+      "bytes": 121462
+    },
+    {
+      "name": "run378-readback-complete-json-zh.jpg",
+      "bytes": 123364
+    },
+    {
+      "name": "run378-readback-task-running-zh.jpg",
+      "bytes": 105275
+    },
+    {
+      "name": "run378-retry-delimited-delivery-restored-zh.jpg",
+      "bytes": 163302
+    },
+    {
+      "name": "readback-inputs/README.md",
+      "bytes": 740
+    },
+    {
+      "name": "readback-inputs/交接 #1 [源]+%20.json",
+      "bytes": 543
+    },
+    {
+      "name": "readback-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "readback-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "readback-project-after/README.md",
+      "bytes": 740
+    },
+    {
+      "name": "readback-project-after/交接 #1 [源]+%20.json",
+      "bytes": 543
+    }
+  ],
+  "bytes": 1004484
+}
