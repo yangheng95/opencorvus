@@ -1,0 +1,55 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/类型汇总/chart[1]",
+        "type": "chart",
+        "childCount": 1,
+        "format": {
+          "anchor": "A8:H24",
+          "x": "0cm",
+          "y": "105pt",
+          "width": "336pt",
+          "height": "240pt",
+          "chartType": "column",
+          "title": "各原始类型带符号净额",
+          "title.size": "14pt",
+          "title.bold": "true",
+          "title.lang": "zh-CN",
+          "legend": "bottom",
+          "gridlines": "true",
+          "gapwidth": "150",
+          "majorTickMark": "out",
+          "minorTickMark": "none",
+          "tickLabelPos": "nextTo",
+          "crosses": "autoZero",
+          "crossBetween": "between",
+          "dispBlanksAs": "gap",
+          "varyColors": "false",
+          "seriesCount": 1,
+          "series1": "带符号净额:23.65,-6,0",
+          "categories": "普通订单,退款,免费样品",
+          "categoriesRef": "类型汇总!$A$2:$A$4"
+        },
+        "children": [
+          {
+            "path": "/类型汇总/chart[1]/series[1]",
+            "type": "series",
+            "text": "带符号净额",
+            "childCount": 0,
+            "format": {
+              "name": "带符号净额",
+              "values": "23.65,-6,0",
+              "valuesRef": "类型汇总!$C$2:$C$4",
+              "categoriesRef": "类型汇总!$A$2:$A$4",
+              "color": "#4472C4"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

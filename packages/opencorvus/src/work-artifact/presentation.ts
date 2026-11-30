@@ -1021,6 +1021,9 @@ function isSupportedCreatedWorkbookPart(name: string): boolean {
     name === "xl/sharedStrings.xml" ||
     /^xl\/metadata[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
+    /^xl\/drawings\/drawing[1-9][0-9]*\.xml$/.test(name) ||
+    /^xl\/drawings\/_rels\/drawing[1-9][0-9]*\.xml\.rels$/.test(name) ||
+    /^xl\/drawings\/charts\/chart[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/worksheets\/_rels\/sheet[1-9][0-9]*\.xml\.rels$/.test(name)
   )

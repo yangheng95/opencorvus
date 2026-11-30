@@ -32,6 +32,7 @@ import {
   WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH,
 } from "../../src/work-artifact/runtime/runtime-lock"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { WorkArtifactProfileRegistry } from "../../src/work-artifact/profile-registry"
 
 const packageRoot = process.env.OPENCORVUS_WORK_ARTIFACT_PACKAGE_ROOT
 const selectedProfile = process.env.OPENCORVUS_WORK_ARTIFACT_PROFILE
@@ -251,6 +252,22 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               "原文匹配",
               "类型 状'态",
             ])
+            const charts = (data as {
+              sheets: Array<{ charts: Array<{ path: string; format: Record<string, unknown>; children: Array<{ format: Record<string, unknown> }> }> }>
+            }).sheets
+            for (const [index, sheetName, sheetReference, title, anchor, categoryColumn, valueColumn, endRow, values] of [
+              [0, "跨表汇总", "跨表汇总", "跨表原生金额", "A29:H41", "A", "C", 8, "17.65,17.3,6.35,-4.85,-1.15,0,0"],
+              [7, "类型 状'态", "'类型 状''态'", "带符号金额与零", "A18:H34", "A", "D", 7, "15.2,-4.85,0,6.35,-1.15,2.1"],
+            ] as const) {
+              const chart = charts[index]!.charts[0]!
+              expect(chart.path).toBe(`/${sheetName}/chart[1]`)
+              expect(chart.format).toMatchObject({ chartType: "column", title, anchor, "title.lang": "zh-CN", seriesCount: 1 })
+              expect(chart.children[0]!.format).toMatchObject({
+                values,
+                categoriesRef: `${sheetReference}!$${categoryColumn}$2:$${categoryColumn}$${endRow}`,
+                valuesRef: `${sheetReference}!$${valueColumn}$2:$${valueColumn}$${endRow}`,
+              })
+            }
             expect(sheets[1]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",
               B6: "36",
@@ -714,7 +731,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@1")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@2")
             const evidenceDirectory = process.env.OPENCORVUS_WORK_ARTIFACT_REVIEW_DIR
             if (evidenceDirectory) {
               await fs.mkdir(evidenceDirectory, { recursive: true })
@@ -957,6 +974,6 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
         },
       })
     },
-    180_000,
+    WorkArtifactProfileRegistry.require(profile).limits.wallClockMs * 2,
   )
 }

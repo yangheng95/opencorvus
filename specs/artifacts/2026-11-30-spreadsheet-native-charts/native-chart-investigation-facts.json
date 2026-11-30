@@ -1,0 +1,73 @@
+{
+  "status": "passed_native_investigation",
+  "runtime": "OfficeCLI1.0.158",
+  "commit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "firstProbe": {
+    "receipt": "042177",
+    "exit": 1,
+    "reason": "fully qualified Excel-escaped sheet string parsed as doubled literal apostrophe; native atomic rollback reported"
+  },
+  "qualifiedLocalRange": {
+    "receipt": "dcf16b",
+    "originalExec": 55850,
+    "actualExit": 0,
+    "operations": 8,
+    "values": [
+      23.65,
+      -6,
+      0
+    ],
+    "parts": [
+      "xl/drawings/drawing1.xml",
+      "xl/drawings/charts/chart1.xml",
+      "xl/drawings/_rels/drawing1.xml.rels"
+    ],
+    "currentPackageCheck": "unsupported xl/drawings/drawing1.xml"
+  },
+  "explicitCategoryAndValues": {
+    "receipt": "68d185",
+    "originalExec": 36188,
+    "actualExit": 0,
+    "categoryColumn": 1,
+    "valueColumn": 2,
+    "rows": "2:4",
+    "language": "zh-CN",
+    "initialValues": [
+      23.65,
+      -6,
+      0
+    ],
+    "afterPrecedentEdit": [
+      24.65,
+      -6,
+      0
+    ],
+    "categoriesRef": "'类型 O''Brien 汇总'!$A$2:$A$4",
+    "valuesRef": "'类型 O''Brien 汇总'!$B$2:$B$4"
+  },
+  "sourceSheetInventory": {
+    "receipt": "756cc2",
+    "actualExit": 0,
+    "depth1ChildTypes": [
+      "row",
+      "row",
+      "row",
+      "row",
+      "chart"
+    ],
+    "currentReader": "strict row-only children would reject chart node"
+  },
+  "render": {
+    "productionChecker": "renderOfficeHtml / existing explicit Node browser sidecar",
+    "sheetWidths": [
+      160,
+      691
+    ],
+    "sheetHeights": [
+      225,
+      714
+    ],
+    "personalReview": "office-unit-2.png: complete two native charts; negative bars and zero category, source cells reflect actual edit; no clipping"
+  },
+  "boundary": "isolated probe only; no product source changed, no UI automated test, no Microsoft Excel application fidelity claim"
+}

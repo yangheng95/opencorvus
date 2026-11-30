@@ -1,0 +1,13 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/work-artifact/office-native-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [183291.80ms]
+
+ 1 pass
+ 1 filtered out
+ 0 fail
+ 931 expect() calls
+Ran 1 test across 1 file. [185.81s]
+[1/1] DONE test/work-artifact/office-native-lifecycle.test.ts exit=0 duration=186.46s

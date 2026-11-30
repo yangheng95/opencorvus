@@ -1,0 +1,309 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/类型汇总",
+        "type": "sheet",
+        "preview": "类型汇总",
+        "childCount": 6,
+        "format": {},
+        "children": [
+          {
+            "path": "/类型汇总/row[1]",
+            "type": "row",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型汇总/A1",
+                "type": "cell",
+                "text": "原始类型",
+                "preview": "A1",
+                "childCount": 0,
+                "format": {
+                  "type": "String",
+                  "font.bold": true,
+                  "font.size": "11pt",
+                  "font.name": "Calibri",
+                  "fill": "#E8EEF8"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/B1",
+                "type": "cell",
+                "text": "记录数",
+                "preview": "B1",
+                "childCount": 0,
+                "format": {
+                  "type": "String",
+                  "font.bold": true,
+                  "font.size": "11pt",
+                  "font.name": "Calibri",
+                  "fill": "#E8EEF8"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/C1",
+                "type": "cell",
+                "text": "带符号净额",
+                "preview": "C1",
+                "childCount": 0,
+                "format": {
+                  "type": "String",
+                  "font.bold": true,
+                  "font.size": "11pt",
+                  "font.name": "Calibri",
+                  "fill": "#E8EEF8"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型汇总/row[2]",
+            "type": "row",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型汇总/A2",
+                "type": "cell",
+                "text": "普通订单",
+                "preview": "A2",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/B2",
+                "type": "cell",
+                "text": "3",
+                "preview": "B2",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"普通订单\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+                  "cachedValue": "3",
+                  "computedValue": "3",
+                  "evaluated": true,
+                  "numFmtId": 1,
+                  "numberformat": "0"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/C2",
+                "type": "cell",
+                "text": "23.65",
+                "preview": "C2",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"普通订单\")*N('明细'!C2:C7))",
+                  "cachedValue": "23.65",
+                  "computedValue": "23.65",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型汇总/row[3]",
+            "type": "row",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型汇总/A3",
+                "type": "cell",
+                "text": "退款",
+                "preview": "A3",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/B3",
+                "type": "cell",
+                "text": "2",
+                "preview": "B3",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"退款\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+                  "cachedValue": "2",
+                  "computedValue": "2",
+                  "evaluated": true,
+                  "numFmtId": 1,
+                  "numberformat": "0"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/C3",
+                "type": "cell",
+                "text": "-6",
+                "preview": "C3",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"退款\")*N('明细'!C2:C7))",
+                  "cachedValue": "-6",
+                  "computedValue": "-6",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型汇总/row[4]",
+            "type": "row",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型汇总/A4",
+                "type": "cell",
+                "text": "免费样品",
+                "preview": "A4",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/B4",
+                "type": "cell",
+                "text": "1",
+                "preview": "B4",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"免费样品\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+                  "cachedValue": "1",
+                  "computedValue": "1",
+                  "evaluated": true,
+                  "numFmtId": 1,
+                  "numberformat": "0"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/C4",
+                "type": "cell",
+                "text": "0",
+                "preview": "C4",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!B2:B7=\"免费样品\")*N('明细'!C2:C7))",
+                  "cachedValue": "0",
+                  "computedValue": "0",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型汇总/row[5]",
+            "type": "row",
+            "childCount": 3,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型汇总/A5",
+                "type": "cell",
+                "text": "合计",
+                "preview": "A5",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/B5",
+                "type": "cell",
+                "text": "6",
+                "preview": "B5",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "COUNTA('明细'!A2:A7)",
+                  "cachedValue": "6",
+                  "computedValue": "6",
+                  "evaluated": true,
+                  "numFmtId": 1,
+                  "numberformat": "0"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型汇总/C5",
+                "type": "cell",
+                "text": "17.65",
+                "preview": "C5",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUM('明细'!C2:C7)",
+                  "cachedValue": "17.65",
+                  "computedValue": "17.65",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型汇总/chart[1]",
+            "type": "chart",
+            "childCount": 1,
+            "format": {
+              "chartType": "column",
+              "title": "各原始类型带符号净额",
+              "title.size": "14pt",
+              "title.bold": "true",
+              "title.lang": "zh-CN",
+              "legend": "bottom",
+              "gridlines": "true",
+              "gapwidth": "150",
+              "majorTickMark": "out",
+              "minorTickMark": "none",
+              "tickLabelPos": "nextTo",
+              "crosses": "autoZero",
+              "crossBetween": "between",
+              "dispBlanksAs": "gap",
+              "varyColors": "false",
+              "seriesCount": 1,
+              "series1": "带符号净额:23.65,-6,0",
+              "categories": "普通订单,退款,免费样品",
+              "categoriesRef": "类型汇总!$A$2:$A$4"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

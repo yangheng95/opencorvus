@@ -1,0 +1,5 @@
+{
+  "status": "current_profile_error",
+  "name": "Error",
+  "message": "Office package contains an unsupported create-only OOXML part: xl/drawings/drawing1.xml"
+}

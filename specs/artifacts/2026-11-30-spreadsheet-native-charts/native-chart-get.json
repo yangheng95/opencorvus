@@ -1,0 +1,55 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/类型 O'Brien 汇总/chart[1]",
+        "type": "chart",
+        "childCount": 1,
+        "format": {
+          "anchor": "D2:L18",
+          "x": "5.08cm",
+          "y": "15pt",
+          "width": "384pt",
+          "height": "240pt",
+          "chartType": "column",
+          "title": "类型净额：保留退款与零",
+          "title.size": "14pt",
+          "title.bold": "true",
+          "title.lang": "en-US",
+          "legend": "bottom",
+          "gridlines": "true",
+          "gapwidth": "150",
+          "majorTickMark": "out",
+          "minorTickMark": "none",
+          "tickLabelPos": "nextTo",
+          "crosses": "autoZero",
+          "crossBetween": "between",
+          "dispBlanksAs": "gap",
+          "varyColors": "false",
+          "seriesCount": 1,
+          "series1": "净额:23.65,-6,0",
+          "categories": "普通,退款,免费",
+          "categoriesRef": "'类型 O''Brien 汇总'!$A$2:$A$4"
+        },
+        "children": [
+          {
+            "path": "/类型 O'Brien 汇总/chart[1]/series[1]",
+            "type": "series",
+            "text": "净额",
+            "childCount": 0,
+            "format": {
+              "name": "净额",
+              "values": "23.65,-6,0",
+              "valuesRef": "'类型 O''Brien 汇总'!$B$2:$B$4",
+              "categoriesRef": "'类型 O''Brien 汇总'!$A$2:$A$4",
+              "color": "#4472C4"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

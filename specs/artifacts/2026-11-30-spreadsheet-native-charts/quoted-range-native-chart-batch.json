@@ -1,0 +1,152 @@
+{
+  "success": false,
+  "data": {
+    "results": [
+      {
+        "index": 0,
+        "success": true,
+        "output": "Updated /Sheet1: name=明细"
+      },
+      {
+        "index": 1,
+        "success": true,
+        "output": "Added sheet at /类型 O'Brien 汇总"
+      },
+      {
+        "index": 2,
+        "success": true,
+        "output": "Updated /明细/A1: value=类型, type=string"
+      },
+      {
+        "index": 3,
+        "success": true,
+        "output": "Updated /明细/B1: value=净额, type=string"
+      },
+      {
+        "index": 4,
+        "success": true,
+        "output": "Updated /明细/A2: value=普通, type=string"
+      },
+      {
+        "index": 5,
+        "success": true,
+        "output": "Updated /明细/B2: value=15.2, type=number"
+      },
+      {
+        "index": 6,
+        "success": true,
+        "output": "Updated /明细/A3: value=退款, type=string"
+      },
+      {
+        "index": 7,
+        "success": true,
+        "output": "Updated /明细/B3: value=-4.85, type=number"
+      },
+      {
+        "index": 8,
+        "success": true,
+        "output": "Updated /明细/A4: value=免费, type=string"
+      },
+      {
+        "index": 9,
+        "success": true,
+        "output": "Updated /明细/B4: value=0, type=number"
+      },
+      {
+        "index": 10,
+        "success": true,
+        "output": "Updated /明细/A5: value=普通, type=string"
+      },
+      {
+        "index": 11,
+        "success": true,
+        "output": "Updated /明细/B5: value=6.35, type=number"
+      },
+      {
+        "index": 12,
+        "success": true,
+        "output": "Updated /明细/A6: value=退款, type=string"
+      },
+      {
+        "index": 13,
+        "success": true,
+        "output": "Updated /明细/B6: value=-1.15, type=number"
+      },
+      {
+        "index": 14,
+        "success": true,
+        "output": "Updated /明细/A7: value=普通, type=string"
+      },
+      {
+        "index": 15,
+        "success": true,
+        "output": "Updated /明细/B7: value=2.1, type=number"
+      },
+      {
+        "index": 16,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/A1: value=类型, type=string"
+      },
+      {
+        "index": 17,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/B1: value=净额, type=string"
+      },
+      {
+        "index": 18,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/A2: value=普通, type=string"
+      },
+      {
+        "index": 19,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/B2: formula=SUMPRODUCT(N('明细'!A2:A7=\"普通\")*N('明细'!B2:B7)), numberFormat=0.00"
+      },
+      {
+        "index": 20,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/A3: value=退款, type=string"
+      },
+      {
+        "index": 21,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/B3: formula=SUMPRODUCT(N('明细'!A2:A7=\"退款\")*N('明细'!B2:B7)), numberFormat=0.00"
+      },
+      {
+        "index": 22,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/A4: value=免费, type=string"
+      },
+      {
+        "index": 23,
+        "success": true,
+        "output": "Updated /类型 O'Brien 汇总/B4: formula=SUMPRODUCT(N('明细'!A2:A7=\"免费\")*N('明细'!B2:B7)), numberFormat=0.00"
+      },
+      {
+        "index": 24,
+        "success": false,
+        "error": "Sheet not found: 类型 O''Brien 汇总",
+        "code": "not_found",
+        "item": {
+          "command": "add",
+          "parent": "/类型 O'Brien 汇总",
+          "type": "chart",
+          "props": {
+            "type": "column",
+            "title": "类型净额：保留退款与零",
+            "dataRange": "'类型 O''Brien 汇总'!A1:B4",
+            "anchor": "D2:L18"
+          }
+        }
+      }
+    ],
+    "summary": {
+      "total": 25,
+      "executed": 25,
+      "succeeded": 24,
+      "failed": 1,
+      "skipped": 0,
+      "atomicRolledBack": true
+    }
+  }
+}

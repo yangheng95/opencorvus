@@ -1,0 +1,229 @@
+{
+  "status": "passed_actual_delivery_native_downloads_and_protection",
+  "messages": 34,
+  "oldPrefix": 23,
+  "completedTools": 9,
+  "authorCallsThisFinalTask": 0,
+  "artifactID": "art_g0VcPVMsZ00uy9O05z5A",
+  "source": {
+    "sha": "0d0782b56f5e72cf0e788049c9bdb53104dadcf49f1f58494aa4ba58892bdf8c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/0d0782b56f5e72cf0e788049c9bdb53104dadcf49f1f58494aa4ba58892bdf8c.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 7785,
+    "filename": "北仓类型净额分析.xlsx"
+  },
+  "preview": {
+    "sha": "39d9521661830eaebdc597859a8c7e05a66f742b26d81d0d8eec9b5d3b7bcb4c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/39d9521661830eaebdc597859a8c7e05a66f742b26d81d0d8eec9b5d3b7bcb4c.pdf",
+    "mime": "application/pdf",
+    "size": 159188,
+    "filename": "北仓类型净额分析-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb.png",
+      "mime": "image/png",
+      "size": 13496,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "9ebb8dab6df41737404e34ee94b47434dba2c0c91f027b5e3e9607efb23b5533",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/9ebb8dab6df41737404e34ee94b47434dba2c0c91f027b5e3e9607efb23b5533.png",
+      "mime": "image/png",
+      "size": 28499,
+      "filename": "xlsx-page-2.png"
+    }
+  ],
+  "sourceIdentity": "exact first authored7785 bytes; A8:H24 unchanged; native CLI review copy and downloaded source exact",
+  "nativeReadOperations": 4,
+  "nativeFormulaCells": [
+    {
+      "address": "B2",
+      "value": "3",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"普通订单\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+      "computedValue": "3",
+      "cachedValue": "3",
+      "evaluated": true
+    },
+    {
+      "address": "C2",
+      "value": "23.65",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"普通订单\")*N('明细'!C2:C7))",
+      "computedValue": "23.65",
+      "cachedValue": "23.65",
+      "evaluated": true
+    },
+    {
+      "address": "B3",
+      "value": "2",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"退款\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+      "computedValue": "2",
+      "cachedValue": "2",
+      "evaluated": true
+    },
+    {
+      "address": "C3",
+      "value": "-6",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"退款\")*N('明细'!C2:C7))",
+      "computedValue": "-6",
+      "cachedValue": "-6",
+      "evaluated": true
+    },
+    {
+      "address": "B4",
+      "value": "1",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"免费样品\")*N(NOT(ISBLANK('明细'!A2:A7))))",
+      "computedValue": "1",
+      "cachedValue": "1",
+      "evaluated": true
+    },
+    {
+      "address": "C4",
+      "value": "0",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUMPRODUCT(N('明细'!B2:B7=\"免费样品\")*N('明细'!C2:C7))",
+      "computedValue": "0",
+      "cachedValue": "0",
+      "evaluated": true
+    },
+    {
+      "address": "B5",
+      "value": "6",
+      "type": "Number",
+      "numberFormat": "0",
+      "formula": "COUNTA('明细'!A2:A7)",
+      "computedValue": "6",
+      "cachedValue": "6",
+      "evaluated": true
+    },
+    {
+      "address": "C5",
+      "value": "17.65",
+      "type": "Number",
+      "numberFormat": "0.00",
+      "formula": "SUM('明细'!C2:C7)",
+      "computedValue": "17.65",
+      "cachedValue": "17.65",
+      "evaluated": true
+    }
+  ],
+  "nativeChart": {
+    "path": "/类型汇总/chart[1]",
+    "type": "chart",
+    "format": {
+      "anchor": "A8:H24",
+      "x": "0cm",
+      "y": "105pt",
+      "width": "336pt",
+      "height": "240pt",
+      "chartType": "column",
+      "title": "各原始类型带符号净额",
+      "title.size": "14pt",
+      "title.bold": "true",
+      "title.lang": "zh-CN",
+      "legend": "bottom",
+      "gridlines": "true",
+      "gapwidth": "150",
+      "majorTickMark": "out",
+      "minorTickMark": "none",
+      "tickLabelPos": "nextTo",
+      "crosses": "autoZero",
+      "crossBetween": "between",
+      "dispBlanksAs": "gap",
+      "varyColors": "false",
+      "seriesCount": 1,
+      "series1": "带符号净额:23.65,-6,0",
+      "categories": "普通订单,退款,免费样品",
+      "categoriesRef": "类型汇总!$A$2:$A$4"
+    },
+    "children": [
+      {
+        "type": "series",
+        "format": {
+          "name": "带符号净额",
+          "values": "23.65,-6,0",
+          "valuesRef": "类型汇总!$C$2:$C$4",
+          "categoriesRef": "类型汇总!$A$2:$A$4",
+          "color": "#4472C4"
+        },
+        "path": "/类型汇总/chart[1]/series[1]",
+        "text": "带符号净额",
+        "childCount": 0,
+        "children": []
+      }
+    ],
+    "childCount": 1
+  },
+  "oldMessages": [
+    53,
+    113,
+    46
+  ],
+  "oldArtifactsProtected": 3,
+  "oldNativeDownloads": 20,
+  "newNativeDownloads": [
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓类型净额分析.xlsx",
+      "filename": "北仓类型净额分析.xlsx",
+      "bytes": 7785
+    },
+    {
+      "path": "C:\\Users\\hengu\\Downloads\\北仓类型净额分析-preview.pdf",
+      "filename": "北仓类型净额分析-preview.pdf",
+      "bytes": 159188
+    }
+  ],
+  "acceptedNativeDownloads": 22,
+  "acceptedCanonicalResources": 25,
+  "memoryRows": 30,
+  "unchangedOtherMemoryRows": 28,
+  "memory": {
+    "revision": 123,
+    "tokenCount": 9882,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": "exact prior127 plus this natural input; now128; no lease",
+  "streams": 13,
+  "modelImageReceipts": [
+    {
+      "requestIndex": 9,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 10,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 11,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    }
+  ]
+}

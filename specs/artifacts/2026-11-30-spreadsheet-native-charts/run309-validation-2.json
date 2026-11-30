@@ -1,0 +1,107 @@
+{
+  "source": {
+    "sha": "6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 7782,
+    "filename": "北仓类型净额分析.xlsx"
+  },
+  "inspection": {
+    "unitCount": 2,
+    "entryCount": 15,
+    "uncompressedBytes": 15304
+  },
+  "validation": {
+    "success": true,
+    "data": {
+      "count": 0,
+      "errors": []
+    }
+  },
+  "issues": {
+    "success": true,
+    "data": {
+      "count": 0,
+      "issues": []
+    }
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb.png",
+      "mime": "image/png",
+      "size": 13496,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0.png",
+      "mime": "image/png",
+      "size": 29618,
+      "filename": "xlsx-page-2.png"
+    }
+  ],
+  "preview": {
+    "sha": "00b4debbdfc67ff1386a73393debb49929dbb3b887aad018703e274b26b1ccf7",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/00b4debbdfc67ff1386a73393debb49929dbb3b887aad018703e274b26b1ccf7.pdf",
+    "mime": "application/pdf",
+    "size": 160136,
+    "filename": "北仓类型净额分析-preview.pdf"
+  },
+  "resource_usage": {
+    "input_bytes": 7782,
+    "runtime_output_bytes": 28683,
+    "render_bytes": 203250,
+    "wall_clock_ms": 11528
+  },
+  "validation_receipt": {
+    "sha": "3c390b28afc9b2898cc2bfc89a93031dcac1d7ab73f9ce10a1cc6acd4e9088fa",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/3c390b28afc9b2898cc2bfc89a93031dcac1d7ab73f9ce10a1cc6acd4e9088fa.json",
+    "mime": "application/vnd.opencorvus.work-artifact-validation-receipt+json",
+    "size": 1326,
+    "filename": "work-artifact-validation-receipt.json"
+  },
+  "validation_receipt_payload": {
+    "schema_version": 1,
+    "profile": "office.spreadsheet@1",
+    "source_url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84.xlsx",
+    "source_sha": "6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84",
+    "runtime": {
+      "id": "officecli",
+      "version": "1.0.158",
+      "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+      "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+    },
+    "renderer": {
+      "id": "officecli-html-browser@1",
+      "version": "157.0.8103.38; xlsx-layout@1",
+      "playwright_version": "1.59.1",
+      "node_version": "25.7.0"
+    },
+    "resource_usage": {
+      "input_bytes": 7782,
+      "runtime_output_bytes": 28683,
+      "render_bytes": 203250,
+      "wall_clock_ms": 11528
+    },
+    "renders": [
+      {
+        "page": 1,
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb.png",
+        "sha": "db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb"
+      },
+      {
+        "page": 2,
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0.png",
+        "sha": "f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0"
+      }
+    ],
+    "preview": {
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/00b4debbdfc67ff1386a73393debb49929dbb3b887aad018703e274b26b1ccf7.pdf",
+      "sha": "00b4debbdfc67ff1386a73393debb49929dbb3b887aad018703e274b26b1ccf7"
+    }
+  },
+  "next": "Inspect every render, then deliver this exact source and receipt."
+}

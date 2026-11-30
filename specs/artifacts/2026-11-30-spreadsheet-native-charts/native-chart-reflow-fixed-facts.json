@@ -1,0 +1,20 @@
+{
+  "status": "fixed_actual_original_preview_personally_reviewed",
+  "receipt": "e49b56",
+  "actualExit": 0,
+  "sourceBytes": 7785,
+  "sourceIdentity": "exact run309 first authored source, retained without modifications",
+  "anchor": "A8:H24",
+  "renderer": "157.0.8103.38; xlsx-layout@2",
+  "before": "run309-candidate-sheet-2.png; chart covered total row",
+  "after": "native-chart-reflow-fixed/office-unit-2.png; total6/17.65, all3categories, negative bar and zero category, complete chart and legend visible",
+  "sheet1": [
+    434,
+    225
+  ],
+  "sheet2": [
+    656,
+    534
+  ],
+  "boundary": "production renderer and personally viewed artifact image; final native desktop followup still required"
+}

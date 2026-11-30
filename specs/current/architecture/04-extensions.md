@@ -683,7 +683,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
 work_artifact_deliver` typed tools，不拥有第二套 serializer。profile registry 是格式、操作、Skill
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
-  字面值及限定原生汇总公式工作表 authoring，不声明 transform。
+  字面值、限定原生汇总公式及同表单元格引用的column图表工作表 authoring，不声明 transform。
   普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
@@ -700,6 +700,15 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   作者、检查与校验共用PPTX累积输出/剩余时间runner；备注读取计入原120秒/80MiB预算。
   最终delivery的notes取自重新校验的同一不可变PPTX，传入既有presentation@1页备注；deliver不接收第二份模型备注。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
+  XLSX每表可选最多4项原生column图表，分类/数值列均指向同表第2行至end_row，
+  数值列第1行标题命名系列，数据只有当前字面值/原生汇总单元格这一份事实；
+  同一batch在全部单元格/公式和列宽后追加原生add chart，dataRange/categories仅使用同表局部范围，
+  原生写出真实带宿主表名的引用，title.lang保留locale；不接受第二份图表数值或任意引用。
+  anchor为当前列/行限额内正向格矩形，源列/行/分类字面文本/数字或汇总值均在严格计划校验。
+  单一readOfficeSpreadsheetSheet按原生row/chart节点读取，返回原cells及逐图get的完整charts，
+  同一累计预算/取消下限定每表4图；作者核对实际类型/标题/语言/锚点/源引用及原生数值后才保存附件。
+  共享部件表仅增加实际drawing编号.xml、其关系和drawings/charts/chart编号.xml，
+  全部原XML/解压/关系/可执行边界保持，不引入自定义OOXML或备用绘图库。
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
   DOCX/XLSX inspect正文将同一完整结构序列化为带缩进JSON；超限仍经既有Tool结果文件和read物理行分页恢复，
@@ -747,7 +756,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@15；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@16；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，
@@ -829,7 +838,10 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   使上游分页库正确识别可见段落。脚本及原 MIT 许可作为文本资源随执行文件嵌入，私有文件
   传入同一 Node sidecar，收据现有 renderer.version 绑定实际浏览器、分页库及布局适配版本。
   PNG 与 PDF 使用同一完成的分页 flow；XLSX 保留原逐表路径，单元格及spill-text采用pre-wrap，
-  保留原生br换行、重复空格/缩进与TAB，同时按原列宽折行并自适应行高。XLSX收据追加xlsx-layout@1，
+  保留原生br换行、重复空格/缩进与TAB，同时按原列宽折行并自适应行高。
+  可见caption/审阅行高重排后，XLSX原生图表按HTML已有data-from-row/col绑定实际源格起点，
+  保留原生HTML绘图尺寸和原SVG；工作表外框覆盖表格及所有图表，不以旧绝对偏移后备。
+  缺少原生锚点或实际格返回明确渲染错误。XLSX收据追加xlsx-layout@2，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，

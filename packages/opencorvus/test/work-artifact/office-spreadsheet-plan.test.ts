@@ -2,6 +2,47 @@ import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
+function chartPlan() {
+  return {
+    profile: "office.spreadsheet@1", filename: "类型净额.xlsx", locale: "zh-CN",
+    sheets: [{
+      name: "类型 O'Brien 汇总", columns: ["类型", "净额"],
+      rows: [["普通", 23.65], ["退款", -6], ["免费", 0]],
+      charts: [{ chart_type: "column", title: "净额", category_column: 1, value_column: 2, end_row: 4, anchor: "D2:L18" }],
+    }],
+  }
+}
+
+test("native column chart plan binds signed and zero source cells with a bounded anchor", () => {
+  const plan = chartPlan()
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("native chart plan reports precise source and anchor input errors", () => {
+  for (const [field, value, code] of [
+    ["category_column", 3, "custom"], ["value_column", 1, "custom"],
+    ["end_row", 5, "custom"], ["anchor", "L18:D2", "custom"],
+    ["anchor", "D2:M18", "custom"], ["anchor", "D2:L42", "custom"],
+    ["anchor", "D2", "invalid_format"], ["chart_type", "line", "invalid_value"],
+  ] as const) {
+    const plan = chartPlan()
+    Object.assign(plan.sheets[0]!.charts[0]!, { [field]: value })
+    const result = AuthorOfficeSpreadsheetInput.safeParse(plan)
+    expect(result.error?.issues.map(({ path, code }) => ({ path, code }))).toContainEqual({
+      path: ["sheets", 0, "charts", 0, field], code,
+    })
+  }
+  for (const [column, value, field] of [[0, "", "category_column"], [1, null, "value_column"], [1, "23.65", "value_column"]] as const) {
+    const plan = chartPlan()
+    const row = plan.sheets[0]!.rows[0] as unknown[]
+    row[column] = value
+    const result = AuthorOfficeSpreadsheetInput.safeParse(plan)
+    expect(result.error?.issues.map(({ path, code }) => ({ path, code }))).toContainEqual({
+      path: ["sheets", 0, "charts", 0, field], code: "custom",
+    })
+  }
+})
+
 function numericConditionPlan(operation: string, where: unknown) {
   return {
     profile: "office.spreadsheet@1",

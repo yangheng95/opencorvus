@@ -1,0 +1,33 @@
+{
+  "status": "passed_observed_native_chart_capability_gap",
+  "sessionID": "ses_hoVZrcZIjU9iyNiCmqRn",
+  "messages": 7,
+  "completedTools": 5,
+  "oldMessages": {
+    "Office": 53,
+    "North": 113,
+    "presentation": 46
+  },
+  "oldCanonicalResources": 18,
+  "oldNativeDownloads": 20,
+  "oldPresentationArtifacts": 2,
+  "memory": {
+    "revision": 121,
+    "tokenCount": 9789,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "memoryRows": 30,
+  "unchangedOtherRows": 28,
+  "consumedOldPendingRows": 4,
+  "coveredNaturalInputs": [
+    "msg_c5950b7b-dbd9-47f5-bfdd-18a86fefdb46",
+    "msg_9f630d9f-ec57-41c4-87ca-f7de075f8054",
+    "msg_bb417f22-c36b-4ecd-8f60-31b4ba76e660"
+  ],
+  "coverage": "123 exact prior IDs plus both old pending and this natural input in order; one committed revision, no lease, original messages intact",
+  "streams": 10,
+  "model": "gpt-6.1-sol",
+  "streaming": true
+}

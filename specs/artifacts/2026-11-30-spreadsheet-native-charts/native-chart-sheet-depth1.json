@@ -1,0 +1,182 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/类型 O'Brien 汇总",
+        "type": "sheet",
+        "preview": "类型 O'Brien 汇总",
+        "childCount": 5,
+        "format": {},
+        "children": [
+          {
+            "path": "/类型 O'Brien 汇总/row[1]",
+            "type": "row",
+            "childCount": 2,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型 O'Brien 汇总/A1",
+                "type": "cell",
+                "text": "类型",
+                "preview": "A1",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型 O'Brien 汇总/B1",
+                "type": "cell",
+                "text": "净额",
+                "preview": "B1",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型 O'Brien 汇总/row[2]",
+            "type": "row",
+            "childCount": 2,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型 O'Brien 汇总/A2",
+                "type": "cell",
+                "text": "普通",
+                "preview": "A2",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型 O'Brien 汇总/B2",
+                "type": "cell",
+                "text": "23.65",
+                "preview": "B2",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!A2:A7=\"普通\")*N('明细'!B2:B7))",
+                  "cachedValue": "23.65",
+                  "computedValue": "23.65",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型 O'Brien 汇总/row[3]",
+            "type": "row",
+            "childCount": 2,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型 O'Brien 汇总/A3",
+                "type": "cell",
+                "text": "退款",
+                "preview": "A3",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型 O'Brien 汇总/B3",
+                "type": "cell",
+                "text": "-6",
+                "preview": "B3",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!A2:A7=\"退款\")*N('明细'!B2:B7))",
+                  "cachedValue": "-6",
+                  "computedValue": "-6",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型 O'Brien 汇总/row[4]",
+            "type": "row",
+            "childCount": 2,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型 O'Brien 汇总/A4",
+                "type": "cell",
+                "text": "免费",
+                "preview": "A4",
+                "childCount": 0,
+                "format": {
+                  "type": "String"
+                },
+                "children": []
+              },
+              {
+                "path": "/类型 O'Brien 汇总/B4",
+                "type": "cell",
+                "text": "0",
+                "preview": "B4",
+                "childCount": 0,
+                "format": {
+                  "type": "Number",
+                  "formula": "SUMPRODUCT(N('明细'!A2:A7=\"免费\")*N('明细'!B2:B7))",
+                  "cachedValue": "0",
+                  "computedValue": "0",
+                  "evaluated": true,
+                  "numFmtId": 2,
+                  "numberformat": "0.00"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/类型 O'Brien 汇总/chart[1]",
+            "type": "chart",
+            "childCount": 1,
+            "format": {
+              "chartType": "column",
+              "title": "类型净额：保留退款与零",
+              "title.size": "14pt",
+              "title.bold": "true",
+              "title.lang": "en-US",
+              "legend": "bottom",
+              "gridlines": "true",
+              "gapwidth": "150",
+              "majorTickMark": "out",
+              "minorTickMark": "none",
+              "tickLabelPos": "nextTo",
+              "crosses": "autoZero",
+              "crossBetween": "between",
+              "dispBlanksAs": "gap",
+              "varyColors": "false",
+              "seriesCount": 1,
+              "series1": "净额:23.65,-6,0",
+              "categories": "普通,退款,免费",
+              "categoriesRef": "'类型 O''Brien 汇总'!$A$2:$A$4"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Excel原生汇总图表证据](2026-11-30-spreadsheet-native-charts/README.md)
 - [PPTX原生讲者备注证据](2026-11-30-presentation-native-notes/README.md)
 - [Markdown宽表阅读密度证据](2026-11-30-markdown-table-density/README.md)
 - [北仓接手简报交付证据](2026-11-30-handoff-presentation-delivery/README.md)

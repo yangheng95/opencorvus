@@ -1,0 +1,92 @@
+{
+  "status": "passed_focused_native_and_real_business_desktop_acceptance",
+  "planTests": {
+    "receipt": "ad164b",
+    "exitCode": 0,
+    "tests": 118,
+    "assertions": 132,
+    "seconds": 3.55,
+    "rawLog": "tool receipt contains original test summary; no full raw transcript file captured"
+  },
+  "backendTypes": {
+    "originalExec": 44547,
+    "actualJoin": "0b2bb1",
+    "actualExit": 0
+  },
+  "profileDocs": {
+    "receipt": "59f829",
+    "exitCode": 0,
+    "profile": "office.spreadsheet@1",
+    "revision": "work-artifact-office@16",
+    "operations": 354,
+    "groups": 26,
+    "architecture": 20
+  },
+  "nativeLifecycle": {
+    "originalExec": 60526,
+    "actualJoin": "93bd47",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 931,
+    "seconds": 183.1,
+    "runnerSeconds": 186.75,
+    "renderer": "xlsx-layout@2",
+    "outerBudgetMs": 240000,
+    "productOperationBudgetMs": 120000
+  },
+  "baseline": {
+    "originalExec": 38808,
+    "actualJoin": "088e02",
+    "actualExit": 0,
+    "streams": 10
+  },
+  "UI": "Actual native desktop: both final pages, next/keyboard page input, whole-page fit, source and PDF downloads personally reviewed; no UI automation or UI source change",
+  "nativeLifecycleInitial": {
+    "originalExec": 45750,
+    "actualJoin": "ead0bb",
+    "actualExit": 1,
+    "root": "new test expected quoted simple sheet reference; corrected explicit native expectations",
+    "seconds": 162.73
+  },
+  "nativeLifecycleSecond": {
+    "originalExec": 14991,
+    "actualJoin": "376fc3",
+    "actualExit": 1,
+    "root": "outer combined native test exhausted old180s budget after926 assertions; all physical/output settlement confirmed",
+    "assertions": 926
+  },
+  "nativeLifecycleBeforeRendererFix": {
+    "originalExec": 40773,
+    "actualJoin": "8cc759",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 931,
+    "seconds": 183.29,
+    "runnerSeconds": 186.46,
+    "outerBudgetMs": 240000,
+    "productOperationBudgetMs": 120000
+  },
+  "backendTypesFinal": {
+    "originalExec": 51621,
+    "actualJoin": "07711e",
+    "actualExit": 0
+  },
+  "finalDocuments": {
+    "receipt": "198e85",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "architecture": 20
+  },
+  "realTask": {
+    "baselineStreams": 10,
+    "intermediateStreams": 18,
+    "finalStreams": 13,
+    "exactModel": "openai/gpt-6.1-sol",
+    "sourceBytes": 7785,
+    "sourceAnchor": "A8:H24",
+    "nativeFormulaCells": 8,
+    "finalTaskAuthorCalls": 0,
+    "messages": 34
+  }
+}

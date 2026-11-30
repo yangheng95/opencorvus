@@ -1,0 +1,26 @@
+[
+  {
+    "name": "run310-native-detail",
+    "exitCode": 0,
+    "stdoutBytes": 9420,
+    "stderrBytes": 0
+  },
+  {
+    "name": "run310-native-summary",
+    "exitCode": 0,
+    "stdoutBytes": 10041,
+    "stderrBytes": 0
+  },
+  {
+    "name": "run310-native-chart",
+    "exitCode": 0,
+    "stdoutBytes": 1610,
+    "stderrBytes": 0
+  },
+  {
+    "name": "run310-native-validation",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  }
+]

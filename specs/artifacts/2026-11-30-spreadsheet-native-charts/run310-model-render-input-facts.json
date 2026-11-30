@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "receipts": [
+    {
+      "requestIndex": 9,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 10,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 11,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    },
+    {
+      "requestIndex": 12,
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "actualValidationInputImages": 2
+    }
+  ]
+}

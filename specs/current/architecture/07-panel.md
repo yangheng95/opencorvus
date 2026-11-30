@@ -3978,6 +3978,9 @@ read projection of the exact producing display Part's completed Tool outcome.
 The successful `work_artifact_deliver` result's `artifactID` identifies the
 already-published inline delivery card, with its editable original download and
 format-specific review; DOCX/XLSX include the derived PDF on that same card.
+Qualified XLSX column charts remain editable native drawings bound to the
+workbook's own cells. Their complete source-derived sheet rendering appears in
+the existing PDF preview; the panel does not recreate a second chart or dataset.
 One shared prompt fragment describes that completed presentation in Chat/Work,
 the publisher/delivery tool descriptions and both successful delivery results'
 `next` field. A separately requested extra view or different content remains a

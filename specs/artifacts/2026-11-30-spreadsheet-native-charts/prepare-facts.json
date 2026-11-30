@@ -1,0 +1,32 @@
+{
+  "status": "protected",
+  "priorHead": "59af5a108ff6c64970bf759c4b0c2350d38d1b2c",
+  "priorDeliveryReceipt": "d9c1ef",
+  "priorPushOriginal": 97603,
+  "priorPushJoin": "ca06a3",
+  "priorPushExit": 0,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "officeMessages": 53,
+  "northMessages": 113,
+  "presentationMessages": 46,
+  "memoryRows": 34,
+  "memoryRevision": 120,
+  "memoryTokens": 9957,
+  "memoryStatus": "capacity_reached",
+  "memoryPending": 2,
+  "memoryDropped": 0,
+  "projectOutputs": 5,
+  "nativeDownloads": 20,
+  "canonicalResources": 18,
+  "referencePDFs": 2,
+  "officialPinnedCommit": "2900a4a20f49d6a94384d6ea7fb8cc0120999825",
+  "officialSources": [
+    "schemas/help/xlsx/chart.json",
+    "src/officecli/Handlers/Excel/ExcelHandler.Add.Chart.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.Helpers.Chart.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.ChartCache.cs",
+    "src/officecli/Handlers/Excel/ExcelHandler.HtmlPreview.Charts.cs"
+  ]
+}

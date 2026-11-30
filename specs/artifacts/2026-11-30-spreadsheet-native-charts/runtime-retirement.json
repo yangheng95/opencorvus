@@ -1,0 +1,59 @@
+{
+  "status": "passed",
+  "runs": {
+    "run308": {
+      "originalExec": 38808,
+      "actualJoin": "088e02",
+      "actualExit": 0
+    },
+    "run309": {
+      "originalExec": 95937,
+      "actualJoin": "bcc43a",
+      "actualExit": 0
+    },
+    "run310": {
+      "originalExec": 57110,
+      "actualJoin": "f53ebc",
+      "actualExit": 0
+    }
+  },
+  "modelStreams": 41,
+  "streamCounts": [
+    10,
+    18,
+    13
+  ],
+  "model": "gpt-6.1-sol",
+  "allStreaming": true,
+  "allReaders": "settled EOF",
+  "pairedCredentialsAndCataloguesRemoved": true,
+  "portsRetired": [
+    49658,
+    56101,
+    55447
+  ],
+  "tabsRetired": true,
+  "messages": {
+    "oldOffice": 53,
+    "oldNorth": 113,
+    "oldPresentation": 46,
+    "currentWorkbook": 34
+  },
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "completedTaskRows": 23,
+  "projectOutputs": 5,
+  "nativeDownloads": 22,
+  "canonicalResources": 25,
+  "referencePDFs": 2,
+  "currentMemoryRows": 30,
+  "memory": {
+    "revision": 123,
+    "tokenCount": 9882,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": "original123 plus five naturally processed user inputs in order, now128; no lease/drop/manual acknowledgement"
+}

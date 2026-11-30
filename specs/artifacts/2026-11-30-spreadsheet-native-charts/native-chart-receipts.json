@@ -1,0 +1,50 @@
+[
+  {
+    "name": "native-chart-create",
+    "exitCode": 0,
+    "stdoutBytes": 362,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-batch",
+    "exitCode": 0,
+    "stdoutBytes": 3803,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-source",
+    "exitCode": 0,
+    "stdoutBytes": 1858,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-get",
+    "exitCode": 0,
+    "stdoutBytes": 1630,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-query",
+    "exitCode": 0,
+    "stdoutBytes": 1490,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-issues",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-html",
+    "exitCode": 0,
+    "stdoutBytes": 28681,
+    "stderrBytes": 0
+  }
+]

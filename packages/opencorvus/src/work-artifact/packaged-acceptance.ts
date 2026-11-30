@@ -127,6 +127,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               sheets: [
                 {
                   name: "跨表汇总",
+                  charts: [{ chart_type: "column", title: "跨表原生金额", category_column: 1, value_column: 3, end_row: 8, anchor: "A29:H41" }],
                   columns: ["类型", "状态", "金额", "数值笔数", "记录总数", "平均金额", "最小金额", "最大金额"],
                   column_number_formats: [null, null, "0.00", "0", "0", "0.00", "0.00", "0.00"],
                   column_widths: [22, 18, 16, 14, 14, 16, 16, 16],
@@ -460,6 +461,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 },
                 {
                   name: "类型 状'态",
+                  charts: [{ chart_type: "column", title: "带符号金额与零", category_column: 1, value_column: 4, end_row: 7, anchor: "A18:H34" }],
                   columns: ["编号", "类型", "状态", "金额", "汇总类型", "汇总状态", "汇总金额", "数值笔数"],
                   column_number_formats: [null, null, null, "0.00", null, null, "0.00", "0"],
                   column_widths: [14, 18, 18, 14, 18, 18, 16, 14],

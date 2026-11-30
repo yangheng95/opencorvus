@@ -1,0 +1,68 @@
+{
+  "status": "passed_intermediate_delivery_with_unresolved_shared_preview_anchor",
+  "sessionID": "ses_hoVZrcZIjU9iyNiCmqRn",
+  "messages": 23,
+  "oldPrefix": 7,
+  "completedTools": 14,
+  "authorAttempts": 2,
+  "artifactID": "art_g0VcPRCw500IdcLhfiXP",
+  "source": {
+    "sha": "6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/6d66603490aa59c60625e5f6228cd0e5f93ef8ae4c0f5fd856e4697d2aeb5f84.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 7782,
+    "filename": "北仓类型净额分析.xlsx"
+  },
+  "preview": {
+    "sha": "b2876ed9b28ffd7010523c66f2079afa98ba10fd00de446fd7961612ea57a223",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/b2876ed9b28ffd7010523c66f2079afa98ba10fd00de446fd7961612ea57a223.pdf",
+    "mime": "application/pdf",
+    "size": 160136,
+    "filename": "北仓类型净额分析-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/db66f92ea851a5e215230881edf7d6c9122fa977ed8fa916287b256238224cfb.png",
+      "mime": "image/png",
+      "size": 13496,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0",
+      "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/f29022cc81a6e1090b474520fa49c54e0aaa73a75e9eebc7d826785ce9eb8fd0.png",
+      "mime": "image/png",
+      "size": 29618,
+      "filename": "xlsx-page-2.png"
+    }
+  ],
+  "firstSource": {
+    "sha": "0d0782b56f5e72cf0e788049c9bdb53104dadcf49f1f58494aa4ba58892bdf8c",
+    "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/0d0782b56f5e72cf0e788049c9bdb53104dadcf49f1f58494aa4ba58892bdf8c.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 7785,
+    "filename": "北仓类型净额分析.xlsx"
+  },
+  "firstAnchor": "A8:H24",
+  "authoredRepairAnchor": "A12:H28",
+  "visual": "first preview covers total despite correct source anchor; model authored lower anchor and delivered readable intermediate; renderer root fix still required",
+  "oldOfficeMessages": 53,
+  "oldNorthMessages": 113,
+  "oldPresentationMessages": 46,
+  "oldNativeDownloads": 20,
+  "oldCanonicalResources": 18,
+  "memoryRows": 30,
+  "unchangedOtherMemoryRows": 28,
+  "memory": {
+    "revision": 122,
+    "tokenCount": 9715,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": "exact prior126 plus this natural input; committed122, no lease",
+  "newUserMessageID": "msg_a97dca79-53bf-435a-83a0-6eaca15e1440",
+  "streams": 18
+}

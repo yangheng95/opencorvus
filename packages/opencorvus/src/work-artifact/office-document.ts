@@ -237,6 +237,25 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   const result = `SUMPRODUCT(${selection}*${conversion})`
   return operation === "AVERAGE" ? `${result}/SUMPRODUCT(${selection}*${numericMask})` : result
 }
+const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/).superRefine((value, ctx) => {
+  const match = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(value)
+  if (!match) return
+  const fromColumn = match[1]!.charCodeAt(0) - 64
+  const toColumn = match[3]!.charCodeAt(0) - 64
+  const fromRow = Number(match[2])
+  const toRow = Number(match[4])
+  if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+    ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
+})
+const SpreadsheetChart = z.object({
+  chart_type: z.literal("column"),
+  title: officeXmlText().trim().min(1).max(160),
+  category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
+  value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
+  end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
+  anchor: SpreadsheetChartAnchor,
+}).strict()
+
 export const AuthorOfficeSpreadsheetInput = z
   .object({
     profile: z.literal("office.spreadsheet@1"),
@@ -259,6 +278,8 @@ export const AuthorOfficeSpreadsheetInput = z
               .array(z.array(Cell).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns))
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
+            charts: z.array(SpreadsheetChart).max(OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet).optional()
+              .describe("Native column charts using this sheet's existing cells. Categories and values cover row 2 through end_row; the value column heading names the series. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
             column_number_formats: z
               .array(OfficeNumberFormat.nullable())
               .min(1)
@@ -300,6 +321,24 @@ export const AuthorOfficeSpreadsheetInput = z
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
+              }
+            })
+            sheet.charts?.forEach((chart, index) => {
+              const field = ["charts", index]
+              for (const key of ["category_column", "value_column"] as const)
+                if (chart[key] > sheet.columns.length)
+                  ctx.addIssue({ code: "custom", path: [...field, key], message: "chart column must belong to this worksheet" })
+              if (chart.category_column === chart.value_column)
+                ctx.addIssue({ code: "custom", path: [...field, "value_column"], message: "chart values and categories must use distinct columns" })
+              if (chart.end_row > sheet.rows.length + 1)
+                ctx.addIssue({ code: "custom", path: [...field, "end_row"], message: "chart end row must belong to this worksheet" })
+              for (const row of sheet.rows.slice(0, chart.end_row - 1)) {
+                const category = row[chart.category_column - 1]
+                const value = row[chart.value_column - 1]
+                if (typeof category !== "string" || category.length === 0)
+                  ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: "chart categories must be nonempty literal text cells" })
+                if (value === undefined || (typeof value !== "number" && !isAggregateCell(value)))
+                  ctx.addIssue({ code: "custom", path: [...field, "value_column"], message: "chart values must be numeric cells or native aggregate cells" })
               }
             })
           }),
@@ -492,7 +531,17 @@ function runner(input: Operation, directory: string, deadline: number, outputLim
   }
 }
 
-async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, filename: string, sheetName: string) {
+const NativeSpreadsheetChart = z.object({
+  path: z.string(),
+  type: z.literal("chart"),
+  format: z.record(z.string(), z.unknown()),
+  children: z.array(z.object({
+    type: z.literal("series"),
+    format: z.record(z.string(), z.unknown()),
+  }).passthrough()),
+}).passthrough()
+
+async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, filename: string, sheetName: string) {
   const result = await native.json(["get", filename, `/${sheetName}`, "--depth", "1", "--json"])
   const sheet = z
     .object({
@@ -501,7 +550,7 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
           z.object({
             type: z.literal("sheet"),
             children: z.array(
-              z.object({
+              z.discriminatedUnion("type", [z.object({
                 type: z.literal("row"),
                 children: z.array(
                   z.object({
@@ -518,15 +567,15 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
                     }),
                   }),
                 ),
-              }),
+              }), z.object({ type: z.literal("chart"), path: z.string() })]),
             ),
           }),
         )
         .length(1),
     })
     .parse(result.data).results[0]!
-  return sheet.children.flatMap((row) =>
-    row.children.map((cell) => ({
+  const cells = sheet.children.flatMap((row) =>
+    row.type === "row" ? row.children.map((cell) => ({
       address: cell.path.slice(`/${sheetName}/`.length),
       value: cell.text,
       type: cell.format.type,
@@ -539,8 +588,30 @@ async function readOfficeSpreadsheetCells(native: ReturnType<typeof runner>, fil
             evaluated: cell.format.evaluated,
           }
         : {}),
-    })),
+    })) : [],
   )
+  const paths = sheet.children.filter((node) => node.type === "chart").map((node) => node.path)
+  if (paths.length > OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet)
+    throw new Error("Office spreadsheet chart inventory exceeds the profile limit")
+  const charts: z.output<typeof NativeSpreadsheetChart>[] = []
+  for (const [index, chartPath] of paths.entries()) {
+    if (chartPath !== `/${sheetName}/chart[${index + 1}]`)
+      throw new Error("Office spreadsheet returned an invalid chart inventory")
+    const read = await native.json(["get", filename, chartPath, "--json"])
+    const chart = z.object({ results: z.array(NativeSpreadsheetChart).length(1) }).parse(read.data).results[0]!
+    if (chart.path !== chartPath) throw new Error("Office spreadsheet returned an invalid chart path")
+    charts.push(chart)
+  }
+  return { cells, charts }
+}
+
+function spreadsheetChartReferenceMatches(value: unknown, sheetName: string, column: number, startRow: number, endRow: number) {
+  if (typeof value !== "string") return false
+  const match = /^(?:'((?:[^']|'')+)'|([^!']+))!\$([A-Z])\$([1-9][0-9]*):\$([A-Z])\$([1-9][0-9]*)$/.exec(value)
+  if (!match) return false
+  const sheet = match[1] === undefined ? match[2] : match[1].replaceAll("''", "'")
+  const letter = String.fromCharCode(64 + column)
+  return sheet === sheetName && match[3] === letter && match[5] === letter && Number(match[4]) === startRow && Number(match[6]) === endRow
 }
 
 async function readOfficeDocumentParagraphs(native: ReturnType<typeof runner>, filename: string) {
@@ -747,6 +818,23 @@ export async function authorOfficeArtifact(input: Operation) {
               props: { width: String(width) },
             })
           })
+          for (const chart of sheet.charts ?? []) {
+            const category = String.fromCharCode(64 + chart.category_column)
+            const value = String.fromCharCode(64 + chart.value_column)
+            commands.push({
+              command: "add",
+              parent: `/${sheet.name}`,
+              type: "chart",
+              props: {
+                type: chart.chart_type,
+                title: chart.title,
+                "title.lang": plan.locale,
+                dataRange: `${value}1:${value}${chart.end_row}`,
+                categories: `${category}2:${category}${chart.end_row}`,
+                anchor: chart.anchor,
+              },
+            })
+          }
         })
       }
       const batch = path.join(directory, "authoring.json")
@@ -840,9 +928,28 @@ export async function authorOfficeArtifact(input: Operation) {
           const actual = content.sheets[index]!
           if (actual.name !== sheet.name)
             throw new Error("Office spreadsheet readback does not match the worksheet order and names")
-          const cells = new Map(
-            (await readOfficeSpreadsheetCells(native, output, sheet.name)).map((cell) => [cell.address, cell]),
-          )
+          const nativeSheet = await readOfficeSpreadsheetSheet(native, output, sheet.name)
+          const cells = new Map(nativeSheet.cells.map((cell) => [cell.address, cell]))
+          if (nativeSheet.charts.length !== (sheet.charts?.length ?? 0))
+            throw new Error("Office spreadsheet chart readback differs from the complete plan")
+          for (const [chartIndex, planned] of (sheet.charts ?? []).entries()) {
+            const chart = nativeSheet.charts[chartIndex]!
+            const series = chart.children[0]?.format
+            const values = typeof series?.values === "string" ? series.values.split(",") : []
+            const expected = Array.from({ length: planned.end_row - 1 }, (_, row) =>
+              Number(cells.get(`${String.fromCharCode(64 + planned.value_column)}${row + 2}`)?.value),
+            )
+            if (
+              chart.format.chartType !== planned.chart_type || chart.format.title !== planned.title ||
+              chart.format["title.lang"] !== plan.locale || chart.format.anchor !== planned.anchor ||
+              chart.children.length !== 1 || series?.name !== sheet.columns[planned.value_column - 1] ||
+              chart.format.categories !== sheet.rows.slice(0, planned.end_row - 1).map((row) => row[planned.category_column - 1]).join(",") ||
+              !spreadsheetChartReferenceMatches(series?.categoriesRef, sheet.name, planned.category_column, 2, planned.end_row) ||
+              !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, planned.value_column, 2, planned.end_row) ||
+              values.length !== expected.length || expected.some((value, row) => !Number.isFinite(value) || values[row]!.trim().length === 0 || Number(values[row]) !== value)
+            )
+              throw new Error(`Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`)
+          }
           for (const [column, expectedWidth] of (sheet.column_widths ?? []).entries()) {
             if (expectedWidth === null) continue
             const columnPath = `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`
@@ -967,10 +1074,9 @@ export async function inspectOfficeArtifact(input: Operation) {
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
       const sheets: Array<{
         name: string
-        cells: Awaited<ReturnType<typeof readOfficeSpreadsheetCells>>
-      }> = []
+      } & Awaited<ReturnType<typeof readOfficeSpreadsheetSheet>>> = []
       for (const sheet of data.sheets)
-        sheets.push({ ...sheet, cells: await readOfficeSpreadsheetCells(native, sourcePath, sheet.name) })
+        sheets.push({ ...sheet, ...await readOfficeSpreadsheetSheet(native, sourcePath, sheet.name) })
       return { ...content, data: { ...(content.data as Record<string, unknown>), sheets } }
     },
   )

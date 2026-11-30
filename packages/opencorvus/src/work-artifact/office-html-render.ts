@@ -49,8 +49,39 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     // Review images must expose each literal cell's content. The interactive
     // Office view clips fixed-height cells; retain its columns and typography
     // while letting review rows grow to fit wrapped text, as the PDF does.
-    if (input.format === 'xlsx') await page.addStyleTag({ content:
-      '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' });
+    if (input.format === 'xlsx') {
+      await page.addStyleTag({ content:
+        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' });
+      // Visible captions and content-sized rows move the review grid. Bind each
+      // native chart's origin to its actual source cell after that reflow while
+      // retaining the source drawing dimensions and the native SVG itself.
+      await page.evaluate(() => {
+        const groups = new Map();
+        for (const chart of document.querySelectorAll('.sheet-content .chart-container')) {
+          const carrier = chart.parentElement;
+          const wrapper = carrier?.parentElement;
+          const table = wrapper?.querySelector(':scope > table');
+          const row = Number(carrier?.getAttribute('data-from-row'));
+          const column = Number(carrier?.getAttribute('data-from-col'));
+          const cell = table?.tBodies[0]?.rows[row]?.cells[column + 1];
+          if (!carrier?.hasAttribute('data-from-row') || !carrier.hasAttribute('data-from-col') ||
+              !Number.isInteger(row) || row < 0 || !Number.isInteger(column) || column < 0 || !cell)
+            throw new Error('Office spreadsheet chart anchor does not resolve to a rendered source cell');
+          const grid = wrapper.getBoundingClientRect();
+          const target = cell.getBoundingClientRect();
+          carrier.style.left = (target.left - grid.left + wrapper.scrollLeft - wrapper.clientLeft) + 'px';
+          carrier.style.top = (target.top - grid.top + wrapper.scrollTop - wrapper.clientTop) + 'px';
+          if (!groups.has(wrapper)) groups.set(wrapper, { table, carriers: [] });
+          groups.get(wrapper).carriers.push(carrier);
+        }
+        for (const [wrapper, { table, carriers }] of groups) {
+          wrapper.style.minWidth = Math.ceil(Math.max(table.offsetWidth,
+            ...carriers.map(carrier => carrier.offsetLeft + Math.max(carrier.offsetWidth, carrier.scrollWidth)))) + 'px';
+          wrapper.style.minHeight = Math.ceil(Math.max(table.offsetHeight,
+            ...carriers.map(carrier => carrier.offsetTop + Math.max(carrier.offsetHeight, carrier.scrollHeight)))) + 'px';
+        }
+      });
+    }
     if (input.format === 'docx') {
       // OfficeCLI's HTML keeps the source header marker, while its interactive
       // pager owns row splitting. Project the canonical native row semantics
@@ -173,7 +204,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@1' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@2' : ''),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

@@ -1,0 +1,437 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/",
+        "type": "workbook",
+        "childCount": 2,
+        "format": {
+          "author": "OfficeCLI",
+          "lastModifiedBy": "OfficeCLI",
+          "created": "2026-11-30T07:13:25.0000000+08:00",
+          "modified": "2026-11-30T07:13:25.0000000+08:00",
+          "calc.fullPrecision": true,
+          "calc.fullCalcOnLoad": true,
+          "theme.name": "Office Theme",
+          "theme.colorScheme": "Office",
+          "theme.color.dk1": "#000000",
+          "theme.color.lt1": "#FFFFFF",
+          "theme.color.dk2": "#44546A",
+          "theme.color.lt2": "#E7E6E6",
+          "theme.color.accent1": "#4472C4",
+          "theme.color.accent2": "#ED7D31",
+          "theme.color.accent3": "#A5A5A5",
+          "theme.color.accent4": "#FFC000",
+          "theme.color.accent5": "#5B9BD5",
+          "theme.color.accent6": "#70AD47",
+          "theme.color.hlink": "#0563C1",
+          "theme.color.folHlink": "#954F72",
+          "theme.fontScheme": "Office",
+          "theme.font.major.latin": "Calibri Light",
+          "theme.font.major.eastAsia": "等线",
+          "theme.font.minor.latin": "Calibri",
+          "theme.font.minor.eastAsia": "等线",
+          "theme.formatScheme": "Office",
+          "extended.application": "OfficeCLI/1.0.158"
+        },
+        "children": [
+          {
+            "path": "/明细",
+            "type": "sheet",
+            "preview": "明细",
+            "childCount": 7,
+            "format": {},
+            "children": [
+              {
+                "path": "/明细/row[1]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A1",
+                    "type": "cell",
+                    "text": "类型",
+                    "preview": "A1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B1",
+                    "type": "cell",
+                    "text": "净额",
+                    "preview": "B1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[2]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A2",
+                    "type": "cell",
+                    "text": "普通",
+                    "preview": "A2",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B2",
+                    "type": "cell",
+                    "text": "15.2",
+                    "preview": "B2",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[3]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A3",
+                    "type": "cell",
+                    "text": "退款",
+                    "preview": "A3",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B3",
+                    "type": "cell",
+                    "text": "-4.85",
+                    "preview": "B3",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[4]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A4",
+                    "type": "cell",
+                    "text": "免费",
+                    "preview": "A4",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B4",
+                    "type": "cell",
+                    "text": "0",
+                    "preview": "B4",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[5]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A5",
+                    "type": "cell",
+                    "text": "普通",
+                    "preview": "A5",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B5",
+                    "type": "cell",
+                    "text": "6.35",
+                    "preview": "B5",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[6]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A6",
+                    "type": "cell",
+                    "text": "退款",
+                    "preview": "A6",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B6",
+                    "type": "cell",
+                    "text": "-1.15",
+                    "preview": "B6",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/明细/row[7]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/明细/A7",
+                    "type": "cell",
+                    "text": "普通",
+                    "preview": "A7",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/明细/B7",
+                    "type": "cell",
+                    "text": "2.1",
+                    "preview": "B7",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number"
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "path": "/类型 O'Brien 汇总",
+            "type": "sheet",
+            "preview": "类型 O'Brien 汇总",
+            "childCount": 5,
+            "format": {},
+            "children": [
+              {
+                "path": "/类型 O'Brien 汇总/row[1]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/类型 O'Brien 汇总/A1",
+                    "type": "cell",
+                    "text": "类型",
+                    "preview": "A1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/类型 O'Brien 汇总/B1",
+                    "type": "cell",
+                    "text": "净额",
+                    "preview": "B1",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/类型 O'Brien 汇总/row[2]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/类型 O'Brien 汇总/A2",
+                    "type": "cell",
+                    "text": "普通",
+                    "preview": "A2",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/类型 O'Brien 汇总/B2",
+                    "type": "cell",
+                    "text": "23.65",
+                    "preview": "B2",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "formula": "SUMPRODUCT(N('明细'!A2:A7=\"普通\")*N('明细'!B2:B7))",
+                      "cachedValue": "23.65",
+                      "computedValue": "23.65",
+                      "evaluated": true,
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/类型 O'Brien 汇总/row[3]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/类型 O'Brien 汇总/A3",
+                    "type": "cell",
+                    "text": "退款",
+                    "preview": "A3",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/类型 O'Brien 汇总/B3",
+                    "type": "cell",
+                    "text": "-6",
+                    "preview": "B3",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "formula": "SUMPRODUCT(N('明细'!A2:A7=\"退款\")*N('明细'!B2:B7))",
+                      "cachedValue": "-6",
+                      "computedValue": "-6",
+                      "evaluated": true,
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/类型 O'Brien 汇总/row[4]",
+                "type": "row",
+                "childCount": 2,
+                "format": {},
+                "children": [
+                  {
+                    "path": "/类型 O'Brien 汇总/A4",
+                    "type": "cell",
+                    "text": "免费",
+                    "preview": "A4",
+                    "childCount": 0,
+                    "format": {
+                      "type": "String"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/类型 O'Brien 汇总/B4",
+                    "type": "cell",
+                    "text": "0",
+                    "preview": "B4",
+                    "childCount": 0,
+                    "format": {
+                      "type": "Number",
+                      "formula": "SUMPRODUCT(N('明细'!A2:A7=\"免费\")*N('明细'!B2:B7))",
+                      "cachedValue": "0",
+                      "computedValue": "0",
+                      "evaluated": true,
+                      "numFmtId": 2,
+                      "numberformat": "0.00"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/类型 O'Brien 汇总/chart[1]",
+                "type": "chart",
+                "childCount": 1,
+                "format": {
+                  "chartType": "column",
+                  "title": "类型净额：保留退款与零",
+                  "title.size": "14pt",
+                  "title.bold": "true",
+                  "title.lang": "en-US",
+                  "legend": "bottom",
+                  "gridlines": "true",
+                  "gapwidth": "150",
+                  "majorTickMark": "out",
+                  "minorTickMark": "none",
+                  "tickLabelPos": "nextTo",
+                  "crosses": "autoZero",
+                  "crossBetween": "between",
+                  "dispBlanksAs": "gap",
+                  "varyColors": "false",
+                  "seriesCount": 1,
+                  "series1": "净额:23.65,-6,0",
+                  "categories": "普通,退款,免费",
+                  "categoriesRef": "'类型 O''Brien 汇总'!$A$2:$A$4"
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

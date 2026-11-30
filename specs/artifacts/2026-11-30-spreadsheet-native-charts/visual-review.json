@@ -1,0 +1,38 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run308-project-initial.jpg",
+    "run308-task-start-stable.jpg",
+    "run308-native-chart-capability-gap.jpg",
+    "run308-gap-memory-settled.jpg"
+  ],
+  "intermediate": [
+    "run309-task-start-stable.jpg",
+    "run309-authored-repair-whole-sheet2-stable.jpg"
+  ],
+  "finalAccepted": [
+    "run310-final-detail-desktop.jpg",
+    "run310-final-summary-desktop.jpg",
+    "run310-final-keyboard-detail.jpg",
+    "run310-final-download-menu.jpg",
+    "run310-final-summary-reconfirmed.jpg"
+  ],
+  "excludedPrivateFrames": {
+    "run308-task-start.jpg": "composer transition",
+    "run309-task-start.jpg": "composer transition",
+    "run309-authored-repair-sheet2-desktop.jpg": "only upper page; cannot prove entire chart",
+    "run309-authored-repair-whole-sheet2-desktop.jpg": "fit-page first repaint still at100%",
+    "run310-task-start.jpg": "input stage, not final artifact acceptance"
+  },
+  "observations": [
+    "Intermediate first preview covers total despite native A8 anchor; model moved source anchor to A12 and delivered readable intermediate, which does not solve shared renderer.",
+    "Final source equals original7785 bytes with A8:H24; whole-page actual desktop shows total6/17.65 above complete chart, negative refund and zero sample category.",
+    "Detail page shows all six exact CSV rows; native next and keyboard page input work. Both native downloads match actual final source/PDF bytes.",
+    "Pinned native readback confirms eight real formulas and chart refs; actual model tool input contains two final page images."
+  ],
+  "limits": [
+    "Desktop only, no UI automation.",
+    "Native HTML drawing dimensions retained; native get width and HTML width are different measures, not asserted equal. No Microsoft Excel client rendering, manual editing or recalculation claim.",
+    "Eight-sheet two-chart qualification and two-sheet business accepted; no maximum four-charts/40-row visual claim."
+  ]
+}

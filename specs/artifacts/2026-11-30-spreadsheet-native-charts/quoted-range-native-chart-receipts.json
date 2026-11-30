@@ -1,0 +1,14 @@
+[
+  {
+    "name": "native-chart-create",
+    "exitCode": 0,
+    "stdoutBytes": 338,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-chart-batch",
+    "exitCode": 1,
+    "stdoutBytes": 4212,
+    "stderrBytes": 0
+  }
+]

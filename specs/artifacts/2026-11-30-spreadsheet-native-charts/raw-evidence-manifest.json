@@ -1,0 +1,342 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 1022
+    },
+    {
+      "name": "native-chart-investigation-facts.json",
+      "bytes": 1964
+    },
+    {
+      "name": "native-chart-current-package-check.json",
+      "bytes": 163
+    },
+    {
+      "name": "native-chart-receipts.json",
+      "bytes": 866
+    },
+    {
+      "name": "native-chart-get.json",
+      "bytes": 1630
+    },
+    {
+      "name": "native-chart-query.json",
+      "bytes": 1490
+    },
+    {
+      "name": "native-chart-validate.json",
+      "bytes": 79
+    },
+    {
+      "name": "native-chart-issues.json",
+      "bytes": 79
+    },
+    {
+      "name": "native-chart-explicit-get.json",
+      "bytes": 1614
+    },
+    {
+      "name": "native-chart-cache-get.json",
+      "bytes": 1614
+    },
+    {
+      "name": "native-chart-cache-cells.json",
+      "bytes": 1867
+    },
+    {
+      "name": "native-chart-sheet-depth1.json",
+      "bytes": 5733
+    },
+    {
+      "name": "native-chart-root-depth2.json",
+      "bytes": 14781
+    },
+    {
+      "name": "native-chart-followup-render.json",
+      "bytes": 319
+    },
+    {
+      "name": "native-chart-reflow-fixed-facts.json",
+      "bytes": 727
+    },
+    {
+      "name": "native-chart-reflow-fixed-render.json",
+      "bytes": 319
+    },
+    {
+      "name": "quoted-range-native-chart-batch.json",
+      "bytes": 4212
+    },
+    {
+      "name": "quoted-range-native-chart-batch.stderr.txt",
+      "bytes": 0
+    },
+    {
+      "name": "quoted-range-native-chart-receipts.json",
+      "bytes": 219
+    },
+    {
+      "name": "run308-baseline-facts.json",
+      "bytes": 961
+    },
+    {
+      "name": "run309-intermediate-facts.json",
+      "bytes": 2774
+    },
+    {
+      "name": "run309-validation-1.json",
+      "bytes": 3996
+    },
+    {
+      "name": "run309-validation-2.json",
+      "bytes": 3996
+    },
+    {
+      "name": "run309-delivery.json",
+      "bytes": 4184
+    },
+    {
+      "name": "run310-before-ui-facts.json",
+      "bytes": 533
+    },
+    {
+      "name": "run310-final-facts.json",
+      "bytes": 6796
+    },
+    {
+      "name": "run310-inspection.json",
+      "bytes": 12806
+    },
+    {
+      "name": "run310-validation.json",
+      "bytes": 3996
+    },
+    {
+      "name": "run310-delivery.json",
+      "bytes": 4184
+    },
+    {
+      "name": "run310-native-receipts.json",
+      "bytes": 446
+    },
+    {
+      "name": "run310-native-detail.json",
+      "bytes": 9420
+    },
+    {
+      "name": "run310-native-summary.json",
+      "bytes": 10041
+    },
+    {
+      "name": "run310-native-chart.json",
+      "bytes": 1610
+    },
+    {
+      "name": "run310-native-validation.json",
+      "bytes": 79
+    },
+    {
+      "name": "run310-new-native-downloads.json",
+      "bytes": 331
+    },
+    {
+      "name": "run310-model-render-input-facts.json",
+      "bytes": 605
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 2590
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1288
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2021
+    },
+    {
+      "name": "facts-run310.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run310.json",
+      "bytes": 14650
+    },
+    {
+      "name": "reference-facts-run310.json",
+      "bytes": 2529
+    },
+    {
+      "name": "native-lifecycle-tests-initial-reference-expectation.txt",
+      "bytes": 1987
+    },
+    {
+      "name": "native-lifecycle-tests-initial-harness-timeout.txt",
+      "bytes": 1416
+    },
+    {
+      "name": "native-lifecycle-tests-before-renderer-fix.txt",
+      "bytes": 495
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 495
+    },
+    {
+      "name": "backend-typecheck-final.txt",
+      "bytes": 75
+    },
+    {
+      "name": "check-run310.py",
+      "bytes": 10032
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "native-final-source-review.ts",
+      "bytes": 2785
+    },
+    {
+      "name": "finish.py",
+      "bytes": 16189
+    },
+    {
+      "name": "run309-candidate-source.xlsx",
+      "bytes": 7785
+    },
+    {
+      "name": "run309-candidate-sheet-2.png",
+      "bytes": 27854
+    },
+    {
+      "name": "run309-authored-repair-source.xlsx",
+      "bytes": 7782
+    },
+    {
+      "name": "run309-authored-repair-sheet-2.png",
+      "bytes": 29618
+    },
+    {
+      "name": "run310-final-source.xlsx",
+      "bytes": 7785
+    },
+    {
+      "name": "run310-final-preview.pdf",
+      "bytes": 159188
+    },
+    {
+      "name": "run310-final-sheet-1.png",
+      "bytes": 13496
+    },
+    {
+      "name": "run310-final-sheet-2.png",
+      "bytes": 28499
+    },
+    {
+      "name": "native-chart-followup/office-unit-2.png",
+      "bytes": 33540
+    },
+    {
+      "name": "native-chart-reflow-fixed/office-unit-2.png",
+      "bytes": 28499
+    },
+    {
+      "name": "stream-facts-run308.json",
+      "bytes": 2651
+    },
+    {
+      "name": "run308-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run308-tab-retired.json",
+      "bytes": 60
+    },
+    {
+      "name": "stream-facts-run309.json",
+      "bytes": 4323
+    },
+    {
+      "name": "run309-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run309-tab-retired.json",
+      "bytes": 60
+    },
+    {
+      "name": "stream-facts-run310.json",
+      "bytes": 3278
+    },
+    {
+      "name": "run310-original-handle.json",
+      "bytes": 78
+    },
+    {
+      "name": "run310-tab-retired.json",
+      "bytes": 108
+    },
+    {
+      "name": "run308-project-initial.jpg",
+      "bytes": 97768
+    },
+    {
+      "name": "run308-task-start-stable.jpg",
+      "bytes": 148752
+    },
+    {
+      "name": "run308-native-chart-capability-gap.jpg",
+      "bytes": 194624
+    },
+    {
+      "name": "run308-gap-memory-settled.jpg",
+      "bytes": 186717
+    },
+    {
+      "name": "run309-task-start-stable.jpg",
+      "bytes": 226742
+    },
+    {
+      "name": "run309-authored-repair-whole-sheet2-stable.jpg",
+      "bytes": 134689
+    },
+    {
+      "name": "run310-final-detail-desktop.jpg",
+      "bytes": 147637
+    },
+    {
+      "name": "run310-final-summary-desktop.jpg",
+      "bytes": 137106
+    },
+    {
+      "name": "run310-final-keyboard-detail.jpg",
+      "bytes": 148188
+    },
+    {
+      "name": "run310-final-download-menu.jpg",
+      "bytes": 149406
+    },
+    {
+      "name": "run310-final-summary-reconfirmed.jpg",
+      "bytes": 137079
+    }
+  ],
+  "bytes": 2233370,
+  "identity": "each member compared directly with original scratch bytes"
+}
