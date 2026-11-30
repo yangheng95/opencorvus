@@ -110,9 +110,10 @@ Windows and case-sensitive on POSIX. A later explicit spelling owns that name's
 single child-environment entry; input objects and host process variables stay intact.
 
 These product text pipes are consumed as UTF-8, so their shared projection defaults
-`PYTHONIOENCODING` to `utf-8` only when no encoding value was supplied. Existing host,
-plugin or project encoding choices remain explicit overrides. This configures Python
-standard streams, rather than its file-encoding mode, and does not change commands,
+`PYTHONIOENCODING` to `utf-8` and `WSL_UTF8` to `1` only when the respective value
+was not supplied. Existing host, plugin, project or execution-guard encoding choices
+remain explicit overrides. These configure Python standard streams and the Windows
+WSL proxy's diagnostic encoding, rather than file-encoding modes, and do not change commands,
 the interactive system terminal, or raw-byte Process interfaces. Both production
 command entry points independently decode stdout and stderr across byte boundaries;
 Session shell flushes those decoders after its original process/output settlement

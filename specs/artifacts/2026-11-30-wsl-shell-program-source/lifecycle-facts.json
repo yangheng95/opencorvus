@@ -1,0 +1,22 @@
+{
+  "token": "opencorvus-wsl-owned-994cb905-f680-49e4-8eef-b74c7a314b0d",
+  "shell": "C:\\WINDOWS\\System32\\bash.exe",
+  "earlyWindowsExit": {
+    "state": "exited",
+    "code": 7
+  },
+  "linuxBeforeDispose": {
+    "state": "exited",
+    "pid": 325
+  },
+  "linuxAfterWindowsDispose": {
+    "state": "exited",
+    "pid": 325
+  },
+  "ownedCleanup": {
+    "state": "already-exited"
+  },
+  "finalWindowsExit": 7,
+  "settled": true,
+  "stderrBytes": 130
+}

@@ -1,0 +1,727 @@
+{
+  "members": [
+    {
+      "name": "wsl-project.json",
+      "bytes": 603
+    },
+    {
+      "name": "model-task-facts.json",
+      "bytes": 1761
+    },
+    {
+      "name": "real-task-prompt.txt",
+      "bytes": 1613
+    },
+    {
+      "name": "real-acceptance-command.txt",
+      "bytes": 369
+    },
+    {
+      "name": "expected-literal.txt",
+      "bytes": 86
+    },
+    {
+      "name": "run339-exact-command-part.json",
+      "bytes": 4914
+    },
+    {
+      "name": "actual-process-targets.json",
+      "bytes": 1321
+    },
+    {
+      "name": "actual-command.stdout",
+      "bytes": 517
+    },
+    {
+      "name": "actual-command.stderr",
+      "bytes": 826
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1207
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1574
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 387
+    },
+    {
+      "name": "tooling-corrections.json",
+      "bytes": 1145
+    },
+    {
+      "name": "qa-test-correction.json",
+      "bytes": 584
+    },
+    {
+      "name": "real-cli-facts.json",
+      "bytes": 3077
+    },
+    {
+      "name": "independent-wsl-facts.json",
+      "bytes": 123
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4122
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 3694
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1428
+    },
+    {
+      "name": "freeze-model-task.py",
+      "bytes": 4028
+    },
+    {
+      "name": "check-real-output.py",
+      "bytes": 3608
+    },
+    {
+      "name": "check-wsl-output.ts",
+      "bytes": 2260
+    },
+    {
+      "name": "prepare-real-task.py",
+      "bytes": 3099
+    },
+    {
+      "name": "observe-real-task.py",
+      "bytes": 1328
+    },
+    {
+      "name": "open-real-page.py",
+      "bytes": 1419
+    },
+    {
+      "name": "probe-legacy-bash.py",
+      "bytes": 1627
+    },
+    {
+      "name": "probe-legacy-semantics.py",
+      "bytes": 2154
+    },
+    {
+      "name": "probe-lifecycle.ts",
+      "bytes": 4485
+    },
+    {
+      "name": "probe-task-gated-lifecycle.ts",
+      "bytes": 5937
+    },
+    {
+      "name": "legacy-bash-probe-facts.json",
+      "bytes": 1338
+    },
+    {
+      "name": "legacy-semantics-probe-facts.json",
+      "bytes": 2181
+    },
+    {
+      "name": "legacy-semantics-always-facts.json",
+      "bytes": 882
+    },
+    {
+      "name": "encoding-facts.json",
+      "bytes": 180
+    },
+    {
+      "name": "primary-source.json",
+      "bytes": 106
+    },
+    {
+      "name": "lifecycle-facts.json",
+      "bytes": 452
+    },
+    {
+      "name": "cancel-facts.json",
+      "bytes": 507
+    },
+    {
+      "name": "task-gated-exit-facts.json",
+      "bytes": 530
+    },
+    {
+      "name": "task-gated-cancel-facts.json",
+      "bytes": 567
+    },
+    {
+      "name": "run339-join.json",
+      "bytes": 108
+    },
+    {
+      "name": "run339-tab-retired.json",
+      "bytes": 77
+    },
+    {
+      "name": "run339-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run339-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run339-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "facts-run339.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run339.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run339.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run339.json",
+      "bytes": 5159
+    },
+    {
+      "name": "baseline-test.log",
+      "bytes": 23330
+    },
+    {
+      "name": "candidate-test.log",
+      "bytes": 5478
+    },
+    {
+      "name": "wsl-final-test.log",
+      "bytes": 1752
+    },
+    {
+      "name": "default-encoding-test.log",
+      "bytes": 471
+    },
+    {
+      "name": "core-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "protected-final.log",
+      "bytes": 849
+    },
+    {
+      "name": "message-reader-final.log",
+      "bytes": 3693
+    },
+    {
+      "name": "task-gated-exit.log",
+      "bytes": 8165
+    },
+    {
+      "name": "task-gated-exit-verified.log",
+      "bytes": 8624
+    },
+    {
+      "name": "task-gated-exit-accepted.log",
+      "bytes": 7990
+    },
+    {
+      "name": "task-gated-cancel-accepted.log",
+      "bytes": 8069
+    },
+    {
+      "name": "absolute-all.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "absolute-all.stdout",
+      "bytes": 138
+    },
+    {
+      "name": "absolute-south.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "absolute-south.stdout",
+      "bytes": 140
+    },
+    {
+      "name": "cancel.stderr",
+      "bytes": 130
+    },
+    {
+      "name": "cancel.stdout",
+      "bytes": 13
+    },
+    {
+      "name": "empty-source-always-posix.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "empty-source-always-posix.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "empty-source-msvcrt.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "empty-source-msvcrt.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "empty-source-posix-literal.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "empty-source-posix-literal.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "empty-source-raw-remainder.stderr",
+      "bytes": 303
+    },
+    {
+      "name": "empty-source-raw-remainder.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "independent-windows-unittest-accepted.stderr",
+      "bytes": 707
+    },
+    {
+      "name": "independent-windows-unittest-accepted.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "independent-windows-unittest.stderr",
+      "bytes": 4774
+    },
+    {
+      "name": "independent-windows-unittest.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "independent-wsl-unittest.stderr",
+      "bytes": 826
+    },
+    {
+      "name": "independent-wsl-unittest.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "large-msvcrt.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-msvcrt.stdout",
+      "bytes": 12059
+    },
+    {
+      "name": "large-outer-pair.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-outer-pair.stdout",
+      "bytes": 12055
+    },
+    {
+      "name": "large-raw-remainder.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-raw-remainder.stdout",
+      "bytes": 12086
+    },
+    {
+      "name": "large-source-always-posix.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-source-always-posix.stdout",
+      "bytes": 24270
+    },
+    {
+      "name": "large-source-msvcrt.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-source-msvcrt.stdout",
+      "bytes": 49496
+    },
+    {
+      "name": "large-source-posix-literal.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-source-posix-literal.stdout",
+      "bytes": 24270
+    },
+    {
+      "name": "large-source-raw-remainder.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "large-source-raw-remainder.stdout",
+      "bytes": 24283
+    },
+    {
+      "name": "lifecycle.stderr",
+      "bytes": 130
+    },
+    {
+      "name": "lifecycle.stdout",
+      "bytes": 11
+    },
+    {
+      "name": "literal-msvcrt.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "literal-msvcrt.stdout",
+      "bytes": 59
+    },
+    {
+      "name": "literal-outer-pair.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "literal-outer-pair.stdout",
+      "bytes": 55
+    },
+    {
+      "name": "literal-raw-remainder.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "literal-raw-remainder.stdout",
+      "bytes": 86
+    },
+    {
+      "name": "original-source-always-posix.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "original-source-always-posix.stdout",
+      "bytes": 270
+    },
+    {
+      "name": "original-source-msvcrt.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "original-source-msvcrt.stdout",
+      "bytes": 1496
+    },
+    {
+      "name": "original-source-posix-literal.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "original-source-posix-literal.stdout",
+      "bytes": 270
+    },
+    {
+      "name": "original-source-raw-remainder.stderr",
+      "bytes": 260
+    },
+    {
+      "name": "original-source-raw-remainder.stdout",
+      "bytes": 283
+    },
+    {
+      "name": "relative-all.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "relative-all.stdout",
+      "bytes": 138
+    },
+    {
+      "name": "relative-south.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "relative-south.stdout",
+      "bytes": 140
+    },
+    {
+      "name": "task-gated-cancel.stderr",
+      "bytes": 130
+    },
+    {
+      "name": "task-gated-cancel.stdout",
+      "bytes": 22
+    },
+    {
+      "name": "task-gated-exit.stderr",
+      "bytes": 130
+    },
+    {
+      "name": "task-gated-exit.stdout",
+      "bytes": 20
+    },
+    {
+      "name": "run339-real-wsl-progress-zh.jpg",
+      "bytes": 172586
+    },
+    {
+      "name": "run339-command-receipt-zh.jpg",
+      "bytes": 220672
+    },
+    {
+      "name": "run339-original-source-output-zh.jpg",
+      "bytes": 221282
+    },
+    {
+      "name": "run339-two-streams-tests-zh.jpg",
+      "bytes": 219697
+    },
+    {
+      "name": "run339-actual-markdown-zh.jpg",
+      "bytes": 210531
+    },
+    {
+      "name": "run339-actual-markdown-en.jpg",
+      "bytes": 214319
+    },
+    {
+      "name": "run339-restored-project-zh.jpg",
+      "bytes": 211573
+    },
+    {
+      "name": "project-before/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "project-before/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "project-before/README.md",
+      "bytes": 3884
+    },
+    {
+      "name": "project-before/reconcile.py",
+      "bytes": 3395
+    },
+    {
+      "name": "project-before/test_reconcile.py",
+      "bytes": 6834
+    },
+    {
+      "name": "project-before/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "project-before/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "project-before/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "project-before/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 5094
+    },
+    {
+      "name": "model-project-after/reconcile.py",
+      "bytes": 4865
+    },
+    {
+      "name": "model-project-after/test_reconcile.py",
+      "bytes": 10535
+    },
+    {
+      "name": "model-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "model-project-after/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "model-project-after/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "model-project-after/reports/WSL 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "model-project-after/reports/WSL 汇总.json",
+      "bytes": 323
+    },
+    {
+      "name": "model-project-after/reports/WSL 汇总.md",
+      "bytes": 248
+    },
+    {
+      "name": "model-project-after/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "wsl-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "wsl-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "wsl-project-after/README.md",
+      "bytes": 5094
+    },
+    {
+      "name": "wsl-project-after/reconcile.py",
+      "bytes": 4865
+    },
+    {
+      "name": "wsl-project-after/test_reconcile.py",
+      "bytes": 10534
+    },
+    {
+      "name": "wsl-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "wsl-project-after/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "wsl-project-after/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "wsl-project-after/reports/WSL 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "wsl-project-after/reports/WSL 汇总.json",
+      "bytes": 323
+    },
+    {
+      "name": "wsl-project-after/reports/WSL 汇总.md",
+      "bytes": 248
+    },
+    {
+      "name": "wsl-project-after/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "relative-all.csv",
+      "bytes": 56
+    },
+    {
+      "name": "relative-all.json",
+      "bytes": 425
+    },
+    {
+      "name": "relative-all.md",
+      "bytes": 337
+    },
+    {
+      "name": "relative-south.csv",
+      "bytes": 41
+    },
+    {
+      "name": "relative-south.json",
+      "bytes": 338
+    },
+    {
+      "name": "relative-south.md",
+      "bytes": 316
+    },
+    {
+      "name": "absolute-all.csv",
+      "bytes": 56
+    },
+    {
+      "name": "absolute-all.json",
+      "bytes": 562
+    },
+    {
+      "name": "absolute-all.md",
+      "bytes": 463
+    },
+    {
+      "name": "absolute-south.csv",
+      "bytes": 41
+    },
+    {
+      "name": "absolute-south.json",
+      "bytes": 475
+    },
+    {
+      "name": "absolute-south.md",
+      "bytes": 442
+    },
+    {
+      "name": "lifecycle/probe.py",
+      "bytes": 454
+    },
+    {
+      "name": "lifecycle/inspect.py",
+      "bytes": 706
+    },
+    {
+      "name": "lifecycle/receipt.json",
+      "bytes": 114
+    },
+    {
+      "name": "lifecycle-cancel/probe.py",
+      "bytes": 471
+    },
+    {
+      "name": "lifecycle-cancel/inspect.py",
+      "bytes": 706
+    },
+    {
+      "name": "lifecycle-cancel/receipt.json",
+      "bytes": 114
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-exit/probe.py",
+      "bytes": 454
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-exit/inspect.py",
+      "bytes": 706
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-exit/receipt.json",
+      "bytes": 114
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-cancel/probe.py",
+      "bytes": 471
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-cancel/inspect.py",
+      "bytes": 706
+    },
+    {
+      "name": "lifecycle-task-gated-accepted-cancel/receipt.json",
+      "bytes": 115
+    }
+  ],
+  "bytes": 1874238,
+  "identity": "direct comparison with original scratch bytes; no mutable source checksum gate",
+  "excluded": "full private messages, memory bodies, AX dumps, database, auth, models catalogue and upstream WSL source"
+}

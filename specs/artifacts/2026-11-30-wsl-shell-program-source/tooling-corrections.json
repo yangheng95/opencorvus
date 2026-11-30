@@ -1,0 +1,11 @@
+{
+  "taskLifecycleProbe": [
+    "initial standalone fixture omitted Git source repository; actual GitSourceEnumerationError before target launch",
+    "second fixture omitted explicit native Task deployment; actual EXECUTION_CAPSULE_RUNTIME_UNAVAILABLE before target launch",
+    "current checker uses real Git input and declareNativeTaskProcessDeployment; original exit/cancel checks83faca/ad0016 actual0; both failed original logs retained"
+  ],
+  "privateMemoryReader": "used actual memory_file/memory_chunk tables from prior protected snapshot; initial guessed table rejected read-only, no data writes",
+  "metadataSerialization": "initial two generated metadata JSON files have Windows line endings; exact existing bytes retained; logical projection checked before archive",
+  "qaMarkdownTest": "one model test replaced invalid LF byte assumption with positive complete UTF-8 text comparison; model originals12 frozen; Windows6 and WSL6 plus4 CLI combinations pass",
+  "productChanges": "only native target argument selection and shared text environment defaults; no changes to command/program/LLM workflow/lifecycle protocol"
+}

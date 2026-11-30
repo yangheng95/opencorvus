@@ -1,0 +1,20 @@
+{
+  "status": "applied",
+  "cause": "new QA fixture assumed LF bytes even though Markdown text contract allows native line endings",
+  "scope": "one positive full-body assertion in isolated project test_reconcile.py",
+  "productionCLI": "unchanged",
+  "modelOriginal": "all12 files preserved separately",
+  "baselineWindowsExit": 1,
+  "baselineFailedSubcases": 4,
+  "windowsRetest": {
+    "call": "dd819e",
+    "actualExit": 0,
+    "tests": 6
+  },
+  "wslRetest": {
+    "call": "8a6d57",
+    "actualExit": 0,
+    "tests": 6
+  },
+  "independentCLICombinations": 4
+}

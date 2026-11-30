@@ -1,0 +1,17 @@
+{
+  "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目",
+  "baselineCommit": "d066093e3b0d408933864ebde52437f8ad2de23c",
+  "inputFiles": [
+    "README.md",
+    "reconcile.py",
+    "test_reconcile.py",
+    "data/南仓 接收明细.csv",
+    "reports/区域 汇总.csv",
+    ".gitattributes",
+    ".gitignore",
+    ".opencorvus/opencorvus.jsonc",
+    "notes/保留说明.md"
+  ],
+  "commandCharacters": 312,
+  "source": "nine frozen shell project inputs copied into new owned project"
+}

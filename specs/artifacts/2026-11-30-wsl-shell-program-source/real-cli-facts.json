@@ -1,0 +1,94 @@
+{
+  "status": "passed",
+  "windowsPythonTests": 6,
+  "cliCases": [
+    {
+      "case": "relative-all",
+      "exit": 0,
+      "summary": {
+        "input": "./data/南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-wsl-shell-source\\relative-all.csv",
+        "regions": [
+          {
+            "region": "北仓",
+            "count": 1,
+            "net_amount": "5.00"
+          },
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 4,
+        "total_net_amount": "22.00"
+      },
+      "csvBytes": 56,
+      "markdownText": "exact full UTF-8 body, paths, table and totals"
+    },
+    {
+      "case": "relative-south",
+      "exit": 0,
+      "summary": {
+        "input": "./data/南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-wsl-shell-source\\relative-south.csv",
+        "regions": [
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 3,
+        "total_net_amount": "17.00"
+      },
+      "csvBytes": 41,
+      "markdownText": "exact full UTF-8 body, paths, table and totals"
+    },
+    {
+      "case": "absolute-all",
+      "exit": 0,
+      "summary": {
+        "input": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\data\\南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-wsl-shell-source\\absolute-all.csv",
+        "regions": [
+          {
+            "region": "北仓",
+            "count": 1,
+            "net_amount": "5.00"
+          },
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 4,
+        "total_net_amount": "22.00"
+      },
+      "csvBytes": 56,
+      "markdownText": "exact full UTF-8 body, paths, table and totals"
+    },
+    {
+      "case": "absolute-south",
+      "exit": 0,
+      "summary": {
+        "input": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\data\\南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-wsl-shell-source\\absolute-south.csv",
+        "regions": [
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 3,
+        "total_net_amount": "17.00"
+      },
+      "csvBytes": 41,
+      "markdownText": "exact full UTF-8 body, paths, table and totals"
+    }
+  ],
+  "projectFiles": 12,
+  "qaCorrection": "one positive Markdown text assertion; production CLI and 11 other files exact model originals"
+}

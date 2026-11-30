@@ -423,17 +423,41 @@ mod windows_helper {
         env::set_var("MSYS", setting);
     }
 
-    fn quote_target_argument(argument: &str, msys: bool) -> String {
-        if msys {
+    fn uses_wsl_arguments(executable: &str) -> bool {
+        let executable = PathBuf::from(executable);
+        if !executable.file_name().is_some_and(|name| name.eq_ignore_ascii_case("bash.exe")) {
+            return false;
+        }
+        let Some(directory) = executable.parent() else { return false };
+        let Some(system_root) = env::var_os("SystemRoot") else { return false };
+        let Ok(actual_directory) = fs::canonicalize(directory) else { return false };
+        let Ok(system_directory) = fs::canonicalize(PathBuf::from(system_root).join("System32")) else { return false };
+        actual_directory.as_os_str().eq_ignore_ascii_case(system_directory.as_os_str())
+            && directory.join("wsl.exe").is_file()
+            && directory.join("wslapi.dll").is_file()
+    }
+
+    fn prepare_literal_arguments(executable: &str) -> bool {
+        if uses_msys_arguments(executable) {
+            enable_msys_literal_arguments();
+            return true;
+        }
+        // Legacy system Bash parses the remaining Windows command line through
+        // an outer Linux Bash. Preserve each argv for that POSIX parser too.
+        uses_wsl_arguments(executable)
+    }
+
+    fn quote_target_argument(argument: &str, literal_posix: bool) -> String {
+        if literal_posix {
             format!("'{}'", argument.replace('\'', "'\"'\"'"))
         } else {
             quote_arg(argument)
         }
     }
 
-    fn target_command_line(executable: &str, arguments: &[String], msys: bool) -> String {
+    fn target_command_line(executable: &str, arguments: &[String], literal_posix: bool) -> String {
         std::iter::once(quote_arg(executable))
-            .chain(arguments.iter().map(|argument| quote_target_argument(argument, msys)))
+            .chain(arguments.iter().map(|argument| quote_target_argument(argument, literal_posix)))
             .collect::<Vec<_>>().join(" ")
     }
 
@@ -569,22 +593,21 @@ mod windows_helper {
             runtime_occurrence_id,
         } = request;
         let args = shell_args(&shell, &command);
-        let msys = uses_msys_arguments(&shell);
-        if msys { enable_msys_literal_arguments(); }
+        let literal_posix = prepare_literal_arguments(&shell);
         let (application, command_line) = if let Some(runtime) = start_gate_runtime {
             // The existing gate keeps its process identity and start
             // admission. Native argv encoding has this single owner.
             let plan = serde_json::json!({
                 "executable": shell,
                 "argv0": quote_arg(&shell),
-                "args": args.iter().map(|arg| quote_target_argument(arg, msys)).collect::<Vec<_>>(),
+                "args": args.iter().map(|arg| quote_target_argument(arg, literal_posix)).collect::<Vec<_>>(),
                 "windowsVerbatimArguments": true,
             });
             let runtime_args = vec!["-e".into(), runtime.script, plan.to_string()];
             let command_line = target_command_line(&runtime.executable, &runtime_args, false);
             (runtime.executable, command_line)
         } else {
-            let command_line = target_command_line(&shell, &args, msys);
+            let command_line = target_command_line(&shell, &args, literal_posix);
             (shell, command_line)
         };
         LaunchRequest {
@@ -625,9 +648,8 @@ mod windows_helper {
                 owner_process_instance_id,
                 runtime_occurrence_id,
             } => {
-                let msys = uses_msys_arguments(&executable);
-                if msys { enable_msys_literal_arguments(); }
-                let command_line = target_command_line(&executable, &args, msys);
+                let literal_posix = prepare_literal_arguments(&executable);
+                let command_line = target_command_line(&executable, &args, literal_posix);
                 LaunchRequest {
                     application: executable,
                     terminate_children_on_root_exit,

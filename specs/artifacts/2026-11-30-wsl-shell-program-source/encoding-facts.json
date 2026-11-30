@@ -1,0 +1,8 @@
+{
+  "status": "observed",
+  "windowsWrapperDefault": "UTF-16LE",
+  "requestedWSL_UTF8": "1",
+  "baselineBytes": 260,
+  "utf8Bytes": 130,
+  "sameOriginalDiagnostic": true
+}

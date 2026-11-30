@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [WSL 系统 Bash 的原始程序传输](records/2026-11/2026-11-30-wsl-shell-program-source.md)
 - [Windows Shell 程序参数原文传输](records/2026-11/2026-11-30-windows-shell-source-arguments.md)
 - [版本冲突时保留草稿副本](records/2026-11/2026-11-30-draft-conflict-copy.md)
 - [失败补丁已完成更改的审阅调查](records/2026-11/2026-11-30-partial-patch-review.md)

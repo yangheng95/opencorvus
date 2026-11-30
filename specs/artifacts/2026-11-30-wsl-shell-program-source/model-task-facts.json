@@ -1,0 +1,92 @@
+{
+  "status": "actual model task completed",
+  "projectID": "prj_hWhYJG9slJFRrm65RdnS",
+  "sessionID": "ses_hqLsEPe6BTCyBCniXUss",
+  "messages": 20,
+  "completedTools": 18,
+  "toolStatuses": [
+    "completed"
+  ],
+  "bash": [
+    {
+      "id": "prt_g0VcS4FDm00iaO3BHul5",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcS4YVv00t6uuWG7M5",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcS4ajM00751JAxKVW",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcS4cwt0063bRDDHTs",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcS4fIk00LdNnSxNLg",
+      "exit": 0
+    }
+  ],
+  "exactCommand": {
+    "partID": "prt_g0VcS4fIk00LdNnSxNLg",
+    "characters": 312,
+    "exit": 0,
+    "stdout": "complete original BASH_EXECUTION_STRING, exact literal and original CLI result"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 5094
+    },
+    {
+      "path": "reconcile.py",
+      "bytes": 4865
+    },
+    {
+      "path": "test_reconcile.py",
+      "bytes": 10535
+    },
+    {
+      "path": "data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "path": "reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    },
+    {
+      "path": ".opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "path": "notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "path": "reports/WSL 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": "reports/WSL 汇总.json",
+      "bytes": 323
+    },
+    {
+      "path": "reports/WSL 汇总.md",
+      "bytes": 248
+    }
+  ],
+  "memoryRows": 4,
+  "originalGit": "d066093e3b0d408933864ebde52437f8ad2de23c",
+  "unchangedInputFiles": 6,
+  "realWSLShellRequests": 5
+}

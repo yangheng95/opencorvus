@@ -18,9 +18,14 @@ export function sanitizeShellEnvironment(base: NodeJS.ProcessEnv, ...overrides: 
     }
   }
   // These product text pipes are decoded as UTF-8. Set only the standard-stream
-  // default; explicit host/plugin/project choices and Python file I/O stay intact.
-  const encodingName = names.get("PYTHONIOENCODING") ?? "PYTHONIOENCODING"
-  environment[encodingName] ??= "utf-8"
+  // defaults; explicit host/plugin/project choices and file I/O stay intact.
+  for (const [name, value] of [
+    ["PYTHONIOENCODING", "utf-8"],
+    ["WSL_UTF8", "1"],
+  ]) {
+    const encodingName = names.get(name) ?? name
+    environment[encodingName] ??= value
+  }
   for (const key of FORBIDDEN_ENVIRONMENT_KEYS) {
     delete environment[key]
   }

@@ -1,0 +1,50 @@
+{
+  "status": "passed",
+  "uniqueTests": 47,
+  "assertions": 119,
+  "receipts": {
+    "baseline": {
+      "originalExec": 28025,
+      "join": "c38db8",
+      "actualExit": 1,
+      "tests": 12,
+      "pass": 4,
+      "fail": 8,
+      "assertions": 22
+    },
+    "candidateCombined": {
+      "originalExec": 46989,
+      "join": "2b842d",
+      "actualExit": 0,
+      "tests": 46,
+      "assertions": 114
+    },
+    "finalWSL": {
+      "originalExec": 88685,
+      "join": "5fc492",
+      "actualExit": 0,
+      "tests": 19,
+      "assertions": 47
+    },
+    "actualDefaultEncoding": {
+      "call": "3cd3c2",
+      "actualExit": 0,
+      "tests": 1,
+      "assertions": 3
+    },
+    "coreTypes": {
+      "originalExec": 34583,
+      "join": "2bcdb5",
+      "actualExit": 0
+    },
+    "docs": {
+      "call": "e2995c",
+      "actualExit": 0,
+      "operations": 354,
+      "groups": 26,
+      "architectureDocuments": 20
+    }
+  },
+  "nativeBuild": "actual changed helper compiled and exercised by production process checker",
+  "frontend": "unchanged delivered main-BGIpMHev.js; real dev /ui with existing build; no standalone Vite or UI automated test"
+}

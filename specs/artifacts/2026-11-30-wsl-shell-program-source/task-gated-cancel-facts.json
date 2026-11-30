@@ -1,0 +1,26 @@
+{
+  "phase": "cancel",
+  "taskID": "tsk_g00VcS59fO00cadgFAkt",
+  "admissions": 1,
+  "token": "opencorvus-wsl-owned-935c9e81-c7e2-40e2-b241-0674c2b58777",
+  "shell": "C:\\WINDOWS\\System32\\bash.exe",
+  "earlyWindowsExit": {
+    "state": "pending"
+  },
+  "linuxBeforeDispose": {
+    "state": "S",
+    "sameOwnedOccurrence": true,
+    "pid": 312,
+    "start": "2536"
+  },
+  "linuxAfterWindowsDispose": {
+    "state": "exited",
+    "pid": 312
+  },
+  "ownedCleanup": {
+    "state": "already-exited"
+  },
+  "finalWindowsExit": 1,
+  "settled": true,
+  "stderrBytes": 130
+}

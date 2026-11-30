@@ -168,8 +168,11 @@ Ordinary/background requests retain their canonical fields and remain eligible f
 
 Windows Shell targets resolve through the request's actual executable environment.
 An observed Minimal SYStem (MSYS) POSIX shell distribution uses one native literal-argument codec,
-paired with MSYS startup `noglob` in that owned child tree. Shell program text and
-independent stdin remain intact; variable and filename expansion belong to the
+paired with MSYS startup `noglob` in that owned child tree. The standard Windows
+Subsystem for Linux (WSL) `System32/bash.exe` distribution, identified with its
+system directory and adjacent WSL executable/library, uses the same literal codec
+for its outer Linux Bash parser. The MSYS startup setting belongs only to MSYS.
+Shell program text and independent stdin remain intact; variable and filename expansion belong to the
 actual Shell program. Microsoft-runtime targets retain their own argv encoding.
 The existing gated Host/Task Shell wrapper receives the native target's explicit
 argv plan and forwards it verbatim after its original admission. It does not

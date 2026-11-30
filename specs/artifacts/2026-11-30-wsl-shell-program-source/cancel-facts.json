@@ -1,0 +1,24 @@
+{
+  "phase": "cancel",
+  "token": "opencorvus-wsl-owned-80548f69-f07c-4eae-9eae-18bdff260f9f",
+  "shell": "C:\\WINDOWS\\System32\\bash.exe",
+  "earlyWindowsExit": {
+    "state": "pending"
+  },
+  "linuxBeforeDispose": {
+    "state": "S",
+    "sameOwnedOccurrence": true,
+    "pid": 312,
+    "start": "352"
+  },
+  "linuxAfterWindowsDispose": {
+    "state": "exited",
+    "pid": 312
+  },
+  "ownedCleanup": {
+    "state": "already-exited"
+  },
+  "finalWindowsExit": 1,
+  "settled": true,
+  "stderrBytes": 130
+}
