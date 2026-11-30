@@ -1,0 +1,32 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run313-task-start-stable.jpg",
+    "run313-short-json-fixed-height-baseline.jpg"
+  ],
+  "candidate": [
+    "run314-natural-text-cards-stable.jpg",
+    "run314-json-find-value.jpg",
+    "run314-report-last-line.jpg",
+    "run314-report-expanded-stable.jpg",
+    "run314-report-expanded-start.jpg",
+    "run314-json-expanded.jpg",
+    "run314-inline-restored-final.jpg"
+  ],
+  "observations": [
+    "Short original JSON uses three wrapped display lines plus original trailing LF, removing inherited220px blank area. Chinese types and all decimal strings remain readable.",
+    "Same37-line Markdown uses bounded inner reader, native Go to line37 shows complete original boundary and actual error. Expanded report shows readable first and last lines.",
+    "Native Find locates original refund value; expanding each File and closing restores natural inline cards. Actual download menus save253/2359 original bytes."
+  ],
+  "excludedPrivateFrames": {
+    "run314-natural-text-card-initial.jpg": "initial scroll framing, not final acceptance",
+    "run314-report-expanded.jpg": "popover transition still inline"
+  },
+  "limits": [
+    "Desktop Chinese controls only in this CSS batch; no new language strings.",
+    "No new PDF/Code entry screenshots this batch: File selector direct child is text only, other existing declarations unchanged. Prior PDF case batch remains separate evidence.",
+    "Read-only Markdown source reader is not a rendered Markdown page.",
+    "Expected status program exit2 is correct error contract, not scheduling failure.",
+    "One AX outer-scroll target was covered; fresh screenshot showed the full short card already framed, no product patch from that input failure."
+  ]
+}

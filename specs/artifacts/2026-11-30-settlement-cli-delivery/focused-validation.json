@@ -1,0 +1,35 @@
+{
+  "status": "passed_real_desktop_and_actual_program_delivery",
+  "pureStyleChange": true,
+  "actualBusinessChecker": {
+    "receipt": "b89cb1",
+    "exitCode": 0,
+    "messages": 22,
+    "completedTools": 20,
+    "actualProgramExitCodes": [
+      0,
+      2
+    ],
+    "JSONBytes": 253,
+    "MarkdownBytes": 2359
+  },
+  "build": {
+    "originalExec": 41877,
+    "actualJoin": "179f0a",
+    "actualExit": 0,
+    "seconds": 58.41,
+    "mainAsset": "main-B2RzJQWL.js"
+  },
+  "cssDocsArchitecture": {
+    "receipt": "a73029",
+    "exitCode": 0,
+    "operations": 354,
+    "groups": 26,
+    "documents": 20
+  },
+  "UI": "Native desktop screenshots personally reviewed; actual two menu downloads exact source bytes. Pure CSS change; no UI automation or new non-UI implementation tests.",
+  "rendererSurface": {
+    "receipt": "2c156a",
+    "exitCode": 0
+  }
+}

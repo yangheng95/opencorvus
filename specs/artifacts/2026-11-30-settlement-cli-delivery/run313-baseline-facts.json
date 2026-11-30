@@ -1,0 +1,136 @@
+{
+  "status": "passed_real_execution_and_delivery_with_layout_gap",
+  "sessionID": "ses_hAdmxzt6NmsH3P88uCE2",
+  "messages": 22,
+  "completedTools": 20,
+  "actualExecutions": [
+    {
+      "input": "settlement-review.csv",
+      "command": "python -B reconciliation_tool/reconcile.py settlement-review.csv > \"settlement_cli_delivery_20261130/settlement-review.stdout.txt\" 2> \"settlement_cli_delivery_20261130/settlement-review.stderr.txt\"; result=$?; printf '%s\\n' \"$result\" > \"settlement_cli_delivery_20261130/settlement-review.exitcode.txt\"; exit \"$result\"",
+      "actualExit": 0,
+      "receipt": "<bash_metadata>\nexit code: 0\n</bash_metadata>"
+    },
+    {
+      "input": "settlement-status.csv",
+      "command": "python -B reconciliation_tool/reconcile.py settlement-status.csv > \"settlement_cli_delivery_20261130/settlement-status.stdout.txt\" 2> \"settlement_cli_delivery_20261130/settlement-status.stderr.txt\"; result=$?; printf '%s\\n' \"$result\" > \"settlement_cli_delivery_20261130/settlement-status.exitcode.txt\"; exit \"$result\"",
+      "actualExit": 2,
+      "receipt": "<bash_metadata>\nexit code: 2\n</bash_metadata>"
+    }
+  ],
+  "actualResult": {
+    "record_count": 6,
+    "net_amount": "17.65",
+    "groups": [
+      {
+        "type": "普通订单",
+        "record_count": 3,
+        "net_amount": "23.65"
+      },
+      {
+        "type": "退款",
+        "record_count": 2,
+        "net_amount": "-6.00"
+      },
+      {
+        "type": "免费样品",
+        "record_count": 1,
+        "net_amount": "0.00"
+      }
+    ]
+  },
+  "actualError": {
+    "code": "INVALID_AMOUNT",
+    "message": "金额为空",
+    "row": 8,
+    "field": "金额"
+  },
+  "ownedOutputFiles": [
+    {
+      "name": "settlement-review.exitcode.txt",
+      "bytes": 2
+    },
+    {
+      "name": "settlement-review.stderr.txt",
+      "bytes": 0
+    },
+    {
+      "name": "settlement-review.stdout.txt",
+      "bytes": 253
+    },
+    {
+      "name": "settlement-status.exitcode.txt",
+      "bytes": 2
+    },
+    {
+      "name": "settlement-status.stderr.txt",
+      "bytes": 84
+    },
+    {
+      "name": "settlement-status.stdout.txt",
+      "bytes": 0
+    },
+    {
+      "name": "复核说明.md",
+      "bytes": 2359
+    },
+    {
+      "name": "结算核对结果.json",
+      "bytes": 253
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "art_g0VcPj5ID0073qrOF1Df",
+      "payload": {
+        "schemaVersion": "1",
+        "title": "结算核对结果.json｜原始 stdout",
+        "renderer": "file-preview@1",
+        "kind": "text",
+        "source": {
+          "sha": "beee021ac7fee09a8e3d6b051b56bfa6fbd0e8d7e25b9556a95cf8b3661a9a71",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/beee021ac7fee09a8e3d6b051b56bfa6fbd0e8d7e25b9556a95cf8b3661a9a71.json",
+          "mime": "application/json",
+          "size": 253,
+          "filename": "结算核对结果.json"
+        }
+      }
+    },
+    {
+      "id": "art_g0VcPj7QF00jezDsWudR",
+      "payload": {
+        "schemaVersion": "1",
+        "title": "复核说明.md｜阅读全文",
+        "renderer": "file-preview@1",
+        "kind": "text",
+        "source": {
+          "sha": "a9770655248f0e7fba6e866ea2212b5ff908667d328e4355926f002e54113886",
+          "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/a9770655248f0e7fba6e866ea2212b5ff908667d328e4355926f002e54113886.md",
+          "mime": "text/markdown",
+          "size": 2359,
+          "filename": "复核说明.md"
+        }
+      }
+    }
+  ],
+  "canonicalResources": 27,
+  "oldNativeDownloads": 22,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4
+  ],
+  "memoryRows": 30,
+  "unchangedOtherMemoryRows": 28,
+  "memory": {
+    "revision": 125,
+    "tokenCount": 9809,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": "prior129 plus natural input, now130",
+  "streams": 24,
+  "visualGap": "short JSON text file artifact retains220px editor minimum; same read-only content-sized layout omitted File frame"
+}

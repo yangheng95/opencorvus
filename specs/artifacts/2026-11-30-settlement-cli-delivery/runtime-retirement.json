@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "runs": {
+    "run313": {
+      "originalExec": 87348,
+      "actualJoin": "8445c4",
+      "actualExit": 0
+    },
+    "run314": {
+      "originalExec": 25510,
+      "chunk": "dffc21",
+      "actualExit": 0
+    }
+  },
+  "streams": 26,
+  "streamCounts": [
+    24,
+    2
+  ],
+  "model": "gpt-6.1-sol",
+  "allStreaming": true,
+  "readers": "settled EOF",
+  "pairedCredentialAndCatalogueCleanup": true,
+  "portsRetired": [
+    62951,
+    54920
+  ],
+  "tabsRetired": true,
+  "memoryRows": 30,
+  "memory": {
+    "revision": 125,
+    "tokenCount": 9809,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 130,
+  "oldMessages": [
+    53,
+    113,
+    46,
+    34,
+    4
+  ],
+  "newCompleteMessages": 22,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "nativeDownloads": 24,
+  "canonicalResources": 27,
+  "referencePDFs": 3,
+  "newOwnedFiles": 8
+}

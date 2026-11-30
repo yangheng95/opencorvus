@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [结算脚本执行与结果交付证据](2026-11-30-settlement-cli-delivery/README.md)
 - [PDF查找大小写选项证据](2026-11-30-pdf-match-case/README.md)
 - [Excel原生汇总图表证据](2026-11-30-spreadsheet-native-charts/README.md)
 - [PPTX原生讲者备注证据](2026-11-30-presentation-native-notes/README.md)

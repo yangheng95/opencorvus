@@ -1,0 +1,34 @@
+[
+  {
+    "id": "art_g0VcPj5ID0073qrOF1Df",
+    "payload": {
+      "schemaVersion": "1",
+      "title": "结算核对结果.json｜原始 stdout",
+      "renderer": "file-preview@1",
+      "kind": "text",
+      "source": {
+        "sha": "beee021ac7fee09a8e3d6b051b56bfa6fbd0e8d7e25b9556a95cf8b3661a9a71",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/beee021ac7fee09a8e3d6b051b56bfa6fbd0e8d7e25b9556a95cf8b3661a9a71.json",
+        "mime": "application/json",
+        "size": 253,
+        "filename": "结算核对结果.json"
+      }
+    }
+  },
+  {
+    "id": "art_g0VcPj7QF00jezDsWudR",
+    "payload": {
+      "schemaVersion": "1",
+      "title": "复核说明.md｜阅读全文",
+      "renderer": "file-preview@1",
+      "kind": "text",
+      "source": {
+        "sha": "a9770655248f0e7fba6e866ea2212b5ff908667d328e4355926f002e54113886",
+        "url": "/attachment/prj_hZ6Mj0J1wZUIfIIkFSeE/a9770655248f0e7fba6e866ea2212b5ff908667d328e4355926f002e54113886.md",
+        "mime": "text/markdown",
+        "size": 2359,
+        "filename": "复核说明.md"
+      }
+    }
+  }
+]

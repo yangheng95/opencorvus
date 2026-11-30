@@ -1649,6 +1649,10 @@ the same bounded inner scroller. Native workspace expansion leaves that selector
 and uses the existing filling layout; closing returns the same mounted editor
 to content sizing. Editor state, measurement and keyboard ownership remain with
 the existing CodeEditor and CodeMirror owners.
+Text file-preview artifacts use that same content-sized layout for the File
+frame's direct ResourceTextPreview child while inline. Short original files use
+their natural height and long files retain the same bounded inner scroller;
+workspace expansion exits this sizing, retaining the original mounted editor.
 CodeArtifact exposes explicit Find and Go to line actions through the existing
 CodeEditor's navigation-ready handle. The same mounted editor owns the native
 query, line prompt, focus and cursor in both published and resource-inspector

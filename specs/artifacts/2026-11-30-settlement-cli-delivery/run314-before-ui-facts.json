@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "memoryRows": 30,
+  "memory": {
+    "revision": 125,
+    "tokenCount": 9809,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "servedResources": [
+    {
+      "filename": "main-B2RzJQWL.js",
+      "bytes": 2675765,
+      "identity": "exact Node build original bytes"
+    },
+    {
+      "filename": "main-Dc5mv92N.css",
+      "bytes": 606271,
+      "identity": "exact Node build original bytes"
+    }
+  ],
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}
