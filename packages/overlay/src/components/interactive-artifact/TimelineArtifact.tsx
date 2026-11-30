@@ -130,6 +130,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
           <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomOut(0.4, { animation: true })}>
             {t("artifact.timeline.zoom_out")}
           </Button>
+          <span>{t("artifact.timeline.time_zone", { zone: presentation().timeZone })}</span>
         </div>
         <Show when={navigableItems().length}>
           <p class="msg-artifact-timeline__hint" id={keyboardHintID}>{t("artifact.timeline.keyboard_hint")}</p>

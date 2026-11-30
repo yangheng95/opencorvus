@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [日历真实交付与时间线显示时区](records/2026-11/2026-11-30-calendar-file-delivery.md)
 - [逐次审阅保留汇总限制原因](records/2026-11/2026-11-30-created-file-review.md)
 - [显式文件链接与SQLite账本交付](records/2026-11/2026-11-30-sqlite-ledger-delivery.md)
 - [定位当前工作时只补显所需项目](records/2026-11/2026-11-30-task-outcome-navigation.md)

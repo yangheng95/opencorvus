@@ -2599,6 +2599,10 @@ button.msg-source-chip .msg-source-chip__filename {
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
+.msg-artifact-timeline__toolbar {
+  flex-wrap: wrap;
+}
+
 .msg-artifact-spreadsheet-workspace {
   display: flex;
   flex-direction: column;
@@ -2796,6 +2800,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-timeline__detail {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
   margin: var(--ui-gap-lg) var(--ui-gap-xl) 0;

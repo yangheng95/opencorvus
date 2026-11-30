@@ -3258,6 +3258,7 @@
   "artifact.timeline.zoom_in": "Zoom in",
   "artifact.timeline.zoom_out": "Zoom out",
   "artifact.timeline.keyboard_hint": "Focus the timeline. Use Left/Right to select points and ranges in time order, or Home/End for the first/last event.",
+  "artifact.timeline.time_zone": "Display time zone: {{zone}}",
   "artifact.network.search": "Search nodes",
   "artifact.network.fit": "Fit graph",
   "artifact.tree.search": "Search hierarchy",

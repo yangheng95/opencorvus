@@ -6475,7 +6475,11 @@ automatic resize polling disabled. Its scoped Moment date constructor and select
 event details follow the current product language and display seconds for
 inspecting short ranges. Language updates use the same
 mounted instance and retain its current viewport and selection. Authored event
-timestamps retain their existing local-time display contract.
+timestamps retain their existing local-time display contract. The shared date
+formatter supplies its resolved display time-zone identifier to the localized
+toolbar label and includes each instant's localized time-zone name in selected
+details, preserving seconds and seasonal offsets. The label and details add no
+time-zone preference or change to authored timestamps or exports.
 Timeline's initial view without an authored viewport and its Fit all action use
 the mounted library's native fit operation, including item/label bounds and the
 existing zoom limits. Authored initial viewports retain their declared range.

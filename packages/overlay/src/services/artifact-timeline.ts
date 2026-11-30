@@ -25,9 +25,10 @@ moment.locale(defaultLocale)
 export function createArtifactTimelinePresentation(locale: string) {
   const dateLocale = locale === "zh-CN" ? "zh-cn" : "en"
   const createMoment: MomentConstructor1 = (input, format, strict) => moment(input, format, strict).locale(dateLocale)
-  const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" })
+  const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "long" })
   return {
     moment: createMoment,
+    timeZone: dates.resolvedOptions().timeZone,
     formatDateTime: (value: string) => dates.format(Date.parse(value)),
   }
 }
