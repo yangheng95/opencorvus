@@ -1,0 +1,76 @@
+{
+  "status": "passed",
+  "runs": {
+    "run323": {
+      "originalExec": 67798,
+      "chunk": "f61f77",
+      "actualExit": 0
+    },
+    "run324": {
+      "originalExec": 17571,
+      "chunk": "1cc06d",
+      "actualExit": 0
+    },
+    "run325": {
+      "originalExec": 77193,
+      "chunk": "f6ca40",
+      "actualExit": 0
+    }
+  },
+  "streamCounts": {
+    "run323": 14,
+    "run324": 15,
+    "run325": 12
+  },
+  "allReaders": "exact Sol streaming200/settledEOF",
+  "pairedCredentialAndCatalogueCleanup": true,
+  "portsRetired": [
+    52986,
+    58543,
+    49523
+  ],
+  "tabsRetired": true,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "southOldRows": 123,
+  "originalMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10,
+    4,
+    61
+  ],
+  "baselineMessages": 73,
+  "candidateMessages": 86,
+  "finalMessages": 96,
+  "sourceBytesUnchangedOnFinalReview": 10379,
+  "retainedOutputs": 13,
+  "nativeDownloads": 38,
+  "canonicalResources": 62,
+  "referencePDFs": 3,
+  "memoryRows": 36,
+  "southMemory": {
+    "revision": 14,
+    "tokenCount": 5722,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 14,
+  "unchangedOtherMemoryRows": 34,
+  "naturalNewEpisode": [
+    {
+      "fileId": "mem_g0VcQSyF200iF5zNlZ24",
+      "title": "南仓原生XY散点工作簿已实际完成交付",
+      "kind": "episode",
+      "importance": 52,
+      "confidence": 68
+    }
+  ],
+  "northCapacityInbox": "Original126/capacity_reached/two exact pending IDs/drop0/131coverage preserved; no manual memory mutation."
+}

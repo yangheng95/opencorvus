@@ -1,0 +1,44 @@
+[
+  {
+    "name": "native-scatter-precision-create",
+    "exitCode": 0,
+    "stdoutBytes": 390,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-batch",
+    "exitCode": 0,
+    "stdoutBytes": 4778,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-get",
+    "exitCode": 0,
+    "stdoutBytes": 11422,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-chart",
+    "exitCode": 0,
+    "stdoutBytes": 1547,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-total",
+    "exitCode": 0,
+    "stdoutBytes": 521,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-precision-html",
+    "exitCode": 0,
+    "stdoutBytes": 28726,
+    "stderrBytes": 0
+  }
+]

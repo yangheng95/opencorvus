@@ -1,0 +1,135 @@
+{
+  "status": "passed",
+  "model": "openai/gpt-6.1-sol",
+  "streaming": true,
+  "resource": "references/office-spreadsheet.md",
+  "actualSkillLines": 205,
+  "actualSkillOutput": "exact canonical source after removing actual tool line-number presentation",
+  "actualProviderInput": "same actual completed Skill call result included in subsequent streaming requests",
+  "schemaRevision": "work-artifact-office@19",
+  "declarations": [
+    {
+      "request": 3,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 4,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 5,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 6,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 7,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 8,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 9,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 10,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    },
+    {
+      "request": 11,
+      "chartTypes": [
+        "column",
+        "line",
+        "scatter"
+      ]
+    }
+  ],
+  "skillResultRequests": [
+    {
+      "request": 5,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 6,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 7,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 8,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 9,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 10,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    },
+    {
+      "request": 11,
+      "kind": "str",
+      "canonicalTextIncluded": true
+    }
+  ],
+  "projectionGenerator": {
+    "status": "passed",
+    "originalChanges": [
+      {
+        "skill": "work-artifacts",
+        "descriptor": false,
+        "files": [
+          "references/office-spreadsheet.md"
+        ]
+      }
+    ],
+    "currentChanges": [],
+    "source": "exact original backup compared with canonical generator; current compiled projection equals canonical files"
+  }
+}

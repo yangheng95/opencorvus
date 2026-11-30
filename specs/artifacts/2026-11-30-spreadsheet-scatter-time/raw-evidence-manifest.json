@@ -1,0 +1,406 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 861
+    },
+    {
+      "name": "request-baseline.txt",
+      "bytes": 906
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 1009
+    },
+    {
+      "name": "request-review.txt",
+      "bytes": 618
+    },
+    {
+      "name": "baseline-visible-answer.txt",
+      "bytes": 1925
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 2054
+    },
+    {
+      "name": "review-visible-answer.txt",
+      "bytes": 2648
+    },
+    {
+      "name": "native-scatter-probe.ts",
+      "bytes": 4699
+    },
+    {
+      "name": "native-scatter-marker-probe.ts",
+      "bytes": 4812
+    },
+    {
+      "name": "native-scatter-precision-probe.ts",
+      "bytes": 4854
+    },
+    {
+      "name": "check-native-scatter.py",
+      "bytes": 2138
+    },
+    {
+      "name": "native-scatter-facts.json",
+      "bytes": 2100
+    },
+    {
+      "name": "freeze-business.py",
+      "bytes": 12994
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "check-live-contract.py",
+      "bytes": 2508
+    },
+    {
+      "name": "run325-live-contract-facts.json",
+      "bytes": 2665
+    },
+    {
+      "name": "builtin-payload-investigation.json",
+      "bytes": 340
+    },
+    {
+      "name": "builtin-payload-generated-facts.json",
+      "bytes": 244
+    },
+    {
+      "name": "investigate-builtin-payload.ts",
+      "bytes": 2701
+    },
+    {
+      "name": "native-lifecycle-tests.txt",
+      "bytes": 532
+    },
+    {
+      "name": "native-lifecycle-precision-tests.txt",
+      "bytes": 585
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1403
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2378
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1655
+    },
+    {
+      "name": "finish.py",
+      "bytes": 9565
+    },
+    {
+      "name": "run323-final-facts.json",
+      "bytes": 3106
+    },
+    {
+      "name": "run323-native-readback.json",
+      "bytes": 24932
+    },
+    {
+      "name": "run323-pdf-facts.json",
+      "bytes": 1334
+    },
+    {
+      "name": "run323-download-facts.json",
+      "bytes": 844
+    },
+    {
+      "name": "run323-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run323-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run323.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run323.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run323.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run323.json",
+      "bytes": 3487
+    },
+    {
+      "name": "native-downloads/南仓事件小时坐标复核（未含XY图）.xlsx",
+      "bytes": 8026
+    },
+    {
+      "name": "native-downloads/南仓事件小时坐标复核（未含XY图）-preview.pdf",
+      "bytes": 617597
+    },
+    {
+      "name": "run324-final-facts.json",
+      "bytes": 4486
+    },
+    {
+      "name": "run324-native-readback.json",
+      "bytes": 27176
+    },
+    {
+      "name": "run324-pdf-facts.json",
+      "bytes": 1416
+    },
+    {
+      "name": "run324-download-facts.json",
+      "bytes": 861
+    },
+    {
+      "name": "run324-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run324-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run324.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run324.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run324.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run324.json",
+      "bytes": 3696
+    },
+    {
+      "name": "native-downloads/南仓事件时间间隔金额（原生散点图）.xlsx",
+      "bytes": 10379
+    },
+    {
+      "name": "native-downloads/南仓事件时间间隔金额（原生散点图）-preview.pdf",
+      "bytes": 648149
+    },
+    {
+      "name": "run325-final-facts.json",
+      "bytes": 4277
+    },
+    {
+      "name": "run325-native-readback.json",
+      "bytes": 27176
+    },
+    {
+      "name": "run325-pdf-facts.json",
+      "bytes": 1416
+    },
+    {
+      "name": "run325-download-facts.json",
+      "bytes": 877
+    },
+    {
+      "name": "run325-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run325-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run325.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run325.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run325.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run325.json",
+      "bytes": 3069
+    },
+    {
+      "name": "native-downloads/南仓事件时间间隔金额（原生散点图） (1).xlsx",
+      "bytes": 10379
+    },
+    {
+      "name": "native-downloads/南仓事件时间间隔金额（原生散点图）-preview (1).pdf",
+      "bytes": 648149
+    },
+    {
+      "name": "native-scatter-chart.json",
+      "bytes": 1581
+    },
+    {
+      "name": "native-scatter-render.json",
+      "bytes": 232
+    },
+    {
+      "name": "native-scatter-receipts.json",
+      "bytes": 772
+    },
+    {
+      "name": "native-scatter-probe/native-scatter.xlsx",
+      "bytes": 7051
+    },
+    {
+      "name": "native-scatter-marker-chart.json",
+      "bytes": 1539
+    },
+    {
+      "name": "native-scatter-marker-render.json",
+      "bytes": 232
+    },
+    {
+      "name": "native-scatter-marker-receipts.json",
+      "bytes": 821
+    },
+    {
+      "name": "native-scatter-marker-probe/native-scatter-marker.xlsx",
+      "bytes": 7073
+    },
+    {
+      "name": "native-scatter-precision-chart.json",
+      "bytes": 1547
+    },
+    {
+      "name": "native-scatter-precision-render.json",
+      "bytes": 232
+    },
+    {
+      "name": "native-scatter-precision-receipts.json",
+      "bytes": 842
+    },
+    {
+      "name": "native-scatter-precision-probe/native-scatter-precision.xlsx",
+      "bytes": 7076
+    },
+    {
+      "name": "run323-after-native-downloads.jpg",
+      "bytes": 257643
+    },
+    {
+      "name": "run323-complete-notes.jpg",
+      "bytes": 254757
+    },
+    {
+      "name": "run323-coordinate-table.jpg",
+      "bytes": 167094
+    },
+    {
+      "name": "run323-declared-capability-boundary.jpg",
+      "bytes": 232236
+    },
+    {
+      "name": "run323-formula-results.jpg",
+      "bytes": 153341
+    },
+    {
+      "name": "run323-original-records.jpg",
+      "bytes": 165385
+    },
+    {
+      "name": "run323-task-start.jpg",
+      "bytes": 274459
+    },
+    {
+      "name": "run324-after-native-downloads.jpg",
+      "bytes": 249938
+    },
+    {
+      "name": "run324-complete-notes.jpg",
+      "bytes": 246737
+    },
+    {
+      "name": "run324-formula-results.jpg",
+      "bytes": 155185
+    },
+    {
+      "name": "run324-native-scatter-chart.jpg",
+      "bytes": 174769
+    },
+    {
+      "name": "run324-original-records.jpg",
+      "bytes": 166774
+    },
+    {
+      "name": "run324-task-start.jpg",
+      "bytes": 239709
+    },
+    {
+      "name": "run325-after-native-downloads.jpg",
+      "bytes": 240073
+    },
+    {
+      "name": "run325-complete-notes.jpg",
+      "bytes": 237082
+    },
+    {
+      "name": "run325-formula-results.jpg",
+      "bytes": 145043
+    },
+    {
+      "name": "run325-native-scatter-chart.jpg",
+      "bytes": 164787
+    },
+    {
+      "name": "run325-original-records.jpg",
+      "bytes": 156617
+    },
+    {
+      "name": "run325-task-start.jpg",
+      "bytes": 232748
+    },
+    {
+      "name": "native-scatter-probe/office-unit-1.png",
+      "bytes": 43450
+    },
+    {
+      "name": "native-scatter-marker-probe/office-unit-1.png",
+      "bytes": 32337
+    },
+    {
+      "name": "native-scatter-precision-probe/office-unit-1.png",
+      "bytes": 32337
+    },
+    {
+      "name": "check-final-identity.py",
+      "bytes": 1359
+    },
+    {
+      "name": "run325-same-source-preview-facts.json",
+      "bytes": 498
+    }
+  ],
+  "bytes": 6230575,
+  "identity": "each member compared directly with original scratch bytes"
+}

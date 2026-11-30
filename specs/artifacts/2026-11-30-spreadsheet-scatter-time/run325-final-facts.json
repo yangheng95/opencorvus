@@ -1,0 +1,139 @@
+{
+  "status": "passed",
+  "label": "run325",
+  "artifactID": "art_g0VcQVTb5007px2iyJKe",
+  "messages": 96,
+  "priorPrefixExact": 86,
+  "completedTools": 8,
+  "source": {
+    "sha": "62bcb1e099ce79ae61532e1a2b8696c6fce5521e24414d59da52a297b41f04e8",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/62bcb1e099ce79ae61532e1a2b8696c6fce5521e24414d59da52a297b41f04e8.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 10379,
+    "filename": "南仓事件时间间隔金额（原生散点图）.xlsx"
+  },
+  "preview": {
+    "sha": "83ab5603990baccf19efdae0926509a31259e2d115ffaa26043bfc8f97ad16c0",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/83ab5603990baccf19efdae0926509a31259e2d115ffaa26043bfc8f97ad16c0.pdf",
+    "mime": "application/pdf",
+    "size": 648149,
+    "filename": "南仓事件时间间隔金额（原生散点图）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "0c338f09ef6febe329d12da9d987931b7e6bd7d716c008e03ceac332e20f7fe7",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/0c338f09ef6febe329d12da9d987931b7e6bd7d716c008e03ceac332e20f7fe7.png",
+      "mime": "image/png",
+      "size": 23949,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "43e2f724eb73244031a8823397531ae32fa6d81f03041b710d13edb1354f192c",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/43e2f724eb73244031a8823397531ae32fa6d81f03041b710d13edb1354f192c.png",
+      "mime": "image/png",
+      "size": 37033,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "ae14606dda2d2d0eb8ad2c5ca7486587d9aed6c2221db0ee1bb42db0cc2f5c21",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ae14606dda2d2d0eb8ad2c5ca7486587d9aed6c2221db0ee1bb42db0cc2f5c21.png",
+      "mime": "image/png",
+      "size": 10309,
+      "filename": "xlsx-page-3.png"
+    },
+    {
+      "page": 4,
+      "sha": "aa51096b176571ac2a612404c1acb416996205331afc2e3d1e7bbeec645187c8",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/aa51096b176571ac2a612404c1acb416996205331afc2e3d1e7bbeec645187c8.png",
+      "mime": "image/png",
+      "size": 156542,
+      "filename": "xlsx-page-4.png"
+    }
+  ],
+  "coordinateRows": [
+    {
+      "id": "R02",
+      "hours": 0,
+      "amount": -2.5,
+      "utc": "2026-11-28T11:00:00Z"
+    },
+    {
+      "id": "R04",
+      "hours": 0.5,
+      "amount": 8,
+      "utc": "2026-11-28T11:30:00Z"
+    },
+    {
+      "id": "R03",
+      "hours": 7,
+      "amount": 0,
+      "utc": "2026-11-28T18:00:00Z"
+    },
+    {
+      "id": "R01",
+      "hours": 17.5,
+      "amount": 12.5,
+      "utc": "2026-11-29T04:30:00Z"
+    }
+  ],
+  "formulas": 4,
+  "totals": [
+    4,
+    18
+  ],
+  "charts": 1,
+  "nativeChart": {
+    "format": {
+      "anchor": "A8:L27",
+      "x": "0cm",
+      "y": "105pt",
+      "width": "528pt",
+      "height": "285pt",
+      "chartType": "scatter",
+      "title": "事件时间间隔金额｜横轴：距首事件小时；纵轴：逐笔金额",
+      "title.size": "14pt",
+      "title.bold": "true",
+      "title.lang": "zh-CN",
+      "legend": "bottom",
+      "gridlines": "true",
+      "majorTickMark": "out",
+      "minorTickMark": "none",
+      "tickLabelPos": "nextTo",
+      "crosses": "autoZero",
+      "crossBetween": "between",
+      "scatterStyle": "marker",
+      "dispBlanksAs": "gap",
+      "varyColors": "false",
+      "seriesCount": 1,
+      "series1": "逐笔金额:-2.5,8,0,12.5",
+      "categories": "0,0.5,7,17.5"
+    },
+    "series": {
+      "name": "逐笔金额",
+      "values": "-2.5,8,0,12.5",
+      "valuesRef": "UTC顺序坐标!$D$2:$D$5",
+      "categoriesRef": "UTC顺序坐标!$C$2:$C$5",
+      "x": "0,0.5,7,17.5"
+    },
+    "nativeAxes": 2,
+    "package": "actual native scatterChart/xVal/yVal numRef and caches exact source cells"
+  },
+  "pdfPages": 4,
+  "canonicalResources": 62,
+  "nativeDownloads": 38,
+  "memory": {
+    "revision": 14,
+    "tokenCount": 5722,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 14,
+  "memoryRows": 36,
+  "newModelMemoryFiles": [],
+  "unchangedOtherMemoryRows": 34,
+  "streams": 12
+}

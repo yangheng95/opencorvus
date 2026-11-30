@@ -1,0 +1,44 @@
+[
+  {
+    "name": "native-scatter-create",
+    "exitCode": 0,
+    "stdoutBytes": 350,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-batch",
+    "exitCode": 0,
+    "stdoutBytes": 4775,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-get",
+    "exitCode": 0,
+    "stdoutBytes": 11419,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-chart",
+    "exitCode": 0,
+    "stdoutBytes": 1581,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-total",
+    "exitCode": 0,
+    "stdoutBytes": 521,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-html",
+    "exitCode": 0,
+    "stdoutBytes": 28872,
+    "stderrBytes": 0
+  }
+]

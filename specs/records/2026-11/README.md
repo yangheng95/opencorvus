@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [南仓真实时间间隔图调查](2026-11-30-spreadsheet-scatter-time.md)
 - [多工作表PDF字体缩小调查](2026-11-30-spreadsheet-pdf-scale.md)
 - [南仓事件顺序原生折线图调查](2026-11-30-spreadsheet-native-line-chart.md)
 - [南仓退款工作簿数字格式调查](2026-11-30-spreadsheet-negative-format.md)

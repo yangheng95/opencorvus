@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "changes": [],
+  "source": "renderBuiltinSkillPayloadModule from canonical builtin directory",
+  "loader": "Skill.materializeBuiltin directly consumes compiled builtinSkillSources",
+  "productionFilesChanged": false
+}

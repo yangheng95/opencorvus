@@ -257,6 +257,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             }).sheets
             for (const [index, sheetName, sheetReference, chartType, title, anchor, categoryColumn, valueColumn, endRow, values] of [
               [0, "跨表汇总", "跨表汇总", "column", "跨表原生金额", "A29:H41", "A", "C", 8, "17.65,17.3,6.35,-4.85,-1.15,0,0"],
+              [3, "金额", "金额", "scatter", "数值坐标复核", "A8:L25", "F", "C", 5, "15.2,-6,0,2.1"],
               [7, "类型 状'态", "'类型 状''态'", "line", "带符号金额与零", "A18:H34", "A", "D", 7, "15.2,-4.85,0,6.35,-1.15,2.1"],
             ] as const) {
               const chart = charts[index]!.charts[0]!
@@ -267,6 +268,11 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 categoriesRef: `${sheetReference}!$${categoryColumn}$2:$${categoryColumn}$${endRow}`,
                 valuesRef: `${sheetReference}!$${valueColumn}$2:$${valueColumn}$${endRow}`,
               })
+              if (chartType === "scatter") {
+                expect(chart.format.scatterStyle).toBe("marker")
+                expect(String(chart.format.categories).split(",").map(Number)).toEqual([1e-7, -0.5, 0, 17.5])
+                expect(String(chart.children[0]!.format.x).split(",").map(Number)).toEqual([1e-7, -0.5, 0, 17.5])
+              }
             }
             expect(sheets[1]!.rows.find((row) => row.row === 6)?.cells).toEqual({
               A6: "合计",

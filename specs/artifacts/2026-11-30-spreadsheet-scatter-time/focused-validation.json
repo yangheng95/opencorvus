@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "schemaRevision": "work-artifact-office@19",
+  "renderer": "xlsx-layout@3 unchanged",
+  "plan": {
+    "receipt": "de0c60",
+    "tests": 127,
+    "assertions": 141
+  },
+  "native": {
+    "originalExec": 53692,
+    "actualJoin": "8ee9f9",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 958,
+    "testSeconds": 189.79073,
+    "runnerSeconds": 193.36,
+    "profile": "office.spreadsheet@1",
+    "scope": "actual8 sheets/column+line+scatter/numeric science/negative/zero X and signed zero Y/original formulas/native complete readback/all8PDF geometry and11pt"
+  },
+  "earlierNative": {
+    "originalExec": 55366,
+    "actualJoin": "abdcbd",
+    "actualExit": 0,
+    "assertions": 957,
+    "supersededBy": "full real958 after numeric comparison fix"
+  },
+  "profile": "bf3fb1 actual @19 catalogue and three-profile generated matrix",
+  "docs": "14b537;354operations/26groups/20current architecture documents",
+  "actualSkillProjection": "14b537; only one generated resource differs from original, current generated module equals canonical Skill source",
+  "liveProviderContract": "run325-live-contract-facts.json; exact205 source lines and actual enum projection/Skill result sent in streaming requests",
+  "frontend": "No UI code/assets changed; original app build main-B2RzJQWL.js2675765B/main-Dc5mv92N.css606271B; no UI automated tests"
+}

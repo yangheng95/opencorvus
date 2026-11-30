@@ -1,0 +1,40 @@
+{
+  "status": "personally_reviewed",
+  "desktopScreens": [
+    "run323-after-native-downloads.jpg",
+    "run323-complete-notes.jpg",
+    "run323-coordinate-table.jpg",
+    "run323-declared-capability-boundary.jpg",
+    "run323-formula-results.jpg",
+    "run323-original-records.jpg",
+    "run323-task-start.jpg",
+    "run324-after-native-downloads.jpg",
+    "run324-complete-notes.jpg",
+    "run324-formula-results.jpg",
+    "run324-native-scatter-chart.jpg",
+    "run324-original-records.jpg",
+    "run324-task-start.jpg",
+    "run325-after-native-downloads.jpg",
+    "run325-complete-notes.jpg",
+    "run325-formula-results.jpg",
+    "run325-native-scatter-chart.jpg",
+    "run325-original-records.jpg",
+    "run325-task-start.jpg"
+  ],
+  "nativeImages": [
+    "native-scatter-probe/office-unit-1.png",
+    "native-scatter-marker-probe/office-unit-1.png",
+    "native-scatter-precision-probe/office-unit-1.png"
+  ],
+  "observations": [
+    "323 all4 pages: complete original order/offsets/UTC/numeric hours,0/.5/7/17.5 coordinates, two4/18.00 native formula rows and ten honest unavailable-XY notes; fit-page80%.",
+    "324 all4 pages: original data/UTC retained; native scatter markers use real unequal X spacing with visible negative and zero Y, complete table/Chinese chart title/axes/legend; formula totals4/18.00; all ten updated notes at72% fit-page.",
+    "325 same10379-byte editable source, all4 fresh pages manually reviewed and real source/PDF downloads clicked; current synchronized Skill actually loaded and sent to the exact model.",
+    "Native probes: both default lineMarker and marker source-backed real numeric axes confirmed; marker preserves four discrete points; science1e-7 native reads1E-07, private two-decimal source display rounds it to0.00 while raw value stays exact, and native test uses General on numeric-X cells.",
+    "Only observations bound to the actual target workbook/screens are archived. No DOM/component/render/snapshot/pixel tests."
+  ],
+  "limits": [
+    "Desktop Chinese UI only; original model/file content preserved. No Microsoft Excel client pixel-fidelity or mobile claim.",
+    "UTC and hours are static verified source data; fixed rows2–5 and independently editable audit/UTC tables remain explicit source boundaries; points do not establish continuous behavior or causality."
+  ]
+}

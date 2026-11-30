@@ -1,0 +1,44 @@
+[
+  {
+    "name": "native-scatter-marker-create",
+    "exitCode": 0,
+    "stdoutBytes": 378,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-batch",
+    "exitCode": 0,
+    "stdoutBytes": 4775,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-get",
+    "exitCode": 0,
+    "stdoutBytes": 11415,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-chart",
+    "exitCode": 0,
+    "stdoutBytes": 1539,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-total",
+    "exitCode": 0,
+    "stdoutBytes": 521,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-scatter-marker-html",
+    "exitCode": 0,
+    "stdoutBytes": 28704,
+    "stderrBytes": 0
+  }
+]

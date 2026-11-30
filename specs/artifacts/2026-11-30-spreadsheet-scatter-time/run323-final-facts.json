@@ -1,0 +1,102 @@
+{
+  "status": "passed",
+  "label": "run323",
+  "artifactID": "art_g0VcQPN9100mDAyujzNj",
+  "messages": 73,
+  "priorPrefixExact": 61,
+  "completedTools": 10,
+  "source": {
+    "sha": "f580828f032c8f04c46c538c12c7e3d22f06c67ae59582e8c6d24b08afc11013",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/f580828f032c8f04c46c538c12c7e3d22f06c67ae59582e8c6d24b08afc11013.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 8026,
+    "filename": "南仓事件小时坐标复核（未含XY图）.xlsx"
+  },
+  "preview": {
+    "sha": "24cecc4907f51b598ec5887c167be0e83b4cd4e196aad6b6c652ef3f5cdae60d",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/24cecc4907f51b598ec5887c167be0e83b4cd4e196aad6b6c652ef3f5cdae60d.pdf",
+    "mime": "application/pdf",
+    "size": 617597,
+    "filename": "南仓事件小时坐标复核（未含XY图）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "0c338f09ef6febe329d12da9d987931b7e6bd7d716c008e03ceac332e20f7fe7",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/0c338f09ef6febe329d12da9d987931b7e6bd7d716c008e03ceac332e20f7fe7.png",
+      "mime": "image/png",
+      "size": 23949,
+      "filename": "xlsx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "d3e711b25cc327d31cebd30cb12d584a0f63a9aeaf2419493eaf31f394bda6ff",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/d3e711b25cc327d31cebd30cb12d584a0f63a9aeaf2419493eaf31f394bda6ff.png",
+      "mime": "image/png",
+      "size": 14446,
+      "filename": "xlsx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "f3ed09008a4a0a1f93a33639ea7dcd139fb8620042ca5711b260939ad59c2a95",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/f3ed09008a4a0a1f93a33639ea7dcd139fb8620042ca5711b260939ad59c2a95.png",
+      "mime": "image/png",
+      "size": 10255,
+      "filename": "xlsx-page-3.png"
+    },
+    {
+      "page": 4,
+      "sha": "86cca2df46f079f789099f16cd6661cccaeda497b3dfba08d1d3d288267aa692",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/86cca2df46f079f789099f16cd6661cccaeda497b3dfba08d1d3d288267aa692.png",
+      "mime": "image/png",
+      "size": 145158,
+      "filename": "xlsx-page-4.png"
+    }
+  ],
+  "coordinateRows": [
+    {
+      "id": "R02",
+      "hours": 0,
+      "amount": -2.5,
+      "utc": "2026-11-28T11:00:00Z"
+    },
+    {
+      "id": "R04",
+      "hours": 0.5,
+      "amount": 8,
+      "utc": "2026-11-28T11:30:00Z"
+    },
+    {
+      "id": "R03",
+      "hours": 7,
+      "amount": 0,
+      "utc": "2026-11-28T18:00:00Z"
+    },
+    {
+      "id": "R01",
+      "hours": 17.5,
+      "amount": 12.5,
+      "utc": "2026-11-29T04:30:00Z"
+    }
+  ],
+  "formulas": 4,
+  "totals": [
+    4,
+    18
+  ],
+  "charts": 0,
+  "nativeChart": null,
+  "pdfPages": 4,
+  "canonicalResources": 56,
+  "nativeDownloads": 34,
+  "memory": {
+    "revision": 12,
+    "tokenCount": 5248,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 12,
+  "unchangedOtherMemoryRows": 32,
+  "streams": 14
+}

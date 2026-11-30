@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "filename": "南仓事件小时坐标复核（未含XY图）.xlsx",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件小时坐标复核（未含XY图）.xlsx",
+      "bytes": 8026,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/f580828f032c8f04c46c538c12c7e3d22f06c67ae59582e8c6d24b08afc11013.xlsx"
+    },
+    {
+      "filename": "南仓事件小时坐标复核（未含XY图）-preview.pdf",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件小时坐标复核（未含XY图）-preview.pdf",
+      "bytes": 617597,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/24cecc4907f51b598ec5887c167be0e83b4cd4e196aad6b6c652ef3f5cdae60d.pdf"
+    }
+  ],
+  "totalProtected": 34,
+  "identity": "actual clicked browser files equal canonical bytes"
+}

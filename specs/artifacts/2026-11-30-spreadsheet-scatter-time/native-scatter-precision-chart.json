@@ -1,0 +1,54 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/事件顺序/chart[1]",
+        "type": "chart",
+        "childCount": 1,
+        "format": {
+          "anchor": "A9:L26",
+          "x": "0cm",
+          "y": "120pt",
+          "width": "528pt",
+          "height": "255pt",
+          "chartType": "scatter",
+          "title": "距首事件小时与金额（数值双轴）",
+          "title.size": "14pt",
+          "title.bold": "true",
+          "title.lang": "zh-CN",
+          "legend": "bottom",
+          "gridlines": "true",
+          "majorTickMark": "out",
+          "minorTickMark": "none",
+          "tickLabelPos": "nextTo",
+          "crosses": "autoZero",
+          "crossBetween": "between",
+          "scatterStyle": "marker",
+          "dispBlanksAs": "gap",
+          "varyColors": "false",
+          "seriesCount": 1,
+          "series1": "金额:-2.5,8,0,12.5",
+          "categories": "1E-07,0.5,7,17.5"
+        },
+        "children": [
+          {
+            "path": "/事件顺序/chart[1]/series[1]",
+            "type": "series",
+            "text": "金额",
+            "childCount": 0,
+            "format": {
+              "name": "金额",
+              "values": "-2.5,8,0,12.5",
+              "valuesRef": "事件顺序!$B$2:$B$5",
+              "categoriesRef": "事件顺序!$A$2:$A$5",
+              "x": "1E-07,0.5,7,17.5"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

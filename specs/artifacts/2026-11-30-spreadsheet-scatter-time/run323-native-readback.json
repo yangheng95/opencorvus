@@ -1,0 +1,758 @@
+{
+  "source": {
+    "sha": "f580828f032c8f04c46c538c12c7e3d22f06c67ae59582e8c6d24b08afc11013",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/f580828f032c8f04c46c538c12c7e3d22f06c67ae59582e8c6d24b08afc11013.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 8026,
+    "filename": "南仓事件小时坐标复核（未含XY图）.xlsx"
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "sheets": [
+        {
+          "name": "原序逐行审计",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "记录编号",
+                "B1": "类型",
+                "C1": "金额",
+                "D1": "原始带时区时间戳",
+                "E1": "统一UTC（文本）",
+                "F1": "距首事件小时"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "R01",
+                "B2": "普通订单",
+                "C2": "12.5",
+                "D2": "2026-11-28T23:30:00-05:00",
+                "E2": "2026-11-29T04:30:00Z",
+                "F2": "17.5"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "R02",
+                "B3": "退款",
+                "C3": "-2.5",
+                "D3": "2026-11-29T01:00:00+14:00",
+                "E3": "2026-11-28T11:00:00Z",
+                "F3": "0"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "R03",
+                "B4": "免费样品",
+                "C4": "0",
+                "D4": "2026-11-28T18:00:00Z",
+                "E4": "2026-11-28T18:00:00Z",
+                "F4": "7"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "R04",
+                "B5": "普通订单",
+                "C5": "8",
+                "D5": "2026-11-27T23:30:00-12:00",
+                "E5": "2026-11-28T11:30:00Z",
+                "F5": "0.5"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "记录编号",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "类型",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "金额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "原始带时区时间戳",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "E1",
+              "value": "统一UTC（文本）",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "F1",
+              "value": "距首事件小时",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "R01",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "12.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D2",
+              "value": "2026-11-28T23:30:00-05:00",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "E2",
+              "value": "2026-11-29T04:30:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "F2",
+              "value": "17.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A3",
+              "value": "R02",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "退款",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "-2.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D3",
+              "value": "2026-11-29T01:00:00+14:00",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "E3",
+              "value": "2026-11-28T11:00:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "F3",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A4",
+              "value": "R03",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "免费样品",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D4",
+              "value": "2026-11-28T18:00:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "E4",
+              "value": "2026-11-28T18:00:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "F4",
+              "value": "7",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A5",
+              "value": "R04",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "普通订单",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "8",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D5",
+              "value": "2026-11-27T23:30:00-12:00",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "E5",
+              "value": "2026-11-28T11:30:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "F5",
+              "value": "0.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            }
+          ],
+          "charts": []
+        },
+        {
+          "name": "UTC顺序坐标",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "事件编号",
+                "B1": "统一UTC（文本）",
+                "C1": "距首事件小时",
+                "D1": "逐笔金额"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "R02",
+                "B2": "2026-11-28T11:00:00Z",
+                "C2": "0",
+                "D2": "-2.5"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "R04",
+                "B3": "2026-11-28T11:30:00Z",
+                "C3": "0.5",
+                "D3": "8"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "R03",
+                "B4": "2026-11-28T18:00:00Z",
+                "C4": "7",
+                "D4": "0"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "R01",
+                "B5": "2026-11-29T04:30:00Z",
+                "C5": "17.5",
+                "D5": "12.5"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "事件编号",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "统一UTC（文本）",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "距首事件小时",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "D1",
+              "value": "逐笔金额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "R02",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "2026-11-28T11:00:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C2",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D2",
+              "value": "-2.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A3",
+              "value": "R04",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "2026-11-28T11:30:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C3",
+              "value": "0.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D3",
+              "value": "8",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A4",
+              "value": "R03",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "2026-11-28T18:00:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C4",
+              "value": "7",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D4",
+              "value": "0",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "A5",
+              "value": "R01",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "2026-11-29T04:30:00Z",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C5",
+              "value": "17.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            },
+            {
+              "address": "D5",
+              "value": "12.5",
+              "type": "Number",
+              "numberFormat": "0.00"
+            }
+          ],
+          "charts": []
+        },
+        {
+          "name": "笔数净额",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "核对范围",
+                "B1": "笔数",
+                "C1": "净额"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "原序逐行审计",
+                "B2": "4",
+                "C2": "18"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "UTC顺序坐标",
+                "B3": "4",
+                "C3": "18"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "核对范围",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "笔数",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "C1",
+              "value": "净额",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "原序逐行审计",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "4",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "COUNTA('原序逐行审计'!A2:A5)",
+              "computedValue": "4",
+              "cachedValue": "4",
+              "evaluated": true
+            },
+            {
+              "address": "C2",
+              "value": "18",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUM('原序逐行审计'!C2:C5)",
+              "computedValue": "18",
+              "cachedValue": "18",
+              "evaluated": true
+            },
+            {
+              "address": "A3",
+              "value": "UTC顺序坐标",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "4",
+              "type": "Number",
+              "numberFormat": "0",
+              "formula": "COUNTA('UTC顺序坐标'!A2:A5)",
+              "computedValue": "4",
+              "cachedValue": "4",
+              "evaluated": true
+            },
+            {
+              "address": "C3",
+              "value": "18",
+              "type": "Number",
+              "numberFormat": "0.00",
+              "formula": "SUM('UTC顺序坐标'!D2:D5)",
+              "computedValue": "18",
+              "cachedValue": "18",
+              "evaluated": true
+            }
+          ],
+          "charts": []
+        },
+        {
+          "name": "坐标说明与能力边界",
+          "rows": [
+            {
+              "row": 1,
+              "cells": {
+                "A1": "项目",
+                "B1": "说明"
+              }
+            },
+            {
+              "row": 2,
+              "cells": {
+                "A2": "未实现项",
+                "B2": "本工作簿未含图表。当前制作接口不支持原生XY散点图的数值横轴；不能满足本次真实数值横轴和四点可辨认的图表要求。未用类别折线图、图片或改名方式替代。"
+              }
+            },
+            {
+              "row": 3,
+              "cells": {
+                "A3": "数据范围",
+                "B3": "仅亲自读取 events-review.csv 第1–5行，使用其中四条事件。未读取或混入 records.csv；未补值、去重或改变金额。原序逐行审计按原文件顺序保留。"
+              }
+            },
+            {
+              "row": 4,
+              "cells": {
+                "A4": "统一UTC",
+                "B4": "UTC＝原时间减去时区偏移。R01加5小时，R02减14小时，R03已为UTC，R04加12小时；保留原始带时区时间戳以供逐行审计。"
+              }
+            },
+            {
+              "row": 5,
+              "cells": {
+                "A5": "零点与公式",
+                "B5": "以最早事件R02的2026-11-28T11:00:00Z为零点。距首事件小时＝（事件UTC－零点UTC）的总秒数÷3600。此处时间戳为文本，UTC与小时坐标是静态核算值，不是动态Excel换算公式。"
+              }
+            },
+            {
+              "row": 6,
+              "cells": {
+                "A6": "四点坐标",
+                "B6": "按UTC顺序：R02 (0.00, -2.50)；R04 (0.50, 8.00)；R03 (7.00, 0.00)；R01 (17.50, 12.50)。横坐标单位为小时，纵坐标是逐笔金额，不推定币种。"
+              }
+            },
+            {
+              "row": 7,
+              "cells": {
+                "A7": "距离含义",
+                "B7": "相邻事件间隔依次为0.50、6.50、10.50小时，总跨度17.50小时。若后续在支持的工具中制作XY图，应使用数值X列、逐笔金额Y列并标注事件编号，而非等距类别轴。"
+              }
+            },
+            {
+              "row": 8,
+              "cells": {
+                "A8": "统计口径",
+                "B8": "四条记录均计入笔数，包括零金额样品。净额按原符号相加：12.50－2.50＋0.00＋8.00＝18.00。笔数净额页保留原生COUNTA和SUM公式。"
+              }
+            },
+            {
+              "row": 9,
+              "cells": {
+                "A9": "编辑限制",
+                "B9": "汇总引用固定第2–5行；新增记录不会自动纳入。两张数据表为独立静态副本，不自动联动。编辑时间戳后须重新核算UTC及小时坐标。"
+              }
+            },
+            {
+              "row": 10,
+              "cells": {
+                "A10": "解释边界",
+                "B10": "只报告这四条离散事件及相隔时长。不推断业务因果，不推断事件之间没有记录时的金额变化，不推定币种、成本、利润或业务核对已通过。"
+              }
+            },
+            {
+              "row": 11,
+              "cells": {
+                "A11": "交付范围",
+                "B11": "本文件为另行创建的坐标复核工作簿，保留既有文件和作品。原生XY图要求仍未实现；PDF仅为阅读预览，不替代可编辑XLSX。"
+              }
+            }
+          ],
+          "cells": [
+            {
+              "address": "A1",
+              "value": "项目",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B1",
+              "value": "说明",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A2",
+              "value": "未实现项",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B2",
+              "value": "本工作簿未含图表。当前制作接口不支持原生XY散点图的数值横轴；不能满足本次真实数值横轴和四点可辨认的图表要求。未用类别折线图、图片或改名方式替代。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A3",
+              "value": "数据范围",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B3",
+              "value": "仅亲自读取 events-review.csv 第1–5行，使用其中四条事件。未读取或混入 records.csv；未补值、去重或改变金额。原序逐行审计按原文件顺序保留。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A4",
+              "value": "统一UTC",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B4",
+              "value": "UTC＝原时间减去时区偏移。R01加5小时，R02减14小时，R03已为UTC，R04加12小时；保留原始带时区时间戳以供逐行审计。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A5",
+              "value": "零点与公式",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B5",
+              "value": "以最早事件R02的2026-11-28T11:00:00Z为零点。距首事件小时＝（事件UTC－零点UTC）的总秒数÷3600。此处时间戳为文本，UTC与小时坐标是静态核算值，不是动态Excel换算公式。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A6",
+              "value": "四点坐标",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B6",
+              "value": "按UTC顺序：R02 (0.00, -2.50)；R04 (0.50, 8.00)；R03 (7.00, 0.00)；R01 (17.50, 12.50)。横坐标单位为小时，纵坐标是逐笔金额，不推定币种。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A7",
+              "value": "距离含义",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B7",
+              "value": "相邻事件间隔依次为0.50、6.50、10.50小时，总跨度17.50小时。若后续在支持的工具中制作XY图，应使用数值X列、逐笔金额Y列并标注事件编号，而非等距类别轴。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A8",
+              "value": "统计口径",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B8",
+              "value": "四条记录均计入笔数，包括零金额样品。净额按原符号相加：12.50－2.50＋0.00＋8.00＝18.00。笔数净额页保留原生COUNTA和SUM公式。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A9",
+              "value": "编辑限制",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B9",
+              "value": "汇总引用固定第2–5行；新增记录不会自动纳入。两张数据表为独立静态副本，不自动联动。编辑时间戳后须重新核算UTC及小时坐标。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A10",
+              "value": "解释边界",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B10",
+              "value": "只报告这四条离散事件及相隔时长。不推断业务因果，不推断事件之间没有记录时的金额变化，不推定币种、成本、利润或业务核对已通过。",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "A11",
+              "value": "交付范围",
+              "type": "String",
+              "numberFormat": "General"
+            },
+            {
+              "address": "B11",
+              "value": "本文件为另行创建的坐标复核工作簿，保留既有文件和作品。原生XY图要求仍未实现；PDF仅为阅读预览，不替代可编辑XLSX。",
+              "type": "String",
+              "numberFormat": "General"
+            }
+          ],
+          "charts": []
+        }
+      ]
+    }
+  },
+  "inspection": {
+    "entryCount": 13,
+    "uncompressedBytes": 16520,
+    "sheetCount": 4
+  },
+  "profile": "office.spreadsheet@1",
+  "next": "Validate this exact source URL before delivery."
+}

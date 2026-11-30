@@ -3986,11 +3986,16 @@ read projection of the exact producing display Part's completed Tool outcome.
 The successful `work_artifact_deliver` result's `artifactID` identifies the
 already-published inline delivery card, with its editable original download and
 format-specific review; DOCX/XLSX include the derived PDF on that same card.
-Qualified XLSX column and line charts remain editable native drawings bound to the
+Qualified XLSX column, line and scatter charts remain editable native drawings bound to the
 workbook's own cells. Their complete source-derived sheet rendering appears in
 the existing PDF preview; the panel does not recreate a second chart or dataset.
 Line charts connect source-row values on equally spaced text categories; they
 do not imply elapsed-time spacing or continuous change between events.
+Scatter uses two numeric value axes and markers bound to the same source cells.
+Its finite literal numeric X coordinates retain real numeric spacing; the points
+do not establish continuous change, rates or causal relationships. Time-based
+coordinates retain the original timezone-aware timestamps, UTC instants and
+elapsed-hour conversion in the workbook for audit.
 Qualified XLSX number formats include native `0.00;[Red]-0.00;0.00`: negative
 values appear red with a minus sign, positive values and zero retain two decimals.
 Column and aggregate-cell formats come from the same workbook source and its

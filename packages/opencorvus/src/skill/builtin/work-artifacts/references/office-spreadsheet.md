@@ -15,10 +15,10 @@ Macros, external links, templates and editing existing workbooks are outside
 this profile.
 
 Each sheet can optionally declare up to four native editable `charts` with
-`chart_type: "column"` or `"line"`. Supply a plain-text `title`, distinct
+`chart_type: "column"`, `"line"` or `"scatter"`. Supply a plain-text `title`, distinct
 one-based `category_column` and `value_column`, `end_row`, and a cell rectangle
 `anchor` such as `"D2:L18"`. The anchor must run forward within A1:L41.
-Categories come from nonempty literal text cells in rows 2 through `end_row`;
+Column/line categories come from nonempty literal text cells in rows 2 through `end_row`;
 values come from numeric or native aggregate cells in those same rows, including
 negative values and zero. The value column heading supplies the series name.
 The chart contains actual references to these cells; do not provide another set
@@ -32,13 +32,26 @@ actual timestamps, accounting for supplied time-zone offsets, and retain the
 original timestamps separately. Explain that equal category spacing does not
 represent elapsed time or establish continuous change between events.
 
+Use `chart_type: "scatter"` for two numeric value axes and markers only.
+`category_column` supplies finite literal numeric X cells; `value_column` supplies
+numeric or native aggregate Y cells. Numeric X differences determine horizontal
+spacing, including zero, negative and fractional coordinates. For example,
+X `0, 0.5, 7, 17.5` keeps those unequal intervals. For events, derive numeric hours
+from the earliest actual UTC instant after accounting for original timezone
+offsets; retain each original timestamp, UTC instant, identifier and conversion
+explanation in source cells. Do not pass timestamps as numeric-looking text or
+use text categories for elapsed-time spacing. Markers show recorded points;
+the gaps do not establish continuous behavior, rates or causal relationships.
+The same bounded source-cell ranges and anchor apply; no separate XY dataset
+or chart renderer is accepted.
+
 Declare all source cells and native summary formulas in the same complete plan.
 Place the chart beside or below populated cells, retaining enough space for its
 title, axes and legend; the anchor uses native worksheet cells, not pixels.
 Inspect returns each sheet's `cells` and complete native `charts`, including
 paths, anchor, language, actual series values and cell references. Review the
 complete fresh sheet image/PDF, including negative values, zero categories and
-the actual column or line chart.
+the actual column, line or scatter chart.
 The final editable workbook and derived preview come from the same source.
 This profile does not claim Microsoft Excel application pixel fidelity.
 

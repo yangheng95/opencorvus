@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "originalChanges": [
+    {
+      "skill": "work-artifacts",
+      "descriptor": false,
+      "files": [
+        "references/office-spreadsheet.md"
+      ]
+    }
+  ],
+  "currentChanges": [],
+  "source": "exact original backup compared with canonical generator; current compiled projection equals canonical files"
+}

@@ -1,0 +1,86 @@
+{
+  "status": "passed",
+  "commandsPerCase": 7,
+  "originalHandles": {
+    "numeric": {
+      "exec": 46164,
+      "join": "0dfbbe",
+      "exit": 0
+    },
+    "marker": {
+      "exec": 80041,
+      "join": "b10c2e",
+      "exit": 0
+    }
+  },
+  "cases": [
+    {
+      "sourceBytes": 7051,
+      "nativeStyle": "lineMarker",
+      "xValues": [
+        0.0,
+        0.5,
+        7.0,
+        17.5
+      ],
+      "yValues": [
+        -2.5,
+        8.0,
+        0.0,
+        12.5
+      ],
+      "axes": "two native value axes",
+      "xReference": "事件顺序!$A$2:$A$5",
+      "yReference": "事件顺序!$B$2:$B$5",
+      "nativeReadback": "exact type/style/series/values/refs",
+      "render": {
+        "ok": true,
+        "version": "157.0.8103.38; xlsx-layout@3",
+        "playwright_version": "1.59.1",
+        "node_version": "25.7.0",
+        "renders": [
+          {
+            "name": "office-unit-1.png",
+            "width": 1071,
+            "height": 565
+          }
+        ]
+      },
+      "visual": "personally viewed full1071x565 actualPNG; marker case four unequally spaced points and source table complete"
+    },
+    {
+      "sourceBytes": 7073,
+      "nativeStyle": "marker",
+      "xValues": [
+        0.0,
+        0.5,
+        7.0,
+        17.5
+      ],
+      "yValues": [
+        -2.5,
+        8.0,
+        0.0,
+        12.5
+      ],
+      "axes": "two native value axes",
+      "xReference": "事件顺序!$A$2:$A$5",
+      "yReference": "事件顺序!$B$2:$B$5",
+      "nativeReadback": "exact type/style/series/values/refs",
+      "render": {
+        "ok": true,
+        "version": "157.0.8103.38; xlsx-layout@3",
+        "playwright_version": "1.59.1",
+        "node_version": "25.7.0",
+        "renders": [
+          {
+            "name": "office-unit-1.png",
+            "width": 1071,
+            "height": 565
+          }
+        ]
+      },
+      "visual": "personally viewed full1071x565 actualPNG; marker case four unequally spaced points and source table complete"
+    }
+  ]
+}

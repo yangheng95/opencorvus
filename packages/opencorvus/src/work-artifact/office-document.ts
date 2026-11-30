@@ -248,7 +248,7 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
 const SpreadsheetChart = z.object({
-  chart_type: z.enum(["column", "line"]),
+  chart_type: z.enum(["column", "line", "scatter"]),
   title: officeXmlText().trim().min(1).max(160),
   category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
   value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
@@ -279,7 +279,7 @@ export const AuthorOfficeSpreadsheetInput = z
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
             charts: z.array(SpreadsheetChart).max(OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet).optional()
-              .describe("Native column or line charts using this sheet's existing cells. Categories and values cover row 2 through end_row; the value column heading names the series. Line charts connect text categories in source-row order on an equally spaced category axis, not a continuous time axis. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
+              .describe("Native column, line or scatter charts using this sheet's existing cells. Categories/X and values/Y cover row 2 through end_row; the value column heading names the series. Column/line use nonempty literal text categories; line connects source-row values on an equally spaced category axis. Scatter plots literal numeric X cells from category_column against numeric/native aggregate Y cells from value_column on two value axes, with markers only. Numeric X spacing represents actual numeric differences; markers do not establish continuous change. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
             column_number_formats: z
               .array(OfficeNumberFormat.nullable())
               .min(1)
@@ -335,8 +335,8 @@ export const AuthorOfficeSpreadsheetInput = z
               for (const row of sheet.rows.slice(0, chart.end_row - 1)) {
                 const category = row[chart.category_column - 1]
                 const value = row[chart.value_column - 1]
-                if (typeof category !== "string" || category.length === 0)
-                  ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: "chart categories must be nonempty literal text cells" })
+                if (chart.chart_type === "scatter" ? typeof category !== "number" || !Number.isFinite(category) : typeof category !== "string" || category.length === 0)
+                  ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: chart.chart_type === "scatter" ? "scatter X coordinates must be finite literal numeric cells" : "chart categories must be nonempty literal text cells" })
                 if (value === undefined || (typeof value !== "number" && !isAggregateCell(value)))
                   ctx.addIssue({ code: "custom", path: [...field, "value_column"], message: "chart values must be numeric cells or native aggregate cells" })
               }
@@ -605,6 +605,14 @@ async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, fil
   return { cells, charts }
 }
 
+function spreadsheetChartNumericValuesMatch(value: unknown, expected: readonly number[]) {
+  if (typeof value !== "string") return false
+  const values = value.split(",")
+  return values.length === expected.length && expected.every((item, row) =>
+    Number.isFinite(item) && values[row]!.trim().length > 0 && Number(values[row]) === item,
+  )
+}
+
 function spreadsheetChartReferenceMatches(value: unknown, sheetName: string, column: number, startRow: number, endRow: number) {
   if (typeof value !== "string") return false
   const match = /^(?:'((?:[^']|'')+)'|([^!']+))!\$([A-Z])\$([1-9][0-9]*):\$([A-Z])\$([1-9][0-9]*)$/.exec(value)
@@ -827,6 +835,7 @@ export async function authorOfficeArtifact(input: Operation) {
               type: "chart",
               props: {
                 type: chart.chart_type,
+                ...(chart.chart_type === "scatter" ? { scatterStyle: "marker" } : {}),
                 title: chart.title,
                 "title.lang": plan.locale,
                 dataRange: `${value}1:${value}${chart.end_row}`,
@@ -935,18 +944,22 @@ export async function authorOfficeArtifact(input: Operation) {
           for (const [chartIndex, planned] of (sheet.charts ?? []).entries()) {
             const chart = nativeSheet.charts[chartIndex]!
             const series = chart.children[0]?.format
-            const values = typeof series?.values === "string" ? series.values.split(",") : []
             const expected = Array.from({ length: planned.end_row - 1 }, (_, row) =>
               Number(cells.get(`${String.fromCharCode(64 + planned.value_column)}${row + 2}`)?.value),
+            )
+            const expectedX = Array.from({ length: planned.end_row - 1 }, (_, row) =>
+              Number(cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + 2}`)?.value),
             )
             if (
               chart.format.chartType !== planned.chart_type || chart.format.title !== planned.title ||
               chart.format["title.lang"] !== plan.locale || chart.format.anchor !== planned.anchor ||
               chart.children.length !== 1 || series?.name !== sheet.columns[planned.value_column - 1] ||
-              chart.format.categories !== sheet.rows.slice(0, planned.end_row - 1).map((row) => row[planned.category_column - 1]).join(",") ||
+              (planned.chart_type === "scatter"
+                ? chart.format.scatterStyle !== "marker" || !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX) || !spreadsheetChartNumericValuesMatch(series?.x, expectedX)
+                : chart.format.categories !== sheet.rows.slice(0, planned.end_row - 1).map((row) => row[planned.category_column - 1]).join(",")) ||
               !spreadsheetChartReferenceMatches(series?.categoriesRef, sheet.name, planned.category_column, 2, planned.end_row) ||
               !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, planned.value_column, 2, planned.end_row) ||
-              values.length !== expected.length || expected.some((value, row) => !Number.isFinite(value) || values[row]!.trim().length === 0 || Number(values[row]) !== value)
+              !spreadsheetChartNumericValuesMatch(series?.values, expected)
             )
               throw new Error(`Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`)
           }

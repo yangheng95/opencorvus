@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "sourceBytes": 10379,
+  "previewBytes": 648149,
+  "sourceIdentity": "same immutable source reference and exact original bytes",
+  "actualNativeReadback": "complete content exactly matches324",
+  "canonicalPNGIdentity": "all4 exact same references/bytes",
+  "actualPDF": "all4 complete normalized text and exact physical rectangles match324; newly produced PDF immutable identity retained",
+  "schema": "work-artifact-office@19",
+  "renderer": "xlsx-layout@3"
+}

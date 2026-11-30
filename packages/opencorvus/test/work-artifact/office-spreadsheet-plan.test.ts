@@ -19,6 +19,33 @@ test.each(["column", "line"])("native %s chart plan binds signed and zero source
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
+function scatterPlan() {
+  const plan = chartPlan()
+  plan.sheets[0]!.columns = ["距首事件小时", "金额"]
+  plan.sheets[0]!.rows = [[0, -2.5], [0.5, 8], [7, 0], [17.5, 12.5]]
+  Object.assign(plan.sheets[0]!.charts[0]!, { chart_type: "scatter", end_row: 5 })
+  return plan
+}
+
+test.each([0, 1e-7])("native scatter plan retains %s numeric X and signed zero Y source cells", (firstX) => {
+  const plan = scatterPlan()
+  plan.sheets[0]!.rows[0]![0] = firstX
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each(["0.5", null, true, { formula: { function: "COUNT", column: 2, start_row: 2, end_row: 2 } }])(
+  "native scatter reports the literal numeric X coordinate contract for %j",
+  (value) => {
+    const plan = scatterPlan()
+    ;(plan.sheets[0]!.rows[0] as unknown[])[0] = value
+    const result = AuthorOfficeSpreadsheetInput.safeParse(plan)
+    expect(result.error?.issues).toContainEqual({
+      code: "custom", path: ["sheets", 0, "charts", 0, "category_column"],
+      message: "scatter X coordinates must be finite literal numeric cells",
+    })
+  },
+)
+
 test("native chart plan reports precise source and anchor input errors", () => {
   for (const [field, value, code] of [
     ["category_column", 3, "custom"], ["value_column", 1, "custom"],

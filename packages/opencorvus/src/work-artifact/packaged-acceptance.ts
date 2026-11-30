@@ -316,13 +316,14 @@ export async function runPackagedWorkArtifactAcceptance(input: {
                 },
                 {
                   name: "金额",
-                  columns: ["编号", "类型", "金额", "记录数", "原文"],
-                  column_number_formats: ["0", null, "0.00;[Red]-0.00;0.00", "0", "0.00"],
+                  charts: [{ chart_type: "scatter", title: "数值坐标复核", category_column: 6, value_column: 3, end_row: 5, anchor: "A8:L25" }],
+                  columns: ["编号", "类型", "金额", "记录数", "原文", "数值横坐标"],
+                  column_number_formats: ["0", null, "0.00;[Red]-0.00;0.00", "0", "0.00", null],
                   rows: [
-                    ["001", "普通订单", 15.2, 3, "=1+1"],
-                    ["002", "退款", -6, 2, true],
-                    ["003", "免费样品", 0, 1, null],
-                    ["004", "普通订单", 2.1, 0, ""],
+                    ["001", "普通订单", 15.2, 3, "=1+1", 1e-7],
+                    ["002", "退款", -6, 2, true, -0.5],
+                    ["003", "免费样品", 0, 1, null, 0],
+                    ["004", "普通订单", 2.1, 0, "", 17.5],
                   ],
                 },
                 {

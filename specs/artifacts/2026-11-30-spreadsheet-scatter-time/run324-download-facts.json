@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "filename": "南仓事件时间间隔金额（原生散点图）.xlsx",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件时间间隔金额（原生散点图）.xlsx",
+      "bytes": 10379,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/62bcb1e099ce79ae61532e1a2b8696c6fce5521e24414d59da52a297b41f04e8.xlsx"
+    },
+    {
+      "filename": "南仓事件时间间隔金额（原生散点图）-preview.pdf",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓事件时间间隔金额（原生散点图）-preview.pdf",
+      "bytes": 648149,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/32257f2b849145b8d130b3c246f24857ceb0e8046c432f2070d802864b6a8de3.pdf"
+    }
+  ],
+  "totalProtected": 36,
+  "identity": "actual clicked browser files equal canonical bytes"
+}
