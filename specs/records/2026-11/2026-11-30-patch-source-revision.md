@@ -1,0 +1,50 @@
+# 多文件补丁源版本完整性调查
+
+## Recall
+
+- 用户要求本人持续真实迭代、先根因/影响分析落盘再实现、真实桌面交互/本人截图、聚焦正向检查与所需准确openai/gpt-6.1-sol流式验收、范围提交/最新上游普通合并/正常push后下一批，直到明确停止。不用子agent、额外聊天、仓库分支/工作树。现成配对凭据和完整目录、不限模型请求已授权；禁止UI自动化测试/合成消息/host流程教模型。
+- 上批d8ae4d9ce2cc17cbd863456ec9b74ea1e39bcd0f修复Move目标覆盖及Windowscasealias误删，共享新目标lstat及wx创建。23正向/69断言、5精选实页图、40准确Sol流200/EOF和两个原服务0完成；54文件范围提交，73721/3b1f8d原正常push0，f43a46独立证实远端/上游/HEAD同提交、0比0、空暂存、177历史用户状态及索引原字节和54原归档690544字节精确。该目标保护保持；不误称大小写重命名成功功能。
+- 当前继续保护原23文件/7601行/103作品、Task23行59字节CSV、21完整快照（18旧业务、Code15、rename13和36）、旧Code七文件/rename五文件及原Git，72资源/46下载/三参考PDF、全部40保护记忆行（旧36+Code2+rename2）。本次初始状态177已冻存；三个索引只加本批链接并按HEAD部分暂存，十月/全部用户改动保持。
+- 已读上批Recall、现02数据/04扩展/07界面文件版本合同，ApplyPatchTool/Patch、FileTime全部实现、write/edit/Read登记、content-revision错误、GUI File.writeText、Tool.define/Registry/global-tools、session/loop的bindRegistryTool/context/item.execute、ai-sdk-adapter、task-session-lineage、Task文件host/Capsule映射、project Instance状态键、SessionProcessor失败/unsafe retry及completed result恢复、Task agent runner/Orchestrator prompt、Mission process-recovery/host recovery。全仓检索withLock/withLocks/FileWriteConflictError及全部ApplyPatch定义/调用，现没有多文件锁primitive；当前withKeyedLock是另一GUI锁Map，不引入第二套Tool锁。旧Patch公开助手没有仓库生产调用，但同语义部分应共用新源检查。
+
+## 实施前真实现象、触发与根因
+
+e61f6c实际0是生产工具录制checker成功，不能当产品成功。每种update/move/delete各一个全新真实memoryProject、关闭formatter，原shared.txt为状态待复核和交接正文。一份真实patch先更改trigger.txt，再处理shared.txt。真实Bus File.Event.Edited订阅者在首节事件后用真实fs写shared.txt追加“外部同事新补充：单据已收到”，立即读回证明该正文确实存在。补丁随后三种模式都返回completed：update以旧正文改状态、move把旧正文写新目标并rm源、delete移除新正文；新补充均丢失。基线输入/事件/实际输出/目录已原字节保存baseline-source-outcomes.json，没有mock、模型、UI测试或用标题判根因。
+
+直接触发是整份patch预检读取源后，前节写入/格式化/事件给其他真实写入器可观察窗口。根因是预先推导的oldContent/newContent直接用于后续write/rm，没有源版本重验也不参加write/edit的FileTime锁。上批只修新目标身份完整性；wx不能证明源仍等于预检快照。旧FileTime按Project Instance/规范路径维护Session字节revision和互斥，write/edit已经使用，但apply_patch未接入，成功patch也没有登记其实际提交字节，可能让同会话后续edit错误认为版本仍旧。GUI保存有独立物理身份+revision/跨进程锁，不把它误称与Tools共享锁。
+
+## 立即横向审计：并发共享机制
+
+1. 全生产入口：global-tools只提供一个ApplyPatchTool；Registry.materialize初始化这一Tool.define封装。SessionLoop.bindRegistryTool在真实持久Tool Part/调用身份内直接item.execute(args,ctx)，context带解析后的executionAuthority和abort，没有补丁源保护。普通会话及Mission/Orchestrator走SessionPrompt/SessionLoop；Task根及projected worker经agent runner与同Loop或createAiSdkToolFromInfo执行同一Tool.Info。不存在“某专家团局部问题”依据。
+2. Task/Mission/Session及occurrence：task-session-lineage验证持久Session祖先、Project和唯一Task owner，再解析实际Task目录；executionFiles据此走conversation native或Task native/Capsule broker，source检查必须沿这条能力读取。FileTime的State键是currentProjectDirectory，单文件键复用normalizeForCompare，Windows大小写共享同一队列；不同项目/实际工作树独立，不能扩为跨项目全局锁或依赖某个occurrence名称。所有模式共用相同缺口。
+3. 正常/终态/取消：当前生产补丁能够在正文丢失后正常Success，属于文件完整性，不能归因终态收敛；原错误由processor.failToolPart按真实失败cause写error并清理in-flight调用。等待锁后必须检查abort，finally释放持有的每个锁；已提交前节仍是实际事实，不声称全patch事务或暗中回滚/自动重放。
+4. 重试/重启：ProcessorUnsafeRetryError阻止工具已执行后在同一assistant activity里盲重试；recoverCompletedToolResult只读取同Project耐久完成收据并重建真实结果，源码明确never execute；Mission恢复先终态化精确incomplete frontier并核对。没有第二个文件写入执行入口。FileTime是Instance内瞬态，重启后新调用应重新捕获实际文件，不新增磁盘revision/恢复日志；进程间或外部非配合写入器不在该锁边界，写前快照重验仍有用途，不承诺原子文件系统compare-and-swap。
+5. 串并行/隔离实证：单串行patch已由真实事件稳定触发，故不依赖两个LLM或调度时机。接下来正向checker须覆盖两个Session并行、与既有write/edit队列、同路径大小写、Move两个路径有序锁/取消释放、正常成功登记后续edit，以及多Project独立。c49535独立核对原Project/Task/South持久行精确、全部旧38+rename2记忆/46下载/三参考PDF与rename五文件原Git精确。基线checker在另一个隔离memory数据库，未运行生产Scheduler、Mission或模型；原run333已实际0且无活动自有服务。当前没有调度/队列/唤醒/恢复/终态数据异常证据，不改其状态机。未知：未做真实Linux Capsule/跨进程外部写入原子保护，不作成功承诺。
+
+## 完整影响、单一实施计划和验收
+
+- 定义/调用/契约：沿现FileTime.withLock新增有序、去重规范路径的withLocks组合，仍使用原锁Map，供一项Move同时锁源/目标；每节独立持有，事件在锁释放后发布，避免本次把后续文件也锁在前节事件里造成锁反转。write/edit既有单锁接口保持。新增一个Patch源字节检查函数，实际readFile当前Buffer对比预检原Buffer，明确既有FileWriteConflictError；prod与旧公开助手共享。原参数/schema/Tool身份、真实before/after/事件形状不改。
+- 生产ApplyPatchTool预检保存实际源Buffer并从同Buffer推导文字；每节进入原执行域/路径锁，检查取消，update/move/delete重新核对实际源字节，冲突保留现场返回真实错误。Move仍新目标wx，成功写新目标后删除源前再核对源，期间外部变化保留源/目标实际现场，错误明确可能有已写前节/目标，不隐式回滚或重试。现Format.file与实际after读回在该节锁内，成功字节登记FileTime；编辑/Watcher事件在对应节锁外自然发布。Add保持新目标合同。
+- 旧Patch执行助手预检保全各源Buffer、从同Buffer派生、每节写前及Move删除前走同一源检查；原调用不要求Project Instance，不能凭空强绑FileTime。目标wx/lstat继续原单实现。不清理无关死代码、不留旧源检查算法、不增加持久状态/依赖/配置。
+- 数据/风险：部分前节可真实提交，本轮不造多文件事务或自动恢复；不承诺POSIX/Windows外部进程任意两syscall之间绝对原子、GUI与Tool锁合并、符号路径物理alias全局互斥、跨进程/网络文件系统保护。精确Buffer确保mtime不变或行尾/非ASCII变化也被识别；不能以可变源码摘要当验收。避免把工具内预检错设为强制模型先read的host流程gate；源在本次patch中实际读取是该完整性检查的基准。
+- 非UI正向验收：真实Tool/文件覆盖三种变更的源冲突+原外部正文、无冲突全部正常结果/metadata/事件、冲突后真实重读正确补丁保留新增、已完成patch后同会话edit成功、两个Session与旧write序列化、有序Move源目标/规范别名、多项目独立、等待锁后取消释放与后继成功、旧助手相同冲突；聚焦既有move/delete/format/observed tests，禁止UI测试/全量测试。
+- 真实Sol/桌面：新隔离文件项目用正常配置formatter的真实Node子进程给首节触发一次协作者补充，正常UI提交一份多文件修订任务，真实生产调用应返回源冲突；模型必须看到错误、实际重读现文并完成保留补充的修订。当前模型工具集合/实际原消息保持，不用host路由或合成message。本人打开真实工具调用/错误/最终文件/版本比较并截图；分清受控并发checker与正常业务结果，不让模型自述冒充保护证据。现配对凭据与目录/投影/实际模型分别预检、全流式。
+- 文档/交付：先读本Recall再改；完成聚焦测试/类型/当前docs和本人图，保护原全部数据及本次新增事实，原服务正常0/流EOF与自有页退休，精确归档/范围提交/新fetch普通merge/完整待推审查/正常push原进程0/独立远端与用户字节核对，然后下一批。无版本/schema/发布、tag或PR。
+
+## 实施、真实验收与收敛
+
+按前述方案替换：FileTime.withLocks只组合原withLock/同一Map，规范路径去重排序；生产patch保留源Buffer，每节锁/取消/源比对/真实写入格式化与after读回后登记提交，再释放锁发原Edited及每节Watcher事件。旧Patch执行助手预检保存Buffer并调用同一assertFileContentsUnchanged。Move目标wx及大小写冲突保护保持，删除源前第二次核对。Tool参数、Message/schema、依赖与UI均无变化；错误说明明确早先节或已建目标可能保留，未制造事务或自动回滚。
+
+48997/ff4da9原聚焦runner实际0，共50正向用例180断言：新增源版本14/65，原move11/44，delete/update5/11，真实formatter7/14，observed-file-revision13/46。覆盖conversation/Task native三变更源冲突、保留mtime的新字节、明确错误/实际外部正文与已提交首节事件、真正重读后修复、同Session patch→edit、新旧writer队列、有序两路径/Windowsalias去重、取消释放和后继成功、实际Tool observer在锁外同文件提交、Project隔离。76372/0feafc核心类型实际0。首次prettier调用工作目录用了package相对路径而失败，修为现有root绝对路径后才启动原runner，未跳过检查。
+
+真实run334原79778/pid33728，57374/ui，配对auth/models/准确Sol分别预检2条。首次试图仅带directory的workspace链接显示链接无效，改走产品“创建项目→使用现有文件夹”正常入口，没有把未声明链接当新UI根因。显式选Code、当前会话提交任务；project prj_hj2uzUaGvwexCEide0q1、session ses_h0vGkfs9Tx0eK34c834H。正常配置的真实Node formatter进程33276在首文件阶段：完成写入后发布ready并等待；独立Node协作者pid28464真实向交接.txt从62字节追加至105字节，落盘before/after和完成收据，再让formatter继续。两个Node进程都不是LLM/子agent，宿主没有路由模型工具或生成消息。
+
+实际多文件prt_g0VcRH5WQ00lLxnF5BPp收到FileWriteConflictError，canonical_error_metadata准确绑定交接.txt；中文实页显示“文件已更改，请重新读取”。模型随后真实读回两文件/目录，确认首节已完成、第二源仍待复核且已包含协作者补充。新prt_g0VcRH9gM00XRzEZ5sJ2仅完成剩余状态，原before105字节与协作者真实after精确相同、after105字节与实际磁盘精确相同、+1/-1，原正文和新增“协作者补充：附录编号已校对。”均保留。最终17完整消息/14完成工具和1明确冲突，fixture Git仍原c2a3bf9169dbc2ceb6fb76b8d9a8d8285b00dc7f、暂存区空，README原字节保持。自然新记忆1file/1chunk单独私有冻结，不修改旧记忆或队列。
+
+项目bootstrap在任务前按现终端配置合同补齐terminal profiles，首次真实Read及Git初始diff都有该事实；不是模型修改。独立checker初次错误地把Read已归一的1748字节LF展示文本同1813字节CRLF原文件比较而失败，未篡改文件/期望。改为全部65实际文本行一致、最终完整config Git diff精确包含于任务前真实Bash输出、原formatter子树相同，并分别保存展示原文本与当前原字节；不宣称读工具返回未保留的初始raw行尾身份。db6a09明确该区别后通过。
+
+本人四张真实桌面图分别确认源冲突/诊断与重读后继续、成功差异中协作者正文仍在、磁盘最终三行交接文本、部分提交的首节阶段：完成。前端未改，沿用前批正常Node Vite合格产物；无UI自动化或独立Vite。成功Tool的Review只记录最终交接修订；错误Tool的先前首节通过真实read/actor/当前文件独立确认，没有合成一条成功历史。本轮未做英文、移动端、原生安装器、Linux Capsule实跑或外部任意跨进程原子CAS承诺。
+
+aefd53/437052核对原23文件/7601行/103作品、Task23行59字节CSV、旧业务18快照/121南仓消息、旧Code15消息/七文件/两记忆，以及旧rename五文件/两记忆/原Git精确。freeze-task额外HTTP逐项对原rename36完整消息，保护链继续覆盖全部21旧快照、40保护记忆、72规范资源/46下载/三参考PDF。本次六文件及两自然记忆另冻存，独立正常MessageStore现读取22份完整快照。
+
+28057/161427独立协作者原进程实际0，79778/48bfb4自有服务原进程实际0，19准确Sol请求全部流式200/EOF；成对临时auth/models均移除，57374端口及319专用页通过独立列举退休。a0e031当前docs354操作/26组及20架构索引通过。后续按原要求精确归档/只暂存本批与HEAD加自有索引链接、清晰提交、新fetch普通merge/完整待推审查/正常push原句柄0及独立远端和原字节核对，再进入下一批。

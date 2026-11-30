@@ -1,0 +1,186 @@
+{
+  "members": [
+    {
+      "name": "repro.test.ts",
+      "bytes": 3125
+    },
+    {
+      "name": "baseline-source-outcomes.json",
+      "bytes": 7666
+    },
+    {
+      "name": "source-project.json",
+      "bytes": 415
+    },
+    {
+      "name": "project-formatter-config.json",
+      "bytes": 367
+    },
+    {
+      "name": "collaboration-formatter.mjs",
+      "bytes": 807
+    },
+    {
+      "name": "collaborator.mjs",
+      "bytes": 1558
+    },
+    {
+      "name": "stage-ready.json",
+      "bytes": 247
+    },
+    {
+      "name": "collaborator-done.json",
+      "bytes": 642
+    },
+    {
+      "name": "collaborator-source-before.txt",
+      "bytes": 62
+    },
+    {
+      "name": "collaborator-source-after.txt",
+      "bytes": 105
+    },
+    {
+      "name": "collaborator-original-handle.json",
+      "bytes": 89
+    },
+    {
+      "name": "freeze-task.py",
+      "bytes": 5733
+    },
+    {
+      "name": "source-task-facts.json",
+      "bytes": 4466
+    },
+    {
+      "name": "configuration-first-real-read-text.txt",
+      "bytes": 1748
+    },
+    {
+      "name": "configuration-at-final-freeze.json",
+      "bytes": 1813
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1368
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1149
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 672
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 2949
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 3268
+    },
+    {
+      "name": "archive.py",
+      "bytes": 4954
+    },
+    {
+      "name": "run334-task-prompt.txt",
+      "bytes": 844
+    },
+    {
+      "name": "run334-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run334-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run334-original-handle.json",
+      "bytes": 72
+    },
+    {
+      "name": "run334-tab-retired.json",
+      "bytes": 74
+    },
+    {
+      "name": "run334-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run334-code-frozen-facts.json",
+      "bytes": 450
+    },
+    {
+      "name": "facts-run334.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run334.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run334.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run334.json",
+      "bytes": 4532
+    },
+    {
+      "name": "run334-source-conflict.jpg",
+      "bytes": 172837
+    },
+    {
+      "name": "run334-preserved-collaboration-comparison.jpg",
+      "bytes": 173011
+    },
+    {
+      "name": "run334-current-preserved-source.jpg",
+      "bytes": 168113
+    },
+    {
+      "name": "run334-completed-first-section.jpg",
+      "bytes": 165085
+    },
+    {
+      "name": "input-README.md",
+      "bytes": 271
+    },
+    {
+      "name": "input-交接.txt",
+      "bytes": 62
+    },
+    {
+      "name": "input-阶段.txt",
+      "bytes": 16
+    },
+    {
+      "name": "source-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "source-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "source-project-after/README.md",
+      "bytes": 271
+    },
+    {
+      "name": "source-project-after/交接.txt",
+      "bytes": 105
+    },
+    {
+      "name": "source-project-after/阶段.txt",
+      "bytes": 16
+    },
+    {
+      "name": "source-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1813
+    }
+  ],
+  "bytes": 750897,
+  "identity": "direct byte comparison with each original scratch member; private messages, memory bodies, database, credentials/catalog excluded"
+}

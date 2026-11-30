@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [多文件补丁源版本完整性调查](2026-11-30-patch-source-revision.md)
 - [补丁移动目标完整性调查](2026-11-30-patch-move-safety.md)
 - [Code真实多文件任务与差异审阅调查](2026-11-30-code-review-workflow.md)
 - [PDF页边界键盘阅读调查](2026-11-30-pdf-keyboard-page-boundaries.md)

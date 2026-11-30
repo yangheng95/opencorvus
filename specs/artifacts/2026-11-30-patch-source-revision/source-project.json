@@ -1,0 +1,11 @@
+{
+  "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁源版本 验收项目",
+  "baselineCommit": "c2a3bf9169dbc2ceb6fb76b8d9a8d8285b00dc7f",
+  "inputFiles": [
+    "阶段.txt",
+    "交接.txt",
+    "README.md"
+  ],
+  "note": "协作者补充：附录编号已校对。\n",
+  "node": "C:\\Program Files\\nodejs\\node.exe"
+}

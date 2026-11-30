@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "productionRepro": {
+    "receipt": "e61f6c",
+    "actualExit": 0,
+    "meaning": "baseline recorder succeeded; three production source mutations lost the real later text"
+  },
+  "focusedTests": {
+    "originalExec": 48997,
+    "join": "ff4da9",
+    "actualExit": 0,
+    "files": [
+      "test/apply-patch-source-revision.test.ts",
+      "test/apply-patch-move.test.ts",
+      "test/apply-patch-delete-counts.test.ts",
+      "test/file-formatting.test.ts",
+      "test/tool/observed-file-revision.test.ts"
+    ],
+    "tests": 50,
+    "assertions": 180,
+    "newTests": 14,
+    "newAssertions": 65
+  },
+  "coreTypecheck": {
+    "originalExec": 76372,
+    "join": "0feafc",
+    "actualExit": 0
+  },
+  "uiBuild": "UI unchanged; real developer /ui uses prior qualified normal Node Vite assets; no separate Vite or UI automation",
+  "limits": "Windows conversation and native Task tested; Linux Capsule and cross-process external atomic CAS not claimed",
+  "checkerCorrections": [
+    "initial formatter invocation used package-relative prettier path; corrected to existing absolute root runtime before original tests",
+    "first config freeze incorrectly compared normalized Read output with raw CRLF; corrected to explicit 65-line text and original pre-task Git diff, frozen raw final bytes separately"
+  ]
+}

@@ -866,7 +866,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   返回/发布的同一个Buffer；范围错误和捕获失败不登记。write/edit通过当前Task/host
   文件能力读取当前Buffer，在原锁内校验已观察revision，再执行写入。已变化内容返回
   既有FileWriteConflictError；重新读取后可继续。原OPENCORVUS_DISABLE_FILETIME_CHECK
-  仍为该唯一完整性校验的现有开关，不存在旧时间算法。GUI与Tools复用同一无IO
+  仍为write/edit的Session已观察revision校验开关，不存在旧时间算法。GUI与Tools复用同一无IO
   contentRevision计算和冲突错误定义，GUI既有opaque revision算法与响应格式不变。
   文本write、edit（含新建）和apply_patch的新增/更新/移动在同一执行权属内显式await
   唯一Format.file，再实际读回正文并生成after、diff及行数。格式化沿用当前配置和
@@ -878,6 +878,14 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   Move to不替换目标，也不承担大小写不敏感文件系统的原生case-only rename；GUI文件
   移动仍沿既有原生不替换重命名合同。Patch公开执行/预检助手遵循相同目标约束；不声明
   多文件事务、源文件外部并发锁或网络文件系统独占保证。
+  apply_patch预检保留每个源的实际Buffer；每节提交在原FileTime锁Map内按有序、去重的
+  规范路径取得源/目标锁，等待后先检查取消，再沿当前执行域重读源并比对原字节。
+  Update/Move/Delete发现变化或源缺失返回FileWriteConflictError；Move在独占创建目标后、
+  删除源前再次核对源。该本次执行快照检查不要求模型额外先read，也不受Session读取历史
+  校验开关影响。成功写入/格式化/实际after读回后登记同Session提交字节，再释放本节锁；
+  file.edited及该节真实Watcher事件在锁外发布，后节失败仍保留前节实际事件。
+  旧Patch执行助手共用同一源快照检查。冲突不重放或回滚；前节及已创建移动目标可能保留，
+  调用者须读回实际现场。锁仍只覆盖当前Instance配合Tools，不声明外部进程原子compare-and-swap。
   Office runtime 边界以有界 `WorkArtifactRuntimeError` 保留真实退出码、标准输出、标准错误和
   原始 cause；JSON 明确失败也进入同一错误合同，不丢弃原生诊断。
   该渲染要求现有 Browser Runtime 可用的 Chrome/Edge 与随包 Node/Playwright，不承诺

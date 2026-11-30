@@ -1,0 +1,15 @@
+{
+  "formatter": {
+    "collaboration-check": {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-patch-source-revision\\collaboration-formatter.mjs",
+        "$FILE"
+      ],
+      "extensions": [
+        ".txt"
+      ],
+      "timeout": 15000
+    }
+  }
+}

@@ -1,0 +1,137 @@
+[
+  {
+    "mode": "update",
+    "before": "状态：待复核\n交接正文\n",
+    "external": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n",
+    "observations": [
+      {
+        "event": "real file.edited observer",
+        "sourceBytes": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n"
+      }
+    ],
+    "outcome": {
+      "status": "completed",
+      "files": [
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\trigger.txt",
+          "relativePath": "trigger.txt",
+          "type": "update",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\trigger.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\trigger.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\trigger.txt\n@@ -1,1 +1,1 @@\n-开始\n+完成\n",
+          "before": "开始\n",
+          "after": "完成\n",
+          "additions": 1,
+          "deletions": 1
+        },
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\shared.txt",
+          "relativePath": "shared.txt",
+          "type": "update",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\shared.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\shared.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-PHkAkt\\shared.txt\n@@ -1,2 +1,2 @@\n-状态：待复核\n+状态：已复核\n 交接正文\n",
+          "before": "状态：待复核\n交接正文\n",
+          "after": "状态：已复核\n交接正文\n",
+          "additions": 1,
+          "deletions": 1
+        }
+      ],
+      "output": "Success. Updated the following files:\nM trigger.txt\nM shared.txt"
+    },
+    "current": {
+      "shared.txt": "状态：已复核\n交接正文\n",
+      "moved.txt": {
+        "error": "ENOENT"
+      },
+      "trigger.txt": "完成\n"
+    }
+  },
+  {
+    "mode": "move",
+    "before": "状态：待复核\n交接正文\n",
+    "external": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n",
+    "observations": [
+      {
+        "event": "real file.edited observer",
+        "sourceBytes": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n"
+      }
+    ],
+    "outcome": {
+      "status": "completed",
+      "files": [
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\trigger.txt",
+          "relativePath": "trigger.txt",
+          "type": "update",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\trigger.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\trigger.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\trigger.txt\n@@ -1,1 +1,1 @@\n-开始\n+完成\n",
+          "before": "开始\n",
+          "after": "完成\n",
+          "additions": 1,
+          "deletions": 1
+        },
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\shared.txt",
+          "relativePath": "moved.txt",
+          "type": "move",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\shared.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\shared.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\shared.txt\n@@ -1,2 +1,2 @@\n-状态：待复核\n+状态：已复核\n 交接正文\n",
+          "before": "状态：待复核\n交接正文\n",
+          "after": "状态：已复核\n交接正文\n",
+          "additions": 1,
+          "deletions": 1,
+          "movePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-rpIqAo\\moved.txt"
+        }
+      ],
+      "output": "Success. Updated the following files:\nM trigger.txt\nM moved.txt"
+    },
+    "current": {
+      "shared.txt": {
+        "error": "ENOENT"
+      },
+      "moved.txt": "状态：已复核\n交接正文\n",
+      "trigger.txt": "完成\n"
+    }
+  },
+  {
+    "mode": "delete",
+    "before": "状态：待复核\n交接正文\n",
+    "external": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n",
+    "observations": [
+      {
+        "event": "real file.edited observer",
+        "sourceBytes": "状态：待复核\n交接正文\n外部同事新补充：单据已收到\n"
+      }
+    ],
+    "outcome": {
+      "status": "completed",
+      "files": [
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\trigger.txt",
+          "relativePath": "trigger.txt",
+          "type": "update",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\trigger.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\trigger.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\trigger.txt\n@@ -1,1 +1,1 @@\n-开始\n+完成\n",
+          "before": "开始\n",
+          "after": "完成\n",
+          "additions": 1,
+          "deletions": 1
+        },
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\shared.txt",
+          "relativePath": "shared.txt",
+          "type": "delete",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\shared.txt\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\shared.txt\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-JRKT5b\\test-24764-AHvaPx\\fixtures\\memory-r67Hyn\\shared.txt\n@@ -1,2 +0,0 @@\n-状态：待复核\n-交接正文\n",
+          "before": "状态：待复核\n交接正文\n",
+          "after": "",
+          "additions": 0,
+          "deletions": 2
+        }
+      ],
+      "output": "Success. Updated the following files:\nM trigger.txt\nD shared.txt"
+    },
+    "current": {
+      "shared.txt": {
+        "error": "ENOENT"
+      },
+      "moved.txt": {
+        "error": "ENOENT"
+      },
+      "trigger.txt": "完成\n"
+    }
+  }
+]

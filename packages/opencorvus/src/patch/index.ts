@@ -3,6 +3,7 @@ import * as path from "path"
 import * as fs from "fs/promises"
 import { readFileSync } from "fs"
 import { Log } from "../util/log"
+import { FileWriteConflictError } from "../file/content-revision"
 
 export namespace Patch {
   const log = Log.create({ service: "patch" })
@@ -323,6 +324,23 @@ export namespace Patch {
     )
   }
 
+  export async function assertFileContentsUnchanged(
+    filePath: string,
+    expected: Uint8Array,
+    files: Pick<typeof fs, "readFile"> = fs,
+  ) {
+    const conflict = () =>
+      new FileWriteConflictError({
+        path: filePath,
+        message: `File ${filePath} changed after patch validation. Review the current files before retrying; earlier sections or a move destination may already have been written.`,
+      })
+    const current = await files.readFile(filePath).catch((error) => {
+      if (error?.code === "ENOENT") throw conflict()
+      throw error
+    })
+    if (!current.equals(expected)) throw conflict()
+  }
+
   // File content manipulation
   interface ApplyPatchFileUpdate {
     unified_diff: string
@@ -552,9 +570,11 @@ export namespace Patch {
     const added: string[] = []
     const modified: string[] = []
     const deleted: string[] = []
+    const originalBytes = new Map<string, Buffer>()
 
     for (const hunk of hunks) {
       if (hunk.type === "add") await assertNewFileTargetDoesNotExist(hunk.path, "Add File")
+      else originalBytes.set(hunk.path, await fs.readFile(hunk.path))
       if (hunk.type === "update" && hunk.move_path) {
         await assertNewFileTargetDoesNotExist(hunk.move_path, "Move to")
       }
@@ -575,13 +595,15 @@ export namespace Patch {
           break
 
         case "delete":
+          await assertFileContentsUnchanged(hunk.path, originalBytes.get(hunk.path)!)
           await fs.unlink(hunk.path)
           deleted.push(hunk.path)
           log.info(`Deleted file: ${hunk.path}`)
           break
 
         case "update":
-          const fileUpdate = deriveNewContentsFromChunks(hunk.path, hunk.chunks)
+          const sourceBytes = originalBytes.get(hunk.path)!
+          const fileUpdate = deriveNewContentsFromContent(hunk.path, sourceBytes.toString("utf-8"), hunk.chunks)
 
           if (hunk.move_path) {
             // Handle file move
@@ -590,12 +612,15 @@ export namespace Patch {
               await fs.mkdir(moveDir, { recursive: true })
             }
 
+            await assertFileContentsUnchanged(hunk.path, sourceBytes)
             await fs.writeFile(hunk.move_path, fileUpdate.content, { encoding: "utf-8", flag: "wx" })
+            await assertFileContentsUnchanged(hunk.path, sourceBytes)
             await fs.unlink(hunk.path)
             modified.push(hunk.move_path)
             log.info(`Moved file: ${hunk.path} -> ${hunk.move_path}`)
           } else {
             // Regular update
+            await assertFileContentsUnchanged(hunk.path, sourceBytes)
             await fs.writeFile(hunk.path, fileUpdate.content, "utf-8")
             modified.push(hunk.path)
             log.info(`Updated file: ${hunk.path}`)

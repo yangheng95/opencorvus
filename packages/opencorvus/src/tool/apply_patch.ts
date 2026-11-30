@@ -12,6 +12,7 @@ import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
+import { FileTime } from "../file/time"
 
 const PatchParams = z.object({
   patchText: z.string().describe("The full patch text that describes all changes to be made"),
@@ -47,6 +48,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const fileChanges: Array<{
       filePath: string
       oldContent: string
+      oldBytes?: Buffer
       newContent: string
       type: "add" | "update" | "delete" | "move"
       movePath?: string
@@ -82,7 +84,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: Failed to read file to update: ${filePath}`)
           }
 
-          const oldContent = await taskFileHost.readFile(filePath, "utf-8")
+          const oldBytes = await taskFileHost.readFile(filePath)
+          const oldContent = oldBytes.toString("utf-8")
           let newContent = oldContent
 
           // Apply the update chunks to get new content
@@ -101,6 +104,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           fileChanges.push({
             filePath,
             oldContent,
+            oldBytes,
             newContent,
             type: hunk.move_path ? "move" : "update",
             movePath,
@@ -109,12 +113,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
 
         case "delete": {
-          const contentToDelete = await taskFileHost.readFile(filePath, "utf-8").catch((error) => {
+          const oldBytes = await taskFileHost.readFile(filePath).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
           fileChanges.push({
             filePath,
-            oldContent: contentToDelete,
+            oldContent: oldBytes.toString("utf-8"),
+            oldBytes,
             newContent: "",
             type: "delete",
           })
@@ -124,47 +129,62 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
 
     // Apply the changes
-    const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
-
     for (const change of fileChanges) {
+      const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
       const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
-      switch (change.type) {
-        case "add":
-          // Create parent directories (recursive: true is safe on existing/root dirs)
-          await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-          await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
-          updates.push({ file: change.filePath, event: "add" })
-          break
-
-        case "update":
-          await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
-          updates.push({ file: change.filePath, event: "change" })
-          break
-
-        case "move":
-          if (change.movePath) {
+      await FileTime.withLocks([change.filePath, ...(change.movePath ? [change.movePath] : [])], async () => {
+        ctx.abort.throwIfAborted()
+        if (change.oldBytes) {
+          await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)
+        }
+        ctx.abort.throwIfAborted()
+        switch (change.type) {
+          case "add":
             // Create parent directories (recursive: true is safe on existing/root dirs)
-            await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
-            await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+            await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+            await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+            updates.push({ file: change.filePath, event: "add" })
+            break
+
+          case "update":
+            await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
+            updates.push({ file: change.filePath, event: "change" })
+            break
+
+          case "move":
+            if (change.movePath) {
+              // Create parent directories (recursive: true is safe on existing/root dirs)
+              await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
+              await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+              await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes!, taskFileHost)
+              await taskFileHost.rm(change.filePath)
+              updates.push({ file: change.filePath, event: "unlink" })
+              updates.push({ file: change.movePath, event: "add" })
+            }
+            break
+
+          case "delete":
             await taskFileHost.rm(change.filePath)
             updates.push({ file: change.filePath, event: "unlink" })
-            updates.push({ file: change.movePath, event: "add" })
-          }
-          break
+            break
+        }
 
-        case "delete":
-          await taskFileHost.rm(change.filePath)
-          updates.push({ file: change.filePath, event: "unlink" })
-          break
-      }
+        if (edited) {
+          await Format.file(edited, processAuthority)
+          const afterBytes = await taskFileHost.readFile(edited)
+          change.newContent = afterBytes.toString("utf-8")
+          FileTime.read(ctx.sessionID, edited, afterBytes)
+        }
+      })
 
       if (edited) {
-        await Format.file(edited, processAuthority)
-        change.newContent = await taskFileHost.readFile(edited, "utf-8")
         await Bus.publish(File.Event.Edited, {
           file: edited,
           processAuthority,
         })
+      }
+      for (const update of updates) {
+        await Bus.publish(FileWatcher.Event.Updated, update)
       }
     }
 
@@ -188,11 +208,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       }
     })
     const totalDiff = files.map((file) => file.diff + "\n").join("")
-
-    // Publish file change events
-    for (const update of updates) {
-      await Bus.publish(FileWatcher.Event.Updated, update)
-    }
 
     // Generate output summary
     const summaryLines = fileChanges.map((change) => {

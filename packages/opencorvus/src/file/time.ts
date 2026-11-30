@@ -64,6 +64,13 @@ export namespace FileTime {
     }
   }
 
+  export function withLocks<T>(filepaths: readonly string[], fn: () => Promise<T>): Promise<T> {
+    const keys = [...new Set(filepaths.map(fileKey))].sort()
+    const acquire = (index: number): Promise<T> =>
+      index === keys.length ? fn() : withLock(keys[index], () => acquire(index + 1))
+    return acquire(0)
+  }
+
   export function assert(sessionID: string, filepath: string, bytes: Uint8Array) {
     if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) {
       return
