@@ -1,0 +1,6 @@
+{
+  "originalExec": 11090,
+  "chunk": "249f2f",
+  "actualExit": 0,
+  "observed": "original exec write_stdin returned actual exit_code0 after owned stop"
+}

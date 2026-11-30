@@ -1888,12 +1888,15 @@ resource also clears a previous save failure caused by the missing path. If
 the same resource and revision are back, the accepted editing base and current
 draft stay in place. An automatic read
 failure leaves a pending save conflict or other action failure in place.
-When a missing original path still owns an unsaved draft, its feedback offers
-an explicit Save draft copy action. The confirmation names the owning project
-and takes a distinct project-relative file path. The existing create operation
+When an unsaved draft encounters a missing original path, a save conflict, or a
+pending observed disk update, its feedback offers an explicit Save draft copy
+action alongside the applicable comparison and reload actions. The confirmation
+names the owning project and takes a distinct project-relative file path. The existing create operation
 submits the current draft text and retains its normal conflict and formatting
 contracts. After a successful create, the feedback names the receipt path for
 that draft. The original editor retains its own path and unsaved changes.
+Saving a copy leaves the original file and the editor's accepted base intact;
+later edits retire the earlier copy receipt through the existing draft revision.
 
 The same file owner offers a read-only disk comparison in its header and named
 save-conflict feedback, including its unsaved decision. One cancellable read of

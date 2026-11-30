@@ -1,0 +1,124 @@
+{
+  "status": "passed",
+  "projectID": "prj_hdrYj6WxpmKNlYJ2kATZ",
+  "sessionID": "ses_hEvuLCZnPGyMHdpfCWqw",
+  "messages": 27,
+  "completePrefixMessages": [
+    6,
+    18
+  ],
+  "completedTools": 21,
+  "modelCommandNonzeroExits": 1,
+  "unittest": "4 positive real CLI tests passed",
+  "cli": [
+    {
+      "scope": "all",
+      "exit": 0,
+      "rows": [
+        [
+          "区域",
+          "笔数",
+          "净额"
+        ],
+        [
+          "北仓",
+          "1",
+          "5.00"
+        ],
+        [
+          "南仓",
+          "3",
+          "17.00"
+        ]
+      ],
+      "summary": "总计 4 笔，净额 22.00",
+      "outputBytes": 56
+    },
+    {
+      "scope": "north",
+      "exit": 0,
+      "rows": [
+        [
+          "区域",
+          "笔数",
+          "净额"
+        ],
+        [
+          "北仓",
+          "1",
+          "5.00"
+        ]
+      ],
+      "summary": "总计 1 笔，净额 5.00",
+      "outputBytes": 40
+    },
+    {
+      "scope": "south",
+      "exit": 0,
+      "rows": [
+        [
+          "区域",
+          "笔数",
+          "净额"
+        ],
+        [
+          "南仓",
+          "3",
+          "17.00"
+        ]
+      ],
+      "summary": "总计 3 笔，净额 17.00",
+      "outputBytes": 41
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2316
+    },
+    {
+      "path": "reconcile.py",
+      "bytes": 2180
+    },
+    {
+      "path": "test_reconcile.py",
+      "bytes": 3885
+    },
+    {
+      "path": "data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "path": "reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    },
+    {
+      "path": ".opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "path": "notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "path": "notes/复核草稿.md",
+      "bytes": 1734
+    }
+  ],
+  "originalGit": "9b3db4c0bb4338879ebe9baf846138d432056544",
+  "copyBytes": 1734,
+  "newerDraftDownloadBytes": 1783,
+  "baselineDraftDownloadBytes": 1346,
+  "protectedNativeDownloads": 48,
+  "oldMemoryRows": 44,
+  "newMemoryRows": 2,
+  "rootInvestigation": "Windows Git Bash -c source argument loss is separately reproduced; next scoped batch"
+}

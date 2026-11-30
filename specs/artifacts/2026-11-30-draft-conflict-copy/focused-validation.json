@@ -1,0 +1,31 @@
+{
+  "status": "passed",
+  "overlayTypes": {
+    "originalExec": 3785,
+    "join": "d37d7c",
+    "actualExit": 0
+  },
+  "nodeVite": {
+    "originalExec": 91425,
+    "join": "e2fd91",
+    "actualExit": 0,
+    "seconds": 63,
+    "rendererPublicSurface": "1/1",
+    "asset": "main-BGIpMHev.js"
+  },
+  "i18nKeys": 3480,
+  "docs": "354 ops,26 groups",
+  "architectureIndex": 20,
+  "realCLIUnittest": 4,
+  "realCLIModes": [
+    "default",
+    "north",
+    "south"
+  ],
+  "nativeDesktopScreens": 12,
+  "UIAutomatedTests": "none",
+  "modelTaskMessages": 27,
+  "completedTools": 21,
+  "nonzeroModelBashExits": 1,
+  "newDefect": "Windows Bash -c command-source loss separately reproduced, next scoped batch"
+}

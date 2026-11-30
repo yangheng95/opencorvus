@@ -1,0 +1,69 @@
+{
+  "status": "personally visually reviewed through native desktop interactions",
+  "method": "native accessibility/click/keyboard/scroll and screenshots, no DOM or UI automation tests",
+  "screens": [
+    {
+      "file": "run336-initial-unsaved-draft.jpg",
+      "review": "基线真实编辑器持有1346字节未保存草稿",
+      "bytes": 219321
+    },
+    {
+      "file": "run336-disk-update-draft-baseline.jpg",
+      "review": "基线模型实际改磁盘后仅比较/重载",
+      "bytes": 267750
+    },
+    {
+      "file": "run336-save-conflict-baseline.jpg",
+      "review": "基线PATCH409后只有比较",
+      "bytes": 268721
+    },
+    {
+      "file": "run337-disk-update-copy-zh.jpg",
+      "review": "候选磁盘更新：比较/草稿副本/重载",
+      "bytes": 273340
+    },
+    {
+      "file": "run337-save-conflict-copy-zh.jpg",
+      "review": "候选PATCH409：副本及比较并列",
+      "bytes": 273733
+    },
+    {
+      "file": "run337-copy-target-conflict-zh.jpg",
+      "review": "已有目标POST409明确本地化冲突",
+      "bytes": 236220
+    },
+    {
+      "file": "run337-copy-saved-original-draft-zh.jpg",
+      "review": "实际创建副本回执及原未保存状态",
+      "bytes": 274964
+    },
+    {
+      "file": "run337-copy-saved-draft-en.jpg",
+      "review": "英文反馈/回执/动作正常",
+      "bytes": 282277
+    },
+    {
+      "file": "run337-copy-dialog-en.jpg",
+      "review": "英文项目路径及对话框",
+      "bytes": 227942
+    },
+    {
+      "file": "run337-unsaved-leave-en.jpg",
+      "review": "英文真实离开决策保留，可继续编辑",
+      "bytes": 225380
+    },
+    {
+      "file": "run337-newer-draft-en.jpg",
+      "review": "继续输入后旧回执收回，草稿仍dirty",
+      "bytes": 281645
+    },
+    {
+      "file": "run337-project-copy-independent-read-zh.jpg",
+      "review": "中文资源管理器独立打开实际1734字节副本",
+      "bytes": 267180
+    }
+  ],
+  "language": "Chinese restored",
+  "tabs": "owned baseline327 and candidate331 closed and absence rechecked",
+  "limits": "desktop only; existing missing-file copy and all formats were not exhaustively revalidated"
+}

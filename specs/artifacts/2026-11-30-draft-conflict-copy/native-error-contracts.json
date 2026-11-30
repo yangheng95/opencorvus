@@ -1,0 +1,14 @@
+{
+  "run336-conflict-diagnostic.ax.txt": [
+    "+\t\t\t\t\t\t\t\t\t\t696 text HTTP PATCH 409 file/content?directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5C%E8%8D%89%E7%A8%BF%E5%86%B2%E7%AA%81+%E9%AA%8C%E6%94%B6%E9%A1%B9%E7%9B%AE",
+    "Request ID: 09c3d743-38cf-4415-b1ac-bf83bab22e00",
+    "ApiError: API 409 file/content?directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5C%E8%8D%89%E7%A8%BF%E5%86%B2%E7%AA%81+%E9%AA%8C%E6%94%B6%E9%A1%B9%E7%9B%AE: File changed since it was loaded: README.md. Reload the current file before saving.",
+    "  \"name\": \"FileWriteConflictError\","
+  ],
+  "run337-copy-exists-diagnostic.ax.txt": [
+    "\t\t\t\t\t17 text HTTP POST 409 file/item?directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5C%E8%8D%89%E7%A8%BF%E5%86%B2%E7%AA%81+%E9%AA%8C%E6%94%B6%E9%A1%B9%E7%9B%AE",
+    "Request ID: 9b59f308-f3ca-497b-87c4-5b54a41334cb",
+    "ApiError: API 409 file/item?directory=C%3A%5CUsers%5Chengu%5CAppData%5CLocal%5CTemp%5Copencorvus-test-run-vN8ljL%5Crunner-32260-XefI2X%5Cartifact-delivery%5C%E8%8D%89%E7%A8%BF%E5%86%B2%E7%AA%81+%E9%AA%8C%E6%94%B6%E9%A1%B9%E7%9B%AE: File destination already exists: notes/保留说明.md",
+    "  \"name\": \"FileConflictError\","
+  ]
+}

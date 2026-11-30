@@ -1,0 +1,56 @@
+{
+  "status": "baseline reproduced",
+  "projectID": "prj_hdrYj6WxpmKNlYJ2kATZ",
+  "sessionID": "ses_hEvuLCZnPGyMHdpfCWqw",
+  "messages": 18,
+  "completedTools": 14,
+  "readPrefixMessages": 6,
+  "realFeature": "optional --region exact-name filter",
+  "unittest": "4 positive real CLI tests passed",
+  "cli": [
+    {
+      "scope": "all",
+      "rows": [
+        {
+          "区域": "北仓",
+          "笔数": "1",
+          "净额": "5.00"
+        },
+        {
+          "区域": "南仓",
+          "笔数": "3",
+          "净额": "17.00"
+        }
+      ],
+      "bytes": 56,
+      "exit": 0
+    },
+    {
+      "scope": "south",
+      "rows": [
+        {
+          "区域": "南仓",
+          "笔数": "3",
+          "净额": "17.00"
+        }
+      ],
+      "bytes": 41,
+      "exit": 0
+    }
+  ],
+  "originalCSVBytes": 140,
+  "draftBytes": 1346,
+  "actualUIError": "HTTP PATCH409 FileWriteConflictError; editor retained draft; only Compare action in save feedback",
+  "baselineScreens": [
+    "run336-initial-unsaved-draft.jpg",
+    "run336-disk-update-draft-baseline.jpg",
+    "run336-save-conflict-baseline.jpg"
+  ],
+  "originalGit": "9b3db4c0bb4338879ebe9baf846138d432056544",
+  "otherSixInputFiles": "original bytes exact",
+  "draftDownload": {
+    "path": "C:\\Users\\hengu\\Downloads\\README (5).md",
+    "bytes": 1346,
+    "fileIdentity": "29836347533838844"
+  }
+}

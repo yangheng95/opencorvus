@@ -1,0 +1,71 @@
+{
+  "status": "reproduced transport defect, queued for next scoped batch",
+  "results": [
+    {
+      "partID": "prt_g0VcRYzHe00f5BZeDgWt",
+      "toolExit": 1,
+      "submittedOuterPython": "parsed",
+      "submittedInnerPython": "parsed"
+    },
+    {
+      "partID": "prt_g0VcRZ4Bc00h0UUHqsk8",
+      "toolExit": 0,
+      "submittedOuterPython": "parsed",
+      "submittedInnerPython": "parsed"
+    }
+  ],
+  "boundary": "Direct Windows launch of Git Bash -c loses one backslash from original command source; same script through stdin preserves the exact Python argument. MSYS2_ARG_CONV_EXCL does not resolve it. Native supervisor shell request uses the same Windows argument quoting family. Exact runtime/root repair remains next-batch work.",
+  "probe": {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "captureExit": 0,
+    "argumentEqual": false,
+    "expected": {
+      "outer": "parsed",
+      "inner": {
+        "status": "parsed"
+      },
+      "line8": "'  assert result.stdout == summary + \"；输出：\" + str(output) + \"\\\\n\", repr(result.stdout)'"
+    },
+    "received": {
+      "outer": "parsed",
+      "inner": {
+        "status": "SyntaxError",
+        "line": 8,
+        "message": "unterminated string literal (detected at line 8)",
+        "sourceLine": "  assert result.stdout == summary + \"；输出：\" + str(output) + \""
+      },
+      "line8": "'  assert result.stdout == summary + \"；输出：\" + str(output) + \"'"
+    },
+    "firstDifference": {
+      "offset": 1156,
+      "expected": "' + str(output) + \\\\\"\\\\\\\\n\\\\\", repr(result.stdout)\\\\n  with o'",
+      "actual": "' + str(output) + \\\\\"\\\\n\\\\\", repr(result.stdout)\\\\n  with ou'",
+      "expectedLength": 1704,
+      "actualLength": 1703
+    },
+    "conversionExcluded": {
+      "argumentEqual": false,
+      "received": {
+        "outer": "parsed",
+        "inner": {
+          "status": "SyntaxError",
+          "line": 8,
+          "message": "unterminated string literal (detected at line 8)",
+          "sourceLine": "  assert result.stdout == summary + \"；输出：\" + str(output) + \""
+        },
+        "line8": "'  assert result.stdout == summary + \"；输出：\" + str(output) + \"'"
+      }
+    },
+    "bashScriptStdin": {
+      "argumentEqual": true,
+      "received": {
+        "outer": "parsed",
+        "inner": {
+          "status": "parsed"
+        },
+        "line8": "'  assert result.stdout == summary + \"；输出：\" + str(output) + \"\\\\n\", repr(result.stdout)'"
+      }
+    }
+  },
+  "currentAcceptance": "model retried using chr(10), actual Tool exit0; independently rerun all three real CLI modes with direct argument vectors"
+}

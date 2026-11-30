@@ -546,7 +546,10 @@ export function FileEditorPane(props: {
   }
   const canSaveDraftCopy = () => {
     const key = error()?.messageKey
-    return dirty() && (key === "file_editor.reload_missing" || key === "file_editor.save_missing")
+    return dirty() && (
+      key === "file_editor.reload_missing" || key === "file_editor.save_missing" ||
+      key === "file_editor.save_conflict" || pendingDiskUpdate()
+    )
   }
 
   async function saveDraftCopy(opener: HTMLButtonElement): Promise<void> {
@@ -619,13 +622,20 @@ export function FileEditorPane(props: {
       </Button>
   ) : undefined
 
-  const fileFeedbackAction = () => canSaveDraftCopy() ? (
+  const saveDraftCopyAction = () => canSaveDraftCopy() ? (
       <Button type="button" variant="outline" size="sm" tone="neutral"
         disabled={!resourceReady() || fileEditorReserved()} aria-disabled={isBusy() || undefined}
         onClick={(event) => void saveDraftCopy(event.currentTarget)}>
         {t("file_editor.save_draft_copy")}
       </Button>
-  ) : saveComparisonAction()
+  ) : undefined
+
+  const fileFeedbackAction = () => canSaveDraftCopy() || needsDiskComparison() ? (
+    <>
+      {saveDraftCopyAction()}
+      {saveComparisonAction()}
+    </>
+  ) : undefined
 
   const retireDownload = () => {
     downloadController?.abort()
@@ -1197,6 +1207,7 @@ export function FileEditorPane(props: {
                   {t("file_editor.compare")}
                 </Button>
               </Show>
+              {saveDraftCopyAction()}
               <Button type="button" variant="outline" size="sm" tone="accent"
                 disabled={isBusy() || fileEditorReserved()} onClick={() => void reload()}>
                 {t("file_editor.reload")}

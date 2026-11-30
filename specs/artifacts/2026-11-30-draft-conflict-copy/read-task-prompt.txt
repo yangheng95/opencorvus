@@ -1,0 +1,1 @@
+请由当前会话本人只读取此项目 README.md、reconcile.py、test_reconcile.py 和 data/南仓 接收明细.csv，简要说明现有对账行为。此步不要修改文件、暂存或提交 Git，不使用子 agent、专家团或调度任务。

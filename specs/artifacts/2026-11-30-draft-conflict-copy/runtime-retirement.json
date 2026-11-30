@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "baselineOriginalExec": 29397,
+  "baselineJoin": "32924a",
+  "candidateOriginalExec": 11090,
+  "candidateJoin": "249f2f",
+  "actualServiceExits": [
+    0,
+    0
+  ],
+  "streams": [
+    20,
+    11
+  ],
+  "model": "openai/gpt-6.1-sol",
+  "streaming": true,
+  "terminal": "all200/EOF",
+  "candidatePort": 57429,
+  "credentialAndCatalogCleanup": "passed",
+  "ownedTabs": [
+    "241806327",
+    "241806331"
+  ],
+  "tabs": "closed and absence rechecked; Chinese restored"
+}
