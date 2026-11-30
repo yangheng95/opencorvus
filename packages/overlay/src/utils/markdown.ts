@@ -301,8 +301,8 @@ function browserPreviewAttrs(raw: string): string {
   return isHttpUrl(raw) ? ` data-browser-preview-url="${escapeAttr(raw)}"` : ""
 }
 
-// Recognized extensions provide path evidence for codespans and Markdown
-// destinations without an explicit relative prefix.
+// Recognized extensions provide path evidence for codespans and retain the
+// established opening policy for explicit Markdown file destinations.
 const FILE_EXT_RE =
   /\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs|json|jsonl|jsonc|md|mdx|css|scss|less|html|htm|xml|svg|svgz|png|jpg|jpeg|gif|bmp|webp|ico|tif|tiff|avif|apng|jxl|heic|heif|raw|cr2|nef|arw|dng|orf|raf|pef|x3f|yaml|yml|toml|py|pyi|rs|go|java|c|h|cpp|cc|cxx|hpp|sh|bash|zsh|sql|rb|php|lua|kt|swift|dart|vue|astro|conf|ini|env|lock|txt|pdf|csv|tsv|xls|xlsx|xlsm|ods|doc|docx|odt|ppt|pptx|odp)$/i
 
@@ -326,9 +326,12 @@ export function markdownProjectFileReference(raw: string): FileReference | null 
     return null
   }
   if (!FILE_EXT_RE.test(decoded)) {
-    if (markdownSection !== undefined || !/^\.\.?\//.test(path)) return null
-    const filename = decoded.slice(decoded.lastIndexOf("/") + 1)
+    if (markdownSection !== undefined) return null
+    const filename = decoded.slice(Math.max(decoded.lastIndexOf("/"), decoded.lastIndexOf("\\")) + 1)
     if (!filename || filename === "." || filename === "..") return null
+    // An authored filename carries its own evidence, including custom formats.
+    // Explicit relative prefixes also identify extensionless local files.
+    if (!/^\.\.?\//.test(path) && !/\.[^./\\]+$/.test(filename)) return null
     return { ...reference, path: decoded, workbenchOnly: true }
   }
   if (markdownSection === undefined) return { ...reference, path: decoded }

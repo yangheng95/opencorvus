@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [显式文件链接与SQLite账本交付](records/2026-11/2026-11-30-sqlite-ledger-delivery.md)
 - [定位当前工作时只补显所需项目](records/2026-11/2026-11-30-task-outcome-navigation.md)
 - [JSONL 项目文件链接的真实路由](records/2026-11/2026-11-30-jsonl-project-file-links.md)
 - [代码长行的可控阅读方式](records/2026-11/2026-11-30-code-line-wrapping.md)

@@ -1401,7 +1401,7 @@ export async function openProjectFile(target: string, location?: Partial<FileRef
     }
     return
   }
-  // Keep explicitly relative links to unrecognized file types in the workbench.
+  // Keep authored links to unrecognized file types in the workbench.
   if (
     location?.workbenchOnly ||
     location?.line !== undefined ||

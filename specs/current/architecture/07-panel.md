@@ -3916,9 +3916,11 @@ action and canonical workbench range; unknown fragments retain their original
 text. External web links keep their complete authored URL and fragment.
 Bare filenames remain code
 prose; explicit Markdown file links retain their authored destinations.
-An authored `./` or `../` destination with a file name can open a project file
-without a recognized extension. The workbench handles links admitted by this
-rule in both hosts, including unpreviewable files with an original download.
+An authored file destination with a nonempty filename suffix can open a project
+file without a recognized extension. An explicit `./` or `../` prefix also
+identifies an extensionless local filename. The workbench handles links admitted
+by these filename rules in both hosts, including unpreviewable files with an
+original download, rather than forwarding new types to system associations.
 In a file preview, the destination resolves relative to that document's parent.
 An accepted cross-document link in a Markdown file preview keeps the source
 document and its reading position for the file toolbar's Back action. Returning

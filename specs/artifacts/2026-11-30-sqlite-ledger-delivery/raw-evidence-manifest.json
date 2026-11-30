@@ -1,0 +1,317 @@
+{
+  "members": [
+    {
+      "name": "run349-task-reading-inputs-zh.jpg",
+      "bytes": 150013
+    },
+    {
+      "name": "run349-final-report-baseline-zh.jpg",
+      "bytes": 166980
+    },
+    {
+      "name": "run349-sqlite-link-navigation-observed.jpg",
+      "bytes": 80773
+    },
+    {
+      "name": "run350-sqlite-original-download-zh.jpg",
+      "bytes": 174095
+    },
+    {
+      "name": "run350-sqlite-original-download-en.jpg",
+      "bytes": 182174
+    },
+    {
+      "name": "run350-json-report-zh.jpg",
+      "bytes": 188616
+    },
+    {
+      "name": "run350-csv-report-zh.jpg",
+      "bytes": 178640
+    },
+    {
+      "name": "run350-readme-opened-zh.jpg",
+      "bytes": 289834
+    },
+    {
+      "name": "run350-ledger-source-zh.jpg",
+      "bytes": 243591
+    },
+    {
+      "name": "baseline-file-reference.log",
+      "bytes": 14016
+    },
+    {
+      "name": "accepted-file-reference.log",
+      "bytes": 4735
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "build.log",
+      "bytes": 55630
+    },
+    {
+      "name": "protected-final.log",
+      "bytes": 1910
+    },
+    {
+      "name": "final-message-reader.log",
+      "bytes": 3912
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4409
+    },
+    {
+      "name": "model-project-files.json",
+      "bytes": 578
+    },
+    {
+      "name": "model-task-facts.json",
+      "bytes": 3712
+    },
+    {
+      "name": "ledger-project.json",
+      "bytes": 808
+    },
+    {
+      "name": "ledger-project-input.json",
+      "bytes": 353
+    },
+    {
+      "name": "original-orders.csv",
+      "bytes": 235
+    },
+    {
+      "name": "submitted-prompt.txt",
+      "bytes": 1122
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 1953
+    },
+    {
+      "name": "independent-unittest.log",
+      "bytes": 643
+    },
+    {
+      "name": "baseline-file-api-facts.json",
+      "bytes": 337
+    },
+    {
+      "name": "accepted-file-api-facts.json",
+      "bytes": 337
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 442
+    },
+    {
+      "name": "downloads-before.json",
+      "bytes": 4
+    },
+    {
+      "name": "served-build-facts.json",
+      "bytes": 110
+    },
+    {
+      "name": "facts-run350.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run350.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run350.json",
+      "bytes": 2529
+    },
+    {
+      "name": "run350-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1121
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1241
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 698
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1715
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 4741
+    },
+    {
+      "name": "check-real-task.py",
+      "bytes": 5293
+    },
+    {
+      "name": "check-file-api.py",
+      "bytes": 1136
+    },
+    {
+      "name": "check-candidate-file-api.py",
+      "bytes": 1141
+    },
+    {
+      "name": "run349-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run349-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run350-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run350-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "stream-facts-run349.json",
+      "bytes": 5368
+    },
+    {
+      "name": "stream-facts-run350.json",
+      "bytes": 977
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 45
+    },
+    {
+      "name": "model-project-after/ledger.py",
+      "bytes": 5188
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 3507
+    },
+    {
+      "name": "model-project-after/test_ledger.py",
+      "bytes": 6326
+    },
+    {
+      "name": "model-project-after/data/订单 明细.csv",
+      "bytes": 235
+    },
+    {
+      "name": "model-project-after/output/订单 账本.sqlite",
+      "bytes": 12288
+    },
+    {
+      "name": "model-project-after/reports/区域 汇总.csv",
+      "bytes": 83
+    },
+    {
+      "name": "model-project-after/reports/区域 汇总.json",
+      "bytes": 307
+    },
+    {
+      "name": "independent-add-orders.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-added-summary.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-conflict.log",
+      "bytes": 20
+    },
+    {
+      "name": "independent-import-1.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-import-2.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-large-import.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-large-summary.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-post-conflict-summary.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-repeated-summary.log",
+      "bytes": 0
+    },
+    {
+      "name": "independent-cli/大额与CSV转义/账本.sqlite",
+      "bytes": 12288
+    },
+    {
+      "name": "independent-cli/大额与CSV转义/输入 明细.csv",
+      "bytes": 141
+    },
+    {
+      "name": "independent-cli/重复导入/冲突 批次.csv",
+      "bytes": 118
+    },
+    {
+      "name": "independent-cli/重复导入/新增 明细.csv",
+      "bytes": 101
+    },
+    {
+      "name": "independent-cli/重复导入/CSV 输出/区域 汇总.csv",
+      "bytes": 83
+    },
+    {
+      "name": "independent-cli/重复导入/JSON 输出/区域 汇总.json",
+      "bytes": 307
+    },
+    {
+      "name": "independent-cli/重复导入/数据库/订单.sqlite",
+      "bytes": 12288
+    },
+    {
+      "name": "independent-cli/重复导入/新增后/CSV 输出/区域 汇总.csv",
+      "bytes": 83
+    },
+    {
+      "name": "independent-cli/重复导入/新增后/JSON 输出/区域 汇总.json",
+      "bytes": 307
+    },
+    {
+      "name": "independent-cli/重复导入/冲突后/CSV 输出/区域 汇总.csv",
+      "bytes": 83
+    },
+    {
+      "name": "independent-cli/重复导入/冲突后/JSON 输出/区域 汇总.json",
+      "bytes": 307
+    },
+    {
+      "name": "independent-cli/大额与CSV转义/CSV 输出/区域 汇总.csv",
+      "bytes": 66
+    },
+    {
+      "name": "independent-cli/大额与CSV转义/JSON 输出/区域 汇总.json",
+      "bytes": 181
+    }
+  ],
+  "bytes": 1850033
+}

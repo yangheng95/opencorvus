@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [显式文件链接与SQLite真实交付证据](2026-11-30-sqlite-ledger-delivery/README.md)
 - [任务导航与精确定位实页证据](2026-11-30-task-outcome-navigation/README.md)
 - [JSONL 文件链接的实页证据](2026-11-30-jsonl-project-file-links/README.md)
 - [代码长行实页证据](2026-11-30-code-line-wrapping/README.md)

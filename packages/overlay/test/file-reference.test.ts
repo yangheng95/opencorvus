@@ -4,6 +4,34 @@ import { markdownProjectFileReference } from "../src/utils/markdown"
 import { resolveDocumentFilePath } from "../src/utils/server-path"
 
 test.each([
+  ["output/订单%20账本.sqlite", "output/订单 账本.sqlite"],
+  ["output/订单 账本.sqlite", "output/订单 账本.sqlite"],
+  ["ledger.db", "ledger.db"],
+  ["exports/release.zip", "exports/release.zip"],
+  ["exports/release.tar.gz", "exports/release.tar.gz"],
+  ["state/会话.custom-state", "state/会话.custom-state"],
+  [".gitignore", ".gitignore"],
+  ["C:\\data\\订单 账本.sqlite", "C:\\data\\订单 账本.sqlite"],
+  ["output/part%2520name.bundle", "output/part%20name.bundle"],
+])("authored file destinations retain their path in the workbench: %s", (raw, path) => {
+  expect(markdownProjectFileReference(raw)).toEqual({ path, workbenchOnly: true })
+})
+
+test("an authored custom file destination resolves against its actual document", () => {
+  const reference = markdownProjectFileReference("data/状态.store")
+  expect(reference).toEqual({ path: "data/状态.store", workbenchOnly: true })
+  expect(resolveDocumentFilePath(reference!.path, { directory: "C:/project", path: "notes/guide.md" })).toBe(
+    "notes/data/状态.store",
+  )
+})
+
+test("an authored custom text file retains its original cited range", () => {
+  const reference = markdownProjectFileReference("records/原始.record#L2-L4")
+  expect(reference).toEqual({ path: "records/原始.record", line: 2, endLine: 4, workbenchOnly: true })
+  expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 4 })
+})
+
+test.each([
   ["data/服务%20请求.jsonl", "data/服务 请求.jsonl"],
   ["data/服务 请求.jsonl", "data/服务 请求.jsonl"],
   ["reports/REQUESTS.JSONL", "reports/REQUESTS.JSONL"],
