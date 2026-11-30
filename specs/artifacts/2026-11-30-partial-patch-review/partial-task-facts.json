@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hfx3wpyPtX2IzzooyTXx",
+  "projectID": "prj_hnU8j7ne756hBgQ4dRI7",
+  "messages": 17,
+  "completedTools": 14,
+  "failedTools": 1,
+  "patches": [
+    {
+      "id": "prt_g0VcRPrZ800UL1ttf5WM",
+      "status": "error",
+      "files": 1
+    },
+    {
+      "id": "prt_g0VcRPwHp00UVNrz4O4W",
+      "status": "completed",
+      "files": 1
+    }
+  ],
+  "stageComparison": {
+    "beforeBytes": 9456,
+    "afterBytes": 9456,
+    "additions": 1,
+    "deletions": 1,
+    "canonicalStateBytes": 22195,
+    "boundedStateBytes": 1396,
+    "fileIndex": 0
+  },
+  "handoffComparison": {
+    "beforeBytes": 105,
+    "afterBytes": 105,
+    "additions": 1,
+    "deletions": 1
+  },
+  "files": [
+    {
+      "path": "阶段.txt",
+      "bytes": 9456
+    },
+    {
+      "path": "交接.txt",
+      "bytes": 105
+    },
+    {
+      "path": "README.md",
+      "bytes": 282
+    },
+    {
+      "path": ".opencorvus/opencorvus.jsonc",
+      "bytes": 1747
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    }
+  ],
+  "configuration": "all original raw bytes exact; initialized terminal profiles committed before enrollment",
+  "collaborator": {
+    "pid": 33852,
+    "formatterPID": 18888,
+    "beforeBytes": 62,
+    "afterBytes": 105
+  },
+  "progressFacts": 1,
+  "failedOutcomes": 1,
+  "git": "6ef769ac9674dadf46eaad36d8a9b07d3a319fa0",
+  "memoryRows": {
+    "memory_file": 1,
+    "memory_chunk": 1
+  }
+}

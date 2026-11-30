@@ -1332,6 +1332,7 @@
   "tool.failure_summary": "工具操作未完成",
   "tool.failure_details_hint": "展开详细信息查看完整诊断与调用记录。",
   "tool.failure_diagnostic": "工具操作诊断",
+  "tool.changes_before_failure": "工具失败前已完成的更改",
   "tool.metadata": "详情",
   "markdown.rendering": "正在渲染…",
   "markdown.render_failed": "Markdown 渲染失败：{{message}}",

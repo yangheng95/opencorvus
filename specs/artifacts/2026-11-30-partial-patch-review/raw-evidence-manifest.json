@@ -1,0 +1,254 @@
+{
+  "members": [
+    {
+      "name": "partial-project.json",
+      "bytes": 491
+    },
+    {
+      "name": "collaboration-formatter.mjs",
+      "bytes": 820
+    },
+    {
+      "name": "collaborator.mjs",
+      "bytes": 1690
+    },
+    {
+      "name": "stage-ready.json",
+      "bytes": 9844
+    },
+    {
+      "name": "collaborator-done.json",
+      "bytes": 10236
+    },
+    {
+      "name": "collaborator-source-before.txt",
+      "bytes": 62
+    },
+    {
+      "name": "collaborator-source-after.txt",
+      "bytes": 105
+    },
+    {
+      "name": "collaborator-original-handle.json",
+      "bytes": 109
+    },
+    {
+      "name": "collaborator-join.json",
+      "bytes": 184
+    },
+    {
+      "name": "freeze-task.py",
+      "bytes": 6414
+    },
+    {
+      "name": "partial-task-facts.json",
+      "bytes": 1567
+    },
+    {
+      "name": "run335-error-part.json",
+      "bytes": 23018
+    },
+    {
+      "name": "run335-bounded-error-part.json",
+      "bytes": 2209
+    },
+    {
+      "name": "run335-error-progress-facts.json",
+      "bytes": 22976
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1790
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1881
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 514
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 6061
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 359
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 3070
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 3406
+    },
+    {
+      "name": "archive.py",
+      "bytes": 6316
+    },
+    {
+      "name": "run335-task-prompt.txt",
+      "bytes": 845
+    },
+    {
+      "name": "run335-original-handle.json",
+      "bytes": 197
+    },
+    {
+      "name": "run335-join.json",
+      "bytes": 2530
+    },
+    {
+      "name": "run335-tab-retired.json",
+      "bytes": 112
+    },
+    {
+      "name": "partial-tests-fixed.log",
+      "bytes": 2162
+    },
+    {
+      "name": "core-tests.log",
+      "bytes": 116777
+    },
+    {
+      "name": "overlay-tests.log",
+      "bytes": 2049
+    },
+    {
+      "name": "overlay-tests-fixed.log",
+      "bytes": 1949
+    },
+    {
+      "name": "core-typecheck.log",
+      "bytes": 75
+    },
+    {
+      "name": "overlay-typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "i18n.log",
+      "bytes": 80
+    },
+    {
+      "name": "docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "architecture-index.log",
+      "bytes": 141
+    },
+    {
+      "name": "run335-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run335-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run335-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run335-code-frozen-facts.json",
+      "bytes": 450
+    },
+    {
+      "name": "facts-run335.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run335.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run335.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run335.json",
+      "bytes": 4532
+    },
+    {
+      "name": "run335-failed-prefix-zh.jpg",
+      "bytes": 159668
+    },
+    {
+      "name": "run335-review-two-files-zh.jpg",
+      "bytes": 194119
+    },
+    {
+      "name": "run335-original-full-version-zh.jpg",
+      "bytes": 183076
+    },
+    {
+      "name": "run335-review-preserved-note-zh.jpg",
+      "bytes": 182738
+    },
+    {
+      "name": "run335-current-preserved-note-zh.jpg",
+      "bytes": 168049
+    },
+    {
+      "name": "run335-failed-prefix-review-en.jpg",
+      "bytes": 187839
+    },
+    {
+      "name": "run335-reloaded-prefix-review-en.jpg",
+      "bytes": 222632
+    },
+    {
+      "name": "project-before/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "project-before/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "project-before/README.md",
+      "bytes": 282
+    },
+    {
+      "name": "project-before/交接.txt",
+      "bytes": 62
+    },
+    {
+      "name": "project-before/阶段.txt",
+      "bytes": 9456
+    },
+    {
+      "name": "project-before/.opencorvus/opencorvus.jsonc",
+      "bytes": 1747
+    },
+    {
+      "name": "partial-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "partial-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "partial-project-after/README.md",
+      "bytes": 282
+    },
+    {
+      "name": "partial-project-after/交接.txt",
+      "bytes": 105
+    },
+    {
+      "name": "partial-project-after/阶段.txt",
+      "bytes": 9456
+    },
+    {
+      "name": "partial-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1747
+    }
+  ],
+  "bytes": 1576689,
+  "identity": "direct byte comparison to original scratch members; private complete messages/hydration/memory/database/auth/catalog excluded"
+}

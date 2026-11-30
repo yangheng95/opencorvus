@@ -1,0 +1,28 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/apply-patch-partial-comparison.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) add retains its actual completed comparison after conflict and reopen (conversation) [3948.36ms]
+(pass) add retains its actual completed comparison after cancel and reopen (conversation) [4571.37ms]
+(pass) add retains its actual completed comparison after conflict and reopen (Task native) [3379.17ms]
+(pass) add retains its actual completed comparison after cancel and reopen (Task native) [6888.92ms]
+(pass) update retains its actual completed comparison after conflict and reopen (conversation) [1846.43ms]
+(pass) update retains its actual completed comparison after cancel and reopen (conversation) [1922.99ms]
+(pass) update retains its actual completed comparison after conflict and reopen (Task native) [2865.69ms]
+(pass) update retains its actual completed comparison after cancel and reopen (Task native) [3742.46ms]
+(pass) move retains its actual completed comparison after conflict and reopen (conversation) [2238.26ms]
+(pass) move retains its actual completed comparison after cancel and reopen (conversation) [2332.34ms]
+(pass) move retains its actual completed comparison after conflict and reopen (Task native) [3092.52ms]
+(pass) move retains its actual completed comparison after cancel and reopen (Task native) [4535.79ms]
+(pass) delete retains its actual completed comparison after conflict and reopen (conversation) [2945.60ms]
+(pass) delete retains its actual completed comparison after cancel and reopen (conversation) [2840.36ms]
+(pass) delete retains its actual completed comparison after conflict and reopen (Task native) [3942.89ms]
+(pass) delete retains its actual completed comparison after cancel and reopen (Task native) [2470.48ms]
+(pass) successful sections publish immutable cumulative snapshots and return the same completed comparisons [1585.70ms]
+
+ 17 pass
+ 0 fail
+ 180 expect() calls
+Ran 17 tests across 1 file. [57.79s]
+[1/1] DONE test/apply-patch-partial-comparison.test.ts exit=0 duration=59.03s

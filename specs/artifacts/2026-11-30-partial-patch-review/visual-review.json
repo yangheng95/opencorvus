@@ -1,0 +1,37 @@
+{
+  "status": "personally reviewed",
+  "desktop": "real native Chrome extension accessibility/input/screenshots, 2560x1305; normal project development /ui",
+  "screens": [
+    {
+      "file": "run335-failed-prefix-zh.jpg",
+      "observation": "Chinese live failed Tool: actual completed stage comparison, partial heading, +1/-1, and real source-conflict feedback"
+    },
+    {
+      "file": "run335-review-two-files-zh.jpg",
+      "observation": "Chinese Review: both actual Tool comparisons and total +2/-2; first stage original endpoints"
+    },
+    {
+      "file": "run335-original-full-version-zh.jpg",
+      "observation": "Historical original version selected, actual jump to line161 and unchanged final records visible"
+    },
+    {
+      "file": "run335-review-preserved-note-zh.jpg",
+      "observation": "Successful retry comparison retains original collaborator line on both sides"
+    },
+    {
+      "file": "run335-current-preserved-note-zh.jpg",
+      "observation": "Read-current-file opens actual disk body with revised status and preserved collaborator note"
+    },
+    {
+      "file": "run335-failed-prefix-review-en.jpg",
+      "observation": "English partial heading/status/error and two real Review rows"
+    },
+    {
+      "file": "run335-reloaded-prefix-review-en.jpg",
+      "observation": "Owned page reload: persisted failed comparison and original failure remain alongside Review"
+    }
+  ],
+  "language": "Chinese/English; original Chinese restored before owned tab closure",
+  "findings": "partial prefix and failure coexist; original 161-line text readable; current source and historical endpoints retain their separate identities; no visual overlap or clipping defect observed",
+  "exclusions": "no UI automated test, DOM assertions, screenshot baseline or pixel checks; no mobile/Linux/install package claim"
+}

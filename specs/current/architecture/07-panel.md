@@ -1226,10 +1226,13 @@ retain their non-text state and unavailable line counts. Older records without
 that evidence retain their original paths and explicit incomplete presentation.
 Build nullable object evidence is validated at its sole adapter.
 
-Large completed Edit and Apply Patch results retain bounded per-file observations
+Completed and failed Tool outcomes retain their producer's completed comparisons;
+failed inline cards label changes completed before failure alongside the original
+failure feedback. A failure without recorded endpoints cannot acquire historical
+comparisons from current working files. Large terminal Edit and Apply Patch results retain bounded per-file observations
 from their producer metadata: original file index, exact path/move path, explicit
 physical status and text-line counts. The existing 4 KiB deferred Tool state budget
-prioritizes complete observations and identity after its bounded title, time and
+prioritizes complete observations and identity after its bounded title or failure, time and
 integrity marker. Ordinary metadata retains its 1 KiB ceiling; input receives up
 to 2 KiB from the actual remaining serialized space. Raw input bodies yield to
 complete comparison facts, while full input remains in the canonical Tool reader.
@@ -1238,7 +1241,10 @@ a projection of the canonical Tool receipt, never a second persisted change stor
 Single-receipt comparisons show those known counts and lazily read the exact
 immutable Part only when Review opens. Inline disclosure and Review share one
 authority-scoped Part reader/cache and verify canonical identity, state integrity
-and observed comparison identity. Multiple Edit receipts still require full text
+and observed comparison identity. Deferred errors keep their error status, failure
+classification and bounded kind/name/origin/message; their full failure data and
+comparisons remain in the same canonical immutable Part. Error outputBytes is zero.
+Multiple Edit receipts still require full text
 endpoints and normal causal evidence before composition. Current working files
 cannot substitute for historical endpoints. Apply Patch deletion counts use the
 same text comparison as additions, updates and Review, including trailing newlines.

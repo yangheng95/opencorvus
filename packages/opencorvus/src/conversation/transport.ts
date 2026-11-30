@@ -68,8 +68,8 @@ function boundedToolInput(value: unknown, maxBytes: number): Record<string, unkn
 }
 
 function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange[] | undefined {
-  if (part.state.status !== "completed") return undefined
-  const metadata = part.state.metadata
+  if (part.state.status !== "completed" && part.state.status !== "error") return undefined
+  const metadata = part.state.metadata ?? {}
   if (part.tool === "write") {
     const change = conversationAttachmentWriteChange(metadata)
     if (change) return [change]
@@ -120,7 +120,7 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
 }
 
 function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<string, unknown> {
-  const value = part.state.status === "completed" ? part.state.metadata : {}
+  const value = part.state.status === "completed" || part.state.status === "error" ? (part.state.metadata ?? {}) : {}
   const identity = conversationToolIdentity(part.tool, part.state.input, value)
   const changes = observedFileChanges(part)
   let projected: Record<string, unknown> = identity ? { [CONVERSATION_TOOL_IDENTITY_METADATA_KEY]: identity } : {}
@@ -158,8 +158,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
   return { ...retained, ...projected }
 }
 
-function boundedToolTitle(title: string): string {
-  const maxBytes = 256
+function boundedToolText(title: string, maxBytes: number): string {
   if (jsonBytes(title) <= maxBytes) return title
   let prefix = ""
   // Include JSON quotes, escaped characters and the truncation marker in the
@@ -176,28 +175,43 @@ function boundedToolTitle(title: string): string {
 
 /**
  * Bound one persisted Part for an Overlay conversation response. Reasoning is
- * runtime evidence but not message-card display content. Completed large Tool
+ * runtime evidence but not message-card display content. Terminal large Tool
  * state is normally behind a collapsed disclosure, so the response carries
  * an explicit byte-count marker and the disclosure reads the canonical Part
  * only when opened.
  */
 export function projectConversationTransportPart(part: Message.VisiblePart): Message.VisiblePart | undefined {
   if (part.type === "reasoning") return undefined
-  if (part.type !== "tool" || part.state.status !== "completed") return part
+  if (part.type !== "tool" || (part.state.status !== "completed" && part.state.status !== "error")) return part
   const serializedState = JSON.stringify(part.state)
   const stateBytes = Buffer.byteLength(serializedState, "utf8")
   if (stateBytes <= CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES) return part
   const deferred = {
     kind: "deferred",
-    outputBytes: outputBytes(part.state.output),
+    outputBytes: part.state.status === "completed" ? outputBytes(part.state.output) : 0,
     stateBytes,
     stateSha256: createHash("sha256").update(serializedState, "utf8").digest("hex"),
   }
+  const outcome =
+    part.state.status === "completed"
+      ? {
+          status: "completed" as const,
+          output: "",
+          title: boundedToolText(part.state.title, 256),
+        }
+      : {
+          status: "error" as const,
+          failure: {
+            kind: boundedToolText(part.state.failure.kind, 256),
+            name: boundedToolText(part.state.failure.name, 256),
+            message: boundedToolText(part.state.failure.message, 768),
+            originSite: boundedToolText(part.state.failure.originSite, 256),
+            classification: part.state.failure.classification,
+          },
+        }
   const state = {
-    status: "completed" as const,
+    ...outcome,
     input: {},
-    output: "",
-    title: boundedToolTitle(part.state.title),
     metadata: { [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: deferred },
     time: part.state.time,
   }

@@ -14,6 +14,79 @@ import {
   projectConversationTransportPart,
 } from "@/conversation/transport"
 import { Message } from "@/session/message"
+import { createHash } from "node:crypto"
+
+test.each([false, true])(
+  "bounds failed comparisons and preserves their canonical failure identity (large diagnostics: %s)",
+  (large) => {
+    const failure = {
+      kind: "tool-execution",
+      name: "FileWriteConflictError",
+      message: large ? '文件已更改。🙂\\"\n'.repeat(1000) : "File changed after the patch source was read",
+      originSite: "apply_patch",
+      classification: "tool-execution" as const,
+      data: { canonical_error_metadata: { path: "C:/project/shared.txt", evidence: "完整诊断\n".repeat(1000) } },
+    }
+    const part = Message.ToolPart.parse({
+      ...completedTool({ id: "prt_partial_error", tool: "apply_patch", output: "" }),
+      state: {
+        status: "error",
+        input: { patchText: "original patch\n".repeat(1000) },
+        failure,
+        metadata: {
+          files: [
+            {
+              filePath: "C:/project/stage.txt",
+              type: "update",
+              before: "pending\n".repeat(1000),
+              after: "completed\n".repeat(1000),
+              additions: 1000,
+              deletions: 1000,
+            },
+          ],
+        },
+        time: { start: 10, end: 20 },
+      },
+    })
+    const serialized = JSON.stringify(part.state)
+    for (const projected of projectedTools(part)) {
+      expect(Message.ToolPart.parse(projected).state.status).toBe("error")
+      expect(projected.state).toMatchObject({
+        status: "error",
+        failure: {
+          kind: failure.kind,
+          name: failure.name,
+          originSite: failure.originSite,
+          classification: failure.classification,
+        },
+      })
+      expect(Buffer.byteLength(JSON.stringify(projected.state))).toBeLessThanOrEqual(
+        CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES,
+      )
+      expect(projected.state.metadata[CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]).toEqual({
+        kind: "deferred",
+        outputBytes: 0,
+        stateBytes: Buffer.byteLength(serialized),
+        stateSha256: createHash("sha256").update(serialized).digest("hex"),
+      })
+      expect(conversationToolFileChanges(projected.state.metadata)).toEqual([
+        {
+          fileIndex: 0,
+          filePath: "C:/project/stage.txt",
+          status: "modified",
+          additions: 1000,
+          deletions: 1000,
+        },
+      ])
+      if (projected.state.status === "error") {
+        expect(projected.state.failure.message).toBe(
+          large ? failure.message.slice(0, projected.state.failure.message.length - 1) + "…" : failure.message,
+        )
+      }
+    }
+    expect(part.state).toMatchObject({ status: "error", failure })
+  },
+)
 
 function completedTool(input: {
   id: string

@@ -1,0 +1,33 @@
+bun test v1.4.3 (c6da4a4d3)
+
+test\recorded-tool-comparison.test.ts:
+(pass) a failed immutable outcome exposes only its producer's completed comparisons through full and deferred reads [6.88ms]
+(pass) an original file index returns that producer's actual endpoints and counts [0.64ms]
+(pass) full and bounded rename observations retain the comparison identity and both recorded paths [0.90ms]
+(pass) summary rows preserve original classification, path identity and non-text or unknown counts [1.13ms]
+(pass) non-composable and conflicting intervals retain their recorded source and canonical destination [0.67ms]
+(pass) an unresolved text resource retains both recorded rename paths and its explicit evidence contract [0.55ms]
+(pass) saved session and immutable build observations retain their actual file destinations [0.52ms]
+(pass) saved session comparisons retain verified text, empty files and binary evidence [0.13ms]
+(pass) the shared reader accepts the exact immutable deferred outcome [0.88ms]
+(pass) verified outcomes retain their exact project-scoped cache entries [0.43ms]
+(pass) a mismatched persisted identity returns the explicit recorded-part error [0.27ms]
+(pass) an unfinished outcome returns the explicit terminal-outcome error [0.23ms]
+(pass) a completed attachment creation projects its exact recorded source and destination filename [0.42ms]
+(pass) a bounded binary observation resolves the exact integrity-bound creation source [0.70ms]
+
+ 14 pass
+ 0 fail
+ 33 expect() calls
+Ran 14 tests across 1 file. [395.00ms]
+bun test v1.4.3 (c6da4a4d3)
+
+test\diff-change-group-identity.test.ts:
+(pass) a live observation retains its identity as current file evidence changes [0.45ms]
+(pass) matching display ids retain separately scoped observation records [0.10ms]
+(pass) identity encoding retains literal field boundaries [0.04ms]
+
+ 3 pass
+ 0 fail
+ 4 expect() calls
+Ran 3 tests across 1 file. [277.00ms]

@@ -884,6 +884,9 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   删除源前再次核对源。该本次执行快照检查不要求模型额外先read，也不受Session读取历史
   校验开关影响。成功写入/格式化/实际after读回后登记同Session提交字节，再释放本节锁；
   file.edited及该节真实Watcher事件在锁外发布，后节失败仍保留前节实际事件。
+  每节已完成的真实比较通过原ctx.metadata发布累计不可变快照，最终成功返回同一集合。
+  后节失败/取消时，原ToolPartProgress与错误outcome保留已完成节的before/after及路径；
+  尚未完成格式化/读回的当前节副作用保持未知，不把预检计划计作完成或回填历史记录。
   旧Patch执行助手共用同一源快照检查。冲突不重放或回滚；前节及已创建移动目标可能保留，
   调用者须读回实际现场。锁仍只覆盖当前Instance配合Tools，不声明外部进程原子compare-and-swap。
   Office runtime 边界以有界 `WorkArtifactRuntimeError` 保留真实退出码、标准输出、标准错误和

@@ -128,7 +128,28 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       }
     }
 
-    // Apply the changes
+    function comparison(change: (typeof fileChanges)[number]) {
+      let additions = 0
+      let deletions = 0
+      for (const part of diffLines(change.oldContent, change.newContent)) {
+        if (part.added) additions += part.count || 0
+        if (part.removed) deletions += part.count || 0
+      }
+      return {
+        filePath: change.filePath,
+        relativePath: path.relative(Instance.worktree, change.movePath ?? change.filePath).replaceAll("\\", "/"),
+        type: change.type,
+        diff: trimDiff(createTwoFilesPatch(change.filePath, change.filePath, change.oldContent, change.newContent)),
+        before: change.oldContent,
+        after: change.newContent,
+        additions,
+        deletions,
+        movePath: change.movePath,
+      }
+    }
+    let metadata = { files: [] as ReturnType<typeof comparison>[], diff: "" }
+
+    // Publish only sections whose mutation, formatting and readback completed.
     for (const change of fileChanges) {
       const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
       const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
@@ -177,6 +198,9 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
       })
 
+      const files = [...metadata.files, comparison(change)]
+      metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
+      ctx.metadata({ metadata })
       if (edited) {
         await Bus.publish(File.Event.Edited, {
           file: edited,
@@ -187,27 +211,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         await Bus.publish(FileWatcher.Event.Updated, update)
       }
     }
-
-    const files = fileChanges.map((change) => {
-      let additions = 0
-      let deletions = 0
-      for (const part of diffLines(change.oldContent, change.newContent)) {
-        if (part.added) additions += part.count || 0
-        if (part.removed) deletions += part.count || 0
-      }
-      return {
-        filePath: change.filePath,
-        relativePath: path.relative(Instance.worktree, change.movePath ?? change.filePath).replaceAll("\\", "/"),
-        type: change.type,
-        diff: trimDiff(createTwoFilesPatch(change.filePath, change.filePath, change.oldContent, change.newContent)),
-        before: change.oldContent,
-        after: change.newContent,
-        additions,
-        deletions,
-        movePath: change.movePath,
-      }
-    })
-    const totalDiff = files.map((file) => file.diff + "\n").join("")
 
     // Generate output summary
     const summaryLines = fileChanges.map((change) => {
@@ -224,10 +227,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
     return {
       title: output,
-      metadata: {
-        diff: totalDiff,
-        files,
-      },
+      metadata,
       output,
     }
   },

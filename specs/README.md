@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [失败补丁已完成更改的审阅调查](records/2026-11/2026-11-30-partial-patch-review.md)
 - [多文件补丁源版本完整性调查](records/2026-11/2026-11-30-patch-source-revision.md)
 - [补丁移动目标完整性调查](records/2026-11/2026-11-30-patch-move-safety.md)
 - [Code真实多文件任务与差异审阅调查](records/2026-11/2026-11-30-code-review-workflow.md)

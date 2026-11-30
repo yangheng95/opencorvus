@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "tests": 85,
+  "assertions": 591,
+  "files": [
+    {
+      "file": "test/apply-patch-source-revision.test.ts",
+      "tests": 14,
+      "assertions": 65
+    },
+    {
+      "file": "test/conversation-transport-projection.test.ts",
+      "tests": 35,
+      "assertions": 299
+    },
+    {
+      "file": "test/tool-failure-progress.test.ts",
+      "tests": 2,
+      "assertions": 10
+    },
+    {
+      "file": "apply-patch-partial-comparison.test.ts",
+      "tests": 17,
+      "assertions": 180
+    },
+    {
+      "file": "recorded-tool-comparison.test.ts",
+      "tests": 14,
+      "assertions": 33
+    },
+    {
+      "file": "diff-change-group-identity.test.ts",
+      "tests": 3,
+      "assertions": 4
+    }
+  ],
+  "typechecks": {
+    "core": "75090 / dc5189 actual 0",
+    "overlay": "10140 / a061a9 actual 0"
+  },
+  "build": "17737 / 75dd2a actual 0; Node Vite 75s; public renderer 1/1",
+  "i18n": "2 locales / 3480 keys",
+  "docs": "354 ops / 26 groups / 20 architecture docs",
+  "correctedCheckerIssues": [
+    "JSON-persisted metadata expectations now use representable JSON fields; no production store change",
+    "deferred data-service fixture expanded to satisfy existing >4KiB protocol",
+    "Python UTF-8 process mode explicitly enabled for historical preservation checker"
+  ],
+  "originalCoreRun": "76335 / e53ba2 actual 1, only new test reopen expectation failed; remaining source/transport/progress files passed, affected partial tests re-run 72682 / 782785 actual 0",
+  "overlay": "initial fixture run actual1; corrected 813855 actual0 /17 tests /37 assertions",
+  "testScope": "positive real filesystem/tool/sink/SQLite/MessageStore and pure transport/data-service contracts; no UI automation"
+}

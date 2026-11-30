@@ -204,11 +204,14 @@ function parseReadOutput(output: string): ParsedReadOutput | null {
   }
 }
 
-function ToolDiffList(props: { items: ToolFileChange[] }) {
+function ToolDiffList(props: { items: ToolFileChange[]; partial: boolean }) {
   const totals = () => summarizeFileChanges(props.items)
 
   return (
     <section class="msg-tool-diffs">
+      <Show when={props.partial}>
+        <div class="msg-tool-payload__label">{t("tool.changes_before_failure")}</div>
+      </Show>
       <div class="msg-tool-diffs__summary">
         <span class="msg-tool-diffs__count">{tc("files.changed", props.items.length)}</span>
         <span class="msg-tool-diffs__meta">
@@ -337,7 +340,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     return extractTodos(state())
   })
   const toolDiffs = createMemo(() => {
-    if (status() !== "completed") return null
+    if (status() !== "completed" && status() !== "error") return null
     const source = part()
     const context =
       typeof source.sessionID === "string" &&
@@ -555,7 +558,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                   )}
                 </Show>
                 <Show when={showStructuredOutput()}>
-                  <ToolDiffList items={toolDiffs()!} />
+                  <ToolDiffList items={toolDiffs()!} partial={status() === "error"} />
                 </Show>
                 <Show
                   when={hasReadOutputBody()}

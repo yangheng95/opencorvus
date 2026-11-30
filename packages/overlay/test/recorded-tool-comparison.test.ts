@@ -39,6 +39,72 @@ const part = {
   state,
 }
 
+test("a failed immutable outcome exposes only its producer's completed comparisons through full and deferred reads", async () => {
+  const failure = {
+    kind: "tool-execution",
+    name: "FileWriteConflictError",
+    message: "Re-read shared.txt",
+    originSite: "apply_patch",
+    classification: "tool-execution",
+    data: { path: `${directory}/shared.txt`, diagnostic: "Recorded original failure\n".repeat(300) },
+  }
+  const failed = {
+    ...part,
+    state: {
+      status: "error",
+      input: {},
+      failure,
+      time: { start: 1, end: 2 },
+      metadata: { files: [state.metadata.files[0]] },
+    },
+  }
+  const serialized = JSON.stringify(failed.state)
+  const integrity = {
+    kind: "deferred" as const,
+    outputBytes: 0,
+    stateBytes: new TextEncoder().encode(serialized).byteLength,
+    stateSha256: Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized))),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join(""),
+  }
+  const bounded = {
+    status: "error",
+    failure,
+    metadata: {
+      [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity,
+      [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: [
+        { fileIndex: 0, filePath: `${directory}/first.txt`, status: "added", additions: 1, deletions: 0 },
+      ],
+    },
+  }
+  const source = { ...receipt, fileIndex: 0, deferredState: integrity }
+  for (const input of [failed.state, bounded]) {
+    const changes = toolFileChangesFromState(input, directory, source)
+    expect(changes.length).toBe(1)
+    expect(changes[0]).toMatchObject({
+      openPath: `${directory}/first.txt`,
+      status: "added",
+      additions: 1,
+      deletions: 0,
+      evidence: { kind: "complete", receipts: [{ ...source, fileIndex: 0 }] },
+    })
+    const groups = reduceToolFileChangeGroups([{ agentID: "coding", part: { ...failed, state: input } }], [], directory)
+    expect(groups.flatMap((group) => group.changes).map((change) => change.openPath)).toEqual([
+      `${directory}/first.txt`,
+    ])
+  }
+  globalThis.fetch = Object.assign(async () => Response.json(failed), originalFetch)
+  const loaded = await readToolPart({ ...source, integrity, authority: captureApiAuthority() })
+  expect(loaded.state).toEqual(failed.state)
+  expect(await readRecordedToolComparison(source)).toMatchObject({
+    before: "",
+    after: "first\n",
+    additions: 1,
+    deletions: 0,
+  })
+})
+
 beforeEach(() => {
   renewApiAuthority()
   configure({ serverUrl: "http://127.0.0.1:7878", directory })
@@ -246,11 +312,11 @@ test("a mismatched persisted identity returns the explicit recorded-part error",
   expect(result.message).toBe("Recorded Tool Part prt_original returned drifted persisted identity")
 })
 
-test("an unfinished outcome returns the explicit completed-outcome error", async () => {
+test("an unfinished outcome returns the explicit terminal-outcome error", async () => {
   globalThis.fetch = Object.assign(async () => Response.json({ ...part, state: { status: "running" } }), originalFetch)
   const result = await readToolPart({ ...receipt, authority: captureApiAuthority() }).catch((error) => error)
   expect(result).toBeInstanceOf(Error)
-  expect(result.message).toBe("Recorded Tool Part prt_original has no completed outcome")
+  expect(result.message).toBe("Recorded Tool Part prt_original has no terminal outcome")
 })
 
 const attachmentSource = {

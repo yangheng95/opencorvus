@@ -29,7 +29,7 @@ function toolPartCacheKey(source: ToolPartSource): string {
     source.sessionID,
     source.messageID,
     source.partID,
-    source.integrity?.stateSha256 ?? "completed",
+    source.integrity?.stateSha256 ?? "terminal",
   ].join("\u0000")
 }
 
@@ -65,8 +65,8 @@ export function readToolPart(source: ToolPartSource): Promise<any> {
       ) {
         throw new Error(`Recorded Tool Part ${source.partID} returned drifted persisted identity`)
       }
-      if (loaded.state?.status !== "completed") {
-        throw new Error(`Recorded Tool Part ${source.partID} has no completed outcome`)
+      if (loaded.state?.status !== "completed" && loaded.state?.status !== "error") {
+        throw new Error(`Recorded Tool Part ${source.partID} has no terminal outcome`)
       }
       if (source.integrity) {
         const serializedState = JSON.stringify(loaded.state)

@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "primaryFiles": 23,
+  "protectedRows": 7601,
+  "oldMemoryRows": 42,
+  "newMemoryRows": 2,
+  "codeFiles": 7,
+  "renameFiles": 5,
+  "sourceFiles": 6,
+  "partialFiles": 6,
+  "canonicalResources": 72,
+  "nativeDownloads": 46,
+  "referencePDFs": 3,
+  "git": "original primary and all four task project commits preserved"
+}

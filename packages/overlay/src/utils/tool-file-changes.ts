@@ -67,7 +67,7 @@ function comparison(
 
 /** Full and bounded transport views describe the same original Tool comparison. */
 export function toolFileChangesFromState(state: unknown, base: string, context?: ToolReceiptContext): ToolFileChange[] {
-  if (!record(state) || state.status !== "completed" || !record(state.metadata)) return []
+  if (!record(state) || (state.status !== "completed" && state.status !== "error") || !record(state.metadata)) return []
   const receipt = (fileIndex: number): FileChangeReceipt[] => (context ? [{ ...context, fileIndex }] : [])
   const meta = state.metadata
   const createdAttachment = conversationAttachmentWriteChange(meta)
