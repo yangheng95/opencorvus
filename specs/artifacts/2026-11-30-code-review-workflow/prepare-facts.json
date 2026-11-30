@@ -1,0 +1,32 @@
+{
+  "status": "investigation_prepared",
+  "priorHead": "d223bfae59a5ceb777b30f954e773d0c7e419f80",
+  "priorIndependentReceipt": "900302",
+  "oldStatus": 177,
+  "downloads": 45,
+  "canonicalResources": 72,
+  "oldMemoryRows": 36,
+  "codeProject": {
+    "directory": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Code 验收项目",
+    "baselineCommit": "bfb10fcde03cee99524c69f860472d547d57210e",
+    "files": [
+      "data/南仓 接收明细.csv",
+      "reconcile.py",
+      "README.md"
+    ],
+    "expectedRows": [
+      {
+        "区域": "北仓",
+        "笔数": "1",
+        "净额": "5.00"
+      },
+      {
+        "区域": "南仓",
+        "笔数": "3",
+        "净额": "17.00"
+      }
+    ],
+    "totalCount": 4,
+    "totalAmount": "22.00"
+  }
+}

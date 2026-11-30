@@ -1,0 +1,258 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 860
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1523
+    },
+    {
+      "name": "freeze-ui-run.py",
+      "bytes": 2993
+    },
+    {
+      "name": "check-code-freeze.py",
+      "bytes": 1920
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 3362
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 852
+    },
+    {
+      "name": "run330-code-task-prompt.txt",
+      "bytes": 1062
+    },
+    {
+      "name": "run330-code-independent-facts.json",
+      "bytes": 2579
+    },
+    {
+      "name": "run330-code-frozen-facts.json",
+      "bytes": 755
+    },
+    {
+      "name": "run331-code-frozen-facts.json",
+      "bytes": 450
+    },
+    {
+      "name": "recorded-code-comparison-facts.json",
+      "bytes": 1250
+    },
+    {
+      "name": "run331-download-facts.json",
+      "bytes": 361
+    },
+    {
+      "name": "finish.py",
+      "bytes": 9900
+    },
+    {
+      "name": "run330-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run330-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run330-tab-retired.json",
+      "bytes": 54
+    },
+    {
+      "name": "facts-run330.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run330.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run330.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run330.json",
+      "bytes": 4114
+    },
+    {
+      "name": "run331-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run331-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run331-tab-retired.json",
+      "bytes": 54
+    },
+    {
+      "name": "facts-run331.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run331.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run331.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run331.json",
+      "bytes": 977
+    },
+    {
+      "name": "native-downloads/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "code-project-before/README.md",
+      "bytes": 155
+    },
+    {
+      "name": "code-project-before/reconcile.py",
+      "bytes": 149
+    },
+    {
+      "name": "code-project-before/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "code-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "code-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "code-project-after/README.md",
+      "bytes": 1288
+    },
+    {
+      "name": "code-project-after/reconcile.py",
+      "bytes": 1939
+    },
+    {
+      "name": "code-project-after/test_reconcile.py",
+      "bytes": 3269
+    },
+    {
+      "name": "code-project-after/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "code-project-after/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "run330-code-task-running.jpg",
+      "bytes": 135580
+    },
+    {
+      "name": "run330-csv-file-find-settled.jpg",
+      "bytes": 196397
+    },
+    {
+      "name": "run330-csv-file-find.jpg",
+      "bytes": 196030
+    },
+    {
+      "name": "run330-current-code-from-review.jpg",
+      "bytes": 264117
+    },
+    {
+      "name": "run330-diff-find-opens-conversation.jpg",
+      "bytes": 207559
+    },
+    {
+      "name": "run330-new-project-capability-reset.jpg",
+      "bytes": 83080
+    },
+    {
+      "name": "run330-review-code-diff.jpg",
+      "bytes": 236288
+    },
+    {
+      "name": "run331-en-added-test-version-find.jpg",
+      "bytes": 197136
+    },
+    {
+      "name": "run331-en-original-readme-version.jpg",
+      "bytes": 193099
+    },
+    {
+      "name": "run331-en-readme-original-text-find.jpg",
+      "bytes": 212007
+    },
+    {
+      "name": "run331-en-result-csv-after-download.jpg",
+      "bytes": 193540
+    },
+    {
+      "name": "run331-zh-disk-draft-collapsed-context.jpg",
+      "bytes": 214363
+    },
+    {
+      "name": "run331-zh-draft-undone.jpg",
+      "bytes": 263431
+    },
+    {
+      "name": "run331-zh-full-version-go-to-line.jpg",
+      "bytes": 192324
+    },
+    {
+      "name": "run331-zh-invalid-regex-feedback.jpg",
+      "bytes": 188066
+    },
+    {
+      "name": "run331-zh-local-version-find.jpg",
+      "bytes": 203142
+    },
+    {
+      "name": "run331-zh-modified-decimal-match.jpg",
+      "bytes": 203132
+    },
+    {
+      "name": "run331-zh-modified-decimal-next-settled.jpg",
+      "bytes": 210452
+    },
+    {
+      "name": "run331-zh-nested-disk-hidden-context-match.jpg",
+      "bytes": 186308
+    },
+    {
+      "name": "run331-zh-nested-draft-full-text-match.jpg",
+      "bytes": 183953
+    },
+    {
+      "name": "run331-zh-original-deleted-code-match.jpg",
+      "bytes": 188182
+    }
+  ],
+  "bytes": 4232010,
+  "identity": "each member compared directly to original scratch bytes; code before/after only in exact raw archive"
+}

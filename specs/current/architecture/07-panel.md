@@ -1110,6 +1110,16 @@ change. Live activity updates replace the row's activity for the same Session.
 
 ## File comparison evidence
 
+The shared text comparison exposes Find in version text and local Ctrl/Cmd+F
+from its named reading region. The existing Dialog and read-only CodeEditor
+search the selected complete before or after value, including deleted text and
+unchanged context hidden by the diff. File Editor supplies its actual disk,
+draft or saved-base version labels. The original diff rows, counts, line-ending
+presentation and recorded endpoints remain the comparison authority. The
+reader loads the existing editor on demand, shares its Find/Go to line,
+localization and search feedback, and retires when its endpoints or path change.
+The shared Dialog owns nested focus and return to the original reading action.
+
 One current diff service and Tool reducer project recorded comparisons. FileChange
 declares complete evidence or a typed incomplete reason, original source receipts,
 optional producer-owned physical status and nullable line counts. Undefined body

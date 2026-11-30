@@ -1501,13 +1501,10 @@ export function FileEditorPane(props: {
                     <div class="file-comparison-labels">
                       <span>− {t(pair().left)}</span><span>+ {t(pair().right)}</span>
                     </div>
-                    <div
-                      class="file-comparison-diff"
-                      tabIndex={0}
-                      role="region"
-                      aria-label={t("file_editor.compare_result", { before: t(pair().left), after: t(pair().right) })}
-                    >
-                      <TextDiffView before={pair().before} after={pair().after} showLineHeader={pair().before !== pair().after} />
+                    <div class="file-comparison-diff">
+                      <TextDiffView before={pair().before} after={pair().after} path={path()}
+                        beforeLabel={t(pair().left)} afterLabel={t(pair().right)}
+                        showLineHeader={pair().before !== pair().after} />
                     </div>
                   </>
                 )}

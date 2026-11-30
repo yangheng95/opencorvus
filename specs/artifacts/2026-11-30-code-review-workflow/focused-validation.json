@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "positiveNonUI": {
+    "originalExec": "07c450",
+    "tests": 17,
+    "assertions": 3049,
+    "files": [
+      "text-comparison",
+      "search-cursor",
+      "code-editor-search-outcome"
+    ],
+    "meaning": "actual immutable states/cursors and comparison ranges; no DOM/view/UI tests"
+  },
+  "realCodePython": {
+    "receipt": "0f96bd",
+    "tests": 3,
+    "cliExit": 0,
+    "count": 4,
+    "net": "22.00",
+    "csvBytes": 56,
+    "sourceBytes": 140
+  },
+  "typeI18nCss": {
+    "originalExec": 68952,
+    "join": "f53c01",
+    "actualExit": 0,
+    "locales": 2,
+    "keys": 3479,
+    "cssReferences": 9498
+  },
+  "nodeViteAndRenderer": {
+    "pipelineExec": 89258,
+    "finalJoin": "a330f2",
+    "actualExit": 0,
+    "buildSeconds": 60,
+    "publicAssignments": 1,
+    "declaredGlobals": 1,
+    "assets": [
+      {
+        "name": "assets/main-CmCQ1vRU.js",
+        "bytes": 2678678
+      },
+      {
+        "name": "assets/CommandMenuSurface-C2NqEic8.js",
+        "bytes": 97586
+      },
+      {
+        "name": "assets/CommandMenuSurface-fS4FqK6x.css",
+        "bytes": 144112
+      },
+      {
+        "name": "assets/main-2UkRLm8y.css",
+        "bytes": 607089
+      }
+    ]
+  },
+  "docs": {
+    "receipt": "7ed39c",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "firstTypeFailure": "DialogProps has no onKeyDown; handled on existing content div and original full checks rerun successfully"
+}

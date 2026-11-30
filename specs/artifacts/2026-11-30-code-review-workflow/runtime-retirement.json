@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "runs": {
+    "run330": {
+      "originalExec": 86175,
+      "actualExit": 0,
+      "chunk": "2a186b"
+    },
+    "run331": {
+      "originalExec": 89258,
+      "actualExit": 0,
+      "chunk": "a330f2"
+    }
+  },
+  "streams": {
+    "run330": 17,
+    "run331": 2
+  },
+  "portsRetired": [
+    50890,
+    64890
+  ],
+  "pairedCredentialAndCatalogueCleanup": true,
+  "tabsRetired": true,
+  "snapshots": 18,
+  "codeSnapshots": 1,
+  "exactBusinessMessages": 121,
+  "codeMessages": 15,
+  "originalRows": 7601,
+  "primaryFiles": 23,
+  "oldArtifacts": 103,
+  "canonicalResources": 72,
+  "nativeDownloads": 46,
+  "memoryRows": 36,
+  "codeMemoryRows": 2,
+  "codeFiles": 7,
+  "memory": "old36 and new Code2 exact; south16/5954 idle0drop0coverage16, north126/9998 capacity original2/drop0coverage131"
+}

@@ -1,0 +1,45 @@
+{
+  "status": "personally_reviewed",
+  "desktopScreens": [
+    "run330-code-task-running.jpg",
+    "run330-csv-file-find-settled.jpg",
+    "run330-csv-file-find.jpg",
+    "run330-current-code-from-review.jpg",
+    "run330-diff-find-opens-conversation.jpg",
+    "run330-new-project-capability-reset.jpg",
+    "run330-review-code-diff.jpg",
+    "run331-en-added-test-version-find.jpg",
+    "run331-en-original-readme-version.jpg",
+    "run331-en-readme-original-text-find.jpg",
+    "run331-en-result-csv-after-download.jpg",
+    "run331-zh-disk-draft-collapsed-context.jpg",
+    "run331-zh-draft-undone.jpg",
+    "run331-zh-full-version-go-to-line.jpg",
+    "run331-zh-invalid-regex-feedback.jpg",
+    "run331-zh-local-version-find.jpg",
+    "run331-zh-modified-decimal-match.jpg",
+    "run331-zh-modified-decimal-next-settled.jpg",
+    "run331-zh-nested-disk-hidden-context-match.jpg",
+    "run331-zh-nested-draft-full-text-match.jpg",
+    "run331-zh-original-deleted-code-match.jpg"
+  ],
+  "baseline": [
+    "Real Code launcher→existing directory projects restore the documented project preference; recorded as an investigated observation, excluded from product changes.",
+    "Real Sol task15 messages/13 completed tools; actual3 file edit receipts and +161/-2, source/current-file links and Chinese space-path CSV reading/find.",
+    "Focused recorded code body Ctrl+F actually opens outer conversation search; original screenshot establishes the missing local reader."
+  ],
+  "candidate": [
+    "Chinese recorded code Ctrl+F opens local version reader and focuses native Find. Modified Decimal lookup and actual Next reach line22; Original finds deleted NotImplementedError on line5 of exact old source.",
+    "Native regex invalid [ gives the existing localized invalid-expression feedback; valid correction recovers. Escape first closes Find, then CodeMirror collapses its selection, then Dialog closes and returns to the original comparison region.",
+    "Real unsaved code comment creates disk/draft comparison with44 collapsed unchanged lines. Nested reader labels are Disk snapshot/Current draft; finds actual draft line51 and disk Decimal at hidden original line5, Go to line22 works. Inner Close returns to the original Find version text button, outer44-line context remains collapsed.",
+    "Own temporary draft is undone through the original editor; No unsaved changes and original disk bytes confirmed.",
+    "Actual Settings language switch to English: README Modified Chinese refund text searched, Original exact3-line text viewed. Actual added93-line test record opens a fresh query and finds test_original_sample on line37.",
+    "English final result file keeps authored Chinese name/content,4/22.00 output and actual Download56-byte CSV."
+  ],
+  "limits": [
+    "Desktop Chinese/English only; no screen-reader speech or mobile claim.",
+    "Real main Review and nested file-workbench comparisons checked. Inline Tool/individual edit consumers share the same renderer and were audited; no separate live claim.",
+    "Rename previousPath/openPath identities were audited through the existing contract; no new rename performed this batch.",
+    "Some immediate search screenshots precede the final compositor frame; separately captured settled Next and CSV find show actual final selection."
+  ]
+}

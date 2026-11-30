@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "filename": "区域 汇总.csv",
+      "path": "C:\\Users\\hengu\\Downloads\\区域 汇总.csv",
+      "bytes": 56,
+      "source": "Code 验收项目/reports/区域 汇总.csv"
+    }
+  ],
+  "totalProtected": 46,
+  "identity": "actual UI Download output byte-identical incl BOM and original CRLF"
+}

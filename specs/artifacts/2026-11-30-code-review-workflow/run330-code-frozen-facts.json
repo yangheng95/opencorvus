@@ -1,0 +1,39 @@
+{
+  "status": "frozen",
+  "projectID": "prj_hg73T1Z2BBOcu5aiTrSS",
+  "sessionID": "ses_hJKGZQAYYumzNLxcwlvj",
+  "messages": 15,
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 1288
+    },
+    {
+      "path": "reconcile.py",
+      "bytes": 1939
+    },
+    {
+      "path": "test_reconcile.py",
+      "bytes": 3269
+    },
+    {
+      "path": "data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "path": "reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    }
+  ],
+  "memoryRows": 2,
+  "baselineGit": "bfb10fcde03cee99524c69f860472d547d57210e",
+  "requestStreams": 17
+}

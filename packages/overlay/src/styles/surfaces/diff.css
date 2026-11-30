@@ -37,6 +37,50 @@
   line-height: var(--ui-line-height-normal);
 }
 
+.diff-text-comparison__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-section-padding-x);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.diff-version-reader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  min-height: 0;
+}
+
+.diff-version-reader__hint {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.diff-version-reader__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+.diff-version-reader__path {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.diff-version-reader .diff-version-reader__editor {
+  flex: 0 1 auto;
+  height: min(calc(360px * var(--ui-scale)), 45vh);
+  min-height: 0;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  overflow: hidden;
+}
+
 .diff-line-endings :is(caption, th, td) {
   padding: var(--ui-gap-sm) var(--ui-section-padding-x);
   text-align: start;

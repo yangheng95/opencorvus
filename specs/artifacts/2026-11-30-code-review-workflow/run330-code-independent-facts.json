@@ -1,0 +1,113 @@
+{
+  "status": "passed",
+  "sessionID": "ses_hJKGZQAYYumzNLxcwlvj",
+  "messages": 15,
+  "tools": [
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "glob",
+      "status": "completed"
+    },
+    {
+      "tool": "glob",
+      "status": "completed"
+    },
+    {
+      "tool": "bash",
+      "status": "completed"
+    },
+    {
+      "tool": "apply_patch",
+      "status": "completed"
+    },
+    {
+      "tool": "bash",
+      "status": "completed"
+    },
+    {
+      "tool": "bash",
+      "status": "completed"
+    },
+    {
+      "tool": "read",
+      "status": "completed"
+    },
+    {
+      "tool": "bash",
+      "status": "completed"
+    },
+    {
+      "tool": "bash",
+      "status": "completed"
+    }
+  ],
+  "checks": [
+    {
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-v"
+      ],
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "test_decimal_notes_and_sorting (test_reconcile.ReconcileTests.test_decimal_notes_and_sorting) ... ok\ntest_header_only_without_bom (test_reconcile.ReconcileTests.test_header_only_without_bom) ... ok\ntest_original_sample (test_reconcile.ReconcileTests.test_original_sample) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.337s\n\nOK\n"
+    },
+    {
+      "command": [
+        "python",
+        "reconcile.py",
+        "--input",
+        "data/南仓 接收明细.csv",
+        "--output",
+        "reports/区域 汇总.csv"
+      ],
+      "exitCode": 0,
+      "stdout": "总计 4 笔，净额 22.00；输出：reports\\区域 汇总.csv\n",
+      "stderr": ""
+    }
+  ],
+  "rows": [
+    {
+      "区域": "北仓",
+      "笔数": "1",
+      "净额": "5.00"
+    },
+    {
+      "区域": "南仓",
+      "笔数": "3",
+      "净额": "17.00"
+    }
+  ],
+  "sourceIdentity": "exact original bytes incl BOM and quoted comma",
+  "sourceBytes": 140,
+  "csvBytes": 56,
+  "baselineCommit": "bfb10fcde03cee99524c69f860472d547d57210e",
+  "currentCommit": "bfb10fcde03cee99524c69f860472d547d57210e",
+  "gitStatus": [
+    " M README.md",
+    " M reconcile.py",
+    "?? .gitattributes",
+    "?? .gitignore",
+    "?? .opencorvus/",
+    "?? __pycache__/",
+    "?? reports/",
+    "?? test_reconcile.py"
+  ]
+}

@@ -4,12 +4,19 @@
 // render the same visuals from a single source.
 
 import { diffLines } from "diff"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { localeTag, t, tc } from "../utils/i18n"
 import { compareLineEndings, splitComparisonLines } from "../utils/text-comparison"
 import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
+import { Button } from "./ui/Button"
+import type { CodeEditorNavigation } from "./ui/CodeEditor"
+import { Dialog } from "./ui/Dialog"
+import { SegmentedControl } from "./ui/SegmentedControl"
+
+const ComparisonCodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")).CodeEditor }))
 
 // ── Types ──
 
@@ -238,7 +245,8 @@ export function DiffView(props: DiffViewProps) {
     >
       {(value) => (
         <div class="diff-comparison">
-          <TextDiffView before={value().before} after={value().after} showLineHeader />
+          <TextDiffView before={value().before} after={value().after} path={props.item.openPath}
+            beforePath={props.item.previousPath} showLineHeader />
         </div>
       )}
     </Show>
@@ -253,61 +261,128 @@ const lineEndingLabels = {
 } as const
 
 /** Read-only comparison of actual text values, independent of persisted change receipts. */
-export function TextDiffView(props: { before: string; after: string; showLineHeader?: boolean }) {
+export function TextDiffView(props: {
+  before: string
+  after: string
+  path?: string
+  beforePath?: string
+  beforeLabel?: string
+  afterLabel?: string
+  showLineHeader?: boolean
+}) {
+  const [readerOpen, setReaderOpen] = createSignal(false)
+  const [version, setVersion] = createSignal<"before" | "after">("after")
+  const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
+  const beforeLabel = () => props.beforeLabel ?? t("artifact.diff.original")
+  const afterLabel = () => props.afterLabel ?? t("artifact.diff.modified")
+  const versionLabel = () => version() === "before" ? beforeLabel() : afterLabel()
+  const versionPath = () => version() === "before" ? (props.beforePath ?? props.path) : props.path
+  const comparisonLabel = () => t("diff.text_comparison", { before: beforeLabel(), after: afterLabel() })
+  const openReader = () => {
+    setVersion("after")
+    setReaderOpen(true)
+  }
+  const handleFind = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+      !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return
+    event.preventDefault()
+    event.stopPropagation()
+    if (readerOpen()) navigation()?.find()
+    else openReader()
+  }
+  createEffect(on([readerOpen, navigation], ([open, current]) => {
+    if (open && current) current.find()
+  }))
+  createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => setReaderOpen(false), { defer: true }))
   const endings = createMemo(() => compareLineEndings(props.before, props.after))
   const ops = createMemo(() => endings() ? [] : collapseDiffOps(buildDiffOps(props.before, props.after)))
   const hasChanges = createMemo(() => ops().some((op) => op.kind === "add" || op.kind === "del"))
   const number = (line: number) => line.toLocaleString(localeTag())
   return (
-    <Show when={endings()} fallback={
-      <>
-        <Show when={props.showLineHeader}>
-          <div class="diff-row diff-columns">
-            <div class="diff-gutter" aria-hidden="true" />
-            <div class="diff-num" title={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
-            <div class="diff-num" title={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
-            <div class="diff-code diff-columns__legend">
-              <span data-tone="del">− {t("files.status.deleted")}</span>
-              <span data-tone="add">+ {t("files.status.added")}</span>
+    <section class="diff-text-comparison" role="region" tabIndex={0} aria-label={comparisonLabel()}
+      aria-keyshortcuts="Control+f Meta+f"
+      onKeyDown={handleFind}>
+      <div class="diff-text-comparison__toolbar">
+        <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={openReader}
+          title={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
+          {t("diff.find_version_text")}
+        </Button>
+      </div>
+      <Show when={endings()} fallback={
+        <>
+          <Show when={props.showLineHeader}>
+            <div class="diff-row diff-columns">
+              <div class="diff-gutter" aria-hidden="true" />
+              <div class="diff-num" title={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
+              <div class="diff-num" title={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
+              <div class="diff-code diff-columns__legend">
+                <span data-tone="del">− {t("files.status.deleted")}</span>
+                <span data-tone="add">+ {t("files.status.added")}</span>
+              </div>
             </div>
+          </Show>
+          <Show when={hasChanges()} fallback={<div class="diff-empty"><p class="empty-hint">{t("diff.empty_unchanged")}</p></div>}>
+            <div class="diff-lines">
+              <For each={ops()}>
+                {(line) => (line.kind === "skip" ? <DiffContext lines={line.lines} /> : <DiffLineRow line={line} />)}
+              </For>
+            </div>
+          </Show>
+        </>
+      }>
+        {(changes) => (
+          <table class="diff-line-endings">
+            <caption>{t("diff.line_endings_changed")}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("diff.line_endings_lines")}</th>
+                <th scope="col">{t("diff.line_endings_before")}</th>
+                <th scope="col">{t("diff.line_endings_after")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={changes()}>
+                {(range) => (
+                  <tr>
+                    <td>
+                      {range.firstLine === range.lastLine
+                        ? number(range.firstLine)
+                        : `${number(range.firstLine)}–${number(range.lastLine)}`}
+                    </td>
+                    <td>{t(lineEndingLabels[range.before ?? "none"])}</td>
+                    <td>{t(lineEndingLabels[range.after ?? "none"])}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        )}
+      </Show>
+      <Dialog open={readerOpen()} title={t("diff.find_version_text")} wide class="diff-version-dialog"
+        onClose={() => setReaderOpen(false)}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        footer={<Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => setReaderOpen(false)}>
+          {t("common.close")}
+        </Button>}>
+        <div class="diff-version-reader" onKeyDown={handleFind}>
+          <p class="diff-version-reader__hint">{t("diff.find_version_hint")}</p>
+          <Show when={versionPath()}>{(path) => <p class="diff-version-reader__path">{filePathLabel(path())}</p>}</Show>
+          <div class="diff-version-reader__toolbar">
+            <SegmentedControl<"before" | "after"> value={version()} onChange={setVersion}
+              ariaLabel={t("diff.select_version")}
+              options={[{ value: "before", label: beforeLabel() }, { value: "after", label: afterLabel() }]} />
+            <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+              onClick={() => navigation()?.find()}>{t("code_editor.find")}</Button>
+            <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+              onClick={() => navigation()?.goToLine()}>{t("code_editor.go_to_line")}</Button>
           </div>
-        </Show>
-        <Show when={hasChanges()} fallback={<div class="diff-empty"><p class="empty-hint">{t("diff.empty_unchanged")}</p></div>}>
-          <div class="diff-lines">
-            <For each={ops()}>
-              {(line) => (line.kind === "skip" ? <DiffContext lines={line.lines} /> : <DiffLineRow line={line} />)}
-            </For>
-          </div>
-        </Show>
-      </>
-    }>
-      {(changes) => (
-        <table class="diff-line-endings">
-          <caption>{t("diff.line_endings_changed")}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("diff.line_endings_lines")}</th>
-              <th scope="col">{t("diff.line_endings_before")}</th>
-              <th scope="col">{t("diff.line_endings_after")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={changes()}>
-              {(range) => (
-                <tr>
-                  <td>
-                    {range.firstLine === range.lastLine
-                      ? number(range.firstLine)
-                      : `${number(range.firstLine)}–${number(range.lastLine)}`}
-                  </td>
-                  <td>{t(lineEndingLabels[range.before ?? "none"])}</td>
-                  <td>{t(lineEndingLabels[range.after ?? "none"])}</td>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
-      )}
-    </Show>
+          <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+            <ComparisonCodeEditor class="diff-version-reader__editor" value={version() === "before" ? props.before : props.after}
+              path={versionPath() ?? ""} ariaLabel={[versionPath() ? filePathLabel(versionPath()!) : "", versionLabel()].filter(Boolean).join(" · ")}
+              readOnly onValueChange={() => {}} onNavigationReady={setNavigation} />
+          </Suspense>
+        </div>
+      </Dialog>
+    </section>
   )
 }
