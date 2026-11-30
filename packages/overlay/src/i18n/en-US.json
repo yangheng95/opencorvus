@@ -1,4 +1,10 @@
 {
+  "startup.preparing_title": "Preparing Environment",
+  "startup.preparing_description": "Preparing the runtime environment. OpenCorvus will open automatically when ready.",
+  "startup.preparing_message": "Preparing OpenCorvus…",
+  "startup.failed_title": "OpenCorvus could not start",
+  "startup.failed_description": "Review the diagnostic below, then retry.",
+  "startup.view_log": "View log",
   "file.source_view": "Source",
   "file.table_view": "Table",
   "file.preview_view_named": "View of {{name}}",

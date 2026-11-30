@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-US">
+<html lang="%OPENCORVUS_STARTUP_LOCALE%">
   <head>
     <script>
       // This bootstrap cannot import the module registry before first paint.
@@ -343,16 +343,16 @@
           <img class="oc-startup-surface__logo-light" src="./opencorvus-logo-light.svg" alt="" />
           <img class="oc-startup-surface__logo-dark" src="./opencorvus-logo-dark.svg" alt="" />
         </div>
-        <h1 class="oc-startup-surface__title" id="oc-startup-title">Preparing Environment</h1>
+        <h1 class="oc-startup-surface__title" id="oc-startup-title">%OPENCORVUS_STARTUP_preparingTitle%</h1>
         <p class="oc-startup-surface__description" id="oc-startup-description">
-          Preparing the runtime environment. OpenCorvus will open automatically when ready.
+          %OPENCORVUS_STARTUP_preparingDescription%
         </p>
         <div class="oc-startup-surface__feedback">
-          <progress class="oc-startup-surface__progress" id="oc-startup-progress" max="100">
-            Preparing OpenCorvus
+          <progress class="oc-startup-surface__progress" id="oc-startup-progress" max="100" aria-label="%OPENCORVUS_STARTUP_preparingMessage%">
+            %OPENCORVUS_STARTUP_preparingMessage%
           </progress>
           <div class="oc-startup-surface__progress-meta">
-            <p class="oc-startup-surface__status" id="oc-startup-status" role="status">Preparing OpenCorvus…</p>
+            <p class="oc-startup-surface__status" id="oc-startup-status" role="status">%OPENCORVUS_STARTUP_preparingMessage%</p>
             <p class="oc-startup-surface__detail" id="oc-startup-detail"></p>
           </div>
           <div class="oc-startup-surface__actions" id="oc-startup-actions" hidden>
@@ -364,7 +364,7 @@
               id="oc-startup-retry"
               type="button"
             >
-              Retry
+              %OPENCORVUS_STARTUP_retry%
             </button>
             <button
               class="oc-button"
@@ -374,7 +374,7 @@
               id="oc-startup-log"
               type="button"
             >
-              View log
+              %OPENCORVUS_STARTUP_viewLog%
             </button>
           </div>
         </div>
@@ -392,7 +392,10 @@
         const actions = document.getElementById("oc-startup-actions")
         const retry = document.getElementById("oc-startup-retry")
         const log = document.getElementById("oc-startup-log")
-        let logPath = ""
+        const copyByLocale = %OPENCORVUS_STARTUP_COPY%
+        let locale = document.documentElement.lang
+        let copy = copyByLocale[locale]
+        let currentProgress = {}
         let applicationReady = false
         let resolveApplicationReady
         const startupThemeQuery = matchMedia("(prefers-color-scheme: light)")
@@ -413,30 +416,38 @@
           resolveApplicationReady()
         }
 
-        const update = ({ payload }) => {
-          const value = payload || {}
+        const renderProgress = () => {
+          const value = currentProgress
           const total = Number(value.totalBytes) || 0
           const completed = Math.min(Number(value.completedBytes) || 0, total)
           const percent = total > 0 ? Math.round((completed / total) * 100) : 0
           const failed = value.phase === "failed"
-          title.textContent = failed ? "OpenCorvus could not start" : "Preparing Environment"
+          title.textContent = failed ? copy.failedTitle : copy.preparingTitle
           description.textContent = failed
-            ? "Review the diagnostic below, then retry."
-            : "Preparing the runtime environment. OpenCorvus will open automatically when ready."
-          status.textContent = value.message || (failed ? "OpenCorvus could not start" : "Preparing OpenCorvus…")
+            ? copy.failedDescription
+            : copy.preparingDescription
+          status.textContent = value.message || (failed ? copy.failedTitle : copy.preparingMessage)
+          retry.textContent = copy.retry
+          log.textContent = copy.viewLog
+          progress.textContent = copy.preparingMessage
+          progress.setAttribute("aria-label", copy.preparingMessage)
           if (total > 0) {
             progress.value = percent
-            detail.textContent = `${percent}%`
+            detail.textContent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(percent / 100)
           } else {
             progress.removeAttribute("value")
             detail.textContent = ""
           }
-          logPath = typeof value.logPath === "string" ? value.logPath : ""
           startupSurface.dataset.failed = String(failed)
           startupSurface.setAttribute("aria-busy", String(!failed))
           status.setAttribute("role", failed ? "alert" : "status")
           actions.hidden = !failed
-          log.hidden = !logPath
+          log.hidden = !(typeof value.logPath === "string" && value.logPath)
+        }
+        const update = ({ payload }) => {
+          const value = payload || {}
+          currentProgress = value
+          renderProgress()
           if (value.phase === "ready") loadApplication()
         }
         const tauri = window.__TAURI__
@@ -451,6 +462,13 @@
         window.addEventListener("unhandledrejection", onRejection)
         window.__opencorvusStartup = Object.freeze({
           ready,
+          localize(selectedLocale) {
+            if (!Object.hasOwn(copyByLocale, selectedLocale)) throw new Error(`Startup locale is unavailable: ${selectedLocale}`)
+            locale = selectedLocale
+            copy = copyByLocale[locale]
+            document.documentElement.lang = locale
+            renderProgress()
+          },
           mounted() {
             window.removeEventListener("error", onError)
             window.removeEventListener("unhandledrejection", onRejection)
@@ -463,22 +481,13 @@
             location.reload()
             return
           }
-          startupSurface.dataset.failed = "false"
-          startupSurface.setAttribute("aria-busy", "true")
-          title.textContent = "Preparing Environment"
-          description.textContent = "Preparing the runtime environment. OpenCorvus will open automatically when ready."
-          status.setAttribute("role", "status")
-          status.textContent = "Preparing OpenCorvus…"
-          actions.hidden = true
-          progress.removeAttribute("value")
-          detail.textContent = ""
-          progress.hidden = false
-          detail.hidden = false
+          const logPath = currentProgress.logPath
+          update({ payload: {} })
           Promise.resolve(invoke("overlay_startup_retry")).catch((error) => {
             update({ payload: { phase: "failed", message: String(error), logPath } })
           })
         })
-        log.addEventListener("click", () => invoke("overlay_startup_open_log", { path: logPath }))
+        log.addEventListener("click", () => invoke("overlay_startup_open_log", { path: currentProgress.logPath }))
         if (!tauri) {
           loadApplication()
           return

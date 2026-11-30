@@ -1,7 +1,6 @@
 // ── Init Service ──
 // Application startup sequence:
-// - Load overlay settings from the active host persistence source
-// - Load i18n locale data
+// Entry has already restored host settings, locale data, theme and zoom.
 // - Configure the API client
 // - Check server connection
 // - Load initial board / tasks / meta / config
@@ -19,9 +18,8 @@ import {
 import { refreshConnectionWorkspace } from "./connection-projection"
 import { checkConnection as checkServerConnection, startConnectionMonitor, stopConnectionMonitor } from "./connection"
 import { startWorkLedgerSSE, stopSSE, stopWorkLedgerSSE } from "./sse"
-import { loadAllLocales, setLocale, t } from "../utils/i18n"
+import { t } from "../utils/i18n"
 import {
-  loadSettings,
   settingsStore,
   setSettingsStore,
   bumpDirectoryEpoch,
@@ -61,8 +59,8 @@ export interface InitOptions {
    */
   onConnected?: () => void | Promise<void>
   /**
-   * Called after settings are loaded into settingsStore, before API, locale,
-   * connection, and data initialization continue.
+   * Called after the entry's prepared settings are handed to the mounted app,
+   * before API, connection, and data initialization continue.
    */
   onSettingsLoaded?: () => void | Promise<void>
   /**
@@ -277,13 +275,12 @@ function reportWorkspaceLocationFailure(error: unknown): void {
 /**
  * Initialise the Solid overlay layer.
  * Call order:
- * 1. Load settings from the active host persistence source
- * 2. Apply settings to API client
- * 3. Load i18n (all supported locales)
- * 4. Apply locale from settings
- * 5. Check server connection
- * 6. If connected: load board + tasks, call onConnected
- * 7. Start periodic reconnect loop
+ * Entry prepares persisted settings and presentation before mounting.
+ * 1. Restore the draft model and hand settings to the mounted app
+ * 2. Apply settings to the API client
+ * 3. Check server connection
+ * 4. If connected: load board + tasks, call onConnected
+ * 5. Start periodic reconnect loop
  */
 export async function initApp(options: InitOptions = {}): Promise<void> {
   const { onConnected, onSettingsLoaded, onReconnect, reconnectInterval = 10_000 } = options
@@ -292,9 +289,7 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
   const initialSearch = typeof window === "undefined" ? "" : window.location.search
   const resolveInitialDirectory = createInitialDirectoryResolver()
 
-  // 1. Load settings into the Solid store
-  await loadSettings()
-  if (!isCurrentInitLifecycle(lifecycleGeneration)) return
+  // 1. Consume the settings prepared before application mounting.
   restoreDraftComposerModel()
   startMissingProjectDirectoryRecovery()
   await onSettingsLoaded?.()
@@ -302,14 +297,6 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
 
   // 2. Push settings into the API client (server URL + auth)
   syncApiConfig()
-
-  // 3. Load i18n locale bundles
-  await loadAllLocales()
-  if (!isCurrentInitLifecycle(lifecycleGeneration)) return
-
-  // 4. Apply locale from settings
-  await setLocale(settingsStore.locale)
-  if (!isCurrentInitLifecycle(lifecycleGeneration)) return
 
   const settleWorkspaceRestore = async (restore: () => Promise<unknown>, authority: ApiAuthority) => {
     try {

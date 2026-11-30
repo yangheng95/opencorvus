@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [启动文案本地化与首轮偏好调查](records/2026-12/2026-12-01-startup-localization.md)
 - [启动布局就绪与失败恢复调查](records/2026-12/2026-12-01-startup-style-readiness.md)
 - [制表符表格交付阅读调查](records/2026-12/2026-12-01-tsv-delivery-reading.md)
 - [大 ZIP 成员定位与阅读调查](records/2026-12/2026-12-01-zip-member-navigation.md)

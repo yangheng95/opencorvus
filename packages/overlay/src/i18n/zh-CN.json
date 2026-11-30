@@ -1,4 +1,10 @@
 {
+  "startup.preparing_title": "正在准备运行环境",
+  "startup.preparing_description": "正在准备运行环境，就绪后将自动打开 OpenCorvus。",
+  "startup.preparing_message": "正在准备 OpenCorvus…",
+  "startup.failed_title": "OpenCorvus 无法启动",
+  "startup.failed_description": "请查看下方诊断信息，然后重试。",
+  "startup.view_log": "查看日志",
   "file.source_view": "原文",
   "file.table_view": "表格",
   "file.preview_view_named": "{{name}}的阅读视图",

@@ -2,6 +2,7 @@ import { defaultClientConditions, defineConfig, type Plugin } from "vite"
 import solidPlugin from "vite-plugin-solid"
 import path from "path"
 import fs from "fs"
+import { INITIAL_STARTUP_LOCALE, startupCopyFromCatalog } from "./src/services/startup-copy"
 
 const overlayPackage = JSON.parse(fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8")) as {
   version: string
@@ -44,18 +45,37 @@ function copyStaticAssets(entries: string[]): Plugin {
   }
 }
 
-function injectOverlayVersion(): Plugin {
+function injectOverlayDocumentData(): Plugin {
+  const catalogDirectory = path.resolve(__dirname, "src", "i18n")
+  const startupCopies = Object.fromEntries(fs.readdirSync(catalogDirectory)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => [path.basename(name, ".json"), startupCopyFromCatalog(
+      JSON.parse(fs.readFileSync(path.join(catalogDirectory, name), "utf8")),
+    )]))
+  const initialCopy = startupCopies[INITIAL_STARTUP_LOCALE]
+  if (!initialCopy) throw new Error(`Startup catalog is missing: ${INITIAL_STARTUP_LOCALE}`)
+  const escapeText = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;")
   return {
-    name: "inject-overlay-version",
-    transformIndexHtml(html) {
-      return html.replaceAll("%OPENCORVUS_OVERLAY_VERSION%", overlayVersion)
+    name: "inject-overlay-document-data",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        let document = html.replaceAll("%OPENCORVUS_OVERLAY_VERSION%", overlayVersion)
+          .replaceAll("%OPENCORVUS_STARTUP_LOCALE%", INITIAL_STARTUP_LOCALE)
+          .replaceAll("%OPENCORVUS_STARTUP_COPY%", JSON.stringify(startupCopies).replaceAll("<", "\\u003c"))
+        for (const [field, value] of Object.entries(initialCopy)) {
+          document = document.replaceAll(`%OPENCORVUS_STARTUP_${field}%`, escapeText(value))
+        }
+        return document
+      },
     },
   }
 }
 
 export default defineConfig({
   base: "./",
-  plugins: [solidPlugin(), injectOverlayVersion(), copyStaticAssets(["i18n", "licenses"])],
+  plugins: [solidPlugin(), injectOverlayDocumentData(), copyStaticAssets(["i18n", "licenses"])],
   define: {
     __OPENCORVUS_OVERLAY_VERSION__: JSON.stringify(overlayVersion),
     __OPENCORVUS_BUILD_PLATFORM__: JSON.stringify(process.platform),

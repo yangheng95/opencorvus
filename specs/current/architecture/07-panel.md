@@ -145,8 +145,15 @@ document route does not supply the locale resource base. The static startup
 surface owns real frontend errors and unhandled rejections until the renderer
 mounts, retaining the original diagnostic and a page reload action. Native
 environment preparation failures keep their existing native retry command.
-One startup lifecycle hands readiness and listener disposal to the renderer;
-pre-catalog error reporting does not query unavailable translations.
+One startup lifecycle hands readiness and listener disposal to the renderer.
+Its critical copy is compiled from the same locale catalogs into the document,
+including initial markup, progress accessibility text and recovery controls.
+The entry reads the sole host settings source before mounting, selects that
+locale for both startup copy and the full catalog, and applies saved theme/zoom
+before the first component measurement. Locale changes redraw the same real
+startup progress or original error; they do not translate technical diagnostics.
+The mounted initializer consumes those prepared settings and retains its existing
+API/connection/workspace initialization and hydration callback ownership.
 Initial application mounting registers its Solid root disposer before constructing
 components. A failed initial tree releases that root and the existing module
 listeners, restores the same static startup surface, and rethrows the original

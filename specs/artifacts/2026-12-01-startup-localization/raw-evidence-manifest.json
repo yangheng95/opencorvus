@@ -1,0 +1,188 @@
+{
+  "members": [
+    {
+      "name": "run379-saved-zh-preference-baseline.jpg",
+      "bytes": 46421
+    },
+    {
+      "name": "run380-saved-zh-but-english-error-baseline.jpg",
+      "bytes": 35345
+    },
+    {
+      "name": "run381-candidate-startup-error-zh.jpg",
+      "bytes": 34792
+    },
+    {
+      "name": "run382-english-preference-saved.jpg",
+      "bytes": 50832
+    },
+    {
+      "name": "run382-original-retry-restored-zh.jpg",
+      "bytes": 42994
+    },
+    {
+      "name": "run382-recovered-conversation-zh.jpg",
+      "bytes": 122905
+    },
+    {
+      "name": "run383-saved-en-startup-error.jpg",
+      "bytes": 31651
+    },
+    {
+      "name": "run384-chinese-cold-open-complete.jpg",
+      "bytes": 130923
+    },
+    {
+      "name": "run384-chinese-preference-restored.jpg",
+      "bytes": 132134
+    },
+    {
+      "name": "run384-original-retry-restored-en.jpg",
+      "bytes": 124220
+    },
+    {
+      "name": "run384-readback-complete-en.jpg",
+      "bytes": 132397
+    },
+    {
+      "name": "run384-readback-task-running-en.jpg",
+      "bytes": 93657
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2277
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 981
+    },
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 464
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 803
+    },
+    {
+      "name": "manual-baseline-fault.json",
+      "bytes": 414
+    },
+    {
+      "name": "run380-frozen-dependency.json",
+      "bytes": 220
+    },
+    {
+      "name": "run380-original-error.json",
+      "bytes": 1047
+    },
+    {
+      "name": "run380-language-dom-observation.json",
+      "bytes": 177
+    },
+    {
+      "name": "run381-frozen-dependency.json",
+      "bytes": 142
+    },
+    {
+      "name": "run383-frozen-dependency.json",
+      "bytes": 142
+    },
+    {
+      "name": "run383-language-observation.json",
+      "bytes": 196
+    },
+    {
+      "name": "run383-original-error.json",
+      "bytes": 3137
+    },
+    {
+      "name": "readback-project.json",
+      "bytes": 1216
+    },
+    {
+      "name": "readback-result.json",
+      "bytes": 398
+    },
+    {
+      "name": "readback-facts.json",
+      "bytes": 1273
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 391
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 3018
+    },
+    {
+      "name": "build-ownership-retirement.json",
+      "bytes": 298
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 6741
+    },
+    {
+      "name": "submitted-readback-prompt.txt",
+      "bytes": 451
+    },
+    {
+      "name": "product-diff.patch",
+      "bytes": 18904
+    },
+    {
+      "name": "stream-facts-run379.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run380.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run381.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run382.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run383.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run384.json",
+      "bytes": 1813
+    },
+    {
+      "name": "readback-inputs/README.md",
+      "bytes": 628
+    },
+    {
+      "name": "readback-inputs/启动偏好 #2 [输入]+%20.json",
+      "bytes": 433
+    },
+    {
+      "name": "readback-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "readback-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "readback-project-after/README.md",
+      "bytes": 628
+    },
+    {
+      "name": "readback-project-after/启动偏好 #2 [输入]+%20.json",
+      "bytes": 433
+    }
+  ],
+  "bytes": 1029947,
+  "source": "complete original safe bytes; private messages/memory/DB/auth/models excluded",
+  "screens": 12,
+  "candidateQualified": 8
+}

@@ -132,7 +132,8 @@ import {
 } from "./utils/file-reference"
 import { resolveDocumentFilePath } from "./utils/server-path"
 import { applyTheme, applyZoom, handleZoomHotkey, installSystemThemeListener, toggleDevtools } from "./services/theme"
-import { bumpWorkspaceEpoch, settingsStore, setSettingsStore, saveSettings } from "./store/settings"
+import { bumpWorkspaceEpoch, loadSettings, settingsStore, setSettingsStore, saveSettings } from "./store/settings"
+import type { StartupLifecycle } from "./services/startup-copy"
 import {
   initPaneResizers,
   cancelPaneResize,
@@ -2203,11 +2204,16 @@ document.addEventListener(
 
 window.addEventListener("acceptance:focus-changes", requestReviewPanel, listenerOpts)
 
-// Components call strict `t()` at render time. Load the locale bundles before
-// mounting any Solid surface so early hosts do not render against an empty
-// translation dictionary.
+const startup = (window as Window & { __opencorvusStartup?: StartupLifecycle }).__opencorvusStartup
+if (!startup) throw new Error("Overlay startup lifecycle contract is missing from index.html")
+startup.localize(settingsStore.locale)
+await loadSettings()
+startup.localize(settingsStore.locale)
+// Prepare the saved presentation before constructing any Solid surface.
 await loadAllLocales()
-await setLocale(localeTag())
+await setLocale(settingsStore.locale)
+applyTheme(settingsStore.theme)
+applyZoom(settingsStore.zoom)
 
 // ── Mount: Conversation ──
 
@@ -3638,9 +3644,6 @@ function firstPaintedFrame(): Promise<void> {
 
 const overlayAppHost = document.getElementById("overlayAppHost")
 if (!overlayAppHost) throw new Error("Overlay application host is missing from index.html")
-const startup = (window as Window & { __opencorvusStartup?: { ready: Promise<void>; mounted: () => void } })
-  .__opencorvusStartup
-if (!startup) throw new Error("Overlay startup lifecycle contract is missing from index.html")
 await startup.ready
 const startupSurface = overlayAppHost.firstElementChild
 if (!startupSurface) throw new Error("Overlay startup surface is missing before application mount")
