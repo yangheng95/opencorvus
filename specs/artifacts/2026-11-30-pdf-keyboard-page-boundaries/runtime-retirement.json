@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "runs": {
+    "run328": {
+      "originalExec": 72918,
+      "actualExit": 0,
+      "chunk": "adc2aa"
+    },
+    "run329": {
+      "originalExec": 61436,
+      "actualExit": 0,
+      "chunk": "90fde1"
+    }
+  },
+  "streams": {
+    "run328": 2,
+    "run329": 2
+  },
+  "portsRetired": [
+    59894,
+    63565
+  ],
+  "pairedCredentialAndCatalogueCleanup": true,
+  "tabsRetired": true,
+  "exactBusinessMessages": 121,
+  "snapshots": 18,
+  "originalRows": 7601,
+  "primaryFiles": 23,
+  "oldArtifacts": 103,
+  "canonicalResources": 72,
+  "nativeDownloads": 45,
+  "memoryRows": 36,
+  "memory": "all36 exact; south16/5954 idle0drop0coverage16, north126/9998 capacity original2/drop0coverage131"
+}

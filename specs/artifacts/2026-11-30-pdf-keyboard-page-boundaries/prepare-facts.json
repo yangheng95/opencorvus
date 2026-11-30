@@ -1,0 +1,42 @@
+{
+  "status": "protected",
+  "priorHead": "924817fb58280b5275b94dc24898849ca7bef1c3",
+  "priorPush": 58878,
+  "priorPushJoin": "eb629f",
+  "priorIndependentReceipt": "1fddc3",
+  "primaryFiles": 23,
+  "originalRows": 7601,
+  "oldPublicArtifacts": 103,
+  "oldMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22,
+    10,
+    4,
+    121
+  ],
+  "oldSouthRows": 123,
+  "downloads": 42,
+  "canonicalResources": 72,
+  "memoryRows": 36,
+  "southMemory": {
+    "revision": 16,
+    "tokenCount": 5954,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "southCoverage": 16,
+  "northMemory": {
+    "revision": 126,
+    "tokenCount": 9998,
+    "status": "capacity_reached",
+    "pending": 2,
+    "dropped": 0,
+    "coverage": 131
+  },
+  "statusRows": 177
+}

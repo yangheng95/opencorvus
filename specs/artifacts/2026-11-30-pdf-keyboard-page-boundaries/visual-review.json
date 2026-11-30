@@ -1,0 +1,43 @@
+{
+  "status": "personally_reviewed",
+  "desktopScreens": [
+    "run328-focused-fit-page.jpg",
+    "run328-page-down-fit-page.jpg",
+    "run328-page-down-fit-width-settled.jpg",
+    "run328-page-down-fit-width.jpg",
+    "run328-page-up-fit-page.jpg",
+    "run328-page-up-region-fit-page.jpg",
+    "run329-en-after-native-downloads.jpg",
+    "run329-en-first-page-boundary.jpg",
+    "run329-en-last-page-boundary.jpg",
+    "run329-en-native-pdf-final-page.jpg",
+    "run329-en-native-pdf-internal-link.jpg",
+    "run329-en-page-up-to-two.jpg",
+    "run329-en-rotated-keyboard-page.jpg",
+    "run329-zh-find-input-scope.jpg",
+    "run329-zh-first-page-boundary.jpg",
+    "run329-zh-fit-width-native-scroll.jpg",
+    "run329-zh-last-page-boundary.jpg",
+    "run329-zh-last-page-settled.jpg",
+    "run329-zh-page-down-to-two.jpg",
+    "run329-zh-page-input-scope.jpg"
+  ],
+  "baseline": [
+    "328 actual focused region, Fit page42%: PageDown stays1/3; toolbar Next reaches2/3 and PageUp stays2/3.",
+    "328 fit-width100% PageDown scrolls to same third-page final table and bullets; settled screenshot separately reviewed."
+  ],
+  "candidate": [
+    "329 Chinese focused region and selected text layer: physical PageDown1→2→3,PageUp3→2→1, first/last bounds and focus retained.",
+    "329 page-number draft2 remains independent of PageDown; Enter reaches actual2/3; Ctrl+F finds Li Qing9results, PageDown stays in query and Escape returns to original region.",
+    "329 fit-width100% retains native scrolling to third-page final rows and bullet text.",
+    "329 English all3 pages: actual page-key navigation both directions, first/last bounds, localized toolbar/help; native90degree rotation still navigates and original direction restored.",
+    "329 original7355-byte eight-page PDF opened in real file workbench: page keys1↔2; author annotation link retains focus after PageDown, Enter reaches actual7 Handoff checklist; fit-page PageDown reaches8 Closing the room and retains last-page bounds.",
+    "First third-page candidate screenshot caught partial canvas paint; second settled screenshot shows all source rows and bullets. No content-loss conclusion based on in-flight frame."
+  ],
+  "downloads": "2 exact original DOCX/PDF browser files plus3710-byte native PDF original; all45 old/new downloads preserved",
+  "limits": [
+    "Only actual desktop Chinese and English; no screen-reader speech or mobile claim.",
+    "Actual artifact and file-workbench consumers checked; ordinary attachment consumer audited through same component call site.",
+    "Fit-width/numeric zoom retains browser scrolling; new page keys apply only to Fit page."
+  ]
+}

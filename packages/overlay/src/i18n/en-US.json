@@ -3203,6 +3203,7 @@
   "artifact.file.zoom_out": "Zoom out",
   "artifact.file.fit_width": "Fit width",
   "artifact.file.fit_page": "Fit page",
+  "artifact.file.fit_page_keyboard_hint": "In Fit page mode, focus the document and use PageUp or PageDown to turn pages.",
   "artifact.file.zoom_in": "Zoom in",
   "artifact.file.rotate": "Rotate",
   "artifact.file.rotate_clockwise": "Rotate clockwise by 90°",

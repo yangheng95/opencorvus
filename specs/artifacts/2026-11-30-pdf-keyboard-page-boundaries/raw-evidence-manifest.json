@@ -1,0 +1,206 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 824
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1009
+    },
+    {
+      "name": "freeze-ui-run.py",
+      "bytes": 2939
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "check-downloads.py",
+      "bytes": 1368
+    },
+    {
+      "name": "check-extra-download.py",
+      "bytes": 1609
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2703
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 748
+    },
+    {
+      "name": "run329-download-facts.json",
+      "bytes": 1376
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7279
+    },
+    {
+      "name": "run328-ui-frozen-facts.json",
+      "bytes": 379
+    },
+    {
+      "name": "run328-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run328-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run328.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run328.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run328.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run328.json",
+      "bytes": 977
+    },
+    {
+      "name": "run329-ui-frozen-facts.json",
+      "bytes": 379
+    },
+    {
+      "name": "run329-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run329-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run329.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run329.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run329.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run329.json",
+      "bytes": 977
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤（原生编号） (1).docx",
+      "bytes": 8726
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤（原生编号）-preview (1).pdf",
+      "bytes": 120034
+    },
+    {
+      "name": "native-downloads/case-sensitive-handoff-review.pdf",
+      "bytes": 3710
+    },
+    {
+      "name": "run328-focused-fit-page.jpg",
+      "bytes": 143518
+    },
+    {
+      "name": "run328-page-down-fit-page.jpg",
+      "bytes": 143422
+    },
+    {
+      "name": "run328-page-down-fit-width-settled.jpg",
+      "bytes": 203477
+    },
+    {
+      "name": "run328-page-down-fit-width.jpg",
+      "bytes": 234652
+    },
+    {
+      "name": "run328-page-up-fit-page.jpg",
+      "bytes": 138442
+    },
+    {
+      "name": "run328-page-up-region-fit-page.jpg",
+      "bytes": 141889
+    },
+    {
+      "name": "run329-en-after-native-downloads.jpg",
+      "bytes": 143762
+    },
+    {
+      "name": "run329-en-first-page-boundary.jpg",
+      "bytes": 146319
+    },
+    {
+      "name": "run329-en-last-page-boundary.jpg",
+      "bytes": 168824
+    },
+    {
+      "name": "run329-en-native-pdf-final-page.jpg",
+      "bytes": 176000
+    },
+    {
+      "name": "run329-en-native-pdf-internal-link.jpg",
+      "bytes": 173590
+    },
+    {
+      "name": "run329-en-page-up-to-two.jpg",
+      "bytes": 144885
+    },
+    {
+      "name": "run329-en-rotated-keyboard-page.jpg",
+      "bytes": 163919
+    },
+    {
+      "name": "run329-zh-find-input-scope.jpg",
+      "bytes": 165184
+    },
+    {
+      "name": "run329-zh-first-page-boundary.jpg",
+      "bytes": 143881
+    },
+    {
+      "name": "run329-zh-fit-width-native-scroll.jpg",
+      "bytes": 204048
+    },
+    {
+      "name": "run329-zh-last-page-boundary.jpg",
+      "bytes": 148548
+    },
+    {
+      "name": "run329-zh-last-page-settled.jpg",
+      "bytes": 166635
+    },
+    {
+      "name": "run329-zh-page-down-to-two.jpg",
+      "bytes": 142589
+    },
+    {
+      "name": "run329-zh-page-input-scope.jpg",
+      "bytes": 139698
+    }
+  ],
+  "bytes": 3431015,
+  "identity": "each member compared directly with original scratch bytes"
+}

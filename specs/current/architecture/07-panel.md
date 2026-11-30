@@ -536,8 +536,15 @@ stored or sent to the host or model, and downloads retain the encrypted original
 The current document generation owns callback submission and focus; file editing
 reuses its existing preview-focus admission for the password controls.
 
-The shared PDF reader provides document-wide find in attachments, file editing
-panes and file-preview artifacts. Its local Ctrl/Cmd+F opens the same visible find
+The shared PDF reader serves attachments, file editing
+panes and file-preview artifacts. In Fit page mode, PageUp/PageDown in its
+focused reading region or selectable text layer use the same adjacent-page
+navigation and retain reading focus. The existing page state and completed
+paint own readiness and first/last-page bounds. Modified keys and focused
+inputs, annotation links and controls keep their own behavior; numeric/fit-width
+zoom retains native within-page scrolling. The Fit page control and reading
+region expose the same localized keyboard guidance and applicable shortcuts.
+The same reader provides document-wide find. Its local Ctrl/Cmd+F opens the same visible find
 bar instead of the outer conversation search. PDF.js PDFFindController owns text
 extraction, normalization, original offsets, result counts and cross-page selection;
 the existing page navigation adapts its selected page. Enter/Shift+Enter and the

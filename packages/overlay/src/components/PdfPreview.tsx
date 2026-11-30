@@ -794,6 +794,7 @@ export function PdfPreview(props: {
                 {t("artifact.file.fit_width")}
               </Button>
               <Button variant="ghost" size="sm" tone="neutral" aria-pressed={zoomIntent() === "page"}
+                title={t("artifact.file.fit_page_keyboard_hint")}
                 onClick={() => changeZoom("page")}>
                 {t("artifact.file.fit_page")}
               </Button>
@@ -873,6 +874,20 @@ export function PdfPreview(props: {
             page: pageNumberFormat().format(page()),
             total: totalPages(),
           }) : undefined}
+          aria-description={zoomIntent() === "page" ? t("artifact.file.fit_page_keyboard_hint") : undefined}
+          aria-keyshortcuts={zoomIntent() === "page" ? "PageUp PageDown" : undefined}
+          onKeyDown={(event) => {
+            if (zoomIntent() !== "page" || event.defaultPrevented || event.isComposing ||
+              event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+              (event.key !== "PageUp" && event.key !== "PageDown")) return
+            if (event.target !== event.currentTarget &&
+              !(event.target instanceof Node && textHost?.contains(event.target))) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (currentPage.loading || currentPage.error || paintedSize !== viewportSize()) return
+            if (event.key === "PageDown" && canNextPage()) changePage(page() + 1)
+            else if (event.key === "PageUp" && canPreviousPage()) changePage(page() - 1)
+          }}
           onScroll={rememberReading}
           ref={(element) => {
             bindViewport(element)

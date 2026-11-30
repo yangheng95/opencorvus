@@ -3202,6 +3202,7 @@
   "artifact.file.zoom_out": "缩小",
   "artifact.file.fit_width": "适合宽度",
   "artifact.file.fit_page": "适合整页",
+  "artifact.file.fit_page_keyboard_hint": "整页阅读时，聚焦文档后可用 PageUp 或 PageDown 翻页。",
   "artifact.file.zoom_in": "放大",
   "artifact.file.rotate": "旋转",
   "artifact.file.rotate_clockwise": "顺时针旋转90°",

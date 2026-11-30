@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "positiveNonUiTests": {
+    "receipt": "070ef9",
+    "tests": 30,
+    "assertions": 64,
+    "scope": "actual PDF destinations and exact source text offsets; not UI tests"
+  },
+  "overlayChecks": {
+    "originalExec": 11542,
+    "actualExit": 0,
+    "join": "5f77b5",
+    "typecheck": true,
+    "locales": 2,
+    "keys": 3476,
+    "cssReferences": 9483
+  },
+  "build": {
+    "originalExec": 22693,
+    "actualExit": 0,
+    "join": "a23118",
+    "command": "normal Node Vite build plus renderer public surface",
+    "seconds": 73,
+    "renderSurface": "1 assignment/1 declared global"
+  },
+  "docs": {
+    "receipt": "f778c6",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "assets": [
+    {
+      "name": "main-Dc5mv92N.css",
+      "bytes": 606271
+    },
+    {
+      "name": "main-DMi3HjDO.js",
+      "bytes": 2675765
+    },
+    {
+      "name": "PdfPreview-CRGorod5.js",
+      "bytes": 583539
+    }
+  ]
+}
