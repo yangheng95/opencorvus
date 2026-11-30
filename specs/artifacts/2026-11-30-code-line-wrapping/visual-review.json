@@ -1,0 +1,107 @@
+{
+  "method": "real native Chrome extension desktop interactions and personally viewed screenshots; no DOM, UI test, baseline or pixel assertions",
+  "capturedScreens": 24,
+  "publishedScreens": 19,
+  "screens": [
+    {
+      "file": "run343-forced-wrap-zh.jpg",
+      "phase": "baseline",
+      "observed": "forced wrapping in old Python pane"
+    },
+    {
+      "file": "run343-real-task-completed-zh.jpg",
+      "phase": "baseline",
+      "observed": "new real model task completed with reports"
+    },
+    {
+      "file": "run344-jsonl-link-navigation-observed.jpg",
+      "phase": "first candidate",
+      "observed": "separate JSONL link navigation defect, remains next batch"
+    },
+    {
+      "file": "run344-code-wrap-control-zh.jpg",
+      "phase": "first candidate",
+      "observed": "default wrapped CodeEditor control"
+    },
+    {
+      "file": "run344-code-no-wrap-settled-zh.jpg",
+      "phase": "first candidate",
+      "observed": "settled one logical code line per row"
+    },
+    {
+      "file": "run344-horizontal-line-end-zh.jpg",
+      "phase": "first candidate",
+      "observed": "native navigation reaches original long code line end"
+    },
+    {
+      "file": "run344-saved-draft-ready-zh.jpg",
+      "phase": "first candidate",
+      "observed": "actual saved comment with wrapping on and clean state"
+    },
+    {
+      "file": "run344-undo-restored-zh.jpg",
+      "phase": "first candidate",
+      "observed": "same original editor undo and save restored code"
+    },
+    {
+      "file": "run344-jsonl-wrapped-zh.jpg",
+      "phase": "first candidate",
+      "observed": "four raw JSONL records with default wrapping"
+    },
+    {
+      "file": "run344-jsonl-horizontal-end-ready-zh.jpg",
+      "phase": "first candidate",
+      "observed": "native horizontal view reaches exact raw JSONL line ends"
+    },
+    {
+      "file": "run344-jsonl-no-wrap-en.jpg",
+      "phase": "first candidate",
+      "observed": "English control/hint and retained off state; source remains authored Chinese"
+    },
+    {
+      "file": "run344-history-reader-ready-zh.jpg",
+      "phase": "first candidate",
+      "observed": "read-only immutable original version search with wrap off"
+    },
+    {
+      "file": "run344-merge-wrapped-zh.jpg",
+      "phase": "first candidate",
+      "observed": "original long report wrapped in both columns"
+    },
+    {
+      "file": "run344-merge-no-wrap-zh.jpg",
+      "phase": "first candidate failure",
+      "observed": "actual left intrinsic width displaced right column; must repair"
+    },
+    {
+      "file": "run345-final-merge-no-wrap-zh.jpg",
+      "phase": "final",
+      "observed": "both equal-width columns visible with original logical rows"
+    },
+    {
+      "file": "run345-final-merge-horizontal-zh.jpg",
+      "phase": "final",
+      "observed": "native horizontal scrolling of both versions, later rows remain in original root"
+    },
+    {
+      "file": "run345-final-merge-both-search-zh.jpg",
+      "phase": "final",
+      "observed": "independent JSON and 原始 queries, actual highlights and sticky panels"
+    },
+    {
+      "file": "run345-final-merge-restored-zh.jpg",
+      "phase": "final",
+      "observed": "wrapped columns restored and both queries retained"
+    },
+    {
+      "file": "run345-final-code-no-wrap-zh.jpg",
+      "phase": "final",
+      "observed": "final current-code view off, original clean source"
+    }
+  ],
+  "omittedFrames": "five immediate transitional layout/save frames remain in scratch and are not acceptance evidence",
+  "languages": "zh-CN and en-US actual first candidate; Chinese restored before retirement; final adds only merge flex minimum size",
+  "finalAsset": "main-BTEL1dOm.js",
+  "currentFileSave": "2304 byte actual save then undo to original2258 exact; independent file byte check",
+  "knownIssue": "relative .jsonl Markdown link navigates out of conversation; distinct next batch investigation"
+}

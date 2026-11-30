@@ -1,0 +1,53 @@
+{
+  "runs": [
+    {
+      "run": "run343",
+      "originalExec": 30128,
+      "actualJoin": "9b09d4",
+      "actualExit": 0,
+      "streams": 18,
+      "preflightModel": "gpt-6.1-sol",
+      "streaming": true,
+      "portRetired": true,
+      "pairedCleanup": "passed"
+    },
+    {
+      "run": "run344",
+      "originalExec": 29396,
+      "actualJoin": "88ab3a",
+      "actualExit": 0,
+      "streams": 2,
+      "preflightModel": "gpt-6.1-sol",
+      "streaming": true,
+      "portRetired": true,
+      "pairedCleanup": "passed"
+    },
+    {
+      "run": "run345",
+      "originalExec": 20915,
+      "actualJoin": "2f3182",
+      "actualExit": 0,
+      "streams": 2,
+      "preflightModel": "gpt-6.1-sol",
+      "streaming": true,
+      "portRetired": true,
+      "pairedCleanup": "passed"
+    }
+  ],
+  "totalStreams": 22,
+  "all": "exact gpt-6.1-sol200/EOF, original readers settled; paired auth/models temporary directories retired",
+  "newBusinessMessages": 16,
+  "newBusinessTools": 14,
+  "protectedOriginalMessageSnapshots": 28,
+  "completeFinalMessageSnapshots": 29,
+  "newNaturalMemoryRows": 4,
+  "allMemoryRows": 56,
+  "nativeOwnedTabs": [
+    "363",
+    "367",
+    "371",
+    "377"
+  ],
+  "tabsRetired": true,
+  "localeRestored": "zh-CN"
+}

@@ -2132,6 +2132,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-diff .cm-mergeViewEditor {
+  min-width: 0;
   overflow: clip;
 }
 

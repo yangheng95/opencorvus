@@ -1,0 +1,56 @@
+{
+  "status": "model completed",
+  "messages": 16,
+  "completedTools": 14,
+  "bash": [
+    {
+      "id": "prt_g0VcSLa6A00BdItpGQjp",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcSLrSQ00fngQNGDwI",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcSLsiO00Os5ETZXHu",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcSLxCj0074lhsTV8G",
+      "exit": 0
+    },
+    {
+      "id": "prt_g0VcSLyF700gXgKOJL2v",
+      "exit": 0
+    }
+  ],
+  "files": [
+    {
+      "path": "data/服务 请求.jsonl",
+      "bytes": 1677
+    },
+    {
+      "path": "README.md",
+      "bytes": 1632
+    },
+    {
+      "path": "summarize.py",
+      "bytes": 2258
+    },
+    {
+      "path": "test_summarize.py",
+      "bytes": 5219
+    },
+    {
+      "path": "reports/服务 汇总.json",
+      "bytes": 517
+    },
+    {
+      "path": "reports/服务 汇总.csv",
+      "bytes": 123
+    }
+  ],
+  "memoryRows": 4,
+  "originalGit": "41cc1dd12de6dbbce2d8f9c15b09fc70eecfa30c",
+  "rawInput": "exact original bytes"
+}

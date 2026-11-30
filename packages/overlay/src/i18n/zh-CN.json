@@ -2696,6 +2696,8 @@
   "file_editor.find": "在文件中查找",
   "file_editor.show_containing_folder": "在资源管理器中打开所在文件夹",
   "code_editor.find": "查找",
+  "code_editor.line_wrap": "自动换行",
+  "code_editor.line_wrap_hint": "自动折行显示长行；关闭后可横向滚动阅读。",
   "code_editor.replace": "替换",
   "code_editor.next": "下一个",
   "code_editor.previous": "上一个",

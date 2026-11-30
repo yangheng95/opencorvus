@@ -274,6 +274,16 @@ The shared editor theme also styles the original CodeMirror search-panel close
 button with the existing icon-control size, reserved end space and keyboard
 focus treatment. CodeMirror retains the query, localized panel and close/focus
 behavior; no parallel search panel or state is introduced.
+Code views offer a localized, pressed-state line-wrap control, enabled by default
+for the lifetime of the mounted reader. Shared CodeEditor surfaces and both sides
+of DiffArtifact's MergeView use one wrapping primitive. It reconfigures only the
+wrapping extension in each existing editor and reveals its current selection;
+document content, line-boundary metadata, undo history and search state retain
+their existing owners. With wrapping off, the existing editor scroller permits
+horizontal reading. The choice is view-local rather than a persisted preference.
+MergeView's two columns keep their allocated width when wrapping is disabled;
+each existing editor scroller owns its horizontal position, while the original
+Merge root and search panels keep their vertical scrolling contract.
 
 File Editor renders base64 image content from its existing FileContent response
 through the shared PreviewableImage and image preview host. Image viewing is

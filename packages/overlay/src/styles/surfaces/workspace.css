@@ -495,6 +495,7 @@ code .file-link:focus-visible {
 
 .file-editor-language {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   flex-shrink: 0;
@@ -504,6 +505,10 @@ code .file-link:focus-visible {
   color: var(--text-muted);
   font-family: var(--font);
   font-size: var(--ui-font-caption);
+}
+
+.file-editor-language-name {
+  margin-inline-start: auto;
 }
 
 .file-editor-search-feedback {

@@ -1,0 +1,34 @@
+{
+  "scope": "UI only; no UI automated tests added, modified or run",
+  "types": {
+    "originalExec": 96507,
+    "join": "70b7b6",
+    "exit": 0
+  },
+  "firstBuild": {
+    "originalExec": 4749,
+    "join": "68992d",
+    "exit": 0,
+    "seconds": 61,
+    "asset": "main-DQgQllxb.js",
+    "qualification": "CodeEditor passed; Merge nowrap failed visually"
+  },
+  "finalBuild": {
+    "originalExec": 88791,
+    "join": "7cddc4",
+    "exit": 0,
+    "seconds": 59.76,
+    "asset": "main-BTEL1dOm.js",
+    "renderer": "1/1"
+  },
+  "i18n": "3482 keys/two locales",
+  "cssTokens": "9498 references/269 global tokens/435 TS and TSX files",
+  "modelTaskTests": 3,
+  "independentRealCLI": 3,
+  "desktopSave": "original2258, saved2304, undo2258 exact",
+  "docs": "354 ops/26 groups;20 current architecture docs",
+  "productionMessageReader": "29 complete snapshots exact",
+  "protected": "original23 files7601 rows,103 public artifacts; old52 plus4 natural memory rows; all original projects/Git; new6 files exact;72 resources48 downloads3 PDF",
+  "schema": 15,
+  "version": "0.1.57"
+}

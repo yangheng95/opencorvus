@@ -1,7 +1,7 @@
 import { MergeView } from "@codemirror/merge"
 import { openSearchPanel } from "@codemirror/search"
 import { Compartment } from "@codemirror/state"
-import { basicSetup, EditorView } from "codemirror"
+import { basicSetup } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { t } from "../../utils/i18n"
@@ -10,6 +10,7 @@ import { overlayCodeEditorExtensions } from "../ui/code-editor-theme"
 import { createCodeEditorLocale } from "../ui/code-editor-locale"
 import { codeEditorContent } from "../ui/code-editor-content"
 import { createCodeEditorSearchFeedback } from "../ui/code-editor-search-feedback"
+import { CodeEditorWrappingButton, createCodeEditorWrapping } from "../ui/CodeEditorWrapping"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
@@ -19,6 +20,7 @@ type DiffPayload = Extract<InteractiveArtifactPayload, { renderer: "diff@1" }>
 export function DiffArtifact(props: { payload: DiffPayload }) {
   let host: HTMLDivElement | undefined
   let merge: MergeView | undefined
+  const wrapping = createCodeEditorWrapping(() => merge ? [merge.a, merge.b] : [])
   const localeExtension = createCodeEditorLocale(() => merge ? [merge.a, merge.b] : [])
   const languageCompartment = new Compartment()
   const originalContent = new Compartment()
@@ -60,7 +62,7 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
       ...overlayCodeEditorExtensions(),
       localeExtension(),
       languageCompartment.of([]),
-      EditorView.lineWrapping,
+      wrapping.extension,
     ]
     merge = new MergeView({
       parent: host,
@@ -93,7 +95,8 @@ export function DiffArtifact(props: { payload: DiffPayload }) {
   })
 
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Diff">
+    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Diff"
+      headerActions={<CodeEditorWrappingButton wrapping={wrapping} />}>
       <div class="msg-artifact-diff__labels">
         <div class="msg-artifact-diff__side">
           <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>

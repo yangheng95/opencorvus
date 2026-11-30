@@ -1,0 +1,363 @@
+{
+  "members": [
+    {
+      "name": "model-task-facts.json",
+      "bytes": 1045
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 872
+    },
+    {
+      "name": "desktop-file-save-facts.json",
+      "bytes": 288
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1109
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 4032
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1303
+    },
+    {
+      "name": "tooling-corrections.json",
+      "bytes": 512
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4264
+    },
+    {
+      "name": "real-task-prompt.txt",
+      "bytes": 1172
+    },
+    {
+      "name": "log-project.json",
+      "bytes": 705
+    },
+    {
+      "name": "diff-work-page.json",
+      "bytes": 605
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 4202
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1486
+    },
+    {
+      "name": "check-real-task.py",
+      "bytes": 2810
+    },
+    {
+      "name": "independent-unittest.log",
+      "bytes": 433
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "overlay-types-final.log",
+      "bytes": 16
+    },
+    {
+      "name": "node-vite-build.log",
+      "bytes": 55630
+    },
+    {
+      "name": "node-vite-build-final.log",
+      "bytes": 55631
+    },
+    {
+      "name": "docs-check.log",
+      "bytes": 106
+    },
+    {
+      "name": "architecture-check.log",
+      "bytes": 141
+    },
+    {
+      "name": "protected-final.log",
+      "bytes": 1329
+    },
+    {
+      "name": "message-reader-final.log",
+      "bytes": 3801
+    },
+    {
+      "name": "http-protection.log",
+      "bytes": 171
+    },
+    {
+      "name": "http-public.log",
+      "bytes": 194
+    },
+    {
+      "name": "http-reference.log",
+      "bytes": 133
+    },
+    {
+      "name": "http-freeze.log",
+      "bytes": 372
+    },
+    {
+      "name": "run343-baseline-tab-retired.json",
+      "bytes": 44
+    },
+    {
+      "name": "run343-task-tab-retired.json",
+      "bytes": 44
+    },
+    {
+      "name": "run344-tab-retired.json",
+      "bytes": 65
+    },
+    {
+      "name": "run345-tab-retired.json",
+      "bytes": 65
+    },
+    {
+      "name": "run345-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run345-diff-page.json",
+      "bytes": 595
+    },
+    {
+      "name": "run345-log-page.json",
+      "bytes": 694
+    },
+    {
+      "name": "ui-saved-summarize.py",
+      "bytes": 2304
+    },
+    {
+      "name": "ui-restored-summarize.py",
+      "bytes": 2258
+    },
+    {
+      "name": "run343-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run343-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run343-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "stream-facts-run343.json",
+      "bytes": 4323
+    },
+    {
+      "name": "stream-audit-run343.log",
+      "bytes": 81
+    },
+    {
+      "name": "run344-runtime.json",
+      "bytes": 2026
+    },
+    {
+      "name": "run344-process.json",
+      "bytes": 138
+    },
+    {
+      "name": "run344-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "stream-facts-run344.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-audit-run344.log",
+      "bytes": 80
+    },
+    {
+      "name": "run345-runtime.json",
+      "bytes": 2026
+    },
+    {
+      "name": "run345-process.json",
+      "bytes": 138
+    },
+    {
+      "name": "run345-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "stream-facts-run345.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-audit-run345.log",
+      "bytes": 80
+    },
+    {
+      "name": "facts-run345.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run345.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run345.json",
+      "bytes": 2529
+    },
+    {
+      "name": "run343-forced-wrap-zh.jpg",
+      "bytes": 244861
+    },
+    {
+      "name": "run343-real-task-completed-zh.jpg",
+      "bytes": 186593
+    },
+    {
+      "name": "run344-jsonl-link-navigation-observed.jpg",
+      "bytes": 81665
+    },
+    {
+      "name": "run344-code-wrap-control-zh.jpg",
+      "bytes": 251173
+    },
+    {
+      "name": "run344-code-no-wrap-settled-zh.jpg",
+      "bytes": 263868
+    },
+    {
+      "name": "run344-horizontal-line-end-zh.jpg",
+      "bytes": 232171
+    },
+    {
+      "name": "run344-saved-draft-ready-zh.jpg",
+      "bytes": 258256
+    },
+    {
+      "name": "run344-undo-restored-zh.jpg",
+      "bytes": 260208
+    },
+    {
+      "name": "run344-jsonl-wrapped-zh.jpg",
+      "bytes": 271042
+    },
+    {
+      "name": "run344-jsonl-horizontal-end-ready-zh.jpg",
+      "bytes": 206885
+    },
+    {
+      "name": "run344-jsonl-no-wrap-en.jpg",
+      "bytes": 212119
+    },
+    {
+      "name": "run344-history-reader-ready-zh.jpg",
+      "bytes": 182493
+    },
+    {
+      "name": "run344-merge-wrapped-zh.jpg",
+      "bytes": 235882
+    },
+    {
+      "name": "run344-merge-no-wrap-zh.jpg",
+      "bytes": 188586
+    },
+    {
+      "name": "run345-final-merge-no-wrap-zh.jpg",
+      "bytes": 213596
+    },
+    {
+      "name": "run345-final-merge-horizontal-zh.jpg",
+      "bytes": 144974
+    },
+    {
+      "name": "run345-final-merge-both-search-zh.jpg",
+      "bytes": 167001
+    },
+    {
+      "name": "run345-final-merge-restored-zh.jpg",
+      "bytes": 231149
+    },
+    {
+      "name": "run345-final-code-no-wrap-zh.jpg",
+      "bytes": 263818
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1632
+    },
+    {
+      "name": "model-project-after/summarize.py",
+      "bytes": 2258
+    },
+    {
+      "name": "model-project-after/test_summarize.py",
+      "bytes": 5219
+    },
+    {
+      "name": "model-project-after/data/服务 请求.jsonl",
+      "bytes": 1677
+    },
+    {
+      "name": "model-project-after/reports/服务 汇总.csv",
+      "bytes": 123
+    },
+    {
+      "name": "model-project-after/reports/服务 汇总.json",
+      "bytes": 517
+    },
+    {
+      "name": "project-before/README.md",
+      "bytes": 108
+    },
+    {
+      "name": "project-before/data/服务 请求.jsonl",
+      "bytes": 1677
+    },
+    {
+      "name": "independent-cli/empty/输入 日志.jsonl",
+      "bytes": 0
+    },
+    {
+      "name": "independent-cli/unicode/输入 日志.jsonl",
+      "bytes": 68
+    },
+    {
+      "name": "independent-cli/unicode/CSV 报告/输出.csv",
+      "bytes": 104
+    },
+    {
+      "name": "independent-cli/unicode/JSON 报告/输出.json",
+      "bytes": 349
+    },
+    {
+      "name": "independent-cli/original/CSV 报告/输出.csv",
+      "bytes": 123
+    },
+    {
+      "name": "independent-cli/original/JSON 报告/输出.json",
+      "bytes": 517
+    },
+    {
+      "name": "independent-cli/empty/CSV 报告/输出.csv",
+      "bytes": 68
+    },
+    {
+      "name": "independent-cli/empty/JSON 报告/输出.json",
+      "bytes": 161
+    }
+  ],
+  "bytes": 4290409,
+  "identity": "direct every member byte comparison against original scratch; no mutable source hash gate",
+  "excluded": "private complete messages/AX/memory bodies/DB/auth/model catalogue; five intermediate screenshot frames"
+}

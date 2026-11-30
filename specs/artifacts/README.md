@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [代码长行实页证据](2026-11-30-code-line-wrapping/README.md)
 - [连续补丁版本汇总证据](2026-11-30-patch-review-composition/README.md)
 - [WSL 系统 Bash 的实测证据](2026-11-30-wsl-shell-program-source/README.md)
 - [Windows Shell 原文传输证据](2026-11-30-windows-shell-source-arguments/README.md)

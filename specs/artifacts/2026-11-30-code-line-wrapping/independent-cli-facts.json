@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "modelUnittests": 3,
+  "independentRealCLI": [
+    {
+      "case": "original",
+      "exit": 0,
+      "json": "exact complete object",
+      "csv": "exact header, ordered rows, quoted Unicode service and two decimal means"
+    },
+    {
+      "case": "unicode",
+      "exit": 0,
+      "json": "exact complete object",
+      "csv": "exact header, ordered rows, quoted Unicode service and two decimal means"
+    },
+    {
+      "case": "empty",
+      "exit": 0,
+      "json": "exact complete object",
+      "csv": "exact header, ordered rows, quoted Unicode service and two decimal means"
+    }
+  ],
+  "originalInput": "exact bytes",
+  "modelFiles": "all six preserved separately",
+  "overall": {
+    "requests": 4,
+    "success": 3,
+    "errors": 1,
+    "total_duration_ms": 800,
+    "mean_duration_ms": 200.0
+  }
+}

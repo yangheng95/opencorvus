@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "originalBytes": 2258,
+  "savedBytes": 2304,
+  "restoredBytes": 2258,
+  "nativeWorkflow": "type comment with wrap off, toggle on, save, undo in same editor, save exact original",
+  "originalLineEndings": "exact preserved",
+  "rawJSONL": "viewed only"
+}

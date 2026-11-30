@@ -2697,6 +2697,8 @@
   "file_editor.find": "Find in file",
   "file_editor.show_containing_folder": "Show containing folder in Explorer",
   "code_editor.find": "Find",
+  "code_editor.line_wrap": "Line wrap",
+  "code_editor.line_wrap_hint": "Wrap long lines; turn off to scroll horizontally.",
   "code_editor.replace": "Replace",
   "code_editor.next": "Next",
   "code_editor.previous": "Previous",

@@ -10,6 +10,7 @@ import { editorLanguage } from "./code-editor-language"
 import { createCodeEditorLocale } from "./code-editor-locale"
 import { codeEditorContent } from "./code-editor-content"
 import { createCodeEditorSearchFeedback } from "./code-editor-search-feedback"
+import { CodeEditorWrappingButton, createCodeEditorWrapping } from "./CodeEditorWrapping"
 import {
   codeEditorLineEndings,
   codeEditorLineEndingEffects,
@@ -76,6 +77,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   ])
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
+  const wrapping = createCodeEditorWrapping(() => view ? [view] : [])
   let applyingExternalValue = false
   let revealedIdentity = ""
   let revealObserver: ResizeObserver | undefined
@@ -201,7 +203,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         ...overlayCodeEditorExtensions(),
         localeExtension(),
         languageCompartment.of([]),
-        EditorView.lineWrapping,
+        wrapping.extension,
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
           if (applyingExternalValue) return
@@ -305,11 +307,12 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
           host = node
         }}
       />
-      <div class="file-editor-language" role="status" aria-live="polite">
+      <div class="file-editor-language">
+        <CodeEditorWrappingButton wrapping={wrapping} />
         <Show when={searchFeedback.message()}>
-          {(message) => <span class="file-editor-search-feedback">{t(message())}</span>}
+          {(message) => <span class="file-editor-search-feedback" role="status" aria-live="polite">{t(message())}</span>}
         </Show>
-        <span>
+        <span class="file-editor-language-name" role="status" aria-live="polite">
           {languageStatus() === "failed"
             ? t("file_editor.highlight_failed", { language: languageName() })
             : languageStatus() === "loading"
