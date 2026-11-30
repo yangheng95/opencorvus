@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [任务导航与精确定位实页证据](2026-11-30-task-outcome-navigation/README.md)
 - [JSONL 文件链接的实页证据](2026-11-30-jsonl-project-file-links/README.md)
 - [代码长行实页证据](2026-11-30-code-line-wrapping/README.md)
 - [连续补丁版本汇总证据](2026-11-30-patch-review-composition/README.md)

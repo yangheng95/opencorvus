@@ -1,0 +1,153 @@
+{
+  "members": [
+    {
+      "name": "run347-completed-task-zh.jpg",
+      "bytes": 149265
+    },
+    {
+      "name": "run347-task-delivery-records-zh.jpg",
+      "bytes": 147711
+    },
+    {
+      "name": "run347-located-task-zh.jpg",
+      "bytes": 161190
+    },
+    {
+      "name": "run347-mission-board-zh.jpg",
+      "bytes": 130642
+    },
+    {
+      "name": "run347-csv-task-zh.jpg",
+      "bytes": 161561
+    },
+    {
+      "name": "run347-csv-delivery-preview-zh.jpg",
+      "bytes": 161620
+    },
+    {
+      "name": "run347-locate-all-settled-baseline.jpg",
+      "bytes": 167977
+    },
+    {
+      "name": "run348-task-target-only-zh.jpg",
+      "bytes": 163706
+    },
+    {
+      "name": "run348-inner-expanded-keyboard-zh.jpg",
+      "bytes": 168387
+    },
+    {
+      "name": "run348-outer-expanded-keyboard-zh.jpg",
+      "bytes": 167080
+    },
+    {
+      "name": "run348-boundary-target-project-zh.jpg",
+      "bytes": 93473
+    },
+    {
+      "name": "run348-boundary-expanded-next-zh.jpg",
+      "bytes": 100478
+    },
+    {
+      "name": "run348-combined-task-target-zh.jpg",
+      "bytes": 137553
+    },
+    {
+      "name": "run348-combined-task-target-en.jpg",
+      "bytes": 141222
+    },
+    {
+      "name": "run348-prefix-conversation-zh.jpg",
+      "bytes": 185392
+    },
+    {
+      "name": "run348-explicit-all-preserved-zh.jpg",
+      "bytes": 196063
+    },
+    {
+      "name": "run348-final-task-delivery-zh.jpg",
+      "bytes": 163897
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "build.log",
+      "bytes": 55631
+    },
+    {
+      "name": "protected-before-candidate.log",
+      "bytes": 1533
+    },
+    {
+      "name": "message-reader.log",
+      "bytes": 3801
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4264
+    },
+    {
+      "name": "facts-run348.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run348.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run348.json",
+      "bytes": 2529
+    },
+    {
+      "name": "run348-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1749
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 950
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 654
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 385
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 4285
+    },
+    {
+      "name": "run347-runtime.json",
+      "bytes": 2026
+    },
+    {
+      "name": "run347-process.json",
+      "bytes": 138
+    },
+    {
+      "name": "run348-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run348-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "stream-facts-run347.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run348.json",
+      "bytes": 977
+    }
+  ],
+  "bytes": 2694557
+}

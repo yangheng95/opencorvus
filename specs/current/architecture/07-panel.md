@@ -5518,6 +5518,15 @@ organization or sort changes, loading, error, target retirement or unmount;
 focus acquired by another control wins. Locating changes presentation and native
 focus/visibility only, with no navigation, persisted mutation or model request.
 
+Locating an item beyond a progressive-list prefix supplements that prefix with
+only the exact target item, retaining its original order and the same list's
+single presentation state. A later locate replaces that supplemental item;
+an explicit full expansion remains fully expanded. Hidden counts use the
+actual visible collection. Explicit expansion reveals all remaining items and
+keyboard focus proceeds to the first item that was actually hidden, including
+when the original prefix boundary item was already revealed by locating it.
+Explicit collapse restores the ordinary prefix.
+
 The selected durable item owns one declarative Conversation header identity.
 Its title sits beside one Kobalte ellipsis menu containing exactly Pin/Unpin,
 Rename, and Archive, and the menu delegates to the same Work Ledger/domain
