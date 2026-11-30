@@ -3335,3 +3335,14 @@ button.msg-source-chip .msg-source-chip__filename {
   overflow: auto;
   overscroll-behavior: contain;
 }
+
+.zip-preview__member {
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [ZIP 成员原文阅读能力调查](records/2026-12/2026-12-01-zip-member-reading.md)
 - [完整对话导出与附件离线交付调查](records/2026-12/2026-12-01-conversation-export-handoff.md)
 - [启动文案本地化与首轮偏好调查](records/2026-12/2026-12-01-startup-localization.md)
 - [启动布局就绪与失败恢复调查](records/2026-12/2026-12-01-startup-style-readiness.md)

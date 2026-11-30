@@ -1,11 +1,13 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { assertZipPreviewSize, filterZipMembers, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory } from "../services/zip-archive"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { assertZipPreviewSize, filterZipMembers, readZipDirectory, readZipMember, zipMemberTextMime, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory, type ZipMember } from "../services/zip-archive"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Disclosure } from "./ui/Disclosure"
 import { Feedback } from "./ui/Feedback"
 import { SearchField } from "./ui/SearchField"
+import { Dialog } from "./ui/Dialog"
+import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 
 export interface ZipPreviewSource {
   size?: number
@@ -14,19 +16,26 @@ export interface ZipPreviewSource {
 
 export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
   const [open, setOpen] = createSignal(false)
-  const [directory, setDirectory] = createSignal<ZipDirectory>()
+  const [archive, setArchive] = createSignal<{ blob: Blob; directory: ZipDirectory }>()
+  const directory = () => archive()?.directory
+  const [selected, setSelected] = createSignal<{ archive: { blob: Blob; directory: ZipDirectory }; member: ZipMember; trigger: HTMLButtonElement; source: ZipPreviewSource }>()
+  const [memberOpen, setMemberOpen] = createSignal(false)
   const [failure, setFailure] = createSignal<unknown>()
   const [loading, setLoading] = createSignal(false)
   const [query, setQuery] = createSignal("")
   const filtered = createMemo(() => filterZipMembers(directory()?.entries ?? [], query()))
+  const duplicates = createMemo(() => {
+    const counts = new Map<string, number>()
+    for (const entry of directory()?.entries ?? []) counts.set(entry.path, (counts.get(entry.path) ?? 0) + 1)
+    return counts
+  })
   let controller: AbortController | undefined
   let members: HTMLDivElement | undefined
   let trigger: HTMLElement | undefined
-  const retire = () => { controller?.abort(); controller = undefined; setLoading(false) }
+  const retire = () => { controller?.abort(); controller = undefined; setLoading(false); setMemberOpen(false); setSelected(undefined); setArchive(undefined) }
   createEffect(() => {
     props.source
     retire()
-    setDirectory(undefined)
     setFailure(undefined)
     setOpen(false)
     setQuery("")
@@ -43,10 +52,11 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
     setLoading(true)
     try {
       assertZipPreviewSize(source.size)
-      const value = await readZipDirectory(await source.read(action.signal), action.signal)
+      const blob = await source.read(action.signal)
+      const value = await readZipDirectory(blob, action.signal)
       if (owns()) {
         const restoreFocus = retryOrigin && document.activeElement === retryOrigin
-        setDirectory(value)
+        setArchive({ blob, directory: value })
         setFailure(undefined)
         if (restoreFocus) queueMicrotask(() => {
           if (props.source === source && !action.signal.aborted &&
@@ -70,7 +80,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
     return t("zip_preview.failed", { name: props.name })
   }
   return (
-    <Disclosure.Root class="zip-preview" open={open()} onOpenChange={(value) => {
+    <><Disclosure.Root class="zip-preview" open={open()} onOpenChange={(value) => {
       setOpen(value)
       if (value && !directory() && !failure()) void read()
       if (!value) retire()
@@ -102,7 +112,17 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
                 <table>
                   <thead><tr><th scope="col">{t("zip_preview.path")}</th><th scope="col">{t("zip_preview.size")}</th></tr></thead>
                   <tbody><For each={filtered()}>{(entry) => <tr>
-                    <td><span class="zip-preview__path">{entry.path}</span>
+                    <td><Show when={zipMemberTextMime(entry)} fallback={<span class="zip-preview__path">{entry.path}</span>}>
+                      <Button type="button" variant="ghost" size="sm" tone="neutral" class="zip-preview__member"
+                        aria-label={t("zip_preview.read_named", { name: entry.path, position: count(entry.index + 1) })}
+                        onClick={(event) => {
+                          setSelected({ archive: archive()!, member: entry, trigger: event.currentTarget, source: props.source })
+                          setMemberOpen(true)
+                        }}>
+                        {entry.path}
+                      </Button>
+                    </Show>
+                      <Show when={(duplicates().get(entry.path) ?? 0) > 1}><span class="zip-preview__flag">{t("zip_preview.position", { position: count(entry.index + 1) })}</span></Show>
                       <Show when={entry.directory}><span class="zip-preview__flag">{t("zip_preview.folder")}</span></Show>
                       <Show when={entry.encrypted}><span class="zip-preview__flag">{t("zip_preview.encrypted")}</span></Show>
                     </td><td>{bytes(entry.bytes)}</td>
@@ -115,5 +135,38 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
         </Show>
       </Disclosure.Content>
     </Disclosure.Root>
+    <Show when={selected()} keyed>{(selection) => <ZipMemberPreview open={memberOpen()} blob={selection.archive.blob} member={selection.member}
+      returnFocusTarget={() => props.source === selection.source && archive() === selection.archive ? selection.trigger : null}
+      onClose={() => setMemberOpen(false)} />}</Show></>
   )
+}
+
+function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember; returnFocusTarget: () => HTMLElement | null; onClose: () => void }) {
+  let controller: AbortController | undefined
+  onCleanup(() => controller?.abort())
+  const [member, { refetch, mutate }] = createResource(() => props.open ? props.member : undefined, async () => {
+    controller?.abort()
+    controller = new AbortController()
+    return readZipMember(props.blob, props.member, controller.signal)
+  })
+  createEffect(() => { if (!props.open) { controller?.abort(); mutate(undefined) } })
+  const textRead = createResourceTextRead(() => props.open && member.state === "ready" && member() ? { blob: member()!, mime: member()!.type } : undefined)
+  const label = () => t("zip_preview.read_named", { name: props.member.path, position: new Intl.NumberFormat(localeTag()).format(props.member.index + 1) })
+  return <Dialog open={props.open} wide class="attachment-preview-dialog" formClass="attachment-preview-dialog__frame" title={label()}
+    returnFocusTarget={props.returnFocusTarget} onClose={props.onClose}
+    footer={<><ResourceTextDownload read={textRead} filename={props.member.path.split("/").pop()!} label={props.member.path} />
+      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button></>}>
+    <div class="attachment-preview-dialog__body">
+      <Show when={!member.error} fallback={<Feedback tone="error" details={formatErrorDetails(member.error)} actions={
+        <Button type="button" variant="outline" size="sm" tone="neutral" aria-disabled={member.loading || undefined}
+          aria-label={`${t("file.retry_preview")}: ${props.member.path}`} onClick={() => { if (!member.loading) void refetch() }}>{t(member.loading ? "common.retrying" : "file.retry_preview")}</Button>
+      }>{member.error instanceof ZipPreviewError && member.error.code === "MEMBER_BYTES_LIMIT"
+        ? t("zip_preview.member_bytes_limit", { size: new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(ZIP_PREVIEW_LIMITS.memberBytes) })
+        : t("file.load_failed", { name: props.member.path })}</Feedback>}>
+        <Show when={member.state === "ready"} fallback={<div role="status">{t("artifact.file.loading_text")}</div>}>
+          <ResourceTextPreview read={textRead} filename={props.member.path} label={props.member.path} />
+        </Show>
+      </Show>
+    </div>
+  </Dialog>
 }

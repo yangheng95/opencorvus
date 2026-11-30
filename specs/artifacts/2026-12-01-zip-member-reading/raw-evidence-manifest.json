@@ -1,0 +1,188 @@
+{
+  "policy": "explicit safe original-byte evidence; no source hash gate",
+  "members": [
+    {
+      "name": "archive-output-facts.json",
+      "bytes": 1794
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1213
+    },
+    {
+      "name": "real-archive-reader.ts",
+      "bytes": 2038
+    },
+    {
+      "name": "real-archive-reader-facts.json",
+      "bytes": 892
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 714
+    },
+    {
+      "name": "focused-positive-tests.log",
+      "bytes": 3971
+    },
+    {
+      "name": "independent-positive-tests.log",
+      "bytes": 691
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 807
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1714
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 461
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 237
+    },
+    {
+      "name": "run387-join.json",
+      "bytes": 96
+    },
+    {
+      "name": "run388-join.json",
+      "bytes": 96
+    },
+    {
+      "name": "run389-join.json",
+      "bytes": 96
+    },
+    {
+      "name": "stream-facts-run387.json",
+      "bytes": 4532
+    },
+    {
+      "name": "stream-facts-run388.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run389.json",
+      "bytes": 977
+    },
+    {
+      "name": "run387-baseline-zip-members-zh.jpg",
+      "bytes": 137996
+    },
+    {
+      "name": "run388-csv-source-zh.jpg",
+      "bytes": 125536
+    },
+    {
+      "name": "run388-csv-table-zh.jpg",
+      "bytes": 128547
+    },
+    {
+      "name": "run388-utf16le-zh.jpg",
+      "bytes": 109905
+    },
+    {
+      "name": "run389-csv-table-zh.jpg",
+      "bytes": 128587
+    },
+    {
+      "name": "run389-duplicate-filter-reopened-zh.jpg",
+      "bytes": 138593
+    },
+    {
+      "name": "run389-duplicate-first-zh.jpg",
+      "bytes": 110160
+    },
+    {
+      "name": "run389-duplicate-second-zh.jpg",
+      "bytes": 110372
+    },
+    {
+      "name": "run389-existing-json-attachment-zh.jpg",
+      "bytes": 176503
+    },
+    {
+      "name": "run389-project-utf16be-en.jpg",
+      "bytes": 170272
+    },
+    {
+      "name": "run389-project-utf16le-zh.jpg",
+      "bytes": 164873
+    },
+    {
+      "name": "run389-utf16be-zh.jpg",
+      "bytes": 109951
+    },
+    {
+      "name": "archive-inputs/README.md",
+      "bytes": 2152
+    },
+    {
+      "name": "archive-inputs/inputs/交付 说明.md",
+      "bytes": 673
+    },
+    {
+      "name": "archive-inputs/inputs/完整 汇总.json",
+      "bytes": 1504
+    },
+    {
+      "name": "archive-inputs/inputs/逐行 #1 [账本]+%20.csv",
+      "bytes": 453
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2152
+    },
+    {
+      "name": "model-project-after/build_archive.py",
+      "bytes": 2192
+    },
+    {
+      "name": "model-project-after/inputs/交付 说明.md",
+      "bytes": 673
+    },
+    {
+      "name": "model-project-after/inputs/完整 汇总.json",
+      "bytes": 1504
+    },
+    {
+      "name": "model-project-after/inputs/逐行 #1 [账本]+%20.csv",
+      "bytes": 453
+    },
+    {
+      "name": "model-project-after/test_build_archive.py",
+      "bytes": 6287
+    },
+    {
+      "name": "model-project-after/成员 #1 [原件]+%20.zip",
+      "bytes": 2613
+    },
+    {
+      "name": "model-project-after/成员 索引.json",
+      "bytes": 4279
+    },
+    {
+      "name": "native-downloads/成员 #1 [原件]+%20.zip",
+      "bytes": 2613
+    },
+    {
+      "name": "native-downloads/说明 UTF16LE.txt",
+      "bytes": 92
+    }
+  ],
+  "rawOriginalBytes": 1660407,
+  "allScreens": 12,
+  "finalCandidateQualified": 8
+}

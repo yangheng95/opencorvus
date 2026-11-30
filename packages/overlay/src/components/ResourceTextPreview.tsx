@@ -1,4 +1,4 @@
-import { Show, Suspense, createEffect, createMemo, createResource, createSignal, lazy } from "solid-js"
+import { Show, Suspense, createEffect, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import {
   assertApiAuthorityCurrent,
@@ -19,14 +19,17 @@ const TableArtifact = lazy(async () => ({
   default: (await import("./interactive-artifact/TableArtifact")).TableArtifact,
 }))
 
-type TextSource = { url: string; mime: string; authority?: ApiAuthority }
+type TextSource = { mime: string } & ({ url: string; authority?: ApiAuthority; blob?: never } | { blob: Blob; url?: never; authority?: never })
+type PreparedTextSource = TextSource & { href?: string }
 type TextContent = { href: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
 
-async function loadText(source: TextSource): Promise<TextContent> {
-  const href = await fetchResourceAsObjectUrl(source.url, { authority: source.authority })
-  const response = await fetch(href)
-  if (!response.ok) throw new Error(`Text preview failed with HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
+async function loadText(source: PreparedTextSource): Promise<TextContent> {
+  const href = source.blob ? source.href! : await fetchResourceAsObjectUrl(source.url!, { authority: source.authority })
+  const bytes = source.blob ? new Uint8Array(await source.blob.arrayBuffer()) : await (async () => {
+    const response = await fetch(href)
+    if (!response.ok) throw new Error(`Text preview failed with HTTP ${response.status}`)
+    return new Uint8Array(await response.arrayBuffer())
+  })()
   if (source.authority) assertApiAuthorityCurrent(source.authority)
   try {
     return { href, value: decodeText(bytes, source.mime) }
@@ -37,16 +40,22 @@ async function loadText(source: TextSource): Promise<TextContent> {
 }
 
 export function createResourceTextRead(source: () => TextSource | undefined) {
-  const [text, { refetch }] = createResource<TextContent, TextSource, HTMLButtonElement>(
-    () => {
-      const input = source()
-      if (!input) return undefined
-      return {
-        url: input.url,
-        mime: input.mime,
-        authority: input.url.startsWith("/") ? (input.authority ?? captureApiAuthority()) : undefined,
-      }
-    },
+  const prepared = createMemo<PreparedTextSource | undefined>(() => {
+    const input = source()
+    if (!input) return undefined
+    if (input.blob) {
+      const href = URL.createObjectURL(input.blob)
+      onCleanup(() => URL.revokeObjectURL(href))
+      return { ...input, href }
+    }
+    return {
+      url: input.url,
+      mime: input.mime,
+      authority: input.url.startsWith("/") ? (input.authority ?? captureApiAuthority()) : undefined,
+    }
+  })
+  const [text, { refetch }] = createResource<TextContent, PreparedTextSource, HTMLButtonElement>(
+    prepared,
     async (input, { refetching }) => {
       const content = await loadText(input)
       const focusOrigin =
@@ -64,6 +73,8 @@ export function createResourceTextRead(source: () => TextSource | undefined) {
       if (!text.loading) void refetch(trigger)
     },
     originalHref() {
+      const input = prepared()
+      if (input?.blob) return input.href
       const url = source()?.url
       return url?.startsWith("/") ? content()?.href : url
     },

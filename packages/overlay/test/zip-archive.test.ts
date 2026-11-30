@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
-import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
+import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, readZipMember, zipMemberTextMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
 
 const signal = () => new AbortController().signal
 
@@ -51,7 +51,7 @@ describe("ZIP central-directory reader", () => {
     const blob = await archive(entries)
     const before = new Uint8Array(await blob.arrayBuffer())
     expect(await readZipDirectory(blob, signal())).toEqual({
-      entries: entries.map(entry => ({ path: entry.path, directory: Boolean(entry.directory), encrypted: false, bytes: entry.bytes.length })),
+      entries: entries.map((entry, index) => ({ index, path: entry.path, directory: Boolean(entry.directory), encrypted: false, bytes: entry.bytes.length })),
       files: 6, directories: 1, bytes: entries.reduce((total, entry) => total + entry.bytes.length, 0),
     })
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(before)
@@ -65,7 +65,7 @@ describe("ZIP central-directory reader", () => {
     const writer = new ZipWriter(new BlobWriter(), { password: "synthetic-preview-test", useWebWorkers: false, level: 0 })
     await writer.add("加密 #1/原件.txt", new BlobReader(new Blob([new Uint8Array([65, 0, 255])])), { useWebWorkers: false })
     expect(await readZipDirectory(await writer.close(), signal())).toEqual({
-      entries: [{ path: "加密 #1/原件.txt", directory: false, encrypted: true, bytes: 3 }],
+      entries: [{ index: 0, path: "加密 #1/原件.txt", directory: false, encrypted: true, bytes: 3 }],
       files: 1, directories: 0, bytes: 3,
     })
   })
@@ -101,7 +101,7 @@ describe("ZIP central-directory reader", () => {
     const entries = Array.from({ length: ZIP_PREVIEW_LIMITS.entries + 1 }, (_, index) => ({ path: `items/${index}.txt`, bytes: new Uint8Array() }))
     const boundary = await readZipDirectory(await archive(entries.slice(0, ZIP_PREVIEW_LIMITS.entries)), signal())
     expect([boundary.entries.length, boundary.files, boundary.directories, boundary.bytes]).toEqual([2000, 2000, 0, 0])
-    expect(boundary.entries[1999]).toEqual({ path: "items/1999.txt", directory: false, encrypted: false, bytes: 0 })
+    expect(boundary.entries[1999]).toEqual({ index: 1999, path: "items/1999.txt", directory: false, encrypted: false, bytes: 0 })
     expect(await errorCode(readZipDirectory(await archive(entries), signal()))).toBe("ENTRY_COUNT_LIMIT")
   })
 
@@ -114,5 +114,109 @@ describe("ZIP central-directory reader", () => {
       return
     }
     throw new Error("Expected the owning cancellation reason")
+  })
+})
+
+
+describe("ZIP original text member reading", () => {
+  test("reads complete original UTF-8, UTF-16 BOMs, CSV and empty bytes by central-directory occurrence", async () => {
+    const inputs = [
+      { path: "reports/逐行 #1 [账本]+%20.csv", bytes: new TextEncoder().encode('\ufeffid,note\r\n9007199254740999,"CAFÉ-Ω\r\n# [] + %20"\r\n') },
+      { path: "notes/LE.txt", bytes: new Uint8Array([255, 254, 45, 78, 13, 0, 10, 0]) },
+      { path: "notes/BE.txt", bytes: new Uint8Array([254, 255, 78, 45, 0, 13, 0, 10]) },
+      { path: "空 原件.txt", bytes: new Uint8Array() },
+    ]
+    const blob = await archive(inputs)
+    const original = new Uint8Array(await blob.arrayBuffer())
+    const directory = await readZipDirectory(blob, signal())
+    for (const member of directory.entries) {
+      const result = await readZipMember(blob, member, signal())
+      expect(new Uint8Array(await result.arrayBuffer())).toEqual(inputs[member.index]!.bytes)
+      expect(result.type.split(";", 1)[0]).toBe(member.index === 0 ? "text/csv" : "text/plain")
+    }
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(original)
+  })
+
+  test("reads each genuine duplicate name at its own central-directory index", async () => {
+    // Python standard zipfile authored these two distinct legal occurrences.
+    const blob = new Blob([Buffer.from("UEsDBBQAAAAIAPI2gV02kQEYFgAAABMAAAANAAAAZHVwbGljYXRlLnR4dHu+Zs2THQ1Pdu9VcHZ0O9ype24lFwBQSwMEFAAAAAgA8jaBXZ3vTRQYAAAAFQAAAA0AAABkdXBsaWNhdGUudHh0e75mzZNdPU9271VQVoiOVdBWUDUy4AIAUEsBAhQAFAAAAAgA8jaBXTaRARgWAAAAEwAAAA0AAAAAAAAAAAAAAIABAAAAAGR1cGxpY2F0ZS50eHRQSwECFAAUAAAACADyNoFdne9NFBgAAAAVAAAADQAAAAAAAAAAAAAAgAFBAAAAZHVwbGljYXRlLnR4dFBLBQYAAAAAAgACAHYAAACEAAAAAAA=", "base64")])
+    const directory = await readZipDirectory(blob, signal())
+    expect(directory.entries.map(x => [x.index, x.path, x.bytes])).toEqual([[0, "duplicate.txt", 19], [1, "duplicate.txt", 21]])
+    const contents = []
+    for (const member of directory.entries) contents.push(await (await readZipMember(blob, member, signal())).text())
+    expect(contents).toEqual(["第一份 CAFÉ-Ω\n", "第二份 # [] + %20\n"])
+  })
+
+  test("projects text formats from the existing text policy and explicit delimited MIME types", () => {
+    const member = { index: 0, path: "原件.TSV", directory: false, encrypted: false, bytes: 0 }
+    expect([zipMemberTextMime(member), zipMemberTextMime({ ...member, path: "原件.CSV" }),
+      zipMemberTextMime({ ...member, path: "原件.json" }), zipMemberTextMime({ ...member, path: "原件.bin" }),
+      zipMemberTextMime({ ...member, encrypted: true }), zipMemberTextMime({ ...member, directory: true })])
+      .toEqual(["text/tab-separated-values", "text/csv", "text/plain", undefined, undefined, undefined])
+  })
+
+  test("returns the member-identity error for a changed accepted occurrence", async () => {
+    const blob = await archive([{ path: "原件.txt", bytes: new Uint8Array([65]) }])
+    const member = (await readZipDirectory(blob, signal())).entries[0]!
+    expect(await errorCode(readZipMember(blob, { ...member, path: "别的.txt" }, signal()))).toBe("MEMBER_CHANGED")
+    expect(await errorCode(readZipMember(blob, { ...member, index: 1 }, signal()))).toBe("MEMBER_CHANGED")
+  })
+
+  test("returns the unsupported-member error for actual directories, encrypted and binary entries", async () => {
+    const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false, level: 0 })
+    await writer.add("目录/", undefined, { directory: true })
+    await writer.add("原件.bin", new BlobReader(new Blob([new Uint8Array([0, 255])])))
+    await writer.add("加密.txt", new BlobReader(new Blob(["真实密文"])), { password: "synthetic-preview-test" })
+    const blob = await writer.close()
+    const directory = await readZipDirectory(blob, signal())
+    for (const member of directory.entries) expect(await errorCode(readZipMember(blob, member, signal()))).toBe("MEMBER_UNSUPPORTED")
+  })
+
+  test("accepts the complete member boundary and returns the declared member-limit error above it", async () => {
+    const bytes = new Uint8Array(ZIP_PREVIEW_LIMITS.memberBytes)
+    bytes[0] = 65; bytes[bytes.length - 1] = 90
+    const blob = await archive([{ path: "边界.txt", bytes }, { path: "超限.txt", bytes: new Uint8Array(bytes.length + 1) }])
+    const directory = await readZipDirectory(blob, signal())
+    expect(new Uint8Array(await (await readZipMember(blob, directory.entries[0]!, signal())).arrayBuffer())).toEqual(bytes)
+    expect(await errorCode(readZipMember(blob, directory.entries[1]!, signal()))).toBe("MEMBER_BYTES_LIMIT")
+  })
+
+  test("bounds actual output bytes when a genuine archive declares a smaller member size", async () => {
+    const raw = new Uint8Array(await (await archive([{ path: "超限.txt", bytes: new Uint8Array(ZIP_PREVIEW_LIMITS.memberBytes + 1) }])).arrayBuffer())
+    const view = new DataView(raw.buffer)
+    for (let offset = 0; offset <= raw.length - 46; offset++) {
+      if (view.getUint32(offset, true) === 0x02014b50) view.setUint32(offset + 24, 1, true)
+    }
+    const blob = new Blob([raw])
+    const member = (await readZipDirectory(blob, signal())).entries[0]!
+    expect(member.bytes).toBe(1)
+    expect(await errorCode(readZipMember(blob, member, signal()))).toBe("MEMBER_BYTES_LIMIT")
+  })
+
+  test("returns the actual CRC parser diagnostic as the invalid-archive cause", async () => {
+    const raw = new Uint8Array(await (await archive([{ path: "CRC.txt", bytes: new TextEncoder().encode("original content") }])).arrayBuffer())
+    const view = new DataView(raw.buffer)
+    for (let offset = 0; offset <= raw.length - 46; offset++) {
+      if (view.getUint32(offset, true) === 0x02014b50) view.setUint32(offset + 16, view.getUint32(offset + 16, true) ^ 1, true)
+    }
+    const blob = new Blob([raw])
+    const member = (await readZipDirectory(blob, signal())).entries[0]!
+    try { await readZipMember(blob, member, signal()) } catch (error) {
+      expect(error).toBeInstanceOf(ZipPreviewError)
+      expect((error as ZipPreviewError).code).toBe("INVALID_ARCHIVE")
+      expect(((error as Error).cause as Error).message).toBe("Invalid signature")
+      return
+    }
+    throw new Error("Expected the original CRC error response")
+  })
+
+  test("preserves the exact owning cancellation reason for a member read", async () => {
+    const blob = await archive([{ path: "原件.txt", bytes: new Uint8Array([65]) }])
+    const member = (await readZipDirectory(blob, signal())).entries[0]!
+    const controller = new AbortController()
+    const reason = new Error("member dialog closed")
+    controller.abort(reason)
+    try { await readZipMember(blob, member, controller.signal) } catch (error) { expect(error).toBe(reason); return }
+    throw new Error("Expected the original member cancellation reason")
   })
 })
