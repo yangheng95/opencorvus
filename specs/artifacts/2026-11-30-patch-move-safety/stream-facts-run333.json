@@ -1,0 +1,276 @@
+{
+  "status": "passed",
+  "label": "run333",
+  "requests": 25,
+  "streams": [
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021644055
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021645400
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021689924
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021682269
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021685747
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021689420
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021694390
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021700279
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021704996
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021708356
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021712749
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021718407
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021722547
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021729944
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021740897
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021826853
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021815151
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021818468
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021823327
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021828505
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021833252
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021839679
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021843820
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021848037
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "streaming": true,
+      "httpStatus": 200,
+      "reader": "settled",
+      "terminal": {
+        "kind": "eof",
+        "at": 1796021860334
+      }
+    }
+  ],
+  "providerDrain": {
+    "startedAt": 1796022004895,
+    "settledAt": 1796022004896,
+    "allReadersSettled": true,
+    "completedStreams": 25,
+    "failures": []
+  },
+  "credentialCleanup": "passed",
+  "officePackageVerification": {
+    "status": "passed",
+    "managedFiles": 5,
+    "runtimeVersion": "1.0.158"
+  },
+  "preflight": {
+    "credential": "usable",
+    "catalog": "projected",
+    "actualModel": "gpt-6.1-sol",
+    "streaming": true
+  }
+}

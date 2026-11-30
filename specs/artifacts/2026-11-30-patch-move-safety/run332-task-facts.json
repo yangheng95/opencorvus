@@ -1,0 +1,31 @@
+{
+  "status": "baseline recovered by model after real patch data loss",
+  "messages": 13,
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    },
+    {
+      "path": "occupied.md",
+      "bytes": 80
+    },
+    {
+      "path": "Readme.md",
+      "bytes": 110
+    },
+    {
+      "path": "交接说明.md",
+      "bytes": 123
+    }
+  ],
+  "sessionID": "ses_hLtNkFW5zhywp3n9RWoh",
+  "projectID": "prj_h0YwHGMyZnbsgxSl8enO",
+  "movedReadmeBytes": 110,
+  "movedReadmeLineEndings": "original CRLF; model recovery and existing formatter emit LF",
+  "independentInputs": "exact original bytes"
+}

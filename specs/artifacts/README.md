@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [补丁移动目标完整性证据](2026-11-30-patch-move-safety/README.md)
 - [Code真实多文件任务与差异审阅证据](2026-11-30-code-review-workflow/README.md)
 - [PDF页边界键盘阅读证据](2026-11-30-pdf-keyboard-page-boundaries/README.md)
 - [南仓交接文档原生列表证据](2026-11-30-document-native-lists/README.md)

@@ -1,0 +1,115 @@
+{
+  "status": "passed",
+  "messages": 36,
+  "baselinePrefix": 13,
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    },
+    {
+      "path": "occupied.md",
+      "bytes": 80
+    },
+    {
+      "path": "Readme.md",
+      "bytes": 110
+    },
+    {
+      "path": "文档/南仓 交接.md",
+      "bytes": 122
+    }
+  ],
+  "moveComparison": {
+    "partID": "prt_g0VcRA0yO00aayWWxa10",
+    "source": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md",
+    "target": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\文档\\南仓 交接.md",
+    "beforeBytes": 123,
+    "afterBytes": 122,
+    "additions": 1,
+    "deletions": 1
+  },
+  "patches": [
+    {
+      "partID": "prt_g0VcRA0yO00aayWWxa10",
+      "status": "completed",
+      "input": {
+        "patchText": "*** Begin Patch\n*** Update File: 交接说明.md\n*** Move to: 文档/南仓 交接.md\n@@\n-状态：待校验\n+状态：已校验\n*** End Patch"
+      },
+      "metadata": {
+        "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n@@ -1,5 +1,5 @@\n # 南仓交接\r\n \r\n-状态：待校验\r\n+状态：已校验\n 负责人：李青\r\n 待办：样品领取登记、原始单据编号逐项核对。\r\n\n",
+        "files": [
+          {
+            "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md",
+            "relativePath": "文档/南仓 交接.md",
+            "type": "move",
+            "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\交接说明.md\n@@ -1,5 +1,5 @@\n # 南仓交接\r\n \r\n-状态：待校验\r\n+状态：已校验\n 负责人：李青\r\n 待办：样品领取登记、原始单据编号逐项核对。\r\n",
+            "before": "# 南仓交接\r\n\r\n状态：待校验\r\n负责人：李青\r\n待办：样品领取登记、原始单据编号逐项核对。\r\n",
+            "after": "# 南仓交接\r\n\r\n状态：已校验\n负责人：李青\r\n待办：样品领取登记、原始单据编号逐项核对。\r\n",
+            "additions": 1,
+            "deletions": 1,
+            "movePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\补丁移动 验收项目\\文档\\南仓 交接.md"
+          }
+        ],
+        "truncated": false
+      },
+      "diagnostic": null,
+      "stateKeys": [
+        "status",
+        "input",
+        "output",
+        "title",
+        "metadata",
+        "time"
+      ]
+    },
+    {
+      "partID": "prt_g0VcRAX6X00B3dg8KorV",
+      "status": "error",
+      "input": {
+        "patchText": "*** Begin Patch\n*** Update File: Readme.md\n*** Move to: occupied.md\n@@\n-状态：已校验\n+状态：冲突验收\n*** End Patch"
+      },
+      "metadata": {
+        "openai": {
+          "itemId": "fc_0bffa948a40bec7b016b0d1e3e395087d0be99478044ec632f"
+        }
+      },
+      "diagnostic": null,
+      "stateKeys": [
+        "status",
+        "input",
+        "failure",
+        "metadata",
+        "time"
+      ]
+    },
+    {
+      "partID": "prt_g0VcRAYJf00QmlZ8HuFm",
+      "status": "error",
+      "input": {
+        "patchText": "*** Begin Patch\n*** Update File: Readme.md\n*** Move to: README.md\n@@\n-状态：已校验\n+状态：冲突验收\n*** End Patch"
+      },
+      "metadata": {
+        "openai": {
+          "itemId": "fc_0fc41d3295eab72c016b0d1e42e08487d098e220a34f05b64e"
+        }
+      },
+      "diagnostic": null,
+      "stateKeys": [
+        "status",
+        "input",
+        "failure",
+        "metadata",
+        "time"
+      ]
+    }
+  ],
+  "memoryRows": {
+    "memory_file": 1,
+    "memory_chunk": 1
+  }
+}

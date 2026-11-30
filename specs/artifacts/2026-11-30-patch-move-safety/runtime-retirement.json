@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "originalExits": [
+    0,
+    0
+  ],
+  "modelStreams": 40,
+  "model": "openai/gpt-6.1-sol",
+  "streaming": true,
+  "httpStatus": 200,
+  "terminal": "all EOF",
+  "authAndCatalogCopies": "both removed",
+  "ownedPorts": "59484/56280 retired",
+  "ownedTabs": "305/315 retired, independently listed",
+  "newMessages": 36,
+  "baselinePrefix": 13,
+  "oldCompleteMessageSnapshots": 19,
+  "canonicalResources": 72,
+  "nativeDownloads": 46,
+  "referencePDFs": 3,
+  "oldProtectedMemoryRows": 38,
+  "newProjectMemoryRows": 2,
+  "noQueueOrMemoryMutation": true
+}

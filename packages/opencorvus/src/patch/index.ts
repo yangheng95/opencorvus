@@ -302,10 +302,19 @@ export namespace Patch {
     return { type: MaybeApplyPatch.NotApplyPatch }
   }
 
-  export async function assertAddFileTargetDoesNotExist(filePath: string) {
-    await fs.lstat(filePath).then(
+  export async function assertNewFileTargetDoesNotExist(
+    filePath: string,
+    operation: "Add File" | "Move to",
+    files: Pick<typeof fs, "lstat"> = fs,
+  ) {
+    await files.lstat(filePath).then(
       () => {
-        throw new Error(`apply_patch verification failed: Add File target already exists: ${filePath}`)
+        throw Object.assign(
+          new Error(`apply_patch verification failed: ${operation} target already exists: ${filePath}`),
+          {
+            code: "EEXIST",
+          },
+        )
       },
       (error) => {
         if (error?.code === "ENOENT") return
@@ -545,7 +554,10 @@ export namespace Patch {
     const deleted: string[] = []
 
     for (const hunk of hunks) {
-      if (hunk.type === "add") await assertAddFileTargetDoesNotExist(hunk.path)
+      if (hunk.type === "add") await assertNewFileTargetDoesNotExist(hunk.path, "Add File")
+      if (hunk.type === "update" && hunk.move_path) {
+        await assertNewFileTargetDoesNotExist(hunk.move_path, "Move to")
+      }
     }
 
     for (const hunk of hunks) {
@@ -578,7 +590,7 @@ export namespace Patch {
               await fs.mkdir(moveDir, { recursive: true })
             }
 
-            await fs.writeFile(hunk.move_path, fileUpdate.content, "utf-8")
+            await fs.writeFile(hunk.move_path, fileUpdate.content, { encoding: "utf-8", flag: "wx" })
             await fs.unlink(hunk.path)
             modified.push(hunk.move_path)
             log.info(`Moved file: ${hunk.path} -> ${hunk.move_path}`)
@@ -640,7 +652,7 @@ export namespace Patch {
           switch (hunk.type) {
             case "add":
               try {
-                await assertAddFileTargetDoesNotExist(resolvedPath)
+                await assertNewFileTargetDoesNotExist(resolvedPath, "Add File")
               } catch (error) {
                 return {
                   type: MaybeApplyPatchVerified.CorrectnessError,
@@ -674,6 +686,7 @@ export namespace Patch {
             case "update":
               const updatePath = path.resolve(effectiveCwd, hunk.path)
               try {
+                if (hunk.move_path) await assertNewFileTargetDoesNotExist(resolvedPath, "Move to")
                 const fileUpdate = deriveNewContentsFromChunks(updatePath, hunk.chunks)
                 changes.set(resolvedPath, {
                   type: "update",

@@ -872,6 +872,12 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   唯一Format.file，再实际读回正文并生成after、diff及行数。格式化沿用当前配置和
   Process执行器的host/Task身份、失败与超时策略，不再由file.edited通知执行。
   原始附件write只传输verified快照字节；编辑事件描述已完成的实际变更。
+  apply_patch的Add File与Move to共用新目标条目预检，已存在文件、目录、链接及源文件的
+  大小写别名返回EEXIST，预检发生在整份patch写入前。实际目标写入使用同执行域的wx
+  独占创建，再成功删除移动源，写时目标竞争仍返回原始错误并保留两个现有正文。
+  Move to不替换目标，也不承担大小写不敏感文件系统的原生case-only rename；GUI文件
+  移动仍沿既有原生不替换重命名合同。Patch公开执行/预检助手遵循相同目标约束；不声明
+  多文件事务、源文件外部并发锁或网络文件系统独占保证。
   Office runtime 边界以有界 `WorkArtifactRuntimeError` 保留真实退出码、标准输出、标准错误和
   原始 cause；JSON 明确失败也进入同一错误合同，不丢弃原生诊断。
   该渲染要求现有 Browser Runtime 可用的 Chrome/Edge 与随包 Node/Playwright，不承诺

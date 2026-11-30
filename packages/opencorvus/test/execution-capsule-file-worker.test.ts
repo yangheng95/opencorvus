@@ -41,6 +41,21 @@ async function invoke(root: string, operation: string, args: unknown[]) {
 }
 
 describe("Task Execution Capsule file worker", () => {
+  fileWorkerTest("exclusive patch destinations preserve the completed body on a competing write", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-capsule-patch-"))
+    const target = path.join(root, "交接 目标.txt")
+    const original = "已校验\n原始正文\n"
+    const created = await invoke(root, "writeFile", [target, original, { encoding: "utf8", flag: "wx" }])
+    expect({ exitCode: created.exitCode, response: created.response, content: await readFile(target, "utf8") }).toEqual({
+      exitCode: 0,
+      response: { ok: true },
+      content: original,
+    })
+    const collision = await invoke(root, "writeFile", [target, "competing body", { encoding: "utf8", flag: "wx" }])
+    expect(collision).toMatchObject({ exitCode: 1, response: { ok: false, error: { code: "EEXIST" } } })
+    expect(await readFile(target, "utf8")).toBe(original)
+  })
+
   fileWorkerTest("reads and writes through the exact workspace root", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-capsule-files-"))
     const target = path.join(root, "result.txt")

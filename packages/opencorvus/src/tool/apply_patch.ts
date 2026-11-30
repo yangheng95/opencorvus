@@ -61,11 +61,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
       switch (hunk.type) {
         case "add": {
-          const existing = await taskFileHost.lstat(filePath).catch((error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") return undefined
-            throw error
-          })
-          if (existing) throw new Error(`apply_patch verification failed: Add File target already exists: ${filePath}`)
+          await Patch.assertNewFileTargetDoesNotExist(filePath, "Add File", taskFileHost)
 
           const oldContent = ""
           const newContent =
@@ -100,6 +96,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const movePath = hunk.move_path ? path.resolve(Instance.directory, hunk.move_path) : undefined
           await assertBuildWriteDirectory(ctx, movePath)
           await assertExternalDirectory(ctx, movePath)
+          if (movePath) await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
 
           fileChanges.push({
             filePath,
@@ -148,7 +145,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           if (change.movePath) {
             // Create parent directories (recursive: true is safe on existing/root dirs)
             await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
-            await taskFileHost.writeFile(change.movePath, change.newContent, "utf-8")
+            await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
             await taskFileHost.rm(change.filePath)
             updates.push({ file: change.filePath, event: "unlink" })
             updates.push({ file: change.movePath, event: "add" })

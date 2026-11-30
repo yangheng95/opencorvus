@@ -1,0 +1,222 @@
+{
+  "members": [
+    {
+      "name": "repro.test.ts",
+      "bytes": 2428
+    },
+    {
+      "name": "baseline-native-outcomes.json",
+      "bytes": 4028
+    },
+    {
+      "name": "rename-project.json",
+      "bytes": 309
+    },
+    {
+      "name": "run332-task-facts.json",
+      "bytes": 698
+    },
+    {
+      "name": "recorded-move-facts.json",
+      "bytes": 5036
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1132
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1252
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 600
+    },
+    {
+      "name": "batch-protection.json",
+      "bytes": 323
+    },
+    {
+      "name": "check-batch.py",
+      "bytes": 2400
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 2732
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 3130
+    },
+    {
+      "name": "archive.py",
+      "bytes": 4495
+    },
+    {
+      "name": "run332-prompt.txt",
+      "bytes": 441
+    },
+    {
+      "name": "run333-normal-prompt.txt",
+      "bytes": 398
+    },
+    {
+      "name": "run333-conflict-prompt.txt",
+      "bytes": 655
+    },
+    {
+      "name": "run332-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run332-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run332-original-handle.json",
+      "bytes": 94
+    },
+    {
+      "name": "run332-tab-retired.json",
+      "bytes": 74
+    },
+    {
+      "name": "run332-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run332-code-frozen-facts.json",
+      "bytes": 450
+    },
+    {
+      "name": "facts-run332.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run332.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run332.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run332.json",
+      "bytes": 3696
+    },
+    {
+      "name": "run333-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run333-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run333-original-handle.json",
+      "bytes": 93
+    },
+    {
+      "name": "run333-tab-retired.json",
+      "bytes": 74
+    },
+    {
+      "name": "run333-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run333-code-frozen-facts.json",
+      "bytes": 450
+    },
+    {
+      "name": "facts-run333.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run333.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run333.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run333.json",
+      "bytes": 5786
+    },
+    {
+      "name": "run332-failure-and-recovery-visible.jpg",
+      "bytes": 119180
+    },
+    {
+      "name": "run333-moved-current-file.jpg",
+      "bytes": 116343
+    },
+    {
+      "name": "run333-move-after-full-version.jpg",
+      "bytes": 104730
+    },
+    {
+      "name": "run333-move-original-full-version.jpg",
+      "bytes": 104200
+    },
+    {
+      "name": "run333-case-alias-conflict-visible.jpg",
+      "bytes": 164131
+    },
+    {
+      "name": "input-occupied.md",
+      "bytes": 80
+    },
+    {
+      "name": "input-README.md",
+      "bytes": 114
+    },
+    {
+      "name": "input-交接说明.md",
+      "bytes": 123
+    },
+    {
+      "name": "run332-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "run332-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "run332-project-after/occupied.md",
+      "bytes": 80
+    },
+    {
+      "name": "run332-project-after/Readme.md",
+      "bytes": 110
+    },
+    {
+      "name": "run332-project-after/交接说明.md",
+      "bytes": 123
+    },
+    {
+      "name": "run333-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "run333-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "run333-project-after/occupied.md",
+      "bytes": 80
+    },
+    {
+      "name": "run333-project-after/Readme.md",
+      "bytes": 110
+    },
+    {
+      "name": "run333-project-after/文档/南仓 交接.md",
+      "bytes": 122
+    }
+  ],
+  "bytes": 690544,
+  "identity": "each immutable raw archive member byte-compared to its original scratch source; private messages, memory bodies, database and credentials excluded"
+}

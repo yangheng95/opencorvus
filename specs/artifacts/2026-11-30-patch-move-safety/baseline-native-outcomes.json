@@ -1,0 +1,106 @@
+[
+  {
+    "target": "Readme.md",
+    "outcome": {
+      "type": "error",
+      "message": "ENOENT: no such file or directory, open 'C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-QLvjpF\\Readme.md'",
+      "code": "ENOENT"
+    },
+    "entries": [
+      ".git",
+      ".gitattributes",
+      ".gitignore",
+      ".opencorvus",
+      "occupied.md"
+    ],
+    "contents": {
+      "README.md": {
+        "error": "ENOENT"
+      },
+      "Readme.md": {
+        "error": "ENOENT"
+      },
+      "occupied.md": "# 独立目标\n保留正文\n",
+      "renamed.md": {
+        "error": "ENOENT"
+      }
+    }
+  },
+  {
+    "target": "occupied.md",
+    "outcome": {
+      "type": "success",
+      "files": [
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-OZgVRJ\\README.md",
+          "relativePath": "occupied.md",
+          "type": "move",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-OZgVRJ\\README.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-OZgVRJ\\README.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-OZgVRJ\\README.md\n@@ -1,3 +1,3 @@\n # 移动验收\n-待校验\n+已校验\n 原始正文\n",
+          "before": "# 移动验收\n待校验\n原始正文\n",
+          "after": "# 移动验收\n已校验\n原始正文\n",
+          "additions": 1,
+          "deletions": 1,
+          "movePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-OZgVRJ\\occupied.md"
+        }
+      ],
+      "output": "Success. Updated the following files:\nM occupied.md"
+    },
+    "entries": [
+      ".git",
+      ".gitattributes",
+      ".gitignore",
+      ".opencorvus",
+      "occupied.md"
+    ],
+    "contents": {
+      "README.md": {
+        "error": "ENOENT"
+      },
+      "Readme.md": {
+        "error": "ENOENT"
+      },
+      "occupied.md": "# 移动验收\n已校验\n原始正文\n",
+      "renamed.md": {
+        "error": "ENOENT"
+      }
+    }
+  },
+  {
+    "target": "renamed.md",
+    "outcome": {
+      "type": "success",
+      "files": [
+        {
+          "filePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-quhAY5\\README.md",
+          "relativePath": "renamed.md",
+          "type": "move",
+          "diff": "Index: C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-quhAY5\\README.md\n===================================================================\n--- C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-quhAY5\\README.md\n+++ C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-quhAY5\\README.md\n@@ -1,3 +1,3 @@\n # 移动验收\n-待校验\n+已校验\n 原始正文\n",
+          "before": "# 移动验收\n待校验\n原始正文\n",
+          "after": "# 移动验收\n已校验\n原始正文\n",
+          "additions": 1,
+          "deletions": 1,
+          "movePath": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-uBMYF7\\test-21476-u4abIe\\fixtures\\memory-quhAY5\\renamed.md"
+        }
+      ],
+      "output": "Success. Updated the following files:\nM renamed.md"
+    },
+    "entries": [
+      ".git",
+      ".gitattributes",
+      ".gitignore",
+      ".opencorvus",
+      "occupied.md",
+      "renamed.md"
+    ],
+    "contents": {
+      "README.md": {
+        "error": "ENOENT"
+      },
+      "Readme.md": {
+        "error": "ENOENT"
+      },
+      "occupied.md": "# 独立目标\n保留正文\n",
+      "renamed.md": "# 移动验收\n已校验\n原始正文\n"
+    }
+  }
+]

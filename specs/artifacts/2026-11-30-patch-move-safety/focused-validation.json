@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "productionRepro": {
+    "receipt": "765c6a",
+    "actualExit": 0,
+    "meaning": "recorder success; baseline product lost case alias and overwrote occupied target"
+  },
+  "coreTests": {
+    "originalExec": 44843,
+    "join": "9e80f2",
+    "actualExit": 0,
+    "files": [
+      "test/apply-patch-move.test.ts",
+      "test/apply-patch-delete-counts.test.ts",
+      "test/file-formatting.test.ts"
+    ],
+    "tests": 23,
+    "assertions": 69
+  },
+  "coreTypecheck": {
+    "originalExec": 80625,
+    "join": "12e9c1",
+    "actualExit": 0
+  },
+  "capsuleWorker": {
+    "originalExec": 34154,
+    "join": "3df742",
+    "actualExit": 0,
+    "passed": 0,
+    "skipped": 2,
+    "reason": "existing platform predicate: Windows WSL distribution does not expose /usr/local/bin/node; no Capsule execution claimed"
+  },
+  "docs": {
+    "receipt": "f2c30e",
+    "actualExit": 0,
+    "operations": 354,
+    "groups": 26
+  },
+  "uiBuild": "unchanged frontend; uses prior normally built and qualified Node Vite assets from 06592e7d9; no independent Vite service or UI automation"
+}

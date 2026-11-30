@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "newMessages": 36,
+  "newFiles": 5,
+  "oldMemoryRows": 38,
+  "newMemoryRows": 2,
+  "nativeDownloads": 46,
+  "referencePDFs": 3,
+  "oldBaselineMessages": 13,
+  "identity": "exact full messages when live; exact frozen files, Git, independent inputs, memory rows and retained downloads"
+}

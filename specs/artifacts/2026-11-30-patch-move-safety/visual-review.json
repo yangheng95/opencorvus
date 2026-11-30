@@ -1,0 +1,32 @@
+{
+  "reviewer": "本人主agent；没有委托",
+  "selectedScreens": [
+    {
+      "file": "run332-failure-and-recovery-visible.jpg",
+      "result": "真实ENOENT及目录读取缺失，与模型随后Add恢复明确分开"
+    },
+    {
+      "file": "run333-moved-current-file.jpg",
+      "result": "实际工具Move旧新路径、+1/-1、原状态/新状态、负责人待办与当前文件准确"
+    },
+    {
+      "file": "run333-move-after-full-version.jpg",
+      "result": "当前完整版本正文及新路径；帧早于查找文字稳定，不用它证明查找结果"
+    },
+    {
+      "file": "run333-move-original-full-version.jpg",
+      "result": "原始版本实际旧路径/待校验，负责人李青匹配可见"
+    },
+    {
+      "file": "run333-case-alias-conflict-visible.jpg",
+      "result": "两次真实目标已存在诊断完整可见，原文读回与当前交接完成状态"
+    }
+  ],
+  "scope": "desktop Chinese actual conversation, inline tool comparison, full-version reader and current file; UI implementation unchanged",
+  "excludedClaims": [
+    "English visual run",
+    "Linux Capsule end-to-end",
+    "successful case-only patch rename",
+    "mobile/native installer"
+  ]
+}
