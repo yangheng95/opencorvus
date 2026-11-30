@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [长折行搜索定位实页证据](2026-12-01-wrapped-search-location/README.md)
 - [模型Unicode文本读取证据](2026-12-01-model-unicode-text-reading/README.md)
 - [编码失败说明实页证据](2026-12-01-text-decoding-feedback/README.md)
 - [文本变更编码完整性证据](2026-11-30-unicode-tool-integrity/README.md)

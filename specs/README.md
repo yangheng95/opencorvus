@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [长折行搜索定位调查](records/2026-12/2026-12-01-wrapped-search-location.md)
 - [模型读取带标记Unicode文本调查](records/2026-12/2026-12-01-model-unicode-text-reading.md)
 - [编码失败的可读说明](records/2026-12/2026-12-01-text-decoding-feedback.md)
 - [文本变更工具编码完整性调查](records/2026-11/2026-11-30-unicode-tool-integrity.md)

@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index a6db11429e764f772d263aa0936efad8895cf3a4..315050d4d5304918f69ac280706024056d8b2b4d 100644
+index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539c9a2779e 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -182,8 +182,6 @@ class RegExpCursor {
@@ -256,6 +256,24 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..315050d4d5304918f69ac28070602405
      let selection = state.EditorSelection.single(prev.from, prev.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
+@@ -1065,7 +1094,7 @@ class SearchPanel {
+             form: "",
+             "main-field": "true",
+             onchange: this.commit,
+-            onkeyup: this.commit
++            oninput: this.commit
+         });
+         this.replaceField = elt("input", {
+             value: query.replace,
+@@ -1075,7 +1104,7 @@ class SearchPanel {
+             name: "replace",
+             form: "",
+             onchange: this.commit,
+-            onkeyup: this.commit
++            oninput: this.commit
+         });
+         this.caseField = elt("input", {
+             type: "checkbox",
 diff --git a/dist/index.d.cts b/dist/index.d.cts
 index ffb693151c7f9b8e4ecc65875347902029303a7d..c0aa9607702981dd8bf42ace6b9b65798764f8b5 100644
 --- a/dist/index.d.cts
@@ -315,7 +333,7 @@ index ffb693151c7f9b8e4ecc65875347902029303a7d..c0aa9607702981dd8bf42ace6b9b6579
  /**
  Add search state to the editor configuration, and optionally
 diff --git a/dist/index.js b/dist/index.js
-index 29bc38236170b060b810870e81805934611a5f06..7d1c8f24cdbe7aaca6c91710ecd27e56fcb76204 100644
+index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b8fb6e5cb 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -180,8 +180,6 @@ class RegExpCursor {
@@ -572,3 +590,21 @@ index 29bc38236170b060b810870e81805934611a5f06..7d1c8f24cdbe7aaca6c91710ecd27e56
      let selection = EditorSelection.single(prev.from, prev.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
+@@ -1063,7 +1092,7 @@ class SearchPanel {
+             form: "",
+             "main-field": "true",
+             onchange: this.commit,
+-            onkeyup: this.commit
++            oninput: this.commit
+         });
+         this.replaceField = elt("input", {
+             value: query.replace,
+@@ -1073,7 +1102,7 @@ class SearchPanel {
+             name: "replace",
+             form: "",
+             onchange: this.commit,
+-            onkeyup: this.commit
++            oninput: this.commit
+         });
+         this.caseField = elt("input", {
+             type: "checkbox",

@@ -274,6 +274,9 @@ The shared editor theme also styles the original CodeMirror search-panel close
 button with the existing icon-control size, reserved end space and keyboard
 focus treatment. CodeMirror retains the query, localized panel and close/focus
 behavior; no parallel search panel or state is introduced.
+The native search and replacement fields commit their current values to that
+same query on input and change, so pasting or other value edits are available
+to the first subsequent search or replacement command rather than a later keyup.
 Code views offer a localized, pressed-state line-wrap control, enabled by default
 for the lifetime of the mounted reader. Shared CodeEditor surfaces and both sides
 of DiffArtifact's MergeView use one wrapping primitive. It reconfigures only the
