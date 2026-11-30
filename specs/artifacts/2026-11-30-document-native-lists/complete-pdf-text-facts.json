@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "documents": [
+    {
+      "label": "run326",
+      "pages": 3,
+      "completeNormalizedCharacters": 1840,
+      "identity": "all authored text, numeric display labels and every table cell in native order; bullet glyphs are native vector marks reviewed visually"
+    },
+    {
+      "label": "run327",
+      "pages": 3,
+      "completeNormalizedCharacters": 1679,
+      "identity": "all authored text, numeric display labels and every table cell in native order; bullet glyphs are native vector marks reviewed visually"
+    }
+  ]
+}

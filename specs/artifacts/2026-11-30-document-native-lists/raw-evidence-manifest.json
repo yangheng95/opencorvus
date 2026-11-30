@@ -1,0 +1,350 @@
+{
+  "members": [
+    {
+      "name": "request-baseline.txt",
+      "bytes": 966
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 1041
+    },
+    {
+      "name": "baseline-visible-answer.txt",
+      "bytes": 1061
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 1165
+    },
+    {
+      "name": "native-list-probe.ts",
+      "bytes": 4593
+    },
+    {
+      "name": "native-list-insert.ts",
+      "bytes": 3830
+    },
+    {
+      "name": "native-list-render.ts",
+      "bytes": 1291
+    },
+    {
+      "name": "native-list-readback.ts",
+      "bytes": 1929
+    },
+    {
+      "name": "check-native-source.py",
+      "bytes": 1851
+    },
+    {
+      "name": "native-list-source-facts.json",
+      "bytes": 3978
+    },
+    {
+      "name": "native-list-package.json",
+      "bytes": 138
+    },
+    {
+      "name": "native-list-receipts.json",
+      "bytes": 762
+    },
+    {
+      "name": "native-list-insert-receipts.json",
+      "bytes": 695
+    },
+    {
+      "name": "native-list-readback-receipts.json",
+      "bytes": 399
+    },
+    {
+      "name": "native-list-render.json",
+      "bytes": 242
+    },
+    {
+      "name": "native-list-insert-render.json",
+      "bytes": 242
+    },
+    {
+      "name": "native-list-probe/native-list.docx",
+      "bytes": 6400
+    },
+    {
+      "name": "native-list-insert/native-list-insert.docx",
+      "bytes": 6522
+    },
+    {
+      "name": "native-list-review/office-preview.pdf",
+      "bytes": 61107
+    },
+    {
+      "name": "native-list-insert/office-preview.pdf",
+      "bytes": 65658
+    },
+    {
+      "name": "native-list-body.json",
+      "bytes": 12406
+    },
+    {
+      "name": "native-list-text.json",
+      "bytes": 2164
+    },
+    {
+      "name": "native-list-numbering.json",
+      "bytes": 85872
+    },
+    {
+      "name": "native-list-validate.json",
+      "bytes": 79
+    },
+    {
+      "name": "native-list-insert-paragraphs.json",
+      "bytes": 17568
+    },
+    {
+      "name": "native-list-insert-numbering.json",
+      "bytes": 114286
+    },
+    {
+      "name": "native-list-insert-validate.json",
+      "bytes": 79
+    },
+    {
+      "name": "freeze-business.py",
+      "bytes": 11370
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "check-live-contract.py",
+      "bytes": 2156
+    },
+    {
+      "name": "check-business-native.py",
+      "bytes": 4486
+    },
+    {
+      "name": "generated-skill-facts.json",
+      "bytes": 137
+    },
+    {
+      "name": "run327-live-contract-facts.json",
+      "bytes": 5489
+    },
+    {
+      "name": "run327-native-list-facts.json",
+      "bytes": 3129
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1502
+    },
+    {
+      "name": "check-pdf-text.py",
+      "bytes": 1548
+    },
+    {
+      "name": "complete-pdf-text-facts.json",
+      "bytes": 575
+    },
+    {
+      "name": "run327-organizer-boundary-facts.json",
+      "bytes": 2702
+    },
+    {
+      "name": "run327-organizer-retry-facts.json",
+      "bytes": 723
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1593
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1025
+    },
+    {
+      "name": "finish.py",
+      "bytes": 7605
+    },
+    {
+      "name": "run326-final-facts.json",
+      "bytes": 2246
+    },
+    {
+      "name": "run326-native-readback.json",
+      "bytes": 17666
+    },
+    {
+      "name": "run326-pdf-facts.json",
+      "bytes": 827
+    },
+    {
+      "name": "run326-download-facts.json",
+      "bytes": 752
+    },
+    {
+      "name": "run326-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run326-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run326.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run326.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run326.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run326.json",
+      "bytes": 3696
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤.docx",
+      "bytes": 8684
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤-preview.pdf",
+      "bytes": 130276
+    },
+    {
+      "name": "run327-final-facts.json",
+      "bytes": 5335
+    },
+    {
+      "name": "run327-native-readback.json",
+      "bytes": 17913
+    },
+    {
+      "name": "run327-pdf-facts.json",
+      "bytes": 827
+    },
+    {
+      "name": "run327-download-facts.json",
+      "bytes": 824
+    },
+    {
+      "name": "run327-original-handle.json",
+      "bytes": 61
+    },
+    {
+      "name": "run327-tab-retired.json",
+      "bytes": 53
+    },
+    {
+      "name": "facts-run327.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run327.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run327.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run327.json",
+      "bytes": 3905
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤（原生编号）.docx",
+      "bytes": 8726
+    },
+    {
+      "name": "native-downloads/南仓接手核对步骤（原生编号）-preview.pdf",
+      "bytes": 120034
+    },
+    {
+      "name": "run326-after-native-downloads.jpg",
+      "bytes": 217090
+    },
+    {
+      "name": "run326-handoff-bottom.jpg",
+      "bytes": 176178
+    },
+    {
+      "name": "run326-handoff-readable-width.jpg",
+      "bytes": 227762
+    },
+    {
+      "name": "run326-steps-overview.jpg",
+      "bytes": 143776
+    },
+    {
+      "name": "run326-steps-readable-width.jpg",
+      "bytes": 221466
+    },
+    {
+      "name": "run326-summary-and-boundary.jpg",
+      "bytes": 140436
+    },
+    {
+      "name": "run326-summary-readable-width.jpg",
+      "bytes": 217416
+    },
+    {
+      "name": "run326-task-start.jpg",
+      "bytes": 230442
+    },
+    {
+      "name": "run327-after-native-downloads.jpg",
+      "bytes": 235160
+    },
+    {
+      "name": "run327-first-group-readable-width.jpg",
+      "bytes": 200718
+    },
+    {
+      "name": "run327-handoff-bottom.jpg",
+      "bytes": 150676
+    },
+    {
+      "name": "run327-pending-records-readable-width.jpg",
+      "bytes": 235156
+    },
+    {
+      "name": "run327-second-group-readable-width.jpg",
+      "bytes": 216569
+    },
+    {
+      "name": "run327-summary-readable-width.jpg",
+      "bytes": 208023
+    },
+    {
+      "name": "run327-task-start.jpg",
+      "bytes": 224505
+    },
+    {
+      "name": "native-list-review/office-unit-1.png",
+      "bytes": 56791
+    },
+    {
+      "name": "native-list-insert/office-unit-1.png",
+      "bytes": 66428
+    }
+  ],
+  "bytes": 3973363,
+  "identity": "each member compared directly with original scratch bytes"
+}

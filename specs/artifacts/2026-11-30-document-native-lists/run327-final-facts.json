@@ -1,0 +1,120 @@
+{
+  "status": "passed",
+  "label": "run327",
+  "artifactID": "art_g0VcQgo1c00HL68Gdxyx",
+  "messages": 121,
+  "priorPrefixExact": 108,
+  "completedTools": 11,
+  "source": {
+    "sha": "ed8414445684c17de676e2ddc0f4e4b3d8413ea589a317f3a632c808eee303cd",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ed8414445684c17de676e2ddc0f4e4b3d8413ea589a317f3a632c808eee303cd.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 8726,
+    "filename": "南仓接手核对步骤（原生编号）.docx"
+  },
+  "preview": {
+    "sha": "e0ced14b8a6f5246865bc96e71a7b068114468be79f68277e4073fc51cdf05a5",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/e0ced14b8a6f5246865bc96e71a7b068114468be79f68277e4073fc51cdf05a5.pdf",
+    "mime": "application/pdf",
+    "size": 120034,
+    "filename": "南仓接手核对步骤（原生编号）-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "21b88b0f6e4e89f230a63298b51c12124f64863282c537842362bffc2e1c1449",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/21b88b0f6e4e89f230a63298b51c12124f64863282c537842362bffc2e1c1449.png",
+      "mime": "image/png",
+      "size": 67329,
+      "filename": "docx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "d2e23a6cbc6fd77934bb59988284b5d3c28b213ede89ba521aca0a2e19bc405b",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/d2e23a6cbc6fd77934bb59988284b5d3c28b213ede89ba521aca0a2e19bc405b.png",
+      "mime": "image/png",
+      "size": 69161,
+      "filename": "docx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "55b1124cdfd787d25a2eb73be388c231105889114879d9899c7fb9cf779c4a85",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/55b1124cdfd787d25a2eb73be388c231105889114879d9899c7fb9cf779c4a85.png",
+      "mime": "image/png",
+      "size": 139680,
+      "filename": "docx-page-3.png"
+    }
+  ],
+  "nativeListParagraphs": [
+    {
+      "text": "核对原始记录：逐行对照四个编号、类型、金额和完整带时区时间戳，确认四条均在；不补值、不按编号去重，不覆盖原输入。",
+      "numId": "1",
+      "level": "0"
+    },
+    {
+      "text": "核对原始时区与UTC换算：UTC＝原时间减去时区偏移。R01的-05:00加5小时，R02的+14:00减14小时，R03的Z已为UTC，R04的-12:00加12小时；逐项核对上表换算结果。",
+      "numId": "1",
+      "level": "0"
+    },
+    {
+      "text": "核对UTC先后：确认 R02（2026-11-28T11:00:00Z）→ R04（2026-11-28T11:30:00Z）→ R03（2026-11-28T18:00:00Z）→ R01（2026-11-29T04:30:00Z）。不得按本地钟面或原时间戳文本排列；核对顺序不覆盖原序。",
+      "numId": "1",
+      "level": "0"
+    },
+    {
+      "text": "核对编号与金额对应：R01为12.50、R02为-2.50、R03为0.00、R04为8.00。独立计数并复加，预期4笔／净额18.00；退款负数和零金额样品均保留，不将净额解释为利润。",
+      "numId": "1",
+      "level": "0"
+    },
+    {
+      "text": "填写执行人、核对时间、证据位置、差异及处理记录。存在不一致时先保留原值与差异，不凭推测更正；完成资料复核不等于业务审批通过。",
+      "numId": "1",
+      "level": "0"
+    },
+    {
+      "text": "落实样品领取登记：交接负责人李青，实际执行人待确认。调取样品领取登记并与R03免费样品事件对照，记录实际凭据位置、对应情况及差异。两份来源未提供领取登记明细，不补写领取人或领取结果。",
+      "numId": "2",
+      "level": "0"
+    },
+    {
+      "text": "落实原始单据编号逐项核对：为R01、R02、R03、R04分别查找原始单据，逐项记录实际单据编号、证据位置及与事件的对应情况。事件记录编号不能直接视为已验证的原始单据编号。负责人保留李青，执行人待确认。",
+      "numId": "2",
+      "level": "0"
+    },
+    {
+      "text": "保留待完成记录：将缺失资料、执行人、执行时间、检查结果及后续处理写入下表。资料或核对未完成时保留待完成状态；实际完成后再填写证据及负责人确认情况，不以本文件代替真实业务审批。",
+      "numId": "2",
+      "level": "0"
+    },
+    {
+      "text": "handoff.md 第5行未给出业务日期、币种或成本；不以事件时间代替业务日期，不推定币种、成本、利润或业务因果。",
+      "numId": "3",
+      "level": "0"
+    },
+    {
+      "text": "“待完成”是本次接手安排的记录状态；不表示来源证明检查已完成或业务审批已通过。",
+      "numId": "3",
+      "level": "0"
+    },
+    {
+      "text": "本版使用两组独立的Word原生自动编号及原生项目符号；正文和表格可编辑。原输入、旧文件、作品和消息保持不变。",
+      "numId": "3",
+      "level": "0"
+    }
+  ],
+  "pdfPages": 3,
+  "canonicalResources": 72,
+  "nativeDownloads": 42,
+  "memory": {
+    "revision": 16,
+    "tokenCount": 5954,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 16,
+  "memoryRows": 36,
+  "newModelMemoryFiles": [],
+  "unchangedOtherMemoryRows": 34,
+  "streams": 16
+}

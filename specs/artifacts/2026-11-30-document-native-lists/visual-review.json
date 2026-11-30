@@ -1,0 +1,34 @@
+{
+  "status": "personally_reviewed",
+  "desktopScreens": [
+    "run326-after-native-downloads.jpg",
+    "run326-handoff-bottom.jpg",
+    "run326-handoff-readable-width.jpg",
+    "run326-steps-overview.jpg",
+    "run326-steps-readable-width.jpg",
+    "run326-summary-and-boundary.jpg",
+    "run326-summary-readable-width.jpg",
+    "run326-task-start.jpg",
+    "run327-after-native-downloads.jpg",
+    "run327-first-group-readable-width.jpg",
+    "run327-handoff-bottom.jpg",
+    "run327-pending-records-readable-width.jpg",
+    "run327-second-group-readable-width.jpg",
+    "run327-summary-readable-width.jpg",
+    "run327-task-start.jpg"
+  ],
+  "nativeImages": [
+    "native-list-review/office-unit-1.png",
+    "native-list-insert/office-unit-1.png"
+  ],
+  "observations": [
+    "326 all three pages reviewed at actual fit-width100%, native scrolling to final rows; honest original numbering boundary and source table complete.",
+    "327 all actual candidate pages reviewed using native PDF controls; two independent numbered groups and bullets, all four original events/timezones/UTC,4/18.00,Li Qing and two pending checks retained.",
+    "Native original and inserted-copy PNGs personally viewed: native first group1–4 becomes1–5; second stays1–2; independent bullets retain source text.",
+    "Actual DOCX/PDF browser downloads compared with canonical source bytes; no UI automation used."
+  ],
+  "limits": [
+    "Desktop Chinese UI; no Word client pixel fidelity or mobile claim.",
+    "Single-level groups starting1 within60 actual blocks."
+  ]
+}

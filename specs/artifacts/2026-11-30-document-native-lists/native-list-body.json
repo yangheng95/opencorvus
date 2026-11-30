@@ -1,0 +1,315 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/body",
+        "type": "body",
+        "childCount": 13,
+        "format": {},
+        "children": [
+          {
+            "path": "/body/p[@paraId=00100000]",
+            "type": "paragraph",
+            "text": "南仓接手核对步骤（原生列表调查）",
+            "preview": "南仓接手核对步骤（原生列表调查）",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100000",
+              "spaceAfter": "6pt",
+              "size": "20pt",
+              "bold": true,
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100002]",
+            "type": "paragraph",
+            "text": "第一组：事件核对",
+            "preview": "第一组：事件核对",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100002",
+              "spaceAfter": "6pt",
+              "size": "14pt",
+              "bold": true,
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100004]",
+            "type": "paragraph",
+            "text": "核对四条原始带时区时间戳，保留+14:00、-05:00和-12:00偏移。",
+            "preview": "核对四条原始带时区时间戳，保留+14:00、-05:00和-12:00偏移。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100004",
+              "spaceAfter": "6pt",
+              "numId": "1",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100006]",
+            "type": "paragraph",
+            "text": "按实际UTC顺序核对R02、R04、R03、R01。",
+            "preview": "按实际UTC顺序核对R02、R04、R03、R01。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100006",
+              "spaceAfter": "6pt",
+              "numId": "1",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100008]",
+            "type": "paragraph",
+            "text": "逐项核对-2.50、8.00、0.00、12.50，金额与编号一一对应。",
+            "preview": "逐项核对-2.50、8.00、0.00、12.50，金额与编号一一对应。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100008",
+              "spaceAfter": "6pt",
+              "numId": "1",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=0010000A]",
+            "type": "paragraph",
+            "text": "保留原始文件顺序；此项包含软换行\u000B第二行保留说明\t及制表符。",
+            "preview": "保留原始文件顺序；此项包含软换行\u000B第二行保留说明\t及制表符。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "0010000A",
+              "spaceAfter": "6pt",
+              "numId": "1",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=0010000C]",
+            "type": "paragraph",
+            "text": "第二组：交接事项（独立起号）",
+            "preview": "第二组：交接事项（独立起号）",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "0010000C",
+              "spaceAfter": "6pt",
+              "size": "14pt",
+              "bold": true,
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=0010000E]",
+            "type": "paragraph",
+            "text": "由李青核对样品领取登记，完成记录留空。",
+            "preview": "由李青核对样品领取登记，完成记录留空。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "0010000E",
+              "spaceAfter": "6pt",
+              "numId": "2",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100010]",
+            "type": "paragraph",
+            "text": "逐项核对原始单据编号，不宣称业务核对已通过。",
+            "preview": "逐项核对原始单据编号，不宣称业务核对已通过。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100010",
+              "spaceAfter": "6pt",
+              "numId": "2",
+              "numLevel": "0",
+              "numFmt": "decimal",
+              "listStyle": "ordered",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100012]",
+            "type": "paragraph",
+            "text": "资料与信息边界",
+            "preview": "资料与信息边界",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100012",
+              "spaceAfter": "6pt",
+              "size": "14pt",
+              "bold": true,
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100014]",
+            "type": "paragraph",
+            "text": "四笔净额18.00；不混入另一份records.csv。",
+            "preview": "四笔净额18.00；不混入另一份records.csv。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100014",
+              "spaceAfter": "6pt",
+              "numId": "3",
+              "numLevel": "0",
+              "numFmt": "bullet",
+              "listStyle": "bullet",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/p[@paraId=00100016]",
+            "type": "paragraph",
+            "text": "不推断币种、成本、利润或无记录期间的变化。",
+            "preview": "不推断币种、成本、利润或无记录期间的变化。",
+            "style": "Normal",
+            "childCount": 1,
+            "format": {
+              "paraId": "00100016",
+              "spaceAfter": "6pt",
+              "numId": "3",
+              "numLevel": "0",
+              "numFmt": "bullet",
+              "listStyle": "bullet",
+              "start": 1,
+              "size": "11pt",
+              "effective.font.ascii": "Times New Roman",
+              "effective.font.ascii.src": "/docDefaults",
+              "effective.font.eastAsia": "等线",
+              "effective.font.eastAsia.src": "/docDefaults",
+              "effective.font.hAnsi": "Times New Roman",
+              "effective.font.hAnsi.src": "/docDefaults"
+            },
+            "children": []
+          },
+          {
+            "path": "/body/sectPr[1]",
+            "type": "section",
+            "childCount": 0,
+            "format": {
+              "pageWidth": "21cm",
+              "pageHeight": "29.7cm",
+              "marginTop": "2.54cm",
+              "marginBottom": "2.54cm",
+              "marginLeft": "3.18cm",
+              "marginRight": "3.18cm",
+              "docGrid.type": "default"
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

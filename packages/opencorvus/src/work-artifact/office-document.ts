@@ -51,6 +51,13 @@ const DocumentParagraph = z
   })
   .strict()
 const DocumentCellText = Text.max(OFFICE_DOCUMENT_PLAN_LIMITS.cellCharacters)
+const DocumentList = z
+  .object({
+    kind: z.literal("list"),
+    list_type: z.enum(["numbered", "bullet"]),
+    items: z.array(Text.min(1)).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks),
+  })
+  .strict()
 const DocumentTable = z
   .object({
     kind: z.literal("table"),
@@ -87,15 +94,22 @@ export const AuthorOfficeDocumentInput = z
     filename: workArtifactFilename("docx"),
     locale: Locale,
     paragraphs: z
-      .array(z.discriminatedUnion("kind", [DocumentParagraph, DocumentTable]))
+      .array(z.discriminatedUnion("kind", [DocumentParagraph, DocumentTable, DocumentList]))
       .min(1)
       .max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
       .describe(
-        "Ordered title, heading, body paragraph and native editable table blocks. Table columns are its repeating header row; rows are literal text cells, including supplied decimal precision and leading zeros.",
+        "Ordered titles, headings, body paragraphs, native single-level list groups and editable tables. Each list item counts as one of the 60 actual blocks; each numbered group starts at 1. Table columns are its repeating header row; rows are literal text cells, including supplied decimal precision and leading zeros.",
       ),
   })
   .strict()
   .superRefine((plan, ctx) => {
+    const blocks = plan.paragraphs.reduce((count, block) => count + (block.kind === "list" ? block.items.length : 1), 0)
+    if (blocks > OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
+      ctx.addIssue({
+        code: "custom",
+        path: ["paragraphs"],
+        message: `document exceeds ${OFFICE_DOCUMENT_PLAN_LIMITS.blocks} native blocks including list items`,
+      })
     const cells = plan.paragraphs.reduce(
       (count, block) => count + (block.kind === "table" ? (block.rows.length + 1) * block.columns.length : 0),
       0,
@@ -107,6 +121,24 @@ export const AuthorOfficeDocumentInput = z
         message: `document tables exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells} cells including headers`,
       })
   })
+
+type DocumentNativeBlock =
+  | (z.output<typeof DocumentParagraph> & {
+      list?: { group: number; type: z.output<typeof DocumentList>["list_type"]; first: boolean }
+    })
+  | z.output<typeof DocumentTable>
+
+function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
+  return plan.paragraphs.flatMap<DocumentNativeBlock>((block, group) =>
+    block.kind === "list"
+      ? block.items.map((text, index) => ({
+          kind: "paragraph",
+          text,
+          list: { group, type: block.list_type, first: index === 0 },
+        }))
+      : [block],
+  )
+}
 const TextEqualityCondition = z
   .object({
     column: z
@@ -627,23 +659,49 @@ async function readOfficeDocumentParagraphs(native: ReturnType<typeof runner>, f
   const body = z
     .object({
       results: z
-        .array(z.object({
-          type: z.literal("body"),
-          children: z.array(z.object({
-            type: z.string(),
-            path: z.string(),
-            text: z.string().optional(),
-            format: z.object({ pageBreakBefore: z.boolean().optional() }).optional(),
-          })),
-        }))
+        .array(
+          z.object({
+            type: z.literal("body"),
+            children: z.array(
+              z.object({
+                type: z.string(),
+                path: z.string(),
+                text: z.string().optional(),
+                format: z
+                  .object({
+                    pageBreakBefore: z.boolean().optional(),
+                    numId: z.string().optional(),
+                    numLevel: z.string().optional(),
+                    numFmt: z.string().optional(),
+                    listStyle: z.string().optional(),
+                    start: z.number().int().optional(),
+                  })
+                  .optional(),
+              }),
+            ),
+          }),
+        )
         .length(1),
     })
     .parse(result.data).results[0]!
-  return body.children.filter((child) => child.type === "paragraph").map((paragraph) => ({
-    path: paragraph.path,
-    text: documentText(paragraph.text ?? ""),
-    pageBreakBefore: paragraph.format?.pageBreakBefore ?? false,
-  }))
+  return body.children
+    .filter((child) => child.type === "paragraph")
+    .map((paragraph) => ({
+      path: paragraph.path,
+      text: documentText(paragraph.text ?? ""),
+      pageBreakBefore: paragraph.format?.pageBreakBefore ?? false,
+      ...(paragraph.format?.numId === undefined
+        ? {}
+        : {
+            numbering: {
+              numId: paragraph.format.numId,
+              level: paragraph.format.numLevel,
+              format: paragraph.format.numFmt,
+              style: paragraph.format.listStyle,
+              start: paragraph.format.start,
+            },
+          }),
+    }))
 }
 
 async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filename: string, tablePath: string) {
@@ -723,7 +781,7 @@ export async function authorOfficeArtifact(input: Operation) {
           })
         }
         let tableIndex = 0
-        for (const paragraph of plan.paragraphs) {
+        for (const paragraph of documentNativeBlocks(plan)) {
           if (paragraph.kind === "table") {
             const tablePath = `/body/tbl[${++tableIndex}]`
             const rows = [paragraph.columns, ...paragraph.rows]
@@ -770,7 +828,12 @@ export async function authorOfficeArtifact(input: Operation) {
             style: paragraph.kind === "title" ? "Title" : paragraph.kind === "heading" ? "Heading1" : "Normal",
             size: paragraph.kind === "title" ? "24pt" : paragraph.kind === "heading" ? "16pt" : "11pt",
             spaceAfter: paragraph.kind === "paragraph" ? "8pt" : "12pt",
-            firstLineIndent: paragraph.kind === "paragraph" ? "22pt" : "0pt",
+            ...(paragraph.list
+              ? {
+                  listStyle: paragraph.list.type,
+                  ...(paragraph.list.first ? { start: "1" } : {}),
+                }
+              : { firstLineIndent: paragraph.kind === "paragraph" ? "22pt" : "0pt" }),
             bold: String(paragraph.kind !== "paragraph"),
             ...(paragraph.page_break_before === undefined ? {} : { pageBreakBefore: String(paragraph.page_break_before) }),
             ...(paragraph.kind !== "paragraph" ? { keepNext: "true", keepLines: "true" } : {}),
@@ -866,14 +929,20 @@ export async function authorOfficeArtifact(input: Operation) {
             elements: z.array(z.object({ type: z.enum(["paragraph", "table"]), path: z.string(), text: z.string() })),
           })
           .parse(readback.data)
+        const blocks = documentNativeBlocks(plan)
+        const paragraphReadback = new Map(
+          (await readOfficeDocumentParagraphs(native, output)).map((paragraph) => [paragraph.path, paragraph]),
+        )
         if (
           JSON.stringify(
             content.elements.map((element) =>
-              element.type === "table" ? { type: "table" } : { type: "paragraph", text: documentText(element.text) },
+              element.type === "table"
+                ? { type: "table" }
+                : { type: "paragraph", text: paragraphReadback.get(element.path)?.text },
             ),
           ) !==
           JSON.stringify(
-            plan.paragraphs.map((block) =>
+            blocks.map((block) =>
               block.kind === "table" ? { type: "table" } : { type: "paragraph", text: documentText(block.text) },
             ),
           )
@@ -882,15 +951,34 @@ export async function authorOfficeArtifact(input: Operation) {
             "Office document readback does not match the complete ordered block plan",
             { plan: plan.paragraphs, actual: content },
           )
-        const paragraphReadback = plan.paragraphs.some(
-          (block) => block.kind !== "table" && block.page_break_before !== undefined,
-        )
-          ? new Map((await readOfficeDocumentParagraphs(native, output)).map((paragraph) => [paragraph.path, paragraph]))
-          : undefined
-        for (const [index, block] of plan.paragraphs.entries()) {
+        const listGroups = new Map<number, string>()
+        for (const [index, block] of blocks.entries()) {
           if (block.kind !== "table") {
+            const actual = paragraphReadback.get(content.elements[index]!.path)!
+            if (block.list) {
+              const numbering = actual.numbering
+              const expected =
+                block.list.type === "numbered"
+                  ? { format: "decimal", style: "ordered" }
+                  : { format: "bullet", style: "bullet" }
+              if (
+                !numbering ||
+                !/^[1-9][0-9]*$/.test(numbering.numId) ||
+                numbering.level !== "0" ||
+                numbering.format !== expected.format ||
+                numbering.style !== expected.style ||
+                numbering.start !== 1 ||
+                (block.list.first
+                  ? [...listGroups.values()].includes(numbering.numId)
+                  : listGroups.get(block.list.group) !== numbering.numId)
+              )
+                throw new WorkArtifactRuntimeError(
+                  `Office document native list differs from the typed group at block ${index + 1}`,
+                  { path: actual.path, expected, group: block.list, actual: numbering },
+                )
+              listGroups.set(block.list.group, numbering.numId)
+            }
             if (block.page_break_before !== undefined) {
-              const actual = paragraphReadback!.get(content.elements[index]!.path)
               if (!actual || actual.pageBreakBefore !== block.page_break_before)
                 throw new WorkArtifactRuntimeError(
                   `Office document paragraph pagination differs from the typed plan at block ${index + 1}`,

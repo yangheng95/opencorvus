@@ -2,6 +2,72 @@ import { expect, test } from "bun:test"
 import { AuthorOfficeDocumentInput } from "../../src/work-artifact/office-document"
 import { OFFICE_DOCUMENT_PLAN_LIMITS } from "../../src/work-artifact/profile-registry"
 
+test("native list groups preserve ordered literal items alongside text and tables", () => {
+  const paragraphs = [
+    { kind: "title", text: "接手步骤" },
+    { kind: "list", list_type: "numbered", items: ["1. 原文编号\n第二行\t制表符\\原文", "保留-4.85与0.00"] },
+    { kind: "table", columns: ["原始编号"], rows: [["001"]] },
+    { kind: "list", list_type: "numbered", items: ["第二组从1起"] },
+    { kind: "list", list_type: "bullet", items: ["待核对事项"] },
+  ]
+  expect(
+    AuthorOfficeDocumentInput.parse({
+      profile: "office.document@1",
+      filename: "接手步骤.docx",
+      paragraphs,
+    }),
+  ).toEqual({ profile: "office.document@1", filename: "接手步骤.docx", locale: "en-US", paragraphs })
+})
+
+test("list items share the existing 60 native block budget with text and tables", () => {
+  const input = (items: number) => ({
+    profile: "office.document@1",
+    filename: "接手步骤.docx",
+    paragraphs: [
+      { kind: "heading", text: "步骤" },
+      { kind: "list", list_type: "numbered", items: Array.from({ length: items }, (_, index) => `核对${index + 1}`) },
+      { kind: "table", columns: ["记录"], rows: [["001"]] },
+    ],
+  })
+  expect(AuthorOfficeDocumentInput.parse(input(58)).paragraphs[1]).toMatchObject({
+    kind: "list",
+    items: Array.from({ length: 58 }, (_, index) => `核对${index + 1}`),
+  })
+  expect(AuthorOfficeDocumentInput.safeParse(input(59))).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "custom",
+          path: ["paragraphs"],
+          message: "document exceeds 60 native blocks including list items",
+        },
+      ],
+    },
+  })
+})
+
+test("an empty native group identifies its required item contract", () => {
+  expect(
+    AuthorOfficeDocumentInput.safeParse({
+      profile: "office.document@1",
+      filename: "接手步骤.docx",
+      paragraphs: [{ kind: "list", list_type: "bullet", items: [] }],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        {
+          code: "too_small",
+          minimum: 1,
+          path: ["paragraphs", 0, "items"],
+        },
+      ],
+    },
+  })
+})
+
 test("native document widths preserve a complete grid in twips alongside literal cells", () => {
   const paragraphs = [{
     kind: "table", columns: ["检查项", "操作依据", "完成记录"],

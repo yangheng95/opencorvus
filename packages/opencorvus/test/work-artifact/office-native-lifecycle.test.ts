@@ -792,6 +792,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           } else {
             const document = data as {
               elements: Array<{ type: string; text: string }>
+              paragraphs: Array<{
+                text: string
+                numbering?: { numId: string; level: string; format: string; style: string; start: number }
+              }>
               tables: Array<{
                 columns: number
                 columnWidthsTwips: number[]
@@ -807,11 +811,48 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               "换行首行\v第二行\v\v第三行\t制表符\v",
             ])
             expect(document.elements.slice(6).map((element) => ({ type: element.type, text: element.text }))).toEqual([
+              { type: "paragraph", text: "第一组原生核对步骤" },
+              { type: "paragraph", text: "1. 核对原始编号与金额。" },
+              { type: "paragraph", text: "2. 1. 原文字面前缀\v第二行\t制表符\\原文" },
+              { type: "paragraph", text: "第二组独立编号步骤" },
+              { type: "paragraph", text: "1. 保留原始单据。" },
+              { type: "paragraph", text: "2. 交接完成记录留空。" },
+              { type: "paragraph", text: "• 退款保留负号。" },
+              { type: "paragraph", text: "• 免费样品保留0.00。" },
               { type: "paragraph", text: "原生单元格核对" },
               { type: "table", text: "[Table: 4 rows]" },
               { type: "paragraph", text: "两表之间的原始正文。" },
               { type: "table", text: "[Table: 3 rows]" },
               { type: "paragraph", text: "表后原始内容完整结束。" },
+            ])
+            const listParagraphs = document.paragraphs.filter((paragraph) => paragraph.numbering)
+            expect(listParagraphs.map((paragraph) => paragraph.text)).toEqual([
+              "核对原始编号与金额。",
+              "1. 原文字面前缀\n第二行\t制表符\\原文",
+              "保留原始单据。",
+              "交接完成记录留空。",
+              "退款保留负号。",
+              "免费样品保留0.00。",
+            ])
+            const groupIDs = [0, 2, 4].map((index) => listParagraphs[index]!.numbering!.numId)
+            expect(new Set(groupIDs).size).toBe(3)
+            expect(listParagraphs.map((paragraph) => paragraph.numbering)).toEqual([
+              ...[0, 1].flatMap((group) =>
+                Array.from({ length: 2 }, () => ({
+                  numId: groupIDs[group],
+                  level: "0",
+                  format: "decimal",
+                  style: "ordered",
+                  start: 1,
+                })),
+              ),
+              ...Array.from({ length: 2 }, () => ({
+                numId: groupIDs[2],
+                level: "0",
+                format: "bullet",
+                style: "bullet",
+                start: 1,
+              })),
             ])
             expect(document.tables.map((table) => ({ columns: table.columns, rows: table.rows }))).toEqual([
               {
@@ -851,6 +892,17 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(paragraphs[5]!.match(/<w:tab\s*\/>/g)?.length).toBe(1)
               expect(xml.match(/<w:tbl\b/g)?.length).toBe(2)
               expect(xml.match(/<w:tblHeader\s*\/>/g)?.length).toBe(2)
+              const numbered = paragraphs.filter((paragraph) => /<w:numPr>/.test(paragraph))
+              expect(numbered.length).toBe(6)
+              expect(numbered.map((paragraph) => paragraph.match(/<w:numId w:val="([0-9]+)"/)![1])).toEqual(
+                groupIDs.flatMap((id) => [id, id]),
+              )
+              for (const paragraph of numbered) expect(paragraph).toMatch(/<w:ilvl w:val="0"\s*\/>/)
+              const numbering = await entries.find((entry) => entry.filename === "word/numbering.xml")!.getData!(
+                new TextWriter(),
+              )
+              expect(numbering.match(/<w:numFmt w:val="decimal"\s*\/>/g)!.length).toBeGreaterThanOrEqual(2)
+              expect(numbering.match(/<w:numFmt w:val="bullet"\s*\/>/g)!.length).toBeGreaterThanOrEqual(1)
             } finally {
               await zip.close()
             }

@@ -1,10 +1,18 @@
 # Qualified office.document@1 profile
 
 Create a new editable DOCX from `filename`, `locale`, and 1–60 ordered
-entries in `paragraphs`. A text entry has `kind` (`title`, `heading`, `paragraph`) and plain
+actual blocks in `paragraphs`, counting each list item as one block. A text entry has `kind` (`title`, `heading`, `paragraph`) and plain
 `text`. A native editable table block has `kind: "table"`, nonempty `columns`
 for its header, and rectangular `rows` of literal text cells. Entries appear in
 their supplied order. Use the user's language and requested filename.
+For a native single-level list, use `{kind: "list", list_type: "numbered" | "bullet",
+items: ["First literal item", "Second literal item"]}`. Each group is independent;
+every numbered group starts at 1 and Word maintains its numbering when items are
+inserted. Use headings or paragraphs between groups as needed. Supply item text
+without adding display numbers or bullet symbols. Preserve a genuine numeric
+prefix when it is part of the source text. Lists share the same 60 actual-block
+budget with paragraphs and tables; nested lists and custom starts are outside
+this profile. Native indentation controls the number/bullet and item text.
 Line endings within one entry become soft line breaks in that same paragraph;
 LF, CRLF and CR are accepted. Tabs and literal backslashes stay as authored.
 Use separate text blocks for separate paragraphs. The same line-ending, tab
@@ -34,7 +42,12 @@ Omit it for ordinary flow; explicit `false` keeps that property off. Setting
 `true` on the first block creates a leading blank page in the qualified preview,
 so put section starts after existing content when a cover is already page one.
 Inspect returns actual paragraph paths, original text and native
-`pageBreakBefore` values alongside the original elements and tables. Verify
+`pageBreakBefore` values alongside the original elements and tables. Native list
+paragraphs also expose `numbering` with actual `numId`, `level`, `format`, `style`
+and `start`. `paragraphs.text` is the original authored text; `elements.text`
+includes native display numbers or bullets. Check group identity, level 0,
+decimal/ordered or bullet/bullet and start 1 without stripping prefixes from
+source text. Verify
 every physical page after validation; a declared break alone does not prove the
 requested page count, readable layout or Microsoft Word client fidelity.
 For a new version based on existing content, read the original and author its

@@ -3986,6 +3986,11 @@ read projection of the exact producing display Part's completed Tool outcome.
 The successful `work_artifact_deliver` result's `artifactID` identifies the
 already-published inline delivery card, with its editable original download and
 format-specific review; DOCX/XLSX include the derived PDF on that same card.
+Qualified DOCX list groups remain native editable single-level numbered or
+bullet paragraphs. Each numbered group starts at 1; source numbering properties
+maintain its sequence. The existing source-derived paginated PDF shows those
+same groups. Inspect distinguishes authored paragraph text from native display
+numbers and bullets; the panel does not construct a second list representation.
 Qualified XLSX column, line and scatter charts remain editable native drawings bound to the
 workbook's own cells. Their complete source-derived sheet rendering appears in
 the existing PDF preview; the panel does not recreate a second chart or dataset.

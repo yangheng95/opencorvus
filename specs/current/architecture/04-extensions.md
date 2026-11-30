@@ -740,7 +740,7 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   唯一原生检查器与实际新渲染仍确定可交付的排版结果。
   不再维护独立SVG/Pango文字光栅器。三格式最终重渲染的完整、有序PNG必须与实际审阅收据
   逐项绑定相同规范引用及内容身份；变化时返回重新校验/审阅错误，不交付未经新审阅页图。
-  DOCX 通过当前唯一 paragraphs 有序条目计划写入 title/heading/paragraph/table；title/heading 明确写入原生 keepNext、
+  DOCX 通过当前唯一 paragraphs 有序条目计划写入 title/heading/paragraph/list/table；title/heading 明确写入原生 keepNext、
   keepLines，使标题与下段同页并保留标题自身行，普通正文允许自然跨页。
   文字条目可选page_break_before布尔值沿唯一作者直接写原生pageBreakBefore；
   明确起页使用现OfficeCLI HTML与Paged.js，不靠换行填充或另一分页实现。
@@ -752,14 +752,19 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   原生读回解码为LF后仍逐段完整核对；TAB、字面反斜杠与Unicode原文保留，不靠模型拆段重试。
   table 的 columns 为重复表头，rows 为矩形字面字符串单元格，保留作者的金额精度和前导零；
   每行写入原生 cantSplit，单元格通过原生段落写入，首行加粗/淡底。表格可跨页，行保持完整。
-  profile registry 统一限定60块、每表8列/40数据行、全篇480格（含表头）、每格2000字符。
+  list块声明list_type:numbered|bullet及非空items原文字串，单层独立分组；唯一作者展开为原生段落，
+  每组首项listStyle/start1、后续原生续号。编号组各从1起，不暴露任意ID、层级或原生命令。
+  原生get /body同一helper保留numbering的numId/level/format/style/start；作者核对同组同ID、各组独立、
+  level0、decimal/ordered或bullet/bullet、start1。view elements为带显示序号的真实文本，
+  paragraphs为按真实path关联的作者原文；不剥除数字前缀或回退显示文本。表格/页属性按同一展开顺序验证。
+  profile registry 统一限定60实际块（列表每项占一块）、每表8列/40数据行、全篇480格（含表头）、每格2000字符。
   作者核对实际顶层块顺序，再用原生 get 深度3逐格读回段落文本、维度及表头/行标记；
   inspect 返回同一真实表格内容。复用现有包检查、校验、分页渲染、收据和交付重校验。
   DOCX 校验从同一源的原生表格读回取得 header/cantSplit，渲染前核对表/行数量并投影为
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@19；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@20；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，

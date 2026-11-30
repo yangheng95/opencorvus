@@ -1,0 +1,26 @@
+[
+  {
+    "name": "native-list",
+    "part": "text",
+    "exit": 0,
+    "stdoutBytes": 2164
+  },
+  {
+    "name": "native-list",
+    "part": "body",
+    "exit": 0,
+    "stdoutBytes": 12406
+  },
+  {
+    "name": "native-list-insert",
+    "part": "text",
+    "exit": 0,
+    "stdoutBytes": 2746
+  },
+  {
+    "name": "native-list-insert",
+    "part": "body",
+    "exit": 0,
+    "stdoutBytes": 15982
+  }
+]

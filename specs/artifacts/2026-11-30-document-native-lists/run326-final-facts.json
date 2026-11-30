@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "label": "run326",
+  "artifactID": "art_g0VcQaiDs00j7T0y4vUN",
+  "messages": 108,
+  "priorPrefixExact": 96,
+  "completedTools": 10,
+  "source": {
+    "sha": "52547c968a8905c6c8530f8feb0713a74ad1eab41b322da3be5f5003b262fe6f",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/52547c968a8905c6c8530f8feb0713a74ad1eab41b322da3be5f5003b262fe6f.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 8684,
+    "filename": "南仓接手核对步骤.docx"
+  },
+  "preview": {
+    "sha": "3efe09b93779f09bcfb20659deb7ed76316e33a82c4c54749fbbc2af50bf24bd",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/3efe09b93779f09bcfb20659deb7ed76316e33a82c4c54749fbbc2af50bf24bd.pdf",
+    "mime": "application/pdf",
+    "size": 130276,
+    "filename": "南仓接手核对步骤-preview.pdf"
+  },
+  "renders": [
+    {
+      "page": 1,
+      "sha": "cb664843ae6afc8cef6bd3f24d78229b44ecc1b442fc8f4d1a0a39a4ad9d2b67",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/cb664843ae6afc8cef6bd3f24d78229b44ecc1b442fc8f4d1a0a39a4ad9d2b67.png",
+      "mime": "image/png",
+      "size": 78880,
+      "filename": "docx-page-1.png"
+    },
+    {
+      "page": 2,
+      "sha": "a2c824ab328284a03b6cc0b1cc89681ddb0266d39106e99c3963416df0a44329",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/a2c824ab328284a03b6cc0b1cc89681ddb0266d39106e99c3963416df0a44329.png",
+      "mime": "image/png",
+      "size": 86611,
+      "filename": "docx-page-2.png"
+    },
+    {
+      "page": 3,
+      "sha": "d0f7f760646817a066a38aef54f1da8d7eaab02938736537ae97f45f68ebb485",
+      "url": "/attachment/prj_he6efZFwavshsL4BEGOG/d0f7f760646817a066a38aef54f1da8d7eaab02938736537ae97f45f68ebb485.png",
+      "mime": "image/png",
+      "size": 141463,
+      "filename": "docx-page-3.png"
+    }
+  ],
+  "nativeListParagraphs": [],
+  "pdfPages": 3,
+  "canonicalResources": 67,
+  "nativeDownloads": 40,
+  "memory": {
+    "revision": 15,
+    "tokenCount": 5982,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 15,
+  "memoryRows": 36,
+  "newModelMemoryFiles": [],
+  "unchangedOtherMemoryRows": 34,
+  "streams": 15
+}

@@ -1,0 +1,18 @@
+import fs from'node:fs/promises'
+import path from'node:path'
+import{bootstrapIsolatedTestRuntime,applyIsolatedTestUserEnvironment}from'D:/myhexin-local/opencorvus/packages/util/src/test-runtime-environment.ts'
+import{prepareTestProcessSupervisor}from'D:/myhexin-local/opencorvus/packages/opencorvus/script/prepare-test-process-supervisor.ts'
+const supervisor=prepareTestProcessSupervisor();const isolated=await bootstrapIsolatedTestRuntime('runner');applyIsolatedTestUserEnvironment(isolated)
+if(supervisor)process.env.OPENCORVUS_PROCESS_SUPERVISOR=supervisor
+const{Process}=await import('D:/myhexin-local/opencorvus/packages/opencorvus/src/util/process.ts')
+const{prepareWorkArtifactRuntimeEnvironment,defaultWorkArtifactPresentationDependencies}=await import('D:/myhexin-local/opencorvus/packages/opencorvus/src/work-artifact/presentation.ts')
+const{renderOfficeHtml}=await import('D:/myhexin-local/opencorvus/packages/opencorvus/src/work-artifact/office-html-render.ts')
+const scratch=import.meta.dir;const cwd=path.join(scratch,'native-list-insert');await fs.mkdir(cwd);const original=await fs.readFile(path.join(scratch,'native-list-probe/native-list.docx'));const source=path.join(cwd,'native-list-insert.docx');await fs.writeFile(source,original)
+const executable=await defaultWorkArtifactPresentationDependencies.officeCliPath();const env=await prepareWorkArtifactRuntimeEnvironment(cwd);const receipts:Array<Record<string,unknown>>=[]
+async function run(name:string,args:string[]){const result=await Process.runHost([executable,...args],{cwd,env,owner:'document-native-list-insert-investigation',inactivityTimeoutMs:60000,maxOutputBytes:4*1024*1024,nothrow:true});await fs.writeFile(path.join(scratch,name+(name.endsWith('html')?'.html':'.json')),result.stdout);receipts.push({name,exitCode:result.code,stdoutBytes:result.stdout.byteLength,stderrBytes:result.stderr.byteLength});await fs.writeFile(path.join(scratch,'native-list-insert-receipts.json'),JSON.stringify(receipts,null,2)+'\n');if(result.code!==0)throw Error(name+' exit '+result.code);return result}
+await run('native-list-insert-add',['add',source,'/body','--type','p','--index','4','--prop','text=新增核对步骤（原生插入验证）','--prop','numId=1','--prop','numLevel=0','--prop','size=11pt','--json'])
+const batch=path.join(cwd,'batch.json');await fs.writeFile(batch,JSON.stringify([{command:'add',parent:'/body',type:'p',props:{text:'另一组项目符号',bold:'true',size:'14pt'}},{command:'add',parent:'/body',type:'p',props:{text:'新的资料核对点一',listStyle:'bullet',start:'1',size:'11pt'}},{command:'add',parent:'/body',type:'p',props:{text:'新的资料核对点二',listStyle:'bullet',size:'11pt'}}]));await run('native-list-insert-more',['batch',source,'--input',batch,'--stop-on-error','--json'])
+await run('native-list-insert-paragraphs',['query',source,'paragraph[numid]','--json']);await run('native-list-insert-numbering',['get',source,'/numbering','--depth','3','--json']);await run('native-list-insert-validate',['validate',source,'--json']);const html=await run('native-list-insert-html',['view',source,'html'])
+const rendered=await renderOfficeHtml({html:html.stdout.toString(),directory:cwd,format:'docx',documentTables:[],executionAuthority:{kind:'host',cwd},abort:new AbortController().signal,timeoutMs:120000,maxBytes:80*1024*1024,maxUnits:4})
+if(!original.equals(await fs.readFile(path.join(scratch,'native-list-probe/native-list.docx'))))throw Error('Original native source changed')
+await fs.writeFile(path.join(scratch,'native-list-insert-render.json'),JSON.stringify(rendered,null,2)+'\n');console.log(JSON.stringify({status:'inserted_actual_native_list',nativeCommands:receipts.length,sourceBytes:(await fs.stat(source)).size,originalSourceBytes:original.length,originalSource:'exact unchanged',rendered}))

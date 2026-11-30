@@ -95,6 +95,11 @@ export async function runPackagedWorkArtifactAcceptance(input: {
               { kind: "paragraph", text: "计划36小时，实际25小时，差值−11小时。" },
               { kind: "paragraph", text: "来源 sales.csv，净金额35.60；退款金额-2.05。" },
               { kind: "paragraph", text: "换行首行\n第二行\r\n\r第三行\t制表符\n" },
+              { kind: "heading", text: "第一组原生核对步骤" },
+              { kind: "list", list_type: "numbered", items: ["核对原始编号与金额。", "1. 原文字面前缀\n第二行\t制表符\\原文"] },
+              { kind: "heading", text: "第二组独立编号步骤" },
+              { kind: "list", list_type: "numbered", items: ["保留原始单据。", "交接完成记录留空。"] },
+              { kind: "list", list_type: "bullet", items: ["退款保留负号。", "免费样品保留0.00。"] },
               { kind: "heading", text: "原生单元格核对", page_break_before: true },
               {
                 kind: "table",

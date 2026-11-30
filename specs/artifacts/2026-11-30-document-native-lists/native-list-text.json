@@ -1,0 +1,68 @@
+{
+  "success": true,
+  "data": {
+    "totalElements": 13,
+    "elements": [
+      {
+        "path": "/body/p[@paraId=00100000]",
+        "type": "paragraph",
+        "text": "南仓接手核对步骤（原生列表调查）"
+      },
+      {
+        "path": "/body/p[@paraId=00100002]",
+        "type": "paragraph",
+        "text": "第一组：事件核对"
+      },
+      {
+        "path": "/body/p[@paraId=00100004]",
+        "type": "paragraph",
+        "text": "1. 核对四条原始带时区时间戳，保留+14:00、-05:00和-12:00偏移。"
+      },
+      {
+        "path": "/body/p[@paraId=00100006]",
+        "type": "paragraph",
+        "text": "2. 按实际UTC顺序核对R02、R04、R03、R01。"
+      },
+      {
+        "path": "/body/p[@paraId=00100008]",
+        "type": "paragraph",
+        "text": "3. 逐项核对-2.50、8.00、0.00、12.50，金额与编号一一对应。"
+      },
+      {
+        "path": "/body/p[@paraId=0010000A]",
+        "type": "paragraph",
+        "text": "4. 保留原始文件顺序；此项包含软换行\u000B第二行保留说明\t及制表符。"
+      },
+      {
+        "path": "/body/p[@paraId=0010000C]",
+        "type": "paragraph",
+        "text": "第二组：交接事项（独立起号）"
+      },
+      {
+        "path": "/body/p[@paraId=0010000E]",
+        "type": "paragraph",
+        "text": "1. 由李青核对样品领取登记，完成记录留空。"
+      },
+      {
+        "path": "/body/p[@paraId=00100010]",
+        "type": "paragraph",
+        "text": "2. 逐项核对原始单据编号，不宣称业务核对已通过。"
+      },
+      {
+        "path": "/body/p[@paraId=00100012]",
+        "type": "paragraph",
+        "text": "资料与信息边界"
+      },
+      {
+        "path": "/body/p[@paraId=00100014]",
+        "type": "paragraph",
+        "text": "• 四笔净额18.00；不混入另一份records.csv。"
+      },
+      {
+        "path": "/body/p[@paraId=00100016]",
+        "type": "paragraph",
+        "text": "• 不推断币种、成本、利润或无记录期间的变化。"
+      }
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "events": [
+    {
+      "event": {
+        "occurrence_id": "bus-occurrence:ac7d6786-f0a7-4c34-bf90-8efd905f9287",
+        "event_type": "project.memory.organize.requested",
+        "time_created": 1796014520800
+      },
+      "receipts": [
+        {
+          "phase": "exact",
+          "subscriber_id": "project-memory.organizer",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "global",
+          "subscriber_id": "runtime-global:5c91eb3b-1e3a-4205-a9d3-d4e3a8a854f2:1",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "global",
+          "subscriber_id": "runtime-global:5c91eb3b-1e3a-4205-a9d3-d4e3a8a854f2:2",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "global",
+          "subscriber_id": "runtime-global:5c91eb3b-1e3a-4205-a9d3-d4e3a8a854f2:3",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "global",
+          "subscriber_id": "runtime-global:5c91eb3b-1e3a-4205-a9d3-d4e3a8a854f2:4",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "global",
+          "subscriber_id": "runtime-global:5c91eb3b-1e3a-4205-a9d3-d4e3a8a854f2:5",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "wildcard",
+          "subscriber_id": "runtime:70920a6e-e0ab-442a-b5a4-8172c8f38b72:42",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "wildcard",
+          "subscriber_id": "runtime:70920a6e-e0ab-442a-b5a4-8172c8f38b72:44",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        },
+        {
+          "phase": "wildcard",
+          "subscriber_id": "scheduler.event-service",
+          "outcome": "succeeded",
+          "error": null,
+          "retry_at": null
+        }
+      ]
+    }
+  ],
+  "currentPending": {
+    "count": 1,
+    "exactActualUserMessage": true,
+    "ownerKind": "conversation",
+    "sessionID": "ses_h948RauktNftkTwzBRQx"
+  },
+  "committedMemory": "exact revision15 content and coverage retained",
+  "lease": "released exact failed owner",
+  "unchangedOtherMemoryRows": 34,
+  "observedFailure": "candidate failed structural or safety validation; exact original candidate text unknown"
+}

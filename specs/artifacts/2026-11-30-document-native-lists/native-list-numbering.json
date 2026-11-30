@@ -1,0 +1,1850 @@
+{
+  "success": true,
+  "data": {
+    "matches": 1,
+    "results": [
+      {
+        "path": "/numbering",
+        "type": "numbering",
+        "preview": "<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"hybridMultilevel\" /><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"...",
+        "childCount": 6,
+        "format": {},
+        "children": [
+          {
+            "path": "/numbering/abstractNum[1]",
+            "type": "abstractNum",
+            "preview": "<w:abstractNum w:abstractNumId=\"0\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:multiLevelType w:val=\"hybridMultilevel\" /><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\" /><w:numFmt ...",
+            "childCount": 10,
+            "format": {
+              "abstractNumId": "0",
+              "multiLevelType": "hybridMultilevel"
+            },
+            "children": [
+              {
+                "path": "/numbering/abstractNum[1]/multiLevelType[1]",
+                "type": "multiLevelType",
+                "preview": "<w:multiLevelType w:val=\"hybridMultilevel\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "hybridMultilevel"
+                },
+                "children": []
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[1]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"0\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%1.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "0",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%1.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[1]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[1]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[1]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%1.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%1."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[1]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[1]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"720\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[2]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%2.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "1",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%2.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[2]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[2]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[2]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%2.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%2."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[2]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[2]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"1440\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[3]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%3.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "2",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%3.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[3]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[3]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[3]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%3.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%3."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[3]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[3]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2160\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[4]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"3\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%4.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "3",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%4.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[4]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[4]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[4]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%4.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%4."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[4]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[4]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2880\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[5]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"4\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%5.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "4",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%5.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[5]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[5]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[5]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%5.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%5."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[5]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[5]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"3600\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[6]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"5\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%6.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "5",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%6.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[6]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[6]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[6]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%6.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%6."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[6]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[6]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"4320\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[7]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"6\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%7.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "6",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%7.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[7]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[7]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[7]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%7.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%7."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[7]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[7]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5040\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[8]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"7\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%8.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "7",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%8.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[8]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[8]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[8]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%8.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%8."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[8]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[8]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5760\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[1]/lvl[9]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"8\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%9.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "8",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%9.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[9]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[9]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[9]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%9.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%9."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[9]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[1]/lvl[9]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"6480\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "path": "/numbering/abstractNum[2]",
+            "type": "abstractNum",
+            "preview": "<w:abstractNum w:abstractNumId=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:multiLevelType w:val=\"hybridMultilevel\" /><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\" /><w:numFmt ...",
+            "childCount": 10,
+            "format": {
+              "abstractNumId": "1",
+              "multiLevelType": "hybridMultilevel"
+            },
+            "children": [
+              {
+                "path": "/numbering/abstractNum[2]/multiLevelType[1]",
+                "type": "multiLevelType",
+                "preview": "<w:multiLevelType w:val=\"hybridMultilevel\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "hybridMultilevel"
+                },
+                "children": []
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[1]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"0\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%1.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "0",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%1.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[1]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[1]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[1]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%1.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%1."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[1]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[1]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"720\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[2]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%2.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "1",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%2.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[2]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[2]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[2]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%2.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%2."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[2]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[2]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"1440\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[3]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%3.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "2",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%3.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[3]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[3]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[3]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%3.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%3."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[3]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[3]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2160\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[4]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"3\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%4.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "3",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%4.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[4]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[4]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[4]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%4.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%4."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[4]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[4]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2880\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[5]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"4\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%5.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "4",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%5.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[5]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[5]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[5]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%5.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%5."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[5]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[5]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"3600\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[6]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"5\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%6.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "5",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%6.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[6]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[6]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[6]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%6.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%6."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[6]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[6]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"4320\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[7]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"6\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"decimal\" /><w:lvlText w:val=\"%7.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "6",
+                  "start": "1",
+                  "numFmt": "decimal",
+                  "lvlText": "%7.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[7]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[7]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"decimal\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "decimal"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[7]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%7.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%7."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[7]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[7]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5040\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[8]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"7\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerLetter\" /><w:lvlText w:val=\"%8.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "7",
+                  "start": "1",
+                  "numFmt": "lowerLetter",
+                  "lvlText": "%8.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[8]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[8]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerLetter\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerLetter"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[8]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%8.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%8."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[8]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[8]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5760\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[2]/lvl[9]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"8\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"lowerRoman\" /><w:lvlText w:val=\"%9.\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "8",
+                  "start": "1",
+                  "numFmt": "lowerRoman",
+                  "lvlText": "%9.",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[9]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[9]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"lowerRoman\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "lowerRoman"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[9]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"%9.\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "%9."
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[9]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[2]/lvl[9]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"6480\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "path": "/numbering/abstractNum[3]",
+            "type": "abstractNum",
+            "preview": "<w:abstractNum w:abstractNumId=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:multiLevelType w:val=\"hybridMultilevel\" /><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\" /><w:numFmt ...",
+            "childCount": 10,
+            "format": {
+              "abstractNumId": "2",
+              "multiLevelType": "hybridMultilevel"
+            },
+            "children": [
+              {
+                "path": "/numbering/abstractNum[3]/multiLevelType[1]",
+                "type": "multiLevelType",
+                "preview": "<w:multiLevelType w:val=\"hybridMultilevel\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "hybridMultilevel"
+                },
+                "children": []
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[1]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"0\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"•\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "0",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "•",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[1]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[1]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[1]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"•\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "•"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[1]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[1]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"720\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[2]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"◦\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "1",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "◦",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[2]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[2]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[2]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"◦\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "◦"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[2]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[2]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"1440\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[3]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"▪\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "2",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "▪",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[3]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[3]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[3]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"▪\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "▪"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[3]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[3]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2160\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[4]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"3\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"•\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "3",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "•",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[4]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[4]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[4]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"•\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "•"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[4]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[4]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"2880\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[5]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"4\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"◦\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "4",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "◦",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[5]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[5]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[5]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"◦\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "◦"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[5]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[5]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"3600\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[6]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"5\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"▪\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "5",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "▪",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[6]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[6]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[6]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"▪\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "▪"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[6]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[6]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"4320\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[7]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"6\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"•\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "6",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "•",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[7]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[7]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[7]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"•\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "•"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[7]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[7]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5040\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[8]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"7\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"◦\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "7",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "◦",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[8]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[8]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[8]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"◦\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "◦"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[8]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[8]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"5760\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "/numbering/abstractNum[3]/lvl[9]",
+                "type": "lvl",
+                "preview": "<w:lvl w:ilvl=\"8\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:start w:val=\"1\" /><w:numFmt w:val=\"bullet\" /><w:lvlText w:val=\"▪\" /><w:lvlJc w:val=\"left\" /><w:pPr><w:ind w:...",
+                "childCount": 5,
+                "format": {
+                  "ilvl": "8",
+                  "start": "1",
+                  "numFmt": "bullet",
+                  "lvlText": "▪",
+                  "lvlJc": "left"
+                },
+                "children": [
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[9]/start[1]",
+                    "type": "start",
+                    "preview": "<w:start w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[9]/numFmt[1]",
+                    "type": "numFmt",
+                    "preview": "<w:numFmt w:val=\"bullet\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "bullet"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[9]/lvlText[1]",
+                    "type": "lvlText",
+                    "preview": "<w:lvlText w:val=\"▪\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "▪"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[9]/lvlJc[1]",
+                    "type": "lvlJc",
+                    "preview": "<w:lvlJc w:val=\"left\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                    "childCount": 0,
+                    "format": {
+                      "val": "left"
+                    },
+                    "children": []
+                  },
+                  {
+                    "path": "/numbering/abstractNum[3]/lvl[9]/pPr[1]",
+                    "type": "pPr",
+                    "preview": "<w:pPr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:ind w:left=\"6480\" w:hanging=\"360\" /></w:pPr>",
+                    "childCount": 1,
+                    "format": {},
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "path": "/numbering/num[1]",
+            "type": "num",
+            "preview": "<w:num w:numId=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:abstractNumId w:val=\"0\" /></w:num>",
+            "childCount": 1,
+            "format": {
+              "numId": "1",
+              "abstractNumId": "0"
+            },
+            "children": [
+              {
+                "path": "/numbering/num[1]/abstractNumId[1]",
+                "type": "abstractNumId",
+                "preview": "<w:abstractNumId w:val=\"0\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "0"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/numbering/num[2]",
+            "type": "num",
+            "preview": "<w:num w:numId=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:abstractNumId w:val=\"1\" /></w:num>",
+            "childCount": 1,
+            "format": {
+              "numId": "2",
+              "abstractNumId": "1"
+            },
+            "children": [
+              {
+                "path": "/numbering/num[2]/abstractNumId[1]",
+                "type": "abstractNumId",
+                "preview": "<w:abstractNumId w:val=\"1\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "1"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "path": "/numbering/num[3]",
+            "type": "num",
+            "preview": "<w:num w:numId=\"3\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:abstractNumId w:val=\"2\" /></w:num>",
+            "childCount": 1,
+            "format": {
+              "numId": "3",
+              "abstractNumId": "2"
+            },
+            "children": [
+              {
+                "path": "/numbering/num[3]/abstractNumId[1]",
+                "type": "abstractNumId",
+                "preview": "<w:abstractNumId w:val=\"2\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />",
+                "childCount": 0,
+                "format": {
+                  "val": "2"
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

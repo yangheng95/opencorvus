@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "pages": [
+    {
+      "page": 1,
+      "physicalPoints": [
+        0.0,
+        0.0,
+        594.9599609375,
+        841.9199829101562
+      ],
+      "canonicalPixels": [
+        794,
+        1123
+      ],
+      "characters": 539
+    },
+    {
+      "page": 2,
+      "physicalPoints": [
+        0.0,
+        0.0,
+        594.9599609375,
+        841.9199829101562
+      ],
+      "canonicalPixels": [
+        794,
+        1124
+      ],
+      "characters": 494
+    },
+    {
+      "page": 3,
+      "physicalPoints": [
+        0.0,
+        0.0,
+        594.9599609375,
+        841.9199829101562
+      ],
+      "canonicalPixels": [
+        794,
+        1123
+      ],
+      "characters": 768
+    }
+  ],
+  "renderer": "157.0.8103.38; pagedjs@0.4.3; layout@2"
+}

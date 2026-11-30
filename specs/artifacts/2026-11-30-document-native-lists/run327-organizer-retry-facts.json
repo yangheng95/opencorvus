@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "originalExec": 68550,
+  "actualExit": 0,
+  "joinedChunk": "6f0056",
+  "httpStatus": 200,
+  "seconds": 122.42,
+  "result": {
+    "status": "idle",
+    "revision": 16,
+    "tokenCount": 5954,
+    "coveredOccurrenceIDs": [
+      "msg_52c0c426-98e1-486d-ad59-b2621e8ef2cb"
+    ]
+  },
+  "document": {
+    "revision": 16,
+    "tokenCount": 5954,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "recovery": "existing public organize endpoint; original pending occurrence consumed normally; no manual memory or queue mutation",
+  "firstFailure": "actual native invariant structural or safety validation; exact failed candidate content unknown"
+}

@@ -1,0 +1,448 @@
+{
+  "source": {
+    "sha": "ed8414445684c17de676e2ddc0f4e4b3d8413ea589a317f3a632c808eee303cd",
+    "url": "/attachment/prj_he6efZFwavshsL4BEGOG/ed8414445684c17de676e2ddc0f4e4b3d8413ea589a317f3a632c808eee303cd.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 8726,
+    "filename": "南仓接手核对步骤（原生编号）.docx"
+  },
+  "content": {
+    "success": true,
+    "data": {
+      "totalElements": 22,
+      "elements": [
+        {
+          "path": "/body/p[@paraId=00100000]",
+          "type": "paragraph",
+          "text": "南仓接手核对步骤（原生编号）"
+        },
+        {
+          "path": "/body/p[@paraId=00100002]",
+          "type": "paragraph",
+          "text": "交接负责人：李青。资料范围：仅 handoff.md 和 events-review.csv 中的四条事件 R01、R02、R03、R04。摘要：4笔／净额18.00；计算为12.50－2.50＋0.00＋8.00＝18.00，退款保留负号，零金额样品仍计一笔。不混入 records.csv。"
+        },
+        {
+          "path": "/body/p[@paraId=00100004]",
+          "type": "paragraph",
+          "text": "四事件原始资料与UTC对照"
+        },
+        {
+          "path": "/body/tbl[1]",
+          "type": "table",
+          "text": "[Table: 5 rows]"
+        },
+        {
+          "path": "/body/p[@paraId=00100042]",
+          "type": "paragraph",
+          "text": "上表按 events-review.csv 第2–5行原序保留全部记录。UTC为根据各条原始偏移换算的对照值，不替代原始时间戳。负责人及交接检查点依据 handoff.md 第3–4行。"
+        },
+        {
+          "path": "/body/p[@paraId=00100044]",
+          "type": "paragraph",
+          "text": "第一组｜事件资料核对步骤"
+        },
+        {
+          "path": "/body/p[@paraId=00100046]",
+          "type": "paragraph",
+          "text": "1. 核对原始记录：逐行对照四个编号、类型、金额和完整带时区时间戳，确认四条均在；不补值、不按编号去重，不覆盖原输入。"
+        },
+        {
+          "path": "/body/p[@paraId=00100048]",
+          "type": "paragraph",
+          "text": "2. 核对原始时区与UTC换算：UTC＝原时间减去时区偏移。R01的-05:00加5小时，R02的+14:00减14小时，R03的Z已为UTC，R04的-12:00加12小时；逐项核对上表换算结果。"
+        },
+        {
+          "path": "/body/p[@paraId=0010004A]",
+          "type": "paragraph",
+          "text": "3. 核对UTC先后：确认 R02（2026-11-28T11:00:00Z）→ R04（2026-11-28T11:30:00Z）→ R03（2026-11-28T18:00:00Z）→ R01（2026-11-29T04:30:00Z）。不得按本地钟面或原时间戳文本排列；核对顺序不覆盖原序。"
+        },
+        {
+          "path": "/body/p[@paraId=0010004C]",
+          "type": "paragraph",
+          "text": "4. 核对编号与金额对应：R01为12.50、R02为-2.50、R03为0.00、R04为8.00。独立计数并复加，预期4笔／净额18.00；退款负数和零金额样品均保留，不将净额解释为利润。"
+        },
+        {
+          "path": "/body/p[@paraId=0010004E]",
+          "type": "paragraph",
+          "text": "5. 填写执行人、核对时间、证据位置、差异及处理记录。存在不一致时先保留原值与差异，不凭推测更正；完成资料复核不等于业务审批通过。"
+        },
+        {
+          "path": "/body/p[@paraId=00100050]",
+          "type": "paragraph",
+          "text": "第二组｜交接待办核对步骤"
+        },
+        {
+          "path": "/body/p[@paraId=00100052]",
+          "type": "paragraph",
+          "text": "1. 落实样品领取登记：交接负责人李青，实际执行人待确认。调取样品领取登记并与R03免费样品事件对照，记录实际凭据位置、对应情况及差异。两份来源未提供领取登记明细，不补写领取人或领取结果。"
+        },
+        {
+          "path": "/body/p[@paraId=00100054]",
+          "type": "paragraph",
+          "text": "2. 落实原始单据编号逐项核对：为R01、R02、R03、R04分别查找原始单据，逐项记录实际单据编号、证据位置及与事件的对应情况。事件记录编号不能直接视为已验证的原始单据编号。负责人保留李青，执行人待确认。"
+        },
+        {
+          "path": "/body/p[@paraId=00100056]",
+          "type": "paragraph",
+          "text": "3. 保留待完成记录：将缺失资料、执行人、执行时间、检查结果及后续处理写入下表。资料或核对未完成时保留待完成状态；实际完成后再填写证据及负责人确认情况，不以本文件代替真实业务审批。"
+        },
+        {
+          "path": "/body/p[@paraId=00100058]",
+          "type": "paragraph",
+          "text": "负责人及待完成记录"
+        },
+        {
+          "path": "/body/tbl[2]",
+          "type": "table",
+          "text": "[Table: 7 rows]"
+        },
+        {
+          "path": "/body/p[@paraId=001000AE]",
+          "type": "paragraph",
+          "text": "资料与信息边界"
+        },
+        {
+          "path": "/body/p[@paraId=001000B0]",
+          "type": "paragraph",
+          "text": "• handoff.md 第5行未给出业务日期、币种或成本；不以事件时间代替业务日期，不推定币种、成本、利润或业务因果。"
+        },
+        {
+          "path": "/body/p[@paraId=001000B2]",
+          "type": "paragraph",
+          "text": "• “待完成”是本次接手安排的记录状态；不表示来源证明检查已完成或业务审批已通过。"
+        },
+        {
+          "path": "/body/p[@paraId=001000B4]",
+          "type": "paragraph",
+          "text": "• 本版使用两组独立的Word原生自动编号及原生项目符号；正文和表格可编辑。原输入、旧文件、作品和消息保持不变。"
+        }
+      ],
+      "tables": [
+        {
+          "path": "/body/tbl[1]",
+          "columns": 4,
+          "columnWidthsTwips": [
+            1700,
+            850,
+            3200,
+            2850
+          ],
+          "rows": [
+            {
+              "header": true,
+              "keepTogether": true,
+              "cells": [
+                "原始编号／类型",
+                "金额",
+                "原始带时区时间戳",
+                "换算UTC"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "R01／普通订单",
+                "12.50",
+                "2026-11-28T23:30:00-05:00",
+                "2026-11-29T04:30:00Z"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "R02／退款",
+                "-2.50",
+                "2026-11-29T01:00:00+14:00",
+                "2026-11-28T11:00:00Z"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "R03／免费样品",
+                "0.00",
+                "2026-11-28T18:00:00Z",
+                "2026-11-28T18:00:00Z"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "R04／普通订单",
+                "8.00",
+                "2026-11-27T23:30:00-12:00",
+                "2026-11-28T11:30:00Z"
+              ]
+            }
+          ]
+        },
+        {
+          "path": "/body/tbl[2]",
+          "columns": 4,
+          "columnWidthsTwips": [
+            2100,
+            1800,
+            900,
+            3800
+          ],
+          "rows": [
+            {
+              "header": true,
+              "keepTogether": true,
+              "cells": [
+                "核对事项",
+                "负责人／执行人",
+                "状态",
+                "待填写记录"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "事件资料核对",
+                "李青／待确认",
+                "待完成",
+                "执行人、时间、证据位置、差异及处理：待填写"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "样品领取登记（R03）",
+                "李青／待确认",
+                "待完成",
+                "领取登记凭据、对应情况、差异：待填写"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "原始单据核对（R01）",
+                "李青／待确认",
+                "待完成",
+                "实际单据编号、证据位置、结果：待填写"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "原始单据核对（R02）",
+                "李青／待确认",
+                "待完成",
+                "实际单据编号、证据位置、结果：待填写"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "原始单据核对（R03）",
+                "李青／待确认",
+                "待完成",
+                "实际单据编号、证据位置、结果：待填写"
+              ]
+            },
+            {
+              "header": false,
+              "keepTogether": true,
+              "cells": [
+                "原始单据核对（R04）",
+                "李青／待确认",
+                "待完成",
+                "实际单据编号、证据位置、结果：待填写"
+              ]
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        {
+          "path": "/body/p[@paraId=00100000]",
+          "text": "南仓接手核对步骤（原生编号）",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=00100002]",
+          "text": "交接负责人：李青。资料范围：仅 handoff.md 和 events-review.csv 中的四条事件 R01、R02、R03、R04。摘要：4笔／净额18.00；计算为12.50－2.50＋0.00＋8.00＝18.00，退款保留负号，零金额样品仍计一笔。不混入 records.csv。",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=00100004]",
+          "text": "四事件原始资料与UTC对照",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=00100042]",
+          "text": "上表按 events-review.csv 第2–5行原序保留全部记录。UTC为根据各条原始偏移换算的对照值，不替代原始时间戳。负责人及交接检查点依据 handoff.md 第3–4行。",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=00100044]",
+          "text": "第一组｜事件资料核对步骤",
+          "pageBreakBefore": true
+        },
+        {
+          "path": "/body/p[@paraId=00100046]",
+          "text": "核对原始记录：逐行对照四个编号、类型、金额和完整带时区时间戳，确认四条均在；不补值、不按编号去重，不覆盖原输入。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "1",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=00100048]",
+          "text": "核对原始时区与UTC换算：UTC＝原时间减去时区偏移。R01的-05:00加5小时，R02的+14:00减14小时，R03的Z已为UTC，R04的-12:00加12小时；逐项核对上表换算结果。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "1",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=0010004A]",
+          "text": "核对UTC先后：确认 R02（2026-11-28T11:00:00Z）→ R04（2026-11-28T11:30:00Z）→ R03（2026-11-28T18:00:00Z）→ R01（2026-11-29T04:30:00Z）。不得按本地钟面或原时间戳文本排列；核对顺序不覆盖原序。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "1",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=0010004C]",
+          "text": "核对编号与金额对应：R01为12.50、R02为-2.50、R03为0.00、R04为8.00。独立计数并复加，预期4笔／净额18.00；退款负数和零金额样品均保留，不将净额解释为利润。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "1",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=0010004E]",
+          "text": "填写执行人、核对时间、证据位置、差异及处理记录。存在不一致时先保留原值与差异，不凭推测更正；完成资料复核不等于业务审批通过。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "1",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=00100050]",
+          "text": "第二组｜交接待办核对步骤",
+          "pageBreakBefore": true
+        },
+        {
+          "path": "/body/p[@paraId=00100052]",
+          "text": "落实样品领取登记：交接负责人李青，实际执行人待确认。调取样品领取登记并与R03免费样品事件对照，记录实际凭据位置、对应情况及差异。两份来源未提供领取登记明细，不补写领取人或领取结果。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "2",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=00100054]",
+          "text": "落实原始单据编号逐项核对：为R01、R02、R03、R04分别查找原始单据，逐项记录实际单据编号、证据位置及与事件的对应情况。事件记录编号不能直接视为已验证的原始单据编号。负责人保留李青，执行人待确认。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "2",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=00100056]",
+          "text": "保留待完成记录：将缺失资料、执行人、执行时间、检查结果及后续处理写入下表。资料或核对未完成时保留待完成状态；实际完成后再填写证据及负责人确认情况，不以本文件代替真实业务审批。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "2",
+            "level": "0",
+            "format": "decimal",
+            "style": "ordered",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=00100058]",
+          "text": "负责人及待完成记录",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=001000AE]",
+          "text": "资料与信息边界",
+          "pageBreakBefore": false
+        },
+        {
+          "path": "/body/p[@paraId=001000B0]",
+          "text": "handoff.md 第5行未给出业务日期、币种或成本；不以事件时间代替业务日期，不推定币种、成本、利润或业务因果。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "3",
+            "level": "0",
+            "format": "bullet",
+            "style": "bullet",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=001000B2]",
+          "text": "“待完成”是本次接手安排的记录状态；不表示来源证明检查已完成或业务审批已通过。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "3",
+            "level": "0",
+            "format": "bullet",
+            "style": "bullet",
+            "start": 1
+          }
+        },
+        {
+          "path": "/body/p[@paraId=001000B4]",
+          "text": "本版使用两组独立的Word原生自动编号及原生项目符号；正文和表格可编辑。原输入、旧文件、作品和消息保持不变。",
+          "pageBreakBefore": false,
+          "numbering": {
+            "numId": "3",
+            "level": "0",
+            "format": "bullet",
+            "style": "bullet",
+            "start": 1
+          }
+        }
+      ]
+    }
+  },
+  "inspection": {
+    "entryCount": 11,
+    "uncompressedBytes": 37254
+  },
+  "profile": "office.document@1",
+  "next": "Validate this exact source URL before delivery."
+}

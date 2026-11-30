@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "runs": {
+    "run326": {
+      "originalExec": 48083,
+      "actualExit": 0,
+      "chunk": "3f4ce8"
+    },
+    "run327": {
+      "originalExec": 43172,
+      "actualExit": 0,
+      "chunk": "53e638"
+    }
+  },
+  "streamCounts": {
+    "run326": 15,
+    "run327": 16
+  },
+  "allReaders": "exact Sol streaming200/settledEOF",
+  "pairedCredentialAndCatalogueCleanup": true,
+  "portsRetired": [
+    56579,
+    63321
+  ],
+  "tabsRetired": true,
+  "baselineMessages": 108,
+  "candidateMessages": 121,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "primaryFiles": 23,
+  "southOldRows": 123,
+  "nativeDownloads": 42,
+  "canonicalResources": 72,
+  "memoryRows": 36,
+  "southMemory": {
+    "revision": 16,
+    "tokenCount": 5954,
+    "status": "idle",
+    "pendingCount": 0,
+    "droppedPendingCount": 0
+  },
+  "coverage": 16,
+  "unchangedOtherMemoryRows": 34,
+  "northCapacityInbox": "original126 and two original pending occurrences retained/drop0/131coverage"
+}

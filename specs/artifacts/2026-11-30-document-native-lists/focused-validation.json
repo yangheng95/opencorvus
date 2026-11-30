@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "planTests": {
+    "docx": 11,
+    "docxAssertions": 15,
+    "xlsx": 127,
+    "xlsxAssertions": 141,
+    "actualExit": 0,
+    "chunk": "881104"
+  },
+  "nativeDocumentLifecycle": {
+    "originalExec": 55122,
+    "actualExit": 0,
+    "joinedChunk": "efad48",
+    "tests": 1,
+    "assertions": 88,
+    "nativeMilliseconds": 112453.62,
+    "runnerSeconds": 115.37
+  },
+  "typecheck": {
+    "originalExec": 94168,
+    "actualExit": 0,
+    "chunk": "7d20ad"
+  },
+  "profile": {
+    "schemaRevision": "work-artifact-office@20",
+    "chunk": "745537",
+    "actualExit": 0
+  },
+  "docs": {
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20,
+    "chunk": "7f14ef",
+    "actualExit": 0
+  },
+  "generatedSkill": {
+    "status": "passed",
+    "changedResources": [
+      "references/office-document.md"
+    ],
+    "canonicalSource": "exact",
+    "otherGeneratedLines": "exact"
+  },
+  "finalTypecheck": {
+    "originalExec": 37889,
+    "actualExit": 0,
+    "chunk": "041ffd"
+  },
+  "nativeProbe": {
+    "firstOriginalExec": 63514,
+    "firstActualExit": 1,
+    "firstJoin": "e46092",
+    "cause": "private caller omitted required documentTables:[]",
+    "correctedProductionRender": {
+      "receipt": "775193",
+      "actualExit": 0
+    },
+    "insertOriginalExec": 29863,
+    "insertJoin": "8965e0",
+    "insertActualExit": 0,
+    "rawReadbackReceipt": "4f7f8b",
+    "rawReadbackActualExit": 0
+  }
+}

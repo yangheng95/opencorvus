@@ -1,0 +1,293 @@
+{
+  "status": "passed",
+  "schemaRevision": "work-artifact-office@20",
+  "model": "openai/gpt-6.1-sol",
+  "streaming": true,
+  "resource": "references/office-document.md",
+  "actualSkillLines": 67,
+  "declarations": [
+    {
+      "request": 3,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 4,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 5,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 6,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 7,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 8,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 9,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 10,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 11,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 12,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 13,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    },
+    {
+      "request": 14,
+      "listTypes": [
+        "numbered",
+        "bullet"
+      ],
+      "items": {
+        "minItems": 1,
+        "maxItems": 60,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "kind",
+        "list_type",
+        "items"
+      ]
+    }
+  ],
+  "exactSkillResultRequests": [
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "generated": {
+    "status": "passed",
+    "changedResources": [
+      "references/office-document.md"
+    ],
+    "canonicalSource": "exact",
+    "otherGeneratedLines": "exact"
+  }
+}

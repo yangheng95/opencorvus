@@ -1,0 +1,38 @@
+[
+  {
+    "name": "native-list-insert-add",
+    "exitCode": 0,
+    "stdoutBytes": 130,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-list-insert-more",
+    "exitCode": 0,
+    "stdoutBytes": 570,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-list-insert-paragraphs",
+    "exitCode": 0,
+    "stdoutBytes": 17568,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-list-insert-numbering",
+    "exitCode": 0,
+    "stdoutBytes": 114286,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-list-insert-validate",
+    "exitCode": 0,
+    "stdoutBytes": 79,
+    "stderrBytes": 0
+  },
+  {
+    "name": "native-list-insert-html",
+    "exitCode": 0,
+    "stdoutBytes": 57448,
+    "stderrBytes": 0
+  }
+]

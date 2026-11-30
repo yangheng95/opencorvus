@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "files": [
+    {
+      "filename": "南仓接手核对步骤（原生编号）.docx",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓接手核对步骤（原生编号）.docx",
+      "bytes": 8726,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/ed8414445684c17de676e2ddc0f4e4b3d8413ea589a317f3a632c808eee303cd.docx"
+    },
+    {
+      "filename": "南仓接手核对步骤（原生编号）-preview.pdf",
+      "path": "C:\\Users\\hengu\\Downloads\\南仓接手核对步骤（原生编号）-preview.pdf",
+      "bytes": 120034,
+      "referenceUrl": "/attachment/prj_he6efZFwavshsL4BEGOG/e0ced14b8a6f5246865bc96e71a7b068114468be79f68277e4073fc51cdf05a5.pdf"
+    }
+  ],
+  "totalProtected": 42,
+  "identity": "actual clicked browser files equal canonical bytes"
+}
