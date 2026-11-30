@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "label": "run340",
+      "originalExec": 79323,
+      "join": "d176ce",
+      "actualExit": 0,
+      "port": 53672,
+      "tab": "241806351 retired",
+      "streams": 2
+    },
+    {
+      "label": "run341",
+      "originalExec": 89980,
+      "join": "b9252b",
+      "actualExit": 0,
+      "port": 50938,
+      "tab": "241806355 retired",
+      "streams": 2
+    },
+    {
+      "label": "run342",
+      "originalExec": 56500,
+      "join": "b38a0b",
+      "actualExit": 0,
+      "port": 65364,
+      "tab": "241806359 retired",
+      "streams": 2
+    }
+  ],
+  "exactModel": "openai/gpt-6.1-sol",
+  "streamTerminal": "all6 preflight streams200/EOF",
+  "newBusinessModelRequests": 0,
+  "originalActualBusinessTask": "run33920 messages/18 completed Tools, immutable original source, no prompt replay",
+  "pairedAuthAndCatalogCleanup": "passed for both",
+  "language": "zh-CN restored"
+}

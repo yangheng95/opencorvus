@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "actualResponses": [
+    {
+      "partID": "prt_g0VcS4JWP00OjMEgdVDn",
+      "messageID": "msg_g0VcS4GuZ00AkGzX2V4y",
+      "httpStatus": 200,
+      "status": "completed",
+      "canonicalPart": "exact original immutable full object",
+      "fileIndices": [
+        {
+          "fileIndex": 0,
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\reconcile.py",
+          "beforeCharacters": 3131,
+          "afterCharacters": 4485
+        },
+        {
+          "fileIndex": 1,
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\test_reconcile.py",
+          "beforeCharacters": 6382,
+          "afterCharacters": 8954
+        },
+        {
+          "fileIndex": 2,
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\README.md",
+          "beforeCharacters": 2114,
+          "afterCharacters": 2818
+        }
+      ]
+    },
+    {
+      "partID": "prt_g0VcS4VBi00JaTBviLao",
+      "messageID": "msg_g0VcS4Tee00ROeiZFFYZ",
+      "httpStatus": 200,
+      "status": "completed",
+      "canonicalPart": "exact original immutable full object",
+      "fileIndices": [
+        {
+          "fileIndex": 0,
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\test_reconcile.py",
+          "beforeCharacters": 8954,
+          "afterCharacters": 9753
+        }
+      ]
+    }
+  ],
+  "source": "real authorized production GET of original immutable Tool Parts; no mock and no current-file substitution"
+}

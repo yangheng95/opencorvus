@@ -1,0 +1,49 @@
+{
+  "status": "observed",
+  "patches": [
+    {
+      "partID": "prt_g0VcS4JWP00OjMEgdVDn",
+      "messageID": "msg_g0VcS4GuZ00AkGzX2V4y",
+      "status": "completed",
+      "finish": "tool-calls",
+      "toolParts": 1,
+      "files": [
+        {
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\reconcile.py",
+          "type": "update",
+          "beforeCharacters": 3131,
+          "afterCharacters": 4485
+        },
+        {
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\test_reconcile.py",
+          "type": "update",
+          "beforeCharacters": 6382,
+          "afterCharacters": 8954
+        },
+        {
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\README.md",
+          "type": "update",
+          "beforeCharacters": 2114,
+          "afterCharacters": 2818
+        }
+      ]
+    },
+    {
+      "partID": "prt_g0VcS4VBi00JaTBviLao",
+      "messageID": "msg_g0VcS4Tee00ROeiZFFYZ",
+      "status": "completed",
+      "finish": "tool-calls",
+      "toolParts": 1,
+      "files": [
+        {
+          "path": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\WSL程序原文 验收项目\\test_reconcile.py",
+          "type": "update",
+          "beforeCharacters": 8954,
+          "afterCharacters": 9753
+        }
+      ]
+    }
+  ],
+  "testEndpointsContinuous": true,
+  "subject": "immutable recorded versions; current disk is a separate final QA fixture"
+}

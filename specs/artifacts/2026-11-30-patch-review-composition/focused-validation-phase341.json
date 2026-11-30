@@ -1,0 +1,51 @@
+{
+  "status": "data checks passed",
+  "baseline": {
+    "call": "a89b66",
+    "actualExit": 1,
+    "tests": 8,
+    "pass": 1,
+    "fail": 7
+  },
+  "intermediate": {
+    "call": "8da979",
+    "actualExit": 1,
+    "tests": 8,
+    "pass": 5,
+    "fail": 3,
+    "cause": "original receipts still gathered from unsorted bucket; corrected using already fact-ordered deduplicated entries"
+  },
+  "accepted": {
+    "call": "e4fe3d",
+    "actualExit": 0,
+    "tests": 29,
+    "assertions": 62,
+    "files": [
+      "tool-update-composition12/25",
+      "recorded-tool-comparison14/33",
+      "diff-change-group-identity3/4"
+    ],
+    "kind": "pure data, immutable protocol reader and transport contracts; not UI automation"
+  },
+  "overlayTypes": {
+    "originalExec": 93442,
+    "join": "4a1306",
+    "actualExit": 0
+  },
+  "nodeVite": {
+    "originalExec": 85289,
+    "join": "de03ae",
+    "actualExit": 0,
+    "seconds": 68,
+    "asset": "main-CyEBy-Je.js",
+    "rendererPublicSurface": "1/1"
+  },
+  "docs": {
+    "call": "095f08",
+    "actualExit": 0,
+    "ops": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "visualCandidate": "passed actual native /ui candidate; original net100/7, exact historical/disk separation, source switching, English/Chinese, failure and rename regressions"
+}

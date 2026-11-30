@@ -1,0 +1,75 @@
+{
+  "status": "personally reviewed",
+  "method": "native Chrome interactions and screenshots; no DOM/component/source-copy/browser tests",
+  "screens": [
+    {
+      "file": "run340-summary-unknown-zh.jpg",
+      "finding": "Baseline actual summary3 records with unknown aggregate/test count"
+    },
+    {
+      "file": "run340-review-unsupported-zh.jpg",
+      "finding": "Baseline actual Review remains incomplete with second original19/4"
+    },
+    {
+      "file": "run340-first-original-comparison-zh.jpg",
+      "finding": "Baseline first original41/1 readable"
+    },
+    {
+      "file": "run341-complete-net-review-zh.jpg",
+      "finding": "Candidate full net test60/5, aggregate100/7 and conversation summary updated together"
+    },
+    {
+      "file": "run341-recorded-after-assertion-zh.jpg",
+      "finding": "Find dialog transition frame; complete after version opened, not the row72 match evidence"
+    },
+    {
+      "file": "run341-recorded-after-match-zh.jpg",
+      "finding": "Recorded after version row72 actual original read_bytes assertion selected"
+    },
+    {
+      "file": "run341-current-disk-assertion-zh.jpg",
+      "finding": "Separate current disk row72 read_text assertion and no unsaved changes"
+    },
+    {
+      "file": "run341-original-tools-preserved-zh.jpg",
+      "finding": "Original multi-file ApplyPatch still independently readable alongside net comparison"
+    },
+    {
+      "file": "run341-complete-net-review-en.jpg",
+      "finding": "English full net controls and100/7, unchanged original content"
+    },
+    {
+      "file": "run341-restored-net-review-zh.jpg",
+      "finding": "Chinese restored; same selected net comparison"
+    },
+    {
+      "file": "run341-partial-summary-preserved-zh.jpg",
+      "finding": "Original failed-patch task retains summary2/2 and real failure indication"
+    },
+    {
+      "file": "run341-partial-original-error-zh.jpg",
+      "finding": "Intermediate original read body frame; not the completed-before-failure label evidence"
+    },
+    {
+      "file": "run341-partial-completed-label-zh.jpg",
+      "finding": "Actual completed-before-failure label, original1/1 comparison and original FileWriteConflictError"
+    },
+    {
+      "file": "run341-rename-paths-preserved-zh.jpg",
+      "finding": "Actual rename source/target/classification, single comparison1/1, total5/1 retained"
+    },
+    {
+      "file": "run341-returned-project-net-zh.jpg",
+      "finding": "Actual sidebar project switch back, canonical reload and original100/7 confirmed"
+    }
+  ],
+  "baselineScreens": 3,
+  "candidateScreens": 12,
+  "newBusinessMessages": 0,
+  "language": "zh-CN restored",
+  "ownedTabs": [
+    "241806351 retired",
+    "241806355 retired"
+  ],
+  "limits": "Complete net comparison resolves when Review opens; a cold or changed authority first retains unknown counts until canonical source has loaded. Historical source is not current disk."
+}

@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [连续补丁的真实版本汇总](2026-11-30-patch-review-composition.md)
 - [WSL 系统 Bash 的原始程序传输](2026-11-30-wsl-shell-program-source.md)
 - [Windows Shell 程序参数原文传输](2026-11-30-windows-shell-source-arguments.md)
 - [版本冲突时保留草稿副本](2026-11-30-draft-conflict-copy.md)

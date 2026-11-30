@@ -1,0 +1,42 @@
+{
+  "status": "observed exact recorded endpoints",
+  "files": [
+    {
+      "file": "reconcile.py",
+      "beforeCharacters": 3131,
+      "afterCharacters": 4485,
+      "originalReceipts": [
+        "prt_g0VcS4JWP00OjMEgdVDn"
+      ],
+      "additions": 29,
+      "deletions": 2,
+      "method": "real git diff --no-index --numstat on exact recorded endpoint bytes, separate from current disk"
+    },
+    {
+      "file": "test_reconcile.py",
+      "beforeCharacters": 6382,
+      "afterCharacters": 9753,
+      "originalReceipts": [
+        "prt_g0VcS4JWP00OjMEgdVDn",
+        "prt_g0VcS4VBi00JaTBviLao"
+      ],
+      "additions": 60,
+      "deletions": 5,
+      "method": "real git diff --no-index --numstat on exact recorded endpoint bytes, separate from current disk"
+    },
+    {
+      "file": "README.md",
+      "beforeCharacters": 2114,
+      "afterCharacters": 2818,
+      "originalReceipts": [
+        "prt_g0VcS4JWP00OjMEgdVDn"
+      ],
+      "additions": 11,
+      "deletions": 0,
+      "method": "real git diff --no-index --numstat on exact recorded endpoint bytes, separate from current disk"
+    }
+  ],
+  "additions": 100,
+  "deletions": 7,
+  "source": "immutable run339 original20 messages; later QA disk correction excluded"
+}

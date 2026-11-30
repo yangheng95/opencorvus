@@ -79,6 +79,15 @@ function equalBatch(left: ProjectedMessageFacts, right: ProjectedMessageFacts): 
     JSON.stringify(left.acceptedInputMessageIDs) === JSON.stringify(right.acceptedInputMessageIDs)
   )
 }
+function isFileUpdate(part: Record<string, any>, change: ToolFileChange): boolean {
+  if (change.previousPath !== undefined || (change.status !== undefined && change.status !== "modified")) return false
+  if (part.tool === "edit") return true
+  if (part.tool !== "apply_patch") return false
+  const receipt = change.evidence.receipts.find((source) => "partID" in source)
+  if (!receipt || !("fileIndex" in receipt) || typeof receipt.fileIndex !== "number") return false
+  const file = part.state?.metadata?.files?.[receipt.fileIndex]
+  return record(file) && file.type === "update" && file.filePath === change.openPath && file.movePath === undefined
+}
 function normalRelation(
   left: Record<string, any>,
   right: Record<string, any>,
@@ -115,7 +124,7 @@ function normalRelation(
     if (starts.length !== 1 || finishes.length !== 1 || finishes[0].reason !== "tool-calls") return "non_normal_step"
     if (fact.toolParts.length !== 1) return "ambiguous_tool_step"
     const tool = fact.toolParts[0]
-    if (tool.tool !== "edit" && tool.tool !== "read") return "non_normal_step"
+    if (tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read") return "non_normal_step"
     if (
       tool.status !== "completed" ||
       typeof tool.start !== "number" ||
@@ -145,7 +154,7 @@ export function reduceToolFileChangeGroups(
     agentID: string
     sessionID: string
     change: ToolFileChange
-    edit: boolean
+    update: boolean
     coverage: boolean
   }
   const entries: Entry[] = []
@@ -155,8 +164,8 @@ export function reduceToolFileChangeGroups(
     if (!record(part)) continue
     const sessionID = text(part.sessionID) ?? input.sessionID ?? ""
     const actor = input.agentID
-    const add = (change: ToolFileChange, edit: boolean, coverage: boolean) =>
-      entries.push({ part, sessionID, agentID: actor, change, edit, coverage })
+    const add = (change: ToolFileChange, update: boolean, coverage: boolean) =>
+      entries.push({ part, sessionID, agentID: actor, change, update, coverage })
     if (part.type === "patch" && Array.isArray(part.files)) {
       for (const [fileIndex, file] of part.files.entries()) {
         if (!text(file)) continue
@@ -181,7 +190,7 @@ export function reduceToolFileChangeGroups(
       if (part.tool === "edit" || part.tool === "apply_patch" || part.tool === "write") {
         const known = toolFileChangesFromState(part.state, base, context(part, base))
         if (conversationToolFileChanges(part.state?.metadata)) {
-          for (const change of known) add(change, part.tool === "edit", false)
+          for (const change of known) add(change, isFileUpdate(part, change), false)
           continue
         }
         if (part.tool === "write" && text(part.state.metadata.filepath)) {
@@ -218,7 +227,7 @@ export function reduceToolFileChangeGroups(
       continue
     }
     for (const change of toolFileChangesFromState(part.state, base, context(part, base)))
-      add(change, part.tool === "edit", false)
+      add(change, isFileUpdate(part, change), false)
   }
   const originalReceipts = new Map<string, Entry>()
   for (const entry of entries) {
@@ -261,10 +270,11 @@ export function reduceToolFileChangeGroups(
       .filter((fact) => fact.sessionID === bucket[0].sessionID)
       .sort((a, b) => a.orderKey.localeCompare(b.orderKey))
     const located = (part: Record<string, any>) => timeline.findIndex((fact) => fact.id === part.messageID)
-    deduplicated.sort((a, b) => located(a.part) - located(b.part))
+    if (deduplicated.every((entry) => located(entry.part) >= 0))
+      deduplicated.sort((a, b) => located(a.part) - located(b.part))
     const first = deduplicated[0]
     let change = first.change
-    const receipts = receiptsUnique(bucket.flatMap((entry) => entry.change.evidence.receipts))
+    const receipts = receiptsUnique(deduplicated.flatMap((entry) => entry.change.evidence.receipts))
     if (conflict) change = unavailable(change, "conflicting_receipt", receipts)
     else if (deduplicated.length > 1 && !first.coverage) {
       let reason: FileChangeIncompleteReason | undefined
@@ -280,7 +290,12 @@ export function reduceToolFileChangeGroups(
                 : "missing_endpoints"
           break
         }
-        if (!previous.edit || !next.edit || previous.change.status !== undefined || next.change.status !== undefined) {
+        if (
+          [previous.change, next.change].some(
+            (change) =>
+              change.previousPath !== undefined || (change.status !== undefined && change.status !== "modified"),
+          )
+        ) {
           reason = "unsupported_lifecycle"
           break
         }
@@ -290,6 +305,10 @@ export function reduceToolFileChangeGroups(
           )
         ) {
           reason = "missing_endpoints"
+          break
+        }
+        if (!previous.update || !next.update) {
+          reason = "unsupported_lifecycle"
           break
         }
         reason = normalRelation(previous.part, next.part, facts, previous.agentID)
@@ -428,7 +447,9 @@ export function currentConversationAgentChangeGroups(): ChangeGroup[] {
   const authority = captureApiAuthority()
   const inputs = source.inputs.map((input) => {
     const receipt = deferredFileChangeReceipt(input.part, source.directory)
-    const loaded = receipt && retainedToolPart({ ...receipt, directory: source.directory, authority, integrity: receipt.deferredState })
+    const loaded =
+      receipt &&
+      retainedToolPart({ ...receipt, directory: source.directory, authority, integrity: receipt.deferredState })
     return loaded ? { ...input, part: loaded } : input
   })
   return reduceToolFileChangeGroups(inputs, source.facts, source.directory)
@@ -455,8 +476,7 @@ function deferredFileChangeReceipt(part: unknown, directory: string): ToolReceip
     !record(part) ||
     part.type !== "tool" ||
     !["edit", "apply_patch", "write"].includes(part.tool) ||
-    !conversationDeferredToolState(part.state?.metadata) ||
-    conversationToolFileChanges(part.state?.metadata)
+    !conversationDeferredToolState(part.state?.metadata)
   )
     return undefined
   return context(part, directory)

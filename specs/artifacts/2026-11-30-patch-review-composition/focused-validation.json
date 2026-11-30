@@ -1,0 +1,71 @@
+{
+  "status": "data checks passed",
+  "baseline": {
+    "call": "a89b66",
+    "actualExit": 1,
+    "tests": 8,
+    "pass": 1,
+    "fail": 7
+  },
+  "intermediate": {
+    "call": "8da979",
+    "actualExit": 1,
+    "tests": 8,
+    "pass": 5,
+    "fail": 3,
+    "cause": "original receipts still gathered from unsorted bucket; corrected using already fact-ordered deduplicated entries"
+  },
+  "accepted": {
+    "call": "c1e5d9",
+    "actualExit": 0,
+    "tests": 30,
+    "assertions": 64,
+    "files": [
+      "tool-update-composition13/27",
+      "recorded-tool-comparison14/33",
+      "diff-change-group-identity3/4"
+    ],
+    "kind": "positive pure data/protocol/transport contracts; no UI automation"
+  },
+  "overlayTypes": {
+    "originalExec": 62293,
+    "join": "49e6a8",
+    "actualExit": 0
+  },
+  "nodeVite": {
+    "originalExec": 82942,
+    "join": "5e62de",
+    "actualExit": 0,
+    "seconds": 58.33,
+    "asset": "main-DZA3wwvb.js",
+    "rendererPublicSurface": "1/1"
+  },
+  "docs": {
+    "call": "095f08",
+    "actualExit": 0,
+    "ops": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "visualCandidate": "final342 actual native /ui original100/7 and summary retained on Review close; prior341 complete history/disk/languages/failure/rename/source-switch evidence preserved",
+  "phase341Accepted": {
+    "call": "e4fe3d",
+    "actualExit": 0,
+    "tests": 29,
+    "assertions": 62,
+    "files": [
+      "tool-update-composition12/25",
+      "recorded-tool-comparison14/33",
+      "diff-change-group-identity3/4"
+    ],
+    "kind": "pure data, immutable protocol reader and transport contracts; not UI automation"
+  },
+  "missingFactsBaseline": {
+    "call": "f38d28",
+    "actualExit": 1,
+    "tests": 13,
+    "pass": 12,
+    "fail": 1,
+    "reason": "original unknown message location=-1 incorrectly reordered observed receipt order"
+  }
+}

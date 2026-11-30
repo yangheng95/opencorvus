@@ -1213,12 +1213,16 @@ from the already-read original locator for both whole snapshots and individual
 resources, including files opened within a snapshot. Callers do not supply a
 second presentation identity; labels follow the current locale.
 
-Normal multi-Edit composition requires the same real accepted input batch,
+Normal existing-file Edit and Apply Patch update composition requires the same real accepted input batch,
 Session/actor, exact endpoint lineage and completed normal step controls with
 unique completed Tool membership. Message placement and clocks do not establish
 mutation causality. Missing/deferred/control/error/changed-batch or unsupported
 lifecycle evidence remains explicitly incomplete; a single actual completed Tool
-comparison remains separately inspectable. Write path coverage supplies no invented
+comparison remains separately inspectable. Incomplete message facts retain the
+received receipt order, rather than inventing a proved chronology. Patch updates retain their producer's
+actual update operation and file index; creation, deletion and movement do not
+become an existing-file update chain. Net counts compare the first complete before
+with the last complete after. Write path coverage supplies no invented
 after text. Canonical deferred mutation receipts remain visible even with no known
 path. Saved Session comparisons present text when the snapshot producer verified
 the original endpoints, file type and line counts. Verified binary comparisons
@@ -1244,7 +1248,10 @@ authority-scoped Part reader/cache and verify canonical identity, state integrit
 and observed comparison identity. Deferred errors keep their error status, failure
 classification and bounded kind/name/origin/message; their full failure data and
 comparisons remain in the same canonical immutable Part. Error outputBytes is zero.
-Multiple Edit receipts still require full text
+Opening Review loads the canonical deferred mutation outcomes through that same
+reader even when bounded per-file observations are available. Verified cache
+updates feed the existing conversation summary, without a second history store.
+Multiple update receipts still require full text
 endpoints and normal causal evidence before composition. Current working files
 cannot substitute for historical endpoints. Apply Patch deletion counts use the
 same text comparison as additions, updates and Review, including trailing newlines.

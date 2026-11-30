@@ -1,0 +1,7 @@
+{
+  "dataChecker": "reverse collected inputs exposed reducer receipt-order drift after endpoints had been fact-sorted; fixed producer-order receipt derivation and original tests pass",
+  "regressionPageHelper": "old run333 page metadata has no directory; read its authoritative rename-project fixture rather than guessing page shape; no product or data mutation",
+  "screenshots": "two transition/intermediate frames retained and explicitly labelled; row72 and completed-before-failure claims use separate settled screenshots",
+  "UIAutomation": "none; pure data/protocol tests are local contracts, actual UI/visual claims use native interactions and personally viewed screenshots",
+  "limits": "cold/changed source initially shows unknown counts; opening Review loads canonical versions and then updates summary; unsupported lifecycle/control/batch still typed incomplete"
+}

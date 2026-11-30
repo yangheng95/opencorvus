@@ -1,0 +1,331 @@
+{
+  "members": [
+    {
+      "name": "observed-actual-patches.json",
+      "bytes": 1808
+    },
+    {
+      "name": "baseline-visual-facts.json",
+      "bytes": 785
+    },
+    {
+      "name": "independent-recorded-counts.json",
+      "bytes": 1285
+    },
+    {
+      "name": "canonical-reader-facts.json",
+      "bytes": 1886
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1936
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 3438
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 968
+    },
+    {
+      "name": "tooling-corrections.json",
+      "bytes": 883
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 4122
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 3771
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 386
+    },
+    {
+      "name": "baseline-data-test.log",
+      "bytes": 7979
+    },
+    {
+      "name": "candidate-data-test.log",
+      "bytes": 2625
+    },
+    {
+      "name": "candidate-data-accepted.log",
+      "bytes": 2813
+    },
+    {
+      "name": "focused-data-final.log",
+      "bytes": 3189
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "node-vite-build.log",
+      "bytes": 55630
+    },
+    {
+      "name": "protected-final.log",
+      "bytes": 1035
+    },
+    {
+      "name": "message-reader-final.log",
+      "bytes": 3693
+    },
+    {
+      "name": "run341-page.json",
+      "bytes": 571
+    },
+    {
+      "name": "regression-pages.json",
+      "bytes": 1180
+    },
+    {
+      "name": "run340-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run340-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run340-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run340-join.json",
+      "bytes": 108
+    },
+    {
+      "name": "run340-tab-retired.json",
+      "bytes": 68
+    },
+    {
+      "name": "facts-run340.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run340.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run340.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run340.json",
+      "bytes": 977
+    },
+    {
+      "name": "run341-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run341-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run341-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run341-join.json",
+      "bytes": 108
+    },
+    {
+      "name": "run341-tab-retired.json",
+      "bytes": 77
+    },
+    {
+      "name": "facts-run341.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run341.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run341.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run341.json",
+      "bytes": 977
+    },
+    {
+      "name": "run342-runtime.json",
+      "bytes": 2027
+    },
+    {
+      "name": "run342-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run342-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "run342-join.json",
+      "bytes": 108
+    },
+    {
+      "name": "run342-tab-retired.json",
+      "bytes": 68
+    },
+    {
+      "name": "facts-run342.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run342.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run342.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run342.json",
+      "bytes": 977
+    },
+    {
+      "name": "missing-facts-baseline.log",
+      "bytes": 2367
+    },
+    {
+      "name": "accepted-data-final.log",
+      "bytes": 3292
+    },
+    {
+      "name": "overlay-types-final.log",
+      "bytes": 16
+    },
+    {
+      "name": "node-vite-build-final.log",
+      "bytes": 55631
+    },
+    {
+      "name": "protected-accepted.log",
+      "bytes": 1035
+    },
+    {
+      "name": "message-reader-accepted.log",
+      "bytes": 3693
+    },
+    {
+      "name": "focused-validation-phase341.json",
+      "bytes": 1350
+    },
+    {
+      "name": "visual-review-phase341.json",
+      "bytes": 3002
+    },
+    {
+      "name": "runtime-retirement-phase341.json",
+      "bytes": 771
+    },
+    {
+      "name": "run342-page.json",
+      "bytes": 571
+    },
+    {
+      "name": "run340-summary-unknown-zh.jpg",
+      "bytes": 174566
+    },
+    {
+      "name": "run340-review-unsupported-zh.jpg",
+      "bytes": 233565
+    },
+    {
+      "name": "run340-first-original-comparison-zh.jpg",
+      "bytes": 233021
+    },
+    {
+      "name": "run341-complete-net-review-zh.jpg",
+      "bytes": 235105
+    },
+    {
+      "name": "run341-recorded-after-assertion-zh.jpg",
+      "bytes": 201709
+    },
+    {
+      "name": "run341-recorded-after-match-zh.jpg",
+      "bytes": 217122
+    },
+    {
+      "name": "run341-current-disk-assertion-zh.jpg",
+      "bytes": 245406
+    },
+    {
+      "name": "run341-original-tools-preserved-zh.jpg",
+      "bytes": 255624
+    },
+    {
+      "name": "run341-complete-net-review-en.jpg",
+      "bytes": 298087
+    },
+    {
+      "name": "run341-restored-net-review-zh.jpg",
+      "bytes": 293042
+    },
+    {
+      "name": "run341-partial-summary-preserved-zh.jpg",
+      "bytes": 182483
+    },
+    {
+      "name": "run341-partial-original-error-zh.jpg",
+      "bytes": 195243
+    },
+    {
+      "name": "run341-partial-completed-label-zh.jpg",
+      "bytes": 147398
+    },
+    {
+      "name": "run341-rename-paths-preserved-zh.jpg",
+      "bytes": 232110
+    },
+    {
+      "name": "run341-returned-project-net-zh.jpg",
+      "bytes": 235105
+    },
+    {
+      "name": "run342-final-net-review-zh.jpg",
+      "bytes": 234621
+    },
+    {
+      "name": "run342-final-summary-retained-zh.jpg",
+      "bytes": 176765
+    },
+    {
+      "name": "recorded-versions/README.md/after",
+      "bytes": 5094
+    },
+    {
+      "name": "recorded-versions/README.md/before",
+      "bytes": 3884
+    },
+    {
+      "name": "recorded-versions/reconcile.py/after",
+      "bytes": 4865
+    },
+    {
+      "name": "recorded-versions/reconcile.py/before",
+      "bytes": 3395
+    },
+    {
+      "name": "recorded-versions/test_reconcile.py/after",
+      "bytes": 10535
+    },
+    {
+      "name": "recorded-versions/test_reconcile.py/before",
+      "bytes": 6834
+    }
+  ],
+  "bytes": 4060636,
+  "identity": "direct comparison against original scratch bytes; no mutable source checksum gate",
+  "excluded": "private full messages, canonical full Tool response objects, AX dumps, memory bodies, database, auth and model catalogue"
+}

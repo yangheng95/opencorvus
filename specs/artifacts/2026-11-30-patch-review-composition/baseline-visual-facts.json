@@ -1,0 +1,28 @@
+{
+  "status": "observed and personally reviewed",
+  "screens": [
+    "run340-summary-unknown-zh.jpg",
+    "run340-review-unsupported-zh.jpg",
+    "run340-first-original-comparison-zh.jpg"
+  ],
+  "sourceSession": "ses_hqLsEPe6BTCyBCniXUss",
+  "sourceMessages": 20,
+  "mainSummary": "3 records, test_reconcile and aggregate counts unknown",
+  "review": "same3 records, no complete combined comparison; two original comparisons remain readable",
+  "originalComparisons": [
+    {
+      "position": 1,
+      "additions": 41,
+      "deletions": 1
+    },
+    {
+      "position": 2,
+      "additions": 19,
+      "deletions": 4
+    }
+  ],
+  "newBusinessMessages": 0,
+  "productEdits": 0,
+  "ownedTab": "241806351 closed; second listing confirmed",
+  "port": 53672
+}
