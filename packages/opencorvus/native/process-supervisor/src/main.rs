@@ -45,22 +45,36 @@ mod windows_helper {
     };
 
     #[derive(Deserialize)]
+    struct ShellStartGateRuntime {
+        executable: String,
+        script: String,
+    }
+
+    #[derive(Deserialize)]
+    struct ShellRequest {
+        command: String,
+        #[serde(default)]
+        terminate_children_on_root_exit: bool,
+        shell: String,
+        cwd: Option<String>,
+        cancel_file: String,
+        ready_file: String,
+        launch_failed_file: String,
+        settled_file: String,
+        request_id: String,
+        owner_pid: u32,
+        owner_process_instance_id: String,
+        runtime_occurrence_id: String,
+    }
+
+    #[derive(Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case")]
     enum Request {
-        Shell {
-            command: String,
-            #[serde(default)]
-            terminate_children_on_root_exit: bool,
-            shell: String,
-            cwd: Option<String>,
-            cancel_file: String,
-            ready_file: String,
-            launch_failed_file: String,
-            settled_file: String,
-            request_id: String,
-            owner_pid: u32,
-            owner_process_instance_id: String,
-            runtime_occurrence_id: String,
+        Shell(ShellRequest),
+        GatedShell {
+            #[serde(flatten)]
+            request: ShellRequest,
+            start_gate_runtime: ShellStartGateRuntime,
         },
         Command {
             executable: String,
@@ -387,6 +401,42 @@ mod windows_helper {
         out
     }
 
+    fn uses_msys_arguments(executable: &str) -> bool {
+        let executable = PathBuf::from(executable);
+        let name = executable.file_stem().and_then(|name| name.to_str()).unwrap_or("");
+        if !["bash", "sh", "dash", "zsh", "ksh"].iter().any(|shell| name.eq_ignore_ascii_case(shell)) {
+            return false;
+        }
+        let Some(directory) = executable.parent() else { return false };
+        directory.join("msys-2.0.dll").is_file()
+            || (directory.file_name().is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+                && directory.parent().is_some_and(|root| root.join("usr/bin/msys-2.0.dll").is_file()))
+    }
+
+    fn enable_msys_literal_arguments() {
+        // MSYS must read literal argv, rather than globifying the Windows command
+        // line. Its noglob parser removes matching delimiters without interpreting
+        // the enclosed backslashes. This also avoids glob's short pattern limit.
+        let mut setting = env::var_os("MSYS").unwrap_or_default();
+        if !setting.is_empty() { setting.push(" "); }
+        setting.push("noglob");
+        env::set_var("MSYS", setting);
+    }
+
+    fn quote_target_argument(argument: &str, msys: bool) -> String {
+        if msys {
+            format!("'{}'", argument.replace('\'', "'\"'\"'"))
+        } else {
+            quote_arg(argument)
+        }
+    }
+
+    fn target_command_line(executable: &str, arguments: &[String], msys: bool) -> String {
+        std::iter::once(quote_arg(executable))
+            .chain(arguments.iter().map(|argument| quote_target_argument(argument, msys)))
+            .collect::<Vec<_>>().join(" ")
+    }
+
     fn shell_args(shell: &str, command: &str) -> Vec<String> {
         let name = PathBuf::from(shell)
             .file_stem()
@@ -500,43 +550,65 @@ mod windows_helper {
         }
     }
 
+    fn launch_shell_request(
+        request: ShellRequest,
+        start_gate_runtime: Option<ShellStartGateRuntime>,
+    ) -> LaunchRequest {
+        let ShellRequest {
+            command,
+            terminate_children_on_root_exit,
+            shell,
+            cwd,
+            cancel_file,
+            ready_file,
+            launch_failed_file,
+            settled_file,
+            request_id,
+            owner_pid,
+            owner_process_instance_id,
+            runtime_occurrence_id,
+        } = request;
+        let args = shell_args(&shell, &command);
+        let msys = uses_msys_arguments(&shell);
+        if msys { enable_msys_literal_arguments(); }
+        let (application, command_line) = if let Some(runtime) = start_gate_runtime {
+            // The existing gate keeps its process identity and start
+            // admission. Native argv encoding has this single owner.
+            let plan = serde_json::json!({
+                "executable": shell,
+                "argv0": quote_arg(&shell),
+                "args": args.iter().map(|arg| quote_target_argument(arg, msys)).collect::<Vec<_>>(),
+                "windowsVerbatimArguments": true,
+            });
+            let runtime_args = vec!["-e".into(), runtime.script, plan.to_string()];
+            let command_line = target_command_line(&runtime.executable, &runtime_args, false);
+            (runtime.executable, command_line)
+        } else {
+            let command_line = target_command_line(&shell, &args, msys);
+            (shell, command_line)
+        };
+        LaunchRequest {
+            application,
+            terminate_children_on_root_exit,
+            command_line,
+            cwd,
+            cancel_file,
+            ready_file,
+            launch_failed_file,
+            settled_file,
+            request_id,
+            owner_pid,
+            owner_process_instance_id,
+            runtime_occurrence_id,
+            detached: false,
+        }
+    }
+
     fn launch_request(request: Request) -> LaunchRequest {
         match request {
-            Request::Shell {
-                command,
-                terminate_children_on_root_exit,
-                shell,
-                cwd,
-                cancel_file,
-                ready_file,
-                launch_failed_file,
-                settled_file,
-                request_id,
-                owner_pid,
-                owner_process_instance_id,
-                runtime_occurrence_id,
-            } => {
-                let args = shell_args(&shell, &command);
-                let command_line = std::iter::once(shell.as_str())
-                    .chain(args.iter().map(String::as_str))
-                    .map(quote_arg)
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                LaunchRequest {
-                    application: shell,
-                    terminate_children_on_root_exit,
-                    command_line,
-                    cwd,
-                    cancel_file,
-                    ready_file,
-                    launch_failed_file,
-                    settled_file,
-                    request_id,
-                    owner_pid,
-                    owner_process_instance_id,
-                    runtime_occurrence_id,
-                    detached: false,
-                }
+            Request::Shell(request) => launch_shell_request(request, None),
+            Request::GatedShell { request, start_gate_runtime } => {
+                launch_shell_request(request, Some(start_gate_runtime))
             }
             Request::Command {
                 executable,
@@ -553,11 +625,9 @@ mod windows_helper {
                 owner_process_instance_id,
                 runtime_occurrence_id,
             } => {
-                let command_line = std::iter::once(executable.as_str())
-                    .chain(args.iter().map(String::as_str))
-                    .map(quote_arg)
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let msys = uses_msys_arguments(&executable);
+                if msys { enable_msys_literal_arguments(); }
+                let command_line = target_command_line(&executable, &args, msys);
                 LaunchRequest {
                     application: executable,
                     terminate_children_on_root_exit,

@@ -1,0 +1,110 @@
+[
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "original",
+    "exit": 0,
+    "expectedCharacters": 1704,
+    "actualCharacters": 1704,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "literal",
+    "exit": 0,
+    "expectedCharacters": 41,
+    "actualCharacters": 41,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "large",
+    "exit": 2,
+    "expectedCharacters": 12026,
+    "actualCharacters": 0,
+    "identity": "changed"
+  },
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "original",
+    "exit": 0,
+    "expectedCharacters": 1704,
+    "actualCharacters": 1704,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "literal",
+    "exit": 0,
+    "expectedCharacters": 41,
+    "actualCharacters": 41,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "large",
+    "exit": 0,
+    "expectedCharacters": 12026,
+    "actualCharacters": 12026,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "original",
+    "exit": 0,
+    "expectedCharacters": 1704,
+    "actualCharacters": 1704,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "literal",
+    "exit": 0,
+    "expectedCharacters": 41,
+    "actualCharacters": 41,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-glob",
+    "case": "large",
+    "exit": 2,
+    "expectedCharacters": 12026,
+    "actualCharacters": 0,
+    "identity": "changed"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "original",
+    "exit": 0,
+    "expectedCharacters": 1704,
+    "actualCharacters": 1704,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "literal",
+    "exit": 0,
+    "expectedCharacters": 41,
+    "actualCharacters": 41,
+    "identity": "exact"
+  },
+  {
+    "shell": "C:/Program Files/Git/usr/bin/bash.exe",
+    "codec": "msys-noglob",
+    "case": "large",
+    "exit": 0,
+    "expectedCharacters": 12026,
+    "actualCharacters": 12026,
+    "identity": "exact"
+  }
+]

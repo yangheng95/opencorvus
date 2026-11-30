@@ -1,0 +1,13 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/windows-shell-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) explicit MSYS shell argv preserves empty and quoted positional values [1898.78ms]
+
+ 1 pass
+ 18 filtered out
+ 0 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [4.26s]
+[1/1] DONE test/windows-shell-source.test.ts exit=0 duration=4.86s

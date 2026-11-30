@@ -1,0 +1,34 @@
+{
+  "status": "actual model task completed",
+  "projectID": "prj_hCTXLZ8jai5GQ6nibhGE",
+  "sessionID": "ses_hfCHWFkx0BUj5btsEiRA",
+  "messages": 16,
+  "completedTools": 13,
+  "errorTools": 1,
+  "nonzeroBashExits": 0,
+  "exactAffectedCommand": {
+    "partID": "prt_g0VcRn2NN00N45VG0fJU",
+    "characters": 1670,
+    "exit": 0,
+    "identity": "exact user-supplied command, original newline-literal root retained"
+  },
+  "originalGit": "c5556d70f55d5c669f100e82a43ebeba6b031e3b",
+  "changedFiles": [
+    "README.md",
+    "reconcile.py",
+    "test_reconcile.py"
+  ],
+  "otherSixFiles": "exact original bytes",
+  "expectedPatchRetry": {
+    "kind": "tool-execution",
+    "name": "Error",
+    "message": "apply_patch verification failed: Error: Failed to find expected lines in C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Shell路径传输 验收项目\\test_reconcile.py:\n                *( [\"--region\", region] if region is not None else []),",
+    "originSite": "session.processor.tool-error",
+    "classification": "tool-execution",
+    "data": {
+      "toolCallId": "call_eb8958fd0f794d89a4d6e091ea451fa8",
+      "toolName": "apply_patch"
+    }
+  },
+  "nextIndependentAdjustment": "remove one redundant negative JSON BOM-prefix assertion; full parsed JSON contract already covers the positive UTF-8 object; preserve model-produced files separately"
+}

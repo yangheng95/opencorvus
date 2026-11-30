@@ -1,0 +1,29 @@
+    Finished `release` profile [optimized] target(s) in 0.05s
+[1/1] START test/windows-shell-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real host direct shell preserves mixed literal argv [2406.04ms]
+(pass) real host direct shell preserves large literal argv [1787.12ms]
+(pass) real host gated shell preserves mixed literal argv [1942.72ms]
+(pass) real host gated shell preserves large literal argv [1995.31ms]
+(pass) real Task direct shell preserves mixed literal argv [2496.92ms]
+(pass) real Task direct shell preserves large literal argv [2074.56ms]
+(pass) real Task gated shell preserves mixed literal argv [2159.93ms]
+(pass) real Task gated shell preserves large literal argv [2300.07ms]
+(pass) the real shell expands its original variables and file globs [1055.32ms]
+(pass) shell stdin retains exact independent UTF-8 input [1544.25ms]
+(pass) real cmd direct shell uses its own argument protocol [786.10ms]
+(pass) real powershell direct shell uses its own argument protocol [956.42ms]
+(pass) real cmd gated shell uses its own argument protocol [831.19ms]
+(pass) real powershell gated shell uses its own argument protocol [1222.16ms]
+(pass) native command argv retains the exact Microsoft-runtime value [790.85ms]
+(pass) an explicit MSYS shell command retains literal executable argv [986.40ms]
+(pass) a PATH-selected MSYS bash uses the same literal argument boundary [808.84ms]
+(pass) parallel native Tasks retain each project's original command and admission [4403.02ms]
+
+ 18 pass
+ 0 fail
+ 32 expect() calls
+Ran 18 tests across 1 file. [32.60s]
+[1/1] DONE test/windows-shell-source.test.ts exit=0 duration=33.11s

@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "originalExec": 81686,
+  "join": "f840e2",
+  "actualExit": 0,
+  "model": "openai/gpt-6.1-sol",
+  "streams": 18,
+  "terminal": "all200/EOF",
+  "providerDrain": "all readers settled",
+  "pairedAuthAndModelCatalogCleanup": "passed",
+  "port": 54562,
+  "ownedTab": "241806343 closed, second listing confirmed absent",
+  "language": "zh-CN restored"
+}

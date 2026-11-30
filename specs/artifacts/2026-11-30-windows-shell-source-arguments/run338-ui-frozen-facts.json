@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "label": "run338",
+  "completeMessageSnapshots": 18,
+  "currentBusinessMessages": 121,
+  "recentArtifacts": 14,
+  "canonicalResources": 72,
+  "nativeDownloads": 45,
+  "memoryRows": 36,
+  "memoryIdentity": "exact all previous36 rows; no business message added",
+  "target": "all previous business messages/artifacts/36 rows; separate code task frozen independently"
+}

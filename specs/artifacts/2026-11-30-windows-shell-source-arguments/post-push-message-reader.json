@@ -1,0 +1,141 @@
+{
+  "status": "passed",
+  "reader": "MessageStore.byIDs",
+  "results": [
+    {
+      "file": "previous-office-messages-private.json",
+      "messages": 53,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "previous-north-messages-private.json",
+      "messages": 113,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "previous-presentation-messages-private.json",
+      "messages": 46,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run310-frozen-messages-private.json",
+      "messages": 34,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run311-frozen-messages-private.json",
+      "messages": 4,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run313-frozen-messages-private.json",
+      "messages": 22,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run317-frozen-messages-private.json",
+      "messages": 10,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "original-south-conversation-private.json",
+      "messages": 4,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run318-frozen-messages-private.json",
+      "messages": 13,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run319-frozen-messages-private.json",
+      "messages": 26,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run320-frozen-messages-private.json",
+      "messages": 39,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run321-frozen-messages-private.json",
+      "messages": 52,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run322-frozen-messages-private.json",
+      "messages": 61,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run323-frozen-messages-private.json",
+      "messages": 73,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run324-frozen-messages-private.json",
+      "messages": 86,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run325-frozen-messages-private.json",
+      "messages": 96,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run326-frozen-messages-private.json",
+      "messages": 108,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run327-frozen-messages-private.json",
+      "messages": 121,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run330-code-final-messages-private.json",
+      "messages": 15,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run332-messages-private.json",
+      "messages": 13,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run333-messages-private.json",
+      "messages": 36,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run334-messages-private.json",
+      "messages": 17,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run335-messages-private.json",
+      "messages": 17,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run336-read-messages-private.json",
+      "messages": 6,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run336-final-messages-private.json",
+      "messages": 18,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run337-final-messages-private.json",
+      "messages": 27,
+      "identity": "exact complete production projection"
+    },
+    {
+      "file": "run338-shell-messages-private.json",
+      "messages": 16,
+      "identity": "exact complete production projection"
+    }
+  ]
+}

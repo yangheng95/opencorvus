@@ -1,0 +1,163 @@
+{
+  "status": "passed",
+  "projectID": "prj_hCTXLZ8jai5GQ6nibhGE",
+  "sessionID": "ses_hfCHWFkx0BUj5btsEiRA",
+  "unittest": "5 positive tests, including four JSON CLI path/scope combinations",
+  "cli": [
+    {
+      "case": "relative-all",
+      "exit": 0,
+      "summary": {
+        "input": "data/南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-windows-shell-source\\relative-all.csv",
+        "regions": [
+          {
+            "region": "北仓",
+            "count": 1,
+            "net_amount": "5.00"
+          },
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 4,
+        "total_net_amount": "22.00"
+      },
+      "csvBytes": 56
+    },
+    {
+      "case": "relative-south",
+      "exit": 0,
+      "summary": {
+        "input": "data/南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-windows-shell-source\\relative-south.csv",
+        "regions": [
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 3,
+        "total_net_amount": "17.00"
+      },
+      "csvBytes": 41
+    },
+    {
+      "case": "absolute-all",
+      "exit": 0,
+      "summary": {
+        "input": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Shell路径传输 验收项目\\data\\南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-windows-shell-source\\absolute-all.csv",
+        "regions": [
+          {
+            "region": "北仓",
+            "count": 1,
+            "net_amount": "5.00"
+          },
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 4,
+        "total_net_amount": "22.00"
+      },
+      "csvBytes": 56
+    },
+    {
+      "case": "absolute-south",
+      "exit": 0,
+      "summary": {
+        "input": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Shell路径传输 验收项目\\data\\南仓 接收明细.csv",
+        "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-iteration-20261130-windows-shell-source\\absolute-south.csv",
+        "regions": [
+          {
+            "region": "南仓",
+            "count": 3,
+            "net_amount": "17.00"
+          }
+        ],
+        "total_count": 3,
+        "total_net_amount": "17.00"
+      },
+      "csvBytes": 41
+    }
+  ],
+  "projectSummary": {
+    "input": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Shell路径传输 验收项目\\data\\南仓 接收明细.csv",
+    "output": "C:\\Users\\hengu\\AppData\\Local\\Temp\\opencorvus-test-run-vN8ljL\\runner-32260-XefI2X\\artifact-delivery\\Shell路径传输 验收项目\\reports\\复核汇总.csv",
+    "regions": [
+      {
+        "region": "北仓",
+        "count": 1,
+        "net_amount": "5.00"
+      },
+      {
+        "region": "南仓",
+        "count": 3,
+        "net_amount": "17.00"
+      }
+    ],
+    "total_count": 4,
+    "total_net_amount": "22.00"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 3884
+    },
+    {
+      "path": "reconcile.py",
+      "bytes": 3395
+    },
+    {
+      "path": "test_reconcile.py",
+      "bytes": 6834
+    },
+    {
+      "path": "data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "path": "reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 150
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 16
+    },
+    {
+      "path": ".opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "path": "notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "path": "reports/复核汇总.csv",
+      "bytes": 56
+    },
+    {
+      "path": "reports/复核汇总.json",
+      "bytes": 625
+    }
+  ],
+  "originalGit": "c5556d70f55d5c669f100e82a43ebeba6b031e3b",
+  "modelMessages": 16,
+  "completedTools": 13,
+  "expectedPatchInputRetry": 1,
+  "modelBashNonzeroExits": 0,
+  "exactAffectedCommandExit": 0,
+  "humanQATestAdjustment": "one redundant negative BOM-prefix assertion removed; full positive JSON/CSV/stdout assertions retained; model-produced original separately frozen",
+  "oldMemoryRows": 46,
+  "newMemoryRows": 2
+}

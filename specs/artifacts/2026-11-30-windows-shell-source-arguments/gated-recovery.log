@@ -1,0 +1,13 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+[1/1] START test/windows-shell-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) current and fresh runtimes retain a real admitted gated shell until its original completion [3290.89ms]
+
+ 1 pass
+ 19 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 1 test across 1 file. [5.38s]
+[1/1] DONE test/windows-shell-source.test.ts exit=0 duration=5.97s

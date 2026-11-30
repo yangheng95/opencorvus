@@ -1,0 +1,486 @@
+{
+  "members": [
+    {
+      "name": "shell-project.json",
+      "bytes": 780
+    },
+    {
+      "name": "model-task-facts.json",
+      "bytes": 1452
+    },
+    {
+      "name": "shell-task-facts.json",
+      "bytes": 4740
+    },
+    {
+      "name": "real-task-prompt.txt",
+      "bytes": 2929
+    },
+    {
+      "name": "real-acceptance-command.txt",
+      "bytes": 1908
+    },
+    {
+      "name": "run338-exact-command-part.json",
+      "bytes": 9637
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1753
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1424
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 387
+    },
+    {
+      "name": "tooling-corrections.json",
+      "bytes": 1002
+    },
+    {
+      "name": "probe-isolation-correction.json",
+      "bytes": 457
+    },
+    {
+      "name": "probe-production.ts",
+      "bytes": 3498
+    },
+    {
+      "name": "codec-probe.py",
+      "bytes": 1843
+    },
+    {
+      "name": "capture-production-argument.py",
+      "bytes": 178
+    },
+    {
+      "name": "capture-codec-argument.py",
+      "bytes": 127
+    },
+    {
+      "name": "baseline-production-facts.json",
+      "bytes": 706
+    },
+    {
+      "name": "candidate-production-facts.json",
+      "bytes": 702
+    },
+    {
+      "name": "codec-probe-facts.json",
+      "bytes": 2641
+    },
+    {
+      "name": "primary-sources.json",
+      "bytes": 313
+    },
+    {
+      "name": "host-received-python-source.txt",
+      "bytes": 1941
+    },
+    {
+      "name": "gated-received-python-source.txt",
+      "bytes": 1941
+    },
+    {
+      "name": "host.stdout",
+      "bytes": 37
+    },
+    {
+      "name": "host.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "gated.stdout",
+      "bytes": 37
+    },
+    {
+      "name": "gated.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "candidate-host-received-python-source.txt",
+      "bytes": 1942
+    },
+    {
+      "name": "candidate-gated-received-python-source.txt",
+      "bytes": 1942
+    },
+    {
+      "name": "candidate-host.stdout",
+      "bytes": 37
+    },
+    {
+      "name": "candidate-host.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "candidate-gated.stdout",
+      "bytes": 37
+    },
+    {
+      "name": "candidate-gated.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "baseline-focused.log",
+      "bytes": 11975
+    },
+    {
+      "name": "candidate-focused.log",
+      "bytes": 2577
+    },
+    {
+      "name": "focused-lifecycle.log",
+      "bytes": 3890
+    },
+    {
+      "name": "focused-final.log",
+      "bytes": 1703
+    },
+    {
+      "name": "empty-argv.log",
+      "bytes": 3483
+    },
+    {
+      "name": "empty-argv-fixed.log",
+      "bytes": 438
+    },
+    {
+      "name": "core-typecheck.log",
+      "bytes": 75
+    },
+    {
+      "name": "docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "architecture-index.log",
+      "bytes": 141
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 3570
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 3980
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 1420
+    },
+    {
+      "name": "freeze-model-task.py",
+      "bytes": 3160
+    },
+    {
+      "name": "check-real-output.py",
+      "bytes": 4891
+    },
+    {
+      "name": "observe-real-task.py",
+      "bytes": 1318
+    },
+    {
+      "name": "inspect-task-errors.py",
+      "bytes": 984
+    },
+    {
+      "name": "open-real-page.py",
+      "bytes": 1406
+    },
+    {
+      "name": "run338-original-handle.json",
+      "bytes": 219
+    },
+    {
+      "name": "run338-join.json",
+      "bytes": 2644
+    },
+    {
+      "name": "run338-tab-retired.json",
+      "bytes": 94
+    },
+    {
+      "name": "real-unittest.stdout",
+      "bytes": 0
+    },
+    {
+      "name": "real-unittest.stderr",
+      "bytes": 587
+    },
+    {
+      "name": "project-output.stdout",
+      "bytes": 195
+    },
+    {
+      "name": "project-output.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "run338-runtime.json",
+      "bytes": 2029
+    },
+    {
+      "name": "run338-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "run338-ui-frozen-facts.json",
+      "bytes": 405
+    },
+    {
+      "name": "facts-run338.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run338.json",
+      "bytes": 14662
+    },
+    {
+      "name": "reference-facts-run338.json",
+      "bytes": 2529
+    },
+    {
+      "name": "stream-facts-run338.json",
+      "bytes": 4323
+    },
+    {
+      "name": "run338-exact-command-receipt-zh.jpg",
+      "bytes": 257898
+    },
+    {
+      "name": "run338-three-scope-stdout-zh.jpg",
+      "bytes": 257241
+    },
+    {
+      "name": "run338-original-command-json-zh.jpg",
+      "bytes": 290575
+    },
+    {
+      "name": "run338-actual-json-file-zh.jpg",
+      "bytes": 327297
+    },
+    {
+      "name": "run338-actual-json-file-en.jpg",
+      "bytes": 329910
+    },
+    {
+      "name": "run338-restored-conversation-en.jpg",
+      "bytes": 173121
+    },
+    {
+      "name": "project-before/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "project-before/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "project-before/README.md",
+      "bytes": 2316
+    },
+    {
+      "name": "project-before/reconcile.py",
+      "bytes": 2180
+    },
+    {
+      "name": "project-before/test_reconcile.py",
+      "bytes": 3885
+    },
+    {
+      "name": "project-before/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "project-before/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "project-before/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "project-before/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 3884
+    },
+    {
+      "name": "model-project-after/reconcile.py",
+      "bytes": 3395
+    },
+    {
+      "name": "model-project-after/test_reconcile.py",
+      "bytes": 6921
+    },
+    {
+      "name": "model-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "model-project-after/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "model-project-after/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "model-project-after/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "shell-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "shell-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "shell-project-after/README.md",
+      "bytes": 3884
+    },
+    {
+      "name": "shell-project-after/reconcile.py",
+      "bytes": 3395
+    },
+    {
+      "name": "shell-project-after/test_reconcile.py",
+      "bytes": 6834
+    },
+    {
+      "name": "shell-project-after/.opencorvus/opencorvus.jsonc",
+      "bytes": 1421
+    },
+    {
+      "name": "shell-project-after/data/南仓 接收明细.csv",
+      "bytes": 140
+    },
+    {
+      "name": "shell-project-after/notes/保留说明.md",
+      "bytes": 49
+    },
+    {
+      "name": "shell-project-after/reports/区域 汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "shell-project-after/reports/复核汇总.csv",
+      "bytes": 56
+    },
+    {
+      "name": "shell-project-after/reports/复核汇总.json",
+      "bytes": 625
+    },
+    {
+      "name": "relative-all.csv",
+      "bytes": 56
+    },
+    {
+      "name": "relative-all.json",
+      "bytes": 427
+    },
+    {
+      "name": "relative-all.stdout",
+      "bytes": 142
+    },
+    {
+      "name": "relative-all.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "relative-south.csv",
+      "bytes": 41
+    },
+    {
+      "name": "relative-south.json",
+      "bytes": 340
+    },
+    {
+      "name": "relative-south.stdout",
+      "bytes": 144
+    },
+    {
+      "name": "relative-south.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "absolute-all.csv",
+      "bytes": 56
+    },
+    {
+      "name": "absolute-all.json",
+      "bytes": 568
+    },
+    {
+      "name": "absolute-all.stdout",
+      "bytes": 142
+    },
+    {
+      "name": "absolute-all.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "absolute-south.csv",
+      "bytes": 41
+    },
+    {
+      "name": "absolute-south.json",
+      "bytes": 481
+    },
+    {
+      "name": "absolute-south.stdout",
+      "bytes": 144
+    },
+    {
+      "name": "absolute-south.stderr",
+      "bytes": 0
+    },
+    {
+      "name": "git-bin-msys-glob-large.stderr",
+      "bytes": 73
+    },
+    {
+      "name": "usr-bin-msys-glob-large.stderr",
+      "bytes": 73
+    },
+    {
+      "name": "accepted-runtime-contracts.log",
+      "bytes": 2509
+    },
+    {
+      "name": "accepted-runtime-contracts-join.json",
+      "bytes": 217
+    },
+    {
+      "name": "core-typecheck-accepted.log",
+      "bytes": 75
+    },
+    {
+      "name": "core-typecheck-accepted-join.json",
+      "bytes": 217
+    },
+    {
+      "name": "gated-recovery.log",
+      "bytes": 460
+    }
+  ],
+  "bytes": 1802645,
+  "identity": "direct comparison against original scratch bytes; full private messages/memory/database/auth/catalog/native upstream source excluded"
+}

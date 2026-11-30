@@ -1,0 +1,7 @@
+{
+  "genericPage": "initial helper used base /session instead of coding/chat domain; UI displayed explicit404; actual project composer created correct session; helper repaired to current domain with existing-page guard",
+  "captureIsolation": "controlled probes now have separate production/codec helper filenames and independent result files; original baseline phase refuses overwrite",
+  "candidateProbe": "first auxiliary candidate retry used an unquoted Windows import.meta.dir in Bash capture path, causing missing capture; fixed quoted POSIX-form path, checks actual exit before reading; real retry3bd1ea actual0 preserves1704 characters in direct/gated",
+  "patternCLI": "initial split --test-name-pattern treated as filenames; original19 checks passed but whole invocation1; current declared equals syntax rerun859d1c actual0",
+  "qaTest": "one redundant negative BOM-prefix assertion removed after freezing exact model-produced files; complete positive parsed JSON contract retained"
+}

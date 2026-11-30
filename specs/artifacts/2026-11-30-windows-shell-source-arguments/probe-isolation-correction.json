@@ -1,0 +1,7 @@
+{
+  "issue": "initial next-batch capture helper wrote into previous owned scratch; independently detected during immutable ZIP comparison",
+  "savedReproduction": "previous-scratch-capture-overwrite.txt",
+  "restoredFrom": "previous received-bash-stdin-python-source.txt, byte-equal to original immutable ZIP member",
+  "productAndArchive": "unchanged",
+  "correction": "next-batch helper and captured argument are now owned in next-batch scratch"
+}

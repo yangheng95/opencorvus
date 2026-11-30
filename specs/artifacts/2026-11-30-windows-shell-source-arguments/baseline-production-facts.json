@@ -1,0 +1,25 @@
+{
+  "helper": "D:\\myhexin-local\\opencorvus\\packages\\opencorvus\\native\\process-supervisor\\target\\runtime-9f8cf0d82112ecec\\published\\opencorvus-process-supervisor.exe",
+  "results": [
+    {
+      "kind": "host",
+      "exit": 0,
+      "admitted": 0,
+      "expectedCharacters": 1704,
+      "actualCharacters": 1703,
+      "argumentIdentity": "changed",
+      "shell": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "settled": true
+    },
+    {
+      "kind": "gated",
+      "exit": 0,
+      "admitted": 1,
+      "expectedCharacters": 1704,
+      "actualCharacters": 1703,
+      "argumentIdentity": "changed",
+      "shell": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "settled": true
+    }
+  ]
+}

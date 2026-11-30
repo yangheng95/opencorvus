@@ -1,0 +1,57 @@
+    Finished `release` profile [optimized] target(s) in 0.03s
+ Downloading crates ...
+  Downloaded itoa v1.0.18
+  Downloaded windows-targets v0.52.6
+  Downloaded unicode-ident v1.0.24
+  Downloaded zmij v1.0.21
+  Downloaded quote v1.0.45
+  Downloaded serde_core v1.0.228
+  Downloaded serde_derive v1.0.228
+  Downloaded proc-macro2 v1.0.106
+  Downloaded serde v1.0.228
+  Downloaded memchr v2.8.0
+  Downloaded serde_json v1.0.150
+  Downloaded syn v2.0.117
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded windows-sys v0.59.0
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.45
+   Compiling serde_core v1.0.228
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling zmij v1.0.21
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.150
+   Compiling itoa v1.0.18
+   Compiling memchr v2.8.0
+   Compiling windows-targets v0.52.6
+   Compiling windows-sys v0.59.0
+   Compiling syn v2.0.117
+   Compiling serde_derive v1.0.228
+   Compiling opencorvus-process-supervisor v0.1.57 (D:\myhexin-local\opencorvus\packages\opencorvus\native\process-supervisor)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.00s
+[1/1] START test/windows-shell-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real host direct shell preserves mixed literal argv [3762.88ms]
+(pass) real host direct shell preserves large literal argv [1876.15ms]
+(pass) real host gated shell preserves mixed literal argv [2963.74ms]
+(pass) real host gated shell preserves large literal argv [2857.31ms]
+(pass) real Task direct shell preserves mixed literal argv [2251.51ms]
+(pass) real Task direct shell preserves large literal argv [2150.91ms]
+(pass) real Task gated shell preserves mixed literal argv [2285.27ms]
+(pass) real Task gated shell preserves large literal argv [2840.85ms]
+(pass) the real shell expands its original variables and file globs [792.32ms]
+(pass) shell stdin retains exact independent UTF-8 input [816.98ms]
+(pass) real cmd direct shell uses its own argument protocol [799.12ms]
+(pass) real powershell direct shell uses its own argument protocol [1146.80ms]
+(pass) real cmd gated shell uses its own argument protocol [854.29ms]
+(pass) real powershell gated shell uses its own argument protocol [1180.81ms]
+(pass) native command argv retains the exact Microsoft-runtime value [927.15ms]
+
+ 15 pass
+ 0 fail
+ 27 expect() calls
+Ran 15 tests across 1 file. [29.66s]
+[1/1] DONE test/windows-shell-source.test.ts exit=0 duration=30.55s

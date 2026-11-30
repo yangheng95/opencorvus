@@ -1,0 +1,12 @@
+[
+  {
+    "file": "mingw.c",
+    "url": "https://raw.githubusercontent.com/git-for-windows/git/main/compat/mingw.c",
+    "bytes": 129774
+  },
+  {
+    "file": "dcrt0.cc",
+    "url": "https://raw.githubusercontent.com/git-for-windows/msys2-runtime/main/winsup/cygwin/dcrt0.cc",
+    "bytes": 39537
+  }
+]

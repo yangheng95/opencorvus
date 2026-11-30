@@ -166,6 +166,20 @@ when its optional foreground Boolean is absent; a present value must be Boolean.
 including gated shell admission, emit true and require its explicit acknowledgement in the exact ready marker.
 Ordinary/background requests retain their canonical fields and remain eligible for exact-occurrence recovery.
 
+Windows Shell targets resolve through the request's actual executable environment.
+An observed Minimal SYStem (MSYS) POSIX shell distribution uses one native literal-argument codec,
+paired with MSYS startup `noglob` in that owned child tree. Shell program text and
+independent stdin remain intact; variable and filename expansion belong to the
+actual Shell program. Microsoft-runtime targets retain their own argv encoding.
+The existing gated Host/Task Shell wrapper receives the native target's explicit
+argv plan and forwards it verbatim after its original admission. It does not
+rebuild a second Windows Shell command line. Wrapper process identity, native Job,
+Task lease, readiness, cancellation and physical settlement retain their contracts.
+Gated launches use an explicit `gated_shell` request with a required runtime
+description, so an older helper rejects that operation rather than silently
+ignoring admission fields. The same durable request reader validates this operation
+and retains its exact live owner during current or successor-runtime recovery.
+
 SDK `project-path.ts` owns the canonical project-relative path predicate reused
 by Plugin workspace trees, Task Artifact paths, package authoring and metric
 working directories. Non-ASCII whitespace belongs to the exact filename and is

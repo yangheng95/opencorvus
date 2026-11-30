@@ -1,0 +1,44 @@
+    Finished `release` profile [optimized] target(s) in 0.04s
+[1/2] START test/windows-shell-source.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) real host direct shell preserves mixed literal argv [3290.80ms]
+(pass) real host direct shell preserves large literal argv [2924.05ms]
+(pass) real host gated shell preserves mixed literal argv [4011.95ms]
+(pass) real host gated shell preserves large literal argv [3791.02ms]
+(pass) real Task direct shell preserves mixed literal argv [4015.16ms]
+(pass) real Task direct shell preserves large literal argv [2364.12ms]
+(pass) real Task gated shell preserves mixed literal argv [2552.70ms]
+(pass) real Task gated shell preserves large literal argv [3314.92ms]
+(pass) the real shell expands its original variables and file globs [905.53ms]
+(pass) shell stdin retains exact independent UTF-8 input [970.99ms]
+(pass) real cmd direct shell uses its own argument protocol [1052.33ms]
+(pass) real powershell direct shell uses its own argument protocol [1093.78ms]
+(pass) real cmd gated shell uses its own argument protocol [1087.09ms]
+(pass) real powershell gated shell uses its own argument protocol [1291.09ms]
+(pass) native command argv retains the exact Microsoft-runtime value [870.66ms]
+(pass) an explicit MSYS shell command retains literal executable argv [1310.49ms]
+(pass) a PATH-selected MSYS bash uses the same literal argument boundary [1241.65ms]
+(pass) parallel native Tasks retain each project's original command and admission [4386.30ms]
+(pass) explicit MSYS shell argv preserves empty and quoted positional values [982.33ms]
+(pass) current and fresh runtimes retain a real admitted gated shell until its original completion [2567.15ms]
+
+ 20 pass
+ 0 fail
+ 38 expect() calls
+Ran 20 tests across 1 file. [46.48s]
+[1/2] DONE test/windows-shell-source.test.ts exit=0 duration=47.19s
+[2/2] START test/session-shell-lifecycle.test.ts
+bun test v1.4.3 (c6da4a4d3) 1x PARALLEL
+
+test\isolated-test-entry.test.ts:
+(pass) successive real user commands publish completed occurrences with their actual final messages [2793.65ms]
+(pass) a real running user command publishes its exact occurrence and retains its operator-stop disposition [2754.49ms]
+(pass) parallel Projects retain each completed user command's exact lifecycle [4345.41ms]
+
+ 3 pass
+ 0 fail
+ 25 expect() calls
+Ran 3 tests across 1 file. [13.00s]
+[2/2] DONE test/session-shell-lifecycle.test.ts exit=0 duration=13.15s

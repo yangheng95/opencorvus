@@ -1,0 +1,39 @@
+{
+  "status": "personally reviewed native desktop screenshots",
+  "screens": [
+    {
+      "file": "run338-exact-command-receipt-zh.jpg",
+      "review": "原始受影响命令及退出0的实际回执",
+      "bytes": 257898
+    },
+    {
+      "file": "run338-three-scope-stdout-zh.jpg",
+      "review": "实际北仓/默认统计与完整检查结束输出，前图显示南仓",
+      "bytes": 257241
+    },
+    {
+      "file": "run338-original-command-json-zh.jpg",
+      "review": "展开保存的原始输入JSON，原始换行字面量保留",
+      "bytes": 290575
+    },
+    {
+      "file": "run338-actual-json-file-zh.jpg",
+      "review": "资源管理器独立读取实际JSON，两Windows路径/区域/总数正确",
+      "bytes": 327297
+    },
+    {
+      "file": "run338-actual-json-file-en.jpg",
+      "review": "英文File/按钮/状态及相同真实JSON",
+      "bytes": 329910
+    },
+    {
+      "file": "run338-restored-conversation-en.jpg",
+      "review": "重载后原会话/真实结果/状态恢复，产品文字英文，用户模型中文原文保留",
+      "bytes": 173121
+    }
+  ],
+  "interaction": "native AX/click/keyboard/scroll only, no UI automated tests",
+  "language": "zh-CN restored",
+  "ownedTab": "241806343 closed, second listing confirmed absent",
+  "limits": "Windows desktop MSYS runtime, no Linux/Cygwin/Capsule/WSL acceptance claim"
+}

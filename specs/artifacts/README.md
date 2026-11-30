@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Windows Shell 原文传输证据](2026-11-30-windows-shell-source-arguments/README.md)
 - [版本冲突草稿副本的实页证据](2026-11-30-draft-conflict-copy/README.md)
 - [失败补丁已完成更改的审阅证据](2026-11-30-partial-patch-review/README.md)
 - [多文件补丁源版本完整性证据](2026-11-30-patch-source-revision/README.md)

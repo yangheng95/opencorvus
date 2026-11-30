@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "uniquePositiveTests": 23,
+  "assertions": 63,
+  "sourceArguments": {
+    "tests": 20,
+    "assertions": 38,
+    "actualExit": 0
+  },
+  "sessionLifecycle": {
+    "tests": 3,
+    "assertions": 25,
+    "actualExit": 0
+  },
+  "nativeBuild": "new helper compiled successfully in12s and exercised through real Windows production launch",
+  "coreTypes": {
+    "originalExec": 99037,
+    "chunk": "dcc3ff",
+    "actualExit": 0,
+    "result": {
+      "chunk_id": "dcc3ff",
+      "wall_time_seconds": 1.55e-05,
+      "exit_code": 0,
+      "original_token_count": 0,
+      "output": ""
+    }
+  },
+  "docs": "354 ops,26 groups",
+  "architectureIndex": 20,
+  "realTask": "16 natural messages,13 completed Tools,1 expected patch-input retry,all Bash exits0",
+  "exactAffectedCommand": "1670-character literal Tool input exact; real exit0",
+  "realCLIUnittest": 5,
+  "realJSONCombinations": 4,
+  "nativeDesktopScreens": 6,
+  "frontend": "unchanged delivered main-BGIpMHev.js, previous Node Vite63s build reused, no standalone Vite",
+  "UIAutomatedTests": "none",
+  "limits": "MSYS Windows desktop; WSL protocol difference remains next-batch work; no Linux/Cygwin/Capsule claim",
+  "finalCombinedOriginal": {
+    "originalExec": 67124,
+    "chunk": "d19433",
+    "actualExit": 0,
+    "result": {
+      "chunk_id": "d19433",
+      "wall_time_seconds": 7.5e-06,
+      "exit_code": 0,
+      "original_token_count": 0,
+      "output": ""
+    }
+  },
+  "recovery": "real current runtime retained1 live gated request; fresh physical worker retained2 exact live owners and original command completed",
+  "gatedProtocol": "explicit gated_shell kind, required runtime, same durable request reader"
+}

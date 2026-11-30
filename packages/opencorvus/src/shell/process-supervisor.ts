@@ -394,7 +394,7 @@ export namespace ProcessSupervisor {
               opts.signal,
             )
           : await awaitSpawnAdmission(
-              (commandFactory ?? defaultSpawnCommand)(gatedRuntimeShellCommand({ ...opts, cwd: identity.cwd })),
+              defaultSpawnGatedShell({ ...opts, cwd: identity.cwd }),
               opts.signal,
             )
       const tracked = trackLiveHandle({ ...opts, cwd: identity.cwd }, handle, identity.taskID)
@@ -415,7 +415,7 @@ export namespace ProcessSupervisor {
     opts: Omit<SpawnOptions, "stdin">,
     admit: ShellStartAdmission,
   ): Promise<Handle> {
-    const tracked = trackLiveHandle(opts, await (commandFactory ?? defaultSpawnCommand)(gatedRuntimeShellCommand(opts)))
+    const tracked = trackLiveHandle(opts, await defaultSpawnGatedShell(opts))
     return openShellStartGate(tracked, admit)
   }
 
@@ -741,7 +741,7 @@ export namespace ProcessSupervisor {
   }
 
   type DurableWindowsRequest = {
-    kind: "shell" | "command"
+    kind: "shell" | "gated_shell" | "command"
     detached?: boolean
     terminate_children_on_root_exit?: boolean
     request_id: string
@@ -772,11 +772,12 @@ export namespace ProcessSupervisor {
       "runtime_occurrence_id",
       "settled_file",
       ...(Object.hasOwn(request, "terminate_children_on_root_exit") ? ["terminate_children_on_root_exit"] : []),
-      ...(kind === "shell" ? ["command", "shell"] : kind === "command" ? ["args", "detached", "executable"] : []),
+      ...(kind === "shell" || kind === "gated_shell" ? ["command", "shell"] : kind === "command" ? ["args", "detached", "executable"] : []),
+      ...(kind === "gated_shell" ? ["start_gate_runtime"] : []),
     ].filter((key) => key !== "cwd" || Object.hasOwn(request, "cwd"))
     const keys = Object.keys(request).sort()
     required.sort()
-    if (kind !== "shell" && kind !== "command") {
+    if (kind !== "shell" && kind !== "gated_shell" && kind !== "command") {
       throw new Error(`Windows supervisor request has unsupported kind: ${requestDir}`)
     }
     if (Object.hasOwn(request, "terminate_children_on_root_exit") && typeof request.terminate_children_on_root_exit !== "boolean") {
@@ -784,6 +785,17 @@ export namespace ProcessSupervisor {
     }
     if (keys.length !== required.length || keys.some((key, index) => key !== required[index])) {
       throw new Error(`Windows supervisor request has unexpected fields: ${requestDir}`)
+    }
+    if (kind === "gated_shell") {
+      const runtime = request.start_gate_runtime
+      if (!runtime || typeof runtime !== "object" || Array.isArray(runtime)) {
+        throw new Error(`Windows supervisor request has invalid gated runtime: ${requestDir}`)
+      }
+      const plan = runtime as Record<string, unknown>
+      if (Object.keys(plan).length !== 2 || typeof plan.executable !== "string" || plan.executable.length === 0
+        || typeof plan.script !== "string" || plan.script.length === 0) {
+        throw new Error(`Windows supervisor request has invalid gated runtime: ${requestDir}`)
+      }
     }
     if (
       typeof request.request_id !== "string" ||
@@ -1053,15 +1065,17 @@ export namespace ProcessSupervisor {
 
   const GATED_RUNTIME_SHELL_SCRIPT = String.raw`
 const { spawn } = require("node:child_process")
-const shell = process.argv[1]
-const command = process.argv[2]
+const plan = process.platform === "win32"
+  ? JSON.parse(process.argv[1])
+  : { executable: process.argv[1], args: ["-c", process.argv[2]] }
 let admitted = false
 process.stdin.once("data", (chunk) => {
   if (admitted) return
   admitted = true
   if (chunk.toString("utf8").trim() !== "start") process.exit(125)
-  const child = spawn(command, {
-    shell,
+  const child = spawn(plan.executable, plan.args, {
+    argv0: plan.argv0,
+    windowsVerbatimArguments: plan.windowsVerbatimArguments === true,
     cwd: process.cwd(),
     env: process.env,
     stdio: ["ignore", "inherit", "inherit"],
@@ -1120,6 +1134,16 @@ process.stdin.resume()
   async function defaultSpawnShell(opts: SpawnOptions): Promise<Handle> {
     if (process.platform === "win32") return await spawnWindowsShell(opts)
     return spawnUnixShell(opts)
+  }
+
+  async function defaultSpawnGatedShell(opts: Omit<SpawnOptions, "stdin">): Promise<Handle> {
+    if (process.platform === "win32") {
+      return spawnWindowsShell({ ...opts, stdin: "pipe" }, {
+        executable: process.execPath,
+        script: GATED_RUNTIME_SHELL_SCRIPT,
+      })
+    }
+    return (commandFactory ?? defaultSpawnCommand)(gatedRuntimeShellCommand(opts))
   }
 
   async function defaultSpawnCommand(opts: CommandSpawnOptions): Promise<Handle> {
@@ -1539,17 +1563,23 @@ process.stdin.resume()
     })
   }
 
-  async function spawnWindowsShell(opts: SpawnOptions): Promise<Handle> {
+  async function spawnWindowsShell(
+    opts: SpawnOptions,
+    startGateRuntime?: { executable: string; script: string },
+  ): Promise<Handle> {
+    const env = opts.env ?? process.env
+    const shell = await resolveWindowsCommandExecutable(opts.shell, env)
     return await spawnWindowsRequest({
       label: opts.command,
       stdin: opts.stdin,
-      env: opts.env ?? process.env,
+      env,
       signal: opts.signal,
       request: (readyPath, requestID) => ({
-        kind: "shell",
+        kind: startGateRuntime ? "gated_shell" : "shell",
         ...(opts.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
         command: opts.command,
-        shell: opts.shell,
+        shell,
+        ...(startGateRuntime ? { start_gate_runtime: startGateRuntime } : {}),
         cwd: opts.cwd,
         ready_file: readyPath,
         request_id: requestID,
