@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "runs": {
+    "run315": {
+      "originalExec": 63610,
+      "chunk": "1d836f",
+      "actualExit": 0
+    },
+    "run316": {
+      "originalExec": 38647,
+      "chunk": "ee0d8f",
+      "actualExit": 0
+    },
+    "run317": {
+      "originalExec": 23059,
+      "chunk": "eb25ff",
+      "actualExit": 0
+    }
+  },
+  "streamCounts": [
+    8,
+    4,
+    5
+  ],
+  "readers": "all settled EOF",
+  "pairedCredentialAndCatalogueCleanup": true,
+  "portsRetired": [
+    51138,
+    61748,
+    64425
+  ],
+  "tabsRetired": true,
+  "oldFullMessages": [
+    53,
+    113,
+    46,
+    34,
+    4,
+    22
+  ],
+  "tableMessages": 10,
+  "oldRows": 7601,
+  "oldArtifacts": 103,
+  "retainedOutputs": 13,
+  "nativeDownloads": 26,
+  "canonicalResources": 28,
+  "referencePDFs": 3,
+  "memoryRows": 34,
+  "memory": {
+    "revision": 126,
+    "tokenCount": 9998,
+    "status": "capacity_reached",
+    "pendingCount": 2,
+    "droppedPendingCount": 0
+  },
+  "coverage": 131,
+  "pendingOccurrenceIDs": [
+    "msg_e339ab43-788f-44a0-9583-1585d481e8fa",
+    "msg_a225f4d6-2015-48d6-af1b-458bdcfee992"
+  ],
+  "noManualMemoryMutation": true
+}

@@ -8,13 +8,25 @@ import {
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
   PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION,
+  TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 } from "../../src/prompt/fragments/interactive-artifact-guidance"
-import { PublishInteractiveArtifactParameters } from "../../src/tool/publish-interactive-artifact"
+import {
+  createPublishInteractiveArtifactAiTool,
+  PublishInteractiveArtifactParameters,
+  PublishInteractiveArtifactTool,
+} from "../../src/tool/publish-interactive-artifact"
 import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
 import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
+  test("projects native Table CSV download semantics through both tools, Chat and Work", async () => {
+    expect((await PublishInteractiveArtifactTool.init()).description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
+    expect(createPublishInteractiveArtifactAiTool().description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
+    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
+    expect(WORK_RUNTIME_PROMPT).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
+  })
+
   test("projects the completed Office delivery presentation through both tools, Chat and Work", async () => {
     expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
     expect((await WorkArtifactDeliverTool.init()).description).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)

@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "change": "shared non-UI model-facing Table CSV scope and text-escaping contract",
+  "focusedPositiveTest": {
+    "file": "test/prompt/interactive-artifact-guidance.test.ts",
+    "pattern": "projects native Table CSV download semantics",
+    "originalExec": 83012,
+    "actualJoin": "2dd08c",
+    "actualExit": 0,
+    "tests": 1,
+    "assertions": 4,
+    "runnerSeconds": 9.64,
+    "rawLog": "not separately captured; original tool receipt is the execution evidence"
+  },
+  "coverage": [
+    "PublishInteractiveArtifactTool.init description",
+    "createPublishInteractiveArtifactAiTool description",
+    "PrimaryAssistantRegistry Chat prompt",
+    "WORK_RUNTIME_PROMPT"
+  ],
+  "docs": {
+    "receipt": "616241",
+    "operations": 354,
+    "groups": 26,
+    "architectureDocuments": 20
+  },
+  "actualRequest": "candidate-request-projection.json contains exact shared-fragment probe locations in real streaming model instructions and public tool description",
+  "realDownloads": "150-byte exact original and335-byte generated full6-row/5-column published-order table; negative text prefixes explicitly verified",
+  "frontend": "No frontend code or asset change; existing built desktop UI reviewed. No UI automated tests."
+}

@@ -1,5 +1,6 @@
 # 2026-11 Records
 
+- [结算原始金额与交互表格调查](2026-11-30-settlement-table-review.md)
 - [结算脚本执行与结果交付调查](2026-11-30-settlement-cli-delivery.md)
 - [PDF查找大小写选项](2026-11-30-pdf-match-case.md)
 - [Excel原生汇总图表](2026-11-30-spreadsheet-native-charts.md)

@@ -6174,6 +6174,14 @@ remains 50 and ordinary page navigation does not change that model. These readin
 choices remain in memory, following the existing 50-conversation/200-entry bounds.
 When a Table query or sorting is active, its toolbar explains in the current
 product language that downloads include the full table in its original row order.
+The shared publication tool and Chat/Work guidance state that the generated CSV
+includes all declared columns and published rows in their published order,
+independently of the current view. They distinguish this export from an unchanged
+canonical input-file download so the assistant can explain both download scopes.
+This guidance also states the existing CSV text escaping: strings starting with
+formula-like prefixes receive a leading apostrophe, including negative decimal
+strings, while numeric cells retain their numeric representation. Canonical
+source downloads retain original bytes; generated exports use artifactCSV.
 This reads the retained view state; native Table exports and original CSV
 file exports retain their existing complete-data sources and bytes.
 Authored labels and exported payload values retain their original identities.

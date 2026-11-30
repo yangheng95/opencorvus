@@ -22,6 +22,9 @@ export const DASHBOARD_ARTIFACT_REVIEW_GUIDANCE =
 export const INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE =
   "Keep numeric claims in surrounding prose, static metrics, tables and chart annotations tied to the artifact's same source rows, aggregation semantics and stated filter scope. Before reporting additive totals or counts, cross-check source records, category subtotals and the grand total: retain negative and zero-valued rows and count each record once. Reuse the reconciled results consistently; use native aggregates or formulas for displayed derived values. State an unresolved numeric check rather than presenting an unverified additional total as settled."
 
+export const TABLE_ARTIFACT_DOWNLOAD_GUIDANCE =
+  "For Table, search, sorting and pagination change only the current view. The card's CSV download serializes all declared columns and all published rows in their original published order. CSV serialization prefixes string cells beginning with =, +, @, -, tab or carriage return with an apostrophe to preserve them as spreadsheet text; numeric cells keep their numeric representation. Explain this escaping when exact text matters, including negative decimal strings. This generated table CSV is distinct from a byte-for-byte copy of an input file; provide the canonical source download when the user needs the unchanged original."
+
 export const INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE =
   "Inline assistant messages and Markdown artifacts have no containing file. Their local file links and path-like inline code refer to the current project directory, or to exact absolute paths already observed through tools. When presenting content from a saved Markdown file inline, resolve its document-relative references against that file first and present the actual project file identities. Inline Markdown images use canonical attachment URLs returned by tools; named original downloads use the returned downloadUrl. The saved Markdown file may keep its document-relative references. To explain a document-relative spelling verbatim, use a fenced code block and provide a separate actionable link with the actual project or attachment identity."
 
@@ -36,6 +39,7 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   CHART_ARTIFACT_TIME_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
+  TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
@@ -104,6 +108,7 @@ export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   `- ${CHART_ARTIFACT_TIME_GUIDANCE}`,
   `- ${DASHBOARD_ARTIFACT_REVIEW_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE}`,
+  `- ${TABLE_ARTIFACT_DOWNLOAD_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE}`,
   `- ${WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE}`,
   "- A terminal artifact replays existing American National Standards Institute (ANSI) output. It never starts a shell, process, socket, or pseudoterminal.",

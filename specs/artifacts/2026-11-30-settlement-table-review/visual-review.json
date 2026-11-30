@@ -1,0 +1,34 @@
+{
+  "status": "personally_reviewed",
+  "baseline": [
+    "run315-task-start.jpg",
+    "run315-table-original-order.jpg",
+    "run315-amount-ascending.jpg",
+    "run315-amount-descending.jpg",
+    "run315-filtered-download-contract-stable.jpg",
+    "run315-source-download-preview.jpg",
+    "run315-expanded-filtered-table.jpg"
+  ],
+  "candidate": [
+    "run316-corrected-download-answer.jpg",
+    "run316-cleared-six-rows.jpg",
+    "run317-exact-csv-contract-answer.jpg"
+  ],
+  "observations": [
+    "Full6 rows and separate exact amount text/numeric sort columns reviewed; actual ascending and descending identities match original decimals.",
+    "Combination refund N02 shows1/6; expanded view retains query and sort, clearing restores6/6. During filter, card CSV actually downloads all6 in published order while canonical source download remains150 original bytes.",
+    "316 natural answer correctly distinguishes generated5-column table from3-column original and visible1row; it is intermediate evidence because string escaping still needed explicit guidance.",
+    "317 complete natural answer explains exact negative text prefixes for both refunds, numeric representations and unchanged original source. Baseline6 and intermediate8 complete messages preserved.",
+    "Memory capacity attention was visibly localized; no manual organize, ignore, clear or acknowledge action was used."
+  ],
+  "excludedPrivateFrames": {
+    "run315-task-composer.jpg": "initial home transition before text repaint",
+    "run315-current-native-state.jpg": "own stale-index example confirmation, preserved original draft and no delegation",
+    "run315-filtered-download-contract.jpg": "intermediate Chinese input before full combined query"
+  },
+  "limits": [
+    "Desktop Chinese controls and natural answers only; no new UI implementation or locales.",
+    "No Office-client fidelity claim; generated CSV text differs intentionally from immutable source bytes.",
+    "Memory capacity is an existing explicit boundary; final facts separately report retained pending occurrences and coverage, not a false idle settlement."
+  ]
+}

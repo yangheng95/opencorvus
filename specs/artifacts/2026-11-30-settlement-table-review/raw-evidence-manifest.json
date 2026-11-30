@@ -1,0 +1,178 @@
+{
+  "members": [
+    {
+      "name": "prepare-facts.json",
+      "bytes": 616
+    },
+    {
+      "name": "request-baseline.txt",
+      "bytes": 680
+    },
+    {
+      "name": "request-candidate.txt",
+      "bytes": 451
+    },
+    {
+      "name": "request-escaping.txt",
+      "bytes": 462
+    },
+    {
+      "name": "baseline-visible-answer.txt",
+      "bytes": 1516
+    },
+    {
+      "name": "intermediate-visible-answer.txt",
+      "bytes": 2071
+    },
+    {
+      "name": "candidate-visible-answer.txt",
+      "bytes": 2322
+    },
+    {
+      "name": "run315-download-facts.json",
+      "bytes": 2116
+    },
+    {
+      "name": "run317-final-facts.json",
+      "bytes": 1941
+    },
+    {
+      "name": "candidate-request-projection.json",
+      "bytes": 345
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 1279
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2150
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1195
+    },
+    {
+      "name": "facts-run317.json",
+      "bytes": 192
+    },
+    {
+      "name": "public-facts-run317.json",
+      "bytes": 14656
+    },
+    {
+      "name": "reference-facts-run317.json",
+      "bytes": 2529
+    },
+    {
+      "name": "check-final.py",
+      "bytes": 8844
+    },
+    {
+      "name": "check-protection.py",
+      "bytes": 1466
+    },
+    {
+      "name": "check-public.py",
+      "bytes": 2011
+    },
+    {
+      "name": "check-reference.py",
+      "bytes": 2960
+    },
+    {
+      "name": "audit-streams.py",
+      "bytes": 1265
+    },
+    {
+      "name": "finish.py",
+      "bytes": 11475
+    },
+    {
+      "name": "stream-facts-run315.json",
+      "bytes": 2231
+    },
+    {
+      "name": "run315-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run315-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "stream-facts-run316.json",
+      "bytes": 1395
+    },
+    {
+      "name": "run316-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run316-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "stream-facts-run317.json",
+      "bytes": 1604
+    },
+    {
+      "name": "run317-original-handle.json",
+      "bytes": 73
+    },
+    {
+      "name": "run317-tab-retired.json",
+      "bytes": 42
+    },
+    {
+      "name": "run315-task-start.jpg",
+      "bytes": 117838
+    },
+    {
+      "name": "run315-table-original-order.jpg",
+      "bytes": 192683
+    },
+    {
+      "name": "run315-amount-ascending.jpg",
+      "bytes": 189754
+    },
+    {
+      "name": "run315-amount-descending.jpg",
+      "bytes": 189868
+    },
+    {
+      "name": "run315-filtered-download-contract-stable.jpg",
+      "bytes": 189865
+    },
+    {
+      "name": "run315-source-download-preview.jpg",
+      "bytes": 150982
+    },
+    {
+      "name": "run315-expanded-filtered-table.jpg",
+      "bytes": 112174
+    },
+    {
+      "name": "run316-corrected-download-answer.jpg",
+      "bytes": 217384
+    },
+    {
+      "name": "run316-cleared-six-rows.jpg",
+      "bytes": 180175
+    },
+    {
+      "name": "run317-exact-csv-contract-answer.jpg",
+      "bytes": 221356
+    },
+    {
+      "name": "native-downloads/settlement-review.csv",
+      "bytes": 150
+    },
+    {
+      "name": "native-downloads/北仓接手｜原始记录搜索与带符号金额排序.csv",
+      "bytes": 335
+    }
+  ],
+  "bytes": 1830681,
+  "identity": "each member compared directly with original scratch bytes"
+}
