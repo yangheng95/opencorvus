@@ -1,10 +1,11 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
-import { assertZipPreviewSize, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory } from "../services/zip-archive"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { assertZipPreviewSize, filterZipMembers, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory } from "../services/zip-archive"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Disclosure } from "./ui/Disclosure"
 import { Feedback } from "./ui/Feedback"
+import { SearchField } from "./ui/SearchField"
 
 export interface ZipPreviewSource {
   size?: number
@@ -16,6 +17,8 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
   const [directory, setDirectory] = createSignal<ZipDirectory>()
   const [failure, setFailure] = createSignal<unknown>()
   const [loading, setLoading] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const filtered = createMemo(() => filterZipMembers(directory()?.entries ?? [], query()))
   let controller: AbortController | undefined
   let members: HTMLDivElement | undefined
   let trigger: HTMLElement | undefined
@@ -26,6 +29,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
     setDirectory(undefined)
     setFailure(undefined)
     setOpen(false)
+    setQuery("")
   })
   onCleanup(retire)
   const bytes = (value: number) => new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value)
@@ -88,10 +92,16 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
           <Show when={directory()}>{(value) => <>
             <p>{t("zip_preview.summary", { files: count(value().files), folders: count(value().directories), size: bytes(value().bytes) })}</p>
             <Show when={value().entries.length} fallback={<p>{t("zip_preview.empty")}</p>}>
+              <SearchField class="zip-preview__search" size="sm" clearable value={query()}
+                placeholder={t("zip_preview.search_placeholder")}
+                ariaLabel={t("zip_preview.search_named", { name: props.name })}
+                onValueChange={setQuery} />
+              <p role="status" aria-live="polite">{t("zip_preview.matches", { matches: count(filtered().length), total: count(value().entries.length) })}</p>
+              <Show when={filtered().length} fallback={<p>{t("zip_preview.no_matches", { query: query().trim() })}</p>}>
               <div ref={members} class="zip-preview__members" tabIndex={0} role="region" aria-label={t("zip_preview.members_named", { name: props.name })}>
                 <table>
                   <thead><tr><th scope="col">{t("zip_preview.path")}</th><th scope="col">{t("zip_preview.size")}</th></tr></thead>
-                  <tbody><For each={value().entries}>{(entry) => <tr>
+                  <tbody><For each={filtered()}>{(entry) => <tr>
                     <td><span class="zip-preview__path">{entry.path}</span>
                       <Show when={entry.directory}><span class="zip-preview__flag">{t("zip_preview.folder")}</span></Show>
                       <Show when={entry.encrypted}><span class="zip-preview__flag">{t("zip_preview.encrypted")}</span></Show>
@@ -99,6 +109,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
                   </tr>}</For></tbody>
                 </table>
               </div>
+              </Show>
             </Show>
           </>}</Show>
         </Show>

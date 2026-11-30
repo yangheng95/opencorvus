@@ -1,0 +1,195 @@
+{
+  "format": 1,
+  "identity": "ZIP stores complete original bytes, verified against frozen local artifacts and Git; no mutable source hash gates",
+  "members": [
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 285
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 843
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 2264
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 595
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 417
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1032
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2856
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1432
+    },
+    {
+      "name": "stream-facts-run368.json",
+      "bytes": 4323
+    },
+    {
+      "name": "stream-facts-run369.json",
+      "bytes": 977
+    },
+    {
+      "name": "project.json",
+      "bytes": 1537
+    },
+    {
+      "name": "expected-members.json",
+      "bytes": 207590
+    },
+    {
+      "name": "submitted-first-prompt.txt",
+      "bytes": 797
+    },
+    {
+      "name": "check-independent.py",
+      "bytes": 3741
+    },
+    {
+      "name": "run368-large-archive-initial-zh.jpg",
+      "bytes": 211714
+    },
+    {
+      "name": "run368-large-archive-keyboard-tail-zh.jpg",
+      "bytes": 254194
+    },
+    {
+      "name": "run368-large-archive-scroll-settled-zh.jpg",
+      "bytes": 216190
+    },
+    {
+      "name": "run368-large-archive-scrolled-zh.jpg",
+      "bytes": 161078
+    },
+    {
+      "name": "run369-attachment-escape-zh.jpg",
+      "bytes": 137458
+    },
+    {
+      "name": "run369-attachment-literal-en.jpg",
+      "bytes": 138533
+    },
+    {
+      "name": "run369-attachment-two-enter-zh.jpg",
+      "bytes": 137858
+    },
+    {
+      "name": "run369-attachment-zero-en.jpg",
+      "bytes": 141610
+    },
+    {
+      "name": "run369-model-report-zh.jpg",
+      "bytes": 233223
+    },
+    {
+      "name": "run369-project-escape-cleared-zh.jpg",
+      "bytes": 267336
+    },
+    {
+      "name": "run369-project-filter100-settled-zh.jpg",
+      "bytes": 267863
+    },
+    {
+      "name": "run369-project-filter100-zh.jpg",
+      "bytes": 267863
+    },
+    {
+      "name": "run369-project-hidden-empty-member-zh.jpg",
+      "bytes": 216448
+    },
+    {
+      "name": "run369-project-literal-two-enter-zh.jpg",
+      "bytes": 219714
+    },
+    {
+      "name": "run369-project-real-empty-zh.jpg",
+      "bytes": 204824
+    },
+    {
+      "name": "run369-project-resource-reset-zh.jpg",
+      "bytes": 218426
+    },
+    {
+      "name": "run369-project-sticky-header-zh.jpg",
+      "bytes": 266244
+    },
+    {
+      "name": "run369-project-unicode-tail-zh.jpg",
+      "bytes": 216933
+    },
+    {
+      "name": "run369-project-zero-results-settled-zh.jpg",
+      "bytes": 215306
+    },
+    {
+      "name": "run369-project-zero-results-zh.jpg",
+      "bytes": 217049
+    },
+    {
+      "name": "original-inputs/README.md",
+      "bytes": 2244
+    },
+    {
+      "name": "original-inputs/targets.json",
+      "bytes": 162
+    },
+    {
+      "name": "original-inputs/大量成员 #1 [原件]+%20.zip",
+      "bytes": 279473
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 158
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 55
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2244
+    },
+    {
+      "name": "model-project-after/locate_members.py",
+      "bytes": 2072
+    },
+    {
+      "name": "model-project-after/reports/指定原文索引.json",
+      "bytes": 616
+    },
+    {
+      "name": "model-project-after/targets.json",
+      "bytes": 162
+    },
+    {
+      "name": "model-project-after/test_locate_members.py",
+      "bytes": 7770
+    },
+    {
+      "name": "model-project-after/大量成员 #1 [原件]+%20.zip",
+      "bytes": 279473
+    },
+    {
+      "name": "native-downloads/大量成员 #1 [原件]+%20.zip",
+      "bytes": 279473
+    },
+    {
+      "name": "native-downloads/指定原文索引.json",
+      "bytes": 616
+    }
+  ],
+  "bytes": 5293071
+}

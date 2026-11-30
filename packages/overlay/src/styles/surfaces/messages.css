@@ -1033,6 +1033,12 @@
   border-radius: var(--oc-radius-soft);
 }
 
+.zip-preview__search {
+  width: 100%;
+  min-width: 0;
+  margin-block: var(--ui-gap-sm);
+}
+
 .zip-preview__members table {
   width: 100%;
   table-layout: fixed;
@@ -1045,6 +1051,13 @@
   border-bottom: var(--oc-border-width) solid var(--border);
   text-align: start;
   vertical-align: top;
+}
+
+.zip-preview__members th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-inset);
 }
 
 .zip-preview__members :is(th, td):last-child {

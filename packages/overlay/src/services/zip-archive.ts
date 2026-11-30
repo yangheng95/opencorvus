@@ -1,3 +1,5 @@
+import { matchesSearchParts, normalizeSearchText } from "./text-search"
+
 export const ZIP_PREVIEW_LIMITS = Object.freeze({ bytes: 64 * 1024 * 1024, entries: 2000 })
 
 export class ZipPreviewError extends Error {
@@ -19,6 +21,12 @@ export interface ZipDirectory {
   files: number
   directories: number
   bytes: number
+}
+
+/** Select from the accepted directory while retaining original member identities and order. */
+export function filterZipMembers(entries: readonly ZipMember[], query: string): readonly ZipMember[] {
+  if (!normalizeSearchText(query)) return entries
+  return entries.filter(entry => matchesSearchParts(query, [entry.path]))
 }
 
 export function isZipArchive(mime: string | undefined, filename: string): boolean {

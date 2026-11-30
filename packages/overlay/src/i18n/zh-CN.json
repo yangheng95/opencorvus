@@ -1,4 +1,8 @@
 {
+  "zip_preview.search_placeholder": "按成员路径筛选",
+  "zip_preview.search_named": "筛选 {{name}} 的 ZIP 成员",
+  "zip_preview.matches": "显示 {{matches}} / {{total}} 个成员",
+  "zip_preview.no_matches": "没有与“{{query}}”匹配的成员。",
   "zip_preview.open_named": "查看 ZIP 成员：{{name}}",
   "zip_preview.members_named": "{{name}} 的 ZIP 成员",
   "zip_preview.metadata_hint": "显示归档声明的成员路径和未压缩大小。",

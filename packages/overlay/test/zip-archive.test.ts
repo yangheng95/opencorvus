@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
-import { assertZipPreviewSize, isZipArchive, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
+import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
 
 const signal = () => new AbortController().signal
 
@@ -21,6 +21,23 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 }
 
 describe("ZIP central-directory reader", () => {
+  test("selects complete original members from a real directory using the shared literal Unicode search contract", async () => {
+    const paths = ["研发 #1/最终 [核对]+%20.txt", "支持 组/最终 [核对]+%20.txt", "尾部/CAFÉ-Ω.txt", "尾部/CAFE\u0301-Ω.txt", ".隐藏/空 原件.txt", "literal/*?[]+.txt"]
+    const directory = await readZipDirectory(await archive(paths.map((path, index) => ({ path, bytes: new Uint8Array(index) }))), signal())
+    const original = structuredClone(directory)
+    expect(filterZipMembers(directory.entries, "")).toBe(directory.entries)
+    expect(filterZipMembers(directory.entries, "   ")).toBe(directory.entries)
+    expect(filterZipMembers(directory.entries, "最终 [核对]+%20.txt")).toEqual([directory.entries[0], directory.entries[1]])
+    expect(filterZipMembers(directory.entries, "支持 组")).toEqual([directory.entries[1]])
+    expect(filterZipMembers(directory.entries, "  café-ω  ")).toEqual([directory.entries[2]])
+    expect(filterZipMembers(directory.entries, "cafe\u0301-ω")).toEqual([directory.entries[3]])
+    expect(filterZipMembers(directory.entries, ".隐藏")).toEqual([directory.entries[4]])
+    expect(filterZipMembers(directory.entries, "*?[]+")).toEqual([directory.entries[5]])
+    expect(filterZipMembers(directory.entries, "明确零匹配")).toEqual([])
+    expect(filterZipMembers(directory.entries, "%20")[0]).toBe(directory.entries[0])
+    expect(directory).toEqual(original)
+  })
+
   test("returns original ordered member identities, directory flags and declared byte totals from a real ZIP", async () => {
     const entries = [
       { path: "data/研发 #1/说明[交付].md", bytes: new TextEncoder().encode("Café € 😀\r\n") },

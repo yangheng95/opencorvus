@@ -491,6 +491,13 @@ Short documents use their natural reading height; the editor's internal
 scroller bounds longer documents to the viewport. Other
 file presentations and unknown binary formats retain their current behavior.
 ZIP project originals and ZIP attachments share one explicit member disclosure.
+Member filtering derives an ordered view from that accepted directory through
+the existing literal Unicode search policy. It retains original names and member
+objects, keeps archive totals separate from matching member counts, and uses the
+shared SearchField for input and clearing. A zero-match query has its own
+localized result, distinct from a genuinely empty archive. Resource retirement
+clears the query; filtering never rereads or extracts the archive. Column headers
+remain visible inside the existing member scroll region.
 It reads the original resource through the current authorized read primitive and
 the pinned zip.js central-directory reader, preserving member order and decoded
 archive names without interpreting them as filesystem paths. Sizes describe

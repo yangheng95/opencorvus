@@ -1,4 +1,8 @@
 {
+  "zip_preview.search_placeholder": "Filter by member path",
+  "zip_preview.search_named": "Filter ZIP members of {{name}}",
+  "zip_preview.matches": "Showing {{matches}} / {{total}} members",
+  "zip_preview.no_matches": "No members match “{{query}}”.",
   "zip_preview.open_named": "View ZIP members: {{name}}",
   "zip_preview.members_named": "ZIP members of {{name}}",
   "zip_preview.metadata_hint": "Paths and uncompressed sizes declared by the archive.",
