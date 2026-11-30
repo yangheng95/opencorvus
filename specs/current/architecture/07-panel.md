@@ -7725,10 +7725,19 @@ their original values. A file's canonical attachment reference supplies its medi
 size and identity; a named action supplies its explicit caller-owned filename.
 The bundle fetches the canonical reference and bytes while mapping each exact
 message destination to its member. Two names for the same bytes remain two visible
-deliveries under the existing count and byte budgets. Member names use an ordinal prefix and the existing safe
-filename rules, retain the extension, and fit the shared 200-byte filename budget.
+deliveries under the existing count and byte budgets. Member names use the shared
+safe filename allocator, retaining each unique valid original basename and extension
+within the shared 200-byte UTF-8 budget. Case-equivalent or normalized collisions
+receive the allocator's suffix before the extension; clipping reserves that suffix
+and preserves whole code points. Shared component validation supplies Windows
+device-name safety, and trailing periods/spaces are removed by the same filename
+primitive used for ordinary downloads. Original reference metadata remains exact.
 Relative Markdown destinations encode the actual member names. The bundle needs
 no original service after extraction for those stored resources.
+Already-selected sibling attachments with valid unique original names can retain
+their original same-directory links without changing any attachment bytes. The
+bundle does not recursively fetch dependencies or rewrite original attachment
+content; links requiring renamed, colliding or unselected members keep that limit.
 
 The bundle service owns one limit policy: up to 128 distinct attachments and
 256 MiB of declared source bytes, checked before binary reads. The same authority

@@ -50,7 +50,7 @@ test("named download destinations preserve both caller names in a portable ZIP",
   const zip = await open(result.blob)
   try {
     expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json",
-      "attachments/1-原包.zip", "attachments/2-复核 #1 (O'Brien)🙂%.zip"])
+      "attachments/原包.zip", "attachments/复核 #1 (O'Brien)🙂%.zip"])
     expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
     expect(JSON.parse(await zip.text("attachments.json"))).toEqual({ schemaVersion: 1, sessionID: options.sessionID,
       files: references.map((reference, index) => ({ ...reference, path: zip.names[index + 3] })) })
@@ -75,7 +75,7 @@ test("a real ZIP preserves files, relative Markdown references and every origina
   const zip = await open(result.blob)
   try {
     expect({ filename: result.filename, mime: result.mime }).toEqual({ filename: "交接 _原文_ - ses_bundle.zip", mime: "application/zip" })
-    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/1-交接 #1 [计划]+.xlsx", "attachments/2-CON.png"])
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/交接 #1 [计划]+.xlsx", "attachments/_CON.png"])
     expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
     const manifest = JSON.parse(await zip.text("attachments.json"))
     expect(manifest).toEqual({ schemaVersion: 1, sessionID: options.sessionID, files: resources.map((entry, index) => ({ ...entry.reference, path: zip.names[index + 3] })) })
@@ -85,7 +85,7 @@ test("a real ZIP preserves files, relative Markdown references and every origina
       if (token.type === "link" || token.type === "image") links.push(token.href)
       if (token.type === "code" && token.lang === "json") records.push(JSON.parse(token.text))
     })
-    expect(links).toEqual(["attachments/1-%E4%BA%A4%E6%8E%A5%20%231%20%5B%E8%AE%A1%E5%88%92%5D%2B.xlsx", "attachments/2-CON.png", "attachments/2-CON.png", "https://example.test/reference"])
+    expect(links).toEqual(["attachments/%E4%BA%A4%E6%8E%A5%20%231%20%5B%E8%AE%A1%E5%88%92%5D%2B.xlsx", "attachments/_CON.png", "attachments/_CON.png", "https://example.test/reference"])
     expect(records).toEqual([original.session, ...original.messages])
   } finally { await zip.close() }
 })
@@ -96,9 +96,48 @@ test("archive member identities distinguish case-equal names and preserve Unicod
   const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference), async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
   const zip = await open(result.blob)
   try {
-    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/1-same.txt", "attachments/2-SAME.TXT", `attachments/3-${"界".repeat(64)}.xlsx`])
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/same.txt", "attachments/SAME (2).TXT", `attachments/${"界".repeat(65)}.xlsx`])
     expect(JSON.parse(await zip.text("attachments.json")).files.map((entry: StoredAttachmentReference) => entry.filename)).toEqual(resources.map((entry) => entry.reference.filename))
   } finally { await zip.close() }
+})
+
+test("selected sibling reports keep their original relative links and complete attachment bytes", async () => {
+  const csvName = "逐行 #1 [账本]+%20.csv", jsonName = "完整 汇总.json"
+  const text = `# 交付说明\n\n[CSV](${encodeURIComponent(csvName)})\n\n[JSON](${encodeURIComponent(jsonName)})\n`
+  const encoder = new TextEncoder()
+  const resources = [
+    resource(csvName, [...encoder.encode("\uFEFFid,amount\r\nA01,8.30\r\n")], "text/csv"),
+    resource(jsonName, [...encoder.encode('{"amount":"8.30"}\n')], "application/json"),
+    resource("交付 说明.md", [...encoder.encode(text)], "text/markdown"),
+  ]
+  const original = snapshot(resources.map((entry) => ({ type: "file", ...entry.reference })))
+  const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference),
+    async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json",
+      `attachments/${csvName}`, `attachments/${jsonName}`, "attachments/交付 说明.md"])
+    expect(await zip.text("attachments/交付 说明.md")).toBe(text)
+    const links: string[] = []
+    marked.walkTokens(marked.lexer(await zip.text("attachments/交付 说明.md")), (token) => {
+      if (token.type === "link") links.push(token.href)
+    })
+    expect(links.map(decodeURIComponent)).toEqual([csvName, jsonName])
+    for (const [index, link] of links.entries()) {
+      expect(await zip.bytes(`attachments/${decodeURIComponent(link)}`))
+        .toEqual(new Uint8Array(await resources[index]!.blob.arrayBuffer()))
+    }
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+  } finally { await zip.close() }
+})
+
+test("an unrepresentable filename reports the existing reference error with its original budget cause", async () => {
+  const entry = resource(`original.${"x".repeat(200)}`, [1])
+  await expect(createConversationBundle(snapshot([{ type: "file", ...entry.reference }]), options, [entry.reference],
+    async () => entry.blob, new AbortController().signal)).rejects.toMatchObject({
+      name: "ConversationBundleError", code: "ATTACHMENT_REFERENCE_INVALID", subject: entry.reference.filename,
+      cause: { name: "ArtifactFilenameLimitError", filename: entry.reference.filename, byteLimit: 200 },
+    })
 })
 
 test("an empty conversation produces its three complete documents", async () => {
@@ -121,7 +160,7 @@ test("the maximum declared attachment count produces a complete ZIP", async () =
   try {
     expect(zip.names.length).toBe(131)
     expect(JSON.parse(await zip.text("attachments.json")).files.length).toBe(128)
-    expect(await zip.bytes("attachments/128-127.bin")).toEqual(Uint8Array.from([127]))
+    expect(await zip.bytes("attachments/127.bin")).toEqual(Uint8Array.from([127]))
   } finally { await zip.close() }
 })
 

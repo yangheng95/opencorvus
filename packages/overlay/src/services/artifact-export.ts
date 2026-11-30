@@ -1,6 +1,7 @@
 import { createTwoFilesPatch } from "diff"
 import stripAnsi from "strip-ansi"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "./interactive-artifact"
 
 export type ArtifactExport = { filename: string; mime: string } & ({ text: string } | { url: string })
@@ -28,21 +29,49 @@ export function assertSpreadsheetExportSize(sheetName: string, rowCount: number,
 }
 
 export function artifactFilename(name: string): string {
-  return (name.split(/[\\/]/).at(-1)?.trim() || "artifact").replace(/[<>:"|?*\u0000-\u001f]/g, "_")
+  const filename = (name.split(/[\\/]/).at(-1)?.trim() || "artifact")
+    .replace(/[<>:"|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "") || "artifact"
+  return classifyEntryBasename(filename, true) === "windows-reserved" ? `_${filename}` : filename
 }
 
-export function artifactExportFilenames(input: readonly string[]): string[] {
-  const names = input.map(artifactFilename)
+export class ArtifactFilenameLimitError extends Error {
+  override readonly name = "ArtifactFilenameLimitError"
+  constructor(readonly filename: string, readonly byteLimit: number) {
+    super(`Artifact filename cannot fit its extension and a stem within ${byteLimit} UTF-8 bytes: ${filename}`)
+  }
+}
+
+export function artifactExportFilenames(input: readonly string[], options: { byteLimit?: number } = {}): string[] {
+  const { byteLimit } = options
+  if (byteLimit !== undefined && (!Number.isSafeInteger(byteLimit) || byteLimit < 1)) {
+    throw new RangeError("Artifact filename byte limit must be a positive safe integer")
+  }
+  const encoder = new TextEncoder()
+  const candidate = (name: string, suffix = "") => {
+    const dot = name.lastIndexOf(".")
+    const stem = dot > 0 ? name.slice(0, dot) : name
+    const extension = dot > 0 ? name.slice(dot) : ""
+    if (byteLimit === undefined) return `${stem}${suffix}${extension}`
+    const fit = (prefix: string) => {
+      const budget = byteLimit - encoder.encode(prefix + suffix + extension).byteLength
+      if (budget < 1) throw new ArtifactFilenameLimitError(name, byteLimit)
+      const { read } = encoder.encodeInto(stem, new Uint8Array(Math.min(budget, encoder.encode(stem).byteLength)))
+      if (read === 0) throw new ArtifactFilenameLimitError(name, byteLimit)
+      return `${prefix}${stem.slice(0, read)}${suffix}${extension}`
+    }
+    let filename = fit("")
+    // Clipping a valid stem can itself produce a reserved component, e.g. CON.
+    if (classifyEntryBasename(filename, true) !== "valid") filename = fit("_")
+    return artifactFilename(filename)
+  }
+  const names = input.map((name) => candidate(artifactFilename(name)))
   const reserved = new Set(names.map((name) => name.toLowerCase()))
   const used = new Set<string>()
   return names.map((name) => {
     let filename = name
     if (used.has(filename.toLowerCase())) {
-      const dot = filename.lastIndexOf(".")
-      const stem = dot > 0 ? filename.slice(0, dot) : filename
-      const extension = dot > 0 ? filename.slice(dot) : ""
       let suffix = 2
-      do filename = `${stem} (${suffix++})${extension}`
+      do filename = candidate(name, ` (${suffix++})`)
       while (used.has(filename.toLowerCase()) || reserved.has(filename.toLowerCase()))
     }
     used.add(filename.toLowerCase())

@@ -1,0 +1,188 @@
+{
+  "members": [
+    {
+      "name": "run385-real-task-running-zh.jpg",
+      "bytes": 135236
+    },
+    {
+      "name": "run385-report-original-markdown-source.jpg",
+      "bytes": 157984
+    },
+    {
+      "name": "run385-three-reports-complete-zh.jpg",
+      "bytes": 192226
+    },
+    {
+      "name": "run386-export-menu-zh.jpg",
+      "bytes": 194180
+    },
+    {
+      "name": "run386-json-native-download-feedback-zh.jpg",
+      "bytes": 192269
+    },
+    {
+      "name": "run386-markdown-native-export-zh.jpg",
+      "bytes": 192584
+    },
+    {
+      "name": "run386-native-zip-download-started-zh.jpg",
+      "bytes": 191584
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1569
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 669
+    },
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 384
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 967
+    },
+    {
+      "name": "run385-native-export-baseline-facts.json",
+      "bytes": 1631
+    },
+    {
+      "name": "run385-offline-link-baseline.json",
+      "bytes": 1163
+    },
+    {
+      "name": "candidate-export-facts.json",
+      "bytes": 1925
+    },
+    {
+      "name": "handoff-project.json",
+      "bytes": 2487
+    },
+    {
+      "name": "handoff-output-facts.json",
+      "bytes": 558
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1279
+    },
+    {
+      "name": "canonical-resource-facts.json",
+      "bytes": 4614
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 1325
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 483
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 813
+    },
+    {
+      "name": "stream-facts-run385.json",
+      "bytes": 3905
+    },
+    {
+      "name": "stream-facts-run386.json",
+      "bytes": 977
+    },
+    {
+      "name": "submitted-handoff-prompt.txt",
+      "bytes": 595
+    },
+    {
+      "name": "independent-positive-tests.log",
+      "bytes": 461
+    },
+    {
+      "name": "message-reader-initial-name-collision.log",
+      "bytes": 585
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 6885
+    },
+    {
+      "name": "product-diff.patch",
+      "bytes": 17043
+    },
+    {
+      "name": "handoff-inputs/README.md",
+      "bytes": 1483
+    },
+    {
+      "name": "handoff-inputs/交接 #3 [数据]+%20.json",
+      "bytes": 1310
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1483
+    },
+    {
+      "name": "model-project-after/reconcile.py",
+      "bytes": 3473
+    },
+    {
+      "name": "model-project-after/test_reconcile.py",
+      "bytes": 5151
+    },
+    {
+      "name": "model-project-after/交接 #3 [数据]+%20.json",
+      "bytes": 1310
+    },
+    {
+      "name": "model-project-after/reports/交付 说明.md",
+      "bytes": 673
+    },
+    {
+      "name": "model-project-after/reports/完整 汇总.json",
+      "bytes": 1504
+    },
+    {
+      "name": "model-project-after/reports/逐行 #1 [账本]+%20.csv",
+      "bytes": 453
+    },
+    {
+      "name": "stored-resources/1af0fefa7e9532ac3c45ea49b7f93b71373467fc1c100e821e3e25b8e914c19c.md",
+      "bytes": 673
+    },
+    {
+      "name": "stored-resources/1af0fefa7e9532ac3c45ea49b7f93b71373467fc1c100e821e3e25b8e914c19c.md.metadata.json",
+      "bytes": 272
+    },
+    {
+      "name": "stored-resources/2c3d3d63f3d016986eac854b0503e1eef020606d5a55839b0ea0577cc7c5e70c.json",
+      "bytes": 1504
+    },
+    {
+      "name": "stored-resources/2c3d3d63f3d016986eac854b0503e1eef020606d5a55839b0ea0577cc7c5e70c.json.metadata.json",
+      "bytes": 280
+    },
+    {
+      "name": "stored-resources/baf5dccff346802e7359fa651ca6d3d69a79bc9a794164117598bbc0fe90a496.csv",
+      "bytes": 453
+    },
+    {
+      "name": "stored-resources/baf5dccff346802e7359fa651ca6d3d69a79bc9a794164117598bbc0fe90a496.csv.metadata.json",
+      "bytes": 278
+    }
+  ],
+  "bytes": 1326847,
+  "source": "complete original safe evidence bytes; native full-conversation archives/JSON/MD/private full snapshots/memory/DB/auth/models excluded",
+  "screens": 7,
+  "candidateQualified": 3
+}

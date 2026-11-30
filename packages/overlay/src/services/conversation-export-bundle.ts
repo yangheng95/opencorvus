@@ -2,7 +2,7 @@ import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { BlobReader, BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js"
 import { apiJson, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
-import { artifactFilename } from "./artifact-export"
+import { artifactExportFilenames, ArtifactFilenameLimitError } from "./artifact-export"
 import { attachmentDownloadFilename, type StoredAttachmentReference } from "./attachment-reference"
 import { artifactExportBlob } from "./file-download"
 import {
@@ -20,8 +20,9 @@ export class ConversationBundleError extends Error {
   constructor(
     readonly code: "ATTACHMENT_COUNT_LIMIT" | "ATTACHMENT_BYTES_LIMIT" | "ATTACHMENT_REFERENCE_INVALID" | "ATTACHMENT_SIZE_MISMATCH",
     readonly subject: string,
+    options?: ErrorOptions,
   ) {
-    super(`Conversation bundle ${code}: ${subject}`)
+    super(`Conversation bundle ${code}: ${subject}`, options)
   }
 }
 
@@ -29,19 +30,6 @@ function assertCount(count: number): void {
   if (count > CONVERSATION_BUNDLE_LIMITS.attachments) {
     throw new ConversationBundleError("ATTACHMENT_COUNT_LIMIT", `${count}/${CONVERSATION_BUNDLE_LIMITS.attachments}`)
   }
-}
-
-function attachmentPath(reference: StoredAttachmentReference, index: number): string {
-  const filename = artifactFilename(attachmentDownloadFilename(reference)).replace(/[. ]+$/, "")
-  const prefix = `${index + 1}-`
-  const dot = filename.lastIndexOf(".")
-  const extension = dot > 0 ? filename.slice(dot) : ""
-  const stem = dot > 0 ? filename.slice(0, dot) : filename
-  const encoder = new TextEncoder()
-  const budget = CONVERSATION_FILENAME_BYTE_LIMIT - encoder.encode(prefix + extension).byteLength
-  if (!stem || budget < 1) throw new ConversationBundleError("ATTACHMENT_REFERENCE_INVALID", reference.url)
-  const { read } = encoder.encodeInto(stem, new Uint8Array(budget))
-  return `attachments/${prefix}${stem.slice(0, read)}${extension}`
 }
 
 /** One ZIP author for a complete, identity-checked snapshot and its selected resources. */
@@ -57,7 +45,7 @@ export async function createConversationBundle(
   assertCount(urls.length)
   if (references.length !== urls.length) throw new ConversationBundleError("ATTACHMENT_REFERENCE_INVALID", "references.length")
   let bytes = 0
-  const files = references.map((reference, index) => {
+  const namedReferences = references.map((reference, index) => {
     const resource = parseAttachmentResourceUrl(urls[index]!)
     if (!resource || !reference || typeof reference !== "object" || reference.url !== resource.url || typeof reference.filename !== "string" || !reference.filename.trim() ||
       typeof reference.mime !== "string" || !reference.mime.trim() || typeof reference.sha !== "string" || !/^[a-f0-9]{64}$/.test(reference.sha) ||
@@ -68,9 +56,18 @@ export async function createConversationBundle(
     if (bytes > CONVERSATION_BUNDLE_LIMITS.bytes) {
       throw new ConversationBundleError("ATTACHMENT_BYTES_LIMIT", `${bytes}/${CONVERSATION_BUNDLE_LIMITS.bytes}`)
     }
-    const named = resource.downloadFilename === undefined ? reference : { ...reference, filename: resource.downloadFilename }
-    return { ...named, path: attachmentPath(named, index) }
+    return resource.downloadFilename === undefined ? reference : { ...reference, filename: resource.downloadFilename }
   })
+  let filenames: string[]
+  try {
+    filenames = artifactExportFilenames(namedReferences.map(attachmentDownloadFilename), { byteLimit: CONVERSATION_FILENAME_BYTE_LIMIT })
+  } catch (error) {
+    if (error instanceof ArtifactFilenameLimitError) {
+      throw new ConversationBundleError("ATTACHMENT_REFERENCE_INVALID", error.filename, { cause: error })
+    }
+    throw error
+  }
+  const files = namedReferences.map((reference, index) => ({ ...reference, path: `attachments/${filenames[index]!}` }))
   const paths = new Map(files.map((file, index) => [urls[index]!, file.path.split("/").map(encodeURIComponent).join("/")]))
   const destination = { kind: "bundle" as const, paths }
   const markdown = conversationExport(exported, { ...options, attachmentDestination: destination, format: "markdown" })

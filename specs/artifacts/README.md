@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [完整对话导出与附件离线交付证据](2026-12-01-conversation-export-handoff/README.md)
 - [启动文案本地化与首轮偏好证据](2026-12-01-startup-localization/README.md)
 - [启动布局就绪与失败恢复证据](2026-12-01-startup-style-readiness/README.md)
 - [制表符表格交付阅读证据](2026-12-01-tsv-delivery-reading/README.md)
