@@ -1,0 +1,315 @@
+{
+  "format": 1,
+  "identity": "complete original artifact bytes compared with local frozen files and Git;no mutable source hash gates",
+  "members": [
+    {
+      "name": "candidate-build-facts.json",
+      "bytes": 275
+    },
+    {
+      "name": "final-build-facts.json",
+      "bytes": 284
+    },
+    {
+      "name": "lifecycle-build-facts.json",
+      "bytes": 297
+    },
+    {
+      "name": "focused-validation.json",
+      "bytes": 913
+    },
+    {
+      "name": "independent-cli-facts.json",
+      "bytes": 2996
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 695
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 408
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 977
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 4045
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1318
+    },
+    {
+      "name": "project.json",
+      "bytes": 887
+    },
+    {
+      "name": "expected-rows.json",
+      "bytes": 9741
+    },
+    {
+      "name": "expected-output.tsv",
+      "bytes": 4688
+    },
+    {
+      "name": "expected-summary.json",
+      "bytes": 484
+    },
+    {
+      "name": "submitted-first-prompt.txt",
+      "bytes": 825
+    },
+    {
+      "name": "check-independent.py",
+      "bytes": 3819
+    },
+    {
+      "name": "focused-unit.log",
+      "bytes": 2155
+    },
+    {
+      "name": "formatted-build.log",
+      "bytes": 55560
+    },
+    {
+      "name": "formatted-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "final-renderer.log",
+      "bytes": 123
+    },
+    {
+      "name": "final-docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "final-architecture.log",
+      "bytes": 141
+    },
+    {
+      "name": "run372-view-switch-errors.json",
+      "bytes": 2382
+    },
+    {
+      "name": "run373-startup-layout-error.json",
+      "bytes": 1048
+    },
+    {
+      "name": "run373-layout-computed-observation.json",
+      "bytes": 474
+    },
+    {
+      "name": "run373-layout-after-reload-observation.json",
+      "bytes": 788
+    },
+    {
+      "name": "run373-stylesheet-assets.json",
+      "bytes": 735
+    },
+    {
+      "name": "run373-stylesheet-observation.json",
+      "bytes": 260
+    },
+    {
+      "name": "stream-facts-run370.json",
+      "bytes": 4323
+    },
+    {
+      "name": "stream-facts-run371.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run372.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run373.json",
+      "bytes": 977
+    },
+    {
+      "name": "run370-final-tsv-attachment-baseline-zh.jpg",
+      "bytes": 210890
+    },
+    {
+      "name": "run370-source-excerpt-baseline-zh.jpg",
+      "bytes": 167603
+    },
+    {
+      "name": "run371-filter16-before-whitespace-fix-zh.jpg",
+      "bytes": 164768
+    },
+    {
+      "name": "run371-source-toggle-zh.jpg",
+      "bytes": 197796
+    },
+    {
+      "name": "run371-table-initial-zh.jpg",
+      "bytes": 168111
+    },
+    {
+      "name": "run372-amount-ascending-zh.jpg",
+      "bytes": 165510
+    },
+    {
+      "name": "run372-amount-descending-settled-zh.jpg",
+      "bytes": 149095
+    },
+    {
+      "name": "run372-final-multiline-table-zh.jpg",
+      "bytes": 163930
+    },
+    {
+      "name": "run372-source-return-settled-zh.jpg",
+      "bytes": 144515
+    },
+    {
+      "name": "run372-source-return-zh.jpg",
+      "bytes": 143898
+    },
+    {
+      "name": "run372-table-expanded-settled-zh.jpg",
+      "bytes": 165868
+    },
+    {
+      "name": "run372-table-page-two-settled-zh.jpg",
+      "bytes": 138082
+    },
+    {
+      "name": "run372-unicode-tail-filtered-zh.jpg",
+      "bytes": 103456
+    },
+    {
+      "name": "run373-csv-navigation-startup-observation-zh.jpg",
+      "bytes": 163698
+    },
+    {
+      "name": "run373-final-source-default-zh.jpg",
+      "bytes": 197619
+    },
+    {
+      "name": "run373-json-original-preview-en.jpg",
+      "bytes": 174022
+    },
+    {
+      "name": "run373-json-original-preview-settled-en.jpg",
+      "bytes": 140967
+    },
+    {
+      "name": "run373-lifecycle-source-return-reviewed-zh.jpg",
+      "bytes": 197534
+    },
+    {
+      "name": "run373-lifecycle-source-return-settled-zh.jpg",
+      "bytes": 197534
+    },
+    {
+      "name": "run373-real-csv-multiline-filter-zh.jpg",
+      "bytes": 130960
+    },
+    {
+      "name": "run373-reload-observed-zh.jpg",
+      "bytes": 210222
+    },
+    {
+      "name": "run373-source-find-long-integer-zh.jpg",
+      "bytes": 207363
+    },
+    {
+      "name": "run373-startup-layout-failure-zh.jpg",
+      "bytes": 20440
+    },
+    {
+      "name": "run373-table-english-filtered.jpg",
+      "bytes": 148861
+    },
+    {
+      "name": "run373-table-english.jpg",
+      "bytes": 167568
+    },
+    {
+      "name": "run373-table-filter16-zh.jpg",
+      "bytes": 164550
+    },
+    {
+      "name": "run373-table-multiline-clear-zh.jpg",
+      "bytes": 164960
+    },
+    {
+      "name": "run373-unicode-filter-one-zh.jpg",
+      "bytes": 145010
+    },
+    {
+      "name": "original-inputs/README.md",
+      "bytes": 2870
+    },
+    {
+      "name": "original-inputs/盘点 #1 [原件]+%20.tsv",
+      "bytes": 4337
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 158
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 55
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2870
+    },
+    {
+      "name": "model-project-after/reconcile_tsv.py",
+      "bytes": 3559
+    },
+    {
+      "name": "model-project-after/reports/仓库 汇总.json",
+      "bytes": 484
+    },
+    {
+      "name": "model-project-after/reports/逐行 核对.tsv",
+      "bytes": 4688
+    },
+    {
+      "name": "model-project-after/test_reconcile_tsv.py",
+      "bytes": 7514
+    },
+    {
+      "name": "model-project-after/盘点 #1 [原件]+%20.tsv",
+      "bytes": 4337
+    },
+    {
+      "name": "native-downloads/仓库 汇总.json",
+      "bytes": 484
+    },
+    {
+      "name": "native-downloads/合并 交接 (1).csv",
+      "bytes": 6443
+    },
+    {
+      "name": "native-downloads/逐行 核对.tsv",
+      "bytes": 4688
+    },
+    {
+      "name": "independent-cli-accepted/reconcile_tsv.py",
+      "bytes": 3559
+    },
+    {
+      "name": "independent-cli-accepted/reports/仓库 汇总.json",
+      "bytes": 484
+    },
+    {
+      "name": "independent-cli-accepted/reports/逐行 核对.tsv",
+      "bytes": 4688
+    },
+    {
+      "name": "independent-cli-accepted/盘点 #1 [原件]+%20.tsv",
+      "bytes": 206
+    }
+  ],
+  "bytes": 4669948
+}

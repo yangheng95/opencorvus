@@ -1,4 +1,7 @@
 {
+  "file.source_view": "原文",
+  "file.table_view": "表格",
+  "file.preview_view_named": "{{name}}的阅读视图",
   "zip_preview.search_placeholder": "按成员路径筛选",
   "zip_preview.search_named": "筛选 {{name}} 的 ZIP 成员",
   "zip_preview.matches": "显示 {{matches}} / {{total}} 个成员",

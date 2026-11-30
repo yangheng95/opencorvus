@@ -1,4 +1,4 @@
-import { Show, createResource, createSignal } from "solid-js"
+import { Show, Suspense, createEffect, createMemo, createResource, createSignal, lazy } from "solid-js"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import {
   assertApiAuthorityCurrent,
@@ -7,11 +7,17 @@ import {
   type ApiAuthority,
 } from "../services/api"
 import { formatErrorDetails } from "../utils/error-details"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
+import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { CodeEditor, type CodeEditorNavigation } from "./ui/CodeEditor"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { DownloadLink } from "./OriginalFileDownload"
+import { SegmentedControl } from "./ui/SegmentedControl"
+
+const TableArtifact = lazy(async () => ({
+  default: (await import("./interactive-artifact/TableArtifact")).TableArtifact,
+}))
 
 type TextSource = { url: string; mime: string; authority?: ApiAuthority }
 type TextContent = { href: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
@@ -43,13 +49,15 @@ export function createResourceTextRead(source: () => TextSource | undefined) {
     },
     async (input, { refetching }) => {
       const content = await loadText(input)
-      const focusOrigin = typeof refetching !== "boolean" && document.activeElement === refetching ? refetching : undefined
+      const focusOrigin =
+        typeof refetching !== "boolean" && document.activeElement === refetching ? refetching : undefined
       return { ...content, focusOrigin }
     },
   )
-  const content = () => source() && text.state === "ready" ? text() : undefined
+  const content = () => (source() && text.state === "ready" ? text() : undefined)
   return {
     content,
+    mime: () => source()?.mime,
     error: () => text.error,
     loading: () => text.loading,
     retry(trigger: HTMLButtonElement) {
@@ -74,14 +82,30 @@ export function ResourceTextDownload(props: { read: TextRead; filename: string; 
 
 export function ResourceTextPreview(props: { read: TextRead; filename: string; label: string }) {
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
+  const [view, setView] = createSignal<"source" | "table">("source")
+  createEffect(() => {
+    props.read.content()?.href
+    setView("source")
+  })
   const decodingError = () => {
     const value = props.read.content()?.value
     return value instanceof TextDecodingError ? value : undefined
   }
   const decoded = () => {
     const content = props.read.content()
-    if (content && typeof content.value === "string") return { value: content.value, focusOrigin: content.focusOrigin }
+    if (content && typeof content.value === "string")
+      return { href: content.href, value: content.value, focusOrigin: content.focusOrigin }
   }
+  const table = createMemo(() => {
+    const format = delimitedTextFormat(props.read.mime() ?? "")
+    const content = decoded()
+    return format && content
+      ? delimitedArtifactTable(props.label, content.value, format, (position) =>
+          t("artifact.table.column", { position }),
+        )
+      : undefined
+  })
+  const compareCells = createMemo(() => delimitedCellComparator(localeTag()))
   return (
     <Show
       when={!props.read.error() && !decodingError()}
@@ -89,9 +113,8 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
         <Feedback
           tone="error"
           details={decodingError() ? undefined : formatErrorDetails(props.read.error())}
-          actions={decodingError()
-            ? undefined
-            : (
+          actions={
+            decodingError() ? undefined : (
               <Button
                 type="button"
                 variant="outline"
@@ -104,7 +127,8 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
               >
                 {t(props.read.loading() ? "common.retrying" : "file.retry_preview")}
               </Button>
-            )}
+            )
+          }
         >
           {decodingError()
             ? t("file.text_encoding_failed", { name: props.label, encoding: decodingError()!.encoding.toUpperCase() })
@@ -114,39 +138,89 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
     >
       <Show
         when={decoded()}
-        fallback={<div class="msg-artifact-file__loading" role="status">{t("artifact.file.loading_text")}</div>}
+        keyed
+        fallback={
+          <div class="msg-artifact-file__loading" role="status">
+            {t("artifact.file.loading_text")}
+          </div>
+        }
       >
         {(content) => (
           <>
-            <div class="resource-text-preview__toolbar">
-              <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-                title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
-                aria-label={`${t("code_editor.find")}: ${props.label}`}
-                onClick={() => navigation()?.find()}>
-                {t("code_editor.find")}
-              </Button>
-              <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-                title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
-                aria-label={`${t("code_editor.go_to_line")}: ${props.label}`}
-                onClick={() => navigation()?.goToLine()}>
-                {t("code_editor.go_to_line")}
-              </Button>
-            </div>
-            <CodeEditor
-              class="msg-artifact-code resource-text-preview"
-              value={content().value}
-              path={props.filename}
-              ariaLabel={props.label}
-              readOnly
-              shouldFocusOnMount={() => {
-                const origin = content().focusOrigin
-                return !!origin && (
-                  document.activeElement === origin || (!origin.isConnected && document.activeElement === document.body)
-                )
-              }}
-              onValueChange={() => undefined}
-              onNavigationReady={setNavigation}
-            />
+            <Show when={table()}>
+              <SegmentedControl
+                size="sm"
+                value={view()}
+                onChange={setView}
+                ariaLabel={t("file.preview_view_named", { name: props.label })}
+                options={[
+                  { value: "source", label: t("file.source_view") },
+                  { value: "table", label: t("file.table_view") },
+                ]}
+              />
+            </Show>
+            <Show
+              keyed
+              when={view() === "table" && table()}
+              fallback={
+                <>
+                  <div class="resource-text-preview__toolbar">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      tone="neutral"
+                      disabled={!navigation()}
+                      title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
+                      aria-label={`${t("code_editor.find")}: ${props.label}`}
+                      onClick={() => navigation()?.find()}
+                    >
+                      {t("code_editor.find")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      tone="neutral"
+                      disabled={!navigation()}
+                      title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
+                      aria-label={`${t("code_editor.go_to_line")}: ${props.label}`}
+                      onClick={() => navigation()?.goToLine()}
+                    >
+                      {t("code_editor.go_to_line")}
+                    </Button>
+                  </div>
+                  <CodeEditor
+                    class="msg-artifact-code resource-text-preview"
+                    value={content.value}
+                    path={props.filename}
+                    ariaLabel={props.label}
+                    readOnly
+                    shouldFocusOnMount={() => {
+                      const origin = content.focusOrigin
+                      return (
+                        !!origin &&
+                        (document.activeElement === origin ||
+                          (!origin.isConnected && document.activeElement === document.body))
+                      )
+                    }}
+                    onValueChange={() => undefined}
+                    onNavigationReady={setNavigation}
+                  />
+                </>
+              }
+            >
+              {(payload) => (
+                <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
+                  <TableArtifact
+                    payload={payload}
+                    compareCells={compareCells()}
+                    stateKey={JSON.stringify(["resource-text-table", content.href])}
+                    exportFiles={() => [{ filename: props.filename, mime: props.read.mime()!, url: content.href }]}
+                  />
+                </Suspense>
+              )}
+            </Show>
           </>
         )}
       </Show>

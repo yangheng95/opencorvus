@@ -4154,14 +4154,14 @@ are not reconstructed from request text or current filesystem contents.
 
 Conversation artifact text and each immutable diff side use one fatal streaming
 UTF-8 decoder for the complete logical read, including its final flush. Explicit
-`text/csv` resources use the existing Table renderer for local search, sorting
+`text/csv` and `text/tab-separated-values` resources use the existing Table renderer for local search, sorting
 and pagination. The first record supplies column labels; positional identities
 preserve duplicate labels and fields beyond the header. The D3 row parser keeps
 cell values as strings, with current-language labels for unnamed columns.
 Decimal-aware sorting is presentation-only; the decimal comparator keeps
 large integers and fractional amounts precise without converting displayed cells
 to JavaScript numbers. Other text sorts through the current-language collator.
-Copy and download use the original decoded CSV and filename rather than regenerating
+Copy and download use the original decoded delimited text and filename rather than regenerating
 data from the table. This is a view of canonical resource bytes, not a new
 interactive-artifact publication or an extension-based renderer inference. Literal
 U+FEFF bytes are retained as content rather than removed as a decoding signature.
@@ -4171,6 +4171,15 @@ of the source, including for generated CSV exports.
 Range, byte integrity and original connection/directory receipts remain the same
 reader contract. Direct Task resource download passes its original authority and
 cancellation signal through that reader before the current action accepts bytes.
+The single `delimited-text-table` service owns explicit CSV/TSV MIME selection,
+positional D3 row parsing and exact decimal comparison.
+Table cells retain visible whitespace and line breaks, wrapping long values
+within the shared bounded column width rather than truncating their contents.
+Shared read-only text attachment and file previews offer Source/Table views for those same explicit
+types; opening or replacing the accepted source starts in Source view, preserving
+raw-text navigation and retry focus. Their Table exports use the accepted original
+Blob URL and filename, retaining original bytes/encoding and the complete source
+while filtering or sorting. Extensions and content do not infer the delimiter.
 The pure `services/mcp-app-payload.ts` owns MCP App policy serialization and
 bounded download-byte decoding. The renderer and service contracts import that
 same implementation; DOM materialization remains in the browser renderer.

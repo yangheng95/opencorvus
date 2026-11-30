@@ -39,7 +39,7 @@ import { Feedback } from "./ui/Feedback"
 import { formatErrorDetails } from "../utils/error-details"
 import { captureApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
-import { csvArtifactTable, csvCellComparator } from "../services/csv-artifact"
+import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../store/conversation-ui"
 
@@ -230,12 +230,13 @@ function ArtifactContentView(props: { taskID: string; title: string; content: Co
     "artifact-reader", "resource", props.taskID,
     artifactReadLocatorKey(props.content.locator as CanonicalArtifactReadLocator),
   ])
-  const csvCompareCells = createMemo(() => csvCellComparator(localeTag()))
-  const csvTable = createMemo(() =>
-    props.content.mediaType === "text/csv" && props.content.text !== undefined
-      ? csvArtifactTable(props.title, props.content.text, (position) => t("artifact.table.column", { position }))
-      : undefined,
-  )
+  const compareCells = createMemo(() => delimitedCellComparator(localeTag()))
+  const textTable = createMemo(() => {
+    const format = delimitedTextFormat(props.content.mediaType)
+    return format && props.content.text !== undefined
+      ? delimitedArtifactTable(props.title, props.content.text, format, (position) => t("artifact.table.column", { position }))
+      : undefined
+  })
   const jsonTree = createMemo(() => {
     if (props.content.mediaType !== "application/json" || props.content.text === undefined) return undefined
     return jsonArtifactTree(props.title, props.content.text)
@@ -285,13 +286,13 @@ function ArtifactContentView(props: { taskID: string; title: string; content: Co
         )}
       </Show>
       <Switch>
-        <Match when={csvTable()}>
+        <Match when={textTable()}>
           {(payload) => (
             <TableArtifact
               stateKey={readingStateKey()}
               payload={payload()}
               exportFiles={originalTextExport}
-              compareCells={csvCompareCells()}
+              compareCells={compareCells()}
             />
           )}
         </Match>
