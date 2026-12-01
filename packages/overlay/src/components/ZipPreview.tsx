@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, Show, Suspense } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, Show, Suspense, untrack } from "solid-js"
 import { assertZipPreviewSize, filterZipMembers, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory, type ZipMember } from "../services/zip-archive"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
@@ -9,6 +9,8 @@ import { SearchField } from "./ui/SearchField"
 import { Dialog } from "./ui/Dialog"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { DownloadLink } from "./OriginalFileDownload"
+import { PreviewableImage } from "./ImagePreview"
+import { closeImagePreview, imagePreviewState } from "../services/image-preview"
 
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 
@@ -153,21 +155,24 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
     return readZipMember(props.blob, props.member, controller.signal)
   })
   createEffect(() => { if (!props.open) { controller?.abort(); mutate(undefined) } })
-  const pdfUrl = createMemo(() => {
+  const binaryPreview = createMemo(() => {
     const blob = props.open && member.state === "ready" ? member() : undefined
-    if (blob?.type !== "application/pdf") return undefined
+    if (!blob || (blob.type !== "application/pdf" && !blob.type.startsWith("image/"))) return undefined
     const href = URL.createObjectURL(blob)
-    onCleanup(() => URL.revokeObjectURL(href))
-    return href
+    onCleanup(() => untrack(() => {
+      if (imagePreviewState().src === href) closeImagePreview()
+      URL.revokeObjectURL(href)
+    }))
+    return { href, mime: blob.type }
   })
-  const textRead = createResourceTextRead(() => props.open && member.state === "ready" && member() && member()!.type !== "application/pdf"
+  const textRead = createResourceTextRead(() => props.open && member.state === "ready" && member() && !binaryPreview()
     ? { blob: member()!, mime: member()!.type } : undefined)
   const filename = () => props.member.path.split("/").pop()!
   const label = () => t("zip_preview.read_named", { name: props.member.path, position: new Intl.NumberFormat(localeTag()).format(props.member.index + 1) })
   return <Dialog open={props.open} wide class="attachment-preview-dialog" formClass="attachment-preview-dialog__frame" title={label()}
     returnFocusTarget={props.returnFocusTarget} onClose={props.onClose}
-    footer={<><Show when={pdfUrl()} fallback={<ResourceTextDownload read={textRead} filename={filename()} label={props.member.path} />}>
-      {(href) => <DownloadLink href={href()} name={filename()} displayLabel={props.member.path} />}
+    footer={<><Show when={binaryPreview()} fallback={<ResourceTextDownload read={textRead} filename={filename()} label={props.member.path} />}>
+      {(source) => <DownloadLink href={source().href} name={filename()} displayLabel={props.member.path} />}
     </Show>
       <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button></>}>
     <div class="attachment-preview-dialog__body">
@@ -178,10 +183,14 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
         ? t("zip_preview.member_bytes_limit", { size: new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(ZIP_PREVIEW_LIMITS.memberBytes) })
         : t("file.load_failed", { name: props.member.path })}</Feedback>}>
         <Show when={member.state === "ready"} fallback={<div role="status">{t("artifact.file.loading_text")}</div>}>
-          <Show when={pdfUrl()} fallback={<ResourceTextPreview read={textRead} filename={props.member.path} label={props.member.path} />}>
-            {(href) => <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
-              <PdfPreview url={href()} label={props.member.path} filename={filename()} />
-            </Suspense>}
+          <Show when={binaryPreview()} fallback={<ResourceTextPreview read={textRead} filename={props.member.path} label={props.member.path} />}>
+            {(source) => <Show when={source().mime === "application/pdf"} fallback={
+              <PreviewableImage src={source().href} alt={props.member.path} filename={filename()} />
+            }>
+              <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
+                <PdfPreview url={source().href} label={props.member.path} filename={filename()} />
+              </Suspense>
+            </Show>}
           </Show>
         </Show>
       </Show>

@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [ZIP 内图片原件阅读调查](2026-12-01-zip-image-reading.md)
 - [ZIP 内 PDF 原件阅读调查](2026-12-01-zip-pdf-reading.md)
 - [PDF 精确检索体验调查](2026-12-01-pdf-exact-search.md)
 - [图片阅读旋转体验调查](2026-12-01-image-reading-rotation.md)

@@ -1,0 +1,191 @@
+{
+  "format": "safe explicit allowlist, full original bytes; no mutable source digests",
+  "rawOriginalBytes": 2588825,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1014
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 296
+    },
+    {
+      "name": "desktop-review.json",
+      "bytes": 1296
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1180
+    },
+    {
+      "name": "expected-image-facts.json",
+      "bytes": 501
+    },
+    {
+      "name": "original-archive-facts.json",
+      "bytes": 901
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 1183
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 2752
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 238
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 740
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 693
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2239
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 7749
+    },
+    {
+      "name": "submitted-zip-image-prompt.txt",
+      "bytes": 620
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 6138
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 4486
+    },
+    {
+      "name": "stream-facts-run400.json",
+      "bytes": 4323
+    },
+    {
+      "name": "stream-facts-run401.json",
+      "bytes": 977
+    },
+    {
+      "name": "run400-join.json",
+      "bytes": 55
+    },
+    {
+      "name": "run401-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run400-baseline-images-metadata-only-zh.jpg",
+      "bytes": 165446
+    },
+    {
+      "name": "run401-archive-jpeg-upright-full-image-zh.jpg",
+      "bytes": 102630
+    },
+    {
+      "name": "run401-archive-png-source-fit-zh.jpg",
+      "bytes": 102643
+    },
+    {
+      "name": "run401-existing-pdf-first-three-pages-zh.jpg",
+      "bytes": 111180
+    },
+    {
+      "name": "run401-existing-pdf-second-six-page-outline-zh.jpg",
+      "bytes": 113346
+    },
+    {
+      "name": "run401-independent-image-restored-zh.jpg",
+      "bytes": 130258
+    },
+    {
+      "name": "run401-member-close-retains-filter-focus-zh.jpg",
+      "bytes": 150633
+    },
+    {
+      "name": "run401-member-jpeg-original-zh.jpg",
+      "bytes": 130431
+    },
+    {
+      "name": "run401-project-image-members-en.jpg",
+      "bytes": 210119
+    },
+    {
+      "name": "run401-project-png-fit-en.jpg",
+      "bytes": 132499
+    },
+    {
+      "name": "run401-reopen-jpeg-resets-orientation-zh.jpg",
+      "bytes": 112257
+    },
+    {
+      "name": "zip-inputs/README.md",
+      "bytes": 2212
+    },
+    {
+      "name": "zip-inputs/侧向图 #3 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "zip-inputs/图片交付 #10 [原件]+%20.zip",
+      "bytes": 167538
+    },
+    {
+      "name": "zip-inputs/正向图 #4 [对照]+%20.PNG",
+      "bytes": 59215
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2212
+    },
+    {
+      "name": "model-project-after/原始图像/图片 #2/侧向图 #3 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "model-project-after/原始图像/图片 #2/正向图 #4 [对照]+%20.PNG",
+      "bytes": 59215
+    },
+    {
+      "name": "model-project-after/图像 核对.json",
+      "bytes": 384
+    },
+    {
+      "name": "model-project-after/图片交付 #10 [原件]+%20.zip",
+      "bytes": 167538
+    },
+    {
+      "name": "model-project-after/阅读 说明.md",
+      "bytes": 4979
+    },
+    {
+      "name": "native-downloads/侧向图 #3 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "native-downloads/图片交付 #10 [原件]+%20.zip",
+      "bytes": 167538
+    },
+    {
+      "name": "native-downloads/正向图 #4 [对照]+%20.PNG",
+      "bytes": 59215
+    }
+  ],
+  "excluded": "credentials/catalog, databases, complete conversation/memory and canonical memory blobs remain private scratch"
+}

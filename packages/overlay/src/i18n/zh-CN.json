@@ -21,7 +21,7 @@
   "zip_preview.no_matches": "没有与“{{query}}”匹配的成员。",
   "zip_preview.open_named": "查看 ZIP 成员：{{name}}",
   "zip_preview.members_named": "{{name}} 的 ZIP 成员",
-  "zip_preview.metadata_hint": "显示归档声明的路径和大小。选择文本或 PDF 成员可阅读原件。",
+  "zip_preview.metadata_hint": "显示归档声明的路径和大小。选择文本、PDF、PNG 或 JPEG 成员可阅读原件。",
   "zip_preview.read_named": "阅读第 {{position}} 项：{{name}}",
   "zip_preview.position": "第 {{position}} 项",
   "zip_preview.member_bytes_limit": "成员阅读支持最大 {{size}} 的原件。可下载原 ZIP 查看。",

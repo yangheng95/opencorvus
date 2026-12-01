@@ -47,6 +47,8 @@ export function zipMemberPreviewMime(member: ZipMember): string | undefined {
   if (member.directory || member.encrypted) return undefined
   const extension = member.path.split(".").pop()?.toLowerCase()
   if (extension === "pdf") return "application/pdf"
+  if (extension === "png") return "image/png"
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg"
   if (extension === "csv") return "text/csv"
   if (extension === "tsv") return "text/tab-separated-values"
   if (isDecodableText("application/octet-stream", member.path)) return "text/plain"

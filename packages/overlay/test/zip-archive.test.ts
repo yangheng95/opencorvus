@@ -118,7 +118,7 @@ describe("ZIP central-directory reader", () => {
 })
 
 
-describe("ZIP original text member reading", () => {
+describe("ZIP original member reading", () => {
   test("reads complete original UTF-8, UTF-16 BOMs, CSV and empty bytes by central-directory occurrence", async () => {
     const inputs = [
       { path: "reports/逐行 #1 [账本]+%20.csv", bytes: new TextEncoder().encode('\ufeffid,note\r\n9007199254740999,"CAFÉ-Ω\r\n# [] + %20"\r\n') },
@@ -152,6 +152,38 @@ describe("ZIP original text member reading", () => {
     expect([zipMemberPreviewMime(member), zipMemberPreviewMime({ ...member, path: "原件.CSV" }),
       zipMemberPreviewMime({ ...member, path: "原件.json" }), zipMemberPreviewMime({ ...member, path: "资料/原件.PDF" })])
       .toEqual(["text/tab-separated-values", "text/csv", "text/plain", "application/pdf"])
+  })
+
+  test("projects PNG and both JPEG filename extensions through the current member MIME policy", () => {
+    const member = { index: 0, path: "图片/原件.PNG", directory: false, encrypted: false, bytes: 0 }
+    expect([member, { ...member, path: "图片/原件.jPg" }, { ...member, path: "图片/原件.JPEG" }].map(zipMemberPreviewMime))
+      .toEqual(["image/png", "image/jpeg", "image/jpeg"])
+  })
+
+  test("returns declared raster members with their complete original binary bytes and MIME", async () => {
+    const inputs = [
+      { path: "图片 #2/原件 [核对]+%20.PNG", bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 255, 128]) },
+      { path: "图片 #2/原件 [核对]+%20.JPEG", bytes: new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 255]) },
+    ]
+    const blob = await archive(inputs)
+    const directory = await readZipDirectory(blob, signal())
+    for (const member of directory.entries) {
+      const result = await readZipMember(blob, member, signal())
+      expect(result.type).toBe(["image/png", "image/jpeg"][member.index]!)
+      expect(result.size).toBe(inputs[member.index]!.bytes.byteLength)
+      expect(new Uint8Array(await result.arrayBuffer())).toEqual(inputs[member.index]!.bytes)
+    }
+  })
+
+  test("retains the same exact output boundary and typed limit response for image members", async () => {
+    const bytes = new Uint8Array(ZIP_PREVIEW_LIMITS.memberBytes)
+    bytes[0] = 137; bytes[bytes.length - 1] = 255
+    const blob = await archive([{ path: "边界.png", bytes }, { path: "超限.jpg", bytes: new Uint8Array(bytes.length + 1) }])
+    const directory = await readZipDirectory(blob, signal())
+    const result = await readZipMember(blob, directory.entries[0]!, signal())
+    expect(result.type).toBe("image/png")
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes)
+    expect(await errorCode(readZipMember(blob, directory.entries[1]!, signal()))).toBe("MEMBER_BYTES_LIMIT")
   })
 
   test("returns the complete selected PDF bytes and MIME from a genuine archive", async () => {
