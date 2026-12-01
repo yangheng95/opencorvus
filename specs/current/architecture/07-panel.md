@@ -656,10 +656,13 @@ the existing page navigation adapts its selected page. Enter/Shift+Enter and the
 previous/next match actions navigate results with localized pending, count, empty
 and wrapped feedback. Matches map to the existing public TextLayer items and
 browser CSS Custom Highlight ranges, retaining original text and selection.
-The visible Match case checkbox sends its reader-local value through that same
-PDF.js find event and immediately recalculates the current query. Its default is
-case-insensitive; closing find retains the option for that document, while source
-replacement resets it with the reader's other find state.
+The localized Match case, Whole words and Match diacritics checkboxes send their
+reader-local values through that same PDF.js find event and immediately
+recalculate the current query while retaining the control's focus. Their default
+values are false. Closing/reopening find retains the options for that document,
+while source replacement resets them with the existing controller lifecycle.
+The library owns word boundaries and diacritic normalization; no second matcher
+or modified document text is introduced.
 Each reader owns its controller, event bus and highlight registrations; source
 replacement/unmount retires them. Only its own PDF viewport scrolls to a selected
 match. Closing find clears its presentation and returns focus to the reading area.

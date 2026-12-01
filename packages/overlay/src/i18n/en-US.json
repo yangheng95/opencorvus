@@ -3255,6 +3255,8 @@
   "artifact.file.find": "Find in document",
   "artifact.file.find_query": "Find in PDF",
   "artifact.file.find_match_case": "Match case",
+  "artifact.file.find_entire_word": "Whole words",
+  "artifact.file.find_match_diacritics": "Match diacritics",
   "artifact.file.find_hint": "Enter text to search all pages",
   "artifact.file.find_pending": "Searching…",
   "artifact.file.find_empty": "No matches found",

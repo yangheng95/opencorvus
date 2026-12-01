@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [PDF 精确检索体验调查](2026-12-01-pdf-exact-search.md)
 - [图片阅读旋转体验调查](2026-12-01-image-reading-rotation.md)
 - [PDF 目录导航体验调查](2026-12-01-pdf-outline-navigation.md)
 - [ZIP 成员原文阅读能力调查](2026-12-01-zip-member-reading.md)

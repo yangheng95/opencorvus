@@ -67,6 +67,8 @@ export function PdfPreview(props: {
   const [findOpen, setFindOpen] = createSignal(false)
   const [findQuery, setFindQuery] = createSignal("")
   const [findCaseSensitive, setFindCaseSensitive] = createSignal(false)
+  const [findEntireWord, setFindEntireWord] = createSignal(false)
+  const [findMatchDiacritics, setFindMatchDiacritics] = createSignal(false)
   const [findState, setFindState] = createSignal(FindState.FOUND)
   const [findCount, setFindCount] = createSignal({ current: 0, total: 0 })
   const [findError, setFindError] = createSignal<unknown>()
@@ -238,8 +240,8 @@ export function PdfPreview(props: {
     revealFindMatch = Boolean(value)
     target.events.dispatch("find", {
       source: target.controller, type: again ? "again" : "", query: value,
-      caseSensitive: findCaseSensitive(), entireWord: false, highlightAll: true,
-      findPrevious: previous, matchDiacritics: false,
+      caseSensitive: findCaseSensitive(), entireWord: findEntireWord(), highlightAll: true,
+      findPrevious: previous, matchDiacritics: findMatchDiacritics(),
     })
   }
 
@@ -284,6 +286,8 @@ export function PdfPreview(props: {
     setFindQuery("")
     setFindOpen(false)
     setFindCaseSensitive(false)
+    setFindEntireWord(false)
+    setFindMatchDiacritics(false)
     setFindState(FindState.FOUND)
     setFindCount({ current: 0, total: 0 })
     setFindError(undefined)
@@ -910,6 +914,14 @@ export function PdfPreview(props: {
                 setFindCaseSensitive(value)
                 if (findQuery()) find(findQuery())
               }}>{t("artifact.file.find_match_case")}</Checkbox>
+              <Checkbox checked={findEntireWord()} onChange={value => {
+                setFindEntireWord(value)
+                if (findQuery()) find(findQuery())
+              }}>{t("artifact.file.find_entire_word")}</Checkbox>
+              <Checkbox checked={findMatchDiacritics()} onChange={value => {
+                setFindMatchDiacritics(value)
+                if (findQuery()) find(findQuery())
+              }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
                 onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
