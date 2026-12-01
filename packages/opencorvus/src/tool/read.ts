@@ -1,4 +1,5 @@
 import z from "zod"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -166,8 +167,11 @@ export const ReadTool = Tool.define("read", {
       }
     }
 
-    if (viaAttachment) {
-      const reference = await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
+    const original = viaAttachment
+      ? await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
+      : undefined
+    if (original) {
+      const reference = original
       title = reference.filename ?? AttachmentStore.displayFilename(reference)
     }
     const source = {
@@ -179,11 +183,14 @@ export const ReadTool = Tool.define("read", {
     const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
 
     // Exclude SVG (XML-based) and vnd.fastbidsheet (.fbs extension, commonly FlatBuffers schema files)
-    const mime = Filesystem.mimeType(filepath)
+    const mime = original?.mime ?? Filesystem.mimeType(filepath)
+    const mediaType = baseMediaType(mime)
     const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
-      profile.mimeTypes.includes(mime),
+      profile.mimeTypes.includes(mediaType),
     )
-    if (office || params.asAttachment) {
+    const isImage = mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
+    const isPdf = mediaType === "application/pdf"
+    if (office || params.asAttachment || isImage || isPdf) {
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const inputLimit = office?.limits.inputBytes
       const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
@@ -198,6 +205,21 @@ export const ReadTool = Tool.define("read", {
         mime,
         viaAttachment ? title : path.basename(filepath),
       )
+      if (!office && !params.asAttachment) {
+        const msg = `${isImage ? "Image" : "PDF"} read successfully`
+        return {
+          title,
+          output: msg,
+          metadata: {
+            preview: msg,
+            truncated: false,
+            loaded: instructions.map((i) => i.filepath),
+            ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
+          },
+          attachments: [{ type: "file", mime, filename: reference.filename, url: reference.url }],
+          sources: [fileSource(source)],
+        }
+      }
       const preview = office
         ? "Office source snapshot saved; contents have not been decoded."
         : "File snapshot saved; contents have not been decoded."
@@ -218,32 +240,6 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const isImage = mime.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/vnd.fastbidsheet"
-    const isPdf = mime === "application/pdf"
-    if (isImage || isPdf) {
-      if (params.column !== undefined) throw new Error("Column is only available for text files")
-      const msg = `${isImage ? "Image" : "PDF"} read successfully`
-      return {
-        title,
-        output: msg,
-        metadata: {
-          preview: msg,
-          truncated: false,
-          loaded: instructions.map((i) => i.filepath),
-          ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
-        },
-        attachments: [
-          {
-            type: "file",
-            mime,
-            filename: viaAttachment ? title : path.basename(filepath),
-            url: `data:${mime};base64,${Buffer.from(await files.readFile(filepath)).toString("base64")}`,
-          },
-        ],
-        sources: [fileSource(source)],
-      }
-    }
-
     const bytes = await files.readFile(filepath)
     const page = readTextFilePageContent(bytes, {
       offset: params.offset,

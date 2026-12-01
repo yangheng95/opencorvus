@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [通用媒体 TSV 原件阅读与快照调查](2026-12-02-generic-tsv-original-reading.md)
 - [JPEG 原件图片复制能力调查](2026-12-02-jpeg-image-copy.md)
 - [PNG 原件读图与业务核对调查](2026-12-02-image-reconciliation.md)
 - [NDJSON 正文文件引用定位调查](2026-12-02-ndjson-file-citations.md)

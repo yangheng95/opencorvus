@@ -48,6 +48,7 @@ const TEXT_EXTS = new Set([
   "ndjson",
   "xml",
   "csv",
+  "tsv",
   "log",
   "md",
   "markdown",

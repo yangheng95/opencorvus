@@ -1,0 +1,239 @@
+{
+  "format": "explicit safe original-member allowlist; full immutable artifact bytes, no mutable source digest gate",
+  "rawOriginalBytes": 1977985,
+  "members": [
+    {
+      "name": "prepare-input.py",
+      "bytes": 1983
+    },
+    {
+      "name": "input-facts.json",
+      "bytes": 484
+    },
+    {
+      "name": "expected-tsv-facts.json",
+      "bytes": 1009
+    },
+    {
+      "name": "input-source-reference.json",
+      "bytes": 303
+    },
+    {
+      "name": "final-input-source-reference.json",
+      "bytes": 303
+    },
+    {
+      "name": "submitted-tsv-prompt.txt",
+      "bytes": 217
+    },
+    {
+      "name": "baseline-error-facts.json",
+      "bytes": 3654
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1082
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1122
+    },
+    {
+      "name": "final-published-card-facts.json",
+      "bytes": 1727
+    },
+    {
+      "name": "final-artifact-record.json",
+      "bytes": 686
+    },
+    {
+      "name": "copied-card-text.txt",
+      "bytes": 319
+    },
+    {
+      "name": "copied-card-text-en.txt",
+      "bytes": 319
+    },
+    {
+      "name": "final-copy-facts.json",
+      "bytes": 397
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 683
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1344
+    },
+    {
+      "name": "baseline-browser-retirement.json",
+      "bytes": 124
+    },
+    {
+      "name": "final-browser-retirement.json",
+      "bytes": 265
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 393
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 395
+    },
+    {
+      "name": "baseline-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1136
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 179
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 9355
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1103
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 787
+    },
+    {
+      "name": "run417-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run418-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "stream-facts-run417.json",
+      "bytes": 3278
+    },
+    {
+      "name": "stream-facts-run418.json",
+      "bytes": 3278
+    },
+    {
+      "name": "run417-canonical-snapshot-and-card-failures-zh.jpg",
+      "bytes": 157309
+    },
+    {
+      "name": "run417-generic-tsv-download-only-baseline-zh.jpg",
+      "bytes": 156220
+    },
+    {
+      "name": "run417-original-media-conflict-details-zh.jpg",
+      "bytes": 176136
+    },
+    {
+      "name": "run418-canonical-original-reader-en.jpg",
+      "bytes": 155361
+    },
+    {
+      "name": "run418-canonical-original-reader-zh.jpg",
+      "bytes": 153176
+    },
+    {
+      "name": "run418-canonical-reader-en-opening-transition.jpg",
+      "bytes": 185096
+    },
+    {
+      "name": "run418-original-text-card-en.jpg",
+      "bytes": 191732
+    },
+    {
+      "name": "run418-published-original-text-card-zh.jpg",
+      "bytes": 153623
+    },
+    {
+      "name": "run418-restored-zh-completed-delivery.jpg",
+      "bytes": 190187
+    },
+    {
+      "name": "run418-source-find-sentinel-zh.jpg",
+      "bytes": 163662
+    },
+    {
+      "name": "run418-source-line7-and-copy-zh.jpg",
+      "bytes": 189174
+    },
+    {
+      "name": "run418-zh-settings-return-transition.jpg",
+      "bytes": 46201
+    },
+    {
+      "name": "input-originals/README.md",
+      "bytes": 2542
+    },
+    {
+      "name": "input-originals/明细 #27 [原件]+%20.TSV",
+      "bytes": 322
+    },
+    {
+      "name": "final-input-originals/README.md",
+      "bytes": 2542
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2542
+    },
+    {
+      "name": "model-project-after/通用 TSV交接.md",
+      "bytes": 3905
+    },
+    {
+      "name": "model-project-after/通用 TSV核对.json",
+      "bytes": 963
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 2542
+    },
+    {
+      "name": "final-model-project-after/通用 TSV交接.md",
+      "bytes": 3922
+    },
+    {
+      "name": "final-model-project-after/通用 TSV核对.json",
+      "bytes": 963
+    },
+    {
+      "name": "native-downloads/明细 #27 [原件]+%20.TSV",
+      "bytes": 322
+    },
+    {
+      "name": "final-native-downloads/明细 #27 [原件]+%20 (1).TSV",
+      "bytes": 322
+    }
+  ],
+  "excluded": "credentials/catalog/private complete messages/memory/database/canonical remain scratch"
+}

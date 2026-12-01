@@ -1,3 +1,4 @@
+import { InteractiveArtifactFilePreview } from "../src/interactive-artifact/schema"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { describe, expect, test } from "bun:test"
 import type { Provider } from "../src/provider/provider"
@@ -318,4 +319,21 @@ describe("tool-result attachment provider projection", () => {
       },
     })
   })
+})
+
+
+test("generic TSV originals project as full tool text and an admitted text artifact source", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({ directory: tmp.path, fn: async () => {
+    const text = 'id\tamount\tnote\r\n9007199254751301\t39.90\t"CAFÉ-Ω 中文\t原件"\r\n'
+    const bytes = Buffer.from(text), mime = "application/octet-stream", filename = "明细 #27 [原件]+%20.TSV"
+    const source = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+    const output = await Message.toolResultToModelOutput({ attachments: [{ mime, filename, url: source.url }] }, openAIModel)
+    expect(output.type).toBe("text")
+    if (output.type !== "text") throw new Error(`Expected full text output, received ${output.type}`)
+    expect(output.value.slice(output.value.indexOf("\n") + 1)).toBe(text)
+    const artifact = { schemaVersion: "1", title: "TSV原件", renderer: "file-preview@1", kind: "text", source }
+    expect(InteractiveArtifactFilePreview.parse(artifact)).toEqual(artifact)
+    expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime })).toEqual({ reference: source, bytes })
+  } })
 })

@@ -3,6 +3,9 @@ import { isDecodableText } from "../src/text-mime"
 
 test.each([
   ["text/plain", "notes.txt"],
+  ["application/octet-stream", "明细 #27 [原件]+%20.TSV"],
+  ["Application/Octet-Stream; source=original", "records.tsv"],
+  ["text/tab-separated-values; charset=utf-8", "records.tsv"],
   [" TEXT/CSV; charset=utf-8 ", "table.csv"],
   ["application/json; charset=utf-8", "data.json"],
   ["application/jsonl", "records.data"],

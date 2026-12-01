@@ -321,3 +321,55 @@ test("an attachment with missing canonical metadata returns the filesystem error
     }
   } })
 }, 30_000)
+
+
+test.each([
+  ["application/octet-stream", "明细 #27 [原件]+%20.TSV"],
+  ["application/octet-stream", "原件.csv"],
+  ["Text/CSV; charset=utf-8", "声明.csv"],
+])("canonical %s snapshots retain their original media and bytes through every locator", async (mime, filename) => {
+  await using project = await memoryProject("attachment-original-media-snapshot")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from('\ufeffid\tamount\tnote\r\n9007199254751301\t39.90\t"CAFÉ-Ω 中文\t原件"\r\n')
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+    const metadata = await fs.readFile(absolute + ".metadata.json")
+    const reader = await ReadTool.init(), ctx = await context()
+    for (const filePath of [reference.url, `attachment:${located.name}`, `attachment://${located.name}`, absolute, path.relative(project.path, absolute)]) {
+      const result = await reader.execute({ filePath, asAttachment: true }, ctx)
+      expect(result.metadata).toMatchObject({ source: reference, readType: "binary", lines: 0, totalLines: 0 })
+      expect(JSON.parse(result.output.slice(result.output.indexOf("\n") + 1))).toEqual({ source: reference, downloadUrl: result.metadata.downloadUrl })
+      const download = new URL(result.metadata.downloadUrl as string, "http://localhost")
+      expect(download.pathname).toBe(reference.url)
+      expect(download.searchParams.get("download")).toBe(filename)
+      expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime })).toEqual({ reference, bytes })
+      expect(await fs.readFile(absolute + ".metadata.json")).toEqual(metadata)
+    }
+  } })
+}, 30_000)
+
+test.each(["IMAGE/PNG", "image/png; profile=srgb"])("canonical %s image reads return the exact declared original", async (mime) => {
+  await using project = await memoryProject("attachment-declared-image-read")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128@2x.png"))
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, "声明图片.png")
+    const result = await (await ReadTool.init()).execute({ filePath: reference.url }, await context())
+    expect(result.output).toBe("Image read successfully")
+    expect(result.attachments).toEqual([{ type: "file", mime, filename: reference.filename, url: reference.url }])
+    expect(result.metadata).toMatchObject({ readType: "binary", lines: 0, totalLines: 0 })
+    expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: result.attachments![0].url, mime })).toEqual({ reference, bytes })
+  } })
+}, 30_000)
+
+test("ordinary local snapshots retain the file name, inferred media and complete bytes", async () => {
+  await using project = await memoryProject("local-file-snapshot-media")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from("ordinary local file\r\n中文\r\n")
+    await fs.writeFile(path.join(project.path, "本地.txt"), bytes)
+    const result = await (await ReadTool.init()).execute({ filePath: "本地.txt", asAttachment: true }, await context())
+    expect(result.metadata.source).toMatchObject({ filename: "本地.txt", mime: "text/plain", size: bytes.length })
+    const source = result.metadata.source as AttachmentStore.Reference
+    expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime: source.mime })).toEqual({ reference: source, bytes })
+  } })
+}, 30_000)

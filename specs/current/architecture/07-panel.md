@@ -1742,6 +1742,13 @@ when identical bytes already have another canonical name. The existing attachmen
 GET serves those verified original bytes with a named attachment disposition;
 canonical source references still open the current preview. Default text/binary reads, Office profile limits, execution
 filesystem authority and the attachment download route retain their contracts.
+Canonical attachment reads retain the source's complete declared MIME, including
+case and representation parameters. Existing base-media classification selects
+the binary/Office branch; authorized original-byte reads and publication into the
+current execution project remain shared. Images and PDFs return canonical file
+parts directly. Generic application/octet-stream TSV originals join the single
+known-text classifier for Source preview, text artifact admission and Provider
+text projection. Table projection continues to require explicit CSV/TSV media.
 Named actions use that same API-authorized preview entry in both Web and desktop
 hosts: it resolves the canonical reference and projects only the action's explicit
 filename into the current view and original-byte download. It never derives a
