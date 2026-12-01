@@ -22,6 +22,7 @@ export function compareArtifactTableDates(left: ArtifactTableCell, right: Artifa
 export function createArtifactTablePresentation(locale: string, labels: { yes: string; no: string }) {
   const numbers = new Intl.NumberFormat(locale, { maximumSignificantDigits: 21 })
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium" })
+  const text = new Intl.Collator(locale, { numeric: true })
   const formatCell = (value: ArtifactTableCell, dataType: ArtifactTableDataType): string => {
     if (value === null || value === undefined) return "—"
     if (dataType === "boolean" && typeof value === "boolean") return value ? labels.yes : labels.no
@@ -34,6 +35,8 @@ export function createArtifactTablePresentation(locale: string, labels: { yes: s
   }
   return {
     formatCell,
+    compareText: (left: ArtifactTableCell, right: ArtifactTableCell): number =>
+      text.compare(formatCell(left, "string"), formatCell(right, "string")),
     matchesRow: (query: string, row: TablePayload["rows"][number], columns: readonly TablePayload["columns"][number][]) =>
       matchesSearchTerms(query, columns.flatMap((column) => [row[column.id], formatCell(row[column.id], column.dataType)])),
   }

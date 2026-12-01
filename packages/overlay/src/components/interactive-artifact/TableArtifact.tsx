@@ -70,7 +70,12 @@ function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "com
             sortingFn: (left, right, columnID) =>
               props.compareCells!(left.getValue(columnID), right.getValue(columnID)),
           } satisfies Partial<ColumnDef<TableRow>>)
-        : column.dataType === "date"
+        : column.dataType === "string"
+          ? ({
+              sortingFn: (left, right, columnID) =>
+                current.compareText(left.getValue(columnID), right.getValue(columnID)),
+            } satisfies Partial<ColumnDef<TableRow>>)
+          : column.dataType === "date"
           ? ({
               sortingFn: (left, right, columnID) =>
                 compareArtifactTableDates(left.getValue(columnID), right.getValue(columnID)),

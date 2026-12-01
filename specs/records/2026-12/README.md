@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [独立记录表长编号与自然文本排序](2026-12-02-table-string-ordering.md)
 - [glob 依赖声明单源与告警核对](2026-12-02-dependency-alert-reconciliation.md)
 - [原件表格操作栏整合](2026-12-02-delimited-table-embedded-controls.md)
 - [声明字符集原件阅读能力](2026-12-02-declared-charset-original-reading.md)

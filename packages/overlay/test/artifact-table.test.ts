@@ -81,6 +81,38 @@ test("table dates compare equivalent instants and date-only values consistently"
   expect(compareArtifactTableDates("2026-11-28", "2026-11-28T11:00:00Z")).toBe(-1)
 })
 
+test("text comparison orders complete long integer identities and numbered labels naturally", () => {
+  const source = ["9007199254741005", "9007199254741004", "9007199254740993", "9007199254740992"]
+  expect(source.toSorted(zh.compareText)).toEqual([
+    "9007199254740992", "9007199254740993", "9007199254741004", "9007199254741005",
+  ])
+  expect(["记录10", "记录2", "记录1"].toSorted(zh.compareText)).toEqual(["记录1", "记录2", "记录10"])
+  expect(["part9007199254740993", "part9007199254740992"].toSorted(en.compareText))
+    .toEqual(["part9007199254740992", "part9007199254740993"])
+})
+
+test("text comparison retains the same exact identity order across full and selected collections", () => {
+  const source = [5, 4, 3, 2, 1, 8, 7, 6, 11, 10, 9, 13, 12]
+    .map((index) => ({ index, id: String(9007199254740992n + BigInt(index)) }))
+  const ascending = source.toSorted((a, b) => en.compareText(a.id, b.id))
+  expect(ascending.map((row) => row.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+  expect(source.filter((row) => row.index <= 5).toSorted((a, b) => en.compareText(a.id, b.id)))
+    .toEqual(ascending.filter((row) => row.index <= 5))
+  expect(source.toSorted((a, b) => en.compareText(b.id, a.id)).map((row) => row.index))
+    .toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+})
+
+test("text comparison preserves source order for collated equals and compares localized displayed scalars", () => {
+  const source = [{ id: "001", position: 1 }, { id: "1", position: 2 }, { id: "01", position: 3 }]
+  expect(source.toSorted((a, b) => en.compareText(a.id, b.id))).toEqual(source)
+  expect(["z", "ä", "a"].toSorted(createArtifactTablePresentation("de-DE", { yes: "Ja", no: "Nein" }).compareText))
+    .toEqual(["a", "ä", "z"])
+  expect(["z", "ä", "a"].toSorted(createArtifactTablePresentation("sv-SE", { yes: "Ja", no: "Nej" }).compareText))
+    .toEqual(["a", "z", "ä"])
+  expect([true, 10, 2, null].toSorted(en.compareText).map((value) => en.formatCell(value, "string")))
+    .toEqual(["—", "2", "10", "true"])
+})
+
 test("table dates retain source order within the unparsed scalar group", () => {
   const source = [
     { id: "missing", date: undefined },

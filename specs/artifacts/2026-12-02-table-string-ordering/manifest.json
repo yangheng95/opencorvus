@@ -1,0 +1,247 @@
+{
+  "batch": "2026-12-02-table-string-ordering",
+  "version": "0.1.58",
+  "schema": 15,
+  "validation": {
+    "status": "passed",
+    "scope": "shared string display comparison; declared string columns only; source override remains first",
+    "positiveTests": 23,
+    "positiveAssertions": 50,
+    "positiveTestChunk": "b095be",
+    "pureNativeCheckerChunk": "71d641",
+    "overlayTypes": {
+      "originalExec": 27492,
+      "chunk": "53233d",
+      "actualExit": 0
+    },
+    "rendererSurface": {
+      "actualExit": 0,
+      "chunk": "841920"
+    },
+    "build": {
+      "originalExec": 5772,
+      "actualExit": 0,
+      "chunk": "c2421d",
+      "built": "1m8s",
+      "node": "v25.7.0",
+      "files": 446,
+      "bytes": 32151499
+    },
+    "docs": {
+      "actualExit": 0,
+      "chunk": "be06e2",
+      "operations": 354,
+      "groups": 26
+    },
+    "architecture": {
+      "actualExit": 0,
+      "chunk": "1bf2ea",
+      "documents": 20
+    },
+    "desktop": {
+      "qualifiedBaseline": 2,
+      "excludedBaselineTransition": 1,
+      "qualifiedFinal": 6,
+      "personallyViewed": true,
+      "restoredLanguage": "zh-CN",
+      "nativeCopyAndDownloadBytes": 841
+    },
+    "streams": {
+      "run424": 10,
+      "run425": 2,
+      "total": 12,
+      "all": "exact Sol streaming200EOFsettled/drain/paired cleanup/original exec actual0"
+    },
+    "protection": {
+      "completeMessageSnapshots": 68,
+      "totalMemoryRows": 138,
+      "nativeDownloads": 110,
+      "canonicalResources": 149,
+      "status": "passed",
+      "newPublicProjectFiles": 6
+    },
+    "limits": "Desktop13rows only, native50row pagination unchanged; explicit decimal/date/mixed numeric source contract untouched, no new native crossplatform/release/version/schema. UI verified only through actual native interactions and images; pure data tests do not count as UI acceptance."
+  },
+  "members": [
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 386
+    },
+    {
+      "name": "baseline-served-build.json",
+      "bytes": 1458
+    },
+    {
+      "name": "build-facts.json",
+      "bytes": 153
+    },
+    {
+      "name": "candidate-card-readback.json",
+      "bytes": 277
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 1724
+    },
+    {
+      "name": "copied-string-table.csv",
+      "bytes": 841
+    },
+    {
+      "name": "desktop/run424-filtered-label-lexical-broken-zh.jpg",
+      "bytes": 116612
+    },
+    {
+      "name": "desktop/run424-id-descending-broken-zh.jpg",
+      "bytes": 147633
+    },
+    {
+      "name": "desktop/run425-filtered-label-natural-fixed-zh.jpg",
+      "bytes": 116261
+    },
+    {
+      "name": "desktop/run425-five-selected-descending-zh.jpg",
+      "bytes": 123491
+    },
+    {
+      "name": "desktop/run425-id-ascending-fixed-zh.jpg",
+      "bytes": 146812
+    },
+    {
+      "name": "desktop/run425-id-descending-fixed-zh.jpg",
+      "bytes": 146870
+    },
+    {
+      "name": "desktop/run425-natural-label-chinese-restored.jpg",
+      "bytes": 145445
+    },
+    {
+      "name": "desktop/run425-natural-label-english.jpg",
+      "bytes": 147197
+    },
+    {
+      "name": "excluded-transition/run424-id-ascending-broken-zh.jpg",
+      "bytes": 134886
+    },
+    {
+      "name": "expected-string-facts.json",
+      "bytes": 2662
+    },
+    {
+      "name": "final-card-facts.json",
+      "bytes": 2724
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 709
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 1381
+    },
+    {
+      "name": "final-model-project-after/长编号交接.md",
+      "bytes": 4197
+    },
+    {
+      "name": "final-model-project-after/长编号原件.json",
+      "bytes": 1841
+    },
+    {
+      "name": "final-model-project-after/长编号核对.json",
+      "bytes": 1369
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 247
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1625
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 945
+    },
+    {
+      "name": "final-verification.json",
+      "bytes": 1711
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 320
+    },
+    {
+      "name": "freeze-task.py",
+      "bytes": 4743
+    },
+    {
+      "name": "implementation.patch",
+      "bytes": 6520
+    },
+    {
+      "name": "input-originals/README.md",
+      "bytes": 1381
+    },
+    {
+      "name": "input-originals/长编号原件.json",
+      "bytes": 1841
+    },
+    {
+      "name": "native-sort-baseline.json",
+      "bytes": 1226
+    },
+    {
+      "name": "native-sort-final.json",
+      "bytes": 1227
+    },
+    {
+      "name": "native-table.csv",
+      "bytes": 841
+    },
+    {
+      "name": "probe-native-sort-final.cjs",
+      "bytes": 2117
+    },
+    {
+      "name": "probe-native-sort.cjs",
+      "bytes": 1603
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 178
+    },
+    {
+      "name": "run424-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run425-join.json",
+      "bytes": 155
+    },
+    {
+      "name": "stream-facts-run424.json",
+      "bytes": 2651
+    },
+    {
+      "name": "stream-facts-run425.json",
+      "bytes": 977
+    },
+    {
+      "name": "submitted-task-prompt.txt",
+      "bytes": 200
+    }
+  ],
+  "excluded": "complete model messages, memories, canonical private bytes, database, auth and model catalog; retained privately",
+  "interpretation": "baseline original data valid; only current view string ordering fixed; source model task frozen once before UI replacement",
+  "originalMemberBytes": 1275759,
+  "zipBytes": 857193
+}

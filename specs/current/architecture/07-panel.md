@@ -6402,6 +6402,12 @@ comparison share the same scalar date parser. Equal instants retain source order
 null, missing and unparseable values form a stable group after valid dates in
 ascending order, with group order reversed for descending. An explicit source
 cell comparator takes precedence, including canonical CSV text/decimal ordering.
+Declared string columns compare their displayed text through the current-locale
+numeric `Intl.Collator`, retaining complete long digit sequences and natural
+numbered-label order. The comparator belongs to the same presentation as cell
+formatting, so filtering and collection size do not select another algorithm.
+Collated equals retain source order. This is text collation; signed decimal
+source cells continue to use their explicit source comparator.
 Original cells and complete-data exports retain their source values and order.
 Every declared column can participate, including boolean or
 initially empty columns. TanStack registers the whole-row predicate through the
