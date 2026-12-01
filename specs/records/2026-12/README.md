@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [图片阅读旋转体验调查](2026-12-01-image-reading-rotation.md)
 - [PDF 目录导航体验调查](2026-12-01-pdf-outline-navigation.md)
 - [ZIP 成员原文阅读能力调查](2026-12-01-zip-member-reading.md)
 - [完整对话导出与附件离线交付调查](2026-12-01-conversation-export-handoff.md)

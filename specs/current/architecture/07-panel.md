@@ -5255,6 +5255,15 @@ for zoom and pan; rendered layout dimensions and `complete` alone do not prove
 successful decoding. Copy reports image unavailability before clipboard work.
 The full-image preview paints its outline outside the scaled image content.
 The complete rectangular frame remains visible at original size and at zoom.
+Its shared header and context menus expose orthogonal reading rotation. One
+preview-local angle resets with the existing source/revision lifecycle; it does
+not alter image bytes, original dimensions, copy or download identity. The
+existing geometry utility supplies the oriented rectangle to stage layout and
+fit actions. Rotating fits that rectangle to the current viewport and resets
+the reading origin. The same original image uses a centered CSS transform in
+its exact oriented frame, with overflow clipped inside and outline/shadow
+outside. Native decode/loading/error feedback remains outside that clip.
+Manual zoom retains the existing actual-image anchor and pan behavior.
 The initial display, Fit Image and Fit Width calculate from the preview viewport's
 current inner dimensions. Resizing the window preserves the current zoom until
 the user chooses a different zoom or fit action.

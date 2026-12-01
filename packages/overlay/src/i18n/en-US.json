@@ -1,4 +1,6 @@
 {
+  "image_preview.rotate_left": "Rotate counterclockwise by 90°",
+  "image_preview.rotate_right": "Rotate clockwise by 90°",
   "startup.preparing_title": "Preparing Environment",
   "startup.preparing_description": "Preparing the runtime environment. OpenCorvus will open automatically when ready.",
   "startup.preparing_message": "Preparing OpenCorvus…",

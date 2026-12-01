@@ -7,6 +7,12 @@ export interface ImagePreviewSize {
   height: number
 }
 
+export type ImagePreviewRotation = 0 | 90 | 180 | 270
+
+export function orientedImagePreviewSize(size: ImagePreviewSize, rotation: ImagePreviewRotation): ImagePreviewSize {
+  return rotation === 90 || rotation === 270 ? { width: size.height, height: size.width } : size
+}
+
 export function clampImagePreviewScale(value: number): number {
   return Math.min(IMAGE_PREVIEW_MAX_SCALE, Math.max(IMAGE_PREVIEW_MIN_SCALE, Number.isFinite(value) ? value : 1))
 }

@@ -1,0 +1,195 @@
+{
+  "format": "safe explicit allowlist, full original bytes; no mutable source digests",
+  "rawOriginalBytes": 2899119,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 684
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 353
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 889
+    },
+    {
+      "name": "expected-image-facts.json",
+      "bytes": 501
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 522
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1162
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 237
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 508
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 768
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 3182
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 7317
+    },
+    {
+      "name": "submitted-image-prompt.txt",
+      "bytes": 523
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 5521
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 2118
+    },
+    {
+      "name": "stream-facts-run394.json",
+      "bytes": 3696
+    },
+    {
+      "name": "stream-facts-run395.json",
+      "bytes": 977
+    },
+    {
+      "name": "run394-join.json",
+      "bytes": 56
+    },
+    {
+      "name": "run395-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run394-baseline-image-actions-settled-zh.jpg",
+      "bytes": 154010
+    },
+    {
+      "name": "run394-baseline-image-actions-zh.jpg",
+      "bytes": 153141
+    },
+    {
+      "name": "run394-baseline-sideways-zh.jpg",
+      "bytes": 153076
+    },
+    {
+      "name": "run395-context-rotation-zh.jpg",
+      "bytes": 114786
+    },
+    {
+      "name": "run395-full-turn-upright-settled-zh.jpg",
+      "bytes": 114983
+    },
+    {
+      "name": "run395-full-turn-upright-zh.jpg",
+      "bytes": 132164
+    },
+    {
+      "name": "run395-image-actions-en.jpg",
+      "bytes": 159406
+    },
+    {
+      "name": "run395-opposite-orientation-zh.jpg",
+      "bytes": 113806
+    },
+    {
+      "name": "run395-project-png-rotated-zh.jpg",
+      "bytes": 162020
+    },
+    {
+      "name": "run395-project-png-source-reset-zh.jpg",
+      "bytes": 153019
+    },
+    {
+      "name": "run395-project-rotation-en.jpg",
+      "bytes": 163793
+    },
+    {
+      "name": "run395-reopen-resets-original-zh.jpg",
+      "bytes": 129683
+    },
+    {
+      "name": "run395-upright-fit-width-zh.jpg",
+      "bytes": 120825
+    },
+    {
+      "name": "run395-upright-original-jpeg-zh.jpg",
+      "bytes": 114786
+    },
+    {
+      "name": "run395-upright-pan-zh.jpg",
+      "bytes": 116933
+    },
+    {
+      "name": "run395-upright-scroll-footer-zh.jpg",
+      "bytes": 112420
+    },
+    {
+      "name": "run395-upright-zoom125-zh.jpg",
+      "bytes": 116810
+    },
+    {
+      "name": "image-inputs/README.md",
+      "bytes": 1265
+    },
+    {
+      "name": "image-inputs/侧向 #1 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "image-inputs/正向 #2 [对照]+%20.png",
+      "bytes": 59215
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1265
+    },
+    {
+      "name": "model-project-after/侧向 #1 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "model-project-after/图像 核对.json",
+      "bytes": 474
+    },
+    {
+      "name": "model-project-after/正向 #2 [对照]+%20.png",
+      "bytes": 59215
+    },
+    {
+      "name": "model-project-after/阅读 说明.md",
+      "bytes": 3839
+    },
+    {
+      "name": "native-downloads/侧向 #1 [原件]+%20.jpg",
+      "bytes": 133239
+    },
+    {
+      "name": "native-downloads/正向 #2 [对照]+%20.png",
+      "bytes": 59215
+    }
+  ],
+  "excluded": "credentials/catalog, databases, complete conversation/memory and canonical memory blobs remain private scratch"
+}

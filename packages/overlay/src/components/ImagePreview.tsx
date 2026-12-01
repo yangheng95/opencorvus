@@ -16,6 +16,8 @@ import {
   calculateImagePreviewOpenScale,
   calculateImagePreviewWidthScale,
   clampImagePreviewScale,
+  orientedImagePreviewSize,
+  type ImagePreviewRotation,
   type ImagePreviewSize,
 } from "../utils/image-preview-scale"
 import { imagePreviewTriggerClass, imagePreviewTriggerContract } from "../utils/image-preview-trigger"
@@ -173,6 +175,7 @@ export function ImagePreviewHost() {
     return state.resourceUrl ? (!resource.loading && !resource.error && resource()) || "" : state.src
   }
   const [scale, setScale] = createSignal(1)
+  const [rotation, setRotation] = createSignal<ImagePreviewRotation>(0)
   const [imageSize, setImageSize] = createSignal<ImagePreviewSize>({ width: 0, height: 0 })
   const [imageFailed, setImageFailed] = createSignal(false)
   const imageUnavailable = () => imageFailed() || Boolean(imagePreviewState().resourceUrl && resource.error)
@@ -224,6 +227,7 @@ export function ImagePreviewHost() {
     setCopyInFlight(false)
     clearCopyFeedback()
     setPanStart(null)
+    setRotation(0)
     setImageFailed(false)
     if (!state.open) {
       pendingWheelScale = null
@@ -246,8 +250,9 @@ export function ImagePreviewHost() {
     if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
   })
 
+  const orientedSize = createMemo(() => orientedImagePreviewSize(imageSize(), rotation()))
   const renderedSize = createMemo(() => {
-    const size = imageSize()
+    const size = orientedSize()
     return {
       width: size.width * scale(),
       height: size.height * scale(),
@@ -261,6 +266,9 @@ export function ImagePreviewHost() {
       ? ({
           "--image-preview-rendered-width": `${rendered.width}px`,
           "--image-preview-rendered-height": `${rendered.height}px`,
+          "--image-preview-source-width": `${imageSize().width * scale()}px`,
+          "--image-preview-source-height": `${imageSize().height * scale()}px`,
+          "--image-preview-rotation": `${rotation()}deg`,
         } as Record<string, string>)
       : undefined
   }
@@ -331,7 +339,7 @@ export function ImagePreviewHost() {
   }
 
   function setFitScale(): void {
-    applyScale(calculateImagePreviewFitScale(imageSize(), readViewportSize()), { x: 0, y: 0 })
+    applyScale(calculateImagePreviewFitScale(orientedSize(), readViewportSize()), { x: 0, y: 0 })
     requestAnimationFrame(() => {
       if (!bodyRef) return
       bodyRef.scrollLeft = 0
@@ -340,7 +348,7 @@ export function ImagePreviewHost() {
   }
 
   function setWidthScale(): void {
-    applyScale(calculateImagePreviewWidthScale(imageSize(), readViewportSize()), { x: 0, y: 0 })
+    applyScale(calculateImagePreviewWidthScale(orientedSize(), readViewportSize()), { x: 0, y: 0 })
     requestAnimationFrame(() => {
       if (!bodyRef) return
       bodyRef.scrollLeft = 0
@@ -359,6 +367,22 @@ export function ImagePreviewHost() {
 
   function updateScale(delta: number): void {
     applyScale(scale() + delta)
+  }
+
+  function rotateImage(direction: -90 | 90): void {
+    if (!imageReady()) return
+    const revision = imagePreviewState().revision
+    const next = ((rotation() + direction + 360) % 360) as ImagePreviewRotation
+    pendingWheelScale = null
+    applyWheelScaleOnFrame.cancel()
+    setPanStart(null)
+    setRotation(next)
+    setScale(calculateImagePreviewFitScale(orientedSize(), readViewportSize()))
+    requestAnimationFrame(() => {
+      if (!bodyRef || imagePreviewState().revision !== revision || rotation() !== next) return
+      bodyRef.scrollLeft = 0
+      bodyRef.scrollTop = 0
+    })
   }
 
   async function fetchPreviewImageBlob(src: string): Promise<Blob> {
@@ -550,6 +574,15 @@ export function ImagePreviewHost() {
           <span>{t("image_preview.copy_image")}</span>
         </menu.Item>
         <menu.Separator />
+        <menu.Item disabled={!imageReady()} closeOnSelect onSelect={() => rotateImage(-90)}>
+          <Icon name="rotate-left" size="compact" />
+          <span>{t("image_preview.rotate_left")}</span>
+        </menu.Item>
+        <menu.Item disabled={!imageReady()} closeOnSelect onSelect={() => rotateImage(90)}>
+          <Icon name="rotate-right" size="compact" />
+          <span>{t("image_preview.rotate_right")}</span>
+        </menu.Item>
+        <menu.Separator />
         <menu.Item disabled={!imageReady()} closeOnSelect onSelect={setWidthScale}>
           <Icon name="panel-right" size="compact" />
           <span>{t("image_preview.fit_width")}</span>
@@ -684,9 +717,10 @@ export function ImagePreviewHost() {
               <Show when={resource.loading && !resource.error}>
                 <div role="status">{t("common.loading")}</div>
               </Show>
+              <div class="image-preview-dialog__image-frame"
+                data-unavailable={!previewSource() || imageUnavailable() ? "true" : undefined}>
               <img
                 class="image-preview-dialog__image"
-                data-unavailable={!previewSource() || imageUnavailable() ? "true" : undefined}
                 src={previewSource() || undefined}
                 alt={imagePreviewState().alt}
                 ref={(element) => {
@@ -703,6 +737,7 @@ export function ImagePreviewHost() {
                   }
                 }}
               />
+              </div>
               <Show when={imageUnavailable()}>
                 <Feedback
                   class="image-preview-dialog__failure"
