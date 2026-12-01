@@ -161,6 +161,9 @@ async function run() {
       })
       const input = collectionInput(worker.identity.agentID)
       if (mode === "seed") {
+        const ownerOccurrenceID = currentRuntimeOccurrenceID()
+        const seedOwner = joinProcessLiveness(ownerOccurrenceID)
+        seedOwner.release()
         const now = Date.now()
         const root = Session.prepareRootNext({
           id: ROOT_SESSION_ID,
@@ -206,7 +209,7 @@ async function run() {
         if (!ingress) throw new Error(`Cross-process dispatch Task ${TASK_ID} has no creation ingress`)
         const activation = acquireTaskRootIngressLease({
           ingressID: ingress.id,
-          ownerOccurrenceID: `dispatch-claim-seed:${TASK_ID}`,
+          ownerOccurrenceID,
           now: now + 1,
           leaseMilliseconds: 120_000,
           assertControlOwnerInTransaction: () => undefined,

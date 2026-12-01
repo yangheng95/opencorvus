@@ -520,6 +520,7 @@ function rewriteProcessBindingPayload(input: {
       .all()
     for (const trigger of triggers) sqlite.run(`DROP TRIGGER "${trigger.name}"`)
     const payload = JSON.parse(row.payload) as Record<string, unknown>
+    const original = structuredClone(payload)
     input.mutate(payload)
     const payloadText = JSON.stringify(payload)
     const derived = deriveEngineArtifactCatalogMetadata({ kind: row.kind, payloadText })
@@ -559,6 +560,7 @@ function rewriteProcessBindingPayload(input: {
         row.id,
       )
     for (const trigger of triggers) sqlite.run(trigger.sql)
+    return original
   } finally {
     sqlite.close(true)
   }
@@ -625,7 +627,7 @@ test("reports a data-migration contract for a v1 Task process binding", async ()
         const taskID = await persistProcessBindingEpochTask("native")
         await Database.awaitEffectIdle(10_000)
         Database.close()
-        rewriteProcessBindingPayload({
+        const original = rewriteProcessBindingPayload({
           databasePath: Database.Path(),
           taskID,
           mutate(payload) {
@@ -634,17 +636,28 @@ test("reports a data-migration contract for a v1 Task process binding", async ()
           },
         })
 
-        let observed: unknown
         try {
-          Database.Client()
-        } catch (error) {
-          observed = error
+          let observed: unknown
+          try {
+            Database.Client()
+          } catch (error) {
+            observed = error
+          }
+          expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
+            code: "DATA_MIGRATION_REQUIRED",
+            operation: "Database.Client.dataIntegrity.taskProcessBindingEpoch",
+            message: expect.stringContaining("task-native-process-binding-v1"),
+          })
+        } finally {
+          rewriteProcessBindingPayload({
+            databasePath: Database.Path(), taskID,
+            mutate(payload) {
+              for (const key of Object.keys(payload)) delete payload[key]
+              Object.assign(payload, original)
+            },
+          })
+          Database.close()
         }
-        expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-          code: "DATA_MIGRATION_REQUIRED",
-          operation: "Database.Client.dataIntegrity.taskProcessBindingEpoch",
-          message: expect.stringContaining("task-native-process-binding-v1"),
-        })
       },
     })
   } finally {
@@ -667,7 +680,7 @@ test(
             const taskID = await persistProcessBindingEpochTask(mode)
             await Database.awaitEffectIdle(10_000)
             Database.close()
-            rewriteProcessBindingPayload({
+            const original = rewriteProcessBindingPayload({
               databasePath: Database.Path(),
               taskID,
               mutate(payload) {
@@ -676,19 +689,30 @@ test(
               },
             })
 
-            let observed: unknown
             try {
-              Database.Client()
-            } catch (error) {
-              observed = error
+              let observed: unknown
+              try {
+                Database.Client()
+              } catch (error) {
+                observed = error
+              }
+              expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
+                code: "DATA_INTEGRITY_ERROR",
+                operation: "Database.Client.dataIntegrity.taskProcessBindingEpoch",
+                message: expect.stringContaining(
+                  mode === "native" ? "task-native-process-binding-v2" : TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
+                ),
+              })
+            } finally {
+              rewriteProcessBindingPayload({
+                databasePath: Database.Path(), taskID,
+                mutate(payload) {
+                  for (const key of Object.keys(payload)) delete payload[key]
+                  Object.assign(payload, original)
+                },
+              })
+              Database.close()
             }
-            expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-              code: "DATA_INTEGRITY_ERROR",
-              operation: "Database.Client.dataIntegrity.taskProcessBindingEpoch",
-              message: expect.stringContaining(
-                mode === "native" ? "task-native-process-binding-v2" : TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
-              ),
-            })
           },
         })
       } finally {

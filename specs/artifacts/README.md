@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [0.1.58 发布证据](2026-12-02-release-0.1.58/README.md)
+
 - [JSON Lines 原件阅读证据](2026-12-01-json-lines-original-reading/README.md)
 - [日志时间原件与本地显示证据](2026-12-01-log-timestamp-reading/README.md)
 - [Markdown 文档目录导航证据](2026-12-01-markdown-outline-navigation/README.md)

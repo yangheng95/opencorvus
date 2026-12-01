@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
+import net from "node:net"
 import { pathToFileURL } from "node:url"
 import {
   bootstrapIsolatedTestRuntime,
@@ -49,6 +50,36 @@ test("an aliased native temp root publishes physical isolation paths that a real
     if (process.platform === "win32") await fs.rmdir(aliasTemp)
     else await fs.unlink(aliasTemp)
     await fs.rm(fixture, { recursive: true, force: true })
+  }
+}, 30_000)
+
+test.skipIf(process.platform !== "linux")("isolated test temp supports a real browser-shaped Unix socket", async () => {
+  const originalEnvironment = { ...process.env }
+  const osTempRoot = process.env.OPENCORVUS_TEST_OS_TEMP_ROOT ?? os.tmpdir()
+  for (const key of ["TEMP", "TMP", "TMPDIR"]) process.env[key] = osTempRoot
+  const runtime = await bootstrapIsolatedTestRuntime("runner")
+  const server = net.createServer((socket) => socket.end("original IPC bytes 中文"))
+  try {
+    const directory = path.join(runtime.temporaryRoot, "com.google.Chrome.owned")
+    await fs.mkdir(directory)
+    const endpoint = path.join(directory, "SingletonSocket")
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject)
+      server.listen(endpoint, resolve)
+    })
+    const received = await new Promise<string>((resolve, reject) => {
+      const client = net.createConnection(endpoint)
+      const chunks: Buffer[] = []
+      client.on("data", (chunk) => chunks.push(Buffer.from(chunk)))
+      client.once("error", reject)
+      client.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+    })
+    expect(received).toBe("original IPC bytes 中文")
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
+    await removeIsolatedTestRuntime(runtime)
+    for (const key of Object.keys(process.env)) if (!(key in originalEnvironment)) delete process.env[key]
+    Object.assign(process.env, originalEnvironment)
   }
 }, 30_000)
 

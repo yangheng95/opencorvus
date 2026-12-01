@@ -134,7 +134,9 @@ export async function bootstrapIsolatedTestRuntime(role: "runner" | "test"): Pro
   }
   const processRoot = await fsPromises.mkdtemp(path.join(ownerRoot, `${role}-${process.pid}-`))
   const runtimeRoot = path.join(processRoot, "runtime-root")
-  const temporaryRoot = path.join(runtimeRoot, "tmp")
+  // Browser-owned Unix sockets also live beneath this directory. Keep the
+  // shared test temp path short while retaining the same process authority.
+  const temporaryRoot = path.join(processRoot, "tmp")
   const homeRoot = path.join(processRoot, "home")
   await Promise.all([
     fsPromises.mkdir(temporaryRoot, { recursive: true }),

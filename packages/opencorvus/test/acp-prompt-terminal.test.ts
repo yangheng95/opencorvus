@@ -346,11 +346,29 @@ for (const entry of ["prompt", "command"] as const) {
       .catch((error) => error)
     const failed = (await env.messages(sessionId)).filter((m) => m.info.role === "assistant").at(-1)!
     if (failed.info.role !== "assistant") throw Error("Expected actual failed reply")
+    const originalResponseBody = failed.info.error?.name === "APIError" ? failed.info.error.data.responseBody : undefined
     expect(failed.info).toMatchObject({
       finish: "error",
       error: {
-        name: "UnknownError",
-        data: { message: "AI_StreamProviderError: Owned ACP stream failed after partial output" },
+        name: "APIError",
+        data: {
+          message: "Owned ACP stream failed after partial output",
+          isRetryable: false,
+        },
+      },
+    })
+    if (failed.info.error?.name !== "APIError") throw Error("Expected the canonical Provider API error")
+    expect(JSON.parse(originalResponseBody!)).toEqual({
+      type: "error",
+      error: {
+        type: "invalid_request_error",
+        code: "owned_failure",
+        message: "Owned ACP stream failed after partial output",
+      },
+      data: {
+        message: "Owned ACP stream failed after partial output",
+        type: "invalid_request_error",
+        code: "owned_failure",
       },
     })
     expect(response).toMatchObject({

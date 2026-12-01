@@ -13,8 +13,17 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-const windowsTest = test.skipIf(process.platform !== "win32")
 const systemBash = path.join(process.env.SystemRoot ?? "C:/Windows", "System32/bash.exe")
+const capability = process.platform === "win32"
+  ? Bun.spawnSync([systemBash, "-c", "printf opencorvus-wsl-ready"], {
+      env: sanitizeShellEnvironment(process.env), stdout: "pipe", stderr: "pipe", timeout: 30_000,
+    })
+  : undefined
+const available = capability?.exitCode === 0 && capability.stdout.toString("utf8") === "opencorvus-wsl-ready"
+if (process.platform === "win32") {
+  console.log(JSON.stringify({ wslShellCapability: available ? "available" : "unavailable", exitCode: capability?.exitCode }))
+}
+const windowsTest = test.skipIf(!available)
 const literal = String.raw`中文路径 C:\\资料\\复核.json; "双引号" '单引号' $HOME * ? {a,b} ~` + "\n末行\\"
 const quoteShell = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'"
 
@@ -253,11 +262,10 @@ windowsTest(
         args: [
           "run",
           "--no-env-file",
-          "--tsconfig-override=" + path.resolve(import.meta.dir, "../tsconfig.json"),
           path.join(import.meta.dir, "fixture/windows-shell-recovery-worker.ts"),
           report,
         ],
-        cwd: project.path,
+        cwd: path.resolve(import.meta.dir, ".."),
         env: process.env,
         terminateChildrenOnRootExit: true,
         owner: "wsl-fresh-recovery-inspector",

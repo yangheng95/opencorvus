@@ -169,7 +169,7 @@ for (const gated of [false, true])
         const value = String.raw`C:\\reports\\checked.json`
         const shell =
           kind === "cmd"
-            ? process.env.ComSpec!
+            ? path.join(process.env.SystemRoot!, "System32/cmd.exe")
             : path.join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe")
         const command = kind === "cmd" ? `echo ${value}` : `[Console]::Write('${value}')`
         const options = {
@@ -349,11 +349,10 @@ windowsTest(
         args: [
           "run",
           "--no-env-file",
-          "--tsconfig-override=" + path.resolve(import.meta.dir, "../tsconfig.json"),
           path.join(import.meta.dir, "fixture/windows-shell-recovery-worker.ts"),
           report,
         ],
-        cwd: project.path,
+        cwd: path.resolve(import.meta.dir, ".."),
         env: process.env,
         terminateChildrenOnRootExit: true,
         owner: "fresh-recovery-inspector",
@@ -361,7 +360,7 @@ windowsTest(
       expect(await collect(worker)).toEqual({ exit: 0, stdout: "recovery-complete", stderr: "", settled: true })
       const observed = JSON.parse(await fs.readFile(report, "utf8"))
       expect(observed.result).toMatchObject({ inspected: 2, retainedLive: 2 })
-    expect(observed.pid).toBe(worker.pid)
+      expect(observed.pid).toBe(worker.pid)
       await fs.writeFile(release, "release")
       expect(await completion).toEqual({ exit: 0, stdout: literal, stderr: "", settled: true })
     } finally {

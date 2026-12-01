@@ -18,6 +18,7 @@ import { appendTaskReopenedInTransaction } from "../src/engine/task-lifecycle"
 import { acquireControlLease, releaseControlLease } from "../src/engine/control-lease"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../src/engine/task-root-fact-store"
 import { Identifier } from "../src/id/id"
+import { childProcessIdentity } from "./fixture/process-liveness"
 import { Instance } from "../src/project/instance"
 import { ProtocolStore } from "../src/protocol/store"
 import { currentOrchestratorControlMessage } from "../src/orchestrator/agent"
@@ -125,6 +126,8 @@ async function persistedTaskWaitOccurrence(input: {
     )
   })
   const ownerOccurrenceID = `task-wait-owner-${Identifier.uuid4First8()}`
+  await using priorProcess = childProcessIdentity(ownerOccurrenceID)
+  await priorProcess.exit()
   const lease = acquireTaskRootIngressLease({
     ingressID: ingress.id,
     ownerOccurrenceID,
@@ -307,15 +310,15 @@ describe("native Task wait occurrence", () => {
         const occurrence = await persistedTaskWaitOccurrence({
           taskID: task.taskID,
           sessionID: task.scheduler.id,
-          toolInput: { duration_ms: 1, reason: "resume once" },
+          toolInput: { duration_ms: 1_000, reason: "resume once" },
         })
         const wait = createTaskWait({
           taskID: task.taskID,
           projectID: Instance.project.id,
-          durationMs: 1,
+          durationMs: 1_000,
           reason: "resume once",
           occurrence,
-          now: Date.now() - 10,
+          now: Date.now() - 2_000,
         })
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         await reconcileTaskControlPlane(task.taskID)
@@ -385,15 +388,15 @@ describe("native Task wait occurrence", () => {
         const occurrence = await persistedTaskWaitOccurrence({
           taskID: task.taskID,
           sessionID: task.scheduler.id,
-          toolInput: { duration_ms: 1, reason: "accept only exact due identity" },
+          toolInput: { duration_ms: 1_000, reason: "accept only exact due identity" },
         })
         const wait = createTaskWait({
           taskID: task.taskID,
           projectID: Instance.project.id,
-          durationMs: 1,
+          durationMs: 1_000,
           reason: "accept only exact due identity",
           occurrence,
-          now: Date.now() - 10,
+          now: Date.now() - 2_000,
         })
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         let rejected: unknown
@@ -546,15 +549,15 @@ describe("native Task wait occurrence", () => {
         const occurrence = await persistedTaskWaitOccurrence({
           taskID: task.taskID,
           sessionID: task.scheduler.id,
-          toolInput: { duration_ms: 1, reason: "settle before Project cleanup" },
+          toolInput: { duration_ms: 1_000, reason: "settle before Project cleanup" },
         })
         const wait = createTaskWait({
           taskID: task.taskID,
           projectID: Instance.project.id,
-          durationMs: 1,
+          durationMs: 1_000,
           reason: "settle before Project cleanup",
           occurrence,
-          now: Date.now() - 10,
+          now: Date.now() - 2_000,
         })
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         await reconcileTaskControlPlane(task.taskID)

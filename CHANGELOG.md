@@ -4,6 +4,70 @@
 
 ## 未发布
 
+## 0.1.58 - 2026-12-02
+
+### zh-CN
+
+#### 新增
+
+- ZIP 预览可按原始路径查找成员，并直接阅读支持的文本、CSV/TSV、PDF 及 PNG/JPEG 原件；同名成员按各自在归档中的位置区分，保留原字节下载。
+- PDF 提供原生目录导航、区分大小写、整词及重音精确匹配选项，适合页面模式支持 PageUp/PageDown。图片阅读支持顺时针和逆时针旋转，Markdown 文档可通过标题目录定位。
+- Word 原生交付支持明确的表格列宽及单层编号、项目符号列表；演示文稿保留原生演讲者备注，并可检查已有演示的内容。
+- 工作簿支持绑定真实单元格的原生柱形、折线和数值双轴散点图，以及负数红字格式。代码和比较视图可切换折行，冲突草稿可另存为项目内副本。
+
+#### 调整
+
+- 原始 CSV/TSV 可按表格阅读，保留长编号、精确文本和换行；表格导出明确完整数据范围及文本转义。读取支持带字节序标记的 UTF-8/UTF-16 原件，原始下载保持不变。
+- 比较查找覆盖完整两侧版本，连续修改按实际来源组合；不完整的组合比较明确说明缺少的证据，失败补丁已完成的部分仍可审阅。
+- 工作簿预览按真实网格定位图表，保留原生 PDF 字号；时间线说明所显示时区。日志显示本地日期、时区、秒与毫秒，排序按真实时刻，复制保留完整原始时间。
+- 启动页面提前恢复已保存语言，挂载失败后保留恢复入口；优化短 PDF、文本及对齐 Markdown 的阅读密度，侧栏定位只展开目标所需范围。
+
+#### 修复
+
+- 补丁移动保护已存在的目标文件，修改和删除前重验原始版本，避免覆盖协作者的新内容；严格拒绝有损文本解码，给出当前语言的明确编码错误。
+- Windows 命令保留 MSYS 和 WSL 各自的程序参数、原始作用域及标准流编码，普通与有准入步骤的任务共用真实进程监督路径。
+- 修复 SVG 及已有图片附件呈现、相对和自定义文件链接、粘贴搜索/替换值后首次定位，以及对话离线包中同一字节的多个交付名称。
+- 将 glob 更新至 14.0.6、cross-spawn 更新至 7.1.0，分别修复忽略规则展开开销及 Windows 批处理参数注入问题（[GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c)、[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)）。
+- 修正恢复、错误、Office 与数据库测试夹具的当前合同；缩短隔离测试临时路径，避免 Linux 原生文档检查中的浏览器套接字超限。没有可运行 WSL 发行版的主机明确跳过对应专用测试。
+
+#### 升级影响与已知限制
+
+- 数据库保持版本 15，保留用户数据；从更早版本升级仍使用已有自动迁移和备份。升级后刷新旧标签页，旧版与新版混用编辑未单独验收。
+- ZIP 预览上限为 64 MiB、2000 个成员及单成员 4 MiB；加密成员及未支持格式保留下载边界，不提供通用解压编辑。阅读旋转不修改图片原件；文本修改仍要求可无损写入的 UTF-8 来源。
+- Office 仍限于已声明的新建文档、演示和工作簿范围；编号列表每组从 1 开始，散点图使用声明的原生数值点。不保证 Microsoft Office 全功能或像素一致，原生编辑后的动态数组缓存过期仍由检查器报告。
+- 不带明确时区的旧日志时间显示为未知，不猜测或重写历史。macOS 安装包仍使用临时签名，尚未经过 Apple 公证。
+
+### en-US
+
+#### Added
+
+- Find ZIP members by original path and read supported text, CSV/TSV, PDF and PNG/JPEG originals directly. Duplicate names retain their distinct archive positions and original-byte downloads.
+- Navigate native PDF outlines, choose case-sensitive, whole-word and diacritic matching, and use PageUp/PageDown in fitted-page mode. Rotate images clockwise or counterclockwise and navigate rendered Markdown through its heading outline.
+- Author Word tables with explicit native column widths and single-level numbered or bullet lists. Preserve native speaker notes in presentations and inspect existing presentation content.
+- Deliver native workbook column, line and numeric XY scatter charts linked to actual cells, with red negative-number formats. Toggle wrapping in code and comparison views, and save conflicted drafts as project copies.
+
+#### Changed
+
+- Read original CSV/TSV as tables while retaining long identifiers, exact text and line breaks. Table exports explain complete-data scope and text escaping. Read BOM-marked UTF-8/UTF-16 originals without changing their downloaded bytes.
+- Search both complete comparison versions and compose continuous changes from their actual sources. Explain incomplete comparison evidence and retain completed sections of failed patches for review.
+- Anchor workbook previews to actual grid geometry and retain native PDF typography. Identify the displayed timeline zone. Show local log dates, zones, seconds and milliseconds, sort by real instants, and copy complete original timestamps.
+- Restore the saved language before startup rendering and retain recovery controls after mounting errors. Improve compact PDF, text and aligned Markdown reading; sidebar location reveals only the required target scope.
+
+#### Fixed
+
+- Protect occupied patch move destinations and recheck original revisions before changes or deletions to preserve collaborators' edits. Reject lossy source decoding with clear localized encoding errors.
+- Preserve the distinct MSYS and WSL command-argument protocols, original program scope and stream encoding on Windows. Ordinary and admission-controlled tasks share the actual supervised process path.
+- Correct SVG and stored-image attachment rendering, relative and custom file links, first navigation after pasting search/replacement values, and multiple delivery names for identical bytes in offline conversation bundles.
+- Update glob to 14.0.6 and cross-spawn to 7.1.0 to address amplified ignore-pattern processing and Windows batch argument injection respectively ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
+- Align recovery, error, Office and database fixtures with current contracts. Shorten isolated test temporary paths to fit Linux browser sockets during native document checks. Hosts without a runnable WSL distribution explicitly skip its dedicated tests.
+
+#### Upgrade impact and known limitations
+
+- The database remains at version 15 and retains user data; upgrades from earlier versions use the existing automatic migrations and backups. Refresh old tabs after upgrading. Mixed editing with old and new versions was not separately qualified.
+- ZIP previews accept up to 64 MiB, 2000 members and 4 MiB per member. Encrypted members and unsupported formats retain their download boundary; general extraction and editing are not provided. Reading rotation preserves image originals, and text mutations still require lossless UTF-8 sources.
+- Office remains limited to the declared new-document, presentation and workbook profiles. Each numbered list starts at 1; scatter charts use the declared native numeric points. Full Microsoft Office functionality and pixel fidelity are not guaranteed, and the checker still reports stale dynamic-array caches after native edits.
+- Historical log times without an explicit zone remain unknown rather than being guessed or rewritten. macOS installers still use ad hoc signatures and have yet to be notarized by Apple.
+
 ## 0.1.57 - 2026-11-30
 
 ### zh-CN

@@ -32,6 +32,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
+import { childProcessIdentity } from "./fixture/process-liveness"
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -50,10 +51,8 @@ afterEach(async () => {
 /**
  * A Task-root Turn killed with a Provider call in flight.
  *
- * The kill is modelled by what it actually leaves behind rather than by
- * signalling a real process: a started `provider_activity_request` with no
- * terminal receipt, an assistant Message that never completed, and an
- * activation lease whose owner is gone and whose expiry has passed.
+ * A real exited process identity accompanies the persisted started Provider
+ * request, incomplete assistant Message and expired activation lease.
  */
 async function persistCrashedProviderActivityTask(input: { projectPath: string; label: string }) {
   const taskID = Identifier.ascending("task")
@@ -89,9 +88,12 @@ async function persistCrashedProviderActivityTask(input: { projectPath: string; 
       now: startedAt + 1,
     })
   })
+  const ownerOccurrenceID = `${input.label}-dead-owner`
+  await using priorProcess = childProcessIdentity(ownerOccurrenceID)
+  await priorProcess.exit()
   const lease = acquireTaskRootIngressLease({
     ingressID: ingress.id,
-    ownerOccurrenceID: `${input.label}-dead-owner`,
+    ownerOccurrenceID,
     now: startedAt + 2,
     leaseMilliseconds: 60_000,
     assertControlOwnerInTransaction: () => undefined,

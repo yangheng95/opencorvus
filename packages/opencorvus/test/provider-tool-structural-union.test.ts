@@ -87,6 +87,7 @@ test("materializes the production Office author default locale and literal blank
           columns: ["ID", "Amount"],
           column_number_formats: null,
           column_widths: null,
+          charts: null,
           rows: [
             ["N03", null],
             ["N04", 0],
