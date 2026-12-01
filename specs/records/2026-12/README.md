@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [原件表格操作栏整合](2026-12-02-delimited-table-embedded-controls.md)
 - [声明字符集原件阅读能力](2026-12-02-declared-charset-original-reading.md)
 - [通用媒体 TSV 原件阅读与快照调查](2026-12-02-generic-tsv-original-reading.md)
 - [JPEG 原件图片复制能力调查](2026-12-02-jpeg-image-copy.md)

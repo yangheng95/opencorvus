@@ -22,12 +22,27 @@ import { ArtifactFrame } from "./ArtifactFrame"
 type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
 type TableRow = TablePayload["rows"][number]
 
-export function TableArtifact(props: {
+type TableArtifactProps = {
   payload: TablePayload
   stateKey: string
   exportFiles?: () => ArtifactExport[]
   compareCells?: (left: TableRow[string], right: TableRow[string]) => number
-}) {
+  embedded?: boolean
+}
+
+export function TableArtifact(props: TableArtifactProps) {
+  return (
+    <Show when={props.embedded} fallback={
+      <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Table" exportFiles={props.exportFiles}>
+        <TableBody payload={props.payload} stateKey={props.stateKey} compareCells={props.compareCells} />
+      </ArtifactFrame>
+    }>
+      <TableBody payload={props.payload} stateKey={props.stateKey} compareCells={props.compareCells} />
+    </Show>
+  )
+}
+
+function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "compareCells">) {
   const display = () => conversationArtifactDisplayState(props.stateKey)
   const filter = () => display()?.query ?? ""
   const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
@@ -107,7 +122,7 @@ export function TableArtifact(props: {
   }))
 
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Table" exportFiles={props.exportFiles}>
+    <>
       <div class="msg-artifact-table__toolbar">
         <SearchField
           clearable
@@ -211,6 +226,6 @@ export function TableArtifact(props: {
           {t("artifact.table.next")}
         </Button>
       </div>
-    </ArtifactFrame>
+    </>
   )
 }

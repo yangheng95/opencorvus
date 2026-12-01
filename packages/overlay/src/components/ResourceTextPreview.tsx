@@ -91,7 +91,7 @@ export function ResourceTextDownload(props: { read: TextRead; filename: string; 
   )
 }
 
-export function ResourceTextPreview(props: { read: TextRead; filename: string; label: string }) {
+export function ResourceTextPreview(props: { read: TextRead; filename: string; label: string; embeddedTable?: boolean }) {
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
   const [view, setView] = createSignal<"source" | "table">("source")
   createEffect(() => {
@@ -225,6 +225,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                 <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
                   <TableArtifact
                     payload={payload}
+                    embedded={props.embeddedTable}
                     compareCells={compareCells()}
                     stateKey={JSON.stringify(["resource-text-table", content.href])}
                     exportFiles={() => [{ filename: props.filename, mime: props.read.mime()!, url: content.href }]}

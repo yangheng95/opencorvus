@@ -4253,6 +4253,10 @@ reader contract. Direct Task resource download passes its original authority and
 cancellation signal through that reader before the current action accepts bytes.
 The single `delimited-text-table` service owns explicit CSV/TSV MIME selection,
 positional D3 row parsing and exact decimal comparison.
+The original-file artifact's Table view renders the shared table body within its
+existing file frame. That outer frame owns the title, copy, original download and
+workspace actions. Standalone tables and preview hosts without that file frame
+retain the complete table frame; all views use the same table model and controls.
 Table cells retain visible whitespace and line breaks, wrapping long values
 within the shared bounded column width rather than truncating their contents.
 Shared read-only text attachment and file previews offer Source/Table views for those same explicit

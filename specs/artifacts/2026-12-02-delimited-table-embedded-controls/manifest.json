@@ -1,0 +1,245 @@
+{
+  "status": "all original member bytes verified",
+  "members": [
+    {
+      "name": "actual-served/CommandMenuSurface-CEFuwC4_.js",
+      "bytes": 97994
+    },
+    {
+      "name": "actual-served/CommandMenuSurface-fS4FqK6x.css",
+      "bytes": 144112
+    },
+    {
+      "name": "actual-served/PdfPreview-1kFwiVI8.js",
+      "bytes": 587211
+    },
+    {
+      "name": "actual-served/en-US.json",
+      "bytes": 241657
+    },
+    {
+      "name": "actual-served/index.html",
+      "bytes": 11931
+    },
+    {
+      "name": "actual-served/main-B2TtYWzP.css",
+      "bytes": 610896
+    },
+    {
+      "name": "actual-served/main-DR-WjHhE.js",
+      "bytes": 2701678
+    },
+    {
+      "name": "actual-served/pdf.worker.min-JM_PXAKn.mjs",
+      "bytes": 1008080
+    },
+    {
+      "name": "actual-served/zh-CN.json",
+      "bytes": 237154
+    },
+    {
+      "name": "baseline-browser-retirement.json",
+      "bytes": 87
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 511
+    },
+    {
+      "name": "baseline-served-build.json",
+      "bytes": 1374
+    },
+    {
+      "name": "check-final-served.py",
+      "bytes": 1864
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 2528
+    },
+    {
+      "name": "checker-correction.json",
+      "bytes": 346
+    },
+    {
+      "name": "copied-source-english.txt",
+      "bytes": 319
+    },
+    {
+      "name": "copied-source-filtered.txt",
+      "bytes": 319
+    },
+    {
+      "name": "copied-standalone-table.csv",
+      "bytes": 385
+    },
+    {
+      "name": "expected-csv-facts.json",
+      "bytes": 1008
+    },
+    {
+      "name": "final-browser-retirement.json",
+      "bytes": 87
+    },
+    {
+      "name": "final-build-join.json",
+      "bytes": 142
+    },
+    {
+      "name": "final-card-facts.json",
+      "bytes": 703
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1735
+    },
+    {
+      "name": "final-input-originals/README.md",
+      "bytes": 2381
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 2381
+    },
+    {
+      "name": "final-model-project-after/表格 CSV交接.md",
+      "bytes": 4032
+    },
+    {
+      "name": "final-model-project-after/表格 CSV核对.json",
+      "bytes": 752
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 759
+    },
+    {
+      "name": "final-native-downloads/交接 #28 [原件]+%20 (2).CSV",
+      "bytes": 310
+    },
+    {
+      "name": "final-native-downloads/独立记录表.csv",
+      "bytes": 385
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "final-table-card-facts.json",
+      "bytes": 1975
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1187
+    },
+    {
+      "name": "final-verification.json",
+      "bytes": 2340
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 614
+    },
+    {
+      "name": "freeze-final-task.py",
+      "bytes": 8305
+    },
+    {
+      "name": "input-facts.json",
+      "bytes": 682
+    },
+    {
+      "name": "input-originals/交接 #28 [原件]+%20.CSV",
+      "bytes": 310
+    },
+    {
+      "name": "product-change.patch",
+      "bytes": 5277
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 178
+    },
+    {
+      "name": "run421-join.json",
+      "bytes": 155
+    },
+    {
+      "name": "run421-nested-file-table-controls-zh.jpg",
+      "bytes": 181017
+    },
+    {
+      "name": "run421-nested-file-table-workspace-zh.jpg",
+      "bytes": 127343
+    },
+    {
+      "name": "run422-attachment-table-complete-controls-zh.jpg",
+      "bytes": 153223
+    },
+    {
+      "name": "run422-join.json",
+      "bytes": 155
+    },
+    {
+      "name": "run422-single-file-table-controls-zh.jpg",
+      "bytes": 172642
+    },
+    {
+      "name": "run422-single-table-controls-english.jpg",
+      "bytes": 175000
+    },
+    {
+      "name": "run422-single-table-controls-restored-zh.jpg",
+      "bytes": 169872
+    },
+    {
+      "name": "run422-single-workspace-filtered-copy-zh.jpg",
+      "bytes": 109133
+    },
+    {
+      "name": "run422-single-workspace-id-descending-zh.jpg",
+      "bytes": 122969
+    },
+    {
+      "name": "run422-source-return-zh.jpg",
+      "bytes": 171900
+    },
+    {
+      "name": "run422-standalone-table-controls-descending-zh.jpg",
+      "bytes": 114857
+    },
+    {
+      "name": "stream-facts-run421.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run422.json",
+      "bytes": 3905
+    },
+    {
+      "name": "submitted-task-prompt.txt",
+      "bytes": 193
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 22146
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 2536
+    }
+  ],
+  "originalMemberBytes": 7213504,
+  "zipBytes": 2743375,
+  "privacy": "explicit safe allowlist; complete messages/memory/database/credentials/catalog/canonical snapshots remain private",
+  "visual": "2baseline/8final personally viewed screenshots; no UI automated tests"
+}
