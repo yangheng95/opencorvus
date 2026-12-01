@@ -11,6 +11,7 @@
 #### 新增
 
 - ZIP 预览可按原始路径查找成员，并直接阅读支持的文本、CSV/TSV、PDF 及 PNG/JPEG 原件；同名成员按各自在归档中的位置区分，保留原字节下载。
+- JSON Lines/NDJSON 原件可按原行阅读，保留其声明类型、长编号及原始换行，工具结果和支持的 ZIP 文本成员复用同一文本策略。
 - PDF 提供原生目录导航、区分大小写、整词及重音精确匹配选项，适合页面模式支持 PageUp/PageDown。图片阅读支持顺时针和逆时针旋转，Markdown 文档可通过标题目录定位。
 - Word 原生交付支持明确的表格列宽及单层编号、项目符号列表；演示文稿保留原生演讲者备注，并可检查已有演示的内容。
 - 工作簿支持绑定真实单元格的原生柱形、折线和数值双轴散点图，以及负数红字格式。代码和比较视图可切换折行，冲突草稿可另存为项目内副本。
@@ -36,12 +37,14 @@
 - ZIP 预览上限为 64 MiB、2000 个成员及单成员 4 MiB；加密成员及未支持格式保留下载边界，不提供通用解压编辑。阅读旋转不修改图片原件；文本修改仍要求可无损写入的 UTF-8 来源。
 - Office 仍限于已声明的新建文档、演示和工作簿范围；编号列表每组从 1 开始，散点图使用声明的原生数值点。不保证 Microsoft Office 全功能或像素一致，原生编辑后的动态数组缓存过期仍由检查器报告。
 - 不带明确时区的旧日志时间显示为未知，不猜测或重写历史。macOS 安装包仍使用临时签名，尚未经过 Apple 公证。
+- 原件文本复制曾出现成功提示但剪贴板仍为旧值；后续对照通过，早先异常根因尚未定位，不能视为已修复。
 
 ### en-US
 
 #### Added
 
 - Find ZIP members by original path and read supported text, CSV/TSV, PDF and PNG/JPEG originals directly. Duplicate names retain their distinct archive positions and original-byte downloads.
+- Read JSON Lines/NDJSON originals as authored lines, retaining declared types, long identifiers and original line endings. Tool results and supported ZIP text members use the same text policy.
 - Navigate native PDF outlines, choose case-sensitive, whole-word and diacritic matching, and use PageUp/PageDown in fitted-page mode. Rotate images clockwise or counterclockwise and navigate rendered Markdown through its heading outline.
 - Author Word tables with explicit native column widths and single-level numbered or bullet lists. Preserve native speaker notes in presentations and inspect existing presentation content.
 - Deliver native workbook column, line and numeric XY scatter charts linked to actual cells, with red negative-number formats. Toggle wrapping in code and comparison views, and save conflicted drafts as project copies.
@@ -67,6 +70,7 @@
 - ZIP previews accept up to 64 MiB, 2000 members and 4 MiB per member. Encrypted members and unsupported formats retain their download boundary; general extraction and editing are not provided. Reading rotation preserves image originals, and text mutations still require lossless UTF-8 sources.
 - Office remains limited to the declared new-document, presentation and workbook profiles. Each numbered list starts at 1; scatter charts use the declared native numeric points. Full Microsoft Office functionality and pixel fidelity are not guaranteed, and the checker still reports stale dynamic-array caches after native edits.
 - Historical log times without an explicit zone remain unknown rather than being guessed or rewritten. macOS installers still use ad hoc signatures and have yet to be notarized by Apple.
+- An original-text copy showed a success notice while the clipboard retained its old value. Later controlled runs passed; the earlier cause remains undiagnosed and is not claimed fixed.
 
 ## 0.1.57 - 2026-11-30
 

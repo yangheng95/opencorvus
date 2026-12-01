@@ -1,9 +1,10 @@
 {
   "version": "0.1.58",
-  "verifiedAt": "2026-12-01T18:00:29.774401+00:00",
+  "verifiedAt": "2026-12-01T18:09:12.739419+00:00",
   "preparationBase": "6f30b0266a6125d3bb2a951e08e519d7c5fcb0e5",
   "bun": "1.4.0",
-  "inputScope": "Shared working tree. Six pre-existing JSON Lines classification/test edits and unrelated deletions/indices are preserved and excluded from this release preparation commit. Service results include those current workspace inputs; exact clean-source product qualification belongs to the later native/CI runs.",
+  "inputScope": "Shared working tree. Initial JSON Lines classification/test inputs were separately committed as 5be9c735e2eabf731dde522aa4e7f3b8798174e2 before preparation commit 12efb7cf8 and are now explicitly reviewed and included. Their bytes match the initially reviewed working inputs. Later unrelated Markdown work, legacy deletions and indices are preserved and excluded. Exact clean-source product qualification belongs to the later native/CI runs.",
+  "reviewedCommittedParent": "5be9c735e2eabf731dde522aa4e7f3b8798174e2",
   "tests": [
     {
       "group": "ci-repair",
@@ -367,9 +368,45 @@
       "passed": 101,
       "failed": 0,
       "skipped": 1
+    },
+    {
+      "group": "reviewed-parent-backend",
+      "file": "test/file-preview-text-media.test.ts",
+      "log": "json-lines-backend.log",
+      "exitCode": 0,
+      "seconds": 23.42,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "group": "reviewed-parent-backend",
+      "file": "test/tool-result-attachment-provider-projection.test.ts",
+      "log": "json-lines-backend.log",
+      "exitCode": 0,
+      "seconds": 9.33,
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "group": "reviewed-parent-util",
+      "file": "packages/util/test/text-mime.test.ts",
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "command": [
+        "bun",
+        "test",
+        "./packages/util/test/text-mime.test.ts",
+        "./packages/util/test/changelog.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 2.67,
+      "log": "json-lines-util.log"
     }
   ],
-  "passed": 840,
+  "passed": 894,
   "skipped": 3,
   "checks": [
     {
@@ -503,6 +540,7 @@
     },
     {
       "label": "web-build",
+      "log": "web-build-final.log",
       "command": [
         "bun",
         "run",
@@ -511,7 +549,7 @@
         "build"
       ],
       "exitCode": 0,
-      "seconds": 97.25
+      "seconds": 51.98
     }
   ],
   "linuxNativeTestRuntime": {
