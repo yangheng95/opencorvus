@@ -38,6 +38,33 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test.each([
+    ["application/octet-stream", "日志 #14 [原件]+%20.jsonl"],
+    ["application/octet-stream", "记录 #15 [对照]+%20.NDJSON"],
+    ["application/jsonl", "records.data"],
+    ["APPLICATION/X-NDJSON; charset=UTF-8", "records.data"],
+  ])("projects original JSON Lines %s/%s as tool text and canonical user references", async (mime, filename) => {
+    const text = '{"id":"9007199254746001","note":"CAFÉ-Ω 中文 # [] + %20"}\r\n{"phase":"READY","amount":"6.60"}\r\n'
+    const bytes = Buffer.from(text)
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+      for (const url of [reference.url, `data:${mime.trim()};base64,${bytes.toString("base64")}`]) {
+        const output = await Message.toolResultToModelOutput({ attachments: [{ mime, filename, url }] }, openAIModel)
+        expect(output.type).toBe("text")
+        if (output.type !== "text") throw new Error(`Expected original text output, received ${output.type}`)
+        expect(output.value.slice(output.value.indexOf("\n") + 1)).toBe(text)
+      }
+      expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime })).toEqual({ reference, bytes })
+      const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
+      const messages = await Message.toModelMessages([{ info: {
+        id: messageID, sessionID, role: "user", author: "user", time: { created: Date.now() }, agent: "coding",
+        model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
+      }, parts: [{ id: Identifier.ascending("part"), messageID, sessionID, type: "file", mime, filename, url: reference.url }] }], openAIModel)
+      expect(messages[0]).toEqual({ role: "user", content: [{ type: "text", text: `[Attached ${mime}: ${filename} (${reference.url})]` }] })
+    } })
+  })
+
   test("projects declared image resources as prepared user and tool image pixels", async () => {
     const vector = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#1f61b7"/></svg>')
     const png = await sharp(vector).png().toBuffer()
@@ -90,8 +117,7 @@ describe("tool-result attachment provider projection", () => {
     expect(output).toEqual([{ role: "user", content: [{ type: "text", text: `ERROR: Cannot read "${filename}" (this model does not support ${modality} input). Inform the user.` }] }])
   })
 
-  test("reports the declared unsupported charset as the explicit decoding error", async () => {
-    const mime = "text/plain; charset=x-owned-unsupported"
+  test.each(["text/plain; charset=x-owned-unsupported", "application/x-ndjson; charset=x-owned-unsupported"])("reports %s as the explicit decoding error", async (mime) => {
     const url = `data:${mime};base64,${Buffer.from("Original source").toString("base64")}`
     await expect(Message.toolResultToModelOutput({ attachments: [{ mime, url }] }, openAIModel))
       .rejects.toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "x-owned-unsupported" })

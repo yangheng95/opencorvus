@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [JSON Lines 原件阅读调查](records/2026-12/2026-12-01-json-lines-original-reading.md)
 - [日志时间原件与本地显示调查](records/2026-12/2026-12-01-log-timestamp-reading.md)
 - [Markdown 文档目录导航调查](records/2026-12/2026-12-01-markdown-outline-navigation.md)
 - [ZIP 内图片原件阅读调查](records/2026-12/2026-12-01-zip-image-reading.md)

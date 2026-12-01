@@ -2,6 +2,8 @@ import { baseMediaType } from "./mime.js"
 
 const TEXT_APP_MIMES = new Set([
   "application/json",
+  "application/jsonl",
+  "application/x-ndjson",
   "application/xml",
   "application/yaml",
   "application/x-yaml",
@@ -42,6 +44,8 @@ const TEXT_EXTS = new Set([
   "yaml",
   "yml",
   "json",
+  "jsonl",
+  "ndjson",
   "xml",
   "csv",
   "log",

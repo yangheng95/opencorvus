@@ -14,6 +14,10 @@ for (const [mime, filename, text] of [
   ["application/javascript", "source.js", 'export const total = "35.60"\n'],
   ["text/x-python", "existing.py", "pass\n"],
   ["application/json", "existing.json", '{"ready":true}\n'],
+  ["application/octet-stream", "日志 #14 [原件]+%20.jsonl", '{"id":"9007199254746001","note":"CAFÉ-Ω 中文"}\n{"phase":"READY"}\n'],
+  ["application/octet-stream", "记录 #15 [对照]+%20.NDJSON", '{"id":"9007199254746002"}\r\n{"phase":"DONE"}\r\n'],
+  ["application/jsonl", "original.data", '{"value":"6.60"}\n{"value":"20.10"}\n'],
+  ["application/x-ndjson; charset=utf-8", "original.data", '{"note":"中文 # [] + %20"}\n'],
 ] as const) {
   test(`text preview preserves the canonical ${mime} original ${filename}`, async () => {
     await using project = await memoryProject("file-preview-text-media")

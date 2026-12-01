@@ -1,0 +1,291 @@
+{
+  "format": "safe explicit allowlist, complete original bytes; no mutable source digests",
+  "rawOriginalBytes": 2518346,
+  "members": [
+    {
+      "name": "workspace-boundary-facts.json",
+      "bytes": 600
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 606
+    },
+    {
+      "name": "candidate-existing-original-desktop.json",
+      "bytes": 928
+    },
+    {
+      "name": "candidate408-copy-observation.json",
+      "bytes": 771
+    },
+    {
+      "name": "copy-control-progress.json",
+      "bytes": 357
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1759
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 4377
+    },
+    {
+      "name": "expected-line-facts.json",
+      "bytes": 3800
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 732
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 3876
+    },
+    {
+      "name": "published-card-facts.json",
+      "bytes": 1658
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 238
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 866
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 1441
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2235
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 220
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 8181
+    },
+    {
+      "name": "submitted-line-prompt.txt",
+      "bytes": 583
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 5953
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 4736
+    },
+    {
+      "name": "probe409-copy-facts.json",
+      "bytes": 971
+    },
+    {
+      "name": "run409-copy-probe-logs.json",
+      "bytes": 953
+    },
+    {
+      "name": "run409-cold-copy-result.txt",
+      "bytes": 1427
+    },
+    {
+      "name": "run408-lf-card-copy-immediate.txt",
+      "bytes": 1
+    },
+    {
+      "name": "run408-lf-card-copy-settled.txt",
+      "bytes": 1
+    },
+    {
+      "name": "run408-native-marker-before-card-copy.txt",
+      "bytes": 20
+    },
+    {
+      "name": "run408-native-marker-after-card-copy.txt",
+      "bytes": 1427
+    },
+    {
+      "name": "run408-paste-only-marker-before-copy.txt",
+      "bytes": 25
+    },
+    {
+      "name": "run408-paste-only-marker-after-copy.txt",
+      "bytes": 1427
+    },
+    {
+      "name": "final-build-join.json",
+      "bytes": 173
+    },
+    {
+      "name": "run408-retirement-observation.json",
+      "bytes": 441
+    },
+    {
+      "name": "stream-facts-run407.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run408.json",
+      "bytes": 4950
+    },
+    {
+      "name": "stream-facts-run409.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run410.json",
+      "bytes": 977
+    },
+    {
+      "name": "run407-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run409-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run410-join.json",
+      "bytes": 250
+    },
+    {
+      "name": "run407-baseline-jsonl-original-download-only-zh.jpg",
+      "bytes": 153950
+    },
+    {
+      "name": "run408-existing-jsonl-complete-original-reading-zh.jpg",
+      "bytes": 178062
+    },
+    {
+      "name": "run408-existing-jsonl-original-clock-find-zh.jpg",
+      "bytes": 174948
+    },
+    {
+      "name": "run408-existing-jsonl-third-record-navigation-zh.jpg",
+      "bytes": 182451
+    },
+    {
+      "name": "run408-intermediate-expanded-card-copy-stale-native-paste-zh.jpg",
+      "bytes": 183173
+    },
+    {
+      "name": "run408-natural-lf-original-card-zh.jpg",
+      "bytes": 177847
+    },
+    {
+      "name": "run410-canonical-ndjson-restored-zh.jpg",
+      "bytes": 173024
+    },
+    {
+      "name": "run410-crlf-last-original-record-zh.jpg",
+      "bytes": 163093
+    },
+    {
+      "name": "run410-crlf-original-unicode-find-en.jpg",
+      "bytes": 167271
+    },
+    {
+      "name": "run410-lf-long-id-whole-word-zh.jpg",
+      "bytes": 183393
+    },
+    {
+      "name": "run410-lf-original-full-reading-zh.jpg",
+      "bytes": 177631
+    },
+    {
+      "name": "run410-natural-handoff-report-en.jpg",
+      "bytes": 190596
+    },
+    {
+      "name": "run410-zip-lf-original-en.jpg",
+      "bytes": 170227
+    },
+    {
+      "name": "run410-zip-ndjson-original-en.jpg",
+      "bytes": 157968
+    },
+    {
+      "name": "run410-lf-card-copy.txt",
+      "bytes": 1427
+    },
+    {
+      "name": "run410-crlf-card-copy.txt",
+      "bytes": 1081
+    },
+    {
+      "name": "line-inputs/README.md",
+      "bytes": 2329
+    },
+    {
+      "name": "line-inputs/交接 #15 [对照]+%20.NDJSON",
+      "bytes": 1081
+    },
+    {
+      "name": "line-inputs/逐行 #14 [原件]+%20.jsonl",
+      "bytes": 1427
+    },
+    {
+      "name": "line-inputs/逐行交付 #16 [原件]+%20.zip",
+      "bytes": 781
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2329
+    },
+    {
+      "name": "model-project-after/交接 #15 [对照]+%20.NDJSON",
+      "bytes": 1081
+    },
+    {
+      "name": "model-project-after/原件 交接.md",
+      "bytes": 3514
+    },
+    {
+      "name": "model-project-after/逐行 #14 [原件]+%20.jsonl",
+      "bytes": 1427
+    },
+    {
+      "name": "model-project-after/逐行 核对.json",
+      "bytes": 2700
+    },
+    {
+      "name": "model-project-after/逐行交付 #16 [原件]+%20.zip",
+      "bytes": 781
+    },
+    {
+      "name": "native-downloads/交接 #15 [对照]+%20.NDJSON",
+      "bytes": 1081
+    },
+    {
+      "name": "native-downloads/日志 #12 [原件]+%20 (1).jsonl",
+      "bytes": 913
+    },
+    {
+      "name": "native-downloads/逐行 #14 [原件]+%20.jsonl",
+      "bytes": 1427
+    },
+    {
+      "name": "native-downloads/逐行交付 #16 [原件]+%20.zip",
+      "bytes": 781
+    }
+  ],
+  "excluded": "credentials/catalog, databases, full private messages/memory and canonical blobs remain private scratch"
+}

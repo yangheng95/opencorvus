@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
 
 const signal = () => new AbortController().signal
@@ -119,6 +120,24 @@ describe("ZIP central-directory reader", () => {
 
 
 describe("ZIP original member reading", () => {
+  test("reads JSON Lines and NDJSON members as complete original UTF-8 text with their own line endings", async () => {
+    const inputs = [
+      { path: "日志/原件 #14 [核对]+%20.jsonl", bytes: new TextEncoder().encode('{"id":"9007199254746001","note":"CAFÉ-Ω 中文"}\n{"phase":"READY"}\n') },
+      { path: "对照/原件 #15 [核对]+%20.NDJSON", bytes: new TextEncoder().encode('{"id":"9007199254746002"}\r\n{"phase":"DONE"}\r\n') },
+    ]
+    const blob = await archive(inputs)
+    const directory = await readZipDirectory(blob, signal())
+    expect(directory.entries.map((member) => [member.index, member.path])).toEqual(inputs.map((entry, index) => [index, entry.path]))
+    for (const member of directory.entries) {
+      expect(zipMemberPreviewMime(member)).toBe("text/plain")
+      const original = inputs[member.index]!.bytes
+      const read = await readZipMember(blob, member, signal())
+      expect(baseMediaType(read.type)).toBe("text/plain")
+      expect(new Uint8Array(await read.arrayBuffer())).toEqual(original)
+      expect(await read.text()).toBe(new TextDecoder("utf-8", { fatal: true }).decode(original))
+    }
+  })
+
   test("reads complete original UTF-8, UTF-16 BOMs, CSV and empty bytes by central-directory occurrence", async () => {
     const inputs = [
       { path: "reports/逐行 #1 [账本]+%20.csv", bytes: new TextEncoder().encode('\ufeffid,note\r\n9007199254740999,"CAFÉ-Ω\r\n# [] + %20"\r\n') },

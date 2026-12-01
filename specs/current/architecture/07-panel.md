@@ -570,6 +570,12 @@ shared util/text-mime classifier serves both model text projection and review:
 text MIME types, structured JSON/XML, supported application text types and known
 text filenames with octet-stream metadata use ResourceTextPreview as File preview
 artifacts; other formats retain FilePart media or original-download presentation.
+JSON Lines and NDJSON use this same text policy: `.jsonl` and `.ndjson`
+filenames with octet-stream metadata, and explicit `application/jsonl` or
+`application/x-ndjson` media types, retain readable original text. Classification
+does not parse multiple records as one JSON document or rewrite their line endings.
+The existing strict decoding, canonical identity, text-copy, provider projection
+and bounded ZIP member contracts apply to these originals as well.
 The canonical file-preview text publication schema accepts that same classifier
 with the original MIME and filename. Canonical project, URL, media type, size
 and resource identity remain subject to the existing attachment verification.
