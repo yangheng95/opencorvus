@@ -1,0 +1,275 @@
+{
+  "format": "explicit safe allowlist; full immutable original artifact bytes, no mutable source digest gate",
+  "rawOriginalBytes": 3759212,
+  "members": [
+    {
+      "name": "expected-image-facts.json",
+      "bytes": 787
+    },
+    {
+      "name": "image-input-facts.json",
+      "bytes": 281
+    },
+    {
+      "name": "synthetic-source.svg",
+      "bytes": 4334
+    },
+    {
+      "name": "prepare-jpeg.mjs",
+      "bytes": 3494
+    },
+    {
+      "name": "submitted-image-prompt.txt",
+      "bytes": 150
+    },
+    {
+      "name": "submitted-paste-prompt.txt",
+      "bytes": 517
+    },
+    {
+      "name": "baseline-copy-facts.json",
+      "bytes": 574
+    },
+    {
+      "name": "final-copy-facts.json",
+      "bytes": 602
+    },
+    {
+      "name": "jpeg-task-facts.json",
+      "bytes": 1483
+    },
+    {
+      "name": "jpeg-published-card-facts.json",
+      "bytes": 1028
+    },
+    {
+      "name": "final-jpeg-task-facts.json",
+      "bytes": 1493
+    },
+    {
+      "name": "final-jpeg-published-card-facts.json",
+      "bytes": 1052
+    },
+    {
+      "name": "paste-task-facts.json",
+      "bytes": 1182
+    },
+    {
+      "name": "pasted-image-result.json",
+      "bytes": 828
+    },
+    {
+      "name": "copied-jpeg-display.png",
+      "bytes": 446711
+    },
+    {
+      "name": "pasted-native-input.png",
+      "bytes": 446711
+    },
+    {
+      "name": "png-regression-copy.png",
+      "bytes": 104410
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 535
+    },
+    {
+      "name": "baseline-browser-retirement.json",
+      "bytes": 124
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1660
+    },
+    {
+      "name": "final-browser-retirement.json",
+      "bytes": 260
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 393
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 440
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 868
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2041
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 762
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 268
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 9067
+    },
+    {
+      "name": "run415-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run416-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "stream-facts-run415.json",
+      "bytes": 3696
+    },
+    {
+      "name": "stream-facts-run416.json",
+      "bytes": 4532
+    },
+    {
+      "name": "final-build-join.json",
+      "bytes": 264
+    },
+    {
+      "name": "node-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "run415-jpeg-copy-png-required-zh.jpg",
+      "bytes": 154624
+    },
+    {
+      "name": "run415-jpeg-original-before-copy-zh.jpg",
+      "bytes": 152762
+    },
+    {
+      "name": "run415-natural-jpeg-card-zh.jpg",
+      "bytes": 182340
+    },
+    {
+      "name": "run416-jpeg-copy-success-en.jpg",
+      "bytes": 169691
+    },
+    {
+      "name": "run416-jpeg-copy-success-zh.jpg",
+      "bytes": 168237
+    },
+    {
+      "name": "run416-jpeg-json-totals-restored-settled-zh.jpg",
+      "bytes": 146663
+    },
+    {
+      "name": "run416-jpeg-json-totals-restored-zh.jpg",
+      "bytes": 147095
+    },
+    {
+      "name": "run416-native-paste-model-result-zh.jpg",
+      "bytes": 131596
+    },
+    {
+      "name": "run416-native-paste-png-composer-zh.jpg",
+      "bytes": 84977
+    },
+    {
+      "name": "run416-native-pasted-image-full-settled-zh.jpg",
+      "bytes": 120137
+    },
+    {
+      "name": "run416-native-pasted-image-full-zh.jpg",
+      "bytes": 84983
+    },
+    {
+      "name": "run416-png-original-copy-regression-en.jpg",
+      "bytes": 159622
+    },
+    {
+      "name": "image-inputs/README.md",
+      "bytes": 1952
+    },
+    {
+      "name": "image-inputs/单据 #21 [JPEG]+%20.jpg",
+      "bytes": 189104
+    },
+    {
+      "name": "jpeg-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "jpeg-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "jpeg-model-project-after/README.md",
+      "bytes": 1952
+    },
+    {
+      "name": "jpeg-model-project-after/单据 #21 [JPEG]+%20.jpg",
+      "bytes": 189104
+    },
+    {
+      "name": "jpeg-model-project-after/图片 交接.md",
+      "bytes": 2719
+    },
+    {
+      "name": "jpeg-model-project-after/读图 核对.json",
+      "bytes": 607
+    },
+    {
+      "name": "final-jpeg-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-jpeg-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-jpeg-model-project-after/README.md",
+      "bytes": 1952
+    },
+    {
+      "name": "final-jpeg-model-project-after/单据 #21 [JPEG]+%20.jpg",
+      "bytes": 189104
+    },
+    {
+      "name": "final-jpeg-model-project-after/图片 交接.md",
+      "bytes": 2644
+    },
+    {
+      "name": "final-jpeg-model-project-after/读图 核对.json",
+      "bytes": 787
+    },
+    {
+      "name": "paste-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "paste-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "paste-model-project-after/README.md",
+      "bytes": 188
+    },
+    {
+      "name": "native-downloads/单据 #21 [JPEG]+%20.jpg",
+      "bytes": 189104
+    },
+    {
+      "name": "final-native-downloads/单据 #21 [JPEG]+%20 (1).jpg",
+      "bytes": 189104
+    }
+  ],
+  "excluded": "credentials/catalog, private complete messages/memory/database/canonical blobs and unrelated workspace files stay private scratch"
+}

@@ -2321,7 +2321,7 @@
   "image_preview.copy_status.loading": "复制失败：图片仍在加载",
   "image_preview.copy_status.clipboard_unavailable": "复制失败：剪贴板不可用",
   "image_preview.copy_status.source_unavailable": "复制失败：源图片字节不可用",
-  "image_preview.copy_status.png_required": "复制失败：需要 PNG 源图片",
+  "image_preview.copy_status.conversion_failed": "复制失败：图片转换失败",
   "image_preview.copy_status.clipboard_blocked": "复制失败：剪贴板被阻止",
   "image_preview.copy_status.image_unavailable": "复制失败：图片不可用",
   "markdown.copy_code": "复制代码",

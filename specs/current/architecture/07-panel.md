@@ -5285,12 +5285,19 @@ single image preview host reports native decode failures and original resource
 errors through Feedback. Only positive intrinsic dimensions qualify an image
 for zoom and pan; rendered layout dimensions and `complete` alone do not prove
 successful decoding. Copy reports image unavailability before clipboard work.
+The single image copy action prepares an `image/png` clipboard representation
+from the same fetched display bytes. PNG sources retain their original encoded
+bytes; other formats use the browser's ImageBitmap decoder and Canvas PNG encoder
+at the decoded intrinsic dimensions, releasing the bitmap after preparation.
+Preparation failure has localized conversion feedback. Copy publication retains
+the existing preview revision, source, generation and API authority checks.
+This temporary representation does not change canonical originals or downloads.
 The full-image preview paints its outline outside the scaled image content.
 The complete rectangular frame remains visible at original size and at zoom.
 Its shared header and context menus expose orthogonal reading rotation. One
 preview-local angle resets with the existing source/revision lifecycle; it does
-not alter image bytes, original dimensions, copy or download identity. The
-existing geometry utility supplies the oriented rectangle to stage layout and
+not alter image bytes, original dimensions, copied image content or original
+download identity. The existing geometry utility supplies the oriented rectangle to stage layout and
 fit actions. Rotating fits that rectangle to the current viewport and resets
 the reading origin. The same original image uses a centered CSS transform in
 its exact oriented frame, with overflow clipped inside and outline/shadow

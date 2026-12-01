@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [JPEG 原件图片复制能力调查](2026-12-02-jpeg-image-copy.md)
 - [PNG 原件读图与业务核对调查](2026-12-02-image-reconciliation.md)
 - [NDJSON 正文文件引用定位调查](2026-12-02-ndjson-file-citations.md)
 - [0.1.58 发布](2026-12-02-release-0.1.58.md)

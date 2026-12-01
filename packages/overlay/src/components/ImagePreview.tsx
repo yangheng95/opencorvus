@@ -39,7 +39,7 @@ const IMAGE_COPY_SUCCESS_KEY = "image_preview.copy_status.copied"
 const IMAGE_COPY_LOADING_KEY = "image_preview.copy_status.loading"
 const IMAGE_COPY_CLIPBOARD_UNAVAILABLE_KEY = "image_preview.copy_status.clipboard_unavailable"
 const IMAGE_COPY_SOURCE_KEY = "image_preview.copy_status.source_unavailable"
-const IMAGE_COPY_FORMAT_KEY = "image_preview.copy_status.png_required"
+const IMAGE_COPY_CONVERSION_KEY = "image_preview.copy_status.conversion_failed"
 const IMAGE_COPY_BLOCKED_KEY = "image_preview.copy_status.clipboard_blocked"
 const IMAGE_COPY_IMAGE_UNAVAILABLE_KEY = "image_preview.copy_status.image_unavailable"
 type ImageCopyFeedbackKey =
@@ -47,7 +47,7 @@ type ImageCopyFeedbackKey =
   | typeof IMAGE_COPY_LOADING_KEY
   | typeof IMAGE_COPY_CLIPBOARD_UNAVAILABLE_KEY
   | typeof IMAGE_COPY_SOURCE_KEY
-  | typeof IMAGE_COPY_FORMAT_KEY
+  | typeof IMAGE_COPY_CONVERSION_KEY
   | typeof IMAGE_COPY_BLOCKED_KEY
   | typeof IMAGE_COPY_IMAGE_UNAVAILABLE_KEY
 
@@ -385,7 +385,7 @@ export function ImagePreviewHost() {
     })
   }
 
-  async function fetchPreviewImageBlob(src: string): Promise<Blob> {
+  async function prepareImageCopyBlob(src: string): Promise<Blob> {
     if (!src) throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
     let response: Response
     try {
@@ -397,8 +397,28 @@ export function ImagePreviewHost() {
     const blob = await response.blob().catch(() => {
       throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
     })
-    if (blob.type.toLowerCase() !== "image/png") throw new ImageCopyError(IMAGE_COPY_FORMAT_KEY)
-    return blob
+    if (blob.type.toLowerCase() === "image/png") return blob
+
+    let bitmap: ImageBitmap | undefined
+    try {
+      bitmap = await createImageBitmap(blob)
+      const canvas = document.createElement("canvas")
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const context = canvas.getContext("2d")
+      if (!context) throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
+      context.drawImage(bitmap, 0, 0)
+      return await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (result) resolve(result)
+          else reject(new ImageCopyError(IMAGE_COPY_CONVERSION_KEY))
+        }, "image/png")
+      })
+    } catch {
+      throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
+    } finally {
+      bitmap?.close()
+    }
   }
 
   function copyErrorKey(error: unknown): ImageCopyFeedbackKey {
@@ -411,7 +431,7 @@ export function ImagePreviewHost() {
       [IMAGE_COPY_LOADING_KEY]: t("image_preview.copy_status.loading"),
       [IMAGE_COPY_CLIPBOARD_UNAVAILABLE_KEY]: t("image_preview.copy_status.clipboard_unavailable"),
       [IMAGE_COPY_SOURCE_KEY]: t("image_preview.copy_status.source_unavailable"),
-      [IMAGE_COPY_FORMAT_KEY]: t("image_preview.copy_status.png_required"),
+      [IMAGE_COPY_CONVERSION_KEY]: t("image_preview.copy_status.conversion_failed"),
       [IMAGE_COPY_BLOCKED_KEY]: t("image_preview.copy_status.clipboard_blocked"),
       [IMAGE_COPY_IMAGE_UNAVAILABLE_KEY]: t("image_preview.copy_status.image_unavailable"),
     }
@@ -459,7 +479,7 @@ export function ImagePreviewHost() {
 
     setCopyInFlight(true)
     try {
-      const blob = await fetchPreviewImageBlob(src)
+      const blob = await prepareImageCopyBlob(src)
       if (!ownsOperation()) return
       await clipboardWrite.call(navigator.clipboard, [new ClipboardItem({ "image/png": blob })])
       if (ownsOperation()) showCopyFeedback({ tone: "success", key: IMAGE_COPY_SUCCESS_KEY })
