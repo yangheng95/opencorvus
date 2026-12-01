@@ -19,7 +19,7 @@ function inlineDataUrl(input: string, match: RegExpExecArray): string {
   return input.slice(match.index, match.index + match[0].length + payload.length)
 }
 
-async function materializeString(input: string, context: MaterializationContext): Promise<string> {
+async function materializeString(input: string, context: MaterializationContext, filename?: string): Promise<string> {
   let output = input
   for (;;) {
     const match = inlineBase64DataUrlMatch(output)
@@ -34,7 +34,7 @@ async function materializeString(input: string, context: MaterializationContext)
       const bytes = decodeDataUrlBase64Bytes(dataUrl, "materializeToolResultInlineAttachments")
       context.resolvedProjectID ??=
         typeof context.projectID === "function" ? context.projectID() : context.projectID
-      reference = (await AttachmentStore.write(context.resolvedProjectID, bytes, mime)).url
+      reference = (await AttachmentStore.write(context.resolvedProjectID, bytes, mime, filename)).url
       context.references.set(dataUrl, reference)
     }
     output = output.slice(0, match.index) + reference + output.slice(match.index + dataUrl.length)
@@ -66,6 +66,7 @@ async function materializeValue(value: unknown, context: MaterializationContext)
       return materializeValue(toJSON.call(value), context)
     }
     const record = value as Record<string, unknown>
+    let inlineAttachmentUrl: string | undefined
     if (
       typeof record.url === "string" &&
       record.url.startsWith("data:") &&
@@ -79,11 +80,14 @@ async function materializeValue(value: unknown, context: MaterializationContext)
           `Tool result attachment MIME ${record.mime} does not match its inline data URL media type`,
         )
       }
+      inlineAttachmentUrl = record.url
     }
     const output: Record<string, unknown> = {}
     context.memo.set(value, output)
     for (const [key, item] of Object.entries(record)) {
-      output[key] = await materializeValue(item, context)
+      output[key] = key === "url" && inlineAttachmentUrl !== undefined
+        ? await materializeString(inlineAttachmentUrl, context, typeof record.filename === "string" ? record.filename : undefined)
+        : await materializeValue(item, context)
     }
     return output
   } finally {

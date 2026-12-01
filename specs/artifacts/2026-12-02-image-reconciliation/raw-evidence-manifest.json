@@ -1,0 +1,255 @@
+{
+  "format": "explicit safe allowlist; full immutable original artifact bytes, no mutable source digest gate",
+  "rawOriginalBytes": 2730645,
+  "members": [
+    {
+      "name": "expected-image-facts.json",
+      "bytes": 789
+    },
+    {
+      "name": "image-input-facts.json",
+      "bytes": 281
+    },
+    {
+      "name": "synthetic-source.svg",
+      "bytes": 4335
+    },
+    {
+      "name": "prepare-image.mjs",
+      "bytes": 3457
+    },
+    {
+      "name": "submitted-image-prompt.txt",
+      "bytes": 148
+    },
+    {
+      "name": "baseline-canonical-name-facts.json",
+      "bytes": 864
+    },
+    {
+      "name": "png-task-facts.json",
+      "bytes": 1502
+    },
+    {
+      "name": "png-published-card-facts.json",
+      "bytes": 1044
+    },
+    {
+      "name": "final-png-task-facts.json",
+      "bytes": 1492
+    },
+    {
+      "name": "final-png-published-card-facts.json",
+      "bytes": 1108
+    },
+    {
+      "name": "initial-desktop.json",
+      "bytes": 1771
+    },
+    {
+      "name": "initial-browser-retirement.json",
+      "bytes": 135
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1105
+    },
+    {
+      "name": "final-browser-retirement.json",
+      "bytes": 232
+    },
+    {
+      "name": "image-copy-facts.json",
+      "bytes": 302
+    },
+    {
+      "name": "final-image-copy-facts.json",
+      "bytes": 230
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 429
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 429
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 828
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1847
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 608
+    },
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 255
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 8620
+    },
+    {
+      "name": "run413-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run414-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "stream-facts-run413.json",
+      "bytes": 3905
+    },
+    {
+      "name": "stream-facts-run414.json",
+      "bytes": 3696
+    },
+    {
+      "name": "first-name-baseline-tests.log",
+      "bytes": 7528
+    },
+    {
+      "name": "first-name-final-tests.log",
+      "bytes": 9165
+    },
+    {
+      "name": "first-name-joined-tests.log",
+      "bytes": 1876
+    },
+    {
+      "name": "backend-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "run413-image-fit-and-actions-en.jpg",
+      "bytes": 162180
+    },
+    {
+      "name": "run413-image-fit-original-zh.jpg",
+      "bytes": 154490
+    },
+    {
+      "name": "run413-image-native-size-last-column-zh.jpg",
+      "bytes": 141386
+    },
+    {
+      "name": "run413-image-native-size-zh.jpg",
+      "bytes": 163858
+    },
+    {
+      "name": "run413-natural-handoff-report-zh.jpg",
+      "bytes": 172356
+    },
+    {
+      "name": "run413-natural-image-original-card-zh.jpg",
+      "bytes": 151368
+    },
+    {
+      "name": "run413-natural-json-totals-restored-zh.jpg",
+      "bytes": 132837
+    },
+    {
+      "name": "run414-canonical-original-name-restored-zh.jpg",
+      "bytes": 152833
+    },
+    {
+      "name": "run414-json-totals-restored-zh.jpg",
+      "bytes": 134981
+    },
+    {
+      "name": "run414-natural-original-card-zh.jpg",
+      "bytes": 155773
+    },
+    {
+      "name": "run414-original-full-image-zh.jpg",
+      "bytes": 152594
+    },
+    {
+      "name": "run414-original-image-actions-en-settled.jpg",
+      "bytes": 165219
+    },
+    {
+      "name": "run414-original-image-actions-en.jpg",
+      "bytes": 163318
+    },
+    {
+      "name": "run414-read-original-workbench-zh.jpg",
+      "bytes": 132719
+    },
+    {
+      "name": "image-inputs/README.md",
+      "bytes": 1949
+    },
+    {
+      "name": "image-inputs/单据 #17 [原件]+%20.png",
+      "bytes": 104410
+    },
+    {
+      "name": "png-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "png-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "png-model-project-after/README.md",
+      "bytes": 1949
+    },
+    {
+      "name": "png-model-project-after/单据 #17 [原件]+%20.png",
+      "bytes": 104410
+    },
+    {
+      "name": "png-model-project-after/图片 交接.md",
+      "bytes": 2554
+    },
+    {
+      "name": "png-model-project-after/读图 核对.json",
+      "bytes": 789
+    },
+    {
+      "name": "final-png-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-png-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-png-model-project-after/README.md",
+      "bytes": 1949
+    },
+    {
+      "name": "final-png-model-project-after/单据 #17 [原件]+%20.png",
+      "bytes": 104410
+    },
+    {
+      "name": "final-png-model-project-after/图片 交接.md",
+      "bytes": 2678
+    },
+    {
+      "name": "final-png-model-project-after/读图 核对.json",
+      "bytes": 789
+    },
+    {
+      "name": "native-downloads/单据 #17 [原件]+%20.png",
+      "bytes": 104410
+    },
+    {
+      "name": "final-native-downloads/单据 #17 [原件]+%20 (1).png",
+      "bytes": 104410
+    }
+  ],
+  "excluded": "credentials/catalog, private complete messages/memory/database/canonical blobs and unrelated workspace files stay private scratch"
+}

@@ -1,5 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { Hono } from "hono"
+import sharp from "sharp"
+import { materializeToolResultInlineAttachments } from "../../src/tool/result-attachment-materialization"
 import { routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { Instance } from "../../src/project/instance"
@@ -42,6 +44,33 @@ test("the public reference projects verified original media, names and bytes for
       expect(namedProjection.data).toEqual({ ...unnamed, filename: storedName })
       const missing = await fetch(new URL(`/attachment/${Instance.project.id}/missing.txt/reference`, server.url))
       expect({ status: missing.status, message: await missing.text() }).toEqual({ status: 404, message: "Not found" })
+    } finally {
+      await server.stop(true)
+    }
+  } })
+})
+
+
+test("a named inline tool original retains its first filename over real reference and byte HTTP reads", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => app.fetch(request) })
+    try {
+      const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 12, g: 34, b: 56 } } }).png().toBuffer()
+      const filename = "单据 #24 [原件]+%20.png", mime = "image/png"
+      const materialized = await materializeToolResultInlineAttachments({ projectID: Instance.project.id, value: {
+        attachments: [{ type: "file", filename, mime, url: `data:${mime};base64,${bytes.toString("base64")}` }],
+      } })
+      const url = materialized.attachments[0]!.url
+      const referenceResponse = await fetch(new URL(`${url}/reference`, server.url))
+      const reference = await referenceResponse.json() as AttachmentStore.Reference
+      expect({ status: referenceResponse.status, filename: reference.filename, mime: reference.mime, size: reference.size })
+        .toEqual({ status: 200, filename, mime, size: bytes.length })
+      const originalResponse = await fetch(new URL(url, server.url))
+      expect({ status: originalResponse.status, mime: originalResponse.headers.get("content-type"), disposition: originalResponse.headers.get("content-disposition"), bytes: Buffer.from(await originalResponse.arrayBuffer()) })
+        .toEqual({ status: 200, mime, disposition: `inline; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
+      expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url, mime })).toEqual({ reference, bytes })
     } finally {
       await server.stop(true)
     }

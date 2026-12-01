@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [PNG 原件业务核对证据](2026-12-02-image-reconciliation/README.md)
 - [NDJSON 正文引用定位证据](2026-12-02-ndjson-file-citations/README.md)
 - [0.1.58 发布证据](2026-12-02-release-0.1.58/README.md)
 

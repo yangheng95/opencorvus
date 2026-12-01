@@ -404,6 +404,10 @@ attachment replay retains its separate contract. Task image/PDF/ZIP signature gu
 their roles. Literal backslash escapes, numeric zero and the word NUL are original
 text; the host neither strips control bytes nor invents replacement file content.
 
+Structured inline tool attachments carry their declared original filename into
+first canonical materialization, using the same byte store. String-only binary
+output retains its anonymous publication contract; existing canonical receipts
+and caller-owned display aliases keep their separate provenance meanings.
 Read sources resolved from canonical attachments carry origin=attachment and
 the exact original filename from AttachmentStore metadata, including Unicode and
 punctuation. Only unnamed uploads use the existing generated-name policy;
