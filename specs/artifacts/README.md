@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [ZIP 内 PDF 原件阅读证据](2026-12-01-zip-pdf-reading/README.md)
 - [PDF 精确检索证据](2026-12-01-pdf-exact-search/README.md)
 - [图片阅读旋转证据](2026-12-01-image-reading-rotation/README.md)
 - [PDF 目录导航证据](2026-12-01-pdf-outline-navigation/README.md)

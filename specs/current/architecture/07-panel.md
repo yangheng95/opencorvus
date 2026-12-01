@@ -514,13 +514,17 @@ It reads the original resource through the current authorized read primitive and
 the pinned zip.js central-directory reader, preserving member order and decoded
 archive names without interpreting them as filesystem paths. Sizes describe
 declared uncompressed bytes. Directory viewing performs no extraction or integrity
-verification. Explicit text-member reading identifies the original central-directory
+verification. Explicit text/PDF member reading identifies the original central-directory
 index, including duplicate names, and validates its complete accepted metadata.
 The pinned reader verifies the member CRC while streaming into an actual output-byte
-limit. Its single policy bounds archive bytes, member count and each text member.
+limit. Its single policy bounds archive bytes, member count and each selected member.
 The existing strict text reader accepts this owned Blob directly, with one scoped
-download URL, and reuses original/source and CSV/TSV table presentations. Binary,
-encrypted and directory entries retain metadata presentation. Closing the disclosure
+download URL, and reuses original/source and CSV/TSV table presentations. PDF members
+use that same bounded original Blob through the existing lazy PDF reader, with
+one scoped object URL shared by preview and the original member download. The
+single member MIME policy selects text formats and PDF by their original path;
+the existing PDF reader owns format validation, pages, contents and search.
+Other binary, encrypted and directory entries retain metadata presentation. Closing the disclosure
 releases its accepted archive and member; reopening reads the original again.
 Closing the member dialog restores its current row trigger and preserves filtering. Typed
 limits and invalid-archive errors retain original diagnostics, a localized retry,

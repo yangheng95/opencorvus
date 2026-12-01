@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
-import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, readZipMember, zipMemberTextMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
+import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
 
 const signal = () => new AbortController().signal
 
@@ -147,12 +147,32 @@ describe("ZIP original text member reading", () => {
     expect(contents).toEqual(["第一份 CAFÉ-Ω\n", "第二份 # [] + %20\n"])
   })
 
-  test("projects text formats from the existing text policy and explicit delimited MIME types", () => {
+  test("projects PDF, text and explicit delimited formats through the same member policy", () => {
     const member = { index: 0, path: "原件.TSV", directory: false, encrypted: false, bytes: 0 }
-    expect([zipMemberTextMime(member), zipMemberTextMime({ ...member, path: "原件.CSV" }),
-      zipMemberTextMime({ ...member, path: "原件.json" }), zipMemberTextMime({ ...member, path: "原件.bin" }),
-      zipMemberTextMime({ ...member, encrypted: true }), zipMemberTextMime({ ...member, directory: true })])
-      .toEqual(["text/tab-separated-values", "text/csv", "text/plain", undefined, undefined, undefined])
+    expect([zipMemberPreviewMime(member), zipMemberPreviewMime({ ...member, path: "原件.CSV" }),
+      zipMemberPreviewMime({ ...member, path: "原件.json" }), zipMemberPreviewMime({ ...member, path: "资料/原件.PDF" })])
+      .toEqual(["text/tab-separated-values", "text/csv", "text/plain", "application/pdf"])
+  })
+
+  test("returns the complete selected PDF bytes and MIME from a genuine archive", async () => {
+    const bytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 37, 255, 254, 0, 128, 10])
+    const blob = await archive([{ path: "资料 #1/原件 [核对]+%20.PDF", bytes }])
+    const member = (await readZipDirectory(blob, signal())).entries[0]!
+    const result = await readZipMember(blob, member, signal())
+    expect(result.type).toBe("application/pdf")
+    expect(result.size).toBe(bytes.byteLength)
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes)
+  })
+
+  test("applies the same exact output boundary and typed limit response to PDF members", async () => {
+    const bytes = new Uint8Array(ZIP_PREVIEW_LIMITS.memberBytes)
+    bytes.set([37, 80, 68, 70]); bytes[bytes.length - 1] = 255
+    const blob = await archive([{ path: "边界.pdf", bytes }, { path: "超限.PDF", bytes: new Uint8Array(bytes.length + 1) }])
+    const directory = await readZipDirectory(blob, signal())
+    const result = await readZipMember(blob, directory.entries[0]!, signal())
+    expect(result.type).toBe("application/pdf")
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes)
+    expect(await errorCode(readZipMember(blob, directory.entries[1]!, signal()))).toBe("MEMBER_BYTES_LIMIT")
   })
 
   test("returns the member-identity error for a changed accepted occurrence", async () => {

@@ -1,0 +1,179 @@
+{
+  "format": "safe explicit allowlist, full original bytes; no mutable source digests",
+  "rawOriginalBytes": 2031586,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1014
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 324
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1144
+    },
+    {
+      "name": "expected-pdf-facts.json",
+      "bytes": 2367
+    },
+    {
+      "name": "original-archive-facts.json",
+      "bytes": 4294
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 844
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1771
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 237
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 704
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 721
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2303
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 7605
+    },
+    {
+      "name": "submitted-zip-pdf-prompt.txt",
+      "bytes": 591
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 6831
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 3836
+    },
+    {
+      "name": "stream-facts-run398.json",
+      "bytes": 3696
+    },
+    {
+      "name": "stream-facts-run399.json",
+      "bytes": 977
+    },
+    {
+      "name": "run398-join.json",
+      "bytes": 55
+    },
+    {
+      "name": "run399-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run398-baseline-pdf-metadata-only-zh.jpg",
+      "bytes": 157629
+    },
+    {
+      "name": "run399-attachment-duplicate-pdf-actions-zh.jpg",
+      "bytes": 149658
+    },
+    {
+      "name": "run399-first-occurrence-three-pages-zh.jpg",
+      "bytes": 110789
+    },
+    {
+      "name": "run399-project-member-list-en.jpg",
+      "bytes": 215448
+    },
+    {
+      "name": "run399-project-pdf-diacritics-search-zh.jpg",
+      "bytes": 152151
+    },
+    {
+      "name": "run399-project-pdf-whole-word-search-zh.jpg",
+      "bytes": 153498
+    },
+    {
+      "name": "run399-project-second-pdf-full-page-en.jpg",
+      "bytes": 155193
+    },
+    {
+      "name": "run399-restored-chinese-reopened-archive.jpg",
+      "bytes": 207974
+    },
+    {
+      "name": "run399-second-occurrence-six-pages-outline-zh.jpg",
+      "bytes": 113260
+    },
+    {
+      "name": "run399-text-member-regression-zh.jpg",
+      "bytes": 118069
+    },
+    {
+      "name": "zip-inputs/member-1.pdf",
+      "bytes": 43992
+    },
+    {
+      "name": "zip-inputs/member-2.pdf",
+      "bytes": 49348
+    },
+    {
+      "name": "zip-inputs/PDF交付 #9 [同名]+%20.zip",
+      "bytes": 87046
+    },
+    {
+      "name": "zip-inputs/README.md",
+      "bytes": 1969
+    },
+    {
+      "name": "zip-inputs/说明UTF16LE.txt",
+      "bytes": 110
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/PDF交付 #9 [同名]+%20.zip",
+      "bytes": 87046
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1969
+    },
+    {
+      "name": "model-project-after/包内PDF 核对.json",
+      "bytes": 1643
+    },
+    {
+      "name": "model-project-after/阅读 说明.md",
+      "bytes": 4855
+    },
+    {
+      "name": "native-downloads/PDF交付 #9 [同名]+%20.zip",
+      "bytes": 87046
+    },
+    {
+      "name": "native-downloads/原件 [重复]+%20 (1).PDF",
+      "bytes": 49348
+    },
+    {
+      "name": "native-downloads/原件 [重复]+%20.PDF",
+      "bytes": 43992
+    }
+  ],
+  "excluded": "credentials/catalog, databases, complete conversation/memory and canonical memory blobs remain private scratch"
+}

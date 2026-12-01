@@ -43,9 +43,10 @@ export function assertZipPreviewSize(bytes: number | undefined): void {
   if (bytes !== undefined && bytes > ZIP_PREVIEW_LIMITS.bytes) throw new ZipPreviewError("ARCHIVE_BYTES_LIMIT")
 }
 
-export function zipMemberTextMime(member: ZipMember): string | undefined {
+export function zipMemberPreviewMime(member: ZipMember): string | undefined {
   if (member.directory || member.encrypted) return undefined
   const extension = member.path.split(".").pop()?.toLowerCase()
+  if (extension === "pdf") return "application/pdf"
   if (extension === "csv") return "text/csv"
   if (extension === "tsv") return "text/tab-separated-values"
   if (isDecodableText("application/octet-stream", member.path)) return "text/plain"
@@ -106,7 +107,7 @@ export async function readZipMember(blob: Blob, member: ZipMember, signal: Abort
     const actual = directory.entries[member.index]
     if (!actual || actual.path !== member.path || actual.bytes !== member.bytes ||
         actual.directory !== member.directory || actual.encrypted !== member.encrypted) throw new ZipPreviewError("MEMBER_CHANGED")
-    const mime = zipMemberTextMime(actual)
+    const mime = zipMemberPreviewMime(actual)
     if (!mime) throw new ZipPreviewError("MEMBER_UNSUPPORTED")
     if (actual.bytes > ZIP_PREVIEW_LIMITS.memberBytes) throw new ZipPreviewError("MEMBER_BYTES_LIMIT")
     const { BlobWriter } = await import("@zip.js/zip.js")
