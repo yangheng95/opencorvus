@@ -1,0 +1,23 @@
+{
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "version": "0.1.58",
+  "observedAt": "2026-12-01T21:47:40.4150614Z",
+  "localPort": 64566,
+  "backendPID": 35772,
+  "supervisorPID": 37632,
+  "exactPublishedProcessTreeVerified": true,
+  "publicShutdownHTTPStatus": 200,
+  "processTreeSettled": true,
+  "portReleased": true,
+  "temporaryRootRemoved": true,
+  "screenshots": [
+    "published-settings-en-US-changed.jpg",
+    "published-settings-en-US-end.jpg",
+    "published-settings-en-US-middle.jpg",
+    "published-settings-en-US-top.jpg",
+    "published-settings-zh-CN-end.jpg",
+    "published-settings-zh-CN-middle.jpg",
+    "published-settings-zh-CN-top.jpg"
+  ],
+  "runtimeScope": "Empty isolated server; zero model-request budget, no message or goal submitted, no credential transfer. Request transport was not instrumented."
+}

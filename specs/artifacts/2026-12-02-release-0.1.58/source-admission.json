@@ -119,7 +119,7 @@
     "textClassificationPassed": 20,
     "textClassificationAssertions": 20
   },
-  "status": "Frozen exact source qualified by successful selected CI, ready for canonical native publication",
+  "status": "Published and independently verified",
   "preparedFixCommits": [
     "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
     "20dae84e9e76a2572817eb98f1046eaac6595538"
@@ -130,5 +130,13 @@
     "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
     "reason": "Newly disclosed dependency audit failed before tag creation",
     "record": "audit-blocked-source-ci.json"
-  }
+  },
+  "releaseID": 465439343,
+  "nativeRunID": 46745543577,
+  "pairedWebsiteRunID": 46751783171,
+  "publishedAt": "2026-12-01T21:42:04Z",
+  "completionProof": "release-result.json",
+  "publicReadbackProof": "public-readback.json",
+  "humanVisualProof": "manual-visual-review.json",
+  "interimEvidenceCommit": "fbcd4cc42f0cebad0ea40071c82d1f1ad350ff6e"
 }

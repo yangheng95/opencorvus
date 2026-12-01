@@ -1,0 +1,95 @@
+{
+  "version": "0.1.58",
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "verifiedAt": "2026-12-01T21:58:20.043086+00:00",
+  "review": "Human visual inspection of every listed live-page capture; accessibility snapshots supported navigation only. No DOM text assertions, UI test harness, pixel baseline or screenshot-diff gate.",
+  "publicWebsite": {
+    "urls": [
+      "https://opencorvus.com/zh-cn/changelog/0.1.58/",
+      "https://opencorvus.com/changelog/0.1.58/"
+    ],
+    "pairedRunID": 46751783171,
+    "productSource": "20dae84e9e76a2572817eb98f1046eaac6595538",
+    "workflowSource": "ca46e06c6cb3c9fbba54537bf81f95239ac32e0b",
+    "reviewed": "Version/date, all Added/Changed/Fixed items and all six upgrade limitations, both complete language pages, navigation and language links; Chinese restored before closing"
+  },
+  "publishedPackage": {
+    "asset": "opencorvus-windows-x64-baseline.tar.gz",
+    "assetBytes": 146583149,
+    "downloadProof": "published-cli-asset.json",
+    "version": "0.1.58",
+    "reviewed": "Actual bundled /ui Settings > Release notes, English top/changes/fixes/end and Chinese top/fixes/end. Complete authored version notes and all six limitations; localized date and sidebar/navigation. Chinese selected before closing.",
+    "runtimeProof": "published-ui-runtime.json",
+    "settlementProof": "published-ui-settlement.json",
+    "credentialsTransferred": false,
+    "modelScope": "Zero model-request budget; no message or goal submitted. Request transport was not instrumented."
+  },
+  "screenshots": [
+    {
+      "file": "public-changelog-en-US-full.jpg",
+      "bytes": 505731
+    },
+    {
+      "file": "public-changelog-en-US-top.jpg",
+      "bytes": 70545
+    },
+    {
+      "file": "public-changelog-zh-CN-added.jpg",
+      "bytes": 120626
+    },
+    {
+      "file": "public-changelog-zh-CN-changed.jpg",
+      "bytes": 116079
+    },
+    {
+      "file": "public-changelog-zh-CN-end.jpg",
+      "bytes": 86766
+    },
+    {
+      "file": "public-changelog-zh-CN-fixed.jpg",
+      "bytes": 120299
+    },
+    {
+      "file": "public-changelog-zh-CN-full.jpg",
+      "bytes": 383418
+    },
+    {
+      "file": "public-changelog-zh-CN-limitations.jpg",
+      "bytes": 102921
+    },
+    {
+      "file": "public-changelog-zh-CN-top.jpg",
+      "bytes": 63050
+    },
+    {
+      "file": "published-settings-en-US-changed.jpg",
+      "bytes": 141242
+    },
+    {
+      "file": "published-settings-en-US-end.jpg",
+      "bytes": 128351
+    },
+    {
+      "file": "published-settings-en-US-middle.jpg",
+      "bytes": 142532
+    },
+    {
+      "file": "published-settings-en-US-top.jpg",
+      "bytes": 107914
+    },
+    {
+      "file": "published-settings-zh-CN-end.jpg",
+      "bytes": 121255
+    },
+    {
+      "file": "published-settings-zh-CN-middle.jpg",
+      "bytes": 131112
+    },
+    {
+      "file": "published-settings-zh-CN-top.jpg",
+      "bytes": 96112
+    }
+  ],
+  "cleanup": "Only the two owned IAB review tabs were closed; final IAB inventory empty. Public shutdown 200, exact published backend/supervisor tree settled, listener released, owned temporary root removed. User windows and processes were not restarted or closed.",
+  "scope": "Published Windows package and live desktop website changelogs; not native Tauri/mobile visual parity, all product workflows, Office client pixel compatibility, or a new real-model acceptance."
+}

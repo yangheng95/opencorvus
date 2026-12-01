@@ -1,0 +1,58 @@
+{
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "runID": 46741733171,
+  "url": "https://github.com/yangheng95/opencorvus/actions/runs/46741733171",
+  "event": "push",
+  "status": "cancelled",
+  "createdAt": "2026-12-01T20:47:59Z",
+  "completedAt": "2026-12-01T21:21:19Z",
+  "jobs": [
+    {
+      "id": 142980440048,
+      "name": "changes",
+      "conclusion": "success"
+    },
+    {
+      "id": 142980442370,
+      "name": "dependency review",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 142981602729,
+      "name": "verify",
+      "conclusion": "success"
+    },
+    {
+      "id": 142981602798,
+      "name": "dependency audit",
+      "conclusion": "success"
+    },
+    {
+      "id": 142984594922,
+      "name": "service tests",
+      "conclusion": "success"
+    },
+    {
+      "id": 142984595984,
+      "name": "unit (linux)",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 142984596614,
+      "name": "unit (windows)",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 142984596786,
+      "name": "unit (macos)",
+      "conclusion": "cancelled"
+    },
+    {
+      "id": 143002577906,
+      "name": "CI passed",
+      "conclusion": "failure"
+    }
+  ],
+  "cause": "Cancellation trigger not independently verified; no product failure inferred from cancellation",
+  "scope": "This full ordinary backend run did not finish. Successful selected CI 46741824793 and canonical native release 46745543577 have independent explicit scopes; neither is reported as a complete ordinary backend pass."
+}
