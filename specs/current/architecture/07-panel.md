@@ -632,6 +632,23 @@ paint own readiness and first/last-page bounds. Modified keys and focused
 inputs, annotation links and controls keep their own behavior; numeric/fit-width
 zoom retains native within-page scrolling. The Fit page control and reading
 region expose the same localized keyboard guidance and applicable shortcuts.
+The same reader exposes the document's original outline through its current
+PDFDocumentProxy and one owned resource. A bounded, independently scrolling
+contents region in the existing header preserves original titles, order and
+nested hierarchy. Internal targets invoke the existing PDFLinkService destination
+path; valid external URLs use the existing external-URL policy and link channel.
+That owned navigation retains a contents entry's current focus. Annotation targets
+move focus to the actual painted text layer with preventScroll only while the
+original trigger still owns focus, then restore the PDF viewport's target position.
+This keeps outer attachment and workbench scroll regions independent.
+PDF attachment dialogs use the existing shared frame height bound, with their
+body, reader and viewport consuming the remaining flex/grid space. Fit page
+therefore measures the actual visible PDF area after toolbar and contents,
+while ordinary inline readers retain their natural-height budget.
+Structural entries remain visible, and an empty outline has explicit localized
+feedback. Closing contents with Escape returns focus to its current toolbar
+control. Source replacement retires outline results and closes its presentation;
+metadata failures retain their actual diagnostic and a current-document retry.
 The same reader provides document-wide find. Its local Ctrl/Cmd+F opens the same visible find
 bar instead of the outer conversation search. PDF.js PDFFindController owns text
 extraction, normalization, original offsets, result counts and cross-page selection;

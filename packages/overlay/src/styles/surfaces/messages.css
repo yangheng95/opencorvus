@@ -3346,3 +3346,40 @@ button.msg-source-chip .msg-source-chip__filename {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.msg-artifact-file__outline {
+  max-height: 25vh;
+  overflow: auto;
+  padding: var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+
+.msg-artifact-file__outline-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.msg-artifact-file__outline-items .msg-artifact-file__outline-items {
+  padding-inline-start: var(--ui-gap-lg);
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+.msg-artifact-file__outline-link {
+  display: inline-flex;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.msg-artifact-file__outline-bold > .msg-artifact-file__outline-link {
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-artifact-file__outline-italic > .msg-artifact-file__outline-link {
+  font-style: italic;
+}

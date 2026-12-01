@@ -1,0 +1,251 @@
+{
+  "format": "explicit safe allowlist; full original bytes, no mutable source digests",
+  "rawOriginalBytes": 3710351,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1183
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 74
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 793
+    },
+    {
+      "name": "focused-positive-tests.log",
+      "bytes": 2901
+    },
+    {
+      "name": "node-build-sizing.log",
+      "bytes": 55561
+    },
+    {
+      "name": "original-outline-facts.json",
+      "bytes": 632
+    },
+    {
+      "name": "expected-pdf-facts.json",
+      "bytes": 1749
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 703
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1627
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 236
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 358
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 894
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 3244
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 7173
+    },
+    {
+      "name": "README.initial.md",
+      "bytes": 1282
+    },
+    {
+      "name": "README.baseline-git.md",
+      "bytes": 1275
+    },
+    {
+      "name": "submitted-pdf-prompt.txt",
+      "bytes": 631
+    },
+    {
+      "name": "make-outline-input.py",
+      "bytes": 3627
+    },
+    {
+      "name": "check-original-outline.mjs",
+      "bytes": 1426
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 1915
+    },
+    {
+      "name": "stream-facts-run390.json",
+      "bytes": 5577
+    },
+    {
+      "name": "stream-facts-run391.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run392.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run393.json",
+      "bytes": 977
+    },
+    {
+      "name": "run390-join.json",
+      "bytes": 97
+    },
+    {
+      "name": "run391-join.json",
+      "bytes": 95
+    },
+    {
+      "name": "run392-join.json",
+      "bytes": 96
+    },
+    {
+      "name": "run393-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run390-baseline-pdf-find-zh.jpg",
+      "bytes": 146871
+    },
+    {
+      "name": "run390-baseline-pdf-first-page-zh.jpg",
+      "bytes": 146137
+    },
+    {
+      "name": "run391-nested-xyz-page4-zh.jpg",
+      "bytes": 130940
+    },
+    {
+      "name": "run391-outline-hierarchy-zh.jpg",
+      "bytes": 146134
+    },
+    {
+      "name": "run392-nested-xyz-focus-retained-zh.jpg",
+      "bytes": 146369
+    },
+    {
+      "name": "run392-nested-xyz-settled-zh.jpg",
+      "bytes": 140808
+    },
+    {
+      "name": "run392-outline-final-fit-zh.jpg",
+      "bytes": 138313
+    },
+    {
+      "name": "run393-annotation-focus-and-page-zh.jpg",
+      "bytes": 134182
+    },
+    {
+      "name": "run393-empty-outline-en.jpg",
+      "bytes": 211589
+    },
+    {
+      "name": "run393-empty-outline-zh.jpg",
+      "bytes": 204712
+    },
+    {
+      "name": "run393-fit-expanded-reading-space-zh.jpg",
+      "bytes": 134321
+    },
+    {
+      "name": "run393-json-reader-regression-zh.jpg",
+      "bytes": 205346
+    },
+    {
+      "name": "run393-nested-xyz-visible-controls-zh.jpg",
+      "bytes": 138517
+    },
+    {
+      "name": "run393-original-outline-en-settled.jpg",
+      "bytes": 212844
+    },
+    {
+      "name": "run393-original-outline-en.jpg",
+      "bytes": 213412
+    },
+    {
+      "name": "run393-outline-find-en.jpg",
+      "bytes": 218430
+    },
+    {
+      "name": "run393-outline-fit-complete-zh.jpg",
+      "bytes": 134950
+    },
+    {
+      "name": "run393-outline-rotation-en.jpg",
+      "bytes": 209737
+    },
+    {
+      "name": "run393-project-nested-target-zh.jpg",
+      "bytes": 208648
+    },
+    {
+      "name": "pdf-inputs/README.md",
+      "bytes": 1645
+    },
+    {
+      "name": "pdf-inputs/台账 #4 [原件]+%20.pdf",
+      "bytes": 49348
+    },
+    {
+      "name": "pdf-inputs/无目录 #0.pdf",
+      "bytes": 49285
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1645
+    },
+    {
+      "name": "model-project-after/台账 #4 [原件]+%20.pdf",
+      "bytes": 49348
+    },
+    {
+      "name": "model-project-after/无目录 #0.pdf",
+      "bytes": 49285
+    },
+    {
+      "name": "model-project-after/逐页 核对.json",
+      "bytes": 1266
+    },
+    {
+      "name": "model-project-after/阅读 说明.md",
+      "bytes": 2850
+    },
+    {
+      "name": "native-downloads/台账 #4 [原件]+%20.pdf",
+      "bytes": 49348
+    },
+    {
+      "name": "pdf-render/review-1.png",
+      "bytes": 48204
+    },
+    {
+      "name": "pdf-render/review-2.png",
+      "bytes": 44233
+    },
+    {
+      "name": "pdf-render/review-3.png",
+      "bytes": 45315
+    }
+  ],
+  "excluded": "credentials/catalog, databases, complete conversation exports, memory rows and memory canonical blobs; retained only in private scratch"
+}

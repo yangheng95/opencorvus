@@ -1,7 +1,7 @@
 import * as pdfjs from "pdfjs-dist"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
-import { Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { captureApiAuthority, fetchResourceAsObjectUrl } from "../services/api"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
@@ -20,6 +20,25 @@ type PdfReadingPosition =
   | { kind: "scroll"; left: number; top: number }
   | { kind: "page"; left?: number; top?: number }
 
+type PdfOutlineNode = Awaited<ReturnType<pdfjs.PDFDocumentProxy["getOutline"]>>[number]
+
+function PdfOutlineItems(props: { items: readonly PdfOutlineNode[]; onNavigate: (destination: string | unknown[]) => void }) {
+  return <ol class="msg-artifact-file__outline-items"><For each={props.items}>{(item) => {
+    const label = () => item.title.trim() ? item.title : t("artifact.file.outline_untitled")
+    const destination = () => typeof item.dest === "string" || Array.isArray(item.dest) ? item.dest : undefined
+    const href = () => { try { return item.url ? externalUrl(item.url).href : undefined } catch { return undefined } }
+    return <li classList={{ "msg-artifact-file__outline-bold": item.bold, "msg-artifact-file__outline-italic": item.italic }}>
+      <Show when={href()} fallback={
+        <Show when={destination()} keyed fallback={<span>{label()}</span>}>{(target) =>
+          <Button type="button" variant="ghost" size="sm" tone="neutral" class="msg-artifact-file__outline-link"
+            onClick={() => props.onNavigate(target)}>{label()}</Button>
+        }</Show>
+      }>{(url) => <a class="msg-artifact-file__outline-link" href={url()}>{label()}</a>}</Show>
+      <Show when={item.items.length}><PdfOutlineItems items={item.items} onNavigate={props.onNavigate} /></Show>
+    </li>
+  }}</For></ol>
+}
+
 export function PdfPreview(props: {
   url: string
   label: string
@@ -36,6 +55,8 @@ export function PdfPreview(props: {
   let findInput: HTMLInputElement | undefined
   let passwordInput: HTMLInputElement | undefined
   let passwordControls: HTMLDivElement | undefined
+  let outlineTrigger: HTMLButtonElement | undefined
+  let outlineRegion: HTMLDivElement | undefined
   const [passwordChallenge, setPasswordChallenge] = createSignal<{
     updatePassword: (value: string) => void
     generation: number
@@ -53,6 +74,8 @@ export function PdfPreview(props: {
   const [paintedText, setPaintedText] = createSignal<{ layer: pdfjs.TextLayer; page: number }>()
   const [findDocument, setFindDocument] = createSignal<{ controller: PDFFindController; events: EventBus }>()
   const findStatusID = createUniqueId()
+  const outlineID = createUniqueId()
+  const [outlineOpen, setOutlineOpen] = createSignal(false)
   const highlightID = `pdf-find-${createUniqueId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const selectedHighlightID = `${highlightID}-selected`
   let revealFindMatch = false
@@ -70,6 +93,9 @@ export function PdfPreview(props: {
   const [error, setError] = createSignal<unknown>()
   const [navigationError, setNavigationError] = createSignal<unknown>()
   const [currentDocument, setCurrentDocument] = createSignal<pdfjs.PDFDocumentProxy>()
+  const [outline, { refetch: refetchOutline }] = createResource(currentDocument,
+    async (document): Promise<PdfOutlineNode[] | null> => document.getOutline())
+  createEffect(() => { currentDocument(); setOutlineOpen(false) })
   const findStatus = () => {
     if (!findQuery()) return t("artifact.file.find_hint")
     if (findState() === FindState.PENDING) return t("artifact.file.find_pending")
@@ -126,7 +152,8 @@ export function PdfPreview(props: {
     destination: readonly unknown[]
     currentZoom: number
     currentPoint?: [number, number]
-    events: EventBus
+    focus: "reader" | "retain"
+    origin: HTMLElement | null
   } | undefined
   let readingPosition: PdfReadingPosition = { kind: "scroll", top: 0, left: 0 }
   let restorePending = false
@@ -396,7 +423,7 @@ export function PdfPreview(props: {
     }
   }
 
-  function linkServiceFor(loaded: pdfjs.PDFDocumentProxy) {
+  function linkServiceFor(loaded: pdfjs.PDFDocumentProxy, focus: "reader" | "retain") {
     const service = new PDFLinkService({ eventBus: new EventBus() })
     service.setDocument(loaded)
     service.goToDestination = async (destination) => {
@@ -405,9 +432,9 @@ export function PdfPreview(props: {
       setNavigationError(undefined)
       setNavigationRender(sequence)
       const generation = sourceGeneration
+      const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
       const ownsNavigation = () => sequence === navigationSequence && generation === sourceGeneration && currentDocument() === loaded
-      const events = new EventBus()
-      const navigation = new PDFLinkService({ eventBus: events })
+      const navigation = new PDFLinkService({ eventBus: new EventBus() })
       let resolved = false
       // A resolver belongs to one click and one document, including its awaits.
       navigation.setDocument(loaded)
@@ -431,7 +458,7 @@ export function PdfPreview(props: {
             pdfDestinationView({ destination: destArray, viewport: natural,
               availableWidth: size.width, availableHeight: size.height,
               fitScale, currentZoom: zoom(), currentPoint })
-            pendingNavigation = { document: loaded, sequence, pageNumber, destination: destArray, currentZoom: zoom(), currentPoint, events }
+            pendingNavigation = { document: loaded, sequence, pageNumber, destination: destArray, currentZoom: zoom(), currentPoint, focus, origin }
             setNavigationError(undefined)
             batch(() => {
               setPage(pageNumber)
@@ -612,7 +639,7 @@ export function PdfPreview(props: {
           }
           return typeof annotation.dest === "string" || Array.isArray(annotation.dest) ? [annotation] : []
         })
-        const linkService = linkServiceFor(loaded)
+        const linkService = linkServiceFor(loaded, "reader")
         const annotationViewport = displayViewport.clone({ dontFlip: true })
         annotationTarget.style.setProperty("--total-scale-factor", String(displayScale * pdfPage.userUnit))
         const layer = new pdfjs.AnnotationLayer({
@@ -634,7 +661,11 @@ export function PdfPreview(props: {
       setPaintedText({ layer: textLayer, page: pageNumber })
       if (navigationControls?.isConnected) props.onNavigationReady?.(navigationControls)
       if (navigation && navigation === pendingNavigation && navigation.sequence === navigationSequence) {
-        navigation.events.dispatch("textlayerrendered", { pageNumber, source: { textLayer: { div: textTarget } } })
+        const origin = navigation.origin
+        if (navigation.focus === "reader" && origin &&
+          (document.activeElement === origin || (!origin.isConnected && document.activeElement === document.body))) {
+          textTarget.focus({ preventScroll: true })
+        }
         const rect = destinationView!.rect
         const offset = pageOffset()
         const coordinates = rect && displayViewport.convertToViewportRectangle(rect)
@@ -774,6 +805,10 @@ export function PdfPreview(props: {
               </Button>
             </div>
             <div class="msg-artifact-file__zoom-controls">
+              <Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+                aria-expanded={outlineOpen()} aria-controls={outlineID} onClick={() => setOutlineOpen(!outlineOpen())}>
+                {t("artifact.file.outline")}
+              </Button>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
                 aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
                 {t("artifact.file.find")}
@@ -825,6 +860,39 @@ export function PdfPreview(props: {
               )}
             </Show>
           </div>
+          <Show when={outlineOpen()}>
+            <div ref={outlineRegion} id={outlineID} class="msg-artifact-file__outline" role="navigation" tabIndex={-1}
+              aria-label={t("artifact.file.outline_named", { name: props.label })}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.isComposing) return
+                event.preventDefault()
+                event.stopPropagation()
+                setOutlineOpen(false)
+                outlineTrigger?.focus({ preventScroll: true })
+              }}>
+              <Show when={!outline.error} fallback={<Feedback tone="error" details={formatErrorDetails(outline.error)} actions={
+                <Button type="button" variant="outline" size="sm" tone="neutral" aria-disabled={outline.loading || undefined}
+                  onClick={(event) => {
+                    if (outline.loading) return
+                    const origin = event.currentTarget, documentOwner = currentDocument()
+                    void Promise.resolve(refetchOutline()).then(() => queueMicrotask(() => {
+                      if (currentDocument() === documentOwner && outlineOpen() &&
+                        (document.activeElement === origin || (!origin.isConnected && document.activeElement === document.body)))
+                        outlineRegion?.focus({ preventScroll: true })
+                    }), () => undefined)
+                  }}>{t(outline.loading ? "common.retrying" : "common.retry")}</Button>
+              }>{t("artifact.file.outline_failed")}</Feedback>}>
+                <Show when={outline.state === "ready"} fallback={<div role="status">{t("common.loading")}</div>}>
+                  <Show when={outline()?.length} fallback={<p role="status">{t("artifact.file.outline_empty")}</p>}>
+                    <PdfOutlineItems items={outline()!} onNavigate={(destination) => {
+                      const loaded = currentDocument()
+                      if (loaded) void linkServiceFor(loaded, "retain").goToDestination(destination)
+                    }} />
+                  </Show>
+                </Show>
+              </Show>
+            </div>
+          </Show>
           <Show when={findOpen()}>
             <div class="msg-artifact-file__find" role="search" aria-label={t("artifact.file.find")}>
               <TextField.Root size="sm" variant="search" class="msg-artifact-file__find-input">

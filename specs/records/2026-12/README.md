@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [PDF 目录导航体验调查](2026-12-01-pdf-outline-navigation.md)
 - [ZIP 成员原文阅读能力调查](2026-12-01-zip-member-reading.md)
 - [完整对话导出与附件离线交付调查](2026-12-01-conversation-export-handoff.md)
 - [启动文案本地化与首轮偏好调查](2026-12-01-startup-localization.md)
