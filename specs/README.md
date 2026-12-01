@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [NDJSON 正文文件引用定位调查](records/2026-12/2026-12-02-ndjson-file-citations.md)
 - [0.1.58 发布](records/2026-12/2026-12-02-release-0.1.58.md)
 
 - [JSON Lines 原件阅读调查](records/2026-12/2026-12-01-json-lines-original-reading.md)

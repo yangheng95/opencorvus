@@ -36,34 +36,38 @@ test.each([
   ["data/服务 请求.jsonl", "data/服务 请求.jsonl"],
   ["reports/REQUESTS.JSONL", "reports/REQUESTS.JSONL"],
   ["data/part%2520name.jsonl", "data/part%20name.jsonl"],
+  ["data/服务%20请求.ndjson", "data/服务 请求.ndjson"],
+  ["data/服务 请求.ndjson", "data/服务 请求.ndjson"],
+  ["reports/REQUESTS.NDJSON", "reports/REQUESTS.NDJSON"],
+  ["data/part%2520name.ndjson", "data/part%20name.ndjson"],
 ])("JSON Lines destinations retain their exact project path: %s", (raw, path) => {
   expect(markdownProjectFileReference(raw)).toEqual({ path })
 })
 
-test("JSON Lines document links retain their source range and document origin", () => {
-  const reference = markdownProjectFileReference("../data/服务%20请求.jsonl#L2-L4")
-  expect(reference).toEqual({ path: "../data/服务 请求.jsonl", line: 2, endLine: 4 })
+test.each(["jsonl", "ndjson"])("%s document links retain their source range and document origin", (extension) => {
+  const reference = markdownProjectFileReference(`../data/服务%20请求.${extension}#L2-L4`)
+  expect(reference).toEqual({ path: `../data/服务 请求.${extension}`, line: 2, endLine: 4 })
   expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 4 })
   expect(resolveDocumentFilePath(reference!.path, { directory: "C:/project", path: "notes/guide.md" })).toBe(
-    "data/服务 请求.jsonl",
+    `data/服务 请求.${extension}`,
   )
 })
 
-test("a Windows JSON Lines destination retains its actual cited column", () => {
-  const reference = markdownProjectFileReference("C:\\logs\\服务 请求.jsonl:2:3")
-  expect(reference).toEqual({ path: "C:\\logs\\服务 请求.jsonl", line: 2, column: 3 })
+test.each(["jsonl", "ndjson"])("a Windows %s destination retains its actual cited column", (extension) => {
+  const reference = markdownProjectFileReference(`C:\\logs\\服务 请求.${extension}:2:3`)
+  expect(reference).toEqual({ path: `C:\\logs\\服务 请求.${extension}`, line: 2, column: 3 })
   expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 2, startColumn: 3 })
 })
 
-test("an authored JSON Lines en-dash range maps to its inclusive editor range", () => {
-  const reference = markdownProjectFileReference("data/服务 请求.jsonl:2–4")
-  expect(reference).toEqual({ path: "data/服务 请求.jsonl", line: 2, endLine: 4 })
+test.each(["jsonl", "ndjson"])("an authored %s en-dash range maps to its inclusive editor range", (extension) => {
+  const reference = markdownProjectFileReference(`data/服务 请求.${extension}:2–4`)
+  expect(reference).toEqual({ path: `data/服务 请求.${extension}`, line: 2, endLine: 4 })
   expect(fileReferenceReveal(reference!)).toEqual({ startLine: 2, endLine: 4 })
 })
 
-test("a located JSON Lines filename retains its real line", () => {
-  const reference = markdownProjectFileReference("requests.jsonl#L4")
-  expect(reference).toEqual({ path: "requests.jsonl", line: 4 })
+test.each(["jsonl", "ndjson"])("a located %s filename retains its real line", (extension) => {
+  const reference = markdownProjectFileReference(`requests.${extension}#L4`)
+  expect(reference).toEqual({ path: `requests.${extension}`, line: 4 })
   expect(fileReferenceReveal(reference!)).toEqual({ startLine: 4, endLine: 4 })
 })
 

@@ -570,7 +570,7 @@ shared util/text-mime classifier serves both model text projection and review:
 text MIME types, structured JSON/XML, supported application text types and known
 text filenames with octet-stream metadata use ResourceTextPreview as File preview
 artifacts; other formats retain FilePart media or original-download presentation.
-JSON Lines and NDJSON use this same text policy: `.jsonl` and `.ndjson`
+JSON Lines and NDJSON (Newline Delimited JSON) use this same text policy: `.jsonl` and `.ndjson`
 filenames with octet-stream metadata, and explicit `application/jsonl` or
 `application/x-ndjson` media types, retain readable original text. Classification
 does not parse multiple records as one JSON document or rewrite their line endings.
@@ -762,7 +762,7 @@ notation therefore keep their authored presentation without a word list.
 Explicit relative, drive-qualified, UNC and other existing path/location
 rules retain their links; authored Markdown destinations and Sources keep their
 separate explicit identities. This is one shared renderer rule, not path admission.
-Known file-format evidence includes JSON Lines (`.jsonl`) destinations and
+Known file-format evidence includes JSON Lines (`.jsonl`) and NDJSON (`.ndjson`) destinations and
 path-like citations. They retain the same project/document origin, exact decoded
 filename and existing cited line/column/range grammar as other known files.
 Inline conversation and artifact Markdown has no containing-file base. The

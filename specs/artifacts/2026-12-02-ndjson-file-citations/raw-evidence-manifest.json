@@ -1,0 +1,163 @@
+{
+  "format": "safe explicit allowlist; complete original artifact bytes, no mutable source digest gates",
+  "rawOriginalBytes": 1209137,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 746
+    },
+    {
+      "name": "baseline-browser-retirement.json",
+      "bytes": 90
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1405
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 152
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 3099
+    },
+    {
+      "name": "expected-citation-facts.json",
+      "bytes": 1659
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 839
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 370
+    },
+    {
+      "name": "model-report.md",
+      "bytes": 937
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 423
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 748
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1293
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 238
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 8324
+    },
+    {
+      "name": "submitted-citation-prompt.txt",
+      "bytes": 154
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 1813
+    },
+    {
+      "name": "final-build-join.json",
+      "bytes": 124
+    },
+    {
+      "name": "run411-join.json",
+      "bytes": 155
+    },
+    {
+      "name": "run412-join.json",
+      "bytes": 154
+    },
+    {
+      "name": "stream-facts-run411.json",
+      "bytes": 1813
+    },
+    {
+      "name": "stream-facts-run412.json",
+      "bytes": 977
+    },
+    {
+      "name": "baseline-positive-reference-tests.log",
+      "bytes": 11980
+    },
+    {
+      "name": "final-positive-reference-tests.log",
+      "bytes": 14040
+    },
+    {
+      "name": "node-build.log",
+      "bytes": 55560
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "run411-baseline-authored-link-line9-zh.jpg",
+      "bytes": 191499
+    },
+    {
+      "name": "run411-baseline-literal-ndjson-citation-zh.jpg",
+      "bytes": 135354
+    },
+    {
+      "name": "run412-ndjson-citation-line9-en.jpg",
+      "bytes": 193391
+    },
+    {
+      "name": "run412-ndjson-citation-line9-zh.jpg",
+      "bytes": 191635
+    },
+    {
+      "name": "run412-ndjson-citation-reopened-zh.jpg",
+      "bytes": 191818
+    },
+    {
+      "name": "run412-ndjson-citation-restored-zh.jpg",
+      "bytes": 191689
+    },
+    {
+      "name": "citation-inputs/data/请求.NDJSON",
+      "bytes": 982
+    },
+    {
+      "name": "citation-inputs/README.md",
+      "bytes": 1102
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/data/请求.NDJSON",
+      "bytes": 982
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1102
+    },
+    {
+      "name": "native-downloads/请求.NDJSON",
+      "bytes": 982
+    }
+  ],
+  "excluded": "credentials/catalog, full private messages/memory/database/canonical blobs and unrelated workspace files remain private scratch"
+}

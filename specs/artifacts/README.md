@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [NDJSON 正文引用定位证据](2026-12-02-ndjson-file-citations/README.md)
 - [0.1.58 发布证据](2026-12-02-release-0.1.58/README.md)
 
 - [JSON Lines 原件阅读证据](2026-12-01-json-lines-original-reading/README.md)
