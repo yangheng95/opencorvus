@@ -42,7 +42,7 @@ let _flushActivityRevision = 0
 // ── Helpers ──
 
 function now(): string {
-  return new Date().toISOString().split(".")[0]
+  return new Date().toISOString()
 }
 
 function recordFlushActivity(): void {
@@ -257,6 +257,18 @@ export function stringifyLogValue(value: unknown, space = 0): string {
   }
 }
 
+export function formatLogText(entries: readonly LogEntry[]): string {
+  return entries.map((entry) => {
+    const parts = [`[${String(entry.source || "client").toUpperCase()}]`, `[${String(entry.level || "info").toUpperCase()}]`]
+    if (entry.ts) parts.push(entry.ts)
+    if (entry.service) parts.push(entry.service)
+    parts.push(entry.message || "")
+    const fields = logDetailFields(entry.fields)
+    if (Object.keys(fields).length) parts.push(stringifyLogValue(fields))
+    return parts.join(" ")
+  }).join("\n")
+}
+
 // ── fmtElapsed ──
 // Format a millisecond duration as a short human-readable string.
 
@@ -291,7 +303,7 @@ function parsePinoLogLine(raw: string): ServerLogEntry | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const record = value as Record<string, unknown>
   const level = typeof record.level === "string" ? record.level : "info"
-  const ts = typeof record.time === "string" ? record.time.replace(/\.\d{3}Z$/, "") : ""
+  const ts = typeof record.time === "string" ? record.time : ""
   const message = typeof record.message === "string" ? record.message : ""
   const service = typeof record.service === "string" ? record.service : ""
   const fields = { ...record }

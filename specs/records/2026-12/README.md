@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [日志时间原件与本地显示调查](2026-12-01-log-timestamp-reading.md)
 - [Markdown 文档目录导航调查](2026-12-01-markdown-outline-navigation.md)
 - [ZIP 内图片原件阅读调查](2026-12-01-zip-image-reading.md)
 - [ZIP 内 PDF 原件阅读调查](2026-12-01-zip-pdf-reading.md)

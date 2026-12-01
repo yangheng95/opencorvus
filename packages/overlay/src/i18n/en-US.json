@@ -1800,6 +1800,7 @@
   "log.source_pipeline": "Pipeline",
   "log.source_server": "Server",
   "log.title": "Logs",
+  "log.time_unknown": "Unknown time",
   "mcp.add_action": "Add MCP",
   "mcp.earlier_add_saved": "Added {{name}}. Your later edits are still unsaved.",
   "mcp.add_state_absent": "{{reply}} The status check for {{directory}} did not list {{name}}.",

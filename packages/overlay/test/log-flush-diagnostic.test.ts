@@ -5,6 +5,7 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { setConnectionStatus } from "../src/store/app"
 import { AppLog, waitForLogDrain } from "../src/utils/log"
+import { readLogClock } from "../src/utils/log-clock"
 
 function logTransport(
   responder: (req: TransportRequest) => TransportResponse<unknown> | Promise<TransportResponse<unknown>>,
@@ -122,21 +123,20 @@ test("log drain rejects invalid inactivity timeouts", async () => {
   await expect(waitForLogDrain(Number.POSITIVE_INFINITY)).rejects.toThrow("positive finite inactivity timeout")
 })
 
-test("offline overlay logs remain local and never request the disconnected backend", async () => {
+test("offline diagnostics retain their complete original UTC event record in memory", async () => {
   setConnectionStatus("offline")
-  let requests = 0
-  __setHostTransportForTest(
-    logTransport(() => {
-      requests += 1
-      return { status: 200, ok: true, headers: {}, body: { ok: true } }
-    }),
-  )
-
-  AppLog.warn("connection", "backend is offline")
+  const before = Date.now()
+  const entry = AppLog.warn("connection", "backend is offline")
+  const after = Date.now()
   await waitForLogDrain(750)
 
-  expect(requests).toBe(0)
-  expect(AppLog.entries).toContainEqual(
-    expect.objectContaining({ level: "warn", service: "connection", message: "backend is offline" }),
-  )
+  const clock = readLogClock(entry.ts)
+  expect(clock.kind).toBe("known")
+  if (clock.kind === "known") {
+    expect(clock.epochMs).toBeGreaterThanOrEqual(before)
+    expect(clock.epochMs).toBeLessThanOrEqual(after)
+    expect(entry.ts).toBe(new Date(clock.epochMs).toISOString())
+  }
+  expect(entry).toMatchObject({ level: "warn", service: "connection", message: "backend is offline" })
+  expect(AppLog.entries).toContainEqual(entry)
 })

@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [日志时间原件与本地显示证据](2026-12-01-log-timestamp-reading/README.md)
 - [Markdown 文档目录导航证据](2026-12-01-markdown-outline-navigation/README.md)
 - [ZIP 内图片原件阅读证据](2026-12-01-zip-image-reading/README.md)
 - [ZIP 内 PDF 原件阅读证据](2026-12-01-zip-pdf-reading/README.md)

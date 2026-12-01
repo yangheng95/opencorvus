@@ -1,0 +1,203 @@
+{
+  "format": "safe explicit allowlist, complete original bytes; no mutable source digests",
+  "rawOriginalBytes": 1161144,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 146
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 596
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1498
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1232
+    },
+    {
+      "name": "expected-log-facts.json",
+      "bytes": 902
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 537
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 2118
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 238
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 378
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 545
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 2225
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 8037
+    },
+    {
+      "name": "submitted-log-prompt.txt",
+      "bytes": 407
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 5659
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 4038
+    },
+    {
+      "name": "check-production-clock.ts",
+      "bytes": 2703
+    },
+    {
+      "name": "production-clock-facts.json",
+      "bytes": 387
+    },
+    {
+      "name": "server-clock-original.jsonl",
+      "bytes": 913
+    },
+    {
+      "name": "server-clock-original-facts.json",
+      "bytes": 810
+    },
+    {
+      "name": "run406-server-clock-original.jsonl",
+      "bytes": 934
+    },
+    {
+      "name": "run406-server-clock-original-facts.json",
+      "bytes": 817
+    },
+    {
+      "name": "run406-copied-observations.txt",
+      "bytes": 834
+    },
+    {
+      "name": "observe-server-clock.py",
+      "bytes": 1880
+    },
+    {
+      "name": "observe-candidate-clock.py",
+      "bytes": 1989
+    },
+    {
+      "name": "build-join.json",
+      "bytes": 268
+    },
+    {
+      "name": "stream-facts-run405.json",
+      "bytes": 4532
+    },
+    {
+      "name": "stream-facts-run406.json",
+      "bytes": 977
+    },
+    {
+      "name": "run405-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run406-join.json",
+      "bytes": 72
+    },
+    {
+      "name": "run405-baseline-lost-milliseconds-and-zone-zh.jpg",
+      "bytes": 152287
+    },
+    {
+      "name": "run406-current-locale-offset-search-en.jpg",
+      "bytes": 110766
+    },
+    {
+      "name": "run406-local-millisecond-search-and-stable-order-zh.jpg",
+      "bytes": 110451
+    },
+    {
+      "name": "run406-natural-output-json-en.jpg",
+      "bytes": 157123
+    },
+    {
+      "name": "run406-natural-report-unknown-clocks-and-targets-en.jpg",
+      "bytes": 189012
+    },
+    {
+      "name": "run406-original-clock-and-local-zone-zh.jpg",
+      "bytes": 123464
+    },
+    {
+      "name": "run406-original-iso-search-after-refresh-zh.jpg",
+      "bytes": 106930
+    },
+    {
+      "name": "run406-restored-chinese-current-clock.jpg",
+      "bytes": 152031
+    },
+    {
+      "name": "log-inputs/README.md",
+      "bytes": 1944
+    },
+    {
+      "name": "log-inputs/日志 #12 [原件]+%20.jsonl",
+      "bytes": 913
+    },
+    {
+      "name": "log-inputs/时区 #13 [对照]+%20.jsonl",
+      "bytes": 427
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1944
+    },
+    {
+      "name": "model-project-after/日志 #12 [原件]+%20.jsonl",
+      "bytes": 913
+    },
+    {
+      "name": "model-project-after/时区 #13 [对照]+%20.jsonl",
+      "bytes": 427
+    },
+    {
+      "name": "model-project-after/时钟 说明.md",
+      "bytes": 3716
+    },
+    {
+      "name": "model-project-after/时间 核对.json",
+      "bytes": 646
+    },
+    {
+      "name": "native-downloads/日志 #12 [原件]+%20.jsonl",
+      "bytes": 913
+    }
+  ],
+  "excluded": "credentials/catalog, databases, full private messages/memory, whole historical log tail and canonical blobs remain private scratch"
+}

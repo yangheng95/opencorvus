@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { matchesLogEntrySearch, parseServerLogLine, readServerRequestLog } from "../src/utils/log"
+import { formatLogText, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog } from "../src/utils/log"
+import { createLogTimestampFormatter } from "../src/utils/log-clock"
 
 describe("parseServerLogLine", () => {
   test("parses Pino JSONL server records", () => {
@@ -25,7 +26,7 @@ describe("parseServerLogLine", () => {
 
     expect(entry).toMatchObject({
       level: "error",
-      ts: "2026-06-03T10:00:00",
+      ts: "2026-06-03T10:00:00.123Z",
       service: "server",
       message: "provider refresh failed",
       delta: "1.3s",
@@ -85,6 +86,22 @@ describe("parseServerLogLine", () => {
       raw,
     })
   })
+})
+
+test("copies complete original clock precision, offset and subject fields through the current formatter", () => {
+  const raw = '{"level":"warn","time":"2026-12-01T08:00:00.010+08:00","service":"clock","message":"received","data":{"phase":"received"}}'
+  const entry = { ...parseServerLogLine(raw), source: "server" as const }
+  expect(entry.ts).toBe("2026-12-01T08:00:00.010+08:00")
+  expect(entry.raw).toBe(raw)
+  expect(formatLogText([entry])).toBe('[SERVER] [WARN] 2026-12-01T08:00:00.010+08:00 clock received {"data":{"phase":"received"}}')
+})
+
+test("finds the same original record by its visible local timestamp and complete machine clock", () => {
+  const raw = '{"level":"warn","time":"2026-12-01T00:00:00.009Z","service":"clock","message":"observed"}'
+  const entry = { ...parseServerLogLine(raw), source: "server" as const }
+  const label = createLogTimestampFormatter("zh-CN", "Asia/Shanghai")(entry.ts)!
+  for (const query of [label, "GMT+8", ".009", "2026-12-01T00:00:00.009Z"])
+    expect([entry].filter((item) => matchesLogEntrySearch(item, query, label))).toEqual([entry])
 })
 
 test("projects the actual HTTP method, path and phase from a structured server request", () => {

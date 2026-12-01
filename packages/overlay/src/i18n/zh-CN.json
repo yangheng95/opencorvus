@@ -1799,6 +1799,7 @@
   "log.source_pipeline": "流水线",
   "log.source_server": "服务端",
   "log.title": "日志",
+  "log.time_unknown": "时间未知",
   "mcp.add_action": "添加 MCP",
   "mcp.earlier_add_saved": "已添加 {{name}}。之后的编辑尚未保存。",
   "mcp.add_state_absent": "{{reply}} 核对 {{directory}} 时，列表未列出 {{name}}。",

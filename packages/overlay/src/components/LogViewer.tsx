@@ -21,7 +21,8 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { SelectControl } from "./ui/SelectControl"
 import { SearchField } from "./ui/SearchField"
-import { fmtElapsed, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
+import { fmtElapsed, formatLogText, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
+import { createLogTimestampFormatter, orderLogEntries } from "../utils/log-clock"
 import { copyText } from "../services/clipboard"
 import { formatErrorDetails } from "../utils/error-details"
 
@@ -162,21 +163,7 @@ function buildLogEntries(
       ]
     })
 
-  return [...serverLines, ...pipelineLines, ...overlayEntries].sort((a, b) => (a.ts || "").localeCompare(b.ts || ""))
-}
-
-function formatLogText(entries: LogEntry[]): string {
-  return entries
-    .map((e) => {
-      const parts = [`[${String(e.source || "client").toUpperCase()}]`, `[${String(e.level || "info").toUpperCase()}]`]
-      if (e.ts) parts.push(e.ts)
-      if (e.service) parts.push(e.service)
-      parts.push(e.message || "")
-      const fields = logDetailFields(e.fields)
-      if (Object.keys(fields).length) parts.push(stringifyLogValue(fields))
-      return parts.join(" ")
-    })
-    .join("\n")
+  return orderLogEntries([...serverLines, ...pipelineLines, ...overlayEntries])
 }
 
 // ── LogEntryDetail subcomponent ──
@@ -235,7 +222,7 @@ function LogEntryDetail(props: { entry: LogEntry; requestSummary?: string }) {
 
 // ── LogLine subcomponent ──
 
-function LogLine(props: { entry: LogEntry }) {
+function LogLine(props: { entry: LogEntry; timestamp: string }) {
   const summary = createMemo(() => requestLogSummary(props.entry))
   return (
     <div class="log-line" data-source={props.entry.source}>
@@ -250,7 +237,7 @@ function LogLine(props: { entry: LogEntry }) {
         <Show when={!!props.entry.service}>
           <span class="log-service">{props.entry.service}</span>
         </Show>
-        <span class="log-ts">{props.entry.ts}</span>
+        <span class="log-ts" title={props.entry.ts || undefined}>{props.timestamp}</span>
       </div>
       <div class="log-msg">{summary() ?? (props.entry.message || props.entry.raw)}</div>
       <LogEntryDetail entry={props.entry} requestSummary={summary()} />
@@ -283,6 +270,8 @@ export function LogViewer(props: LogViewerProps) {
   const [copyPending, setCopyPending] = createSignal(false)
   const [copyNotice, setCopyNotice] = createSignal<{ tone: "success" | "error"; message: string } | null>(null)
   const countFormatter = createMemo(() => new Intl.NumberFormat(localeTag()))
+  const timestampFormatter = createMemo(() => createLogTimestampFormatter(localeTag()))
+  const timestampLabel = (value: string) => timestampFormatter()(value) ?? t("log.time_unknown")
   let logList: VListHandle | undefined
   let followTail = true
   let refreshGeneration = 0
@@ -304,7 +293,7 @@ export function LogViewer(props: LogViewerProps) {
     const loaded = loadedEntries()
     const query = searchQuery()
     return query.trim()
-      ? loaded.filter((entry) => matchesLogEntrySearch(entry, query, logSourceLabel(entry.source), requestLogSummary(entry)))
+      ? loaded.filter((entry) => matchesLogEntrySearch(entry, query, logSourceLabel(entry.source), requestLogSummary(entry), timestampLabel(entry.ts)))
       : loaded
   })
 
@@ -610,7 +599,7 @@ export function LogViewer(props: LogViewerProps) {
             logList = handle
           }}
         >
-          {(entry) => <LogLine entry={entry} />}
+          {(entry) => <LogLine entry={entry} timestamp={timestampLabel(entry.ts)} />}
         </VList>
       </Show>
     </Dialog>

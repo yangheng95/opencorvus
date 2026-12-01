@@ -7689,6 +7689,20 @@ so the input and starters remain reachable with a desktop dock open.
 
 LogViewer reads the current backend event envelope and preserves nested subject `data`, actual ambient bindings and original raw record in Details. Elapsed duration comes from `data.duration`; subject time/level/service do not change the row header. Historical non-string event time has unknown chronology and its original value remains in details/raw. Unparsed output remains the actual raw diagnostic line without a parallel plaintext interpretation. The live component owns current aggregation/copy behavior; unused duplicate utility aggregation is retired.
 
+LogEntry retains its original string clock, including milliseconds and UTC or
+offset designator; newly created Overlay diagnostics use complete ISO instants.
+The single log-clock policy recognizes explicit ISO instants, validates their
+calendar fields and orders loaded records by actual milliseconds. Equal instants
+retain input order; unknown clocks follow in original order. Missing offsets,
+non-string subject times and invalid clocks receive no inferred chronology.
+Row timestamps use the current locale, browser-local zone, three millisecond
+digits and an explicit offset label. Unknown time has localized feedback; the
+original string remains available in its title and raw Details. Loaded-log search
+includes this same displayed time as well as the original clock. Copy uses the
+single canonical text formatter and retains complete source timestamps and fields;
+it does not replace them with localized presentation. Log buffering and upload,
+backend raw files, support export and durable occurrence clocks keep their contracts.
+
 Log Viewer feedback distinguishes a failed server refresh from revealing the
 loaded log path. Both keep the original error in Details and render the current
 language in one location above the log list. A refresh failure on the same

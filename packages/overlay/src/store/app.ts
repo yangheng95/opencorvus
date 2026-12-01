@@ -26,7 +26,7 @@ export interface SkillInventoryScope {
 }
 
 export interface LogEntry {
-  /** ISO timestamp string, e.g. "2026-03-25T10:00:00" */
+  /** Original event time, including its offset and precision; empty when the source has no string clock. */
   ts: string
   level: LogLevel
   /** Sub-system / service tag, e.g. "conn", "ui", "pipeline" */
