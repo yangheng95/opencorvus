@@ -6408,6 +6408,14 @@ numbered-label order. The comparator belongs to the same presentation as cell
 formatting, so filtering and collection size do not select another algorithm.
 Collated equals retain source order. This is text collation; signed decimal
 source cells continue to use their explicit source comparator.
+Declared number columns compare actual finite numbers, and declared boolean
+columns compare actual false before true. Other source scalars stay in one stable
+unparsed group after valid values in ascending order, with group order reversed
+for descending. Numeric strings and boolean-like strings retain their source
+type and display. Number, boolean and date comparisons share the stable parsed-key
+ordering policy, including missing cells. Every declared type selects its explicit
+comparator independently of the current filtered sample; source comparators keep
+their existing precedence and string missing-cell policy remains unchanged.
 Original cells and complete-data exports retain their source values and order.
 Every declared column can participate, including boolean or
 initially empty columns. TanStack registers the whole-row predicate through the

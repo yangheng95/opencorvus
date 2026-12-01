@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [声明标量排序证据](2026-12-02-table-declared-scalar-ordering/README.md)
 - [独立记录表长编号排序证据](2026-12-02-table-string-ordering/README.md)
 - [glob 依赖声明核对证据](2026-12-02-dependency-alert-reconciliation/README.md)
 - [原件表格操作栏证据](2026-12-02-delimited-table-embedded-controls/README.md)

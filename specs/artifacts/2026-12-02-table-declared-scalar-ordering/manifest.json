@@ -1,0 +1,255 @@
+{
+  "batch": "2026-12-02-table-declared-scalar-ordering",
+  "version": "0.1.58",
+  "schema": 15,
+  "validation": {
+    "status": "passed",
+    "scope": "all declared types choose explicit comparison; source priority and raw data/export retained",
+    "positiveTests": 26,
+    "positiveAssertions": 59,
+    "testChunk": "7395eb",
+    "nativeCoreChunk": "2f8c5b",
+    "types": {
+      "originalExec": 41537,
+      "chunk": "f1794c",
+      "actualExit": 0
+    },
+    "rendererSurface": {
+      "actualExit": 0,
+      "chunk": "8ce4a7"
+    },
+    "build": {
+      "originalExec": 70754,
+      "actualExit": 0,
+      "chunk": "ac9b35",
+      "built": "56.81s",
+      "node": "v25.7.0",
+      "files": 446,
+      "bytes": 32151739
+    },
+    "docs": {
+      "actualExit": 0,
+      "chunk": "22612e",
+      "operations": 354,
+      "groups": 26
+    },
+    "architecture": {
+      "actualExit": 0,
+      "chunk": "12f091",
+      "documents": 20
+    },
+    "desktop": {
+      "qualifiedBaseline": 2,
+      "qualifiedFinal": 7,
+      "excludedTransitions": 0,
+      "personallyViewed": true,
+      "restoredLanguage": "zh-CN",
+      "nativeCopyAndDownloadBytes": 1212
+    },
+    "business": {
+      "messages": 10,
+      "completedTools": 8,
+      "records": 13,
+      "fields": 65,
+      "sourceKinds": "preserved in JSON/report/payload",
+      "csv": "text serialization all13original-order rows"
+    },
+    "protection": {
+      "completeMessageSnapshots": 69,
+      "totalMemoryRows": 140,
+      "nativeDownloads": 111,
+      "canonicalResources": 150,
+      "status": "passed",
+      "newPublicProjectFiles": 6
+    },
+    "streams": {
+      "run426": 12,
+      "run427": 2,
+      "total": 14,
+      "all": "accurateSol streaming200EOFsettled/drain/pairedcleanup/originalservicesactual0"
+    },
+    "limits": "13row desktop, existing50row pagination unchanged; original scalar group preserved rather than coerced; CSV text does not encode JSON types. No UIautomation/migration/version/release/tag/PR."
+  },
+  "members": [
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 347
+    },
+    {
+      "name": "baseline-served-build.json",
+      "bytes": 1458
+    },
+    {
+      "name": "build-facts.json",
+      "bytes": 156
+    },
+    {
+      "name": "candidate-card-readback.json",
+      "bytes": 334
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 2506
+    },
+    {
+      "name": "copied-scalar-table.csv",
+      "bytes": 1212
+    },
+    {
+      "name": "desktop/run426-boolean-ascending-broken-zh.jpg",
+      "bytes": 146728
+    },
+    {
+      "name": "desktop/run426-number-ascending-broken-zh.jpg",
+      "bytes": 146967
+    },
+    {
+      "name": "desktop/run427-boolean-ascending-fixed-zh.jpg",
+      "bytes": 151206
+    },
+    {
+      "name": "desktop/run427-boolean-order-chinese-restored.jpg",
+      "bytes": 149423
+    },
+    {
+      "name": "desktop/run427-boolean-order-english.jpg",
+      "bytes": 151096
+    },
+    {
+      "name": "desktop/run427-number-ascending-fixed-zh.jpg",
+      "bytes": 151204
+    },
+    {
+      "name": "desktop/run427-number-descending-fixed-zh.jpg",
+      "bytes": 151354
+    },
+    {
+      "name": "desktop/run427-offset-date-regression-zh.jpg",
+      "bytes": 151212
+    },
+    {
+      "name": "desktop/run427-ten-numeric-filtered-descending-zh.jpg",
+      "bytes": 139885
+    },
+    {
+      "name": "expected-scalar-facts.json",
+      "bytes": 3514
+    },
+    {
+      "name": "final-card-facts.json",
+      "bytes": 3454
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 849
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 1473
+    },
+    {
+      "name": "final-model-project-after/标量中文交接.md",
+      "bytes": 6303
+    },
+    {
+      "name": "final-model-project-after/标量交接原件.json",
+      "bytes": 2443
+    },
+    {
+      "name": "final-model-project-after/标量交接核对.json",
+      "bytes": 2348
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 296
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1617
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 955
+    },
+    {
+      "name": "final-verification.json",
+      "bytes": 1821
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 215
+    },
+    {
+      "name": "freeze-task.py",
+      "bytes": 5502
+    },
+    {
+      "name": "implementation.patch",
+      "bytes": 11199
+    },
+    {
+      "name": "input-originals/README.md",
+      "bytes": 1473
+    },
+    {
+      "name": "input-originals/标量交接原件.json",
+      "bytes": 2443
+    },
+    {
+      "name": "mixed-scalar-observation.json",
+      "bytes": 1293
+    },
+    {
+      "name": "native-scalars-final.json",
+      "bytes": 1528
+    },
+    {
+      "name": "native-table.csv",
+      "bytes": 1212
+    },
+    {
+      "name": "probe-native-scalars-final.mjs",
+      "bytes": 2329
+    },
+    {
+      "name": "probe-native-scalars.cjs",
+      "bytes": 1425
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 178
+    },
+    {
+      "name": "run426-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run427-join.json",
+      "bytes": 155
+    },
+    {
+      "name": "stream-facts-run426.json",
+      "bytes": 3069
+    },
+    {
+      "name": "stream-facts-run427.json",
+      "bytes": 977
+    },
+    {
+      "name": "submitted-task-prompt.txt",
+      "bytes": 203
+    }
+  ],
+  "excluded": "full model messages/memory/database/auth/model catalogs/canonical private copies remain outside Git",
+  "interpretation": "legal original mixed scalars preserved; explicit typed view sorting only",
+  "originalMemberBytes": 1403684,
+  "zipBytes": 958393
+}

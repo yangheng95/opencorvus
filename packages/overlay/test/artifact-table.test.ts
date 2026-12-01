@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test"
-import { compareArtifactTableDates, createArtifactTablePresentation } from "../src/services/artifact-table"
+import {
+  compareArtifactTableBooleans,
+  compareArtifactTableDates,
+  compareArtifactTableNumbers,
+  createArtifactTablePresentation,
+} from "../src/services/artifact-table"
 
 const columns = [
   { id: "id", dataType: "string" },
@@ -17,6 +22,48 @@ const rows = [
 const zh = createArtifactTablePresentation("zh-CN", { yes: "是", no: "否" })
 const en = createArtifactTablePresentation("en-US", { yes: "Yes", no: "No" })
 const select = (query: string, presentation = zh) => rows.filter((row) => presentation.matchesRow(query, row, columns)).map((row) => row.id)
+
+test("numeric cells order refunds, zero and precise positive values before stable original scalar placeholders", () => {
+  const source = [
+    { id: "positive", value: 12.5 }, { id: "pending", value: "待核对" },
+    { id: "small-refund", value: -0.5 }, { id: "refund", value: -12.5 },
+    { id: "text-number", value: "7" }, { id: "zero", value: 0 },
+    { id: "null", value: null }, { id: "fraction", value: 1.25 },
+    { id: "missing", value: undefined }, { id: "negative-zero", value: -0 },
+  ]
+  expect(source.toSorted((a, b) => compareArtifactTableNumbers(a.value, b.value)).map((row) => row.id))
+    .toEqual(["refund", "small-refund", "zero", "negative-zero", "fraction", "positive", "pending", "text-number", "null", "missing"])
+  expect(source.toSorted((a, b) => compareArtifactTableNumbers(b.value, a.value)).map((row) => row.id))
+    .toEqual(["pending", "text-number", "null", "missing", "positive", "fraction", "zero", "negative-zero", "small-refund", "refund"])
+})
+
+test("boolean cells order actual false and true while retaining the distinct original scalar group", () => {
+  const source = [
+    { id: "yes-first", value: true }, { id: "text-false", value: "false" },
+    { id: "no-first", value: false }, { id: "null", value: null },
+    { id: "zero", value: 0 }, { id: "no-second", value: false },
+    { id: "yes-second", value: true }, { id: "missing", value: undefined },
+  ]
+  expect(source.toSorted((a, b) => compareArtifactTableBooleans(a.value, b.value)).map((row) => row.id))
+    .toEqual(["no-first", "no-second", "yes-first", "yes-second", "text-false", "null", "zero", "missing"])
+  expect(source.toSorted((a, b) => compareArtifactTableBooleans(b.value, a.value)).map((row) => row.id))
+    .toEqual(["text-false", "null", "zero", "missing", "yes-first", "yes-second", "no-first", "no-second"])
+  expect(source.map((row) => zh.formatCell(row.value, "boolean")))
+    .toEqual(["是", "false", "否", "—", "0", "否", "是", "—"])
+})
+
+test("declared scalar comparisons retain valid-value order across the full and filtered original collections", () => {
+  const numbers = [12.5, -12.5, -2.5, 2.5, 0, 3.75, 10.25, -0.5, 1.25, 4.5, "待核对", null, "7"]
+  const booleans = [true, false, true, false, true, false, true, false, null, true, "false", null, "待核对"]
+  const orderedNumbers = numbers.toSorted(compareArtifactTableNumbers)
+  const orderedBooleans = booleans.toSorted(compareArtifactTableBooleans)
+  expect(orderedNumbers).toEqual([-12.5, -2.5, -0.5, 0, 1.25, 2.5, 3.75, 4.5, 10.25, 12.5, "待核对", null, "7"])
+  expect(numbers.filter((value) => typeof value === "number").toSorted(compareArtifactTableNumbers))
+    .toEqual(orderedNumbers.slice(0, 10))
+  expect(orderedBooleans).toEqual([false, false, false, false, true, true, true, true, true, null, "false", null, "待核对"])
+  expect(booleans.filter((value) => typeof value === "boolean").toSorted(compareArtifactTableBooleans))
+    .toEqual(orderedBooleans.slice(0, 9))
+})
 
 test("table terms combine the order identity and other cells in the same row", () => {
   expect(select("A003 华东 退款")).toEqual(["A003"])

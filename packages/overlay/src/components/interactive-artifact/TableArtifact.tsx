@@ -12,7 +12,12 @@ import {
 import { For, Show, createEffect, createMemo, on } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
-import { compareArtifactTableDates, createArtifactTablePresentation } from "../../services/artifact-table"
+import {
+  compareArtifactTableBooleans,
+  compareArtifactTableDates,
+  compareArtifactTableNumbers,
+  createArtifactTablePresentation,
+} from "../../services/artifact-table"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -59,30 +64,24 @@ function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "com
   const search = createMemo(() => ({ query: filter(), presentation: presentation(), columns: props.payload.columns }))
   const columns = createMemo<ColumnDef<TableRow>[]>(() => {
     const current = presentation()
-    return props.payload.columns.map((column) => ({
-      id: column.id,
-      accessorFn: (row) => row[column.id],
-      header: column.label,
-      cell: (context) => current.formatCell(context.getValue() as TableRow[string], column.dataType),
-      sortDescFirst: false,
-      ...(props.compareCells
-        ? ({
-            sortingFn: (left, right, columnID) =>
-              props.compareCells!(left.getValue(columnID), right.getValue(columnID)),
-          } satisfies Partial<ColumnDef<TableRow>>)
-        : column.dataType === "string"
-          ? ({
-              sortingFn: (left, right, columnID) =>
-                current.compareText(left.getValue(columnID), right.getValue(columnID)),
-            } satisfies Partial<ColumnDef<TableRow>>)
-          : column.dataType === "date"
-          ? ({
-              sortingFn: (left, right, columnID) =>
-                compareArtifactTableDates(left.getValue(columnID), right.getValue(columnID)),
-              sortUndefined: false,
-            } satisfies Partial<ColumnDef<TableRow>>)
-          : {}),
-    }))
+    const comparisons = {
+      string: current.compareText,
+      number: compareArtifactTableNumbers,
+      boolean: compareArtifactTableBooleans,
+      date: compareArtifactTableDates,
+    }
+    return props.payload.columns.map((column) => {
+      const compare = props.compareCells ?? comparisons[column.dataType]
+      return {
+        id: column.id,
+        accessorFn: (row) => row[column.id],
+        header: column.label,
+        cell: (context) => current.formatCell(context.getValue() as TableRow[string], column.dataType),
+        sortDescFirst: false,
+        sortingFn: (left, right, columnID) => compare(left.getValue(columnID), right.getValue(columnID)),
+        sortUndefined: props.compareCells || column.dataType === "string" ? 1 : false,
+      } satisfies ColumnDef<TableRow>
+    })
   })
   const table = createSolidTable({
     get data() {

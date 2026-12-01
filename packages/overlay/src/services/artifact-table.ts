@@ -5,6 +5,27 @@ type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
 export type ArtifactTableCell = TablePayload["rows"][number][string] | undefined
 export type ArtifactTableDataType = TablePayload["columns"][number]["dataType"]
 
+function compareParsedValues(left: number | undefined, right: number | undefined): number {
+  if (left === undefined || right === undefined) return left === undefined ? (right === undefined ? 0 : 1) : -1
+  return left === right ? 0 : left < right ? -1 : 1
+}
+
+/** Order actual numeric cells before the stable group of other source scalars. */
+export function compareArtifactTableNumbers(left: ArtifactTableCell, right: ArtifactTableCell): number {
+  return compareParsedValues(
+    typeof left === "number" && Number.isFinite(left) ? left : undefined,
+    typeof right === "number" && Number.isFinite(right) ? right : undefined,
+  )
+}
+
+/** Preserve mixed source scalars while ordering actual false before true. */
+export function compareArtifactTableBooleans(left: ArtifactTableCell, right: ArtifactTableCell): number {
+  return compareParsedValues(
+    typeof left === "boolean" ? Number(left) : undefined,
+    typeof right === "boolean" ? Number(right) : undefined,
+  )
+}
+
 function artifactTableDate(value: ArtifactTableCell): Date | undefined {
   if (value === null || value === undefined) return undefined
   const date = new Date(String(value))
@@ -15,8 +36,7 @@ function artifactTableDate(value: ArtifactTableCell): Date | undefined {
 export function compareArtifactTableDates(left: ArtifactTableCell, right: ArtifactTableCell): number {
   const a = artifactTableDate(left)
   const b = artifactTableDate(right)
-  if (!a || !b) return a ? -1 : b ? 1 : 0
-  return Math.sign(a.getTime() - b.getTime())
+  return compareParsedValues(a?.getTime(), b?.getTime())
 }
 
 export function createArtifactTablePresentation(locale: string, labels: { yes: string; no: string }) {

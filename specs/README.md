@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [声明数值与布尔列的稳定标量排序](records/2026-12/2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](records/2026-12/2026-12-02-table-string-ordering.md)
 - [glob 依赖声明单源与告警核对](records/2026-12/2026-12-02-dependency-alert-reconciliation.md)
 - [原件表格操作栏整合](records/2026-12/2026-12-02-delimited-table-embedded-controls.md)
