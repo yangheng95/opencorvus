@@ -1,0 +1,284 @@
+{
+  "status": "full original member bytes verified",
+  "members": [
+    {
+      "name": "acceptance-ui-binding.patch",
+      "bytes": 2700
+    },
+    {
+      "name": "actual-served/CommandMenuSurface-CEFuwC4_.js",
+      "bytes": 97994
+    },
+    {
+      "name": "actual-served/CommandMenuSurface-fS4FqK6x.css",
+      "bytes": 144112
+    },
+    {
+      "name": "actual-served/PdfPreview-2ScRr7KH.js",
+      "bytes": 587211
+    },
+    {
+      "name": "actual-served/en-US.json",
+      "bytes": 241657
+    },
+    {
+      "name": "actual-served/index.html",
+      "bytes": 11931
+    },
+    {
+      "name": "actual-served/main-B2TtYWzP.css",
+      "bytes": 610896
+    },
+    {
+      "name": "actual-served/main-C4sKehQI.js",
+      "bytes": 2701639
+    },
+    {
+      "name": "actual-served/pdf.worker.min-JM_PXAKn.mjs",
+      "bytes": 1008080
+    },
+    {
+      "name": "actual-served/zh-CN.json",
+      "bytes": 237154
+    },
+    {
+      "name": "baseline-browser-retirement.json",
+      "bytes": 146
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 634
+    },
+    {
+      "name": "baseline-error-facts.json",
+      "bytes": 1239
+    },
+    {
+      "name": "baseline-served-build-limit.json",
+      "bytes": 481
+    },
+    {
+      "name": "check-final-served.py",
+      "bytes": 1864
+    },
+    {
+      "name": "copied-source-text-en.txt",
+      "bytes": 319
+    },
+    {
+      "name": "copied-source-text.txt",
+      "bytes": 319
+    },
+    {
+      "name": "expected-csv-facts.json",
+      "bytes": 1008
+    },
+    {
+      "name": "final-browser-retirement.json",
+      "bytes": 136
+    },
+    {
+      "name": "final-build-join.json",
+      "bytes": 276
+    },
+    {
+      "name": "final-card-facts.json",
+      "bytes": 717
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 1073
+    },
+    {
+      "name": "final-input-originals/README.md",
+      "bytes": 2645
+    },
+    {
+      "name": "final-input-source-reference.json",
+      "bytes": 325
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 2645
+    },
+    {
+      "name": "final-model-project-after/字符集 CSV交接.md",
+      "bytes": 3993
+    },
+    {
+      "name": "final-model-project-after/字符集 CSV核对.json",
+      "bytes": 962
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 458
+    },
+    {
+      "name": "final-native-downloads/交接 #28 [原件]+%20 (1).CSV",
+      "bytes": 310
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1177
+    },
+    {
+      "name": "final-verification.json",
+      "bytes": 1628
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 2184
+    },
+    {
+      "name": "freeze-final-task.py",
+      "bytes": 7229
+    },
+    {
+      "name": "input-facts.json",
+      "bytes": 682
+    },
+    {
+      "name": "input-originals/README.md",
+      "bytes": 2645
+    },
+    {
+      "name": "input-originals/交接 #28 [原件]+%20.CSV",
+      "bytes": 310
+    },
+    {
+      "name": "input-source-reference.json",
+      "bytes": 325
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 2645
+    },
+    {
+      "name": "model-project-after/字符集 CSV交接.md",
+      "bytes": 4069
+    },
+    {
+      "name": "model-project-after/字符集 CSV核对.json",
+      "bytes": 962
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 384
+    },
+    {
+      "name": "native-downloads/交接 #28 [原件]+%20.CSV",
+      "bytes": 310
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 179
+    },
+    {
+      "name": "run419-declared-charset-table-readable-zh.jpg",
+      "bytes": 169382
+    },
+    {
+      "name": "run419-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run419-original-declared-charset-preview-zh.jpg",
+      "bytes": 156326
+    },
+    {
+      "name": "run419-read-encoding-error-and-readable-source-zh.jpg",
+      "bytes": 181152
+    },
+    {
+      "name": "run420-join.json",
+      "bytes": 156
+    },
+    {
+      "name": "run420-ordinary-read-seven-lines-zh.jpg",
+      "bytes": 172053
+    },
+    {
+      "name": "run420-original-declared-charset-modal-zh.jpg",
+      "bytes": 139838
+    },
+    {
+      "name": "run420-source-copy-english.jpg",
+      "bytes": 173003
+    },
+    {
+      "name": "run420-source-find-decoded-characters-zh.jpg",
+      "bytes": 191692
+    },
+    {
+      "name": "run420-source-go-line-seven-settled-zh.jpg",
+      "bytes": 170110
+    },
+    {
+      "name": "run420-source-go-line-seven-zh.jpg",
+      "bytes": 175505
+    },
+    {
+      "name": "run420-source-restored-chinese.jpg",
+      "bytes": 171104
+    },
+    {
+      "name": "run420-table-filter-multiline-zh.jpg",
+      "bytes": 164854
+    },
+    {
+      "name": "stream-facts-run419.json",
+      "bytes": 3278
+    },
+    {
+      "name": "stream-facts-run420.json",
+      "bytes": 3905
+    },
+    {
+      "name": "submitted-csv-prompt.txt",
+      "bytes": 249
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1176
+    },
+    {
+      "name": "verify-messages.ts",
+      "bytes": 21542
+    },
+    {
+      "name": "verify-protected.py",
+      "bytes": 2556
+    }
+  ],
+  "originalMemberBytes": 7587348,
+  "zipBytes": 3119694,
+  "excludedPrivate": [
+    "credentials",
+    "model catalog",
+    "complete messages",
+    "memory",
+    "database",
+    "canonical storage snapshots"
+  ],
+  "visualQualification": "3 baseline/7 final; Go transition explicitly excluded"
+}

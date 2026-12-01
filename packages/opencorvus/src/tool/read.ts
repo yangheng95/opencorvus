@@ -245,7 +245,7 @@ export const ReadTool = Tool.define("read", {
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,
-    }, filepath)
+    }, filepath, original?.mime)
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
     let output = [`<path>${filepath}</path>`, `<type>file</type>`, "<content>"].join("\n")

@@ -89,3 +89,53 @@ for (const endian of ["LE", "BE"] as const) {
     expect(await readTextFilePage(file, {})).toMatchObject({ raw: [text], lines: 1, totalLines: 1 })
   })
 }
+
+
+for (const { mime, bytes, expected } of [
+  { mime: 'Text/CSV; CHARSET="windows-1252"; header=present', bytes: Buffer.concat([Buffer.from("heading\r\nCaf"), Buffer.from([0xe9, 0x20, 0x80]), Buffer.from("\r\n")]), expected: "heading\r\nCafé €\r\n" },
+  { mime: "text/csv; charset=gb18030", bytes: Buffer.concat([Buffer.from("heading\r\n"), Buffer.from([0xd6, 0xd0, 0xce, 0xc4]), Buffer.from("\r\n")]), expected: "heading\r\n中文\r\n" },
+  { mime: "text/csv; charset=utf-16be", bytes: Buffer.from("heading\r\n中文\r\n", "utf16le").swap16(), expected: "heading\r\n中文\r\n" },
+]) {
+  test(`declared ${mime} retains complete incremental characters and exact text pages`, () => {
+    const decode = createTextFileDecoder("declared.csv", { mime })
+    let text = ""
+    for (const byte of bytes) text += decode(Uint8Array.of(byte), true)
+    text += decode()
+    expect(text).toBe(expected)
+    expect(readTextFilePageContent(bytes, { offset: 2, limit: 1 }, "declared.csv", mime)).toMatchObject({
+      raw: [expected.split("\r\n")[1]], offset: 2, lines: 1, totalLines: 2, lastReadLine: 2,
+    })
+  })
+}
+
+test("declared source decoding preserves original BOM precedence and exact encoded NUL offsets", () => {
+  const bomText = "\ufeffA�😀\r\n中文\r\n"
+  const bytes = Buffer.from(bomText, "utf16le")
+  expect(readTextFilePageContent(bytes, {}, "bom.csv", "text/csv; charset=x-owned-unsupported").raw).toEqual(["\ufeffA�😀", "中文"])
+  const prefix = Buffer.from("first\r\n" + "x".repeat(70000), "utf16le")
+  const nul = Buffer.concat([prefix, Buffer.from([0, 0]), Buffer.from("尾", "utf16le")])
+  let failure: unknown
+  try { readTextFilePageContent(nul, { limit: 1 }, "original.csv", "text/csv; charset=utf-16le") } catch (error) { failure = error }
+  expect(failure).toMatchObject({ name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: prefix.length })
+})
+
+test("declared charset errors validate the complete original beyond the requested page", () => {
+  const prefix = Buffer.concat([Buffer.from("first\r\n"), Buffer.from([0xd6, 0xd0]), Buffer.from("x".repeat(70000))])
+  for (const [bytes, mime, encoding] of [
+    [Buffer.from("plain"), "text/csv; charset=x-owned-unsupported", "x-owned-unsupported"],
+    [Buffer.concat([prefix, Buffer.from([0x81])]), "text/csv; charset=gb18030", "gb18030"],
+  ] as const) {
+    let failure: unknown
+    try { readTextFilePageContent(bytes, { limit: 1 }, "declared.csv", mime) } catch (error) { failure = error }
+    expect(failure).toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding })
+  }
+})
+
+test("declared single-byte source pages continue at the actual decoded column", () => {
+  const prefix = "x".repeat(1999), mime = "text/csv; charset=windows-1252"
+  const bytes = Buffer.concat([Buffer.from(prefix), Buffer.from([0xe9, 0x80]), Buffer.from("tail")])
+  const first = readTextFilePageContent(bytes, {}, "long.csv", mime)
+  expect(first).toMatchObject({ raw: [prefix + "é"], nextOffset: 1, nextColumn: 2001, lineContinues: true })
+  const next = readTextFilePageContent(bytes, { offset: first.nextOffset, column: first.nextColumn }, "long.csv", mime)
+  expect(next).toMatchObject({ raw: ["€tail"], lastReadColumn: 2005, totalLines: 1, lineContinues: false })
+})

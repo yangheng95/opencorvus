@@ -1225,6 +1225,9 @@ Read 读取规范附件时沿用其完整首发 `mime`；大小写与参数只�
 `baseMediaType` 分类时归一，不按物理后缀重新声明。Office、显式原件快照及
 图片/PDF 读取共用当前执行项目的唯一 AttachmentStore writer 和已授权文件读取；
 图片/PDF 直接返回规范附件，保留原 bytes、显示名称与媒体声明。
+规范附件的 Read 文本页将原声明 `mime` 交给同一严格 decoder：使用原 BOM、
+声明 charset、UTF-8 默认的现有 util 策略；原字节仍用于 FileTime 读取事实和快照。
+全原件字节准入与错误偏移、UTF-16 padding、分页和 UTF-8 修改来源合同保持。
 规范 URL 解析和命名动作构造/解析由 transport-protocol 唯一拥有；下载动作不是
 另一份存储身份，也不参与图片/规范附件预览判定。
 

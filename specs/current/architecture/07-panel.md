@@ -372,15 +372,18 @@ streamed supporting files share its fatal decoder, retain original BOMs, validat
 through the final flush and explicitly settle source/decoder/readline errors and
 closure. Invalid encoding uses the existing TextDecodingError and
 INVALID_TEXT_ENCODING contract; a literal U+FFFD remains valid original text.
-Page limits never exempt later bytes from validation. Other attachment charset
-selection and binary readers keep their separate declared contracts. A shared
-util BOM detector selects explicit UTF-8 or UTF-16LE/BE; unmarked model-tool
-sources use UTF-8. At most three prefix bytes are buffered across chunks. The
+Page limits never exempt later bytes from validation. Canonical Read passes its
+original media declaration to the same strict page decoder. The shared util
+textEncoding policy selects explicit UTF-8 or UTF-16LE/BE BOM first, then a
+declared charset, then UTF-8. Ordinary local, codebase and Skill sources have no
+media declaration and retain their strict BOM/UTF-8 contract. Binary readers keep
+their declared contracts. At most three prefix bytes are buffered across chunks. The
 same native decoder/error wrapper serves complete and incremental util reads;
 fixed UTF-8 mutation sources do not select an encoding from their BOM.
 The same text-file admission checks every actual source chunk for U+0000,
 including content after the first 4096 source bytes and outside the page. It owns
-the single binary-extension list and the existing UTF-8 first-4096-byte control ratio;
+the single binary-extension list and the existing first-4096-source-byte control ratio
+for UTF-8 and other supported ASCII-compatible encodings;
 streamed Skill reads classify the actual stream rather than a second pre-read.
 BinaryTextFileError / BINARY_TEXT_FILE reports extension, NUL (with zero-based
 source byte offset), or control admission, separately from invalid encoding.
@@ -399,8 +402,9 @@ later bytes; only complete prefix characters are displayed, and the truncation
 notice counts all undisplayed original bytes using the selected source encoding
 and the common original BOM length. The initial Unicode BOM is omitted
 from this tool's display as before, while file pages retain their BOM. Invalid
-encoding returns its explicit attachment-read error. Declared-charset Provider
-attachment replay retains its separate contract. Task image/PDF/ZIP signature guidance and specialized media paths keep
+encoding returns its explicit attachment-read error. Canonical Read and Provider
+attachment replay share the declared-charset selection policy while preserving
+their own output bounds. Task image/PDF/ZIP signature guidance and specialized media paths keep
 their roles. Literal backslash escapes, numeric zero and the word NUL are original
 text; the host neither strips control bytes nor invents replacement file content.
 

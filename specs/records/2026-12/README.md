@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [声明字符集原件阅读能力](2026-12-02-declared-charset-original-reading.md)
 - [通用媒体 TSV 原件阅读与快照调查](2026-12-02-generic-tsv-original-reading.md)
 - [JPEG 原件图片复制能力调查](2026-12-02-jpeg-image-copy.md)
 - [PNG 原件读图与业务核对调查](2026-12-02-image-reconciliation.md)

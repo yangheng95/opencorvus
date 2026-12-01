@@ -131,3 +131,13 @@ describe("shared original encoding facts and incremental decoder", () => {
     expect(decodeText(Uint8Array.from([0x41, 0xff]), undefined, { fatal: false, ignoreBOM: true })).toBe("A�")
   })
 })
+
+
+test("declared CSV charset preserves each source-byte prefix and its original separators", () => {
+  const bytes = Uint8Array.from([0x43, 0x61, 0x66, 0xe9, 0x2c, 0x80, 0x0d, 0x0a])
+  const original = "Café,€\r\n", mime = 'Text/CSV; header=present; CHARSET="windows-1252"'
+  for (let maxBytes = 0; maxBytes <= bytes.length; maxBytes++) {
+    expect(decodeText(bytes, mime, { maxBytes })).toBe(original.slice(0, maxBytes))
+  }
+  expect(decodeText(bytes, mime)).toBe(original)
+})

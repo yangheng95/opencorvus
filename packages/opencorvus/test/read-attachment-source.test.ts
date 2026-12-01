@@ -373,3 +373,41 @@ test("ordinary local snapshots retain the file name, inferred media and complete
     expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime: source.mime })).toEqual({ reference: source, bytes })
   } })
 }, 30_000)
+
+
+for (const { mime, bytes, content } of [
+  { mime: 'Text/CSV; CHARSET="windows-1252"; header=present', bytes: Buffer.concat([Buffer.from("heading\r\nCaf"), Buffer.from([0xe9, 0x20, 0x80]), Buffer.from("\r\n")]), content: "heading\nCafé €" },
+  { mime: "text/csv; charset=gb18030", bytes: Buffer.concat([Buffer.from("heading\r\n"), Buffer.from([0xd6, 0xd0, 0xce, 0xc4]), Buffer.from("\r\n")]), content: "heading\n中文" },
+  { mime: "text/csv; charset=utf-16be", bytes: Buffer.from("heading\r\n中文\r\n", "utf16le").swap16(), content: "heading\n中文" },
+]) {
+  test(`canonical ${mime} reads use the declared original encoding through every locator`, async () => {
+    await using project = await memoryProject("declared-charset-attachment-read")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await AttachmentStore.write(Instance.project.id, bytes, mime, "声明字符集原件.CSV")
+      const located = AttachmentStore.nameFromUrl(source.url)!, absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+      const metadata = await fs.readFile(absolute + ".metadata.json"), reader = await ReadTool.init(), ctx = await context()
+      for (const filePath of [source.url, `attachment:${located.name}`, `attachment://${located.name}`, absolute, path.relative(project.path, absolute)]) {
+        const result = await reader.execute({ filePath }, ctx)
+        expect(result.metadata).toMatchObject({ preview: content, readType: "text", offset: 1, lines: 2, totalLines: 2, truncated: false })
+        expect(result.output).toContain("1: " + content.replace("\n", "\n2: "))
+        expect(result.sources![0]).toMatchObject({ origin: "attachment", title: source.filename, snippet: content })
+      }
+      const snapshot = await reader.execute({ filePath: source.url, asAttachment: true }, ctx)
+      expect(snapshot.metadata.source).toEqual(source)
+      expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime })).toEqual({ reference: source, bytes })
+      expect(await fs.readFile(absolute + ".metadata.json")).toEqual(metadata)
+    } })
+  }, 30_000)
+}
+
+test("an ordinary undeclared local source keeps its explicit UTF-8 error and original bytes", async () => {
+  await using project = await memoryProject("undeclared-local-charset")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from([0x43, 0x61, 0x66, 0xe9]), filePath = path.join(project.path, "undeclared.csv")
+    await fs.writeFile(filePath, bytes)
+    await expect((await ReadTool.init()).execute({ filePath }, await context())).rejects.toMatchObject({
+      name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8",
+    })
+    expect(await fs.readFile(filePath)).toEqual(bytes)
+  } })
+}, 30_000)

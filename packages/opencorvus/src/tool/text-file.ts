@@ -3,7 +3,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { Readable } from "node:stream"
 import { finished } from "node:stream/promises"
-import { createTextDecoder, detectTextBOM } from "@opencorvus-ai/util/text-decoding"
+import { createTextDecoder, textEncoding } from "@opencorvus-ai/util/text-decoding"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
@@ -105,7 +105,7 @@ function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
   guard.finish()
 }
 
-export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean } = {}) {
+export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean; mime?: string } = {}) {
   let prefix = new Uint8Array(0)
   let guard: ReturnType<typeof textFileByteGuard>
   let decoder: ReturnType<typeof createTextDecoder> | undefined
@@ -125,9 +125,11 @@ export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: 
     prefix = head
     const rest = input.subarray(taken)
     if (prefix.length < 3 && stream) return ""
-    const encoding = detectTextBOM(prefix)?.encoding ?? "utf-8"
-    guard = textFileByteGuard(filepath, encoding)
-    decoder = createTextDecoder(encoding, { ignoreBOM: options.ignoreBOM ?? true })
+    decoder = createTextDecoder(textEncoding(prefix, options.mime), { ignoreBOM: options.ignoreBOM ?? true })
+    // UTF-16 padding is admitted as code units; other supported encodings use
+    // the existing original-byte admission and source byte offsets.
+    guard = textFileByteGuard(filepath,
+      decoder.encoding === "utf-16le" || decoder.encoding === "utf-16be" ? decoder.encoding : "utf-8")
     const first = consume(prefix, rest.length > 0 || stream)
     prefix = new Uint8Array(0)
     return first + (rest.length > 0 ? consume(rest, stream) : "")
@@ -246,10 +248,11 @@ export function readTextFilePageContent(
   content: string | Uint8Array,
   input: TextFilePageInput,
   filepath?: string,
+  mime?: string,
 ): TextFilePage {
   const page = textFilePageCollector(input)
   if (typeof content === "string") assertTextFileBytes(Buffer.from(content, "utf8"), filepath)
-  const text = typeof content === "string" ? content : createTextFileDecoder(filepath)(content)
+  const text = typeof content === "string" ? content : createTextFileDecoder(filepath, { mime })(content)
   const lines = text.length === 0 ? [] : text.split(/\r\n|[\r\n]/)
   if (/[\r\n]$/.test(text)) lines.pop()
   for (const line of lines) page.add(line)

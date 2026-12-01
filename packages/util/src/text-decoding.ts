@@ -18,7 +18,12 @@ export function decodeText(
   mime?: string,
   options: { maxBytes?: number; fatal?: boolean; ignoreBOM?: boolean } = {},
 ): string {
-  return decodeBytes(bytes, detectTextBOM(bytes)?.encoding ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8", options)
+  return decodeBytes(bytes, textEncoding(bytes, mime), options)
+}
+
+/** Select the original BOM, declared charset, or UTF-8 without guessing. */
+export function textEncoding(bytes: Uint8Array, mime?: string): string {
+  return detectTextBOM(bytes)?.encoding ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8"
 }
 
 /** Identify only an explicit Unicode byte-order mark in the original prefix. */
