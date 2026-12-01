@@ -1,0 +1,34 @@
+{
+  "version": "0.1.58",
+  "source": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+  "reviewedAt": "2026-12-01T18:20:48.251479+00:00",
+  "preparationCommits": [
+    "12efb7cf8e14d24f6874a7e83613a13a09147b3d",
+    "a4bb39f28fbc592f1bf4b2115d7a22fc0f72de52"
+  ],
+  "includedAuthorizedPeerCommits": [
+    {
+      "commit": "5be9c735e2eabf731dde522aa4e7f3b8798174e2",
+      "scope": "Shared JSON Lines/NDJSON original text policy; same bytes used by local qualification; real-task and final visual evidence reviewed; earlier clipboard anomaly retained as unresolved in changelog"
+    },
+    {
+      "commit": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+      "scope": "Single recognized-format declaration adds ndjson; source identity/range parser and click routing unchanged; real bilingual line-9 screenshots and owner retirement reviewed",
+      "supplementalCheck": {
+        "command": "bun run --cwd packages/overlay test:unit test/file-reference.test.ts",
+        "passed": 58,
+        "failed": 0,
+        "assertions": 89,
+        "exitCode": 0,
+        "evidence": "Observed fresh command output in this release task; pure path/range data mappings, not UI automation"
+      }
+    }
+  ],
+  "historicalNotes": {
+    "previousEntries": 93,
+    "currentEntries": 94,
+    "allPriorEntriesExactlyRetained": true
+  },
+  "freezePolicy": "Do not chase subsequent peer changes; canonical clean-source native compilation is independent qualification",
+  "initialPush": "All hooks passed; concurrent authorized peer pushed identical source, causing the first remote-ref race rejection. Fetched/merged upstream normally, reviewed the empty outgoing set and repeated normal push; all hooks passed and Git reported Everything up-to-date."
+}

@@ -132,7 +132,7 @@
     "koffi": "3.3.2",
     "luxon": "catalog:",
     "mime-types": "3.0.2",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.8",
     "node-screenshots": "0.2.8",
     "open": "10.1.2",
     "opencode-poe-auth": "0.0.1",

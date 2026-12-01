@@ -30,6 +30,7 @@
 - Windows 命令保留 MSYS 和 WSL 各自的程序参数、原始作用域及标准流编码，普通与有准入步骤的任务共用真实进程监督路径。
 - 修复 SVG 及已有图片附件呈现、相对和自定义文件链接、粘贴搜索/替换值后首次定位，以及对话离线包中同一字节的多个交付名称。
 - 将 glob 更新至 14.0.6、cross-spawn 更新至 7.1.0，分别修复忽略规则展开开销及 Windows 批处理参数注入问题（[GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c)、[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)）。
+- 将 minimatch 更新至 11.0.8、ws 更新至 8.23.0，修复长通配模式编译开销、文件名字面转义和恶意 Ping 引起的自动回应队列内存耗尽（[模式合并](https://github.com/advisories/GHSA-cf2h-pxjq-68xw)、[字面转义](https://github.com/advisories/GHSA-c859-jr93-m5j4)、[回应队列](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)）。
 - 修正恢复、错误、Office 与数据库测试夹具的当前合同；缩短隔离测试临时路径，避免 Linux 原生文档检查中的浏览器套接字超限。没有可运行 WSL 发行版的主机明确跳过对应专用测试。
 - 原生办公资格检查失败时保留自有原件、审阅图、收据与日志，便于核对失败现场。
 - 结构化工具图片与文本结果首次发布时保留明确的原文件名；已保存的匿名原件身份保持原记录。
@@ -68,6 +69,7 @@
 - Preserve the distinct MSYS and WSL command-argument protocols, original program scope and stream encoding on Windows. Ordinary and admission-controlled tasks share the actual supervised process path.
 - Correct SVG and stored-image attachment rendering, relative and custom file links, first navigation after pasting search/replacement values, and multiple delivery names for identical bytes in offline conversation bundles.
 - Update glob to 14.0.6 and cross-spawn to 7.1.0 to address amplified ignore-pattern processing and Windows batch argument injection respectively ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
+- Update minimatch to 11.0.8 and ws to 8.23.0, fixing expensive long-pattern compilation, literal-filename escaping and memory exhaustion from queued automatic Ping responses ([pattern merging](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), [literal escaping](https://github.com/advisories/GHSA-c859-jr93-m5j4), [response queues](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
 - Align recovery, error, Office and database fixtures with current contracts. Shorten isolated test temporary paths to fit Linux browser sockets during native document checks. Hosts without a runnable WSL distribution explicitly skip its dedicated tests.
 - Retain owned originals, review images, receipts and logs when native Office qualification fails so the failure can be investigated.
 - Preserve explicit filenames when structured image and text tool results are first published. Existing anonymous originals retain their saved identities.

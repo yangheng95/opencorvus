@@ -176,7 +176,7 @@
     "js-yaml": "4.3.2",
     "katex": "0.18.11",
     "linkify-it": "6.1.0",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.8",
     "nanoid": "5.1.16",
     "postcss": "8.5.23",
     "postcss-selector-parser": "7.1.6",
@@ -191,6 +191,7 @@
     "tedious": "20.3.7",
     "toml": "5.0.1",
     "undici": "6.29.1",
+    "ws": "8.23.0",
     "zod": "4.6.6"
   },
   "patchedDependencies": {

@@ -1,0 +1,170 @@
+{
+  "version": "0.1.58",
+  "verifiedAt": "2026-12-01T20:44:36.189310+00:00",
+  "trigger": {
+    "runID": 46738487493,
+    "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+    "auditJobID": 142969846743,
+    "conclusion": "failure",
+    "advisories": [
+      "GHSA-cf2h-pxjq-68xw",
+      "GHSA-c859-jr93-m5j4",
+      "GHSA-37g9-w4hg-h9qr"
+    ]
+  },
+  "dependencyChanges": {
+    "minimatch": "11.0.1 -> 11.0.8",
+    "ws": "8.21.0 -> 8.23.0",
+    "requiredTransitive": "@isaacs/nonrecursive-glob-match 1.0.3 -> 1.1.0 required by current minimatch",
+    "installerDeduplication": "Removed redundant @astrojs/solid-js/vite-plugin-solid 2.11.17 entry; existing shared version remains 2.11.17, no additional plugin version update"
+  },
+  "baseline": {
+    "command": "bun run --cwd packages/opencorvus test ../../script/release-dependency-contract.test.ts",
+    "exitCode": 1,
+    "passed": 0,
+    "failed": 4,
+    "physicalAndOutputSettled": true,
+    "finding": "Old escaping returns wider/empty literal sets; finite Node long-pattern and socket contracts exceed their 8s helper budget. Final files moved to existing backend test/fixture collection with only module-relative paths adjusted."
+  },
+  "focused": {
+    "finalTest": "test/dependency-pattern-socket.test.ts",
+    "passed": 4,
+    "assertions": 8,
+    "nodePatternMs": 174.43,
+    "nodeSocketMs": 229.61,
+    "actualOutputs": {
+      "pattern": {
+        "segments": 32000,
+        "matched": true
+      },
+      "socket": {
+        "echo": "原始 WebSocket message",
+        "pong": "heartbeat",
+        "overflow": {
+          "client": 1006,
+          "server": 1006
+        }
+      }
+    }
+  },
+  "related": {
+    "globAndDependencyTestsPassed": 11,
+    "assertions": 28,
+    "scope": "Real filesystem glob, archive/retirement, streamed HTTP/proxy and dependency value/error contracts"
+  },
+  "searchCode": {
+    "passed": 35,
+    "assertions": 39,
+    "record": [
+      {
+        "command": [
+          "bun",
+          "run",
+          "--cwd",
+          "packages/opencorvus",
+          "test",
+          "test/tool/search-code-bounded-execution.test.ts"
+        ],
+        "exitCode": 0,
+        "seconds": 94.75,
+        "log": "security-search-0.log"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "command": [
+        "bun",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "exitCode": 0,
+      "seconds": 0.89,
+      "log": "security-checks-0.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "typecheck"
+      ],
+      "exitCode": 0,
+      "seconds": 72.15,
+      "log": "security-checks-1.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "version:check"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "security-checks-2.log"
+    },
+    {
+      "command": [
+        "bun",
+        ".scratch/release-0.1.58/notes-working.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 0.23,
+      "log": "security-checks-3.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "docs:check"
+      ],
+      "exitCode": 0,
+      "seconds": 7.58,
+      "log": "security-checks-4.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "check:architecture-index"
+      ],
+      "exitCode": 0,
+      "seconds": 0.89,
+      "log": "security-checks-5.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "build"
+      ],
+      "exitCode": 0,
+      "seconds": 81.47,
+      "log": "security-checks-6.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/web",
+        "build"
+      ],
+      "exitCode": 0,
+      "seconds": 51.2,
+      "log": "security-checks-7.log"
+    }
+  ],
+  "additionalBackendTypes": {
+    "command": "bun run --cwd packages/opencorvus typecheck",
+    "exitCode": 0,
+    "reason": "Rechecked after moving regression into the existing backend CI collection"
+  },
+  "audit": {
+    "command": "bun audit --json",
+    "exitCode": 0,
+    "result": {}
+  },
+  "scope": "Local actual dependency behavior, not remote channel credentials or model acceptance. New-source CI and canonical native packages remain independent release evidence."
+}
