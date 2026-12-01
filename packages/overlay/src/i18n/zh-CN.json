@@ -2775,6 +2775,8 @@
   "file_editor.view": "文件视图",
   "file_editor.view_source": "源码",
   "file_editor.view_preview": "预览",
+  "file_editor.contents": "目录",
+  "file_editor.contents_named": "{{name}}的文档目录",
   "file_editor.preview_draft_hint": "预览包含尚未保存的编辑。",
   "file_editor.binary": "此文件不能在 Overlay 中编辑",
   "file_editor.binary_download_hint": "下载此文件，在其他应用中打开。",

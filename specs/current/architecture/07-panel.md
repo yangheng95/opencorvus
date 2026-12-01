@@ -4064,6 +4064,17 @@ A matching heading scrolls into view and receives programmatic keyboard focus.
 Unknown, malformed or not-yet-rendered targets retain the current link and do
 not change the application's URL fragment or create deferred navigation work.
 Headings have no global page IDs, and worker caches contain no section counters.
+The project Markdown Preview exposes a Contents control in its existing view
+toolbar. After that owner's accepted rendering completes, its optional navigation
+contract publishes the actual readable headings, original levels and the same
+ordered fragment sequence used by authored links. The bounded, separately scrolling
+contents region retains duplicate headings and original text; choosing an entry
+uses that owner's current reveal action and focuses the actual heading. Escape
+within the region closes it and restores its own control. Source switches,
+rendering changes and owner disposal retire that navigation; callbacks verify
+their current text and connected owner before revealing. The workbench also checks
+its accepted file and API authority. Source reading positions, external links and
+other static or streamed Markdown owners keep their existing entry points.
 An explicit local Markdown file link with a section fragment opens the file through
 the same workbench admission as other file links. The current file reveal consumes
 the fragment once its Preview owner has rendered, using the same heading sequence

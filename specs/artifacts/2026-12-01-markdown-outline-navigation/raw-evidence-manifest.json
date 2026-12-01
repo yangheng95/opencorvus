@@ -1,0 +1,223 @@
+{
+  "format": "safe explicit allowlist, complete original bytes; no mutable source digests",
+  "rawOriginalBytes": 4480677,
+  "members": [
+    {
+      "name": "actual-served-build.json",
+      "bytes": 1326
+    },
+    {
+      "name": "browser-retirement.json",
+      "bytes": 1550
+    },
+    {
+      "name": "baseline-desktop.json",
+      "bytes": 295
+    },
+    {
+      "name": "candidate403-desktop.json",
+      "bytes": 784
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 176
+    },
+    {
+      "name": "final-desktop-observations.json",
+      "bytes": 1366
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1308
+    },
+    {
+      "name": "expected-handoff-facts.json",
+      "bytes": 959
+    },
+    {
+      "name": "model-output-facts.json",
+      "bytes": 845
+    },
+    {
+      "name": "task-facts.json",
+      "bytes": 1797
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 238
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 392
+    },
+    {
+      "name": "runtime-retirement.json",
+      "bytes": 2103
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 3345
+    },
+    {
+      "name": "post-push-message-reader.json",
+      "bytes": 7893
+    },
+    {
+      "name": "submitted-document-prompt.txt",
+      "bytes": 389
+    },
+    {
+      "name": "prepare-input.py",
+      "bytes": 6999
+    },
+    {
+      "name": "check-model-output.py",
+      "bytes": 2734
+    },
+    {
+      "name": "stream-facts-run402.json",
+      "bytes": 3278
+    },
+    {
+      "name": "stream-facts-run403.json",
+      "bytes": 977
+    },
+    {
+      "name": "stream-facts-run404.json",
+      "bytes": 977
+    },
+    {
+      "name": "run402-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run403-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run404-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "run402-baseline-markdown-no-outline-zh.jpg",
+      "bytes": 230860
+    },
+    {
+      "name": "run403-current-headingless-document-zh.jpg",
+      "bytes": 198086
+    },
+    {
+      "name": "run403-empty-heading-unresolved-region-name-zh.jpg",
+      "bytes": 197270
+    },
+    {
+      "name": "run403-first-duplicate-section-zh.jpg",
+      "bytes": 285691
+    },
+    {
+      "name": "run403-original-fragment-final-section-zh.jpg",
+      "bytes": 298330
+    },
+    {
+      "name": "run403-original-outline-twelve-headings-zh.jpg",
+      "bytes": 268136
+    },
+    {
+      "name": "run403-preview-reading-position-restored-zh.jpg",
+      "bytes": 296226
+    },
+    {
+      "name": "run403-second-duplicate-section-zh.jpg",
+      "bytes": 273293
+    },
+    {
+      "name": "run403-setext-and-code-content-zh.jpg",
+      "bytes": 273807
+    },
+    {
+      "name": "run404-empty-heading-full-name-zh.jpg",
+      "bytes": 197133
+    },
+    {
+      "name": "run404-headingless-current-document-zh.jpg",
+      "bytes": 197947
+    },
+    {
+      "name": "run404-original-outline-full-name-zh.jpg",
+      "bytes": 268041
+    },
+    {
+      "name": "run404-outline-original-labels-en.jpg",
+      "bytes": 271956
+    },
+    {
+      "name": "run404-report-cross-document-fragment-en.jpg",
+      "bytes": 296999
+    },
+    {
+      "name": "run404-restored-chinese-final-outline.jpg",
+      "bytes": 283372
+    },
+    {
+      "name": "run404-second-duplicate-context-zh.jpg",
+      "bytes": 273231
+    },
+    {
+      "name": "run404-source-preview-position-en.jpg",
+      "bytes": 297013
+    },
+    {
+      "name": "document-inputs/README.md",
+      "bytes": 1125
+    },
+    {
+      "name": "document-inputs/交接 #11 [手册]+%20.md",
+      "bytes": 8424
+    },
+    {
+      "name": "document-inputs/无标题 [对照].md",
+      "bytes": 117
+    },
+    {
+      "name": "document-inputs/空标题 [对照].md",
+      "bytes": 80
+    },
+    {
+      "name": "model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "model-project-after/README.md",
+      "bytes": 1125
+    },
+    {
+      "name": "model-project-after/交接 #11 [手册]+%20.md",
+      "bytes": 8424
+    },
+    {
+      "name": "model-project-after/导航 说明.md",
+      "bytes": 4519
+    },
+    {
+      "name": "model-project-after/无标题 [对照].md",
+      "bytes": 117
+    },
+    {
+      "name": "model-project-after/空标题 [对照].md",
+      "bytes": 80
+    },
+    {
+      "name": "model-project-after/章节 核对.json",
+      "bytes": 735
+    },
+    {
+      "name": "native-downloads/交接 #11 [手册]+%20.md",
+      "bytes": 8424
+    }
+  ],
+  "excluded": "credentials/catalog copies, databases, full private conversation/memory and canonical memory blobs remain private scratch"
+}

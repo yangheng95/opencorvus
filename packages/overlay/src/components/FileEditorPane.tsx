@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, lazy, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -46,7 +46,7 @@ import { bytesToArrayBuffer } from "../utils/binary"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { restoreFileDocumentPosition } from "../utils/file-reference"
 import { extToLang } from "../utils/markdown"
-import { StaticTextPart, type MarkdownRenderedHandler } from "./TextPart"
+import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler } from "./TextPart"
 import type { CodeEditorNavigation } from "./ui/CodeEditor"
 import { Icon } from "./ui/Icon"
 // CodeMirror and its Lezer grammars are only needed once a file is actually
@@ -229,6 +229,10 @@ export function FileEditorPane(props: {
   let downloadController: AbortController | undefined
   let draftCopyDialog: AbortController | undefined
   const [markdownPreview, setMarkdownPreview] = createSignal<HTMLElement>()
+  const [markdownNavigation, setMarkdownNavigation] = createSignal<MarkdownNavigation>()
+  const [markdownOutlineOpen, setMarkdownOutlineOpen] = createSignal(false)
+  const markdownOutlineID = createUniqueId()
+  let markdownOutlineTrigger: HTMLButtonElement | undefined
   const [linkedSectionMiss, setLinkedSectionMiss] = createSignal<{ revision: number; text: string }>()
   const [imagePreviewTrigger, setImagePreviewTrigger] = createSignal<HTMLButtonElement>()
   const [pdfNavigation, setPdfNavigation] = createSignal<HTMLDivElement>()
@@ -432,6 +436,9 @@ export function FileEditorPane(props: {
     const miss = linkedSectionMiss()
     return miss?.revision === fileEditorRevealRevision() && miss.text === draft()
   }
+  createEffect(() => {
+    if (!previewVisible() || !markdownNavigation()) setMarkdownOutlineOpen(false)
+  })
   createEffect(() => {
     fileEditorRevealRevision()
     if (previewFocusTarget() && resourceReady() && !fileEditorReserved()) revealPreview.schedule()
@@ -1221,7 +1228,35 @@ export function FileEditorPane(props: {
               ]}
               onChange={switchTextView}
             />
+            <Show when={previewVisible()}>
+              <Button ref={markdownOutlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
+                disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
+                aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
+                onClick={() => setMarkdownOutlineOpen(!markdownOutlineOpen())}>
+                {t("file_editor.contents")}
+              </Button>
+            </Show>
           </div>
+        </Show>
+        <Show when={previewVisible() && markdownOutlineOpen() && markdownNavigation()}>
+          {(navigation) => <nav id={markdownOutlineID} class="file-editor-markdown-outline"
+            aria-label={t("file_editor.contents_named", { name: fileTitleLabel() })}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.isComposing) return
+              event.preventDefault()
+              event.stopPropagation()
+              setMarkdownOutlineOpen(false)
+              markdownOutlineTrigger?.focus({ preventScroll: true })
+            }}>
+            <ol><For each={navigation().sections}>{(section) => <li data-depth={section.depth}>
+              <Button type="button" variant="ghost" size="sm" tone="neutral" class="file-editor-markdown-outline-link"
+                onClick={() => {
+                  const preview = markdownPreview()
+                  if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation())
+                    navigation().revealSection(encodeURIComponent(section.fragment))
+                }}>{section.label.trim() ? section.label : t("artifact.file.outline_untitled")}</Button>
+            </li>}</For></ol>
+          </nav>}
         </Show>
         <Show when={pendingDiskUpdate() && content() && resourceReady() && !needsDiskComparison()}>
           <Feedback
@@ -1354,7 +1389,8 @@ export function FileEditorPane(props: {
                       tabIndex={0}
                       aria-label={`${fileTitleLabel()} · ${t("file_editor.view_preview")}`}
                     >
-                      <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()} />
+                      <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
+                        onNavigationReady={setMarkdownNavigation} />
                     </section>
                   </Show>
                 </Match>

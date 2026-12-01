@@ -2776,6 +2776,8 @@
   "file_editor.view": "File view",
   "file_editor.view_source": "Source",
   "file_editor.view_preview": "Preview",
+  "file_editor.contents": "Contents",
+  "file_editor.contents_named": "Document contents of {{name}}",
   "file_editor.preview_draft_hint": "Preview includes your unsaved edits.",
   "file_editor.binary": "This file is not editable in the overlay",
   "file_editor.binary_download_hint": "Download this file to open it in another app.",

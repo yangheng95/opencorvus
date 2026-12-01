@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
-import { createEffect, For, Show, type JSX } from "solid-js"
+import { createEffect, For, onCleanup, Show, type JSX } from "solid-js"
 import { t } from "../utils/i18n"
-import { markdownSectionIndex } from "../utils/markdown-section"
+import { markdownSectionIndex, markdownSections } from "../utils/markdown-section"
 import { createStreamingTextPartModel } from "./text-part-model"
 import { MarkdownBlock, type MarkdownImageReader } from "./MarkdownDocumentImages"
 
@@ -17,9 +17,13 @@ function headingLabel(node: Node): string {
   return Array.from(node.childNodes, headingLabel).join("")
 }
 
-function revealMarkdownSection(owner: HTMLElement, fragment: string, moveFocus = true): boolean {
-  const headings = Array.from(owner.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
+function markdownHeadings(owner: HTMLElement): HTMLElement[] {
+  return Array.from(owner.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
     .filter((heading) => heading.closest("[data-markdown-owner]") === owner)
+}
+
+function revealMarkdownSection(owner: HTMLElement, fragment: string, moveFocus = true): boolean {
+  const headings = markdownHeadings(owner)
   const index = markdownSectionIndex(headings.map(headingLabel), fragment)
   if (index === undefined) return false
   if (moveFocus) {
@@ -33,6 +37,11 @@ function revealMarkdownSection(owner: HTMLElement, fragment: string, moveFocus =
 export type MarkdownRenderedHandler = (
   revealSection: (fragment: string, moveFocus: boolean) => "found" | "missing" | "render-failed",
 ) => void
+
+export interface MarkdownNavigation {
+  sections: readonly { label: string; fragment: string; depth: number }[]
+  revealSection: (fragment: string) => boolean
+}
 
 /** Worker-backed Markdown formats every accepted token, including a growing tail.
  * DOM insertion is spread across frames for both streaming and loaded text. */
@@ -48,9 +57,31 @@ export function StreamingMarkdownPart(props: {
   trailing?: JSX.Element
   images?: MarkdownImageReader
   onRendered?: MarkdownRenderedHandler
+  onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
 }) {
   const { frozenHtml, pending, error } = createStreamingTextPartModel(props)
   let owner!: HTMLDivElement
+
+  createEffect(() => {
+    const publish = props.onNavigationReady
+    if (!publish) return
+    const text = props.text
+    frozenHtml()
+    publish(undefined)
+    let current = true
+    onCleanup(() => { current = false; publish(undefined) })
+    if (pending() || error()) return
+    queueMicrotask(() => {
+      if (!current || !owner.isConnected || pending() || error() || props.text !== text || props.onNavigationReady !== publish) return
+      const headings = markdownHeadings(owner)
+      const sections = markdownSections(headings.map(headingLabel))
+      publish({
+        sections: sections.map((section, index) => ({ ...section, depth: Number(headings[index]!.tagName.slice(1)) })),
+        revealSection: (fragment) => current && owner.isConnected && !pending() && !error() && props.text === text &&
+          revealMarkdownSection(owner, fragment),
+      })
+    })
+  })
 
   createEffect(() => {
     const onRendered = props.onRendered
@@ -108,6 +139,8 @@ export function StreamingMarkdownPart(props: {
 }
 
 /** Static documents share the same asynchronous renderer as streamed prose. */
-export function StaticTextPart(props: { text: string; images?: MarkdownImageReader; onRendered?: MarkdownRenderedHandler }) {
-  return <StreamingMarkdownPart text={props.text} images={props.images} onRendered={props.onRendered} />
+export function StaticTextPart(props: { text: string; images?: MarkdownImageReader; onRendered?: MarkdownRenderedHandler;
+  onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void }) {
+  return <StreamingMarkdownPart text={props.text} images={props.images} onRendered={props.onRendered}
+    onNavigationReady={props.onNavigationReady} />
 }
