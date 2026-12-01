@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [glob 依赖声明单源与告警核对](2026-12-02-dependency-alert-reconciliation.md)
 - [原件表格操作栏整合](2026-12-02-delimited-table-embedded-controls.md)
 - [声明字符集原件阅读能力](2026-12-02-declared-charset-original-reading.md)
 - [通用媒体 TSV 原件阅读与快照调查](2026-12-02-generic-tsv-original-reading.md)

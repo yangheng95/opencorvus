@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [glob 依赖声明核对证据](2026-12-02-dependency-alert-reconciliation/README.md)
 - [原件表格操作栏证据](2026-12-02-delimited-table-embedded-controls/README.md)
 - [声明字符集原件阅读证据](2026-12-02-declared-charset-original-reading/README.md)
 - [通用媒体 TSV 原件阅读与快照证据](2026-12-02-generic-tsv-original-reading/README.md)

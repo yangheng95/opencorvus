@@ -1,0 +1,277 @@
+{
+  "batch": "2026-12-02-dependency-alert-reconciliation",
+  "version": "0.1.58",
+  "schema": 15,
+  "productScope": [
+    "package.json",
+    "packages/opencorvus/package.json",
+    "bun.lock"
+  ],
+  "rootCause": "three literal glob version declarations drifted; actual installed graph already patched by root override",
+  "fix": "existing workspaces.catalog.glob14.0.6 owns all three catalog aliases",
+  "validation": {
+    "status": "passed",
+    "positiveTests": 4,
+    "positiveAssertions": 7,
+    "resolvedPackageRecords": 2122,
+    "allResolvedRecordsPreserved": true,
+    "backendTypesActualExit": 0,
+    "actualModel": "openai/gpt-6.1-sol",
+    "streamingRequests": 21,
+    "serviceOriginalExec": 9042,
+    "serviceActualExit": 0,
+    "serviceExitChunk": "8759b9",
+    "streamsActualExit": 0,
+    "streamsChunk": "756aca",
+    "businessCheckerActualExit": 0,
+    "businessCheckerChunk": "ebf5c0",
+    "protectionActualExit": 0,
+    "protectionChunk": "4dd163",
+    "productionMessageStoreActualExit": 0,
+    "productionMessageStoreChunk": "29219b",
+    "configRecheckActualExit": 0,
+    "configRecheckChunk": "f70a11",
+    "personallyViewedScreens": 6,
+    "ownedPageRetired": "241806730 absent in two subsequent inventories",
+    "limits": "Configuration consistency change; actual glob already patched before. No new UI build or native platform execution. Historic pypdf receipt/Cargo lock preserved. No alert dismissal, release, tag or PR.",
+    "docs": {
+      "actualExit": 0,
+      "chunk": "f5f1df",
+      "operations": 354,
+      "groups": 26
+    },
+    "architecture": {
+      "actualExit": 0,
+      "chunk": "e8ea9f",
+      "documents": 20
+    }
+  },
+  "task": {
+    "status": "passed; real order discovery task frozen once",
+    "messages": 19,
+    "userMessages": 1,
+    "tools": {
+      "read": 11,
+      "glob": 1,
+      "bash": 2,
+      "apply_patch": 2,
+      "publish_interactive_artifact": 1
+    },
+    "completedTools": 17,
+    "toolErrors": 0,
+    "bashExits": [
+      0,
+      0
+    ],
+    "memoryRows": 2,
+    "canonicalResources": 1,
+    "fixtureGit": "a178e21aee9ac1eba7c771ab78f0aa1492945386",
+    "records": 5,
+    "fields": 30,
+    "quantity": "10",
+    "amountCents": "5695",
+    "jsonBytes": 962,
+    "markdownBytes": 5089,
+    "glob": {
+      "pattern": "**/*.订单.json",
+      "paths": [
+        "input {北,南}/A.订单.json",
+        "settled#41[原文]/C.订单.json",
+        "input {北,南}/nested/B.订单.json"
+      ],
+      "count": 3
+    },
+    "cardID": "art_g0Vcahedy00qofW33CTn",
+    "nativeCsvBytes": 385,
+    "limits": "six native desktop screenshots personally viewed; retained owned UI build fully served byte-verified; derived CSV safety quoting distinct from original JSON"
+  },
+  "protected": {
+    "completeMessageSnapshots": 67,
+    "totalMemoryRows": 136,
+    "nativeDownloads": 109,
+    "canonicalResources": 148,
+    "status": "passed",
+    "newPublicProjectFiles": 9
+  },
+  "members": [
+    {
+      "name": "alert-impact-facts.json",
+      "bytes": 2567
+    },
+    {
+      "name": "baseline-checks.json",
+      "bytes": 407
+    },
+    {
+      "name": "bun-audit-after.json",
+      "bytes": 4
+    },
+    {
+      "name": "bun-audit.json",
+      "bytes": 4
+    },
+    {
+      "name": "cargo-cookie-features-all.log",
+      "bytes": 7128
+    },
+    {
+      "name": "cargo-cookie-features-offline.log",
+      "bytes": 6968
+    },
+    {
+      "name": "configuration-facts.json",
+      "bytes": 500
+    },
+    {
+      "name": "configuration.patch",
+      "bytes": 2396
+    },
+    {
+      "name": "copied-order-table.csv",
+      "bytes": 385
+    },
+    {
+      "name": "desktop/run423-brace-source-editor-zh.jpg",
+      "bytes": 192597
+    },
+    {
+      "name": "desktop/run423-chinese-restored.jpg",
+      "bytes": 194953
+    },
+    {
+      "name": "desktop/run423-order-table-english.jpg",
+      "bytes": 144061
+    },
+    {
+      "name": "desktop/run423-order-table-filtered-copy-zh.jpg",
+      "bytes": 106374
+    },
+    {
+      "name": "desktop/run423-order-table-five-records-zh.jpg",
+      "bytes": 119846
+    },
+    {
+      "name": "desktop/run423-real-glob-three-originals-zh.jpg",
+      "bytes": 163567
+    },
+    {
+      "name": "expected-order-facts.json",
+      "bytes": 1008
+    },
+    {
+      "name": "final-card-facts.json",
+      "bytes": 1981
+    },
+    {
+      "name": "final-desktop.json",
+      "bytes": 687
+    },
+    {
+      "name": "final-model-project-after/.gitattributes",
+      "bytes": 150
+    },
+    {
+      "name": "final-model-project-after/.gitignore",
+      "bytes": 16
+    },
+    {
+      "name": "final-model-project-after/README.md",
+      "bytes": 1685
+    },
+    {
+      "name": "final-model-project-after/archive/说明.txt",
+      "bytes": 44
+    },
+    {
+      "name": "final-model-project-after/input {北,南}/A.订单.json",
+      "bytes": 411
+    },
+    {
+      "name": "final-model-project-after/input {北,南}/nested/B.订单.json",
+      "bytes": 207
+    },
+    {
+      "name": "final-model-project-after/settled#41[原文]/C.订单.json",
+      "bytes": 393
+    },
+    {
+      "name": "final-model-project-after/目录订单交接.md",
+      "bytes": 5089
+    },
+    {
+      "name": "final-model-project-after/目录订单核对.json",
+      "bytes": 962
+    },
+    {
+      "name": "final-native-download-facts.json",
+      "bytes": 247
+    },
+    {
+      "name": "final-served-build.json",
+      "bytes": 1458
+    },
+    {
+      "name": "final-task-facts.json",
+      "bytes": 1727
+    },
+    {
+      "name": "final-verification.json",
+      "bytes": 1214
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 1229
+    },
+    {
+      "name": "freeze-final-task.py",
+      "bytes": 6671
+    },
+    {
+      "name": "input-originals/README.md",
+      "bytes": 1685
+    },
+    {
+      "name": "input-originals/archive/说明.txt",
+      "bytes": 44
+    },
+    {
+      "name": "input-originals/input {北,南}/A.订单.json",
+      "bytes": 411
+    },
+    {
+      "name": "input-originals/input {北,南}/nested/B.订单.json",
+      "bytes": 207
+    },
+    {
+      "name": "input-originals/settled#41[原文]/C.订单.json",
+      "bytes": 393
+    },
+    {
+      "name": "native-table.csv",
+      "bytes": 385
+    },
+    {
+      "name": "protected-facts.json",
+      "bytes": 178
+    },
+    {
+      "name": "run423-join.json",
+      "bytes": 183
+    },
+    {
+      "name": "stream-facts-run423.json",
+      "bytes": 4950
+    },
+    {
+      "name": "submitted-task-prompt.txt",
+      "bytes": 164
+    },
+    {
+      "name": "verify-config.mjs",
+      "bytes": 1692
+    }
+  ],
+  "originalMemberBytes": 977228,
+  "zipBytes": 713009,
+  "excluded": "full messages, memories, databases, credential and model catalogs, complete remote alerts; all kept outside Git"
+}
