@@ -1,0 +1,23 @@
+{
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "nativeSourceCI": 46741824793,
+  "priorProducerSource": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+  "priorIntelPreflight": 46713291393,
+  "priorIntelPreflightStatus": "success",
+  "unchangedNativeDependencyAndBuildInputs": [
+    ".github/actions/setup-bun/action.yml",
+    ".github/workflows/package-overlay.yml",
+    "packages/overlay/src-tauri",
+    "packages/overlay/script",
+    "packages/opencorvus/native",
+    "packages/opencorvus/script/work-artifact-runtime-lock.ts",
+    "packages/opencorvus/src/work-artifact/runtime/runtime-lock.ts",
+    "patches/rust",
+    "script/package-gui-installer-matrix.ts",
+    "script/package-native-binary.ts"
+  ],
+  "changedBunInstallInput": "Root lock changed for minimatch/ws security updates; its actual new macOS cache and exact source install run must be separately observed in dependency-caches.json. Old Bun key is not reused as current proof.",
+  "existingBuildEnvironmentFunctionAndRegistry": "Exact retained declarations/body unchanged; only imports and new qualification-workspace helper added",
+  "decision": "Reuse proven unchanged native dependency producer/cache facts; do not relabel its old source or repeat Intel GUI debug, which does not exercise the XLSX fix. Exact new-source XLSX and dependency CI succeeded on three OS; next canonical native matrix independently rebuilds and qualifies both Mac architectures.",
+  "scope": "Actual source comparison for unchanged native dependency producer inputs, not functional acceptance by source digest"
+}

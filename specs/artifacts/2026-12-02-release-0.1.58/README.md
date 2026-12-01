@@ -15,3 +15,7 @@
 [修复后本地完整资格](root-fix-local-qualification.json) 保留薄原生完整 958 断言、11 项共享后端、34 项工作空间/工作流、3 项固定缓存及当前类型/版本/日志/文档/官网构建实际命令和结算。它们不能替代准确新源三平台和最终编译包。
 
 [新披露安全阻塞与修复资格](security-qualification.json) 保留原 audit 作业/三公告、旧四行为明确失败、更新后实际转义/有限长匹配/真实 WebSocket 关闭、35 项代码搜索及安装/审计/类型/两套生产构建。旧 257213 来源因该实际阻塞在创建标签前撤销，须以新准确来源原生 CI/正式矩阵作为交付证据。
+
+[旧审计阻塞来源的完整终态](audit-blocked-source-ci.json) 明确区分三宿主实际各958断言通过与 audit/最终聚合失败；当前安全修复来源 20dae84e9 的定向 CI 为46741824793，不能把旧锁通过项冒充新源。
+
+[最终准确源码三平台 CI](native-source-ci.json) 已完整成功，各宿主958工作簿断言及4项/8断言真实依赖合同。新锁的[实际缓存](dependency-caches.json)与[原生生产者边界](native-producer-admission.json)分别取证，旧缓存/旧切源保留 attempt-1-dependency-caches.json / audit-blocked-source-admission.json。当前[准确来源准入](source-admission.json)为20dae84e9；正式发布尚待原生矩阵和官网终态。

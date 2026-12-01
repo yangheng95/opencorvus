@@ -1,22 +1,22 @@
 {
   "version": "0.1.58",
-  "source": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
-  "observedAt": "2026-12-01T18:28:59.061901+00:00",
-  "installRunID": 46713045428,
-  "installSource": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
-  "installJobID": 142878505873,
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "observedAt": "2026-12-01T20:59:27.042715+00:00",
+  "installRunID": 46741824793,
+  "installSource": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "installJobID": 142981897758,
   "installJobConclusion": "success",
-  "observedBunInput": "2026-12-01T18:20:26.7304094Z   key: Linux-bun-c6000564a3c729089dd8d2f8cc99ea330649282aedb4bc66b1ba532fc30179fb",
+  "observedBunInput": "2026-12-01T20:51:19.8612515Z   key: Linux-bun-04dcbde6b2e9721c77a476eccbc82f7fc8c6fb5c78175db440d98d90ade2504c",
   "sharedCacheInputPaths": [
     "bun.lock",
     ".github/actions/setup-bun/action.yml"
   ],
   "macOSBunCache": {
-    "id": 11399694898,
-    "key": "macOS-bun-c6000564a3c729089dd8d2f8cc99ea330649282aedb4bc66b1ba532fc30179fb",
+    "id": 11407985748,
+    "key": "macOS-bun-04dcbde6b2e9721c77a476eccbc82f7fc8c6fb5c78175db440d98d90ade2504c",
     "ref": "refs/heads/main",
-    "size_in_bytes": 479026178,
-    "created_at": "2026-12-01T18:28:19.403465Z"
+    "size_in_bytes": 479115481,
+    "created_at": "2026-12-01T20:58:34.304328Z"
   },
   "existingIntelRustCaches": [
     {

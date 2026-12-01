@@ -1,18 +1,65 @@
 {
   "version": "0.1.58",
-  "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
   "preparedFixCommit": "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
   "reviewedAdditionalParent": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
   "nativeCI": {
-    "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
-    "testFiles": "test/work-artifact/office-spreadsheet-native.test.ts",
-    "startedAt": "2026-12-01T20:30:31.502Z",
-    "dispatched": true,
-    "runID": 46738487493,
-    "url": "https://github.com/yangheng95/opencorvus/actions/runs/46738487493",
-    "createdAt": "2026-12-01T20:30:33Z"
+    "version": "0.1.58",
+    "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+    "runID": 46741824793,
+    "status": "success",
+    "createdAt": "2026-12-01T20:48:29Z",
+    "completedAt": "2026-12-01T21:03:45Z",
+    "testFiles": "test/work-artifact/office-spreadsheet-native.test.ts\ntest/dependency-pattern-socket.test.ts",
+    "platforms": [
+      {
+        "platform": "linux",
+        "jobID": 142984925880,
+        "conclusion": "success",
+        "startedAt": "2026-12-01T20:54:48Z",
+        "completedAt": "2026-12-01T20:59:45Z",
+        "evidence": [
+          "2026-12-01T20:59:40.3260845Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [127372.10ms]",
+          "2026-12-01T20:59:40.3317683Z opencorvus:test:  958 expect() calls",
+          "2026-12-01T20:59:40.3607780Z opencorvus:test: [1/2] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=136.78s",
+          "2026-12-01T20:59:40.9941735Z opencorvus:test: [2/2] DONE test/dependency-pattern-socket.test.ts exit=0 duration=0.63s"
+        ]
+      },
+      {
+        "platform": "macos",
+        "jobID": 142984925837,
+        "conclusion": "success",
+        "startedAt": "2026-12-01T20:54:48Z",
+        "completedAt": "2026-12-01T21:03:39Z",
+        "evidence": [
+          "2026-12-01T21:03:30.0866520Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [194701.85ms]",
+          "2026-12-01T21:03:30.1320210Z opencorvus:test:  958 expect() calls",
+          "2026-12-01T21:03:30.2114050Z opencorvus:test: [1/2] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=214.36s",
+          "2026-12-01T21:03:31.7076210Z opencorvus:test: [2/2] DONE test/dependency-pattern-socket.test.ts exit=0 duration=1.50s"
+        ]
+      },
+      {
+        "platform": "windows",
+        "jobID": 142984925852,
+        "conclusion": "success",
+        "startedAt": "2026-12-01T20:54:47Z",
+        "completedAt": "2026-12-01T21:02:23Z",
+        "evidence": [
+          "2026-12-01T21:02:18.4485674Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [147439.75ms]",
+          "2026-12-01T21:02:18.4676895Z opencorvus:test:  958 expect() calls",
+          "2026-12-01T21:02:18.5179749Z opencorvus:test: [1/2] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=162.46s",
+          "2026-12-01T21:02:19.3168250Z opencorvus:test: [2/2] DONE test/dependency-pattern-socket.test.ts exit=0 duration=0.80s"
+        ]
+      }
+    ],
+    "perHost": {
+      "nativeSpreadsheetAssertions": 958,
+      "dependencyPassed": 4,
+      "dependencyAssertions": 8
+    },
+    "scope": "Existing selected backend CI; exact source real XLSX lifecycle with pinned release Playwright Chromium plus four real dependency contracts on every host. Not a full backend suite or macOS Intel compiled qualification."
   },
-  "scope": "Immutable next canonical candidate. Subsequent shared-main commits are excluded from product source. Evidence-only delivery commits may follow normally.",
+  "scope": "Exact immutable product source only. Later authorized shared-main changes are excluded. Final evidence commits follow normally and do not retarget the release.",
   "reviewedIncludedDeliveries": [
     {
       "source": "3529b96f10894ed30b0aebeeec2bbcd734232658",
@@ -31,13 +78,13 @@
   "originalPreparedAndPushedParent": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
   "pushEvidence": {
     "command": "git push",
-    "commit": "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
+    "commit": "20dae84e9e76a2572817eb98f1046eaac6595538",
     "exitCode": 0,
-    "normalHooks": "All passed including exact-tree topology and secret scan 0 hits",
-    "remoteUpdate": "750ea78c1..dbf4c19ce main -> main",
-    "laterAuthorizedPeerPush": "257213ab1 already became both local HEAD/upstream during the normal push; no pending unreviewed outgoing commits"
+    "normalHooks": "All passed including exact-tree topology, source/index secret scan 0 hits",
+    "remoteUpdate": "257213ab1..20dae84e9 main -> main",
+    "pendingAfterFetchMerge": "Empty before canonical tag dispatch"
   },
-  "verifiedAt": "2026-12-01T20:31:52.385596+00:00",
+  "verifiedAt": "2026-12-01T21:08:33.330904+00:00",
   "supplementalLastParentChecks": [
     {
       "command": [
@@ -72,6 +119,16 @@
     "textClassificationPassed": 20,
     "textClassificationAssertions": 20
   },
-  "status": "Source cut revoked by actual new dependency audit failure before tag creation",
-  "blockingCI": 46738487493
+  "status": "Frozen exact source qualified by successful selected CI, ready for canonical native publication",
+  "preparedFixCommits": [
+    "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
+    "20dae84e9e76a2572817eb98f1046eaac6595538"
+  ],
+  "dependencyCacheProof": "dependency-caches.json",
+  "nativeDependencyProducerProof": "native-producer-admission.json",
+  "previousUnpublishedCut": {
+    "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+    "reason": "Newly disclosed dependency audit failed before tag creation",
+    "record": "audit-blocked-source-ci.json"
+  }
 }

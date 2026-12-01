@@ -1,0 +1,53 @@
+{
+  "version": "0.1.58",
+  "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+  "runID": 46738487493,
+  "status": "failure",
+  "createdAt": "2026-12-01T20:30:33Z",
+  "completedAt": "2026-12-01T20:45:46Z",
+  "failedJobs": [
+    {
+      "id": 142969846743,
+      "name": "dependency audit",
+      "conclusion": "failure"
+    },
+    {
+      "id": 142978892677,
+      "name": "Selected CI passed",
+      "conclusion": "failure"
+    }
+  ],
+  "nativePlatforms": [
+    {
+      "platform": "linux",
+      "jobID": 142972510736,
+      "status": "success",
+      "evidence": [
+        "2026-12-01T20:41:57.7405047Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [167077.07ms]",
+        "2026-12-01T20:41:57.7487291Z opencorvus:test:  958 expect() calls",
+        "2026-12-01T20:41:57.7953722Z opencorvus:test: [1/1] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=177.64s"
+      ]
+    },
+    {
+      "platform": "macos",
+      "jobID": 142972510728,
+      "status": "success",
+      "evidence": [
+        "2026-12-01T20:43:45.9716150Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [167541.57ms]",
+        "2026-12-01T20:43:45.9850120Z opencorvus:test:  958 expect() calls",
+        "2026-12-01T20:43:46.0555940Z opencorvus:test: [1/1] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=180.57s"
+      ]
+    },
+    {
+      "platform": "windows",
+      "jobID": 142972510889,
+      "status": "success",
+      "evidence": [
+        "2026-12-01T20:45:34.4773777Z opencorvus:test: (pass) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [193751.90ms]",
+        "2026-12-01T20:45:34.4940781Z opencorvus:test:  958 expect() calls",
+        "2026-12-01T20:45:34.5688990Z opencorvus:test: [1/1] DONE test/work-artifact/office-spreadsheet-native.test.ts exit=0 duration=212.11s"
+      ]
+    }
+  ],
+  "scope": "Audited old source failed on newly disclosed dependencies; native fixed-render source qualification shown separately per OS. These receipts are not exact-source qualification of the new security lock."
+}

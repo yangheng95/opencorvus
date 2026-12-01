@@ -1,0 +1,77 @@
+{
+  "version": "0.1.58",
+  "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+  "preparedFixCommit": "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
+  "reviewedAdditionalParent": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+  "nativeCI": {
+    "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+    "testFiles": "test/work-artifact/office-spreadsheet-native.test.ts",
+    "startedAt": "2026-12-01T20:30:31.502Z",
+    "dispatched": true,
+    "runID": 46738487493,
+    "url": "https://github.com/yangheng95/opencorvus/actions/runs/46738487493",
+    "createdAt": "2026-12-01T20:30:33Z"
+  },
+  "scope": "Immutable next canonical candidate. Subsequent shared-main commits are excluded from product source. Evidence-only delivery commits may follow normally.",
+  "reviewedIncludedDeliveries": [
+    {
+      "source": "3529b96f10894ed30b0aebeeec2bbcd734232658",
+      "finding": "One canonical first-publication filename writer, existing anonymous receipt identity retained; complete diff/natural evidence and four screenshots reviewed with JPEG delivery",
+      "localChecks": "11 backend tests, 48 assertions, real reference/bytes HTTP reads"
+    },
+    {
+      "source": "750ea78c1cce8885400b600be4fbe90ee40ab5a7",
+      "finding": "Single image copy writer prepares PNG for non-PNG decoded image; original downloads unchanged; actual natural paste, decoded clipboard and complete download facts reviewed; real JPEG/pasted screenshots manually inspected"
+    },
+    {
+      "source": "257213ab10e2f7f059f7969ac9151ee76b5cf332",
+      "finding": "Canonical Read retains the authorized source declared media, baseMediaType only classifies; existing single Store writer shared by snapshot/Office/image/PDF, redundant inline image path removed. One shared text extension set adds TSV. Three test diffs/full source/actual 81-test peer evidence and real bilingual original-reader images reviewed. Current root notes already describe original CSV/TSV text/bytes and stored-image identity preservation; no new format or compatibility promise."
+    }
+  ],
+  "originalPreparedAndPushedParent": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+  "pushEvidence": {
+    "command": "git push",
+    "commit": "dbf4c19cea2a907e6c673205c407ac3bcbf6ef12",
+    "exitCode": 0,
+    "normalHooks": "All passed including exact-tree topology and secret scan 0 hits",
+    "remoteUpdate": "750ea78c1..dbf4c19ce main -> main",
+    "laterAuthorizedPeerPush": "257213ab1 already became both local HEAD/upstream during the normal push; no pending unreviewed outgoing commits"
+  },
+  "verifiedAt": "2026-12-01T20:31:52.385596+00:00",
+  "supplementalLastParentChecks": [
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "test",
+        "test/read-attachment-source.test.ts",
+        "test/tool-result-attachment-provider-projection.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 46.12,
+      "log": "peer-last-0.log"
+    },
+    {
+      "command": [
+        "bun",
+        "test",
+        "--cwd",
+        "packages/util",
+        "test/text-mime.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 0.04,
+      "log": "peer-last-1.log"
+    }
+  ],
+  "supplementalLastParentTotals": {
+    "backendPassed": 46,
+    "backendAssertions": 364,
+    "textClassificationPassed": 20,
+    "textClassificationAssertions": 20
+  },
+  "status": "Source cut revoked by actual new dependency audit failure before tag creation",
+  "blockingCI": 46738487493
+}

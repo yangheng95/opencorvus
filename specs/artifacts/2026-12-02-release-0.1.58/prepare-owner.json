@@ -1,14 +1,14 @@
 {
   "version": "0.1.58",
-  "source": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
-  "runID": 46718385801,
-  "releaseID": 465243057,
+  "source": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "runID": 46745543577,
+  "releaseID": 465439343,
   "tag": {
-    "sha": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+    "sha": "20dae84e9e76a2572817eb98f1046eaac6595538",
     "type": "commit",
-    "url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits/a942280c74ab6ed90b5ece50852b2d28a4d909ff"
+    "url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits/20dae84e9e76a2572817eb98f1046eaac6595538"
   },
   "draft": true,
   "assetsAtAdmission": 0,
-  "observedAt": "2026-12-01T18:47:03.648Z"
+  "observedAt": "2026-12-01T21:11:27.581Z"
 }
