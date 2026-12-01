@@ -1,4 +1,5 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { execFile } from "node:child_process"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -464,6 +465,50 @@ test("PPTX inspection recursively rejects executable content in a chart workbook
   )
 }, 45_000)
 
+test("pinned runtime cache returns the exact verified bytes with an offline download source", async () => {
+  const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-cache-"))
+  const bytes = Buffer.from("Immutable runtime fixture\r\n")
+  const filename = "runtime.bin"
+  try {
+    await fs.writeFile(path.join(cacheDir, filename), bytes)
+    const located = await acquirePinnedRuntimeDownload({
+      cacheDir, filename, maxBytes: 1024, sha256: createHash("sha256").update(bytes).digest("hex"),
+      url: "https://example.invalid/runtime.bin",
+      fetcher: async () => { throw new Error("Download source unavailable") },
+    })
+    expect(located).toBe(path.join(cacheDir, filename))
+    expect(await fs.readFile(located)).toEqual(bytes)
+  } finally {
+    await fs.rm(cacheDir, { recursive: true, force: true })
+  }
+})
+
+test("pinned runtime cache retains the original read error and cached bytes", async () => {
+  const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-cache-"))
+  const bytes = Buffer.from("Pinned cached runtime bytes")
+  const filename = "runtime.bin", cached = path.join(cacheDir, filename)
+  const failure = Object.assign(new Error("Temporary cache read failure"), { code: "EBUSY" })
+  const open = fs.open
+  await fs.writeFile(cached, bytes)
+  const reader = spyOn(fs, "open").mockImplementation((...args) =>
+    String(args[0]) === cached ? Promise.reject(failure) : open(...args),
+  )
+  try {
+    await expect(acquirePinnedRuntimeDownload({
+      cacheDir, filename, maxBytes: 1024, sha256: createHash("sha256").update(bytes).digest("hex"),
+      url: "https://example.invalid/runtime.bin",
+      fetcher: async () => { throw new Error("Download source unavailable") },
+    })).rejects.toBe(failure)
+  } finally {
+    reader.mockRestore()
+  }
+  try {
+    expect(await fs.readFile(cached)).toEqual(bytes)
+  } finally {
+    await fs.rm(cacheDir, { recursive: true, force: true })
+  }
+})
+
 test("pinned runtime download bounds a chunked body before buffering the overrun", async () => {
   const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-download-"))
   try {
@@ -481,7 +526,7 @@ test("pinned runtime download bounds a chunked body before buffering the overrun
         cacheDir,
         filename: "bounded.bin",
         maxBytes: 4,
-        sha256: "0".repeat(64),
+        sha256: createHash("sha256").update(new Uint8Array([1, 2, 3, 4, 5, 6])).digest("hex"),
         url: "https://example.invalid/bounded.bin",
         fetcher: async () => response,
       }),

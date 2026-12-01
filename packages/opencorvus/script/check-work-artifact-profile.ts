@@ -2,7 +2,6 @@
 
 import { execFile } from "node:child_process"
 import fs from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 import { createHash } from "node:crypto"
@@ -44,6 +43,10 @@ import { WORK_ARTIFACT_RUNTIME_LOCK } from "./work-artifact-runtime-lock"
 import { copyOfficeCliRuntime } from "./build-runtime-binaries"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 
+import { withPackageQualificationWorkspace } from "../../../script/package-build-environment"
+import { TEST_COMMAND_EXECUTION_TIMEOUT_MS } from "@opencorvus-ai/util/test-runtime-environment"
+
+const repoRoot = path.resolve(import.meta.dir, "../../..")
 const execFileAsync = promisify(execFile)
 
 function flag(name: string): string | undefined {
@@ -171,9 +174,8 @@ async function checkPackagedLifecycle(packageRoot: string, profile: WorkArtifact
   const executableEntry = manifest.files.find((file) => file.kind === "executable")
   if (!executableEntry) throw new Error("Work Artifact target package manifest has no runtime executable")
   const executable = path.join(packageRoot, ...executableEntry.path.split("/"))
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-check-"))
-  if (process.platform !== "win32") await fs.chmod(workspace, 0o700)
-  try {
+  return withPackageQualificationWorkspace(repoRoot, "work-artifact-check-", async (workspace) => {
+    if (process.platform !== "win32") await fs.chmod(workspace, 0o700)
     const smoke = await runRuntime(executable, runtime.smoke_argv, workspace, lock)
     if (!smoke.stdout && !smoke.stderr) throw new Error(`${runtime.id} smoke command returned no version output`)
     if (profile !== "office.presentation@1") return { target: manifest.target, runtime: runtime.id, profile }
@@ -238,52 +240,49 @@ async function checkPackagedLifecycle(packageRoot: string, profile: WorkArtifact
       )
     }
     return { target: manifest.target, runtime: runtime.id, slides: inspection.slideCount }
-  } finally {
-    await fs.rm(workspace, { recursive: true, force: true })
-  }
+  })
 }
 
 async function checkPackagedTypedLifecycle(packageRoot: string, profile: WorkArtifactProfileID) {
   const executable = path.join(packageRoot, process.platform === "win32" ? "opencorvus.exe" : "opencorvus")
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-compiled-check-"))
-  const home = path.join(workspace, "home")
-  const gitHome = path.join(home, "git")
-  const gitTemplate = path.join(gitHome, "template")
-  const gitGlobalConfig = path.join(gitHome, "global.gitconfig")
-  const managedConfig = path.join(home, "managed-config")
-  await fs.mkdir(gitTemplate, { recursive: true, mode: 0o700 })
-  await fs.mkdir(managedConfig, { recursive: true, mode: 0o700 })
-  await Promise.all([
-    fs.mkdir(path.join(home, "AppData", "Roaming"), { recursive: true, mode: 0o700 }),
-    fs.mkdir(path.join(home, "AppData", "Local"), { recursive: true, mode: 0o700 }),
-    fs.mkdir(path.join(home, ".config"), { recursive: true, mode: 0o700 }),
-    fs.mkdir(path.join(home, ".cache"), { recursive: true, mode: 0o700 }),
-    fs.mkdir(path.join(home, ".local", "share"), { recursive: true, mode: 0o700 }),
-  ])
-  await fs.writeFile(gitGlobalConfig, "", { flag: "wx", mode: 0o600 })
-  const gitEnv: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH,
-    Path: process.env.Path,
-    PATHEXT: process.env.PATHEXT,
-    SystemRoot: process.env.SystemRoot,
-    SYSTEMROOT: process.env.SYSTEMROOT,
-    COMSPEC: process.env.COMSPEC,
-    TEMP: process.env.TEMP,
-    TMP: process.env.TMP,
-    HOME: gitHome,
-    USERPROFILE: gitHome,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: gitGlobalConfig,
-    GIT_TEMPLATE_DIR: gitTemplate,
-  }
-  const runGit = async (args: string[]) => {
-    await execFileAsync("git", args, { cwd: workspace, env: gitEnv, timeout: 30_000, windowsHide: true })
-  }
-  await runGit(["init", `--template=${gitTemplate}`])
-  await runGit(["config", "user.name", "OpenCorvus Work Artifact Checker"])
-  await runGit(["config", "user.email", "work-artifact-checker@example.invalid"])
-  await runGit(["commit", "--allow-empty", "-m", "qualification root"])
-  try {
+  return withPackageQualificationWorkspace(repoRoot, "work-artifact-compiled-check-", async (workspace) => {
+    const home = path.join(workspace, "home")
+    const gitHome = path.join(home, "git")
+    const gitTemplate = path.join(gitHome, "template")
+    const gitGlobalConfig = path.join(gitHome, "global.gitconfig")
+    const managedConfig = path.join(home, "managed-config")
+    await fs.mkdir(gitTemplate, { recursive: true, mode: 0o700 })
+    await fs.mkdir(managedConfig, { recursive: true, mode: 0o700 })
+    await Promise.all([
+      fs.mkdir(path.join(home, "AppData", "Roaming"), { recursive: true, mode: 0o700 }),
+      fs.mkdir(path.join(home, "AppData", "Local"), { recursive: true, mode: 0o700 }),
+      fs.mkdir(path.join(home, ".config"), { recursive: true, mode: 0o700 }),
+      fs.mkdir(path.join(home, ".cache"), { recursive: true, mode: 0o700 }),
+      fs.mkdir(path.join(home, ".local", "share"), { recursive: true, mode: 0o700 }),
+    ])
+    await fs.writeFile(gitGlobalConfig, "", { flag: "wx", mode: 0o600 })
+    const gitEnv: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      Path: process.env.Path,
+      PATHEXT: process.env.PATHEXT,
+      SystemRoot: process.env.SystemRoot,
+      SYSTEMROOT: process.env.SYSTEMROOT,
+      COMSPEC: process.env.COMSPEC,
+      TEMP: process.env.TEMP,
+      TMP: process.env.TMP,
+      HOME: gitHome,
+      USERPROFILE: gitHome,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: gitGlobalConfig,
+      GIT_TEMPLATE_DIR: gitTemplate,
+    }
+    const runGit = async (args: string[]) => {
+      await execFileAsync("git", args, { cwd: workspace, env: gitEnv, timeout: 30_000, windowsHide: true })
+    }
+    await runGit(["init", `--template=${gitTemplate}`])
+    await runGit(["config", "user.name", "OpenCorvus Work Artifact Checker"])
+    await runGit(["config", "user.email", "work-artifact-checker@example.invalid"])
+    await runGit(["commit", "--allow-empty", "-m", "qualification root"])
     const acceptanceEnv: NodeJS.ProcessEnv = { ...process.env }
     for (const key of [
       "OPENCORVUS_CONFIG",
@@ -320,22 +319,23 @@ async function checkPackagedTypedLifecycle(packageRoot: string, profile: WorkArt
     if (evidence.source_sha !== evidence.delivered_sha || evidence.display !== "interactive-artifact") {
       throw new Error(`Packaged OpenCorvus returned inconsistent Work Artifact evidence: ${JSON.stringify(evidence)}`)
     }
-  } finally {
-    await fs.rm(workspace, { recursive: true, force: true })
-  }
-  return ["compiled_opencorvus_typed_lifecycle", "canonical_validation_receipt", "fresh_delivery_revalidation"] as const
+    return [
+      "compiled_opencorvus_typed_lifecycle",
+      "canonical_validation_receipt",
+      "fresh_delivery_revalidation",
+    ] as const
+  })
 }
 
 async function checkSourceTypedLifecycle(packageRoot: string, profile: WorkArtifactProfileID) {
   await execFileAsync(
     process.execPath,
     [
-      "test",
+      "run",
+      "script/run-tests.ts",
       profile === "office.presentation@1"
         ? "test/work-artifact/packaged-lifecycle.test.ts"
         : "test/work-artifact/office-native-lifecycle.test.ts",
-      "--timeout",
-      "180000",
     ],
     {
       cwd: path.resolve(import.meta.dir, ".."),
@@ -344,7 +344,7 @@ async function checkSourceTypedLifecycle(packageRoot: string, profile: WorkArtif
         OPENCORVUS_WORK_ARTIFACT_PACKAGE_ROOT: packageRoot,
         OPENCORVUS_WORK_ARTIFACT_PROFILE: profile,
       },
-      timeout: 180_000,
+      timeout: TEST_COMMAND_EXECUTION_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
       windowsHide: true,
     },
@@ -379,8 +379,7 @@ const catalog = await checkCatalog(rawProfile as WorkArtifactProfileID)
 let packaged
 if (hostRuntimeSmoke) {
   const target = { os: process.platform as "darwin" | "linux" | "win32", arch: process.arch as "arm64" | "x64" }
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-work-artifact-host-package-"))
-  try {
+  packaged = await withPackageQualificationWorkspace(repoRoot, "work-artifact-host-package-", async (root) => {
     await copyOfficeCliRuntime({ target, outdir: root })
     await writeWorkArtifactTargetPackageManifest({ root, target, lock: WORK_ARTIFACT_RUNTIME_LOCK, phase: "final" })
     const lifecycle = await checkPackagedLifecycle(
@@ -388,10 +387,8 @@ if (hostRuntimeSmoke) {
       rawProfile as WorkArtifactProfileID,
       pptx ? path.resolve(pptx) : undefined,
     )
-    packaged = { ...lifecycle, evidence: await checkSourceTypedLifecycle(root, rawProfile as WorkArtifactProfileID) }
-  } finally {
-    await fs.rm(root, { recursive: true, force: true })
-  }
+    return { ...lifecycle, evidence: await checkSourceTypedLifecycle(root, rawProfile as WorkArtifactProfileID) }
+  })
 } else if (packageRoot) {
   packaged = await checkPackagedLifecycle(
     path.resolve(packageRoot),

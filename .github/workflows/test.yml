@@ -205,6 +205,11 @@ jobs:
           ./script/install-windows-ripgrep.ps1
           bun packages/opencorvus/script/prepare-test-process-supervisor.ts
 
+      - name: Select backend evidence root
+        id: test-evidence
+        run: |
+          node -e 'const fs=require("node:fs"),os=require("node:os"),path=require("node:path"); console.log("path="+fs.realpathSync(os.tmpdir()).split(path.sep).join("/"))' >> "$GITHUB_OUTPUT"
+
       - name: Run utility filesystem tests
         run: bun run --cwd packages/util test
 
@@ -218,6 +223,16 @@ jobs:
             if [[ -n "$file" ]]; then SELECTED+=("$file"); fi
           done <<< "$SELECTED_TEST_FILES"
           bunx turbo run test --filter=opencorvus --log-order=stream -- "${SELECTED[@]}"
+
+      - name: Retain failed backend evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-backend-${{ matrix.settings.name }}-${{ github.run_attempt }}
+          path: ${{ steps.test-evidence.outputs.path }}/opencorvus-test-run-*/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
   services:
     name: service tests

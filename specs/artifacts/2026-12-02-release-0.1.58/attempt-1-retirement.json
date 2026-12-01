@@ -1,0 +1,34 @@
+{
+  "version": "0.1.58",
+  "source": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+  "runID": 46718385801,
+  "releaseID": 465243057,
+  "draft": true,
+  "publishedAt": null,
+  "assetsBeforeRetirement": 26,
+  "tag": {
+    "sha": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+    "type": "commit",
+    "url": "https://api.github.com/repos/yangheng95/opencorvus/git/commits/a942280c74ab6ed90b5ece50852b2d28a4d909ff"
+  },
+  "reason": "Native spreadsheet fresh-render review identity rejected on macOS ARM64 (render 2) and x64 (render 3); no public version or stable update promotion. Failure evidence was removed by the original checker, now repaired separately. Render cause remains under investigation.",
+  "startedAt": "2026-12-01T19:18:24.099448+00:00",
+  "operations": [
+    {
+      "endpoint": "releases/465243057",
+      "httpStatus": 204,
+      "completedAt": "2026-12-01T19:18:26.286492+00:00"
+    },
+    {
+      "endpoint": "git/refs/tags/v0.1.58",
+      "httpStatus": 204,
+      "completedAt": "2026-12-01T19:18:27.338659+00:00"
+    }
+  ],
+  "status": "complete",
+  "completedAt": "2026-12-01T19:18:30.848246+00:00",
+  "originalObjectsRetained": 33,
+  "objectsAfterRetirement": 33,
+  "localTagRetired": true,
+  "notes": "Authored changelog and source commits retained; only the exact failed run-owned draft and tag were removed."
+}

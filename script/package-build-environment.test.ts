@@ -1,14 +1,69 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { Database as SQLite } from "bun:sqlite"
-import { PACKAGE_RUNTIME_RELATIVE_PATH, preparePackageBuildEnvironment } from "./package-build-environment"
+import {
+  PACKAGE_RUNTIME_RELATIVE_PATH,
+  preparePackageBuildEnvironment,
+  withPackageQualificationWorkspace,
+} from "./package-build-environment"
 import { guiInstallerBuildEnvironment } from "./package-gui-installer-matrix"
 
 function testRoot(label: string) {
-  return path.resolve(".scratch", "package-build-environment-test", `${label}-${randomUUID()}`)
+  return path.resolve(
+    process.env.OPENCORVUS_TEST_PROCESS_ROOT ?? process.cwd(),
+    ".scratch",
+    "package-build-environment-test",
+    `${label}-${randomUUID()}`,
+  )
 }
+
+test("qualification returns the completed checker result from its short execution root", async () => {
+  const repoRoot = testRoot("qualification-complete")
+  const result = { profile: "office.spreadsheet@1", status: "passed" }
+  try {
+    const observed = await withPackageQualificationWorkspace(repoRoot, "work-artifact-check-", async (directory) => {
+      expect(path.dirname(directory)).toBe(await fs.realpath(os.tmpdir()))
+      await fs.writeFile(path.join(directory, "result.json"), JSON.stringify(result))
+      return result
+    })
+    expect(observed).toBe(result)
+  } finally {
+    await fs.rm(repoRoot, { recursive: true, force: true })
+  }
+})
+
+test("qualification preserves the exact failure and its original evidence files", async () => {
+  const repoRoot = testRoot("qualification-failed")
+  const failure = new Error("Fresh review required for the current render")
+  const original = Buffer.from("原始证据\r\n9007199254748009\r\n")
+  let evidenceRoot = ""
+  try {
+    await expect(
+      withPackageQualificationWorkspace(repoRoot, "work-artifact-compiled-check-", async (directory) => {
+        evidenceRoot = directory
+        await fs.writeFile(path.join(directory, "original.txt"), original)
+        await fs.writeFile(path.join(directory, "receipt.json"), JSON.stringify({ page: 2, status: "reviewed" }))
+        throw failure
+      }),
+    ).rejects.toBe(failure)
+    expect(await fs.readFile(path.join(evidenceRoot, "original.txt"))).toEqual(original)
+    expect(JSON.parse(await fs.readFile(path.join(evidenceRoot, "receipt.json"), "utf8"))).toEqual({
+      page: 2,
+      status: "reviewed",
+    })
+    const snapshotRoot = path.join(repoRoot, PACKAGE_RUNTIME_RELATIVE_PATH, "tmp")
+    const [snapshot] = await fs.readdir(snapshotRoot)
+    expect(await fs.readFile(path.join(snapshotRoot, snapshot!, "workspace", "original.txt"))).toEqual(original)
+  } finally {
+    if (evidenceRoot && path.dirname(await fs.realpath(evidenceRoot)) === (await fs.realpath(os.tmpdir()))) {
+      await fs.rm(evidenceRoot, { recursive: true, force: true })
+    }
+    await fs.rm(repoRoot, { recursive: true, force: true })
+  }
+})
 
 test("package builds initialize one repository-local runtime and temporary root", async () => {
   const repoRoot = testRoot("default")
@@ -81,8 +136,10 @@ test("build environment preparation preserves the original database version and 
     expect(env.OPENCORVUS_HOME).toBe(path.join(repoRoot, PACKAGE_RUNTIME_RELATIVE_PATH))
     const observed = new SQLite(dbPath, { readonly: true })
     try {
-      expect({ version: observed.query("PRAGMA user_version").get(), rows: observed.query("SELECT * FROM preserved").all() })
-        .toEqual({ version: { user_version: 1 }, rows: [{ id: "original-row", value: "User data 原样保留" }] })
+      expect({
+        version: observed.query("PRAGMA user_version").get(),
+        rows: observed.query("SELECT * FROM preserved").all(),
+      }).toEqual({ version: { user_version: 1 }, rows: [{ id: "original-row", value: "User data 原样保留" }] })
     } finally {
       observed.close(true)
     }

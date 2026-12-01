@@ -12,6 +12,7 @@
 
 - ZIP 预览可按原始路径查找成员，并直接阅读支持的文本、CSV/TSV、PDF 及 PNG/JPEG 原件；同名成员按各自在归档中的位置区分，保留原字节下载。
 - JSON Lines/NDJSON 原件可按原行阅读，保留其声明类型、长编号及原始换行，工具结果和支持的 ZIP 文本成员复用同一文本策略。
+- 支持的浏览器可将 JPEG 预览复制为 PNG 图片并粘贴使用，原始 JPEG 下载保留原字节。
 - PDF 提供原生目录导航、区分大小写、整词及重音精确匹配选项，适合页面模式支持 PageUp/PageDown。图片阅读支持顺时针和逆时针旋转，Markdown 文档可通过标题目录定位。
 - Word 原生交付支持明确的表格列宽及单层编号、项目符号列表；演示文稿保留原生演讲者备注，并可检查已有演示的内容。
 - 工作簿支持绑定真实单元格的原生柱形、折线和数值双轴散点图，以及负数红字格式。代码和比较视图可切换折行，冲突草稿可另存为项目内副本。
@@ -30,6 +31,9 @@
 - 修复 SVG 及已有图片附件呈现、相对和自定义文件链接、粘贴搜索/替换值后首次定位，以及对话离线包中同一字节的多个交付名称。
 - 将 glob 更新至 14.0.6、cross-spawn 更新至 7.1.0，分别修复忽略规则展开开销及 Windows 批处理参数注入问题（[GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c)、[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)）。
 - 修正恢复、错误、Office 与数据库测试夹具的当前合同；缩短隔离测试临时路径，避免 Linux 原生文档检查中的浏览器套接字超限。没有可运行 WSL 发行版的主机明确跳过对应专用测试。
+- 原生办公资格检查失败时保留自有原件、审阅图、收据与日志，便于核对失败现场。
+- 结构化工具图片与文本结果首次发布时保留明确的原文件名；已保存的匿名原件身份保持原记录。
+- 工作簿静态审阅图的行列标题按真实网格呈现，修复固定标题在截图滚动时产生绘制差异、导致交付重新审阅失败的问题。
 
 #### 升级影响与已知限制
 
@@ -38,6 +42,7 @@
 - Office 仍限于已声明的新建文档、演示和工作簿范围；编号列表每组从 1 开始，散点图使用声明的原生数值点。不保证 Microsoft Office 全功能或像素一致，原生编辑后的动态数组缓存过期仍由检查器报告。
 - 不带明确时区的旧日志时间显示为未知，不猜测或重写历史。macOS 安装包仍使用临时签名，尚未经过 Apple 公证。
 - 原件文本复制曾出现成功提示但剪贴板仍为旧值；后续对照通过，早先异常根因尚未定位，不能视为已修复。
+- 工作簿预览布局身份已更新，升级前的验证收据需重新验证并审阅后再交付；已保存原件、附件和历史图像不改写。
 
 ### en-US
 
@@ -45,6 +50,7 @@
 
 - Find ZIP members by original path and read supported text, CSV/TSV, PDF and PNG/JPEG originals directly. Duplicate names retain their distinct archive positions and original-byte downloads.
 - Read JSON Lines/NDJSON originals as authored lines, retaining declared types, long identifiers and original line endings. Tool results and supported ZIP text members use the same text policy.
+- Copy JPEG previews as PNG clipboard images in supported browsers and paste them into another conversation. Original JPEG downloads retain their exact bytes.
 - Navigate native PDF outlines, choose case-sensitive, whole-word and diacritic matching, and use PageUp/PageDown in fitted-page mode. Rotate images clockwise or counterclockwise and navigate rendered Markdown through its heading outline.
 - Author Word tables with explicit native column widths and single-level numbered or bullet lists. Preserve native speaker notes in presentations and inspect existing presentation content.
 - Deliver native workbook column, line and numeric XY scatter charts linked to actual cells, with red negative-number formats. Toggle wrapping in code and comparison views, and save conflicted drafts as project copies.
@@ -63,6 +69,9 @@
 - Correct SVG and stored-image attachment rendering, relative and custom file links, first navigation after pasting search/replacement values, and multiple delivery names for identical bytes in offline conversation bundles.
 - Update glob to 14.0.6 and cross-spawn to 7.1.0 to address amplified ignore-pattern processing and Windows batch argument injection respectively ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
 - Align recovery, error, Office and database fixtures with current contracts. Shorten isolated test temporary paths to fit Linux browser sockets during native document checks. Hosts without a runnable WSL distribution explicitly skip its dedicated tests.
+- Retain owned originals, review images, receipts and logs when native Office qualification fails so the failure can be investigated.
+- Preserve explicit filenames when structured image and text tool results are first published. Existing anonymous originals retain their saved identities.
+- Keep workbook review-image row and column headings in their actual grid positions, fixing viewport-dependent sticky-header painting that changed fresh images and blocked delivery.
 
 #### Upgrade impact and known limitations
 
@@ -71,6 +80,7 @@
 - Office remains limited to the declared new-document, presentation and workbook profiles. Each numbered list starts at 1; scatter charts use the declared native numeric points. Full Microsoft Office functionality and pixel fidelity are not guaranteed, and the checker still reports stale dynamic-array caches after native edits.
 - Historical log times without an explicit zone remain unknown rather than being guessed or rewritten. macOS installers still use ad hoc signatures and have yet to be notarized by Apple.
 - An original-text copy showed a success notice while the clipboard retained its old value. Later controlled runs passed; the earlier cause remains undiagnosed and is not claimed fixed.
+- The workbook preview layout identity has changed. Validate and review pre-upgrade receipts again before delivery; saved originals, attachments and historical images are not rewritten.
 
 ## 0.1.57 - 2026-11-30
 

@@ -528,7 +528,9 @@ describe("GitHub Actions workflow contract", () => {
         uses: "actions/upload-artifact@v7",
         with: {
           name,
-          path: ".scratch/package-runtime/tmp/opencorvus-first-run-*/",
+          path: index === 2
+            ? ".scratch/package-runtime/tmp/opencorvus-first-run-*/\n.scratch/package-runtime/tmp/work-artifact-*/\n"
+            : ".scratch/package-runtime/tmp/opencorvus-first-run-*/",
           "include-hidden-files": true,
           "if-no-files-found": "ignore",
           "retention-days": index === 1 ? "${{ inputs.retention-days }}" : 7,
@@ -541,6 +543,43 @@ describe("GitHub Actions workflow contract", () => {
         ?.filter((step) => step.uses === "actions/download-artifact@v8")
         .map((step) => step.with),
     ).toEqual([{ pattern: "{cli,overlay}-*", path: "/tmp/release-assets" }])
+  })
+
+  test("backend diagnostics select the physical temporary root and retain each failed platform attempt", async () => {
+    const workflow = await readWorkflow("test.yml")
+    const steps = workflow.jobs?.unit?.steps ?? []
+    const selector = steps.find((step) => step.id === "test-evidence")
+    const retention = steps.find((step) => step.name === "Retain failed backend evidence")
+    const temporary = await fs.realpath(os.tmpdir())
+    const root = await fs.realpath(await fs.mkdtemp(path.join(temporary, "opencorvus-workflow-evidence-")))
+    try {
+      const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
+      const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", selector!.run!], {
+        cwd: root,
+        env: { ...process.env, GITHUB_OUTPUT: "evidence.out" },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      expect({ exit: result.exitCode, stderr: result.stderr.toString() }).toEqual({ exit: 0, stderr: "" })
+      expect(await fs.readFile(path.join(root, "evidence.out"), "utf8")).toBe(
+        `path=${temporary.split(path.sep).join("/")}\n`,
+      )
+      expect({ if: retention?.if, uses: retention?.uses, with: retention?.with }).toEqual({
+        if: "failure()",
+        uses: "actions/upload-artifact@v7",
+        with: {
+          name: "failed-backend-${{ matrix.settings.name }}-${{ github.run_attempt }}",
+          path: "${{ steps.test-evidence.outputs.path }}/opencorvus-test-run-*/",
+          "include-hidden-files": true,
+          "if-no-files-found": "ignore",
+          "retention-days": 7,
+        },
+      })
+    } finally {
+      if (path.dirname(root) !== temporary || !path.basename(root).startsWith("opencorvus-workflow-evidence-"))
+        throw new Error("Unexpected workflow evidence fixture root")
+      await fs.rm(root, { recursive: true, force: true })
+    }
   })
 
   test("uses the current checkout action across every active workflow", async () => {

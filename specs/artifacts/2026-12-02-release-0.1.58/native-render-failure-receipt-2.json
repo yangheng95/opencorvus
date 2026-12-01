@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "profile": "office.spreadsheet@1",
+  "source_url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/9a4b8e55994ab38e6b212bf65f54041db5dd66e7b9fdb872e27f9fd2a1d38234.xlsx",
+  "source_sha": "9a4b8e55994ab38e6b212bf65f54041db5dd66e7b9fdb872e27f9fd2a1d38234",
+  "runtime": {
+    "id": "officecli",
+    "version": "1.0.158",
+    "lock_revision": "9a67decfd7bea38c4d1aae4e3c4c5d6a8c2a52c556e9da4daea9e06df55087f8",
+    "package_sha": "117545f3bc817d7c6d2e78a62e4f73f75b918ccd61558e404c60949a8cb9fd1f"
+  },
+  "renderer": {
+    "id": "officecli-html-browser@1",
+    "version": "147.0.7727.15; xlsx-layout@3",
+    "playwright_version": "1.59.1",
+    "node_version": "25.7.0"
+  },
+  "resource_usage": {
+    "input_bytes": 21113,
+    "runtime_output_bytes": 176627,
+    "render_bytes": 771834,
+    "wall_clock_ms": 14328
+  },
+  "renders": [
+    {
+      "page": 1,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/1ff4cf5eee2f55ab3f46106ebc381e04f87fc464337918d333a936021cde57ff.png",
+      "sha": "1ff4cf5eee2f55ab3f46106ebc381e04f87fc464337918d333a936021cde57ff"
+    },
+    {
+      "page": 2,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/526429689806db31cf0731ae8af367af9f875b25c231f33ed19c7ae130471609.png",
+      "sha": "526429689806db31cf0731ae8af367af9f875b25c231f33ed19c7ae130471609"
+    },
+    {
+      "page": 3,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/8aa13598472ef4170a9e75020c310fe8ee0fb302f5985cc800bf2896227dc2de.png",
+      "sha": "8aa13598472ef4170a9e75020c310fe8ee0fb302f5985cc800bf2896227dc2de"
+    },
+    {
+      "page": 4,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/9a2ff46efd2f1d4cceb416b34ee4336c8270b6a355d9db2a0173e942dc0797ef.png",
+      "sha": "9a2ff46efd2f1d4cceb416b34ee4336c8270b6a355d9db2a0173e942dc0797ef"
+    },
+    {
+      "page": 5,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/a54bedcd1670481573fc985b97f7e81a7d217ab1dfeaae37554da1ea81d4b986.png",
+      "sha": "a54bedcd1670481573fc985b97f7e81a7d217ab1dfeaae37554da1ea81d4b986"
+    },
+    {
+      "page": 6,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/87ff802cc17dc54b29a4fe5b9accbd8ef23449d7deaf8a74ee51d51f4b892415.png",
+      "sha": "87ff802cc17dc54b29a4fe5b9accbd8ef23449d7deaf8a74ee51d51f4b892415"
+    },
+    {
+      "page": 7,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/c56b102b387c5c952148189165db332819dc9a99e177f3e6d641b9a95807fcfb.png",
+      "sha": "c56b102b387c5c952148189165db332819dc9a99e177f3e6d641b9a95807fcfb"
+    },
+    {
+      "page": 8,
+      "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/bce4a332f841658bee4f27789386f10793ce46578d567c5bf4b6261fc59adbf1.png",
+      "sha": "bce4a332f841658bee4f27789386f10793ce46578d567c5bf4b6261fc59adbf1"
+    }
+  ],
+  "preview": {
+    "url": "/attachment/prj_hLZezCj3NAX2ILv0F1TP/15ab045ae411838b3082419fe4d1c708fc817d42d4c3c6dc33248501d926ae99.pdf",
+    "sha": "15ab045ae411838b3082419fe4d1c708fc817d42d4c3c6dc33248501d926ae99"
+  }
+}

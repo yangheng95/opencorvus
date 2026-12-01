@@ -51,7 +51,10 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     // while letting review rows grow to fit wrapped text, as the PDF does.
     if (input.format === 'xlsx') {
       await page.addStyleTag({ content:
-        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' });
+        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
+        // Interactive sticky headers paint relative to the capture viewport.
+        // Whole-sheet review and PDF pages retain their ordinary grid positions.
+        '.sheet-content .col-header, .sheet-content .row-header { position:static !important; }' });
       // Visible captions and content-sized rows move the review grid. Bind each
       // native chart's origin to its actual source cell after that reflow while
       // retaining the source drawing dimensions and the native SVG itself.
@@ -204,7 +207,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@3' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@4' : ''),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

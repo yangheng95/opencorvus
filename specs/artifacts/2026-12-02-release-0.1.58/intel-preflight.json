@@ -1,0 +1,53 @@
+{
+  "version": "0.1.58",
+  "source": "a942280c74ab6ed90b5ece50852b2d28a4d909ff",
+  "runID": 46713291393,
+  "jobID": 142878986161,
+  "status": "success",
+  "createdAt": "2026-12-01T18:19:02Z",
+  "completedAt": "2026-12-01T18:41:45Z",
+  "elapsedSeconds": 1363.0,
+  "jobs": [
+    {
+      "name": "select-platforms",
+      "id": 142878397320,
+      "conclusion": "success"
+    },
+    {
+      "name": "overlay (darwin-x64) / compile (darwin-x64)",
+      "id": 142878986161,
+      "conclusion": "success"
+    },
+    {
+      "name": "overlay (darwin-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "id": 142894369894,
+      "conclusion": "skipped"
+    },
+    {
+      "name": "overlay (darwin-x64) / validate installers (${{ inputs.platform }})",
+      "id": 142894371514,
+      "conclusion": "skipped"
+    }
+  ],
+  "actualEvidence": [
+    "2026-12-01T18:23:21.3819800Z     v0-rust-build-Darwin-x64-61d95267",
+    "2026-12-01T18:23:21.3829440Z     v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-12-01T18:23:21.3833170Z   - v0-rust-build-Darwin-x64",
+    "2026-12-01T18:23:21.6714210Z Cache hit for: v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-12-01T18:23:46.1378220Z Restored from cache key \"v0-rust-build-Darwin-x64-61d95267-e83e704d\" full match: true.",
+    "2026-12-01T18:31:49.9920400Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 1m 27s",
+    "2026-12-01T18:32:36.5219320Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "2026-12-01T18:40:00.8280020Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 6m 46s",
+    "2026-12-01T18:40:54.5287360Z Overlay assets validated for darwin-x64"
+  ],
+  "actualNativeCacheObjects": [
+    {
+      "id": 11279037174,
+      "key": "v0-rust-build-Darwin-x64-61d95267-e83e704d",
+      "ref": "refs/heads/main",
+      "size_in_bytes": 417830267,
+      "created_at": "2026-11-29T17:59:09.503585Z"
+    }
+  ],
+  "scope": "Actual exact-source Intel native preflight, build and first-run/restart. Product artifacts are not transferred into the canonical release; its clean native build and qualification remain required."
+}

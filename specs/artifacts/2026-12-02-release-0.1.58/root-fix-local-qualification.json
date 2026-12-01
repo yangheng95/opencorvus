@@ -1,0 +1,114 @@
+{
+  "version": "0.1.58",
+  "scope": "Current shared working source before immutable candidate; actual thin native lifecycle and source checker, focused positive contracts and required checks, not full CI or compiled macOS qualification",
+  "nativeLifecycle": [
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "test",
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 273.49,
+      "log": "thin-fixed-final-0.log"
+    }
+  ],
+  "nativeLifecycleAssertions": 958,
+  "nativeLifecyclePassed": 1,
+  "nativeLifecycleConditionalSkips": 1,
+  "nativeLifecycleSkipReason": "Only spreadsheet profile selected; document profile has its independent canonical compiled acceptance",
+  "peerBackend": [
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "test",
+        "test/tool/result-attachment-materialization.test.ts",
+        "test/server/attachment-reference.test.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 15.48,
+      "log": "peer-current-0.log"
+    }
+  ],
+  "peerBackendPassed": 11,
+  "peerBackendAssertions": 48,
+  "qualificationWorkspaceAndWorkflowContracts": {
+    "passed": 34,
+    "assertions": 258,
+    "scope": "Actual filesystem/Node selector and workflow wiring"
+  },
+  "pinnedDependencyCacheContracts": {
+    "passed": 3,
+    "assertions": 5,
+    "scope": "Verified actual fixed bytes and original read error with bytes preserved; local contracts, not live network download"
+  },
+  "checks": [
+    {
+      "command": [
+        "bun",
+        "run",
+        "typecheck"
+      ],
+      "exitCode": 0,
+      "seconds": 73.01,
+      "log": "final-checks-0.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "docs:check"
+      ],
+      "exitCode": 0,
+      "seconds": 5.94,
+      "log": "final-checks-1.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "check:architecture-index"
+      ],
+      "exitCode": 0,
+      "seconds": 0.14,
+      "log": "final-checks-2.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "version:check"
+      ],
+      "exitCode": 0,
+      "seconds": 0.07,
+      "log": "final-checks-3.log"
+    },
+    {
+      "command": [
+        "bun",
+        ".scratch/release-0.1.58/notes-working.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 0.19,
+      "log": "final-checks-4.log"
+    },
+    {
+      "command": [
+        "bun",
+        "run",
+        "--cwd",
+        "packages/web",
+        "build"
+      ],
+      "exitCode": 0,
+      "seconds": 55.79,
+      "log": "final-checks-5.log"
+    }
+  ]
+}

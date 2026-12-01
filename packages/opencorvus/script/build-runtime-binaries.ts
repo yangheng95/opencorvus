@@ -44,7 +44,11 @@ export async function acquirePinnedRuntimeDownload(input: {
 }): Promise<string> {
   await fs.promises.mkdir(input.cacheDir, { recursive: true })
   const cached = path.join(input.cacheDir, input.filename)
-  if ((await sha256File(cached).catch(() => undefined)) === input.sha256) return cached
+  const cachedSha = await sha256File(cached).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (cachedSha === input.sha256) return cached
   await fs.promises.rm(cached, { force: true })
 
   const response = await input.fetcher(input.url, { signal: AbortSignal.timeout(120_000) })

@@ -868,7 +868,8 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   保留原生br换行、重复空格/缩进与TAB，同时按原列宽折行并自适应行高。
   可见caption/审阅行高重排后，XLSX原生图表按HTML已有data-from-row/col绑定实际源格起点，
   保留原生HTML绘图尺寸和原SVG；工作表外框覆盖表格及所有图表，不以旧绝对偏移后备。
-  缺少原生锚点或实际格返回明确渲染错误。XLSX收据追加xlsx-layout@3，
+  缺少原生锚点或实际格返回明确渲染错误。静态审阅与PDF的原生行列标题保持普通网格位置，
+  不沿用交互视口的sticky定位，避免截图滚动改变标题层/合并边框的绘制。XLSX收据追加xlsx-layout@4，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，

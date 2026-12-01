@@ -33,6 +33,8 @@ import {
 } from "../../src/work-artifact/runtime/runtime-lock"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { WorkArtifactProfileRegistry } from "../../src/work-artifact/profile-registry"
+import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
+import { withPackageQualificationWorkspace } from "../../../../script/package-build-environment"
 
 const packageRoot = process.env.OPENCORVUS_WORK_ARTIFACT_PACKAGE_ROOT
 const selectedProfile = process.env.OPENCORVUS_WORK_ARTIFACT_PROFILE
@@ -82,7 +84,45 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          const result = await runPackagedWorkArtifactAcceptance({ profile, dependencies })
+          const result = await withPackageQualificationWorkspace(
+            process.env.OPENCORVUS_TEST_PROCESS_ROOT!,
+            "work-artifact-native-check-",
+            async (evidence) => {
+              try {
+                return await runPackagedWorkArtifactAcceptance({ profile, dependencies })
+              } catch (error) {
+                try {
+                  await fs.cp(
+                    ProjectRuntimePaths.attachmentBlobRoot(project.path),
+                    path.join(evidence, "attachments"),
+                    {
+                      recursive: true,
+                      errorOnExist: true,
+                      force: false,
+                    },
+                  )
+                  await fs.writeFile(
+                    path.join(evidence, "failure.json"),
+                    JSON.stringify(
+                      {
+                        profile,
+                        projectID: Instance.project.id,
+                        error:
+                          error instanceof Error
+                            ? { name: error.name, message: error.message, stack: error.stack }
+                            : String(error),
+                      },
+                      null,
+                      2,
+                    ),
+                  )
+                } catch (retentionError) {
+                  console.error("Native qualification evidence capture failed", retentionError)
+                }
+                throw error
+              }
+            },
+          )
           expect({ source: result.source_sha, delivered: result.delivered_sha, display: result.display }).toEqual({
             source: result.source_sha,
             delivered: result.source_sha,
@@ -742,7 +782,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@3")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@4")
             const pdfjs = await import(
               pathToFileURL(
                 path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),

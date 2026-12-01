@@ -1,0 +1,48 @@
+{
+  "scope": "Actual source lifecycle with pinned release Chromium, Windows x64; two immutable validation receipts and canonical original/renders preserved before fixture retirement. No visual-diff assertion or changed rendering rule.",
+  "receipts": [
+    {
+      "path": "native-render-failure-receipt-1.json",
+      "source": "9a4b8e55994ab38e6b212bf65f54041db5dd66e7b9fdb872e27f9fd2a1d38234",
+      "renderer": {
+        "id": "officecli-html-browser@1",
+        "version": "147.0.7727.15; xlsx-layout@3",
+        "playwright_version": "1.59.1",
+        "node_version": "25.7.0"
+      },
+      "pages": 8
+    },
+    {
+      "path": "native-render-failure-receipt-2.json",
+      "source": "9a4b8e55994ab38e6b212bf65f54041db5dd66e7b9fdb872e27f9fd2a1d38234",
+      "renderer": {
+        "id": "officecli-html-browser@1",
+        "version": "147.0.7727.15; xlsx-layout@3",
+        "playwright_version": "1.59.1",
+        "node_version": "25.7.0"
+      },
+      "pages": 8
+    }
+  ],
+  "changedPages": [
+    2,
+    3,
+    4
+  ],
+  "unchangedPages": [
+    1,
+    5,
+    6,
+    7,
+    8
+  ],
+  "reviewImages": [
+    "native-render-failure-page2-reviewed.png",
+    "native-render-failure-page2-fresh.png",
+    "native-render-failure-page3-reviewed.png",
+    "native-render-failure-page3-fresh.png",
+    "native-render-failure-page4-reviewed.png",
+    "native-render-failure-page4-fresh.png"
+  ],
+  "archive": "native-render-failure.zip"
+}

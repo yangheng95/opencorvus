@@ -192,6 +192,15 @@ GUI executables remain local build outputs. Debug GUI transfer retains its full
 staging directory. The displayed Actions artifact byte count is still an
 aggregate of multiple files rather than the size of one installer.
 
+Work Artifact qualification keeps its short operating-system temporary workspace
+when a check fails and saves a diagnostic snapshot under the packaging runtime's
+`tmp/work-artifact-*` directories. CLI failure artifacts include these snapshots
+with the native first-run evidence. Source qualification uses the existing isolated
+test runner; failed backend tests retain their physical owner roots in artifacts
+named by platform and workflow attempt. Originals, canonical review images,
+validation receipts and logs remain available for investigation. Successful
+workspaces retire normally; publication still requires complete qualification.
+
 Intel macOS preflight uses the same native producer and can save its normal Rust
 dependency cache from the default branch. Canonical Intel publication restores
 that cache and keeps optional cache saving off its critical path. The cache
