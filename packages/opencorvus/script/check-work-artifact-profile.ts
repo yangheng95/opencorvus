@@ -10,6 +10,7 @@ import { parseFrontmatter } from "../src/util/frontmatter"
 import { Skill } from "../src/skill/skill"
 import {
   WORK_ARTIFACT_TOOL_IDS,
+  WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS,
   WORK_ARTIFACT_PROFILE_IDS,
   WorkArtifactProfileRegistry,
   type WorkArtifactProfileID,
@@ -80,7 +81,7 @@ async function checkCatalog(profileID: WorkArtifactProfileID): Promise<{
   const definition = Skill.parseDefinition(parsed.data, skillPath)
   if (
     definition.name !== profile.skillName ||
-    JSON.stringify(definition.required_tools) !== JSON.stringify(WORK_ARTIFACT_TOOL_IDS)
+    JSON.stringify(definition.required_tools) !== JSON.stringify(WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS)
   ) {
     throw new Error("Work Artifact Skill/tool schema linkage mismatch")
   }

@@ -24,6 +24,10 @@ export const WORK_ARTIFACT_INSPECT_TOOL_ID = "work_artifact_inspect" as const
 export const WORK_ARTIFACT_DELIVER_TOOL_ID = "work_artifact_deliver" as const
 
 export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as const
+/** Shared author/reviewer prerequisites; publication remains with the delivery owner. */
+export const WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS = WORK_ARTIFACT_TOOL_IDS.filter(
+  (id) => !(WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS as readonly string[]).includes(id),
+)
 export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@20" as const
 export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({
   sheets: 8,

@@ -8,6 +8,7 @@ import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-res
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
 import { WORK_ARTIFACT_TOOL_IDS } from "../../src/work/harness"
+import { WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS } from "../../src/work-artifact/profile-registry"
 import { toolSwitchAllows } from "../../src/tool/execution-surface"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { agentCapabilityGrants } from "./capability-grant-fixture"
@@ -74,7 +75,7 @@ describe("Office Delivery Work Artifact production capability", () => {
               ref: workArtifactSkillRef,
               skill: expect.objectContaining({
                 name: "work-artifacts",
-                required_tools: [...WORK_ARTIFACT_TOOL_IDS],
+                required_tools: [...WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS],
               }),
             }),
           ]),

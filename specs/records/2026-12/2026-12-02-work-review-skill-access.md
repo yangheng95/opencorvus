@@ -1,0 +1,71 @@
+# Work独立审阅的技能加载修复
+
+## Recall
+
+用户要求本人持续迭代OpenCorvus当前版本：分批体验/调查UI（User Interface，用户界面）/UX（User Experience，用户体验）与功能缺陷，先根因/影响/方案specs落盘再实施，聚焦正向非UI检查和真实桌面/本人截图/必要精确openai/gpt-6.1-sol流式真实验收，清晰commit/fresh fetch普通upstream merge/完整pending ownership/normal push原进程0及独立remote0/0/index/原件保护后下一批，直到明确停止。禁止Codex子agent/委托、新聊天、规避脏工作区的branch/worktree、UI自动化。现有Provider凭据及完整models目录成对授权，模型请求不限。此调查对象是产品自带Work独立审阅功能，本人不委托验收或调用Codex子agent。
+
+起点main/origin/main 512710d3f00f1721b64912e57b7a146478d60728，0.1.58/schema15/Bun1.4.3/Node25.7/固定OfficeCLI1.0.158。上批修复源码开发Office运行资源位置与prepare默认入口，复用唯一lock/manifest/signing/producer；实际2正向用例8断言、真实compiled Windows位置、两轮75+108精确Sol流式/HTTP200/EOF。失败基线工作簿缺失保持；成功12订单/4退款/4区域/3表/8原生SUM/原生区域图/XLSX10537B和JSON6873B及本人三页预览/两原生下载全部核对。Task8分32自然完成，主Work continuousGoal complete。18文件/40ZIP原1396406B/1021343B+两直接截图；normal push57187→f508e5/0，完整新treeish模块图1211modules/6254edges/4clean imports及全部钩子/secret0，独立46625→457c54/0，remote/upstream/HEAD一致0/0/index空。新批再次保存用户178原状态/五索引bytes；原件冻结各92表，baseline82文件/65完整消息，final108文件/102完整消息，全部更早原件链保持。旧183模型请求的服务和观察器已先后正常0退出，权限副本退休，不能重开追加旧会话。
+
+已读资料：当前04/07扩展和Work/独立审阅合同；上一批完整Recall、最终冻结6会话102消息和Provider实际tool_declarations；delegate-agent.ts的真实child输入、权限merge及parent-only限制；work/harness.ts的Work skill_refs默认与独立审阅职责；skill/eligibility.ts完整AND先决条件；conversation/capability.ts默认授权和harness grant；work-artifacts/SKILL.md的四个required_tools与workflow；profile-registry工具和parent-only唯一声明；check-work-artifact-profile.ts现Skill先决条件与全部四工具等同检查；已有delegate-agent后台测试入口（尚未运行）。已读benchmark-debug-template/computer-use技能，仍本人执行。需要继续全仓搜Skill元数据/资格生成器/同语义调用和测试后定稿。
+
+## 真实现象与已排除项
+
+上一轮真实Work会话ses_hN6fI280Qp6VFCyuigrJ通过delegate_agent prt_g0VcchSC2002pG8eM1HM要求独立只读复核实际工作簿，并先加载work-artifacts安全规范。产品child ses_-zUNNIVcWzzsovEfnJIy（13原消息、12真实Sol请求，agentID=work）第一条skill请求prt_g0VcchVPY00lE6MEUY6g失败：Skill work-artifacts not found or not allowed. Compatible skills: none。原完整child消息和首条实际Provider声明已复制私有scratch，旧原件保持。随后child用实际源数据/原图完成只读核对；失败仍是真实失败，不算Skill验证成功，也不能由模型最后自述当作Skill正常。
+
+实际代码：Work默认assignment明确已授work-artifacts；delegate_agent继承parent permission，并对WORK_PARENT_ONLY_TOOL_IDS加deny，目前唯一该组项是work_artifact_deliver。child仍使用work Agent、相同模型/项目，当前职责明确允许inspect/validate且最终publish归parent。Skill的required_tools却包含inspect/author/validate/deliver四个，eligibility逐项检查allowed tool和permission，任一缺失使整个Skill被裁出surface。因此已授权Work审阅职责与Skill加载先决条件存在冲突的强证据；需进一步用生产surface/loader重放，不能只据错误文案定因。
+
+这不是凭据、模型未投影、Office运行包缺失或Task调度/唤醒异常：原12子请求均有明确work模型上下文，上批Office完整生产链和Task自然终态已通过。不得为加载说明而授予parent-only delivery、改普通Skill通用eligibility或引入host路由旁路；也不创建平行review Skill/复制安全规范/隐藏消息。公共Tool schema、角色授权、真实消息、Task/Mission终态不应为此变化，当前无持久格式/迁移需求。
+
+## 实施前调查和验收计划
+
+先完成：全仓搜索四工具Skill先决条件、唯一parent-only定义、qualification生成/检查器历史决策与测试；核对原实际Provider工具名和运行权限，进入真实生产Skill surface/loader证明parent与同Role child的差异。再据此定稿最小根因修复，保持当前唯一Skill和安全/Office参考事实来源、最终delivery权威和既有权限；不能分析未完先删要求。
+
+候选方向是将Skill阅读/审阅先决条件与parent-only交付能力正确区分，资格检查器仍应独立证明完整生产工具集。是否只移除deliver要求、公共常量如何派生、哪些测试需改，须以完整影响审计定稿；当前只是候选，不提前声称已授权扩大或修复。
+
+实现后运行聚焦正向后台测试验证实际Skill加载/参考文件和正确授权输出，不以源码文案/DOM测试代替；已有UI测试若在触及路径发现则删除且不运行。真实原工作簿/三CSV/三页预览复制到全新隔离业务Project，本人在开发/ui发起独立审阅；完整成对权限、精确模型预检及实际流式请求，不限制请求数，不追加冻结历史。核对新真实child的安全规范加载、正式inspect/validate使用范围与真实输出，本人查看页面调用和原件预览截图。父层最终delivery权威保持；原not allowed分支保留。
+
+如资格检查包含以可变源码摘要代替功能的门槛，按仓库规则明确删除并保留真实行为验证；固定runtime包签名/不可变资源完整性照常。所有原服务先observer stop/join0再runtime stop/join0、reader EOF、权限副本退休/来源bytes保持，新原件冻结并保护全部旧原件。root/month/artifact索引及docs检查、范围清晰commit/fresh fetch merge/pending审查/normal hook push实际原0/独立保护后下一批。立项时尚未改产品，须先定稿根因与实施；最终结果见下文。
+
+## 根因定稿与影响面（实施前）
+
+生产重放已完成：在独立无凭据测试运行时，以真实Config/Work Registry/ConversationCapability.resolveSkillSurface/SkillTool.init.execute加载唯一内置Skill；父层成功Loaded skill，换入原持久child permission后得到enabled=false、reason=missing_required_tool以及完全相同not found or not allowed错误。baseline-production-replay.json保持原始结果。首次私有诊断从仓库外以绝对路径混入Windows模块名导致project.config.changed重复注册，重试同路径仍失败；改为包内ignored .cache相对导入后原checker 38eb59/0。不是产品重复注册缺陷，失败原log保留。
+
+直接触发是完整生产Skill要求deliver，根因是把完整作者/发布工具集合错当作阅读/独立审阅最低能力集合；通用eligibility正确执行了AND合同。旧完整作者和Office qualification只覆盖具备四工具的主交付者，因此不能暴露Work child的合法受限角色。原assignment/Skill grant继承正常，不需要任何新的Session影子状态。全仓调用审计包括session/loop生产surface、Skill Manager物化与ExpertSquad Registry的同一required_tools投影；只有profile checker和office-delivery后台正向测试显式耦合四工具为Skill minimum。qualification matrix分别声明实际四工具，runtime lock_revision绑定固定运行包lock身份，不是可变产品源码摘要验收，本批保留。
+
+实施限定：profile-registry从既有全部工具与唯一parent-only集合派生WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS；唯一Skill frontmatter移除deliver，说明独立审阅读取同一规范并返回发现、发布仍归owner。profile checker校验新的Skill最低集合，同时继续校验实际四工具；office-delivery测试按当前最低集合修正，全部真实工具声明仍四项。新增非UI正向测试进入真实surface/loader，证明主Work与受限审阅的加载、security supporting file分页和parent-only权限evaluate=deny；缺失必要inspect的输入映射到明确missing_required_tool错误合同。generic eligibility、角色工具授权、delegate禁用列表、LLM请求协议、数据格式、UI与发布版本不变，无迁移。架构04同步此公开合同。
+
+风险是其它角色原来仅因缺少deliver而失去整个Skill，现在可读取适用规范；它们必须原本就有Skill grant与另外三工具，执行授权独立保持。ExpertSquad完整交付者工具/Skill投影正向测试和新production加载测试覆盖；再以全新真实Work审阅业务验证实际Provider surface和自然调用。未经授权的Tool不会因Skill阅读增加。没有调度、队列或终态异常证据，本批不改该共享机制。
+
+首次聚焦检查1通过/3失败：真实Skill surface仍读取旧四工具，证明只改源SKILL.md尚未更新唯一生成的builtin-payload.ts。进一步从skill.ts实际import追到现有generate-builtin-skill-payload.ts；此前全仓搜索错误地排除了该长内嵌内容，影响审计遗漏。补充方案为通过现有生成器同步运行包唯一内置载荷，再重跑原测试；不增加运行时双读或fallback。原失败log保留。
+
+## 当前验证事实与运行审计边界
+
+原权限重放修复后1通过；正式4用例18断言通过，真实parent/reviewer Skill加载、安全参考分页和deny权限合同以及ExpertSquad完整交付投影保持。后台typecheck原51773→3814be/0；三个profile catalog checker分别spreadsheet fb25cd/0、presentation0dbd62/0、document4cb6e6/0。唯一生成载荷通过现有工具更新，无UI源码或UI自动化改动。
+
+真实开发服务49718/child6484、52188/ui，本人原生Chrome949设置无上限持续目标ses_hnxki8Z5f0pptA0Lgxt3，输入为前批10537B原工作簿与三份CSV。observer70512记录原SSE。独立产品审阅会话ses_-zUNN6PGyzzZ7zLDrv1w真实成功加载Skill及common-lifecycle/office-spreadsheet/security/review，实际inspect与validate完成，三幅新渲染产生；实际Provider工具集合22项，parent-only delivery permission为deny，仍有三项共同能力。原生953从主对话“打开work完整会话”进入成员面板，展开工具组并实际查看Skill和security原文截图，未用模型自述替代工具结果。曾用conversation Work根URL直开child得到404，成员会话应经产品父层入口打开，该错误入口不宣称可用。流式重绘过程中点击图片附件数次节点失效，未算预览成功，待稳定后再复核。
+
+预检审计还保留一次最初fetch_failed尝试：第0条尚无response/context，确切网络原因未知；随后预检明确credential=usable/catalog=projected/actualModel=gpt-6.1-sol/streaming=true，后续业务已真实持续运行。不得宣称全部尝试HTTP200/EOF。原私有服务的全attempt严格drain会把这次已恢复的预检失败算作退出失败；保留原进程实际退出码和失败事实，最终需要按预检与业务真实阶段分别核对，不能改写原记录或把它报成凭据未配置。该审计边界不等于Skill修复失败，真实业务及原件/终态/请求仍逐项验收。
+
+业务goal自然complete，报告14738B/188行，原生下载同bytes，输入4原件保持；新鲜三页本人已完整打开截图复核。observer70512→07265e/0先退出；runtime49718→cb9141/1，精确原因是审计index0预检fetch_failed，完整请求记录仍须逐项复核，不据最后reader状态外推全部成功。原始失败和正常权限退休保留。为满足严格验收不以解释跳过失败，冻结这轮全部原件后将完全相同业务在全新repeat隔离运行时重跑；不改产品重试策略、不删除失败记录、不复用旧会话。
+
+完整停机审计补充：原51次尝试实际49 settled/EOF、index0 fetch_failed、index6 http_error（后一条属早期业务且未绑定context，HTTP状态后经顶层status核对为504）。初步仅据最后reader作50条EOF外推有误，已修正为49；原两失败均未改写。首轮业务合同可以独立核对，但完整请求验收失败，必须以新repeat完整重跑收敛，不能将index6错误归入预检或靠分类忽略。
+
+## 复验揭示的验收器根因与修复方案（实施前）
+
+repeat已完成业务，52次尝试中51条HTTP200/EOF、index50 fetch_failed；原严格drain同样会退出1。继续要求每次物理尝试成功会把产品设计支持的重试错误判为失败，反复发起完整模型业务不能修复该验收器语义。进一步读取实际real-provider-audit.ts发现HTTP状态在顶层status字段，首轮index6明确为504，先前“精确状态未知”是读取字段不完整，现修正。fetch_failed具体底层异常未被该审计器记录，仍未知，不能猜测。
+
+生产根因证据：SessionProcessor通过唯一withLLMActivity运行，retry事件发布真实agent.execution.lifecycle而非session.status；最终started/terminal写入provider_activity_request/outcome。原SSE首轮记录server_5xx/attempt1，复验记录network/attempt1；两库全部请求行都有done终态，分别48/48和47/47，每轮有一个attempt_count=2，其余1。不存在等待/唤醒/终态异常；这是Provider物理尝试恢复成功与私有drain把任何失败尝试等同逻辑失败的语义冲突。
+
+修复范围限当前私有验收器，不改产品重试策略或生产持久格式：删除“任何物理尝试失败即整轮失败”的错误判定，读取原审计+原SSE retry+实际provider_activity请求/终态一一对应+真实业务goal/report/input合同，要求全部逻辑活动done、每个已收到成功响应HTTP200且reader EOF、明确保留fetch_failed/504事实并核对真实重试恢复。首轮无法直接绑定context的预检失败单列，凭预检成功事实确认权限可用但不补写错误根因。修正后的完整checker在两份实际冻结事实重跑，原服务退出1及原严格检查失败全部保持，不伪称原进程0。若发现实际逻辑失败或不完整reader则验收仍失败。请求级失败明细和逻辑验收结果分别完整展示，不能用最后模型总结作恢复证据。无需第三轮重复模型业务。
+
+## 最终验收与交付范围
+
+生产修复已完成：唯一Skill最低能力集合与parent-only交付授权分离，生成内置载荷同步，资格检查器和完整交付者测试按当前合同运行。4个正向后台用例18断言0、原child完整权限生产重放0、后台typecheck0、三profile目录资格0；无UI源码或UI自动化测试，本人已完成真实页面交互与Skill/security原文、三页新鲜渲染、两报告预览/原生下载人工复核。
+
+两轮输入四原件与规范attachment快照逐字节相等；报告14738B/13601B，分别188/166行，逐项对照实施前独立Decimal结果核对12订单/4区域，销售19962.50/退款2454.99/净额17507.51。两个真实child均成功加载同一Skill和四参考、inspect/validate，主Work持续目标均自然complete；实际child Provider工具声明22项一致，交付权限deny。第一轮3会话51完整消息/92表59文件1235791B，复验3会话50完整消息/92表59文件1222737B，4份原始trace各冻结一次。来源权限bytes保持，成对副本均退休。
+
+原strict服务退出49718→cb9141/1、58736→d57994/1（错误物理尝试门槛），observer70512→07265e/0、51476→6e36a5/0均先退出。修正后check-provider-recovery.py在两原冻结事实重跑51b6ac/0：48/48、47/47逻辑活动done，分别server_5xx/network真实retry及attempt_count2，49+51=100条HTTP200/EOF，3条原始失败保持。首轮预检fetch_failed底层异常未知，504已确定；复验fetch_failed的生产分类network有真实事件。原退出1没有改写为0。check-business.py先按固定末三列读第二份多一列说明的报告而失败，改为实际金额表头映射，未改报告或工作簿；两轮完整业务合同8bbe19/0。旧失败日志保持。
+
+公开[证据目录](../../artifacts/2026-12-02-work-review-skill-access/README.md)包含50个原始ZIP成员1844179B/ZIP1305204B及两张直接原生截图，含修正后的验收器源码/输出与原始错误。凭据内容、完整私有消息和数据库不进入提交。完整私有原件/Downloads以及全部前批历史通过保护链核对，后续提交/推送时再次验证。
+
+交付限定6个产品/后台测试文件、当前04合同、本文、三项索引与5个artifact文件；现版本0.1.58，不做版本发布。待执行最终docs:check、范围审查/commit、fresh fetch普通upstream merge/完整待推送集合审查、normal push原进程join与独立remote/upstream/HEAD 0/0/index和用户178状态/五索引及Git ZIP原bytes核对。实际提交和推送结果保存在私有交付receipt并在下一批Recall记录，不提前声称已推送。

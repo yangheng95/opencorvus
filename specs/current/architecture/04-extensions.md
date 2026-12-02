@@ -697,7 +697,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   点名时仍只保留默认授权，未默认且未点名的 Skill 继续不可搜索、不可加载；
 - `work-artifacts` 是平台唯一结构化工作产物 Skill，只指导同一个 Work Artifact Harness 的
   `work_artifact_inspect | work_artifact_author | work_artifact_validate |
-work_artifact_deliver` typed tools，不拥有第二套 serializer。profile registry 是格式、操作、Skill
+  work_artifact_deliver` typed tools，不拥有第二套 serializer。Skill 最低工具要求从完整工具集扣除
+  唯一 parent-only 集合派生。独立审阅与主交付者读取同一 Skill、安全规范和格式参考；
+  最终发布权限仍由 delivery owner 独占。profile registry 是格式、操作、Skill
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
   字面值、限定原生汇总公式及同表单元格引用的column/line/scatter图表工作表 authoring，不声明 transform。

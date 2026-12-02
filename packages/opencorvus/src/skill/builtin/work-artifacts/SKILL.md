@@ -15,7 +15,6 @@ required_tools:
   - work_artifact_inspect
   - work_artifact_author
   - work_artifact_validate
-  - work_artifact_deliver
 metadata:
   opencorvus.profile-set: work-artifacts@1
 ---
@@ -27,6 +26,11 @@ renders as review evidence. Never substitute an outline, HTML page, screenshot
 collection, or semantic Interactive Artifact for the requested source file.
 
 ## Workflow
+
+Independent reviewers load this same Skill and its references, inspect the
+candidate and fresh renders, and return findings to the delivery owner. Final
+publication belongs to the authorized parent Work conversation or Expert Squad
+delivery owner; loading this Skill does not grant publication authority.
 
 1. Read `references/common-lifecycle.md`.
 2. Read the matching profile reference before authoring:

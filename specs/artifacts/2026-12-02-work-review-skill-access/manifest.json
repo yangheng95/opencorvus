@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "description": "Original fixture inputs, production replay, focused backend checks, full real-business results and personally reviewed native screenshots; credential contents, databases and private complete message stores excluded.",
+  "originalMemberBytes": 1844179,
+  "members": [
+    {
+      "name": "backend-typecheck.log",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-production-replay.json",
+      "bytes": 1309
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 678
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 5135
+    },
+    {
+      "name": "check-provider-recovery.py",
+      "bytes": 3123
+    },
+    {
+      "name": "expected-reconciliation.json",
+      "bytes": 2797
+    },
+    {
+      "name": "final-business-positive-results.json",
+      "bytes": 2673
+    },
+    {
+      "name": "final-native-fresh-orders.jpg",
+      "bytes": 192696
+    },
+    {
+      "name": "final-native-fresh-region.jpg",
+      "bytes": 164244
+    },
+    {
+      "name": "final-native-fresh-rules.jpg",
+      "bytes": 214791
+    },
+    {
+      "name": "final-native-report-preview.jpg",
+      "bytes": 154028
+    },
+    {
+      "name": "final-native-review-tools.jpg",
+      "bytes": 176027
+    },
+    {
+      "name": "final-native-security-expanded.jpg",
+      "bytes": 199072
+    },
+    {
+      "name": "final-native-summary.jpg",
+      "bytes": 171604
+    },
+    {
+      "name": "final-observer-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "final-production-replay.json",
+      "bytes": 1615
+    },
+    {
+      "name": "final-provider-outcomes-projection.json",
+      "bytes": 7731
+    },
+    {
+      "name": "final-provider-recovery-results.json",
+      "bytes": 1042
+    },
+    {
+      "name": "final-replay.log",
+      "bytes": 1353
+    },
+    {
+      "name": "final-retry-events-projection.json",
+      "bytes": 598
+    },
+    {
+      "name": "final-review-request-surface-private.json",
+      "bytes": 10169
+    },
+    {
+      "name": "final-runtime-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "final-runtime.json",
+      "bytes": 1583
+    },
+    {
+      "name": "final-work_artifact_inspect-original.json",
+      "bytes": 54913
+    },
+    {
+      "name": "final-work_artifact_validate-original.json",
+      "bytes": 3664
+    },
+    {
+      "name": "focused-tests-final.log",
+      "bytes": 675
+    },
+    {
+      "name": "focused-tests.log",
+      "bytes": 17756
+    },
+    {
+      "name": "inputs/orders.csv",
+      "bytes": 721
+    },
+    {
+      "name": "inputs/products.csv",
+      "bytes": 129
+    },
+    {
+      "name": "inputs/refunds.csv",
+      "bytes": 102
+    },
+    {
+      "name": "inputs/订单对账.xlsx",
+      "bytes": 10537
+    },
+    {
+      "name": "native-download-facts.json",
+      "bytes": 75
+    },
+    {
+      "name": "profile-check.log",
+      "bytes": 658
+    },
+    {
+      "name": "profile-document.log",
+      "bytes": 652
+    },
+    {
+      "name": "profile-presentation.log",
+      "bytes": 660
+    },
+    {
+      "name": "repeat-business-positive-results.json",
+      "bytes": 2516
+    },
+    {
+      "name": "repeat-native-download-facts.json",
+      "bytes": 79
+    },
+    {
+      "name": "repeat-native-report-preview.jpg",
+      "bytes": 155110
+    },
+    {
+      "name": "repeat-native-summary.jpg",
+      "bytes": 175477
+    },
+    {
+      "name": "repeat-observer-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "repeat-provider-outcomes-projection.json",
+      "bytes": 7570
+    },
+    {
+      "name": "repeat-provider-recovery-results.json",
+      "bytes": 956
+    },
+    {
+      "name": "repeat-retry-events-projection.json",
+      "bytes": 596
+    },
+    {
+      "name": "repeat-review-request-surface-private.json",
+      "bytes": 10169
+    },
+    {
+      "name": "repeat-runtime-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "repeat-runtime.json",
+      "bytes": 1481
+    },
+    {
+      "name": "repeat-work_artifact_inspect-original.json",
+      "bytes": 54913
+    },
+    {
+      "name": "repeat-work_artifact_validate-original.json",
+      "bytes": 3664
+    },
+    {
+      "name": "reports/final-订单对账审阅.md",
+      "bytes": 14738
+    },
+    {
+      "name": "reports/repeat-订单对账审阅.md",
+      "bytes": 13601
+    }
+  ]
+}
