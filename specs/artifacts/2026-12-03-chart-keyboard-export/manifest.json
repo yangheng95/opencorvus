@@ -1,0 +1,147 @@
+{
+  "purpose": "Actual native keyboard SVG/PNG download, original failed HTML retained",
+  "members": [
+    {
+      "name": "activation-source-review.json",
+      "bytes": 754
+    },
+    {
+      "name": "baseline-after-enter.jpg",
+      "bytes": 130452
+    },
+    {
+      "name": "baseline-export-focused.jpg",
+      "bytes": 130452
+    },
+    {
+      "name": "baseline-native-downloads.json",
+      "bytes": 378
+    },
+    {
+      "name": "baseline-native-visualization (15).svg",
+      "bytes": 11931
+    },
+    {
+      "name": "baseline-page.jpg",
+      "bytes": 127804
+    },
+    {
+      "name": "baseline-process-join.json",
+      "bytes": 191
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 988
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-english.jpg",
+      "bytes": 132259
+    },
+    {
+      "name": "candidate-filtered-export.jpg",
+      "bytes": 130488
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 1747
+    },
+    {
+      "name": "candidate-svg-focused-settled.jpg",
+      "bytes": 130514
+    },
+    {
+      "name": "candidate-svg-focused.jpg",
+      "bytes": 127950
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 990
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1155
+    },
+    {
+      "name": "original-business/business-dashboard-persisted-original.json",
+      "bytes": 5453
+    },
+    {
+      "name": "original-business/business-data-result.json",
+      "bytes": 446
+    },
+    {
+      "name": "original-business/business-table-persisted-original.json",
+      "bytes": 2690
+    },
+    {
+      "name": "original-business/expected-source.json",
+      "bytes": 2070
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 2627
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "product.diff",
+      "bytes": 6814
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 545
+    },
+    {
+      "name": "visualization (16)-review.png",
+      "bytes": 24431
+    },
+    {
+      "name": "visualization (16).svg",
+      "bytes": 11022
+    },
+    {
+      "name": "visualization (17)-review.png",
+      "bytes": 22152
+    },
+    {
+      "name": "visualization (17).svg",
+      "bytes": 9159
+    },
+    {
+      "name": "visualization (18)-review.png",
+      "bytes": 24431
+    },
+    {
+      "name": "visualization (18).svg",
+      "bytes": 11053
+    },
+    {
+      "name": "visualization (7).png",
+      "bytes": 16640
+    },
+    {
+      "name": "visualization (8).png",
+      "bytes": 15314
+    }
+  ],
+  "originalMemberBytes": 1138511,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native screenshots and five exports personally inspected; no UI automated tests"
+}

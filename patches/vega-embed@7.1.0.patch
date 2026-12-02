@@ -1,5 +1,5 @@
 diff --git a/build/embed.js b/build/embed.js
-index 76bc666217d2a4cee5df3e004669d51033f5fb49..2770d55369edaf14d74e542d37edffed51b3df03 100644
+index 76bc666217d2a4cee5df3e004669d51033f5fb49..708e3c425918c44be2e08c2c67a73369fdc43934 100644
 --- a/build/embed.js
 +++ b/build/embed.js
 @@ -2854,6 +2854,7 @@ async function _embed(el, spec, opts = {}, loader) {
@@ -10,8 +10,38 @@ index 76bc666217d2a4cee5df3e004669d51033f5fb49..2770d55369edaf14d74e542d37edffed
              details.append(summary);
              documentClickHandler = (ev) => {
                  if (!details.contains(ev.target)) {
+@@ -2870,19 +2871,19 @@ async function _embed(el, spec, opts = {}, loader) {
+             for (const ext of ['svg', 'png']) {
+                 if (actions === true || actions.export === true || actions.export[ext]) {
+                     const i18nExportAction = i18n[`${ext.toUpperCase()}_ACTION`];
+-                    const exportLink = document.createElement('a');
++                    const exportButton = document.createElement('button');
+                     const scaleFactor = isObject(opts.scaleFactor) ? opts.scaleFactor[ext] : opts.scaleFactor;
+-                    exportLink.text = i18nExportAction;
+-                    exportLink.href = '#';
+-                    exportLink.target = '_blank';
+-                    exportLink.download = `${downloadFileName}.${ext}`;
+-                    // add link on mousedown so that it's correct when the click happens
+-                    exportLink.addEventListener('mousedown', async function (e) {
+-                        e.preventDefault();
++                    exportButton.type = 'button';
++                    exportButton.textContent = i18nExportAction;
++                    exportButton.addEventListener('click', async () => {
+                         const url = await view.toImageURL(ext, scaleFactor);
+-                        this.href = url;
++                        const downloadLink = document.createElement('a');
++                        downloadLink.href = url;
++                        downloadLink.download = `${downloadFileName}.${ext}`;
++                        downloadLink.click();
++                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                     });
+-                    ctrl.append(exportLink);
++                    ctrl.append(exportButton);
+                 }
+             }
+         }
 diff --git a/src/embed.ts b/src/embed.ts
-index f65fb02379cdc6a7dbef4531becf2a6fb8b3a0b6..6c58f097172d3c802c6ec2bf6ce0ee32b2a6f8d8 100644
+index f65fb02379cdc6a7dbef4531becf2a6fb8b3a0b6..e648424a9694d1741cf48370fe3710e97b239d5a 100644
 --- a/src/embed.ts
 +++ b/src/embed.ts
 @@ -451,6 +451,7 @@ async function _embed(
@@ -22,3 +52,35 @@ index f65fb02379cdc6a7dbef4531becf2a6fb8b3a0b6..6c58f097172d3c802c6ec2bf6ce0ee32
  
        details.append(summary);
  
+@@ -471,21 +472,21 @@ async function _embed(
+       for (const ext of ['svg', 'png'] as const) {
+         if (actions === true || actions.export === true || (actions.export as {svg?: boolean; png?: boolean})[ext]) {
+           const i18nExportAction = (i18n as {[key: string]: string})[`${ext.toUpperCase()}_ACTION`];
+-          const exportLink = document.createElement('a');
++          const exportButton = document.createElement('button');
+           const scaleFactor = isObject(opts.scaleFactor) ? opts.scaleFactor[ext] : opts.scaleFactor;
+ 
+-          exportLink.text = i18nExportAction;
+-          exportLink.href = '#';
+-          exportLink.target = '_blank';
+-          exportLink.download = `${downloadFileName}.${ext}`;
+-          // add link on mousedown so that it's correct when the click happens
+-          exportLink.addEventListener('mousedown', async function (this, e) {
+-            e.preventDefault();
++          exportButton.type = 'button';
++          exportButton.textContent = i18nExportAction;
++          exportButton.addEventListener('click', async () => {
+             const url = await view.toImageURL(ext, scaleFactor);
+-            this.href = url;
++            const downloadLink = document.createElement('a');
++            downloadLink.href = url;
++            downloadLink.download = `${downloadFileName}.${ext}`;
++            downloadLink.click();
++            setTimeout(() => URL.revokeObjectURL(url), 1000);
+           });
+ 
+-          ctrl.append(exportLink);
++          ctrl.append(exportButton);
+         }
+       }
+     }

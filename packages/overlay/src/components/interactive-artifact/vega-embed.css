@@ -73,7 +73,7 @@
   animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
 }
 
-.vega-embed .vega-actions a {
+.vega-embed .vega-actions :is(a, button) {
   padding: 8px 16px;
   color: #434a56;
   font-family: sans-serif;
@@ -83,8 +83,15 @@
   white-space: nowrap;
 }
 
-.vega-embed .vega-actions a:hover,
-.vega-embed .vega-actions a:focus {
+.vega-embed .vega-actions button {
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.vega-embed .vega-actions :is(a, button):hover,
+.vega-embed .vega-actions :is(a, button):focus {
   color: black;
   background-color: #f7f7f9;
 }

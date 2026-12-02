@@ -6914,6 +6914,11 @@ the artifact/view title as its default description and a localized role
 description. The locked Embed patch gives its native export summary the same
 existing action label as its details container. No global accessibility locale,
 English-string rewriting or separate export description path supplies it.
+Embed's native SVG/PNG save actions are localized buttons with one click path
+for pointer, Enter and Space. That owner awaits the current View's image URL
+before triggering a download with the existing format, filename and scale;
+it releases the generated object URL after browser download initiation. Neither
+the host nor a cached placeholder link owns a second image export path.
 Dashboard publication guidance also gives categorical color encodings the same
 ordered explicit domain from the full inline data across views, so filtering
 keeps each category's palette identity. Long-text record verification uses a
