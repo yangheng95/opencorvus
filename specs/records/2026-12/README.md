@@ -43,3 +43,4 @@
 - [DOCX预览多行说明段落流调查](2026-12-02-office-document-paragraph-flow.md)
 - [PDF查找、键盘导航与阅读位置调查](2026-12-02-pdf-reader-search-navigation.md)
 - [从PDF经营简报到可编辑异常订单工作簿](2026-12-02-pdf-exception-workbook.md)
+- [Word预览原生标题目录调查](2026-12-02-document-preview-outline.md)

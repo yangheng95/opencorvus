@@ -930,8 +930,10 @@ document anchor opener. PDFLinkService resolves internal names, references and
 page indexes within one immutable document per click; the local destination
 mapper translates XYZ/Fit variants through the target page viewport and shared
 zoom bounds. Navigation intent, document generation and render disposal protect
-source/page changes and explicit same-value zoom commands. The final canvas,
-text and annotation paint restores the target reading point after moving focus.
+source/page changes and explicit same-value zoom commands. The canvas, text and
+annotation paint is triggered after the resolved destination is ready, including
+navigation between headings or links on the same page. The final paint restores
+the target reading point after moving focus.
 Each detached annotation container is removed on cleanup and may only be
 attached by its current render. Annotation dimensions and rotation share page
 geometry; keyboard links retain original labels or a localized accessible name.

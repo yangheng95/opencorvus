@@ -1026,7 +1026,16 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@3")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@4")
+              const outline = await pdf.getOutline()
+              expect(outline?.map((item: { title: string }) => item.title)).toEqual(
+                paragraphs.filter((paragraph) => paragraph.kind !== "paragraph").map((paragraph) => paragraph.text),
+              )
+              for (const item of outline!) {
+                const destination = typeof item.dest === "string" ? await pdf.getDestination(item.dest) : item.dest
+                const pageIndex = await pdf.getPageIndex(destination![0])
+                expect(normalize(pages[pageIndex]!)).toContain(normalize(item.title))
+              }
               const details = pages.find((page) => page.includes("Review details"))!
               expect(details).toContain("Continuous heading")
               expect(details).toContain("Entry 1:")

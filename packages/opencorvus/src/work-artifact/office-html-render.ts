@@ -214,14 +214,13 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       printPages.join('\n') + '\n@media print { html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } body, .sheet-slider { display:block !important; } .sheet-content { margin:0 !important; break-after:page; } .sheet-content:last-child { break-after:auto; } }'});
     if (input.format !== 'pptx') {
       const pdf = await page.pdf({ ...(input.format === 'docx' ? { format:'A4' } : {}),
-        ...(input.format === 'xlsx' ? { tagged:true, outline:true } : {}),
-        printBackground:true, preferCSSPageSize:true });
+        tagged:true, outline:true, printBackground:true, preferCSSPageSize:true });
       outputBytes += pdf.length;
       if (outputBytes > input.maxBytes) throw new Error('Office preview output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@3' : input.format === 'xlsx' ? '; xlsx-layout@5' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@4' : input.format === 'xlsx' ? '; xlsx-layout@5' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

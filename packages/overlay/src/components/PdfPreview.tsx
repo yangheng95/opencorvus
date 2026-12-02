@@ -434,7 +434,6 @@ export function PdfPreview(props: {
       const sequence = ++navigationSequence
       pendingNavigation = undefined
       setNavigationError(undefined)
-      setNavigationRender(sequence)
       const generation = sourceGeneration
       const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
       const ownsNavigation = () => sequence === navigationSequence && generation === sourceGeneration && currentDocument() === loaded
@@ -466,6 +465,7 @@ export function PdfPreview(props: {
             setNavigationError(undefined)
             batch(() => {
               setPage(pageNumber)
+              // Publish after resolution so same-page targets trigger their paint.
               setNavigationRender(sequence)
             })
           }).catch((reason) => { if (ownsNavigation()) setNavigationError(() => reason) })

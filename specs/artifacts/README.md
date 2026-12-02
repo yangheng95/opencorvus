@@ -2382,3 +2382,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Office HTML标准模式与正文行距修复证据](2026-12-02-office-document-paragraph-flow/README.md)
 - [PDF重复查找快捷键真实桌面证据](2026-12-02-pdf-reader-search-navigation/README.md)
 - [工作簿预览工作表目录真实交付证据](2026-12-02-pdf-exception-workbook/README.md)
+- [Word 标题目录与同页定位证据](2026-12-02-document-preview-outline/README.md)
