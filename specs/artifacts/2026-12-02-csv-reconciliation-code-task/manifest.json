@@ -1,0 +1,170 @@
+{
+  "purpose": "Actual streaming Sol CSV code task and native multiline diagnostic reading",
+  "members": [
+    {
+      "name": "business-code-original.py",
+      "bytes": 2219
+    },
+    {
+      "name": "business-failed-test-diagnostics.jpg",
+      "bytes": 172423
+    },
+    {
+      "name": "business-native-started.jpg",
+      "bytes": 90262
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 86
+    },
+    {
+      "name": "business-output-original.json",
+      "bytes": 2174
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1418
+    },
+    {
+      "name": "business-result-file.jpg",
+      "bytes": 214260
+    },
+    {
+      "name": "business-result-totals.jpg",
+      "bytes": 216485
+    },
+    {
+      "name": "business-result.json",
+      "bytes": 648
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1305
+    },
+    {
+      "name": "business-source-diff.jpg",
+      "bytes": 211836
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55464
+    },
+    {
+      "name": "candidate-diagnostics-bounded-scrolled.jpg",
+      "bytes": 169842
+    },
+    {
+      "name": "candidate-diagnostics-bounded.jpg",
+      "bytes": 175750
+    },
+    {
+      "name": "candidate-diagnostics-english.jpg",
+      "bytes": 190925
+    },
+    {
+      "name": "candidate-diagnostics-expanded.jpg",
+      "bytes": 184923
+    },
+    {
+      "name": "candidate-diagnostics-first-frame.jpg",
+      "bytes": 171174
+    },
+    {
+      "name": "candidate-diagnostics-raw.jpg",
+      "bytes": 203618
+    },
+    {
+      "name": "candidate-multiline-input.jpg",
+      "bytes": 207819
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 994
+    },
+    {
+      "name": "expected-business.json",
+      "bytes": 2172
+    },
+    {
+      "name": "failed-directory-candidate-view-runtime.json",
+      "bytes": 1278
+    },
+    {
+      "name": "failed-directory-view-join.json",
+      "bytes": 125
+    },
+    {
+      "name": "independent-cli.json",
+      "bytes": 2174
+    },
+    {
+      "name": "independent-commands.json",
+      "bytes": 855
+    },
+    {
+      "name": "independent-unittest.log",
+      "bytes": 667
+    },
+    {
+      "name": "native-download-original.json",
+      "bytes": 2174
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 954
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 859
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "product.diff",
+      "bytes": 2923
+    },
+    {
+      "name": "seed-baseline-join.json",
+      "bytes": 208
+    },
+    {
+      "name": "seed-baseline-unittest.log",
+      "bytes": 4152
+    },
+    {
+      "name": "seed/inputs/交易.csv",
+      "bytes": 462
+    },
+    {
+      "name": "seed/src/reconcile.py",
+      "bytes": 890
+    },
+    {
+      "name": "seed/tests/test_reconcile.py",
+      "bytes": 3774
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 494
+    }
+  ],
+  "originalMemberBytes": 2297977,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages"
+  ],
+  "visualAcceptance": "Actual native screenshots personally inspected; no UI automated tests"
+}

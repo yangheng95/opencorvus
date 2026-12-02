@@ -3956,6 +3956,12 @@ identity. Activity uses
 the owning card's live state, including Mission and subagent cards. Reduced
 motion retains static status. Valid JSON displays expandable values with
 multiline strings intact; full raw content and copy remain available.
+Parsed multiline string values use the shared native preformatted reader and
+its code typography, with field labels above the full-width value. This applies
+recursively to input, output, metadata and structured responses, based on actual
+line breaks rather than tool names or field names. Single-line scalars retain
+their existing typography. Soft wrapping follows the available payload width;
+the original string, Raw and Copy remain owned by the same producing Part.
 Tool payloads expose named Input, Output and Details groups. Format, expansion
 and copy actions name their own payload while retaining compact visible labels.
 The changing Raw/Readable action is an ordinary button; choosing a format reveals

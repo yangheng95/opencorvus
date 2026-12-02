@@ -15,13 +15,18 @@ function PayloadValue(props: { value: unknown; depth: number; stateKey: string; 
   const key = () => JSON.stringify([props.stateKey, props.path])
   const open = () => toolPayloadDisplayState(key())?.expanded ?? props.depth < 1
   const limit = () => toolPayloadDisplayState(key())?.limit ?? 30
+  const multiline = () => typeof props.value === "string" && /[\r\n]/.test(props.value)
   return (
     <Show
       when={entries()}
       fallback={
-        <span class="msg-tool-value" data-type={typeof props.value}>
-          {props.value === null ? "null" : String(props.value)}
-        </span>
+        <Show when={multiline()} fallback={
+          <span class="msg-tool-value" data-type={typeof props.value}>
+            {props.value === null ? "null" : String(props.value)}
+          </span>
+        }>
+          <pre class="msg-tool-value">{String(props.value)}</pre>
+        </Show>
       }
     >
       {(items) => (

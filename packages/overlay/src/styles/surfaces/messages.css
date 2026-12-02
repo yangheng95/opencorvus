@@ -215,7 +215,7 @@
   overflow-wrap: anywhere;
 }
 
-.msg-tool-field:has(> dd > .msg-tool-object) {
+.msg-tool-field:has(> dd > .msg-tool-object, > dd > pre.msg-tool-value) {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-xs);
 }

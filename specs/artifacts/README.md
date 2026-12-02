@@ -2390,3 +2390,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [报价公式编辑与地址控件证据](2026-12-02-spreadsheet-quote-edit/README.md)
 - [多组排期身份与定位证据](2026-12-02-timeline-group-navigation/README.md)
 - [时间线时点文字边界证据](2026-12-02-timeline-point-label-bounds/README.md)
+- [真实 CSV 对账代码任务与诊断阅读证据](2026-12-02-csv-reconciliation-code-task/README.md)
