@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [图表失败反馈证据](2026-12-02-vega-render-failure-feedback/README.md)
 - [声明标量排序证据](2026-12-02-table-declared-scalar-ordering/README.md)
 - [独立记录表长编号排序证据](2026-12-02-table-string-ordering/README.md)
 - [glob 依赖声明核对证据](2026-12-02-dependency-alert-reconciliation/README.md)

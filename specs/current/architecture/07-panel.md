@@ -6702,6 +6702,21 @@ The visible graph is unchanged by export, the original source remains the
 copy value, and a new rendering retires the previous SVG immediately. No second
 renderer, screenshot export, embedded font bundle or browser event listeners
 supply this static vector file.
+Diagram's single source schema validates nonblank content without trimming its
+original whitespace or line endings. Tool normalization, publication, persisted
+reads, Copy and MMD export retain that same complete source. Historical sources
+already trimmed by an earlier writer are not reconstructed.
+Chart, Dashboard views and Diagram route asynchronous rendering failures through
+the existing Feedback and native Details disclosure, with the current product
+language's rendering-failure title and hint. The full library diagnostic remains
+original text in Details; failed authored input is not rewritten as a valid graph.
+The shared Vega owner records each positive measurement before rendering, including
+failed attempts, and clears its error only after successful rendering. Chart
+measures and observes its existing body, so hiding a failed plot still permits
+real resize or source/theme/locale recovery. Dashboard's existing width and fixed
+plot-height measurement ignores diagnostic-disclosure height changes. The same
+error retains its mounted native Details; error presentation does not create a
+second rendering scheduler or failure cache.
 This keeps data semantics and explicit design in the durable payload while
 giving unspecified presentation values one deterministic product theme source.
 

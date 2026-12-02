@@ -8,6 +8,7 @@ import { artifactVisualTheme } from "./theme-color"
 import { artifactExports, artifactFilename, type ArtifactExport } from "../../services/artifact-export"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
 
 type DiagramPayload = Extract<InteractiveArtifactPayload, { renderer: "diagram@1" }>
 
@@ -123,7 +124,11 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
         </Show>
       }
     >
-      <Show when={!error()} fallback={<div class="msg-artifact-render-error">{error()}</div>}>
+      <Show when={!error()} fallback={
+        <Feedback class="msg-artifact-render-error" tone="error" title={t("chat.artifacts.render_failed")} details={error()}>
+          {t("chat.artifacts.render_failed_hint")}
+        </Feedback>
+      }>
         <div
           class="msg-artifact-diagram"
           role="region"

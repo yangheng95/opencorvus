@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [图表异步渲染失败反馈与生命周期](2026-12-02-vega-render-failure-feedback.md)
 - [声明数值与布尔列的稳定标量排序](2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](2026-12-02-table-string-ordering.md)
 - [glob 依赖声明单源与告警核对](2026-12-02-dependency-alert-reconciliation.md)

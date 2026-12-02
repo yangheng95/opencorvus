@@ -41,7 +41,11 @@ function DashboardView(props: { view: DashboardViewPayload; data: DashboardRow[]
     <section class="msg-artifact-dashboard__view" data-span={props.view.span} aria-label={props.view.title}>
       <h4>{props.view.title}</h4>
       <div class="msg-artifact-vega" ref={host} hidden={!!error()} />
-      <Show when={error()}>{message => <div class="msg-artifact-render-error">{message()}</div>}</Show>
+      <Show when={error()}>{message => (
+        <Feedback class="msg-artifact-render-error" tone="error" title={t("chat.artifacts.render_failed")} details={message()}>
+          {t("chat.artifacts.render_failed_hint")}
+        </Feedback>
+      )}</Show>
     </section>
   )
 }

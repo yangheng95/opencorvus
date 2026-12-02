@@ -3,6 +3,7 @@ import Ajv from "ajv"
 import { asSchema } from "ai"
 import type { Provider } from "../src/provider/provider"
 import { SessionLoop } from "../src/session/loop"
+import { canonicalPublishableInteractiveArtifactFromToolPayload, InteractiveArtifactPayload } from "../src/interactive-artifact/schema"
 import {
   createPublishInteractiveArtifactAiTool,
   PublishInteractiveArtifactParameters,
@@ -41,6 +42,23 @@ function providerModels(): Provider.Model[] {
 }
 
 describe("interactive artifact Tool schema", () => {
+  test.each(["\nflowchart TD\n  A --> B\n", " \r\nflowchart TD\r\nA[未闭合节点\r\n\t"])(
+    "preserves complete Mermaid source through Tool and canonical publication parsing: %j", (source) => {
+      const input = { artifact: { schemaVersion: "1" as const, title: "Source handoff", content: { renderer: "diagram@1" as const, source } } }
+      const parsed = PublishInteractiveArtifactParameters.parse(input)
+      expect(parsed).toEqual(input)
+      const canonical = canonicalPublishableInteractiveArtifactFromToolPayload(parsed.artifact)
+      expect(InteractiveArtifactPayload.parse(canonical)).toEqual({ schemaVersion: "1", title: "Source handoff", renderer: "diagram@1", source })
+    },
+  )
+
+  test("maps whitespace-only Mermaid source to its explicit validation contract", () => {
+    const parsed = PublishInteractiveArtifactParameters.safeParse({ artifact: { schemaVersion: "1", title: "Blank", content: { renderer: "diagram@1", source: " \r\n\t " } } })
+    expect(parsed.error?.issues.map(({ path, message }) => ({ path, message }))).toContainEqual(
+      { path: ["artifact", "content", "source"], message: "diagram source must contain non-whitespace characters" },
+    )
+  })
+
   test("accepts the canonical document payload through the factored Provider projection", () => {
     const result = PublishInteractiveArtifactParameters.parse({
       artifact: {

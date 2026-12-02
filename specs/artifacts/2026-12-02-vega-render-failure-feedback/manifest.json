@@ -1,0 +1,251 @@
+{
+  "scope": "complete exact safe original source documents/real native screenshots/actual stats and published payloads; excludes messages,memory,database,credentials,catalogs",
+  "members": [
+    {
+      "name": "facts/baseline-cards.json",
+      "bytes": 12492
+    },
+    {
+      "name": "facts/baseline-served-build.json",
+      "bytes": 1988
+    },
+    {
+      "name": "facts/baseline-task-facts.json",
+      "bytes": 2431
+    },
+    {
+      "name": "facts/copied-diagram.mmd",
+      "bytes": 31
+    },
+    {
+      "name": "facts/copied-raw-diagram.mmd",
+      "bytes": 33
+    },
+    {
+      "name": "facts/final-cards.json",
+      "bytes": 10514
+    },
+    {
+      "name": "facts/final-served-build.json",
+      "bytes": 2123
+    },
+    {
+      "name": "facts/final-task-facts.json",
+      "bytes": 2403
+    },
+    {
+      "name": "facts/final-verification.json",
+      "bytes": 2242
+    },
+    {
+      "name": "facts/focused-checks.json",
+      "bytes": 1884
+    },
+    {
+      "name": "facts/native-diagram.mmd",
+      "bytes": 31
+    },
+    {
+      "name": "facts/native-raw-diagram.mmd",
+      "bytes": 33
+    },
+    {
+      "name": "facts/protected-facts.json",
+      "bytes": 179
+    },
+    {
+      "name": "facts/raw-cards.json",
+      "bytes": 407
+    },
+    {
+      "name": "facts/raw-task-facts.json",
+      "bytes": 790
+    },
+    {
+      "name": "facts/run429-join.json",
+      "bytes": 61
+    },
+    {
+      "name": "facts/run430-join.json",
+      "bytes": 61
+    },
+    {
+      "name": "facts/screens-review.json",
+      "bytes": 1208
+    },
+    {
+      "name": "facts/stable-served-build.json",
+      "bytes": 2123
+    },
+    {
+      "name": "inputs/README.md",
+      "bytes": 2990
+    },
+    {
+      "name": "inputs/chart-specs/无效流程图.mmd",
+      "bytes": 33
+    },
+    {
+      "name": "inputs/chart-specs/无效表达式图.json",
+      "bytes": 917
+    },
+    {
+      "name": "inputs/chart-specs/有效依赖图.json",
+      "bytes": 831
+    },
+    {
+      "name": "inputs/input-repository/package.json",
+      "bytes": 9173
+    },
+    {
+      "name": "inputs/input-repository/packages/channel-config/package.json",
+      "bytes": 360
+    },
+    {
+      "name": "inputs/input-repository/packages/channel-runtime/package.json",
+      "bytes": 1014
+    },
+    {
+      "name": "inputs/input-repository/packages/opencorvus/package.json",
+      "bytes": 5964
+    },
+    {
+      "name": "inputs/input-repository/packages/overlay/package.json",
+      "bytes": 3492
+    },
+    {
+      "name": "inputs/input-repository/packages/plugin/package.json",
+      "bytes": 2361
+    },
+    {
+      "name": "inputs/input-repository/packages/script/package.json",
+      "bytes": 214
+    },
+    {
+      "name": "inputs/input-repository/packages/sdk/js/package.json",
+      "bytes": 2569
+    },
+    {
+      "name": "inputs/input-repository/packages/transport-protocol/package.json",
+      "bytes": 580
+    },
+    {
+      "name": "inputs/input-repository/packages/util/package.json",
+      "bytes": 945
+    },
+    {
+      "name": "inputs/input-repository/packages/web/package.json",
+      "bytes": 2450
+    },
+    {
+      "name": "inputs/input-repository/sources.json",
+      "bytes": 1145
+    },
+    {
+      "name": "outputs/baseline-工作区依赖核对.json",
+      "bytes": 1226
+    },
+    {
+      "name": "outputs/baseline-工作区图表交接.md",
+      "bytes": 6451
+    },
+    {
+      "name": "outputs/final-工作区依赖核对.json",
+      "bytes": 1226
+    },
+    {
+      "name": "outputs/final-工作区图表交接.md",
+      "bytes": 6823
+    },
+    {
+      "name": "owner-exit/run428-process.json",
+      "bytes": 139
+    },
+    {
+      "name": "raw-inputs/README.md",
+      "bytes": 808
+    },
+    {
+      "name": "raw-inputs/流程图原件.mmd",
+      "bytes": 33
+    },
+    {
+      "name": "screens/run428-dashboard-baseline-zh.jpg",
+      "bytes": 128158
+    },
+    {
+      "name": "screens/run428-dashboard-error-baseline-zh.jpg",
+      "bytes": 124384
+    },
+    {
+      "name": "screens/run428-diagram-baseline-zh.jpg",
+      "bytes": 104041
+    },
+    {
+      "name": "screens/run428-invalid-chart-baseline-zh.jpg",
+      "bytes": 95387
+    },
+    {
+      "name": "screens/run429-dashboard-error-details-zh.jpg",
+      "bytes": 124030
+    },
+    {
+      "name": "screens/run429-dashboard-valid-zh.jpg",
+      "bytes": 127454
+    },
+    {
+      "name": "screens/run429-diagram-details-zh.jpg",
+      "bytes": 102088
+    },
+    {
+      "name": "screens/run429-replayed-chart-details-zh.jpg",
+      "bytes": 94734
+    },
+    {
+      "name": "screens/run430-chart-details-en.jpg",
+      "bytes": 96030
+    },
+    {
+      "name": "screens/run430-chart-details-stable-zh.jpg",
+      "bytes": 93663
+    },
+    {
+      "name": "screens/run430-dashboard-details-stable-zh.jpg",
+      "bytes": 123409
+    },
+    {
+      "name": "screens/run430-dashboard-sdk-details-zh.jpg",
+      "bytes": 111542
+    },
+    {
+      "name": "screens/run430-dashboard-sdk-error-stable-zh.jpg",
+      "bytes": 106959
+    },
+    {
+      "name": "screens/run430-raw-diagram-details-zh.jpg",
+      "bytes": 90088
+    },
+    {
+      "name": "screens/run430-raw-diagram-final-zh.jpg",
+      "bytes": 100117
+    },
+    {
+      "name": "screens/run430-valid-chart-restored-zh.jpg",
+      "bytes": 119086
+    },
+    {
+      "name": "streams/run428.json",
+      "bytes": 8712
+    },
+    {
+      "name": "streams/run429.json",
+      "bytes": 6831
+    },
+    {
+      "name": "streams/run430.json",
+      "bytes": 2022
+    }
+  ],
+  "originalMemberBytes": 1851513,
+  "zipBytes": 1202871
+}

@@ -92,7 +92,9 @@ export const InteractiveArtifactChart = InteractiveArtifactBase.extend({
 
 export const InteractiveArtifactDiagram = InteractiveArtifactBase.extend({
   renderer: z.literal("diagram@1"),
-  source: z.string().trim().min(1).max(200_000),
+  source: z.string().min(1).max(200_000).refine((source) => source.trim().length > 0, {
+    message: "diagram source must contain non-whitespace characters",
+  }),
 }).strict()
 
 export const InteractiveArtifactCode = InteractiveArtifactBase.extend({

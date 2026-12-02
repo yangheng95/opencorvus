@@ -178,9 +178,9 @@ export function createInlineVegaView(input: {
     pending = false
     const host = input.host()
     if (!host) return
-    input.error("")
     const measured = input.measure()
     if (measured.width <= 0 || measured.height <= 0) return
+    size = measured
     if (!tooltip) {
       tooltip = host.ownerDocument.createElement("div")
       tooltip.id = tooltipID
@@ -243,7 +243,10 @@ export function createInlineVegaView(input: {
       if (containerSized && (nextSource.width === undefined || nextSource.width === "container")) current.view.width(size.width)
       if (containerSized && (nextSource.height === undefined || nextSource.height === "container")) current.view.height(size.height)
       await current.view.resize().runAsync()
-      if (!disposed) input.ready?.(host, true)
+      if (!disposed) {
+        input.error("")
+        input.ready?.(host, true)
+      }
     } catch (reason) {
       current?.finalize()
       current = undefined

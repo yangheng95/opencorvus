@@ -4,6 +4,7 @@ import path from "node:path"
 import { ConfigPaths } from "../../src/config/paths"
 import { Identifier } from "../../src/id/id"
 import { publishInteractiveArtifact } from "../../src/interactive-artifact/persist"
+import type { InteractiveArtifactPayload } from "../../src/interactive-artifact/schema"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
@@ -15,7 +16,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function publish(directory: string, title: string) {
+async function publish(directory: string, title: string, payload?: InteractiveArtifactPayload) {
   const record = await Instance.provide({
     directory,
     fn: async () => {
@@ -32,7 +33,7 @@ async function publish(directory: string, title: string) {
       })
       return publishInteractiveArtifact({
         sessionID: session.id, messageID: message.id,
-        payload: {
+        payload: payload ?? {
           renderer: "diff@1", schemaVersion: "1", title, language: "typescript",
           original: `// ${title}\nconst value = 1\n`, modified: `// ${title}\nconst value = 2\n`,
         },
@@ -63,6 +64,16 @@ test("cold artifact reads return each Project's complete persisted record with u
   ]
   for (const { directory, record } of records) {
     expect(await read(directory, record.sessionID, record.id)).toEqual({ status: 200, cache: "no-store", body: record })
+  }
+}, 30_000)
+
+test("cold reads retain complete Mermaid source across publication and persistent Project reads", async () => {
+  await using project = await memoryProject("interactive-artifact-mermaid-source")
+  for (const source of ["\nflowchart TD\n  A --> B\n", " \r\nflowchart TD\r\nA[未闭合节点\r\n\t"]) {
+    const payload: InteractiveArtifactPayload = { schemaVersion: "1", title: "Source handoff", renderer: "diagram@1", source }
+    const record = await publish(project.path, payload.title, payload)
+    expect(record.payload).toEqual(payload)
+    expect(await read(project.path, record.sessionID, record.id)).toEqual({ status: 200, cache: "no-store", body: { ...record, payload } })
   }
 }, 30_000)
 
