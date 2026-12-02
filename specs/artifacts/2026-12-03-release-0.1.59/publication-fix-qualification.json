@@ -1,0 +1,90 @@
+{
+  "checks": [
+    {
+      "command": [
+        "bun.exe",
+        "test",
+        "./script/verify-release-identity.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.845,
+      "log": "publication-contracts.log",
+      "label": "publication-contracts"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "test",
+        "./packages/overlay/test/artifact-map.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.799,
+      "log": "map-data-contracts.log",
+      "label": "map-data-contracts"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "check:release-mutation-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 4.638,
+      "log": "publication-topology.log",
+      "label": "publication-topology"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "script/check-release-notes.ts",
+        "0.1.59"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.054,
+      "log": "notes-after-publication-fix.log",
+      "label": "notes-after-publication-fix"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 5.859,
+      "log": "docs-after-publication-fix.log",
+      "label": "docs-after-publication-fix"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.358,
+      "log": "architecture-after-publication-fix.log",
+      "label": "architecture-after-publication-fix"
+    }
+  ],
+  "baseline": {
+    "tests": 2,
+    "pass": 0,
+    "fail": 2,
+    "exitCode": 1
+  },
+  "fixed": {
+    "tests": 34,
+    "assertions": 58,
+    "exitCode": 0
+  },
+  "realService": "attempt-1-real-duplicate-check.json",
+  "retirement": "attempt-1-retirement.json",
+  "scope": "Canonical GraphQL discovery unit contracts and actual service duplicate detection; no application UI automation or model requests"
+}

@@ -1,0 +1,279 @@
+{
+  "version": "0.1.59",
+  "source": "7d9992903be66db8dc85eaca7ed1c2f8fe794add",
+  "previousReleaseSource": "20dae84e9e76a2572817eb98f1046eaac6595538",
+  "preparationCommit": "7d9992903be66db8dc85eaca7ed1c2f8fe794add",
+  "normalPushExitCode": 0,
+  "normalHooks": "types, migrations, routes, docs, lease owners, architecture/package/release/module topology and secret scan passed",
+  "sourceCI": 46947196921,
+  "sourceCIStatus": "in progress, not yet qualified",
+  "sourceCommits": [
+    {
+      "sha": "fbcd4cc42f0cebad0ea40071c82d1f1ad350ff6e",
+      "subject": "docs(release): record exact-source qualification and new publication admission"
+    },
+    {
+      "sha": "ca46e06c6cb3c9fbba54537bf81f95239ac32e0b",
+      "subject": "feat(read): honor declared charset of canonical originals"
+    },
+    {
+      "sha": "4a5d50929cd0148483a604dcb052bebf45d10001",
+      "subject": "fix(overlay): share original file controls with embedded tables"
+    },
+    {
+      "sha": "c58a14afc6cc6d8c65e8f106df60cae254ee5dac",
+      "subject": "docs(release): verify 0.1.58 publication and bilingual public delivery"
+    },
+    {
+      "sha": "57d4a4d0e3a70c729ae860cc1c82eff783370e2c",
+      "subject": "fix(deps): centralize glob declarations in workspace catalog"
+    },
+    {
+      "sha": "6e1402a8147f8310773018058ea5e2eb2978e055",
+      "subject": "fix(overlay): preserve long identifiers in natural table sorting"
+    },
+    {
+      "sha": "f1bf7e204226727163c35a1bcba3e932899afb56",
+      "subject": "fix(overlay): honor declared scalar types in table sorting"
+    },
+    {
+      "sha": "4e61f061986fd2dc7e65db88ebc3bfc4da3f3fbd",
+      "subject": "fix(artifacts): preserve diagram source and stable render diagnostics"
+    },
+    {
+      "sha": "1b8d35eb00fbf45a0f47970b93f5d4549649a1a5",
+      "subject": "fix: settle cancelled Task execution displays"
+    },
+    {
+      "sha": "043a60808afe2d7d26227e04f4659af31b9fa4b6",
+      "subject": "fix: declare text attachment response charsets"
+    },
+    {
+      "sha": "b5dbcc9bf5065376088385bcaf73daf090e11fd2",
+      "subject": "fix: preserve canonical MCP tool display identity"
+    },
+    {
+      "sha": "8d3d4a4635886d2b11fb86bede13befbbb722fd7",
+      "subject": "fix: keep tool payload controls within narrow panes"
+    },
+    {
+      "sha": "3beb60f559ccc4e562faec72ff743af2901438b4",
+      "subject": "fix: preserve MCP execution identity and browser text access"
+    },
+    {
+      "sha": "61b3cae573fa6026b24f1936c316ef7ef73411a7",
+      "subject": "fix: report current-turn scope for artifact references"
+    },
+    {
+      "sha": "09b3bc4a9f80aab8c0ca915134ced24814dac931",
+      "subject": "fix: display MCP execution errors consistently"
+    },
+    {
+      "sha": "512710d3f00f1721b64912e57b7a146478d60728",
+      "subject": "fix: prepare Office runtime for source development"
+    },
+    {
+      "sha": "06cb1d1c38577b785efe942c4f8872596339c281",
+      "subject": "fix: allow Work reviewers to load artifact skill"
+    },
+    {
+      "sha": "5bfc96cc00213ab4711dd187ed0ab3fe852db34e",
+      "subject": "fix: show PDF pages after rendering completes"
+    },
+    {
+      "sha": "8cfe0fb6a2692a728aecace3646c89fa391da8f8",
+      "subject": "fix: preserve standards mode in Office HTML rendering"
+    },
+    {
+      "sha": "1112c31f8561f6e4a11ae166fbcc6998278206d1",
+      "subject": "feat: add PDF repeat-find keyboard shortcuts"
+    },
+    {
+      "sha": "beda98d5a253d464bd059bf069581da2636646e9",
+      "subject": "feat: add worksheet bookmarks to workbook previews"
+    },
+    {
+      "sha": "27e4cdcbc7493260c987a17e2b6e8e231d8140b6",
+      "subject": "fix: preserve document outlines and navigate same-page targets"
+    },
+    {
+      "sha": "851bdaafd413f76800ad7c1d57b6acba6dcb6bf4",
+      "subject": "fix: activate presentation keyboard navigation on native focus"
+    },
+    {
+      "sha": "0ab75426a43dabeb48a9082a5b2285e1173cec0d",
+      "subject": "fix: keep presentation workspace open when canceling jump"
+    },
+    {
+      "sha": "4e43e901bcdc9efb33dae125638590841815637b",
+      "subject": "fix: show presentation overview content and consume selection clicks"
+    },
+    {
+      "sha": "22c4e9ddf9c62b11b79a1b3c59da0a51d4f09827",
+      "subject": "fix: retain native table keyboard reading in presentations"
+    },
+    {
+      "sha": "dd3f83f9dffdf8a33dbdd4b213a68f72a0366b5a",
+      "subject": "fix: make spreadsheet address controls keyboard accessible"
+    },
+    {
+      "sha": "bdcc05da4baa979bae937ce723be50d43947cc2d",
+      "subject": "fix: preserve grouped timeline identity and focus"
+    },
+    {
+      "sha": "5b9c72045552f3f21e2d6bdb1aa7a1c3f46cb863",
+      "subject": "fix: include timeline point text in native fit bounds"
+    },
+    {
+      "sha": "0904f3f0539e789bf5b39304f92d216717c33162",
+      "subject": "fix: preserve multiline tool value formatting"
+    },
+    {
+      "sha": "35564c292e4309a24fbea5004ec7f1b449b61e3b",
+      "subject": "fix: name empty dashboard filter values"
+    },
+    {
+      "sha": "75289f05f89d78ccd0b9829a7a4503fc2539772e",
+      "subject": "fix: size dashboard views from actual host padding"
+    },
+    {
+      "sha": "d05b53bdd981ebb7b5c31ecbd21f77da6bf2bed8",
+      "subject": "fix: generate chart downloads on native activation"
+    },
+    {
+      "sha": "547deaa4c132cfa01eb43c577199cda4b487aa35",
+      "subject": "fix: show native network search results"
+    },
+    {
+      "sha": "f368e676ae9684cf78c28c6be2f14d6c1f6ae8de",
+      "subject": "fix: preserve network fitting intent across resize"
+    },
+    {
+      "sha": "49003097c125643a47b3621cc5a0ef5f4cf5c27b",
+      "subject": "fix: size notebook code cells for reading"
+    },
+    {
+      "sha": "ad0b4b4f343d4434d085a24f32a0f61a82d7efaf",
+      "subject": "docs: verify native recorded file review"
+    },
+    {
+      "sha": "7d9992903be66db8dc85eaca7ed1c2f8fe794add",
+      "subject": "release: prepare 0.1.59 and repair publication prerequisites"
+    }
+  ],
+  "sourcePaths": [
+    "bun.lock",
+    "expert-squads/builtin/dynamic/expert-squad.jsonc",
+    "expert-squads/builtin/frontend-innovate/expert-squad.jsonc",
+    "expert-squads/builtin/frontend-replica/expert-squad.jsonc",
+    "expert-squads/builtin/review-debug/expert-squad.jsonc",
+    "package.json",
+    "packages/channel-config/package.json",
+    "packages/channel-runtime/package.json",
+    "packages/opencorvus/generated/expert-squad-payload.ts",
+    "packages/opencorvus/generated/expert-squad-revisions.ts",
+    "packages/opencorvus/native/process-supervisor/Cargo.lock",
+    "packages/opencorvus/native/process-supervisor/Cargo.toml",
+    "packages/opencorvus/package.json",
+    "packages/opencorvus/script/check-work-artifact-profile.ts",
+    "packages/opencorvus/script/finalize-work-artifact-package.ts",
+    "packages/opencorvus/script/prepare-work-artifact-runtime.ts",
+    "packages/opencorvus/script/work-artifact-runtime-lock.ts",
+    "packages/opencorvus/src/agent/artifact-provenance-facts.ts",
+    "packages/opencorvus/src/agent/artifact-read-facts.ts",
+    "packages/opencorvus/src/conversation/transport.ts",
+    "packages/opencorvus/src/engine/model.ts",
+    "packages/opencorvus/src/expert-squad/builtin/advanced/expert-squad.jsonc",
+    "packages/opencorvus/src/expert-squad/builtin/base/expert-squad.jsonc",
+    "packages/opencorvus/src/expert-squad/prompt-profile-resolver.ts",
+    "packages/opencorvus/src/interactive-artifact/schema.ts",
+    "packages/opencorvus/src/mcp/browser/builtin.ts",
+    "packages/opencorvus/src/mcp/browser/tools.ts",
+    "packages/opencorvus/src/mcp/materialize.ts",
+    "packages/opencorvus/src/orchestrator/task-event.ts",
+    "packages/opencorvus/src/server/routes/attachment.ts",
+    "packages/opencorvus/src/session/loop.ts",
+    "packages/opencorvus/src/skill/builtin-payload.ts",
+    "packages/opencorvus/src/skill/builtin/work-artifacts/SKILL.md",
+    "packages/opencorvus/src/tool/artifact-catalog.ts",
+    "packages/opencorvus/src/tool/projected-task-tool-runtime-binding.ts",
+    "packages/opencorvus/src/tool/read.ts",
+    "packages/opencorvus/src/tool/read.txt",
+    "packages/opencorvus/src/tool/text-file.ts",
+    "packages/opencorvus/src/work-artifact/office-html-render.ts",
+    "packages/opencorvus/src/work-artifact/presentation.ts",
+    "packages/opencorvus/src/work-artifact/profile-registry.ts",
+    "packages/opencorvus/src/work-artifact/runtime/location.ts",
+    "packages/opencorvus/test/artifact-provider-reference-flow.test.ts",
+    "packages/opencorvus/test/artifact-read-facts-provider-input.test.ts",
+    "packages/opencorvus/test/capability/projected-mcp-calltime-stale.test.ts",
+    "packages/opencorvus/test/conversation-transport-projection.test.ts",
+    "packages/opencorvus/test/dependency-xml-contract.test.ts",
+    "packages/opencorvus/test/expert-squad/builtin-browser-reading.test.ts",
+    "packages/opencorvus/test/expert-squad/office-delivery-work-artifact-projection.test.ts",
+    "packages/opencorvus/test/fixture/dependency-xml-contract.mjs",
+    "packages/opencorvus/test/interactive-artifact-tool-schema.test.ts",
+    "packages/opencorvus/test/mcp/browser-projection-contract.test.ts",
+    "packages/opencorvus/test/mcp/materialize-result-content.test.ts",
+    "packages/opencorvus/test/read-attachment-source.test.ts",
+    "packages/opencorvus/test/server/attachment-download.test.ts",
+    "packages/opencorvus/test/server/attachment-response-media.test.ts",
+    "packages/opencorvus/test/server/interactive-artifact-read-identity.test.ts",
+    "packages/opencorvus/test/task-execution-terminal-history.test.ts",
+    "packages/opencorvus/test/tool-failure-progress.test.ts",
+    "packages/opencorvus/test/unicode-text-reading.test.ts",
+    "packages/opencorvus/test/work-artifact/office-native-lifecycle.test.ts",
+    "packages/opencorvus/test/work-artifact/review-skill-access.test.ts",
+    "packages/opencorvus/test/work-artifact/source-runtime.test.ts",
+    "packages/overlay/package.json",
+    "packages/overlay/src-tauri/Cargo.lock",
+    "packages/overlay/src-tauri/Cargo.toml",
+    "packages/overlay/src-tauri/tauri.conf.json",
+    "packages/overlay/src/components/CardHeader.tsx",
+    "packages/overlay/src/components/ImagePreview.tsx",
+    "packages/overlay/src/components/InlineToolPart.tsx",
+    "packages/overlay/src/components/PdfPreview.tsx",
+    "packages/overlay/src/components/ResourceTextPreview.tsx",
+    "packages/overlay/src/components/StoreCardNode.tsx",
+    "packages/overlay/src/components/ToolPayload.tsx",
+    "packages/overlay/src/components/interactive-artifact/ChartArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/DashboardArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/DiagramArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/FilePreviewArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/NetworkArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/PresentationArtifact.css",
+    "packages/overlay/src/components/interactive-artifact/PresentationArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/TableArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/TimelineArtifact.tsx",
+    "packages/overlay/src/components/interactive-artifact/inline-vega-view.ts",
+    "packages/overlay/src/components/interactive-artifact/vega-embed.css",
+    "packages/overlay/src/i18n/en-US.json",
+    "packages/overlay/src/i18n/zh-CN.json",
+    "packages/overlay/src/main.tsx",
+    "packages/overlay/src/services/artifact-table.ts",
+    "packages/overlay/src/store/board.ts",
+    "packages/overlay/src/store/conversation-agents.ts",
+    "packages/overlay/src/styles/surfaces/messages.css",
+    "packages/overlay/src/utils/tool-card-node.ts",
+    "packages/overlay/src/utils/tool.ts",
+    "packages/overlay/test/artifact-table.test.ts",
+    "packages/plugin/package.json",
+    "packages/sdk/js/package.json",
+    "packages/sdk/js/src/gen/types.gen.ts",
+    "packages/sdk/openapi.json",
+    "packages/transport-protocol/package.json",
+    "packages/transport-protocol/src/index.ts",
+    "packages/transport-protocol/src/mcp-tool-result.ts",
+    "packages/transport-protocol/test/mcp-tool-result.test.ts",
+    "packages/util/package.json",
+    "packages/util/src/text-decoding.ts",
+    "packages/util/test/text-decoding.test.ts",
+    "packages/web/src/content/expert-squad-distribution.generated.ts",
+    "patches/@univerjs%2Fsheets-ui@0.25.1.patch",
+    "patches/reveal.js@6.0.1.patch",
+    "patches/vega-embed@7.1.0.patch",
+    "patches/vis-timeline@8.5.4.patch"
+  ],
+  "authoredNotes": "CHANGELOG.md: 2026-12-03, zh-CN and en-US",
+  "scope": "Exact pushed immutable preparation source; unrelated uncommitted workspace changes excluded; no release/tag dispatched yet"
+}

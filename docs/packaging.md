@@ -43,6 +43,13 @@ Release retries use `gh run rerun <run-id> --failed` for the complete failed set
 including the independent deadline observer and aggregate. Successful compile,
 format and platform artifacts remain available within the original run budget.
 
+Draft ownership is discovered through one bounded GraphQL
+`repository.releases` inventory, including both pending drafts and public Releases.
+Every page participates in the unique-tag, workflow-run, source and complete-note
+validation. REST lists and tag lookups are not draft-discovery authorities.
+Creation and public transition retain their existing REST mutation boundaries;
+asset upload continues to use the existing GitHub CLI.
+
 Native packaging, format, transfer and deadline helpers check out all product
 inputs while excluding `specs/` evidence. Release preparation excludes only
 `specs/artifacts/`, retaining all product inputs, current architecture and dated

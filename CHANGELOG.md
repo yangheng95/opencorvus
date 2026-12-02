@@ -29,7 +29,9 @@
 - PDF 页面完整绘制后再显示，加载期间提供本地化反馈；保留 Word/PDF 原生目录并正确导航同页目标。
 - 保留图表和 Mermaid 的实际源码与渲染错误，失败详情在尺寸变化后仍可读；图表下载支持键盘原生激活。
 - Office 预览保留标准文档模式，改善工作簿、文档和演示的真实布局；源码开发模式可准备并使用经清单验证的固定 Office 运行时。
+- 地图正确取景跨越正负 180° 经线的相邻位置，同时保留线和面的完整覆盖以及原始坐标与导出。
 - 同步六个预置专家团的浏览器权限修订及生成内容，避免发布包和官网的不可变版本冲突。
+- 发布草稿使用完整的 GraphQL 清单校验唯一版本与真实所属流程，避免把遗漏的草稿误判为不存在并重复创建。
 - 更新 fast-xml-parser 至 5.12.1，修复默认 XML 属性扫描在长空白输入上造成的二次时间拒绝服务（[GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)）。
 
 #### 升级影响与已知限制
@@ -63,7 +65,9 @@
 - Reveal PDF pages after rendering completes, with localized loading feedback. Retain native Word/PDF outlines and navigate targets on the same page correctly.
 - Preserve actual chart and Mermaid source and render errors, keeping diagnostics readable after resizing. Chart downloads support native keyboard activation.
 - Preserve standards mode in Office previews for workbook, document and presentation layout. Source development can prepare and use the pinned, manifest-verified Office runtime.
+- Fit neighboring map positions across the antimeridian while preserving the complete coverage of lines and polygons, original coordinates and exports.
 - Synchronize the browser capability revisions and generated content of six built-in Expert Squads, preventing immutable package-version conflicts during website publication.
+- Verify draft releases through one complete GraphQL inventory, preserving unique version and workflow ownership instead of treating an omitted draft as absent and creating it again.
 - Update fast-xml-parser to 5.12.1 to fix quadratic-time denial of service from long whitespace runs in the default XML attribute scanner ([GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)).
 
 #### Upgrade impact and known limitations

@@ -64,7 +64,11 @@ Job-only reruns leave the completed deadline observer stopped and are not the
 supported release retry procedure. A new workflow run cannot adopt another
 run's draft. Publication admission failure stops the native matrix; network or
 service failures later in the run still require retry. The release inventory
-uses one request per bounded page and remains the sole draft lookup authority.
+uses the draft-inclusive GraphQL `repository.releases` connection, with one
+request per bounded cursor page, and remains the sole draft lookup authority.
+It checks all pages for duplicate tags and binds the exact workflow run, source,
+notes and publication state before mutation. REST Release lists can omit pending
+drafts; they do not determine draft ownership.
 
 `build-overlays.yml` is debug-only and is not the canonical release path.
 Both workflows call `package-overlay.yml`. Linux rows compile once, then generate

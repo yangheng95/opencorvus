@@ -250,18 +250,48 @@ function publicationReceipt(input: ReleasePublicationInput): string {
   return `<!-- opencorvus-release-owner-v1 run-id=${input.runID} source-sha=${input.sourceSHA} -->`
 }
 
+const PUBLICATION_INVENTORY_QUERY = `query ReleasePublicationInventory($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    releases(first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { id: databaseId tag_name: tagName draft: isDraft prerelease: isPrerelease body: description }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
 async function readPublicationOwner(
   input: ReleasePublicationInput,
   request: GitHubApiRequest,
 ): Promise<ReleasePublicationRecord> {
   const tag = `v${input.version}`
+  const [owner, name, extra] = input.repository.split("/")
+  if (!owner || !name || extra !== undefined) {
+    throw new ReleasePublicationError("release_publication_invalid", "Release repository must identify one owner/name")
+  }
   let release: unknown
   let inventoryComplete = false
+  let after: string | undefined
+  const cursors = new Set<string>()
   for (let page = 1; page <= 100; page++) {
-    const endpoint = `repos/${input.repository}/releases?per_page=100&page=${page}`
-    // One CLI request owns both successful transport and this page's body.
-    // A headers-only probe would repeat the GET without validating these bytes.
-    const read = await request(["api", endpoint])
+    const endpoint = `GraphQL release inventory for ${input.repository}, page ${page}`
+    // The inclusive connection is the sole discovery authority for both pending
+    // drafts and public Releases. REST listings can omit a newly created draft.
+    const args = [
+      "api",
+      "graphql",
+      "-f",
+      `query=${PUBLICATION_INVENTORY_QUERY}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+    ]
+    if (after !== undefined) args.push("-f", `after=${after}`)
+    const read = await request(args)
     if (read.exitCode !== 0) throw apiFailure(endpoint, read)
     let inventory: unknown
     try {
@@ -272,13 +302,34 @@ async function readPublicationOwner(
         `Release inventory page ${page} returned invalid JSON`,
       )
     }
-    if (!Array.isArray(inventory)) {
+    if (
+      !isRecord(inventory) ||
+      (inventory.errors !== undefined && (!Array.isArray(inventory.errors) || inventory.errors.length > 0)) ||
+      !isRecord(inventory.data) ||
+      !isRecord(inventory.data.repository) ||
+      !isRecord(inventory.data.repository.releases)
+    ) {
       throw new ReleasePublicationError(
         "release_publication_invalid",
-        `Release inventory page ${page} returned a non-array authority record`,
+        `Release inventory page ${page} returned an invalid GraphQL authority record`,
       )
     }
-    const matches = inventory.filter(
+    const connection = inventory.data.repository.releases
+    if (
+      !Array.isArray(connection.nodes) ||
+      !isRecord(connection.pageInfo) ||
+      typeof connection.pageInfo.hasNextPage !== "boolean" ||
+      !(
+        connection.pageInfo.endCursor === null ||
+        (typeof connection.pageInfo.endCursor === "string" && connection.pageInfo.endCursor.length > 0)
+      )
+    ) {
+      throw new ReleasePublicationError(
+        "release_publication_invalid",
+        `Release inventory page ${page} has invalid nodes or pagination`,
+      )
+    }
+    const matches = connection.nodes.filter(
       (candidate) => typeof candidate === "object" && candidate !== null && candidate.tag_name === tag,
     )
     if (matches.length > 1 || (matches.length === 1 && release !== undefined)) {
@@ -288,10 +339,19 @@ async function readPublicationOwner(
       )
     }
     if (matches.length === 1) release = matches[0]
-    if (inventory.length < 100) {
+    if (!connection.pageInfo.hasNextPage) {
       inventoryComplete = true
       break
     }
+    const next = connection.pageInfo.endCursor
+    if (typeof next !== "string" || cursors.has(next)) {
+      throw new ReleasePublicationError(
+        "release_publication_invalid",
+        `Release inventory page ${page} repeated or omitted its pagination cursor`,
+      )
+    }
+    cursors.add(next)
+    after = next
   }
   if (!inventoryComplete) {
     throw new ReleasePublicationError(

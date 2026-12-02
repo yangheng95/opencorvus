@@ -1,0 +1,16 @@
+{
+  "verifiedAt": "2026-12-02T19:38:43.899Z",
+  "failedCandidateSource": "7d9992903be66db8dc85eaca7ed1c2f8fe794add",
+  "nativeRunID": "46950747701",
+  "implementation": "working-tree GraphQL replacement, committed in the subsequent source fix",
+  "actualDraftIDs": [
+    466771910,
+    466778707
+  ],
+  "readRequests": 1,
+  "error": {
+    "code": "release_publication_invalid",
+    "message": "Release inventory contains more than one publication for v0.1.59"
+  },
+  "scope": "Real production verifier and real GitHub discovery response; no draft mutation or model request"
+}

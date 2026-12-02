@@ -46,13 +46,102 @@ function publicationRecord(runID: string, draft = true, ownerSHA = sourceSHA, pr
   }
 }
 
-function releaseRecord(runID: string, draft = true, ownerSHA = sourceSHA, prerelease = true): GitHubApiResult {
+function inventoryResult(records: unknown[], hasNextPage = false, endCursor: string | null = null): GitHubApiResult {
   return response({
-    stdout: JSON.stringify([publicationRecord(runID, draft, ownerSHA, prerelease)]),
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          releases: {
+            nodes: records,
+            pageInfo: { hasNextPage, endCursor },
+          },
+        },
+      },
+    }),
   })
 }
 
+function releaseRecord(runID: string, draft = true, ownerSHA = sourceSHA, prerelease = true): GitHubApiResult {
+  return inventoryResult([publicationRecord(runID, draft, ownerSHA, prerelease)])
+}
+
+function inventoryVariables(args: string[]) {
+  expect(args.slice(0, 2)).toEqual(["api", "graphql"])
+  return Object.fromEntries(
+    args
+      .filter((value) => /^(owner|name|after)=/.test(value))
+      .map((value) => {
+        const equals = value.indexOf("=")
+        return [value.slice(0, equals), value.slice(equals + 1)]
+      }),
+  )
+}
+
 describe("immutable release identity", () => {
+  test("maps a draft-inclusive GraphQL inventory to its exact publication owner", async () => {
+    await expect(
+      enforceReleasePublication(
+        "verify-publication",
+        { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
+        responses(inventoryResult([publicationRecord("1001")])),
+      ),
+    ).resolves.toEqual({ kind: "publication-owned", tag: "v0.0.57-beta", sourceSHA, runID: "1001" })
+  })
+
+  test("maps duplicate draft identities to the explicit publication conflict", async () => {
+    await expect(
+      enforceReleasePublication(
+        "verify-publication",
+        { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
+        responses(inventoryResult([publicationRecord("1001"), { ...publicationRecord("1001"), id: 5602 }])),
+      ),
+    ).rejects.toMatchObject({
+      code: "release_publication_invalid",
+      message: "Release inventory contains more than one publication for v0.0.57-beta",
+    })
+  })
+
+  test.each([
+    { nodes: [], pageInfo: { hasNextPage: true, endCursor: null } },
+    { nodes: [], pageInfo: { hasNextPage: "true", endCursor: "next" } },
+  ])("maps malformed GraphQL pagination to the publication integrity error: %j", async (releases) => {
+    await expect(
+      enforceReleasePublication(
+        "verify-publication",
+        { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
+        responses(response({ stdout: JSON.stringify({ data: { repository: { releases } } }) })),
+      ),
+    ).rejects.toMatchObject({ code: "release_publication_invalid" })
+  })
+
+  test("maps a repeated GraphQL cursor to its explicit second-page integrity error", async () => {
+    await expect(
+      enforceReleasePublication(
+        "verify-publication",
+        { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
+        responses(inventoryResult([], true, "next"), inventoryResult([], true, "next")),
+      ),
+    ).rejects.toMatchObject({
+      code: "release_publication_invalid",
+      message: "Release inventory page 2 repeated or omitted its pagination cursor",
+    })
+  })
+
+  test("maps a GraphQL partial failure to the canonical inventory integrity error", async () => {
+    const payload = JSON.parse(inventoryResult([publicationRecord("1001")]).stdout)
+    payload.errors = [{ message: "Release inventory could not be completed" }]
+    await expect(
+      enforceReleasePublication(
+        "verify-publication",
+        { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
+        responses(response({ stdout: JSON.stringify(payload) })),
+      ),
+    ).rejects.toMatchObject({
+      code: "release_publication_invalid",
+      message: "Release inventory page 1 returned an invalid GraphQL authority record",
+    })
+  })
+
   test("maps empty publication notes to the written-notes error contract", async () => {
     await expect(
       enforceReleasePublication(
@@ -72,7 +161,7 @@ describe("immutable release identity", () => {
       enforceReleasePublication(
         "verify-publication",
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
-        responses(response({ stdout: JSON.stringify([record]) })),
+        responses(inventoryResult([record])),
       ),
     ).rejects.toMatchObject({ code: "release_publication_invalid" })
   })
@@ -190,7 +279,7 @@ describe("immutable release identity", () => {
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
         recordingResponses(
           requests,
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           response({ stdout: "HTTP/2.0 201 Created\n" }),
           releaseRecord("1001"),
         ),
@@ -201,7 +290,7 @@ describe("immutable release identity", () => {
       sourceSHA,
       runID: "1001",
     })
-    expect(requests[0]).toEqual(["api", `repos/${repository}/releases?per_page=100&page=1`])
+    expect(inventoryVariables(requests[0]!)).toEqual({ owner: "owner", name: "repository" })
     expect(requests[1]).toEqual([
       "api",
       "--method",
@@ -220,7 +309,7 @@ describe("immutable release identity", () => {
       "-F",
       "prerelease=true",
     ])
-    expect(requests[2]).toEqual(["api", `repos/${repository}/releases?per_page=100&page=1`])
+    expect(inventoryVariables(requests[2]!)).toEqual({ owner: "owner", name: "repository" })
     expect(requests).toHaveLength(3)
   })
 
@@ -231,9 +320,9 @@ describe("immutable release identity", () => {
         "claim-publication",
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
         responses(
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           response({ stdout: "HTTP/2.0 201 Created\n" }),
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           releaseRecord("1001"),
         ),
         async (milliseconds) => {
@@ -258,9 +347,9 @@ describe("immutable release identity", () => {
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
         recordingResponses(
           requests,
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           response({ exitCode: 1, stdout: "HTTP/2.0 422 Unprocessable Entity\n" }),
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           releaseRecord("1001"),
         ),
         async (milliseconds) => {
@@ -280,7 +369,7 @@ describe("immutable release identity", () => {
   test("preserves the 422 API failure after bounded inventory visibility is exhausted", async () => {
     const requests: string[][] = []
     const delays: number[] = []
-    const missingInventory = [response({ stdout: "[]" })]
+    const missingInventory = [inventoryResult([])]
     await expect(
       enforceReleasePublication(
         "claim-publication",
@@ -313,7 +402,7 @@ describe("immutable release identity", () => {
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
         recordingResponses(
           requests,
-          response({ stdout: "[]" }),
+          inventoryResult([]),
           response({ exitCode: 1, stdout: "HTTP/2.0 422 Unprocessable Entity\n" }),
           releaseRecord("2002"),
         ),
@@ -327,7 +416,7 @@ describe("immutable release identity", () => {
       enforceReleasePublication(
         "verify-publication",
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
-        responses(response({ stdout: "[]" })),
+        responses(inventoryResult([])),
       ),
     ).rejects.toMatchObject<Partial<ReleasePublicationError>>({ code: "release_publication_missing" })
   })
@@ -339,7 +428,7 @@ describe("immutable release identity", () => {
       enforceReleasePublication(
         "verify-publication",
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
-        recordingResponses(requests, response({ stdout: JSON.stringify(unrelated) }), releaseRecord("1001")),
+        recordingResponses(requests, inventoryResult(unrelated, true, "next"), releaseRecord("1001")),
       ),
     ).resolves.toEqual({
       kind: "publication-owned",
@@ -347,9 +436,9 @@ describe("immutable release identity", () => {
       sourceSHA,
       runID: "1001",
     })
-    expect(requests).toEqual([
-      ["api", `repos/${repository}/releases?per_page=100&page=1`],
-      ["api", `repos/${repository}/releases?per_page=100&page=2`],
+    expect(requests.map(inventoryVariables)).toEqual([
+      { owner: "owner", name: "repository" },
+      { owner: "owner", name: "repository", after: "next" },
     ])
 
     await expect(
@@ -357,9 +446,7 @@ describe("immutable release identity", () => {
         "verify-publication",
         { repository, version: "0.0.57-beta", sourceSHA, runID: "1001", prerelease: true, notes },
         responses(
-          response({
-            stdout: JSON.stringify([publicationRecord("1001"), ...unrelated.slice(1)]),
-          }),
+          inventoryResult([publicationRecord("1001"), ...unrelated.slice(1)], true, "next"),
           releaseRecord("1001"),
         ),
       ),
@@ -375,7 +462,7 @@ describe("immutable release identity", () => {
         recordingResponses(requests, response({ exitCode: 1, stderr: "gh: Service Unavailable (HTTP 503)\n" })),
       ),
     ).rejects.toMatchObject<Partial<ReleaseIdentityError>>({ code: "github_api_failure", status: 503 })
-    expect(requests).toEqual([["api", `repos/${repository}/releases?per_page=100&page=1`]])
+    expect(requests.map(inventoryVariables)).toEqual([{ owner: "owner", name: "repository" }])
   })
 
   test.each(["not json", '{"message":"not an inventory"}'])(
@@ -389,7 +476,7 @@ describe("immutable release identity", () => {
           recordingResponses(requests, response({ stdout: body })),
         ),
       ).rejects.toMatchObject<Partial<ReleasePublicationError>>({ code: "release_publication_invalid" })
-      expect(requests).toEqual([["api", `repos/${repository}/releases?per_page=100&page=1`]])
+      expect(requests.map(inventoryVariables)).toEqual([{ owner: "owner", name: "repository" }])
     },
   )
 
