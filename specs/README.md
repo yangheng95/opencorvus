@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [0.1.59 发布](records/2026-12/2026-12-03-release-0.1.59.md)
+
 - [图表异步渲染失败反馈与生命周期](records/2026-12/2026-12-02-vega-render-failure-feedback.md)
 - [声明数值与布尔列的稳定标量排序](records/2026-12/2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](records/2026-12/2026-12-02-table-string-ordering.md)

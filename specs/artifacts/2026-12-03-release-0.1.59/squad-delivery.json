@@ -1,0 +1,44 @@
+{
+  "scope": "Actual immutable catalog and six ZIP manifests match their reviewed staged source; not functional or UI qualification",
+  "packages": [
+    {
+      "id": "advanced",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 33312
+    },
+    {
+      "id": "base",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 27768
+    },
+    {
+      "id": "dynamic",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 8725
+    },
+    {
+      "id": "frontend-innovate",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 17963
+    },
+    {
+      "id": "frontend-replica",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 76055
+    },
+    {
+      "id": "review-debug",
+      "version": "2026.12.02.1",
+      "archiveManifest": "exact indexed source bytes",
+      "archiveBytes": 12459
+    }
+  ],
+  "catalogEntries": 122,
+  "catalogBytes": 78471,
+  "catalogPath": "/expert-squads/catalogs/872b24edfe34da80c01702d9c38d04d57f1c5fc3e9726150acf183c72323d4cf.json"
+}

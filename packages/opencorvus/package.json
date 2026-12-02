@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "version": "0.1.58",
+  "version": "0.1.59",
   "name": "opencorvus",
   "type": "module",
   "license": "MIT",

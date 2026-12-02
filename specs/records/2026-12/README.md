@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [0.1.59 发布](2026-12-03-release-0.1.59.md)
+
 - [图表异步渲染失败反馈与生命周期](2026-12-02-vega-render-failure-feedback.md)
 - [声明数值与布尔列的稳定标量排序](2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](2026-12-02-table-string-ordering.md)

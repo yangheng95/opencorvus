@@ -1,0 +1,17 @@
+{
+  "dependency": "fast-xml-parser@5.12.0",
+  "consumer": "@actions/artifact -> @azure/storage-blob -> @azure/core-xml -> fast-xml-parser",
+  "runtime": "Node.js child of Bun 1.4.0 test runner",
+  "test": "packages/opencorvus/test/dependency-xml-contract.test.ts",
+  "input": "200000 whitespace characters followed by = b in a complete a element",
+  "budgetMsPerChild": 8000,
+  "result": {
+    "pass": 0,
+    "fail": 2,
+    "exitCode": 1,
+    "validate": { "elapsedMs": 8276.10, "killed": true, "signal": "SIGTERM", "stdout": "", "stderr": "" },
+    "parse": { "elapsedMs": 8021.13, "killed": true, "signal": "SIGTERM", "stdout": "", "stderr": "" }
+  },
+  "advisory": "https://github.com/advisories/GHSA-7cfw-w2rf-f3jc",
+  "scope": "Actual Azure-consumer dependency behavior; no application UI or remote Azure service claim"
+}

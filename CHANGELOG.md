@@ -4,6 +4,76 @@
 
 ## 未发布
 
+## 0.1.59 - 2026-12-03
+
+### zh-CN
+
+#### 新增
+
+- 网络图搜索显示匹配数和明确的空结果，保留相邻节点与边作为阅读上下文；适应画布或搜索后的自动取景随窗口尺寸更新，手动平移和缩放保留自己的视角。
+- PDF 支持 F3、Shift+F3 及 Ctrl/Cmd+G 重复查找；工作簿预览提供原生工作表书签，演示文稿概览显示真实页面内容并支持键盘进入阅读。
+- 预置浏览器角色可直接读取指定元素的完整文字；页面概览明确说明摘要范围，适合阅读长正文和精确工具结果。
+
+#### 调整
+
+- 原件阅读遵循字节序标记及已声明字符集，文本下载补全缺失的字符集信息，保留原文件字节。内嵌 CSV/TSV 表格共用原件操作栏。
+- 表格按声明的数字、布尔、日期或自然文本语义排序，保留长编号的精确顺序；仪表板明确标记空分类，图表宽度使用实际可用空间。
+- 工具输入保留多行排版，窄栏操作控件自然换行。Notebook 长代码获得可读高度，短单元紧凑显示，仍保留原生查找和滚动。
+- 分组时间线显示所属组并保持键盘焦点，适应范围包含时间点文字；演示表格保留原生键盘阅读，跳转取消后继续停留在当前工作区。
+
+#### 修复
+
+- MCP 工具从真实执行开始保留规范身份；工具返回执行错误时正确显示失败，同时保留原始协议结果、输出和附件。
+- 已取消 Task 的主对话及成员执行显示使用真实终止边界，停止遗留计时；保留历史消息、早先错误、完成结果及重开后的独立轮次。
+- 产物引用错误准确说明当前物理执行轮次的范围，便于在新的输入或唤醒后重新获取引用；审阅角色可加载已授权的产物检查技能。
+- PDF 页面完整绘制后再显示，加载期间提供本地化反馈；保留 Word/PDF 原生目录并正确导航同页目标。
+- 保留图表和 Mermaid 的实际源码与渲染错误，失败详情在尺寸变化后仍可读；图表下载支持键盘原生激活。
+- Office 预览保留标准文档模式，改善工作簿、文档和演示的真实布局；源码开发模式可准备并使用经清单验证的固定 Office 运行时。
+- 同步六个预置专家团的浏览器权限修订及生成内容，避免发布包和官网的不可变版本冲突。
+- 更新 fast-xml-parser 至 5.12.1，修复默认 XML 属性扫描在长空白输入上造成的二次时间拒绝服务（[GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)）。
+
+#### 升级影响与已知限制
+
+- 数据库保持版本 15，保留用户数据并继续使用已有自动迁移。升级后刷新旧页面，旧版与新版混用编辑未单独验收。
+- Office 仍限于已声明的新建与检查范围，不保证完整 Office 客户端功能或像素一致；预览布局身份已更新，旧验证收据需重新验证和审阅，历史原件与图像不改写。
+- 原件解码不猜测字符集；文本修改仍要求可无损写入的 UTF-8 来源。ZIP 的 64 MiB、2000 成员及单成员 4 MiB 预算保持。
+- 原件文本复制早先出现的剪贴板旧值异常根因仍未知，本版不宣称已修复。无明确时区的旧日志仍显示未知。
+- macOS 安装包继续使用临时签名，尚未经过 Apple 公证。
+
+### en-US
+
+#### Added
+
+- Network search reports match counts and explicit empty results while retaining neighboring nodes and edges for context. Fit and search framing adapt to size changes; manual panning and zooming preserve the chosen camera.
+- Repeat PDF searches with F3, Shift+F3 and Ctrl/Cmd+G. Workbook previews offer native worksheet bookmarks, and presentation overviews show actual slide content with keyboard reading.
+- Built-in browser roles can read complete text from selected elements directly. Page observations explain their bounded summary scope for long-form reading and precise tool results.
+
+#### Changed
+
+- Read originals using their byte-order mark and declared charset. Text downloads supply missing charset metadata while preserving original bytes. Embedded CSV/TSV tables share the original file's controls.
+- Sort tables using declared numeric, boolean, date or natural-text semantics, preserving exact long identifiers. Dashboards label empty categories and size charts from actual available space.
+- Preserve multiline tool input and wrap controls in narrow panes. Notebook code uses readable heights for long cells and compact layouts for short cells, retaining native search and scrolling.
+- Grouped timelines identify the selected group and retain keyboard focus; fitted bounds include point labels. Presentation tables retain native keyboard reading, and canceling a jump keeps the current workspace open.
+
+#### Fixed
+
+- Preserve canonical MCP tool identity from the start of actual execution. Display tool execution errors accurately while retaining the original protocol result, output and attachments.
+- End canceled Task conversation and member execution displays at the real terminal boundary. Preserve historical messages, earlier errors, completed results and independent executions after reopening.
+- Explain the current physical-turn scope in Artifact reference errors so new inputs or wakes can obtain fresh references. Authorized reviewers can load the shared Artifact inspection skill.
+- Reveal PDF pages after rendering completes, with localized loading feedback. Retain native Word/PDF outlines and navigate targets on the same page correctly.
+- Preserve actual chart and Mermaid source and render errors, keeping diagnostics readable after resizing. Chart downloads support native keyboard activation.
+- Preserve standards mode in Office previews for workbook, document and presentation layout. Source development can prepare and use the pinned, manifest-verified Office runtime.
+- Synchronize the browser capability revisions and generated content of six built-in Expert Squads, preventing immutable package-version conflicts during website publication.
+- Update fast-xml-parser to 5.12.1 to fix quadratic-time denial of service from long whitespace runs in the default XML attribute scanner ([GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)).
+
+#### Upgrade impact and known limitations
+
+- Database version remains 15. Existing automatic migrations preserve user data. Refresh old pages after upgrading; editing with mixed old and new versions has not been separately qualified.
+- Office remains limited to its declared authoring and inspection profiles, without full Office-client or pixel-level compatibility guarantees. Preview layout identities have changed: revalidate and review older receipts; historical originals and images remain unchanged.
+- Original decoding does not guess charsets. Text modification still requires losslessly writable UTF-8 sources. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
+- The earlier stale-clipboard result from copying original text remains unexplained and is not claimed fixed. Old log timestamps without an explicit zone remain unknown.
+- macOS installers remain ad-hoc signed and have not been notarized by Apple.
+
 ## 0.1.58 - 2026-12-02
 
 ### zh-CN

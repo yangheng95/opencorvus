@@ -1,0 +1,321 @@
+{
+  "runtime": "Bun 1.4.0",
+  "checks": [
+    {
+      "command": [
+        "bun.exe",
+        "test",
+        "./test/dependency-xml-contract.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 3.225,
+      "log": "xml-fixed-pinned.log",
+      "label": "xml-fixed-pinned"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "install",
+        "--frozen-lockfile",
+        "--no-progress"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.48,
+      "log": "frozen-install-pinned.log",
+      "label": "frozen-install-pinned"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "audit",
+        "--json"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.293,
+      "log": "audit-pinned.log",
+      "label": "audit-pinned"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "script/generate.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 120.256,
+      "log": "generate-pinned-first.log",
+      "label": "generate-pinned-first"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "script/generate.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 102.935,
+      "log": "generate-pinned-second.log",
+      "label": "generate-pinned-second"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.185,
+      "log": "version-check.log",
+      "label": "version-check"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "script/check-release-notes.ts",
+        "0.1.59"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.313,
+      "log": "notes-check.log",
+      "label": "notes-check"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.945,
+      "log": "docs-final.log",
+      "label": "docs-final"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.364,
+      "log": "architecture-final.log",
+      "label": "architecture-final"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 93.945,
+      "log": "typecheck.log",
+      "label": "typecheck"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "build"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 115.299,
+      "log": "overlay-build.log",
+      "label": "overlay-build"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "--cwd",
+        "packages/web",
+        "build"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 59.638,
+      "log": "website-build-final-index.log",
+      "label": "website-build-final-index"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "test",
+        "./packages/overlay/test/artifact-table.test.ts",
+        "./packages/transport-protocol/test/mcp-tool-result.test.ts",
+        "./packages/util/test/text-decoding.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.413,
+      "log": "data-contracts.log",
+      "label": "data-contracts"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "script/run-tests.ts",
+        "test/dependency-xml-contract.test.ts",
+        "test/unicode-text-reading.test.ts",
+        "test/read-attachment-source.test.ts",
+        "test/server/attachment-response-media.test.ts",
+        "test/server/attachment-download.test.ts",
+        "test/conversation-transport-projection.test.ts",
+        "test/mcp/materialize-result-content.test.ts",
+        "test/capability/projected-mcp-calltime-stale.test.ts",
+        "test/tool-failure-progress.test.ts",
+        "test/expert-squad/builtin-browser-reading.test.ts",
+        "test/artifact-provider-reference-flow.test.ts",
+        "test/artifact-read-facts-provider-input.test.ts",
+        "test/task-execution-terminal-history.test.ts",
+        "test/work-artifact/review-skill-access.test.ts",
+        "test/work-artifact/source-runtime.test.ts",
+        "test/interactive-artifact-tool-schema.test.ts",
+        "test/server/interactive-artifact-read-identity.test.ts",
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 555.577,
+      "log": "backend-focused.log",
+      "label": "backend-focused"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "check:package-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.087,
+      "log": "package-topology.log",
+      "label": "package-topology"
+    },
+    {
+      "command": [
+        "bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:i18n"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.186,
+      "log": "i18n-catalogs.log",
+      "label": "i18n-catalogs"
+    }
+  ],
+  "backend": {
+    "files": [
+      {
+        "file": "test/dependency-xml-contract.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 4.34
+      },
+      {
+        "file": "test/unicode-text-reading.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 16.68
+      },
+      {
+        "file": "test/read-attachment-source.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 70.29
+      },
+      {
+        "file": "test/server/attachment-response-media.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 8.3
+      },
+      {
+        "file": "test/server/attachment-download.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 17.27
+      },
+      {
+        "file": "test/conversation-transport-projection.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 1.62
+      },
+      {
+        "file": "test/mcp/materialize-result-content.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 37.92
+      },
+      {
+        "file": "test/capability/projected-mcp-calltime-stale.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 16.65
+      },
+      {
+        "file": "test/tool-failure-progress.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 18.02
+      },
+      {
+        "file": "test/expert-squad/builtin-browser-reading.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 2.12
+      },
+      {
+        "file": "test/artifact-provider-reference-flow.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 37.71
+      },
+      {
+        "file": "test/artifact-read-facts-provider-input.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 6.31
+      },
+      {
+        "file": "test/task-execution-terminal-history.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 12.62
+      },
+      {
+        "file": "test/work-artifact/review-skill-access.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 10.21
+      },
+      {
+        "file": "test/work-artifact/source-runtime.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 4.07
+      },
+      {
+        "file": "test/interactive-artifact-tool-schema.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 2.2
+      },
+      {
+        "file": "test/server/interactive-artifact-read-identity.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 15.34
+      },
+      {
+        "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+        "exitCode": 0,
+        "elapsedSeconds": 258.75
+      }
+    ],
+    "pass": 148,
+    "skip": 1,
+    "fail": 0,
+    "assertions": 2260,
+    "nativeWorkbookAssertions": 967
+  },
+  "scope": "Focused production backend/data and native Office lifecycle checks; no external model or application UI automated tests"
+}
