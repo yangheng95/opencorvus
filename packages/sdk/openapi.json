@@ -95380,11 +95380,53 @@
                               "taskID": {
                                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
+                              },
+                              "terminalOccurrences": {
+                                "items": {
+                                  "properties": {
+                                    "epoch": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "completed",
+                                        "failed",
+                                        "cancelled"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "terminalAt": {
+                                      "type": "number"
+                                    },
+                                    "terminalError": {
+                                      "type": "string"
+                                    },
+                                    "terminalEventID": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "terminalReason": {
+                                      "const": "interrupted",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "epoch",
+                                    "status",
+                                    "terminalEventID",
+                                    "terminalAt"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
                               }
                             },
                             "required": [
                               "taskID",
-                              "occurrences"
+                              "occurrences",
+                              "terminalOccurrences"
                             ],
                             "type": "object"
                           },
@@ -121011,11 +121053,53 @@
                         "taskID": {
                           "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
+                        },
+                        "terminalOccurrences": {
+                          "items": {
+                            "properties": {
+                              "epoch": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "status": {
+                                "enum": [
+                                  "completed",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "terminalAt": {
+                                "type": "number"
+                              },
+                              "terminalError": {
+                                "type": "string"
+                              },
+                              "terminalEventID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "terminalReason": {
+                                "const": "interrupted",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "epoch",
+                              "status",
+                              "terminalEventID",
+                              "terminalAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
                         "taskID",
-                        "occurrences"
+                        "occurrences",
+                        "terminalOccurrences"
                       ],
                       "type": "object"
                     },
@@ -128333,11 +128417,53 @@
                             "taskID": {
                               "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                               "type": "string"
+                            },
+                            "terminalOccurrences": {
+                              "items": {
+                                "properties": {
+                                  "epoch": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "completed",
+                                      "failed",
+                                      "cancelled"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "terminalAt": {
+                                    "type": "number"
+                                  },
+                                  "terminalError": {
+                                    "type": "string"
+                                  },
+                                  "terminalEventID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "terminalReason": {
+                                    "const": "interrupted",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "epoch",
+                                  "status",
+                                  "terminalEventID",
+                                  "terminalAt"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
                             "taskID",
-                            "occurrences"
+                            "occurrences",
+                            "terminalOccurrences"
                           ],
                           "type": "object"
                         },
@@ -140336,11 +140462,53 @@
                         "taskID": {
                           "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
+                        },
+                        "terminalOccurrences": {
+                          "items": {
+                            "properties": {
+                              "epoch": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "status": {
+                                "enum": [
+                                  "completed",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "terminalAt": {
+                                "type": "number"
+                              },
+                              "terminalError": {
+                                "type": "string"
+                              },
+                              "terminalEventID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "terminalReason": {
+                                "const": "interrupted",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "epoch",
+                              "status",
+                              "terminalEventID",
+                              "terminalAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
                         "taskID",
-                        "occurrences"
+                        "occurrences",
+                        "terminalOccurrences"
                       ],
                       "type": "object"
                     },

@@ -5376,3 +5376,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [Goal与侧边对话体验](records/2026-10/2026-10-22-goal-docked-experience.md)：首页dock与原侧边表单的真实交互。
 
 - [启动页与模型目录刷新](records/2026-10/2026-10-22-startup-model-refresh.md)：首页布局、上游成本契约与真实刷新验收。
+- [真实任务控制与取消执行显示](records/2026-12/2026-12-02-task-business-handoff.md)

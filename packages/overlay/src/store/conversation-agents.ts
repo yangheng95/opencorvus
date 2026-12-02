@@ -2,7 +2,7 @@ import { createStore } from "solid-js/store"
 import { batch } from "solid-js"
 import type { AgentActivityRecord, AgentActivityStatus } from "../utils/agent-activity"
 import { normalizeAgentRole } from "../utils/message"
-import type { BoardSource } from "./board"
+import { cancelledTaskExecutionEndedAt, type BoardSource } from "./board"
 import {
   conversationUserInputTextForMessage,
   projectedConversationMessageFacts,
@@ -152,7 +152,7 @@ export function conversationAgentSourceKey(source: BoardSource | null): string {
 export function conversationAgentRecordsForSource(source: BoardSource | null): AgentActivityRecord[] {
   const key = conversationAgentSourceKey(source)
   return key && conversationAgentStore.taskID === key
-    ? conversationAgentStore.records.map(recordWithCurrentProjection)
+    ? conversationAgentStore.records.map((record) => recordForSource(source, record))
     : []
 }
 
@@ -164,7 +164,24 @@ export function conversationAgentRecordForSourceSession(
   if (!key || conversationAgentStore.taskID !== key) return undefined
   const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, { sessionID })
   const record = index === undefined ? undefined : conversationAgentStore.records[index]
-  return record ? recordWithCurrentProjection(record) : undefined
+  return record ? recordForSource(source, record) : undefined
+}
+
+function recordForSource(source: BoardSource | null, record: AgentActivityRecord): AgentActivityRecord {
+  const projected = recordWithCurrentProjection(record)
+  if (projected.status !== "running" && projected.status !== "pending" && projected.status !== "unobserved") {
+    return projected
+  }
+  // Destructive control preserves historical lifecycle facts. Its own durable
+  // cancellation boundary ends their display without inventing a worker result.
+  const endedAt = cancelledTaskExecutionEndedAt(source, projected.startedAt)
+  if (endedAt === undefined) return projected
+  return {
+    ...projected,
+    status: "skipped",
+    completedAt: endedAt,
+    lastObservedAt: Math.max(projected.lastObservedAt, endedAt),
+  }
 }
 
 function agentRenderedTargetFromProjection(target: { cardID?: string; renderedCardID: string }): AgentRenderedTarget {

@@ -8,6 +8,8 @@ import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { MessageTable, type SessionKind } from "@/session/session.sql"
 import { Database, eq, sql } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
+import { taskTerminalOccurrences } from "@/engine/task-lifecycle"
+import type { TaskTerminalOccurrence } from "@/engine/task-lifecycle-schema"
 
 export interface ConversationAgentSessionLedgerRow {
   sessionID: string
@@ -70,6 +72,7 @@ export interface AgentExecutionOccurrence {
 export interface TaskExecutionProjection {
   taskID: string
   occurrences: AgentExecutionOccurrence[]
+  terminalOccurrences: TaskTerminalOccurrence[]
 }
 
 export interface AgentInvocationEdge {
@@ -544,7 +547,11 @@ export function taskExecutionProjectionForTask(taskID: string): TaskExecutionPro
       latest: event,
     })
   }
-  return { taskID, occurrences: [...occurrences.values()] }
+  return {
+    taskID,
+    occurrences: [...occurrences.values()],
+    terminalOccurrences: taskTerminalOccurrences(taskID),
+  }
 }
 
 export function sessionInvocationTopologyForTask(taskID: string): SessionInvocationTopology {

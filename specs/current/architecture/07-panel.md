@@ -8282,3 +8282,19 @@ mounts only the required sources, host-built frontend, root Rust patch and serve
 defaults at their canonical `/repo/packages/...` and `/repo/patches/rust` paths.
 Its Tauri build uses the current lock and consumes that completed frontend.
 The dedicated Cargo home volume owns both registry and public Git cache entries.
+
+
+### Cancelled Task execution display
+
+Task execution hydration carries `terminalOccurrences` from the existing Task
+lifecycle projection alongside the original Agent execution occurrences. These
+are the original Task terminal identities, epochs and times; retained lifecycle
+and incomplete assistant records remain audit facts. Overlay's common source
+reader derives `skipped` and a fixed completion time for a running, pending or
+unobserved occurrence covered by a later Task cancellation boundary. Every
+Task conversation, execution rail and member detail uses this same display
+projection. Existing completed, error, skipped and idle facts keep their status;
+inputs started after cancellation retain their own execution. Historical
+boundaries survive Task reopening, and the selected Task identity scopes the
+projection. Reading this display never publishes a lifecycle event or rewrites
+an assistant, Provider outcome, or cancellation control path.

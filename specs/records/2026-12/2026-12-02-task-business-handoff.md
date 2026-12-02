@@ -1,0 +1,99 @@
+# 真实任务控制与取消执行显示
+
+## Recall
+
+用户要求本人持续分批调查/修复/真实桌面验收/聚焦正向测试/提交/上游合并/正常推送直到明确停止。禁止委托审计子agent、新聊天/分支/worktree；真实产品验收继续使用准确openai/gpt-6.1-sol、现有成对凭据与完整模型目录，不限请求。所有LLM（Large Language Model，大语言模型）流式；不生成伪消息/双路事实；禁止UI（User Interface，用户界面）自动化测试。先完整根因/影响/方案落盘再修改，UI只原生页面交互/截图本人查看；backend正向实际checker。若调度/唤醒/恢复/并发/终态异常立即按共享机制横审全部Task/Mission/Session执行轮次/入口/正常与终态/重试重启/串并行/多项目，未以代码/持久事实/真实运行排除共享根因不得降级。
+
+上批4e61f061986fd2dc7e65db88ebc3bfc4da3f3fbd已完整交付图表异步反馈与流程图原文：唯一Diagram schema保留原首尾/CRLF（Carriage Return Line Feed，回车换行）；Chart/Dashboard/Diagram复用现Feedback/Details/当前语言，原错误完整；共享Vega失败也记录测量尺寸、仅成功清error，Chart观察/测量同body，真实展开详情/筛选/重开/中英保持。11positive23assertions含真实持久冷GET（读取接口）、types、最终Node446files32152150B/10实际完整served资源双catalog、4基线6最终本人实图；真实28消息26成功tools四卡独立10包194统计；5消息3成功tools精确33B原CRLF经过实际模型/持久卡/Copy/原生MMD一致。全部76准确Sol流200EOF/settled/drain/pairedcleanup。原42933573/c867a50、43035737/2b6ca40；428原childclose0但初始wrapper句柄在截断中丢失，明确不伪称join。本人页面均关、zh-CN恢复、服务正常退役。
+
+17范围提交b4f4960，新fetch/普通upstream merge e33ef70、完整pending仅自身577c930、normalpush原28867/f03b6e实际0；normalhooks全通过secret0。独立原43528/f213ed实际0：remote/upstream/HEAD4e61、0/0/index空；61GitZIP完整原成员1851513B/ZIP1202871B及两原JPG；72完整MessageStore快照+原空会话/146memory/113下载/153canonical/44新公共文件和各Git全保持，原用户178状态/三脏indices用户bytes+ownline及OctNov保持，added/removed[]。本批初始HEAD4e61/status178/index空与五indices和四相关源before已完整私存；无产品修改。当前0.1.58/schema15/Bun1.4.3/Node25.7/OfficeCLI1.0.158。
+
+已读当前07-panel交付/Task创建摘要合同、Task-control-plane初始authority/创建唯一receipt/occurrence/执行交付、Task-runtime-directory唯一ProjectRuntimePaths/Task ownership、17-code-work-agent-platform及expert-squad-scheduling公开身份合同；相关Board只任务右侧投影、ChatComposer提交捕获、chat/task服务线索，全部精准入口仍需继续读。当前产品Task创建由原生Work/Chat/Control/Mission的真实creator显式选promptProfile，再panel_create_task固定真实Squad；Host不能猜profile或替模型路由。Dynamic是现有内嵌默认，不因名称断言无可用Squad。这里验收产品既有Task执行链，仓库调查与修复仍本人，不委托其它Codex审计agent。
+
+已检索现11/26 real-task-control-and-delivery：旧checker缺promptProfile导致create前校验，不能报凭据/队列；现Task真实creator应搜索/inspect候选，明确profile，不复制旧缺字段HTTP（Hypertext Transfer Protocol，超文本传输协议）调用。11/29 reconciliation-task-delivery已修Bash stdout/stderr（标准输出/错误）独立通道；不可把模型命令引用错误/输入合法错误当工具缺陷。本批不重复实现旧分流、依赖计数、图表或Bash修复。包级AGENTS检索无结果；当前目标没有发现UI自动化测试，也没有运行UI测试。
+
+## 本批目的、输入及未知
+
+转向真实Task创建→执行→成果查看，判断提交进度、创建回执、Task导航、最终文件/交付卡是否一致、当前语言是否完整。真实业务输入来自当前已提交4e61的唯一bun.lock workspace清单及11份Git原manifest，含嵌套SDK，独立当前10包194直接dependencies声明；私有expected不交给模型。允许在全新隔离项目对这些原件做Task业务统计，原件保留；报告/JSON/表需要按当前Task Artifact公开合同可取用。只有本批隔离Project/Git/测试runtime可变，不控制用户既有进程/窗口。
+
+尚未观察本批真实UI/Task/问题：创建准确入口/可用profile/实际队列/Task delivery输出都未知。不得把标题、最后状态、模型自述或缺UI入口线索直接当缺陷。现没有产品修改方案，先调查/取得真实基线再定稿；本批不得只新增验收文档替代已证实且可修的根因。
+
+## 调查与实施门槛
+
+1. 读完提交与Task创建生产路径/所有同义调用和当前架构/相关记录。431只source正常退出430、上批本人独占final-ui-stable；先分别预检Provider可用、完整models已投影、实际准确Sol streaming，再实际GET完整服务资源。本人专用Chrome开发/ui操作，查看Task入口/真实creator选择与自然工具请求，不由Host门或伪模型消息代替。
+2. 用全新Project的真实源码清单提出独立统计交接Task；不触及旧项目/草稿/归档/用户应用。Task package/原参与者由现有公开创建契约决定，任何产品内部执行事实需自然可见；不会委托本仓审计给子agent。观察请求/创建receipt/队列与主消息、实际Task/Session/occurrence、文件与公开交付资源，原始业务数据独立复算。查看任务状态/来源/成果窗口，逐张截图本人复核。
+3. 发现问题立即补完整可观察现象、直接触发、数据/控制流根因、旧路径遗漏、定义/全调用/同义/公开契约、数据、测试、文档、交付与风险，不适用明确排除，未知保留。出现任何共享控制异常执行首段横审。根因定稿落盘后才修改，删除替代旧路径，配置唯一源，纯UI只实页，无任何UI自动化；非UI加聚焦正向当前契约/真实checker。
+4. 候选复验按实际改动types/Node本人新独占目录/真实重开同卡/真实运行、当前语言、完整原数据/输入/Task成果/历史72快照146memory113downloads153canonical保护，保持所有用户178状态与三index各原bytes、OctNov。旧自然任务只freeze一次不人工追加，授权真实模型不限次但不凭模型自述验收。
+5. 正常停本人服务/join实际原exec0/streamaudit/pairedcleanup、仅关本人页后清单确认。任何本批仓库修改均scopecommit→freshfetch普通upstreammerge→完整pending逐项审查→normalhookspush原exec实际0→独立remote0/0/index/GitZIP完整原成员/用户bytes后下一批。不Release/tag/PR，不把无限目标标complete或发最终结束答复。
+
+## 既有未达成控制链与实际执行方案
+
+细读11/26记录后，本批先恢复其原未达成阶段，再做新业务交付。原首次控制Task完成已有终态原始证据，第二Task因32次请求耗尽failed，取消/restart/FIFO（First In First Out，先进先出）未进入；用户当前不限请求明确覆盖新运行，不能改写旧失败为通过。应用benchmark-debug-template技能（C:/Users/hengu/.codex/skills/benchmark-debug-template/SKILL.md）保留输入/输出/环境/活动超时/验收/旧事实；该技能的无人值守检查不取代用户要求的UI本人截图，也不授权任何Codex子agent。
+
+现唯一task-control-check已支持TASK_CONTROL_CHECK_MAX_REQUESTS=null（三阶段共一份null，不把256默认当无限），Provider Audit同null直接用于每个真实请求；先Config/PromptProfile.activeID与CreateTaskInput.parse显式profile，再真实生产恢复服务/HTTP/SSE（Server-Sent Events，服务端事件流）及原控制writer。三阶段seed-ingress、seed-cancellation、verify：真实终态worker与Task完成/精确Message证据；运行中operator进度接收及no_action唯一决定、两个顺序输入；故意退出本批独占phase进程，原supervisor/PID/dispatch/ingress同原owner恢复；持久取消202回执与重复回执、最终cancelled及全部物理工具结清、FIFO顺序与监听器发布后的真实执行时间/原模型请求身份。旧检查器原合成小源码只是控制动作输入，真实LLM/HTTP/进程/持久事实不是mock；不得称此等于10包业务交付。
+
+真实无活动阈值180000ms，heartbeat/connected/轮询不续时，仅真实事件/持久进展续时。本人按定时唤醒读取有限receipt，不持续tail日志；失败先追精确控制/工具根因，任何控制异常按Task/Mission/Session全共享审计，不把模型失误或一个案例过当排除。先完整跑三阶段再人工复核最终Task/原始消息与截图；只有通过后进入新业务Task交付。如失败先修根因再原链重跑。
+
+当前Server默认UI从执行文件旁ui/或workspace dist-vite物化，Task checker未提供UI目录flag。无需加产品或平行runner：私有control-host只完整复制现Bun1.4.3可执行文件，并把其现有唯一ui/入口junction（目录联接）绑定上批本人独占final-ui-stable。所有phase使用同process.execPath，生产freezeDefaultOverlayUiSource按原已有入口读取此真实目录；不改源码/dist、不独立Vite、不引入路由/模型旁路。将完整GET实际index/资源/catalog与原构建字节比较，指向明确构建而非摘要。阶段endpoint通过本批driver→phase精确父子PID的只读TCP（Transmission Control Protocol，传输控制协议）监听观察获取，截图只目标/ui；不接管用户现有服务。全部调用仍原task-control-check实现，私有wrapper只启动/保留原进程及有限receipt/原日志，不增加调度或重试决策。
+
+本次控制检查器原文件无差异，原Task输入/函数链均已读；checkerSHA256/auditSHA256只是旧run metadata，未用可变源码摘要作任何功能/返工门槛。本批验收以原始协议事件、完成/取消receipt、物理进程和真实页面为准。当前仍无产品改动，不能提前把未跑控制链说成通过。控制root由原checker在其隔离TEMP创建，与已保护72快照主artifact-delivery runtime分离；凭据源只原授权authority，driver按原实现同时复制auth和models，并正常清理。私有wrapper明确null请求预算，原180秒无活动保留。
+
+## 控制链首轮实证
+
+原driver17494/77e721实际exit0，null预算完整三阶段passed；共36准确Sol物理请求（seed-ingress33/seed-cancellation3/verify0），accountingComplete/pairedcleanup通过，原auth与models副本都已退役。精确root仅本批temp opencorvus-task-control-mE0G4m，完整日志/DB/原checkpoint私存，不归档source.patch（其中含用户原未提交差异）。Task tsk_g00VcbF48R00Nf87znjp已完成，精确terminalworker/完成decision/wake证据通过；Task tsk_g00VcbFMEw00vJ507llZ进度接收778.05ms，恢复后首activation在listener后1254ms、真实assistant创建后1507ms，两个FIFOactivation递增；持久取消202接受26.33ms，最终verify过。未扩张为实际业务文件交付已完成。
+
+本人原生Chrome770实际Task列表选取两真实任务，两截图逐张看：完成状态/原源码/真实worker读取与完成工具；运行中worker/进度自然回答。第二图恰逢预设phase退出，旧页面连接中/continuous-goal读失败且截图两顺序输入暂呈two再one；这些是需核对的中间呈现，不凭其命名宣称FIFO调度失败。原checker真实FIFO恢复验证已过，需终态重开与原持久Message前沿/Task聚合视图核实；若是呈现顺序问题也按共享原消息机制审计，不能用最终通过掩盖实图。该页面已关，旧59693不重启。
+
+为了人工复核已退役driver的真实终态，在同本批已完成控制root启动一个私有只读展示服务：复用原生产listenWithRecoveredServerRuntime及freezeOverlayUiDirectory，不重跑Task、不改已冻结原消息/协议，也不复制已退役凭据。此前Task GET公开合同本就不依赖可执行模型，目标是确认UI同样可读；Provider Audit只记录意外发生的真实请求，预期无模型请求，不能把无凭据当执行预检通过。UI源明确为本人上批final-ui-stable全bytes，使用原本TaskID链接（不加directory造成无效双身份）。补截图终态/cancel/FIFO及Task导航，再决定是否存在真实产品缺陷。原72主runtime事实仍另根保护。
+
+
+## 已完成根因与影响分析：取消后历史执行显示未收敛
+
+最终本人图 control-final-cancelled-zh.jpg 明确 Task 已取消且恢复输入 one→回答→two→回答，原旧中间图的倒序未在终态重现，不把其称调度FIFO失败。control-final-worker-record-zh.jpg 点击执行YFgk后，导航的真实可访问名仍“运行中”，成员详情时长从6分56秒到7分增长；Task则1分39秒已取消。窄rail短线是现有CSS明确的compact marker+Tooltip/原生点击导航，点击实际打开同成员会话；排除“短线丢名字”为本批缺陷。
+
+直接触发/持久事实：精确第二执行输入msg_g0VcbFhpH00ge3BfYFgk，最后真实生命周期pev_g0VcbFjcH0057AZK5z07/sequence56在1796170825425仍streaming；取消请求/接受紧随其后，最终原driver真实物理Prompt/Process/owner/ingress frontier均settled。一个新assistant msg_g0VcbFjXN00feIAQDBOt已创建但未发Provider/无完成，原文审计应保留。不是仍有已证明存活的worker，也不能把未完成assistant改成业务成功。
+
+数据流根因：taskExecutionProjectionForTask只读取prepared Worker descriptor和agent.execution.lifecycle；projectConversationAgentView/Overlay hydrate忠实保留最后streaming。conversationAgentRecordsForSource和单Session读只做当前卡定位，所有Task Conversation、Rail、SubagentConversationPanel、TaskDirBar共同消费。SubagentConversationPanel仅terminal status才填timeCompleted，遂将旧历史当当前运行并持续计时。真实task.cancelled边界已经由compileBoard.task.cancellation/Task生命周期提供，却未进入每轮执行显示的共同读取。Board selected SSE正常在task.cancelled刷新，缺的是可供投影的历史边界。
+
+旧路径未根治：093ee8a4b5及2026-08-16 destructive-control-event-independence明确删除取消关键路径上的assistant重写/lifecycle补写/协调事件gate，Task/Mission/Session/Project破坏性控制只证明物理停止后提交自身边界；取消scope的publishTerminalStatus=false和SessionLoop typed cancellation直接返回保留历史是有意合同，不能恢复这些旧gate。publishTaskAgentCancellationStatusesAfterSettlement现在只有两backend测试调用，生产无调用；其仅选latest descriptor也不足覆盖同Session后续输入。本批不扩大清理该未触及helper，不把它重新接回生产。
+
+横向审计：Task所有公开cancel、archive、delete、Session-bound删除、Project删除、Mission closing child-canceller均汇入同EngineService.cancelTask和per-Task convergence/physical barrier；terminal reopen继续用新的epoch/输入。Session独立cancel/abort经过cancellation-scope默认发布自身terminal；retention明确false，Session历史读取resolveSessionLifecycleSnapshot按物理所有权将历史streaming投影idle，与Task专用执行历史分工不同。Mission abort/close/retention的Task子项也走上述唯一取消边界，Mission自身不是Task执行成功。正常完成/失败/worker error/idle的原status保持；同Session多input使用精确inputMessageID，不能按Session最新状态封住所有轮次。原control真实完成/取消/restart/FIFO通过覆盖正常/终态/重启；并行worker+orchestrator由同真实Task存在，两个Task隔离。其余Mission/跨Project路径本轮为代码审计，后述backend正向持久投影需覆盖重复终态、重开及多Project，不能声称逐一真实外部模型跑过。
+
+公共契约/方案（实施前定稿）：在既有TaskExecutionProjection添加必需terminalOccurrences，直接复用taskTerminalOccurrences和TaskTerminalOccurrenceSchema，返回同一protocol_event事实的全部原epoch/status/eventID/time/error/reason，不增加状态表、合成消息、补事件或fallback。原occurrences/events/latest保持原始审计语义。SDK（Software Development Kit，软件开发工具包）对应四公开响应类型同步。Overlay只在两个共同源读取函数上统一派生当前Task显示：必须selectedSource为同一Task、board.task.id相符；对running/pending/unobserved轮次，选发生在该轮startedAt之后的首个真实cancelled terminal，显示skipped及该terminalAt固定结束时间。原completed/error/skipped/idle保持，取消之后的新输入保持自己的状态；重开仍用全部历史边界，旧轮次不会再被当前active复活。所有Task卡/Rail/详情/目录栏统一读此一投影；不修改原store/原Task生命周期/Provider事实。
+
+测试/交付风险：不改取消、调度、重试、模型或Provider调用。后端增加正向真实SQLite projection测试，验证原边界完整输出、重开多轮、多Project；UI不写或运行自动化，Node独占新构建、实际完整资源读取，重开这份原真实Task本人点YFgk/早前error/已完成Task截图，确认skipped与固定时长，中文和英文。实际取消新Task再跑原checker，必须照实记录全部request reader：基线36请求准确Sol/stream=true/HTTP200，其中35 settled+EOF；1为阶段退出时memory请求reader仍reading（1chunk5550B，无伪EOF），后续原driver各阶段PID已退出/physical frontier通过。不能把36全称EOF。当前只读viewer原47416/507304真实0、0模型请求、无auth/models复制，已正常关闭并保留原DB备份。10包业务交付尚未开始，修复本缺陷后继续下一批，不用文档冒充业务完成。
+
+schema无需迁移，原DB/消息/Artifacts/任务全保留。先保存目标clean文件完整before，本批只改上述2backend+1Overlay+公开SDK类型+1backend测试+相关spec，若官方生成夹带其它API变化只保存私有完整生成并精确提取本字段，保留用户所有无关差异。文档check/types/真实checker/手动页完成后scope提交、freshfetch/普通merge/完整pending/normalpush并join实际0，独立全保护再下一批。
+
+
+## 候选验证进展
+
+唯一后端projection新字段+Overlay共同reader+官方生成SDK四响应32行已完成，取消/调度/Provider执行源码未改。私有生成先误用require条件解析仅import导出的包失败，改用已安装包原dist/index.mjs；原generate-openapi成功，官方同createClient配置在私有目录生成并按根现prettier格式化，完整差异严格仅四处terminalOccurrences，应用该原生成结果。没有改依赖或用生成失败绕过。首个backend test将append输入当完整payload，实际canonical protocol补齐身份/orderKey，故初跑2pass1fail；改为取消前后完整ProtocolStore原事件深相等，最终3pass0fail/11assertions，覆盖真实EngineService.cancelTask重复、重开两次同Session三input、两个真实Git Project并发取消。初Overlay命令误指包内不存在tsc入口（工具命令错误），改跑该包声明bun run typecheck通过，backend及SDK typecheck各实际0。
+
+Node新构建candidate-ui原43239/f1145a实际0，446files，main-B4RUxjWe.js2702070B；index11931、main及真实CSS/JS/logo双catalog完整bytes匹配实际50913/ui。第一次资源核对误猜locales路径，local文件缺失检查立即失败；按真实i18n文件路径重跑完整成功，未用HTML兜底响应宣称catalog成功。原Task cold GET返回精确cancel boundary pev_g0VcbFmFk00c6KBbkkoT/1796170835558及completed boundary，原streaming生命周期仍在。本人原生Chrome778重开原Task/点YFgk，已停止、详情17秒；中英切换后Stopped/17s，恢复中文17秒仍固定；打开已完成Task，原1分7秒/worker completed保持。3张候选实图逐张本人查看，原自然模型正文/早前ProcessExecutionInterruptedError仍完整可见。仅关本人778，settled清单仅用户原Gmail未动；zh-CN恢复。未编写或运行任何UI自动化。
+
+只读baseline viewer启动时auth和models均已被原checker移除；页面Provider目录读取随后自动缓存models.json（2004073B，08:27:01），auth仍不存在，0模型请求。候选viewer的双文件缺失断言因此先失败于这个无凭据目录缓存；修正私有historical reader只检查auth未回流，不再把普通Provider目录缓存称成凭据残留，也不修改产品。凭据复制只在原真实driver执行且成对preflight，两个viewer均未复制任何凭据/模型。最终历史完整message/part/protocol/Task/Artifact/version/Provider request/outcome逐行与原SQLite在线备份相等；不会把生成的目录缓存算成原秘密复制。
+
+
+## 实际第二轮捕获的共同显示遗漏与扩展方案（修改前）
+
+原新driver34351/2f2645实际0，43准确Sol流；真实三阶段再次通过，完成Task tsk_g00VcbKrBl00tmSMalSO，取消Task tsk_g00VcbL9lZ001tQVN4LF，progress517.76ms、恢复首activation1268ms/首assistant1582ms、取消接受62.90ms，原两authority副本都移除。40 reader settled EOF、1 settled aborted、1阶段退出时reading、1 awaiting_response无HTTP回执，42 HTTP200；原phase退出后对应物理清理通过，绝不把后两者当EOF。第二次新无凭据只读viewer55953只读取已完成同root。
+
+本人Chrome782实际重开新取消Task，one→回复→two→回复顺序正确，worker本轮idle原样保持，另一个orchestrator轮次dGzN已Stopped；但主对话末尾新orchestrator control输入空正文卡计时4分20秒、截图4分29秒仍递增，Task已取消1分54秒。这是第一候选真实未通过的遗漏，不可把先前worker17秒通过扩张成全卡通过。新图candidate-new-task-cancellation-before-main-timer.jpg已本人看。
+
+新增根因：主对话StoreCardNode→ConversationCard→ChatBubble→CardDurationChip直接读原cardTreeStore.status/timeCompleted，不走conversationAgentRecordsForSource；持久SQL（Structured Query Language，结构化查询语言）确认该轮只有真实control user输入msg_task-root-control_art_h95N8kOPCkJUHhoTdGzN_art_h95N8kOPCkJUHhoTdGzN，没有该input的assistant输出；tree-writer按此原参与者metadata构建active片段并保留running，不能把空卡直接断言成未完成assistant。只改执行记录共同reader不能改变此真实UI显示；原CardDurationMs本身按running计时正确，不应在duration组件随意猜Task状态，也不能改raw树/消息来遮蔽。
+
+横向补查全部storeCardNode调用仅StoreCardNode本身与ChatBubble子卡，Conversation主消息、Card/ChatBubble嵌套Tool/agent都经此共同render读。SubagentConversationPanel则用已处理的AgentRecord构造详情卡；二者需读同Task取消边界函数。新增方案把现唯一边界选择移至现board store的cancelledTaskExecutionEndedAt(source,startedAt)，复用同terminalOccurrences，两个agent reader和storeCardNode都调用。只对running/pending/unobserved且有真实Session身份/正开始时间的显示卡派生skipped/timeCompleted/terminalReason=aborted；用户原消息及已完成/错误/idle保持。嵌套操作保留原Part结果，整体停止不发明Tool成功；原control输入仍存在，既不合成assistant也不合成正文。全Task身份/后续输入/重开隔离和前段测试合同不变。UI纯显示扩展不需要重跑已通过且执行源码无差异的第三遍模型控制链；必须新Node独占构建并重开两份原真实Task，主卡固定时间、成员17秒、原错误/完成/中英，逐张实图本人复核。新触及StoreCardNode/board均clean，完整before已保存；未检索到相关UI自动化测试，不写/运行此类测试。
+
+
+## 最终验收与本批范围
+
+第二候选扩展后Overlay typecheck原65819/7b9d3d实际0；最终Node原26801/6700ac实际0，1分5秒、446files32152839B，main-D-Rxv_SV.js2702367B。63143/63144两标准生产开发/ui服务各9个实际去重完整原资源（index/main/CommandMenu CSS及JS/主CSS/明暗logo/en-US/zh-CN）与同最终目录字节一致。未使用独立Vite或UI自动化。
+
+本人最终四图：stable-main-cancelled-control-zh（原新Task末control卡从4分29秒变为10秒，rail Tooltip清晰已停止）、stable-main-cancelled-control-en（10s、Stopped）、stable-new-completed-task-zh（新完成Task1分8秒和真实worker/完成Tool）、stable-original-worker-zh（原首轮worker17秒且早前错误仍可见）。切换语言并恢复中文后主卡仍10秒，较早候选旧worker双语已验证17秒；最终中文worker17秒再次实际重开确认。两原生专用标签786/789已关闭，settled inventory仅用户原Gmail未动；无用户进程/窗口刷新/关闭。
+
+最终stable-baseline-view原45407/c31868、stable-final-view原93662/e60ecc均正常exit0且audit实际0模型请求。两原控制DB分别与原在线完整备份逐行相等：40Message/93Part/104Protocol/2Task/18Artifact/31Provider request和31outcome；43Message/110Part/120Protocol/2Task/18Artifact/38request和38outcome。没有把取消边界写回任何原Message/Part/Protocol/Tool；全部派生仅render读。新模型目录只无凭据普通缓存，真实driver的成对副本已分别在原结束时核实移除。
+
+主旧runtime完整72份production MessageStore快照及原空Session保留、146memory/113nativeDownloads/153canonical/44上批原公开文件保护均通过；不是摘要或重算期望值。原SDK OpenAPI完整语义diff仅四处terminalOccurrences及四required字段，四TypeScript响应只有生成的32新增行，均同实际API源；公开OpenAPI一并提交。根docs:check当前354ops/26groups通过，将在最终artifacts/indices后再跑。
+
+本批交付范围明确为实际Task控制链闭环和取消执行的共同显示修复；10包/194依赖业务Task尚未创建，将在正常commit/upstream merge/push/独立保护后下一批继续。中间phase退出图暂时two-first的显示根因仍未确认，最终两轮真实FIFO执行及终态原native页面顺序均one-first；不宣称该中间呈现已修，也不以它冒称调度异常。所有模型79次请求身份/reader状态逐项归档（36+43，75EOF/1aborted/2reading/1awaiting_response；78HTTP200、1阶段退出前无HTTP响应），不使用哈希门槛、不合成响应。最终安全ZIP只含本批可公开输入/验收receipt/流metadata/测试与构建类型文档日志/原截图；原DB、完整消息/Prompt、catalog/凭据及含用户脏代码的source.patch只私存，不提交。当前不更新版本、不Release/tag/PR。

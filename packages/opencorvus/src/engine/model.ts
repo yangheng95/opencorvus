@@ -1,6 +1,6 @@
 import z from "zod"
 import { PermissionRequest } from "@/permission/types"
-import { TaskLifecycleProjectionSchema } from "./task-lifecycle-schema"
+import { TaskLifecycleProjectionSchema, TaskTerminalOccurrenceSchema } from "./task-lifecycle-schema"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import {
@@ -684,6 +684,7 @@ export const AgentExecutionOccurrence = z.object({
 export const TaskExecutionProjection = z.object({
   taskID: Identifier.schema("task"),
   occurrences: AgentExecutionOccurrence.array(),
+  terminalOccurrences: TaskTerminalOccurrenceSchema.array(),
 })
 
 export const TaskRootIngressReducerProjection = z.union([

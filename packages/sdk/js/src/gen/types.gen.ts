@@ -26627,6 +26627,14 @@ export type MissionStatusResponses = {
           sessionID: string
         }>
         taskID: string
+        terminalOccurrences: Array<{
+          epoch: number
+          status: "completed" | "failed" | "cancelled"
+          terminalAt: number
+          terminalError?: string
+          terminalEventID: string
+          terminalReason?: "interrupted"
+        }>
       }
       goals: Array<{
         acceptance: {
@@ -34843,6 +34851,14 @@ export type TaskBoardResponses = {
         sessionID: string
       }>
       taskID: string
+      terminalOccurrences: Array<{
+        epoch: number
+        status: "completed" | "failed" | "cancelled"
+        terminalAt: number
+        terminalError?: string
+        terminalEventID: string
+        terminalReason?: "interrupted"
+      }>
     }
     goals: Array<{
       acceptance: {
@@ -36967,6 +36983,14 @@ export type TaskConversationResponses = {
           sessionID: string
         }>
         taskID: string
+        terminalOccurrences: Array<{
+          epoch: number
+          status: "completed" | "failed" | "cancelled"
+          terminalAt: number
+          terminalError?: string
+          terminalEventID: string
+          terminalReason?: "interrupted"
+        }>
       }
       goals: Array<{
         acceptance: {
@@ -40155,6 +40179,14 @@ export type TaskStatusResponses = {
         sessionID: string
       }>
       taskID: string
+      terminalOccurrences: Array<{
+        epoch: number
+        status: "completed" | "failed" | "cancelled"
+        terminalAt: number
+        terminalError?: string
+        terminalEventID: string
+        terminalReason?: "interrupted"
+      }>
     }
     goals: Array<{
       acceptance: {

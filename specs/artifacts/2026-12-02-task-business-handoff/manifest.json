@@ -1,0 +1,195 @@
+{
+  "members": [
+    {
+      "name": "acceptance/control-baseline-acceptance.json",
+      "bytes": 8222,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "acceptance/control-baseline-input.ts",
+      "bytes": 50,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "acceptance/control-baseline-provider-preflight.json",
+      "bytes": 150,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "acceptance/control-final-acceptance.json",
+      "bytes": 8224,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "acceptance/control-final-input.ts",
+      "bytes": 50,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "acceptance/control-final-provider-preflight.json",
+      "bytes": 150,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/backend-types.log",
+      "bytes": 0,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-baseline-final-original-facts.json",
+      "bytes": 662,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-baseline-join.json",
+      "bytes": 61,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-baseline-request-facts.json",
+      "bytes": 26999,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-final-final-original-facts.json",
+      "bytes": 663,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-final-join.json",
+      "bytes": 61,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/control-final-request-facts.json",
+      "bytes": 32008,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/docs-check-final.log",
+      "bytes": 106,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/final-ui-stable-build.log",
+      "bytes": 94802,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/openapi-semantic-differences.json",
+      "bytes": 1689,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/overlay-types-stable.log",
+      "bytes": 16,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/sdk-types.log",
+      "bytes": 0,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/stable-baseline-view-binding.json",
+      "bytes": 1381,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/stable-baseline-view-join.json",
+      "bytes": 81,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/stable-final-view-binding.json",
+      "bytes": 1381,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/stable-final-view-join.json",
+      "bytes": 81,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "checks/terminal-history-tests-final.log",
+      "bytes": 699,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/candidate-completed-task-zh.jpg",
+      "bytes": 129665,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/candidate-new-task-cancellation-before-main-timer.jpg",
+      "bytes": 125132,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/candidate-stopped-worker-en.jpg",
+      "bytes": 158992,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/candidate-stopped-worker-zh.jpg",
+      "bytes": 153197,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/control-baseline-active-progress-zh.jpg",
+      "bytes": 123251,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/control-baseline-completed-task-zh.jpg",
+      "bytes": 129150,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/control-final-cancelled-zh.jpg",
+      "bytes": 111279,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/control-final-worker-record-zh.jpg",
+      "bytes": 153668,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/stable-main-cancelled-control-en.jpg",
+      "bytes": 129458,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/stable-main-cancelled-control-zh.jpg",
+      "bytes": 128524,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/stable-new-completed-task-zh.jpg",
+      "bytes": 127228,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    },
+    {
+      "name": "screens/stable-original-worker-zh.jpg",
+      "bytes": 151810,
+      "origin": "full original safe receipt/check/native screenshot; no credentials or private transcript"
+    }
+  ],
+  "originalMemberBytes": 1798890,
+  "zipBytes": 1210061,
+  "verification": "Complete original member bytes, not mutable source digests",
+  "nativeVisualReview": {
+    "baseline": [
+      "control-final-worker-record-zh.jpg",
+      "candidate-new-task-cancellation-before-main-timer.jpg"
+    ],
+    "final": [
+      "stable-main-cancelled-control-zh.jpg",
+      "stable-main-cancelled-control-en.jpg",
+      "stable-new-completed-task-zh.jpg",
+      "stable-original-worker-zh.jpg"
+    ]
+  },
+  "uiAutomation": "none created,modified,or run"
+}
