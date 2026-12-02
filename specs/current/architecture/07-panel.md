@@ -7809,6 +7809,10 @@ reading text, including null, false, zero and empty objects. Card message runs
 bind it to the original message ID and order, outside execution details; delegated
 context retains its existing disclosure. The current ToolPayload reader supplies
 bounded reading, nested values, raw JSON and exact copying with localized labels.
+The shared payload toolbar wraps its complete technical label and actions within
+the current container. Narrow payloads place the label above the existing
+controls; wide payloads retain a single row when it fits. Raw/readable and
+expand/collapse keep their existing state and reading-position owners.
 This creates no Message, Part, participant, execution or persisted result copy.
 Live updates, history hydration and moved bundles use the same message facts.
 Conversation search reads the same JSON text and locates the original message.

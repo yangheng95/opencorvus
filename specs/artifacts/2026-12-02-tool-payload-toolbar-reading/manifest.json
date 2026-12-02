@@ -1,0 +1,53 @@
+{
+  "batch": "2026-12-02-tool-payload-toolbar-reading",
+  "date": "2026-12-02",
+  "members": [
+    {
+      "name": "actual-ui-resources.json",
+      "bytes": 1065
+    },
+    {
+      "name": "candidate-build-result.json",
+      "bytes": 258
+    },
+    {
+      "name": "candidate-copy-paste-zh.jpg",
+      "bytes": 227842
+    },
+    {
+      "name": "candidate-raw-input-en.jpg",
+      "bytes": 234576
+    },
+    {
+      "name": "candidate-raw-input-zh-settled.jpg",
+      "bytes": 227292
+    },
+    {
+      "name": "candidate-wide-long-read-en.jpg",
+      "bytes": 166577
+    },
+    {
+      "name": "candidate-wide-raw-input-en.jpg",
+      "bytes": 222976
+    },
+    {
+      "name": "native-acceptance-facts.json",
+      "bytes": 1509
+    },
+    {
+      "name": "observed-raw-input-displacement-en.jpg",
+      "bytes": 205969
+    },
+    {
+      "name": "payload-candidate-view-join.json",
+      "bytes": 79
+    },
+    {
+      "name": "payload-candidate-view-requests.json",
+      "bytes": 3
+    }
+  ],
+  "originalMemberBytes": 1288146,
+  "zipBytes": 1054507,
+  "scope": "Native baseline and current screenshots, manual interaction facts, immutable served-resource equality, build and original process join. No prompts, database, complete message records or credentials."
+}

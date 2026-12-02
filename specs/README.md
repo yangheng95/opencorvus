@@ -5379,3 +5379,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实任务控制与取消执行显示](records/2026-12/2026-12-02-task-business-handoff.md)
 - [真实业务任务创建与成果交接](records/2026-12/2026-12-02-task-business-artifact-handoff.md)
 - [MCP工具执行显示身份](records/2026-12/2026-12-02-mcp-tool-display-identity.md)
+- [工具原始内容工具栏阅读](records/2026-12/2026-12-02-tool-payload-toolbar-reading.md)

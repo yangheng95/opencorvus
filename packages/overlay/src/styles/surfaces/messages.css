@@ -162,11 +162,14 @@
 
 .msg-tool-payload__toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ui-gap-sm);
   align-items: center;
 }
 .msg-tool-payload__toolbar > .msg-tool-payload__label {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .msg-tool-payload[data-expanded="true"]:not([data-live="true"]) > .msg-tool-payload__content {
   max-height: none;
@@ -217,6 +220,9 @@
   gap: var(--ui-gap-xs);
 }
 @container tool-payload (width < 40em) {
+  .msg-tool-payload__toolbar > .msg-tool-payload__label {
+    flex-basis: 100%;
+  }
   .msg-tool-field {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-gap-xs);
