@@ -45,3 +45,4 @@
 - [从PDF经营简报到可编辑异常订单工作簿](2026-12-02-pdf-exception-workbook.md)
 - [Word预览原生标题目录调查](2026-12-02-document-preview-outline.md)
 - [多页经营例会演示文稿真实交付调查](2026-12-02-presentation-business-handoff.md)
+- [演示跳页取消与展开工作区的 Escape 归属](2026-12-02-presentation-jump-cancel.md)

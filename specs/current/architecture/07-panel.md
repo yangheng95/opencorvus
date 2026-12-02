@@ -6759,6 +6759,10 @@ The managed Reveal Focus controller handles native `focusin` alongside
 navigation; focus transferred outside the deck or into another deck retires
 its keyboard ownership. Both event listeners follow the existing bind/unbind
 and destruction lifecycle, without a parallel host focus flag.
+The native jump-input Escape handler cancels the key default before restoring
+the original slide and hiding that input. This consumes its own close request
+while retaining the containing artifact workspace; other native keyboard actions
+and workspace dismissal keep their existing owners.
 The same owner projects the current interface language onto native navigation,
 jump, pause and help controls. Shortcut descriptions use the public registry's
 native key identities; existing help action cells are updated by those same

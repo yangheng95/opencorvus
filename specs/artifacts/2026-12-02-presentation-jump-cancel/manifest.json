@@ -1,0 +1,126 @@
+{
+  "purpose": "Personally reviewed native jump cancellation before/after, same editable PPTX download, auxiliary checks and original owned viewer exits; no application UI automation",
+  "members": [
+    {
+      "name": "baseline-cancel-settled.jpg",
+      "bytes": 165540
+    },
+    {
+      "name": "baseline-cancel.ax.txt",
+      "bytes": 1421
+    },
+    {
+      "name": "baseline-cancel.jpg",
+      "bytes": 163786
+    },
+    {
+      "name": "baseline-help-escape.jpg",
+      "bytes": 142293
+    },
+    {
+      "name": "baseline-jump-preview.jpg",
+      "bytes": 144462
+    },
+    {
+      "name": "baseline-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 4112
+    },
+    {
+      "name": "candidate-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 4108
+    },
+    {
+      "name": "checks-join.json",
+      "bytes": 626
+    },
+    {
+      "name": "docs-check.log",
+      "bytes": 106
+    },
+    {
+      "name": "fixed-cancel-expanded-page2.jpg",
+      "bytes": 142283
+    },
+    {
+      "name": "fixed-download.jpg",
+      "bytes": 194369
+    },
+    {
+      "name": "fixed-help.jpg",
+      "bytes": 129014
+    },
+    {
+      "name": "fixed-notes.jpg",
+      "bytes": 174989
+    },
+    {
+      "name": "fixed-overview.jpg",
+      "bytes": 101298
+    },
+    {
+      "name": "fixed-preview-page4.jpg",
+      "bytes": 158730
+    },
+    {
+      "name": "frozen-install-final.log",
+      "bytes": 142
+    },
+    {
+      "name": "i18n.log",
+      "bytes": 80
+    },
+    {
+      "name": "intermediate-patch-commit.json",
+      "bytes": 237
+    },
+    {
+      "name": "native-download-fact.json",
+      "bytes": 132
+    },
+    {
+      "name": "native-downloaded.pptx",
+      "bytes": 25182
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 965
+    },
+    {
+      "name": "originals-check-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "originals-check.log",
+      "bytes": 228
+    },
+    {
+      "name": "overlay-build.log",
+      "bytes": 94802
+    },
+    {
+      "name": "overlay-typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "patch-packaging-review.json",
+      "bytes": 371
+    }
+  ],
+  "originalMemberBytes": 1650315
+}
