@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "description": "Unchanged native DOCX, original managed Office exports and actual product renders, positive backend/native contracts, actual streaming business receipts and personally reviewed native screenshots. Credentials, databases and complete private transcripts excluded.",
+  "originalMemberBytes": 1938367,
+  "members": [
+    {
+      "name": "backend-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-render.log",
+      "bytes": 1121
+    },
+    {
+      "name": "baseline2-render-result.json",
+      "bytes": 659
+    },
+    {
+      "name": "baseline2-render/native-export-stdout.html",
+      "bytes": 89680
+    },
+    {
+      "name": "baseline2-render/office-preview.pdf",
+      "bytes": 109239
+    },
+    {
+      "name": "baseline2-render/office-unit-3.png",
+      "bytes": 80329
+    },
+    {
+      "name": "business-final-document-delivery-original.json",
+      "bytes": 4038
+    },
+    {
+      "name": "business-final-presentation-delivery-original.json",
+      "bytes": 3162
+    },
+    {
+      "name": "business-goal-complete-original.json",
+      "bytes": 2478
+    },
+    {
+      "name": "business-native-download-facts.json",
+      "bytes": 877
+    },
+    {
+      "name": "business-native-pptx.jpg",
+      "bytes": 144471
+    },
+    {
+      "name": "business-native-start.jpg",
+      "bytes": 93046
+    },
+    {
+      "name": "business-native-word-page1.jpg",
+      "bytes": 126265
+    },
+    {
+      "name": "business-native-word-page2.jpg",
+      "bytes": 121192
+    },
+    {
+      "name": "business-native-word-page3.jpg",
+      "bytes": 131969
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 81
+    },
+    {
+      "name": "business-positive-results.json",
+      "bytes": 1164
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1194
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 81
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1306
+    },
+    {
+      "name": "business-tool-errors-projection.json",
+      "bytes": 853
+    },
+    {
+      "name": "candidate-pptx-render-result.json",
+      "bytes": 476
+    },
+    {
+      "name": "candidate-pptx-render/office-unit-1.png",
+      "bytes": 104675
+    },
+    {
+      "name": "candidate-render-result.json",
+      "bytes": 659
+    },
+    {
+      "name": "candidate-render/office-preview.pdf",
+      "bytes": 109193
+    },
+    {
+      "name": "candidate-render/office-unit-1.png",
+      "bytes": 97372
+    },
+    {
+      "name": "candidate-render/office-unit-2.png",
+      "bytes": 74816
+    },
+    {
+      "name": "candidate-render/office-unit-3.png",
+      "bytes": 80780
+    },
+    {
+      "name": "capture-artifacts.py",
+      "bytes": 1257
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 5971
+    },
+    {
+      "name": "document-native-test.log",
+      "bytes": 355
+    },
+    {
+      "name": "document-table-semantics.json",
+      "bytes": 1371
+    },
+    {
+      "name": "expected-reconciliation.json",
+      "bytes": 2797
+    },
+    {
+      "name": "first-live-pptx-validation/page1.png",
+      "bytes": 104675
+    },
+    {
+      "name": "first-live-word-validation/page1.png",
+      "bytes": 80865
+    },
+    {
+      "name": "first-live-word-validation/page2.png",
+      "bytes": 75855
+    },
+    {
+      "name": "first-live-word-validation/page3.png",
+      "bytes": 126252
+    },
+    {
+      "name": "inputs/orders.csv",
+      "bytes": 721
+    },
+    {
+      "name": "inputs/products.csv",
+      "bytes": 129
+    },
+    {
+      "name": "inputs/refunds.csv",
+      "bytes": 102
+    },
+    {
+      "name": "manual-visual-results.json",
+      "bytes": 826
+    },
+    {
+      "name": "native-render-probe.ts",
+      "bytes": 3116
+    },
+    {
+      "name": "native/11月经营例会摘要.pptx",
+      "bytes": 14899
+    },
+    {
+      "name": "native/11月订单经营简报-preview.pdf",
+      "bytes": 117915
+    },
+    {
+      "name": "native/11月订单经营简报.docx",
+      "bytes": 10149
+    },
+    {
+      "name": "presentation-profile.log",
+      "bytes": 900
+    },
+    {
+      "name": "readonly-export-source.docx",
+      "bytes": 8634
+    },
+    {
+      "name": "same-source-positive-results.json",
+      "bytes": 327
+    }
+  ]
+}

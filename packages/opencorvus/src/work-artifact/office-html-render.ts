@@ -38,7 +38,9 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
         const slides = Array.from(document.querySelectorAll('.main > .slide-container > .slide-wrapper > .slide'));
         document.body.replaceChildren(...slides);
       }
-      return document.documentElement.outerHTML;
+      // The document element excludes the doctype. Keep standards mode when
+      // reloading sanitized Office HTML, including block line-height semantics.
+      return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
     }, {html,format:input.format}) : html;
     await page.setContent(content, { waitUntil: 'load', timeout: input.timeoutMs });
     await page.evaluate(async () => { await document.fonts.ready; });
@@ -207,7 +209,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@2' : input.format === 'xlsx' ? '; xlsx-layout@4' : ''),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@3' : input.format === 'xlsx' ? '; xlsx-layout@4' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

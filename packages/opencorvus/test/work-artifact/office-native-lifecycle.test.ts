@@ -1018,7 +1018,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@2")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@3")
               const details = pages.find((page) => page.includes("Review details"))!
               expect(details).toContain("Continuous heading")
               expect(details).toContain("Entry 1:")

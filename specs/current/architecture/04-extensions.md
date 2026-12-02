@@ -782,7 +782,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX 校验从同一源的原生表格读回取得 header/cantSplit，渲染前核对表/行数量并投影为
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
-  DOCX renderer 收据为 layout@2，历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
+  DOCX/PPTX去互动脚本后的唯一HTML序列化保留标准DOCTYPE，确保标准模式及原段落行距语义；
+  DOCX renderer 收据为 layout@3，同一renderer的PPTX结果版本追加pptx-layout@1；PPTX收据仍以原source/runtime/完整render引用绑定。
+  历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
   当前组合工具声明修订为 work-artifact-office@20；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
