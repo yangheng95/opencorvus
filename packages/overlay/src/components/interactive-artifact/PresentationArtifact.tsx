@@ -132,6 +132,8 @@ export function PresentationArtifact(props: {
     }
     const currentDeck = new Reveal(host, {
       embedded: true,
+      // Reveal owns visibility even when its inactive slides carry hidden.
+      display: "grid !important",
       hash: false,
       controls: true,
       controlsTutorial: false,

@@ -52,7 +52,6 @@
 }
 
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide {
-  display: grid;
   box-sizing: border-box;
   height: 100%;
   padding: calc(56px * var(--ui-scale)) calc(72px * var(--ui-scale));

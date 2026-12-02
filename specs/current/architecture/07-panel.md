@@ -6754,6 +6754,13 @@ Presentation uses Reveal.js embedded mode with the official theme contract
 mapped to OpenCorvus semantic tokens. The declared aspect ratio owns compact
 stage geometry, keyboard navigation belongs only to a focused deck, and a
 container observer calls Reveal `layout()` after pane or workspace resizing.
+Reveal's native `display: "grid !important"` owns slide layout and visibility,
+including non-current slides in overview, across the application hidden reset.
+Its existing view-distance loader, inactive-slide accessibility and native
+overview keep ownership; the host does not copy slide visibility state.
+Image-preview triggers and the shared Markdown image/file delegation respect
+an already canceled click. Native overview selection therefore consumes that
+one action before ordinary content preview or source navigation can act.
 The managed Reveal Focus controller handles native `focusin` alongside
 `pointerdown` through the same focus/blur state. Tab entry activates keyboard
 navigation; focus transferred outside the deck or into another deck retires

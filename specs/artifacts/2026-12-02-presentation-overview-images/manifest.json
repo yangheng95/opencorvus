@@ -1,0 +1,250 @@
+{
+  "purpose": "Actual model semantic presentation, source Word data comparison and personally reviewed image/text overview before/after and click ownership; no application UI automation",
+  "members": [
+    {
+      "name": "baseline-overview-initial.jpg",
+      "bytes": 163153
+    },
+    {
+      "name": "baseline-overview-page2.jpg",
+      "bytes": 102678
+    },
+    {
+      "name": "baseline-overview-settled.jpg",
+      "bytes": 101151
+    },
+    {
+      "name": "baseline-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 4097
+    },
+    {
+      "name": "business-content-result.json",
+      "bytes": 505
+    },
+    {
+      "name": "business-goal-complete-original.json",
+      "bytes": 2078
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 104
+    },
+    {
+      "name": "business-presentation-input-original.json",
+      "bytes": 7170
+    },
+    {
+      "name": "business-presentation-output-original.txt",
+      "bytes": 69
+    },
+    {
+      "name": "business-presentation-persisted-original.json",
+      "bytes": 7007
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 823
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 74
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1310
+    },
+    {
+      "name": "business-submitted.jpg",
+      "bytes": 78022
+    },
+    {
+      "name": "candidate-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 4112
+    },
+    {
+      "name": "checks-join.json",
+      "bytes": 323
+    },
+    {
+      "name": "docs-check.log",
+      "bytes": 106
+    },
+    {
+      "name": "final-click-page3-expanded.jpg",
+      "bytes": 163093
+    },
+    {
+      "name": "final-jump-cancel-page3.jpg",
+      "bytes": 165173
+    },
+    {
+      "name": "final-jump-cancel-settled.jpg",
+      "bytes": 163093
+    },
+    {
+      "name": "final-normal-image-preview.jpg",
+      "bytes": 164560
+    },
+    {
+      "name": "final-overview-page2.jpg",
+      "bytes": 115434
+    },
+    {
+      "name": "final-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "final-semantic-click-page3.jpg",
+      "bytes": 158336
+    },
+    {
+      "name": "final-semantic-overview-settled.jpg",
+      "bytes": 119313
+    },
+    {
+      "name": "final-semantic-overview.jpg",
+      "bytes": 168302
+    },
+    {
+      "name": "final-source-link-file-pane.jpg",
+      "bytes": 180436
+    },
+    {
+      "name": "final-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "final-view-runtime.json",
+      "bytes": 4113
+    },
+    {
+      "name": "fixed-overview-page2.jpg",
+      "bytes": 102394
+    },
+    {
+      "name": "i18n.log",
+      "bytes": 80
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1817
+    },
+    {
+      "name": "original-input.docx",
+      "bytes": 10149
+    },
+    {
+      "name": "originals-check-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "originals-check.log",
+      "bytes": 624
+    },
+    {
+      "name": "overview-click-opened-image-dialog.jpg",
+      "bytes": 154094
+    },
+    {
+      "name": "provider-summary.json",
+      "bytes": 632
+    },
+    {
+      "name": "semantic-final-projection-cleanup.json",
+      "bytes": 399
+    },
+    {
+      "name": "semantic-final-view-join.json",
+      "bytes": 75
+    },
+    {
+      "name": "semantic-final-view-runtime.json",
+      "bytes": 2244
+    },
+    {
+      "name": "semantic-overview-notes.jpg",
+      "bytes": 141667
+    },
+    {
+      "name": "semantic-overview-return-page3.jpg",
+      "bytes": 158957
+    },
+    {
+      "name": "semantic-page1-settled.jpg",
+      "bytes": 143131
+    },
+    {
+      "name": "semantic-page1.jpg",
+      "bytes": 162225
+    },
+    {
+      "name": "semantic-page2-scrolled.jpg",
+      "bytes": 156861
+    },
+    {
+      "name": "semantic-page2-table-right.jpg",
+      "bytes": 148608
+    },
+    {
+      "name": "semantic-page2.jpg",
+      "bytes": 147209
+    },
+    {
+      "name": "semantic-page3-bottom.jpg",
+      "bytes": 152410
+    },
+    {
+      "name": "semantic-page3-settled.jpg",
+      "bytes": 157916
+    },
+    {
+      "name": "semantic-page3.jpg",
+      "bytes": 149678
+    },
+    {
+      "name": "semantic-page4-bottom.jpg",
+      "bytes": 162737
+    },
+    {
+      "name": "semantic-page4.jpg",
+      "bytes": 166143
+    },
+    {
+      "name": "semantic-view-failure-join.json",
+      "bytes": 225
+    },
+    {
+      "name": "semantic-view-runtime.json",
+      "bytes": 789
+    },
+    {
+      "name": "verified-build.log",
+      "bytes": 98781
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 485
+    },
+    {
+      "name": "verified-typecheck.log",
+      "bytes": 16
+    }
+  ],
+  "originalMemberBytes": 4096478
+}

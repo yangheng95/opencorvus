@@ -2071,6 +2071,7 @@ async function openRenderedFileLink(element: HTMLElement, open: () => Promise<vo
 document.addEventListener(
   "click",
   (ev) => {
+    if (ev.defaultPrevented) return
     const target = ev.target as HTMLElement | null
     if (!target) return
     const imageTrigger = target.closest<HTMLElement>("[data-image-preview-trigger]")

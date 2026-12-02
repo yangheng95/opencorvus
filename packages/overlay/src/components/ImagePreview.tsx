@@ -102,6 +102,7 @@ export function PreviewableImage(props: {
   })
 
   function handlePreviewOpen(event: MouseEvent): void {
+    if (event.defaultPrevented) return
     event.preventDefault()
     event.stopPropagation()
     const resourceUrl = props.resourceUrl ?? (props.src.startsWith("/") ? props.src : undefined)

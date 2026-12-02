@@ -2385,3 +2385,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Word 标题目录与同页定位证据](2026-12-02-document-preview-outline/README.md)
 - [多页演示稿与键盘进入修复证据](2026-12-02-presentation-business-handoff/README.md)
 - [演示跳页取消证据](2026-12-02-presentation-jump-cancel/README.md)
+- [演示概览与点击选择证据](2026-12-02-presentation-overview-images/README.md)
