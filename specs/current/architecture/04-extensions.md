@@ -917,6 +917,14 @@ work_artifact_deliver` typed tools，不拥有第二套 serializer。profile reg
   校验 SHA、大小、目标 OS/架构和 mode。类 Unix 的 executable 固定为 `0755`，shared library/data
   固定为 `0644`，工作目录固定为 `0700`、暂存输入固定为 `0600`；magic discovery 只补漏并按 kind
   审计，不把所有 native 文件递归改成可执行；
+  Source development prepares that same complete target package with
+  `prepare:work-artifacts`, selected by the actual source execution identity.
+  Its ignored cache is addressed by the immutable runtime lock revision and
+  target platform/architecture/ABI. Preparation validates a private staging
+  package before atomic publication; concurrent preparation validates the same
+  published target. Default tools read that location and the source lock, while
+  compiled executables retain their co-located package and lock. Both execute the
+  same manifest-verified dependency, with no PATH discovery or injected tool path.
 - Work Ledger 的 Multica 导入入口先启动一个可见的 `advanced` Mission。Mission 通过其受限的
   `panel` 协调面读取完整 Multica Squad catalog；adapter 用精确 manifest ID 对 combined Registry
   投影权威 `installed` 状态，并对每个 Squad 读取官方 members endpoint，把完整成员列表归一化为

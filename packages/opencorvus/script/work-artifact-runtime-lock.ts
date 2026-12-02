@@ -1,5 +1,4 @@
 import fs from "node:fs"
-import path from "node:path"
 import {
   officeCliRuntime,
   parseWorkArtifactRuntimeLock,
@@ -7,13 +6,11 @@ import {
   type WorkArtifactRuntimeLock,
 } from "../src/work-artifact/runtime/runtime-lock"
 import type { ArtifactNodeRuntimeTarget } from "./build-artifact"
+import { WORK_ARTIFACT_SOURCE_RUNTIME_LOCK_PATH } from "../src/work-artifact/runtime/location"
 
 export type { OfficeCliRuntimeAsset, WorkArtifactRuntimeLock }
 
-export const WORK_ARTIFACT_RUNTIME_LOCK_PATH = path.resolve(
-  import.meta.dir,
-  "../runtime/work-artifact-runtimes.lock.json",
-)
+export const WORK_ARTIFACT_RUNTIME_LOCK_PATH = WORK_ARTIFACT_SOURCE_RUNTIME_LOCK_PATH
 
 export const WORK_ARTIFACT_RUNTIME_LOCK = Object.freeze(
   parseWorkArtifactRuntimeLock(JSON.parse(fs.readFileSync(WORK_ARTIFACT_RUNTIME_LOCK_PATH, "utf8"))),

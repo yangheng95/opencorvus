@@ -55,6 +55,13 @@ First check the [provider configuration guide](./packages/web/src/content/docs/p
 The development and core test commands build the native project index from its
 locked dependencies. When invoking the source entry point directly, prepare the
 index first with `bun run --cwd packages/opencorvus prepare:project-index`.
+The development command also prepares the pinned Office runtime used by document,
+spreadsheet and presentation tools. Direct source entry points must first run
+`bun run --cwd packages/opencorvus prepare:work-artifacts`. This uses the same
+runtime lock, target package manifest and validation as release bundles; generated
+files live under the package's ignored `.cache/work-artifact-runtime/` directory.
+The first preparation downloads pinned assets that are absent from the existing
+build cache; subsequent starts validate and reuse the prepared target package.
 
 ### Windows runtime tests and binary builds
 

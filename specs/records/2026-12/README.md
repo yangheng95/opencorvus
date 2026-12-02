@@ -37,3 +37,4 @@
 - [MCP执行身份与正文读取](2026-12-02-mcp-execution-identity.md)
 - [产物引用轮次与错误契约](2026-12-02-artifact-reference-context.md)
 - [MCP工具执行错误呈现](2026-12-02-mcp-error-presentation.md)
+- [订单对账与Excel交付真实验收](2026-12-02-order-workbook-handoff.md)

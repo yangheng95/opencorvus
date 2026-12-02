@@ -24,6 +24,7 @@ import {
   type WorkArtifactRuntimeLock,
 } from "./runtime/runtime-lock"
 import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manifest"
+import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
@@ -61,7 +62,6 @@ const SLIDE_HEIGHT_CM = 19.05
 const MAX_IMAGE_DIMENSION = 10_000
 const MAX_IMAGE_PIXELS = 40_000_000
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
-declare const OPENCORVUS_LIBC: string | undefined
 let windowsUserSid: Promise<string> | undefined
 
 function windowsSystemExecutable(name: "whoami.exe" | "icacls.exe"): string {
@@ -392,14 +392,6 @@ export type WorkArtifactPresentationDependencies = {
   runOfficeCli: OfficeCliRunner
 }
 
-export function packagedOfficeCliPath(): string {
-  return path.join(path.dirname(process.execPath), "bin", process.platform === "win32" ? "officecli.exe" : "officecli")
-}
-
-export function packagedWorkArtifactRuntimeLockPath(): string {
-  return path.join(path.dirname(process.execPath), ...WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH.split("/"))
-}
-
 export async function prepareWorkArtifactRuntimeEnvironment(cwd: string): Promise<NodeJS.ProcessEnv> {
   const configuration = path.join(cwd, ".officecli-config")
   const cache = path.join(cwd, ".officecli-cache")
@@ -430,37 +422,29 @@ export async function prepareWorkArtifactRuntimeEnvironment(cwd: string): Promis
   }
 }
 
-let verifiedPackagedRuntime:
+let verifiedOfficeRuntime:
   | Promise<{ executable: string; identity: WorkArtifactPresentationRuntimeIdentity; lock: WorkArtifactRuntimeLock }>
   | undefined
 
-function runtimeTargetABI(): "musl" | undefined {
-  if (process.platform !== "linux") return undefined
-  const built = typeof OPENCORVUS_LIBC === "string" ? OPENCORVUS_LIBC : undefined
-  return (built || process.env.OPENCORVUS_LIBC || "glibc") === "musl" ? "musl" : undefined
-}
-
-async function verifyPackagedOfficeCliRuntime(): Promise<{
+async function verifyOfficeCliRuntime(): Promise<{
   executable: string
   identity: WorkArtifactPresentationRuntimeIdentity
   lock: WorkArtifactRuntimeLock
 }> {
-  if (verifiedPackagedRuntime) return verifiedPackagedRuntime
-  verifiedPackagedRuntime = (async () => {
-    const executable = packagedOfficeCliPath()
+  if (verifiedOfficeRuntime) return verifiedOfficeRuntime
+  verifiedOfficeRuntime = (async () => {
+    const { root, target, sourceLock } = await resolveWorkArtifactRuntimeLocation()
+    const executable = path.join(root, "bin", target.os === "win32" ? "officecli.exe" : "officecli")
     const info = await fs.stat(executable).catch(() => undefined)
-    if (!info?.isFile()) throw new Error(`Packaged OfficeCLI runtime is unavailable: ${executable}`)
+    if (!info?.isFile()) {
+      const hint = sourceLock ? " Run bun run --cwd packages/opencorvus prepare:work-artifacts first." : ""
+      throw new Error(`OfficeCLI runtime is unavailable: ${executable}.${hint}`)
+    }
     if (process.platform !== "win32" && (info.mode & 0o111) !== 0o111) {
       throw new Error(`Packaged OfficeCLI runtime is not executable: ${executable}`)
     }
-    const root = path.dirname(process.execPath)
-    const target = {
-      os: process.platform as "darwin" | "linux" | "win32",
-      arch: process.arch as "arm64" | "x64",
-      ...(runtimeTargetABI() ? { abi: runtimeTargetABI() } : {}),
-    }
-    const lock = parseWorkArtifactRuntimeLock(
-      JSON.parse(await fs.readFile(packagedWorkArtifactRuntimeLockPath(), "utf8")),
+    const lock = sourceLock ?? parseWorkArtifactRuntimeLock(
+      JSON.parse(await fs.readFile(path.join(root, ...WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH.split("/")), "utf8")),
     )
     const manifest = await verifyWorkArtifactTargetPackageManifest({ root, target, lock })
     const runtime = officeCliRuntime(lock)
@@ -485,15 +469,15 @@ async function verifyPackagedOfficeCliRuntime(): Promise<{
       },
     }
   })()
-  return verifiedPackagedRuntime
+  return verifiedOfficeRuntime
 }
 
 export const defaultWorkArtifactPresentationDependencies: WorkArtifactPresentationDependencies = {
   async officeCliPath() {
-    return (await verifyPackagedOfficeCliRuntime()).executable
+    return (await verifyOfficeCliRuntime()).executable
   },
   async runtimeIdentity() {
-    return (await verifyPackagedOfficeCliRuntime()).identity
+    return (await verifyOfficeCliRuntime()).identity
   },
   async runOfficeCli(input) {
     const executable = await defaultWorkArtifactPresentationDependencies.officeCliPath()

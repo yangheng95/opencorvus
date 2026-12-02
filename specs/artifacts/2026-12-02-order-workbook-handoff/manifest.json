@@ -1,0 +1,166 @@
+{
+  "members": [
+    {
+      "name": "authored-workbook-positive-results.json",
+      "bytes": 456
+    },
+    {
+      "name": "backend-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-native-create.jpg",
+      "bytes": 75712
+    },
+    {
+      "name": "baseline-native-office-failure.jpg",
+      "bytes": 176564
+    },
+    {
+      "name": "baseline-native-started.jpg",
+      "bytes": 89564
+    },
+    {
+      "name": "baseline-observer-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "baseline-positive-results.json",
+      "bytes": 287
+    },
+    {
+      "name": "baseline-runtime-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "baseline-runtime.json",
+      "bytes": 1179
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1591
+    },
+    {
+      "name": "check-authored-workbook.py",
+      "bytes": 2874
+    },
+    {
+      "name": "compiled-location-result.json",
+      "bytes": 141
+    },
+    {
+      "name": "compiled-location-stderr.log",
+      "bytes": 0
+    },
+    {
+      "name": "compiled-probe-build.log",
+      "bytes": 0
+    },
+    {
+      "name": "expected-reconciliation.json",
+      "bytes": 2797
+    },
+    {
+      "name": "final-business-positive-results.json",
+      "bytes": 511
+    },
+    {
+      "name": "final-first-authored-original.inspection.json",
+      "bytes": 33263
+    },
+    {
+      "name": "final-first-authored-original.xlsx",
+      "bytes": 10537
+    },
+    {
+      "name": "final-native-delivery-summary.jpg",
+      "bytes": 196648
+    },
+    {
+      "name": "final-native-json-preview.jpg",
+      "bytes": 172673
+    },
+    {
+      "name": "final-native-order-sheet.jpg",
+      "bytes": 170983
+    },
+    {
+      "name": "final-native-region-chart-full.jpg",
+      "bytes": 143324
+    },
+    {
+      "name": "final-native-rules-sheet.jpg",
+      "bytes": 207886
+    },
+    {
+      "name": "final-native-started.jpg",
+      "bytes": 89876
+    },
+    {
+      "name": "final-observer-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "final-runtime-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "final-runtime.json",
+      "bytes": 1178
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 961
+    },
+    {
+      "name": "history-protection-summary.json",
+      "bytes": 527
+    },
+    {
+      "name": "inputs/orders.csv",
+      "bytes": 721
+    },
+    {
+      "name": "inputs/products.csv",
+      "bytes": 129
+    },
+    {
+      "name": "inputs/refunds.csv",
+      "bytes": 102
+    },
+    {
+      "name": "inspect-xlsx.py",
+      "bytes": 3071
+    },
+    {
+      "name": "prepare-office-runtime-retry.log",
+      "bytes": 229
+    },
+    {
+      "name": "prepare-office-runtime.log",
+      "bytes": 1325
+    },
+    {
+      "name": "real-run-summary.json",
+      "bytes": 361
+    },
+    {
+      "name": "reconciliation.json",
+      "bytes": 6873
+    },
+    {
+      "name": "source-runtime-tests-final.log",
+      "bytes": 629
+    },
+    {
+      "name": "source-runtime-tests-first-failure.log",
+      "bytes": 1806
+    },
+    {
+      "name": "source-runtime-tests-retry.log",
+      "bytes": 1245
+    }
+  ],
+  "originalMemberBytes": 1396406,
+  "zipBytes": 1021343
+}

@@ -6,16 +6,24 @@ import { WORK_ARTIFACT_RUNTIME_LOCK } from "./work-artifact-runtime-lock"
 import { inspectArtifactExecutableClosure, normalizeArtifactExecutablePermissions } from "./runtime-executable-contract"
 import {
   writeWorkArtifactTargetPackageManifest,
+  workArtifactManagedPackageFiles,
   type WorkArtifactPackageTarget,
 } from "../src/work-artifact/runtime/package-manifest"
 
 export async function finalizeWorkArtifactPackage(input: {
   root: string
   target: ArtifactNodeRuntimeTarget
+  closure?: "application" | "office-runtime"
 }): Promise<void> {
-  await normalizeArtifactExecutablePermissions({ root: input.root, os: input.target.os })
+  if (input.closure !== "office-runtime") {
+    await normalizeArtifactExecutablePermissions({ root: input.root, os: input.target.os })
+  }
   if (input.target.os === "darwin") {
-    const closure = await inspectArtifactExecutableClosure({ root: input.root, os: input.target.os })
+    const closure = input.closure === "office-runtime"
+      ? workArtifactManagedPackageFiles({ lock: WORK_ARTIFACT_RUNTIME_LOCK, target: input.target as WorkArtifactPackageTarget })
+          .filter((file) => file.kind === "executable")
+          .map((file) => ({ path: path.join(input.root, file.path) }))
+      : await inspectArtifactExecutableClosure({ root: input.root, os: input.target.os })
     for (const file of closure) {
       await $`codesign --force --sign - ${file.path}`
       await $`codesign --verify --strict --verbose=2 ${file.path}`
