@@ -1,0 +1,150 @@
+{
+  "purpose": "Real Sol quote workbook and personally reviewed native address keyboard fix",
+  "members": [
+    {
+      "name": "business-baseline-address-tab.jpg",
+      "bytes": 173778
+    },
+    {
+      "name": "business-baseline-sheet.jpg",
+      "bytes": 130902
+    },
+    {
+      "name": "business-csv-result.json",
+      "bytes": 869
+    },
+    {
+      "name": "business-edited-sheet.jpg",
+      "bytes": 130539
+    },
+    {
+      "name": "business-edited-summary.jpg",
+      "bytes": 141309
+    },
+    {
+      "name": "business-expected-values.json",
+      "bytes": 330
+    },
+    {
+      "name": "business-notes-sheet.jpg",
+      "bytes": 174859
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 86
+    },
+    {
+      "name": "business-request-summary.json",
+      "bytes": 1460
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 984
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "business-spreadsheet-input-original.json",
+      "bytes": 12610
+    },
+    {
+      "name": "business-spreadsheet-persisted-original.json",
+      "bytes": 10779
+    },
+    {
+      "name": "candidate-address-keyboard-en.jpg",
+      "bytes": 138606
+    },
+    {
+      "name": "candidate-address-keyboard-zh.jpg",
+      "bytes": 122525
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55464
+    },
+    {
+      "name": "candidate-edited-summary-zh.jpg",
+      "bytes": 133740
+    },
+    {
+      "name": "candidate-restored-zh.jpg",
+      "bytes": 133597
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 口径 (1).csv",
+      "bytes": 1025
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 口径.csv",
+      "bytes": 1025
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 报价明细 (1).csv",
+      "bytes": 267
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 报价明细.csv",
+      "bytes": 267
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 汇总 (1).csv",
+      "bytes": 489
+    },
+    {
+      "name": "native-downloads/报价试算工作表 - 汇总.csv",
+      "bytes": 489
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1016
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 745
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "patch-cache-marker-cleanup.json",
+      "bytes": 297
+    },
+    {
+      "name": "private-edit-failures.json",
+      "bytes": 523
+    },
+    {
+      "name": "product.diff",
+      "bytes": 921701
+    },
+    {
+      "name": "production-message-verify.log",
+      "bytes": 663
+    },
+    {
+      "name": "quote-input.csv",
+      "bytes": 162
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 899
+    }
+  ],
+  "originalMemberBytes": 2292196,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "database",
+    "full private provider requests",
+    "full production messages"
+  ],
+  "visualAcceptance": "Actual native screenshots personally reviewed; no automated UI tests"
+}

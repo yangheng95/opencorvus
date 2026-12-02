@@ -48,3 +48,4 @@
 - [演示跳页取消与展开工作区的 Escape 归属](2026-12-02-presentation-jump-cancel.md)
 - [演示概览页的真实内容显示](2026-12-02-presentation-overview-images.md)
 - [文字演示导出与宽表键盘阅读](2026-12-02-presentation-text-handoff.md)
+- [报价工作表公式与编辑导出](2026-12-02-spreadsheet-quote-edit.md)

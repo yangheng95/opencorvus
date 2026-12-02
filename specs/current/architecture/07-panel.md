@@ -6525,6 +6525,12 @@ the current locale in its memo inputs, so keyed labels and render-time panel
 text refresh without replacing component state, width or the workbook. Previously
 translated titles and stored translated panel state remain separate consumer
 contracts; this does not claim every panel snapshot is locale-reactive.
+The same native DefinedName component names its address-or-name input from the
+installed accessibility catalog and its dropdown from the existing defined-name
+label. Its original dropdown trigger is a native button, so Tab, Enter and Space
+reach the action through the existing Dropdown owner. The component subscribes
+to that same locale service; changing language retains its current address,
+selection, edit state and workbook rather than rebuilding or projecting host DOM.
 The shared hidden document input returns editing focus with `preventScroll`,
 so focusing this keyboard proxy does not scroll an enclosing Chat to its offscreen
 position. Docs and Sheets retain their explicit internal cursor and selection
