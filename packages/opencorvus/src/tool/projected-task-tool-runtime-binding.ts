@@ -21,6 +21,17 @@ export type PackageToolRuntimeBinding = ProjectedTaskToolRuntimeBinding &
     compiledBundleSHA256: string
   }>
 
+export function projectedMcpToolMetadata(
+  binding: Pick<ProjectedTaskToolRuntimeBinding, "providerKind" | "toolRef" | "providerName">,
+): Record<string, string> | undefined {
+  if (binding.providerKind === "default-mcp-tool") {
+    return { default_mcp_tool_ref: binding.toolRef, provider_tool_name: binding.providerName }
+  }
+  if (binding.providerKind === "package-mcp-tool") {
+    return { package_mcp_tool_ref: binding.toolRef, provider_tool_name: binding.providerName }
+  }
+}
+
 const projectedTaskToolRuntimeBinding = Symbol("opencorvus.projected-task-tool-runtime-binding")
 
 export function bindProjectedTaskToolRuntime<T extends object>(tool: T, binding: ProjectedTaskToolRuntimeBinding): T {

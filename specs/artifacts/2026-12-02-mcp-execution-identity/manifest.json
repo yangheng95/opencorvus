@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "originalMemberBytes": 1358061,
+  "members": [
+    {
+      "name": "actual-identity-acceptance.json",
+      "bytes": 4183
+    },
+    {
+      "name": "auxiliary-checks.json",
+      "bytes": 301
+    },
+    {
+      "name": "baseline2-native-create.jpg",
+      "bytes": 122785
+    },
+    {
+      "name": "baseline2-native-started.jpg",
+      "bytes": 100554
+    },
+    {
+      "name": "business-acceptance.json",
+      "bytes": 1858
+    },
+    {
+      "name": "final-native-create.jpg",
+      "bytes": 122783
+    },
+    {
+      "name": "final-native-get-text-body-input.jpg",
+      "bytes": 141209
+    },
+    {
+      "name": "final-native-get-text-en.jpg",
+      "bytes": 180356
+    },
+    {
+      "name": "final-native-get-text-overview.jpg",
+      "bytes": 104181
+    },
+    {
+      "name": "final-native-mission-delivery.jpg",
+      "bytes": 197110
+    },
+    {
+      "name": "final-native-notes-preview.jpg",
+      "bytes": 171910
+    },
+    {
+      "name": "final-native-sources-preview.jpg",
+      "bytes": 109366
+    },
+    {
+      "name": "final-native-started.jpg",
+      "bytes": 96140
+    },
+    {
+      "name": "focused-check-final.json",
+      "bytes": 680
+    },
+    {
+      "name": "protection-summary.json",
+      "bytes": 1168
+    },
+    {
+      "name": "real-run-summary.json",
+      "bytes": 1674
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1803
+    }
+  ],
+  "identityCheck": "Every ZIP member compared directly with its original bytes; no source hashes or image baselines",
+  "privateExcluded": [
+    "credentials and models catalogs",
+    "full Provider requests and tool declarations",
+    "full business notes, sources and W3C body",
+    "complete messages and databases"
+  ]
+}

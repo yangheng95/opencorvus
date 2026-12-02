@@ -1,0 +1,111 @@
+# MCP 执行身份与浏览器正文读取
+
+## Recall
+
+用户要求本人持续按批次实际体验和调查UI（User Interface，用户界面）/UX（User Experience，用户体验）、功能及缺陷，先完成根因/影响和spec（规格），再有证据修复、真实桌面交互/截图本人看、聚焦正向非UI检查、必要精确openai/gpt-6.1-sol流式真实任务验收、清晰提交/最新upstream（上游）普通合并/正常push（推送）原进程0和独立保护证明后下一批，直到明确停止。不限制模型请求；现有凭据与其完整模型目录成对授权。禁止Codex子agent/委托/新聊天/分支/worktree；禁止UI自动化、DOM（Document Object Model，文档对象模型）/组件/源码文案/快照/浏览器fixture/像素/Playwright测试。不改用户应用窗口、不让用户反复置前台，不给冻结的旧模型任务追加输入。0.1.58/schema15/Bun1.4.3/Node25.7，不发布Release/tag/PR。
+
+前两批b5dbcc9bf已交付MCP（Model Context Protocol，模型上下文协议）成功结果规范身份及deferred投影/共用标题；8d3d4a4635886d2b11fb86bede13befbbb722fd7已交付ToolPayload窄栏工具栏换行：同一真实screenshot调用中文/英文原始输入左缘可读，真实复制Control+V/清空草稿、收起/Return重开及宽主区长输入实际滚动均本人截图看。8d首推原54963因secret checker远端TLS（Transport Layer Security，传输层安全）清单连接中断退出1，未绕hook；fresh fetch普通merge aa9e9d后原98379/a12c3e→d7961a实际0，8包types/迁移/路由/docs/lease/架构拓扑/secret0正常全过；独立原35509/f0b669→27c0e1实际0，remote/upstream/HEAD8d、0/0/index空，11scope/11ZIP原成员1288146B、ZIP1054507B和两原生JPG原bytes、完整历史/用户178状态/五indices原bytes全保持。前批新模型请求0。专用835已关闭，服务原6914→05a53c实际0；旧baseline专用816绑定失效仍可能列存留，原服务已退出0，用户Gmail未动。
+
+初始HEAD8d/index空/178原状态与五索引原bytes已保存本批私有scratch。全部旧业务原件和生产历史冻结：主根3380Message/8923Part/6989Protocol/3Task/37Artifact/2766Provider请求和outcome/504memory_chunk/498memory_file、33业务Project文件/34canonical文件/2native下载、6完整会话126消息、前72历史/146memory/113downloads/153canonical/44旧业务文件、两control DB。新模型验收必须全新隔离runtime和业务项目，不复用已冻结主DB追加任务；原授权凭据只读、目标模型目录完整成对，启动前分别credential usable/catalog projected/实际gpt-6.1-sol stream=true，原复制在结束后退休，内容不进prompt/log/spec/commit。
+
+已读：当前02-data/03-control/04-extensions/06-provider/07-panel相关当前合同；b5/8d Recall和交付记录；ProjectedTaskToolRuntimeBinding及task-tool-execution-scope、prompt-profile-resolver默认/包MCP factories及scheduler/worker全部入口；SessionLoop extras包装/prepare顺序、ctx metadata sink；SessionProcessor ensure/tool-call/tool-error/failRecovered/failOpen；Session writer appendToolProgress/updatePartRow、tool-part-facts/session.sql/MessageStore、MCP App生命周期、browser截图事实reader；tool-failure-progress、tool-part-fact-storage、processor-producer-boundary、projected-mcp-calltime-stale等后端契约。已读benchmark-debug-template/computer-use技能，不委托。检索的后端测试只读纯数据/生产writer/真实MCP协议对象，不是UI自动化；未运行UI测试。
+
+## 已证实的根因与影响分析（产品尚未修改）
+
+现象：b5已明确只有成功后materialize产生规范ref，实际旧制作会话completed规范身份真实存在，而running只显示编译wire名；无ref的error同样只能显示真实wire名。编译名不可逆，不能按字符串猜原ref、反向查不相关目录或改实际模型工具声明来修标题。pending是尚未验证的流式输入草稿，不是已开始执行事实，本批继续不为它制造执行身份或持久Message。
+
+直接触发：defaultMcpToolFromConfig/packageMcpToolFromDefinition仅在execute结果materialize/truncate后写default_mcp_tool_ref/package_mcp_tool_ref与provider_tool_name。SessionLoop.wrapExtraTool在ensureToolPart写真实请求后已经持有该工具原immutable projectedBinding（providerKind/toolRef/providerName），但未把规范身份写为真实progress；prepareProviderTool在wrap之后，符号不传播并不是这条调用缺口的根因，也不需要改授权绑定传播。scope resolver验证真实Task/Session/Message/Part/目录/模型投影owner与能力授权，继续原执行闭包，不改其权限或流程。
+
+初步“tool-error/failOpen丢掉metadata”线索经横向审计被排除：Tool请求、append-only进度、终态outcome分表；projectToolPartInTransaction对running读最新progress，对failed合并latest progress与显式terminal metadata，完成结果仍以原outcome唯一权威。Session.updatePart本身不负责写live state.metadata，直接往running state塞字段会丢；现有Session.appendToolProgress才是唯一正确primitive（基础接口）。既有tool-failure-progress正向用例明确验证失败/重开保留已提交进度。不得重复改processor/error state、复制progress到outcome或引入镜像状态来补一个尚未写入的事实。此处无调度/队列/唤醒/恢复/终态状态异常。
+
+全部入口及边界：默认MCP exactProjectedExtensionTool同时为projected-scheduler/projected-worker建立相同不可变binding；包MCP schedulerPackageMcpTools/workerPackageMcpTools也落同factory。所有extras经同wrapExtraTool→ensure原Part→当前binding鉴权/执行闭包；正常结果/执行错误/目录绑定stale/取消/failOpen和重启后failed读都应通过现有progress及原outcome自然组合。绑定闭包按真实Task/Project/Session/Call/Part隔离，不建立工具名全局缓存；并行调用各自Part，重试新occurrence独立ID，不跨项目复用。MCP App生命周期只写其interactive artifact而非Tool progress，不覆盖这个事实。平台普通tool/package-tool不属于MCP规范ref域，保持原行为；非投影project MCP原可读名称不在本次编译别名问题范围。browser-preview screenshot reader只接受completed原规范ref/真实附件，结果原事实必须保持。
+
+公共契约与持久数据：复用已交付schema15的tool_part_progress元数据record、原append writer与Bus/Protocol事件，既有Message/ToolStateRunning/Error/公开conversation metadata均支持；不改schema、持久格式或SDK（Software Development Kit，软件开发工具包）路由，不需迁移。不改request/tool/input/output、Provider wire/权限/LLM（Large Language Model，大语言模型）工具提供、request/outcome不可变事实、真实消息参与者或UI渲染规则。只记录真实执行工具既有binding事实，不合成消息。成功producer和初始progress应使用一份绑定到canonical ref的元数据构造规则，避免今后两处漂移；不增加后备路径。
+
+风险和未知：progress新增事件必须在真实request后、实际外部执行前，同一个part ID；已终态writer会返回原事实且不追加，必须验证幂等/重开和准确owner，不能把它变成授权gate。尚未真实运行本批新调用、未捕获native运行态或失败态；包MCP与default、重试/串并/多项目当前以代码和聚焦正向契约覆盖，真实Sol业务实际出现的路径另列，未出现分支不假称全端到端。公开deferred bounded identity已由b5测试，仍需检验新真实progress经conversation实时与历史保持规范ref。无新增UI文案，当前中英文共用display reader会自然使用真实身份。
+
+## 落盘实施与真实业务验收方案
+
+1. 先在全新隔离业务runtime使用成对原凭据/完整目录并精确模型预检，以真实GPT-6.1 Sol流式任务制作W3C官方Flexbox规则中文阅读备忘录与带来源的JSON资料清单；让产品浏览器阅读真正的官方页面，不创建模拟网页/browser fixture，不写自动化产品UI检查/截图基线，不把模型自述当验收。保留原资料、原请求/结果和实际MCP状态事件。基线和最终为独立新业务执行，不重开冻结旧Task；需要人工操作用本人专用真实/ui页。
+2. 根因实施定稿后，在既有projected binding模块抽取默认/包MCP canonical metadata事实构造，成功factory复用同一规则；wrapExtraTool在ensure原请求后用现有Session.appendToolProgress写初始身份，再走现有授权/执行闭包。保持processor、schema、request/outcome writer和UI完全不改。无binding或package-tool不制造MCP ref；无草稿身份。
+3. 聚焦正向后端契约：真实projected MCP工具包装进入执行前原Part的progress身份、真实绑定stale错误类型、failed outcome/重开读取、default/package与scheduler/worker身份映射、原Call/Part/Project隔离和公开bounded投影。fixture/MockLanguageModel只作局部合同，不冒充真实模型验收；不运行UI自动化。真实Sol final业务独立检查文件原数据/引用/实际调用模型、stream、HTTP及reader终态，native当前/ui工具执行记录中英文截图本人看。
+4. 正常关闭所有本人service并join各原启动进程实际0/reader drain/配对副本退休，保护原授权来源完整bytes。主冻结DB保护额外核对tool_part_request/tool_part_progress/tool_part_outcome三表完整原行，不只比较可见消息；完整旧保护链及用户178状态/五indicesbytes。范围清晰commit→fresh fetch普通upstream merge→完整pending review→normalhook push原实际0→独立remote0/0/index/原件/history后下一批。
+
+
+## 隔离启动器预检修复
+
+baseline原PID36172/0ef4b4直接退出1：本人新私有启动器给RealProviderAudit传入空的可选input observation probes，正确校验抛ProviderAuditProbeConfigurationError。不是Provider凭据缺失或模型未投影；尚无真实请求，0模型调用，成对auth/models副本已退休，原来源两文件完整bytes均保持。已读真实constructor和registerInputObservation合同，修复私有启动器为省略未使用的可选observation，保留真实工具声明/模型/stream/reader审计；不制造dummy probe，不改产品或放松校验。保留baseline原失败回执；同一业务基线用独立baseline2运行身份进入原验收，仍不限制模型请求，不覆盖首次证据。
+
+
+## 真实基线已启动及追加问题调查（仍无产品改动）
+
+baseline2原61888/2407c5、子PID11596，完整成对auth/models新隔离root，64491/ui/，preflight Session ses_hqVfhr11P9Ahl935inBz分别credential usable/catalog projected/实际gpt-6.1-sol/streaming true；preflight实际2请求。只读SSE观察原21928/fca705、子PID33260、真实/global/event HTTP200，原事件完整bytes仅私存。本人专用843从真实多步任务创建页面选择原project/通用/Dynamic默认、填写业务请求并点击创建并开始；真实Mission ses_-zUNO2tjKzz5SEWG0Zvm，模型UI明确openai/gpt-6.1-sol，创建独立Task tsk_g00Vcbxd1Z00hQ2sf1gL，原Task wrapper ses_-zUNO2MedzzIdjK3GQvy，orchestrator ses_-zUNO2LZ1zzIMfdBXn3Z，制作ses_hYT5T6b0D5Yen8rMLFaB。843/847已关闭，原服务/观察进程仍在，不能误报已退出。初次847点执行记录未打开成员，改从真实“打开完整会话”按钮成功；只接受实际呈现结果。文件名baseline2-native-running-mcp截图处于流式状态切换，图中没有足够证据宣称捕获准确running名称；baseline2-native-observe-result实际画面为同组较前内容，也不当正文通过图。后续截图须在呈现稳定后再复核。
+
+既有真实writer/失败重开和MCP绑定漂移的聚焦3正向测试/15断言通过：原94315/764347→2080c7实际0。进一步排除改processor/error、往running state塞metadata和重绑authority方案。旧主DB保护现额外核对tool_part_request/tool_part_progress/tool_part_outcome原三表；首次原44822/a5d939→307f0a实际0，其余完整原保护链保持。
+
+真实业务另暴露正文读取缺口：制作原navigate到https://www.w3.org/TR/2025/CRD-css-flexbox-1-20251014/#min-size-auto及scroll均实际完成，observe仍返回同一页首摘要，真实完整输出9205字符但visibleText只来自整页前1600字符，provider结果truncated=false指外层结果，不能证明正文完整。已核对真实Part输入/输出并私存，不只依据模型“缺能力”自述。工具源码summarizeDom确实normalize(document.body.innerText,1600)，interactive也只取前40个布局元素，当前仅observe调用它。**但同一成熟Browser MCP已存在get_text（selector/all）和evaluate；不能直接认定缺全文实现，更不能先增新reader、改bounded summary或用fallback绕过。追加根因仍需核对工具声明/默认及实际角色授权投影/搜索返回和当前描述。** BrowserMCPBuiltin.ImportableToolNames不含get_text，但当前代码仅Multica import使用它，不能误当动态角色的当前允许列表。baseline2真实Provider审计有制作Session请求，不能因工具声明names结构是对象而误报缺捕获；早先按entry.name读错，现按entry.names[].value追查。80请求时全部准确Sol流式，q的session context包含预检2/Mission10/orchestrator17/制作51。实际任务仍在自然执行和交付限制记录；源码始终8d，先保留完整基线，不在运行中混入修复。
+
+
+## 基线自然失败、原件冻结与实施范围定稿
+
+真实基线Task epoch1自然failed，原因是原manage_task明确据正文读取权限缺口失败；Mission最终panel_block_mission，二者不是调度/唤醒/队列异常，不把模型的失败说明本身当根因。实际91请求全部gpt-6.1-sol、stream=true、HTTP200、91EOF，driver原61888/2407c5→d288f6实际0，paired副本退休，源auth/models完整bytes均保持。5个Session（含空Task wrapper）production MessageStore完整83消息已一次冻结；92表SQLite原backup、42业务Project文件1252848字节和原Project Git身份/状态已冻结（098cfa/0）。源码全程8d，未向原任务追加入修复指导。
+
+本人的私有observer与service同时写stop文件，service先关闭SSE，observer的500ms abort tick尚未执行，原21928/fca705→e90838实际1/ECONNRESET，5251真实原事件仍完整私存，不能改写回执称0。根因是私有验收关闭顺序，生产Task已自然终态/全部Provider reader已EOF，没有写入或调度异常。最终验收必须先stop observer并join原0，再stop服务并join原0；不吞网络错误或放松校验。它不影响已捕获真实Part输入/输出及production DB原件，但初次observer闭合未通过必须如实记录。baseline初次空probe启动失败原0ef4b4/1仍保留，0请求/成对副本退休，不误报凭据未配置。
+
+### 正文读取的根因定稿与全仓影响
+
+成熟Browser MCP get_text已完整实现selector与all，单个/全部匹配元素直接textContent/allTextContents，现有Node sidecar及Browser permission owner通用支持browser_get_text。observe的summarizeDom只负责有界概览，前1600字符及前40交互元素不是全文读取合同；修改它为新viewport文本算法、添加另一全文reader或加大无界摘要均不能修复角色真实权限缺口，故排除。
+
+实际Dynamic源是expert-squads/builtin/dynamic/expert-squad.jsonc，经builtin/index.ts静态导入；目录被常规rg忽略，已按明确源路径/--no-ignore补齐检索，不能将初次没搜到当没有实现。dynamic-builder的17个Browser规范引用明确少get_text；其真实catalog search只能返回已授予工具，get_text无权限投影。orchestrator调度面只有13能力，正确拒绝越权扩展；它反复分派同一制作责任仍无法补角色声明。actual Part的observe输出证实读不到正文，实际角色配置和权限投影提供根因证据，而非以“模型不会用工具”降级。ImportableToolNames仅控制显式导入替换，不是当前Dynamic授权事实，另同样缺少成熟只读get_text，属于相关能力声明漏项。
+
+相同已有Browser授权集合在6个第一方预置包：Dynamic、Base、Advanced、Frontend Replica、Frontend Innovate、Review Debug。Base/Advanced复用本包现有shared capability set，其他在实际Browser角色声明；全仓受影响定义和调用已核对。新增现成get_text规范ref到这些现有声明及ImportableToolNames，保持各自授权与既有加载owner，不给没有Browser授权的角色临时注入工具、不改权限校验或Task历史绑定。描述中说明observe是整页有界概览，get_text是selector全文读取；这是工具真实能力合同，不靠host gate或工作流状态机教模型选工具。通用平台工具的当前直接提供合同不改变；MCP专业扩展继续原已声明授权/发现机制。没有新增evaluate或权限绕行。
+
+成功MCP结果与running progress的规范身份复用同一immutable binding元数据构造。extras在ensure真实request后、既有授权/执行闭包之前append一份真实progress；当前reader自然覆盖running、failed与重开。MCP App只写自身interactive artifact，不覆盖Tool进度。其他progress writer是原核心工具自己的执行，不参与此MCP闭包，按Call/Part/Message/Session/Task/Project隔离。完整Part/公共conversation投影仍用当前同一identity reader，结果与附件语义不变。无需改processor/持久schema/迁移/API/SDK/UI组件或Model请求协议。
+
+### 当前实施与验收定稿
+
+1. projected-task-tool-runtime-binding新增一份纯事实MCP metadata reader，供两个成功factory及extras初始progress复用；非MCP binding属于域外而不制造引用。保留原providerName、原规范ref与原来源字段。用Session.appendToolProgress原接口，不更改request或outcome事实。
+2. 六预置包的现有Browser授权集合加get_text，Importable工具集合补同只读能力。现有observe/get_text工具描述准确说明有界摘要与selector完整文字；实现、预算、参数、错误和浏览器页面操作完全复用成熟代码。当前产品版本0.1.58不改，包的实际content digest继续给新Task完整唯一revision，冻结旧执行轮次不扩权或改写。
+3. 聚焦正向非UI：default/package MCP metadata在真实progress→error→production MessageStore重开/原outcome合同；真实projected MCP wrapper在catalog漂移错误前已记录canonical初始progress；六预置配置用真实定义schema/能力解析器核对读取投影；Node sidecar真实工具schema和browser_get_text permission owner，以及当前公共传输39用例。已读browser-mcp-node-bundle、mcp/browser-projection-contract，均是打包/真实MCP协议/连接owner，不打开网页、不运行UI操作或UI源码文案断言，未发现需删除的UI自动化。bundle digest是真实不可变产物完整性，不是源码摘要门槛。纯架构/配置及tool描述不造UI自动化测试。
+4. 新final隔离runtime、相同原README与相同自然业务请求从真实/ui创建；model不告知getter名称或修复细节。独立预期来自已读取官方TR文档（2025-10-14 Candidate Recommendation Draft）与真实段落，不让模型自述充当验收。检查原Browser get_text真实输入/完整输出覆盖正文、备忘录和JSON资料对应实际来源；native页面工具进度、最终报告及文件取用中英文截图本人看，未捕获的live状态明确排除。保护全部新旧消息/原DB/文件/下载；模型请求不限，全部准确Sol streaming，request/reader实际闭合。
+5. 将两根因作为同批MCP真实工作链明确范围交付，完整正向验证后清晰commit。fresh fetch普通upstream merge→全部pending ownership审查→normalhook push原实际0→独立remote0/0/index/ZIP原件/所有保护核对。任何未满足指标不能称完成，目标继续active。
+
+
+## 当前实现与聚焦正向检查
+
+已按定稿实施3处身份数据流：纯binding metadata reader、两个成功producer复用同reader、extras ensure真实Part后通过原appendToolProgress写初始身份；processor/请求与终态writer/数据库schema/UI未改。六个当前Browser预置能力集合及显式导入集合补成熟get_text，observe/get_text真实工具定义明确摘要与全文区别，DOM摘要采样与成熟文本读取实现原样保留。现架构04/07同步合同。所有实际配置文件差异仅各1条现有MCP读取引用，没有新授权旁路。
+
+原71186/fdf01d→aae753退出1：6进度/失败重开38断言、实际绑定stale 1用例7断言、六预置真实schema/能力materializer 6用例18断言、传输39用例355断言通过；MCP projection新getter测试仅期望列表沿插入顺序help/get_text，与真实canonical字典排序get_text/help不符。已修正独立期望数组的canonical顺序，不改产品来通过错误checker。原65542/d997cf→5e1c27实际0重跑该真实Node sidecar projection 1用例3断言，并完成相关Node sidecar构建/物理启动计划/并发产物发布/完整19工具单一连接owner的5用例10断言。累计58正向非UI用例/431断言通过。真实getter input/output schema及browser_get_text permission绑定被实际MCP协议返回验证，不打开网页或跑UI自动化；源bundle完整性检查的是实际不可变构建产物。
+
+后端types原38342/a31f9b→707bdc实际0；docs与预置拓扑原70373/59ae5c→9c2a01实际0（354ops/26groups、122manifests/135workflows）；源码空白检查9155be/0。以上不能替代正在准备的真实final Sol业务/本人原生页面验收。最终phase会使用同README和同自然请求，不在prompt告知getter名称/修复细节；此前baseline全部原件继续冻结。
+
+
+## Final真实任务已进入正文读取
+
+final隔离原8399/fd387f，子PID40756，新root/project，49753/ui/；精确openai/gpt-6.1-sol预检分别credential usable/catalog projected/实际gpt-6.1-sol流式。只读SSE原68766/c113fe、子PID1848先于真实UI任务提交开始HTTP200。本人专用871真实创建表单选择通用/Dynamic及原新project、提交与baseline完全相同自然请求；Mission ses_-zUNNraAkzzB24dtY8yK，Task tsk_g00Vcc8gKb00K6hnvUxZ，epoch1；orchestrator ses_-zUNNrIOQzzLz0m9r7YF、wrapper ses_-zUNNrJS7zzb2kmFuJ1L、制作ses_hSHWcz2nVD851IALeaoS。没有向模型补充get_text提示或修复指导，未修改运行中的源码。专用871/875均已关闭，用户页面未动。
+
+制作真实session_create→navigate官方TR→get_text(body)成功，571059字节完整结果按既有Truncate存到原Task tool-output，384字节可见输出真实指出保存路径，不能将它误当正文未返回；随后真实get_text(.head)及min-size-auto/flex-direction/flex-wrap/flex-lines等selector/all读取返回段落。请求44时全部精确Sol/stream=true/HTTP200，43reader settled/1reading；尚未结算完整业务，不宣称通过。实际SSE已有14规范running和13completed MCP状态，包含同Part的get_text先running身份再completed结果，独立生产message读取也捕获running {default_mcp_tool_ref,provider_tool_name}；真实pending流式输入仍保留wire名，不伪造执行事实。
+
+875首次打开成员按钮Input.dispatchMouseEvent工具超时，但下一次读取证实面板已打开，未盲点重复提交。本人展开真实13操作组并查看规范get_text标题、原始body输入与保存全文的真实输出截图，571059字节原件另直接读取核对；该画面仅证明此completed调用与真实输入，不将转瞬live running截图冒称捕获。组中实际一次read(..)因越过精确Task project根被TaskProcessBoundaryError正确拒绝；不是MCP权限或正文故障，不放宽隔离。
+
+基线92张表完整原行、42Project文件/Git身份和5完整Session/83Message保护ac0812实际0。旧主数据库三Tool表及全部更早业务/资源/消息保护原77106/489c09→a49083实际0。原baseline/observer失败回执继续保持，最终observer必须先独立join0后再关闭service。
+
+
+文件独立核对ecdf38实际0：共享正文571059原字节等于真实get_text(body)保存返回，13个completed get_text、7条来源S1–S7均对应实际selector读取，9条短引用均存在于真实正文；实际notes8503B/sources6304B。本人完整阅读两份交付，逐项核对主轴/overflow/替换元素钳制/多行与分行先后及建议区别。此时业务尚在独立审查，不把已有文件检查当Task自然完成。英文专用879通过真实设置切换，复核Call MCP tool · get_text、窄栏原始body输入及长输出真实保存路径；本人截图看后恢复简体中文并关闭879。原用户/模型中文内容保持原文，界面操作、日期和工具动作为英文。
+
+
+## 本批最终验收与关闭
+
+相同自然任务最终Task epoch1于pev_g0VccBrzR00RDBLB069O自然completed，实际12分37秒；Mission真实panel_complete_mission completed并生成最终可下载资料及文档作品。总114实际请求全部gpt-6.1-sol/stream=true/HTTP200/reader settled EOF，本批基线加最终共205请求，不限制模型请求。独立审查自然接受，未向模型追加入修复提示，运行期间源码保持既定候选。
+
+真实HTTP conversation与原完整Part核对1623e9实际0：16次MCP全部具有同Part/Session/providerName/canonical ref的先running事实，4个deferred（延迟）公开状态规范身份正确，完整Part GET与生产原消息逐对象相等；不做源码摘要或像素验收。私有checker初次非deferred分支or表达式括号不完整，已修正为整个规范ref表达式精确相等后重跑，通过结果只引用修正后的1623e9。live running由真实SSE/生产事实证实，本人截图是已完成工具调用，不冒称瞬时运行截图。
+
+专用883本人实际展开中文Markdown预览、JSON来源树，真实点击两份下载；dbea95实际0证明原生Downloads分别8503B/6304B与原outputs完整字节一致，事前同名下载0，原113历史下载及前业务两份原件继续保护。887本人打开Mission已完成页、展开真实交付作品，看过原生截图后关闭作品及临时页。工具中英文规范标题、原始body输入、中文文件正文与JSON版本/日期均本人实际呈现看，英文结束恢复中文；本批新页871/875/879/883/887全部关闭，旧816工具绑定失效单独保留限制、原旧服务已退出，用户页面未操作。无UI源码修改，复用8d已构建且逐资源核对的candidate-ui/main-qZBc8w64.js，没有跑UI自动化。
+
+最终严格先stop只读observer，原68766/c113fe→aed16e实际0，6629真实事件；然后stop服务，原8399/fd387f→79882e实际0。114reader已全部EOF、失败0、成对auth/models副本退休、原两个来源完整bytes true。没有重复基线同时关两进程的私有编排错误，没有吞ECONNRESET或把原基线observer退出1改写为0。
+
+最终原件一次冻结：生产MessageStore 6会话/102Message，92张表原SQLite backup，740文件82161871B及Project Git身份/状态，0ac613/740af7实际0；a5959b实际0逐表全行、逐文件原bytes、完整重开消息及两原生下载保持。基线92表/42文件/5会话83消息与更早主DB、三Tool表、126完整业务消息/72更早历史、资源/记忆/下载和两个control DB完整原保护保持。完整Provider请求、原SSE、原DB、原全消息、全部业务资料与571059B外部规范全文仅私存。
+
+本轮还保留两次真实ArtifactReferenceResolutionError：调度器使用非本Session已持久读取的read/locator引用，随后重新搜索/读取本Session事实后恢复并完成；未以最后错误状态认定产品根因。这不属于调度/队列/唤醒/终态异常，没有更改Artifact权威或放松校验；可作为下批上下文/工具合同调查线索，证据不足不先补丁。包MCP和失败/恢复分支本轮以聚焦正向生产接口合同验证，实际模型业务只覆盖默认Browser，不假称所有角色/包均做过真实E2E（End-to-End，端到端）。
+
+交付文件限既定身份producer/进度、既有Browser能力声明/描述、4个正向后端测试文件、当前04/07架构、Recall记录、3条本批索引及原字节证据。没有改UI、SDK、schema、processor、版本或发布流程。证据ZIP17成员1358061原字节/ZIP1012446B，加两张直接原图；每个成员直接与私有原件完整字节比较。基线启动器/observer原失败回执与最终正常闭合同时披露。提交后按用户授权执行fresh fetch普通upstream merge、完整pending ownership审查、正常hook push原进程实际0及独立remote0/0/index/原件保护；实际提交与推送身份由后续私有原始回执记录，不在尚未推送时预称已交付。

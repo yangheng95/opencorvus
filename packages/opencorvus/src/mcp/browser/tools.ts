@@ -1103,11 +1103,11 @@ export const registerTools = (server: McpServer, options: BrowserMcpToolOptions)
     "observe",
     {
       description:
-        "一次性获取当前页面的可判定状态：URL、title、viewport、可见 DOM 摘要、截图和页面诊断。用于 OpenCorvus 在执行动作前后形成证据。",
+        "获取当前页面的 URL、title、viewport、有界 DOM 概览、当前视口截图和页面诊断。DOM 概览是整页渲染文本与交互元素的有界摘要，不是正文全文，也不随滚动分页。指定元素的完整文字由 get_text 读取。",
       inputSchema: {
         sessionId: z.string(),
         includeScreenshot: z.boolean().optional().describe("是否包含当前视口截图，默认 true。"),
-        includeDom: z.boolean().optional().describe("是否包含可见文本和交互元素摘要，默认 true。"),
+        includeDom: z.boolean().optional().describe("是否包含有界的整页文本和交互元素概览，默认 true；不提供正文全文或滚动分页。"),
         includeDiagnostics: z.boolean().optional().describe("是否包含累计页面错误证据，默认 true。"),
       },
       outputSchema: {
@@ -1127,7 +1127,7 @@ export const registerTools = (server: McpServer, options: BrowserMcpToolOptions)
           .object({
             title: z.string(),
             readyState: z.string(),
-            visibleText: z.string(),
+            visibleText: z.string().describe("有界的整页渲染文本摘要，不是滚动后的视口正文或元素全文。"),
             interactive: z.array(z.unknown()),
           })
           .optional(),
@@ -1754,7 +1754,7 @@ export const registerTools = (server: McpServer, options: BrowserMcpToolOptions)
     "get_text",
     {
       description:
-        "获取元素文字内容。all=false（默认）返回第一个匹配元素的 text；all=true 返回所有匹配元素的 texts 数组。元素不存在时立即返回错误，不等待。",
+        "读取 CSS selector 匹配元素的完整 textContent，不使用 observe 的有界概览。all=false（默认）返回第一个匹配元素的 text；all=true 按文档顺序返回所有匹配元素的 texts 数组。元素不存在时立即返回错误，不等待。",
       inputSchema: {
         sessionId: z.string(),
         selector: z.string(),

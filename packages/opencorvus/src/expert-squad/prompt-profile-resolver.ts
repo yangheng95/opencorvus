@@ -25,6 +25,7 @@ import { Project } from "@/project/project"
 import { Skill } from "@/skill/skill"
 import { defaultSkillNameFromRef } from "@/skill/default-skill-ref"
 import { Truncate } from "@/tool/truncation"
+import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
 import { MCP } from "@/mcp"
 import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
 import { bindBrowserMcpPermissionKey, browserMcpToolKey } from "@/mcp/browser/permission-plan"
@@ -2072,9 +2073,8 @@ export namespace PromptProfileResolver {
             output: truncated.content,
             metadata: {
               ...materialized.metadata,
-              package_mcp_tool_ref: input.prepared.ref,
+              ...projectedMcpToolMetadata(input.binding),
               expert_squad_id: input.packageID,
-              provider_tool_name: input.providerName,
               source_path: input.prepared.declaration.snapshot.source,
               truncated: truncated.truncated,
               ...(truncated.truncated ? { outputPath: truncated.outputPath } : {}),
@@ -2150,9 +2150,8 @@ export namespace PromptProfileResolver {
             output: truncated.content,
             metadata: {
               ...materialized.metadata,
-              default_mcp_tool_ref: input.ref,
+              ...projectedMcpToolMetadata(input.binding),
               default_mcp_server: serverName,
-              provider_tool_name: input.providerName,
               truncated: truncated.truncated,
               ...(truncated.truncated ? { outputPath: truncated.outputPath } : {}),
             },

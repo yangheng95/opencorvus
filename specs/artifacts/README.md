@@ -2373,3 +2373,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实业务任务成果证据](2026-12-02-task-business-artifact-handoff/README.md)
 - [MCP工具执行显示证据](2026-12-02-mcp-tool-display-identity/README.md)
 - [工具内容工具栏阅读证据](2026-12-02-tool-payload-toolbar-reading/README.md)
+- [MCP身份与正文读取证据](2026-12-02-mcp-execution-identity/README.md)

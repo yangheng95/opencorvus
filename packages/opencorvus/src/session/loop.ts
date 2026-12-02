@@ -69,6 +69,7 @@ import {
 import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
 import { assertNativeTaskToolBinding, nativeTaskToolBindingOf } from "@/tool/native-task-tool-binding"
 import { bindProjectedTaskToolRuntime, projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
+import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 import { skillLoaderAvailable } from "@/skill/eligibility"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
@@ -5752,6 +5753,18 @@ export namespace SessionLoop {
         const normalizedInput = normalizeToolInput(args)
         const toolInput = normalizedInput.ok ? normalizedInput.value : {}
         const toolPart = await ctx.ensureToolPart(toolCallID, name, toolInput)
+        const mcpMetadata = projectedBinding && projectedMcpToolMetadata(projectedBinding)
+        if (mcpMetadata) {
+          await Session.appendToolProgress({
+            sessionID: ctx.sessionID,
+            messageID: toolPart.messageID,
+            partID: toolPart.id,
+            metadata: {
+              ...("metadata" in toolPart.state ? toolPart.state.metadata : undefined),
+              ...mcpMetadata,
+            },
+          })
+        }
         const invocationIdentity = {
           projectID: Instance.project.id,
           sessionID: ctx.sessionID,

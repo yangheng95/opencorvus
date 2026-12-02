@@ -1276,6 +1276,11 @@ Harness 中精确的 `default/mcp/computer/tool/*` refs 投影同一组平台工
 公开命令列表在请求租约内结算所有本地与 MCP 提示模板后发布字符串。单条命令执行按需等待同一提示解析，
 模板读取错误由当前请求所有者结算。
 
+第一方预置 Browser 角色通过当前能力声明同时获得有界 `observe` 与只读 `get_text`。
+`observe` 的 DOM 概览是有界整页摘要；完整元素文字使用既有 `get_text` selector/all 合同，
+不把滚动或锚点导航等同于摘要分页。新 Task 以实际包 revision 绑定这份声明；历史执行保留原投影。
+Browser MCP 的显式导入替换集合包含同一 `get_text` 读取能力，授权仍由既有 Browser owner 校验。
+
 Conversation capability catalog 由唯一 `mcp-config` owner 一次发布 configured server 与当前精确投影的
 MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用
 `next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。显式 assignment

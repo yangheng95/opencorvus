@@ -16,6 +16,7 @@ import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { SessionProcessor } from "../../src/session/processor"
+import { MessageStore } from "../../src/session/message-store"
 import { SessionRuntimeContractStore } from "../../src/session/runtime-contract"
 import { createRuntimeToolOwner } from "../../src/session/runtime-tool-owner"
 import { EngineService } from "../../src/task-api"
@@ -281,6 +282,27 @@ test("a real projected scheduler receipt and extras leaf reject the same post-re
         })
         expect(receiptError).toBeInstanceOf(StaleCatalogOccurrenceError)
         expect(invocationError).toBeInstanceOf(StaleCatalogOccurrenceError)
+        const identity = { default_mcp_tool_ref: defaultRef, provider_tool_name: providerName }
+        const running = (await MessageStore.parts(assistant.id)).find((part) => part.type === "tool" && part.callID === "call_projected_mcp_stale")
+        expect(running).toMatchObject({
+          tool: providerName,
+          state: { status: "running", input: { value: "stale" }, metadata: identity },
+        })
+        if (!(invocationError instanceof StaleCatalogOccurrenceError)) throw new Error("Expected the real stale catalog failure")
+        await processor.failRecoveredToolPart("call_projected_mcp_stale", {
+          kind: "tool-execution",
+          name: invocationError.name,
+          message: invocationError.message,
+          classification: "tool-execution",
+          originSite: "projected-mcp-identity-contract",
+          data: { mismatches: invocationError.mismatches },
+        })
+        const failed = (await MessageStore.parts(assistant.id)).find((part) => part.id === running?.id)
+        expect(failed).toMatchObject({
+          tool: providerName,
+          callID: "call_projected_mcp_stale",
+          state: { status: "error", input: { value: "stale" }, metadata: identity, failure: { name: invocationError.name } },
+        })
       } finally {
         if (contractInstalled) await SessionRuntimeContractStore.dispose(session.id)
         else await owner.close()

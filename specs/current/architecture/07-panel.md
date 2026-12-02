@@ -4626,7 +4626,10 @@ uses its validated producer-owned readType to distinguish directory name/icon
 from file reading; request paths do not establish the resource type.
 Projected default and package MCP results expose their producer-owned canonical
 reference as a bounded Tool identity in both full and deferred transport. The
-shared presentation reads that reference for a localized MCP action label;
+exact invocation records that same immutable binding as durable Tool progress
+after its request exists. Running and failed reads, including reopened history,
+use the current progress/outcome projection; completed results use their outcome.
+The shared presentation reads that reference for a localized MCP action label;
 compiled Provider names and complete results remain in the original disclosure.
 A record without that identity keeps its actual wire name rather than guessing
 from the compiled alias. This does not add identity to input drafts or executions

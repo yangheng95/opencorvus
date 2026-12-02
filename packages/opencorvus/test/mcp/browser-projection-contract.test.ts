@@ -24,7 +24,7 @@ describe("Browser MCP projection contract", () => {
           directory: project.path,
           fn: async () => {
           const profileID = "browser-projection-contract"
-          const browserToolRefs = BrowserMCPBuiltin.ImportableToolRefs.slice(0, 2)
+          const browserToolRefs = ["default/mcp/browser/tool/get_text", "default/mcp/browser/tool/help"]
           await ExpertSquadConversationAuthoring.author({
             projectDirectory: project.path,
             installationScope: "project",
@@ -126,6 +126,27 @@ describe("Browser MCP projection contract", () => {
                 permission: `browser_${ref.split("/").at(-1)}`,
               })),
             )
+            const textDefinition = await MCP.scopedToolInfo({
+              key: PromptProfileResolver.defaultMcpToolProviderName("default/mcp/browser/tool/get_text"),
+              mcp: BrowserMCPBuiltin.localConfig(),
+              cwd: project.path,
+              connectionOwner: owner,
+              connectionIdentity: "default/mcp/browser",
+              processAuthority: MCP.taskProcessAuthority(taskID, project.path),
+              toolName: "get_text",
+            })
+            expect(textDefinition).toMatchObject({
+              name: "get_text",
+              inputSchema: {
+                type: "object",
+                properties: { sessionId: { type: "string" }, selector: { type: "string" }, all: { type: "boolean" } },
+                required: expect.arrayContaining(["sessionId", "selector"]),
+              },
+              outputSchema: {
+                type: "object",
+                properties: { text: { type: "string" }, texts: { type: "array", items: { type: "string" } } },
+              },
+            })
           } finally {
             await owner.close()
           }

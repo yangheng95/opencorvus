@@ -35,6 +35,7 @@ export namespace BrowserMCPBuiltin {
     "diagnostics_get",
     "screenshot",
     "observe",
+    "get_text",
     "click",
     "hover",
     "type",
