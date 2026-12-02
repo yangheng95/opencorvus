@@ -1,0 +1,99 @@
+{
+  "purpose": "Bounded actual health observation; no root-cause claim or product connection change",
+  "members": [
+    {
+      "name": "browser-warnings-final.json",
+      "bytes": 2
+    },
+    {
+      "name": "browser-warnings.json",
+      "bytes": 2
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 355
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 961
+    },
+    {
+      "name": "english-online.jpg",
+      "bytes": 167625
+    },
+    {
+      "name": "event-loop-lags.json",
+      "bytes": 388
+    },
+    {
+      "name": "expanded-online.jpg",
+      "bytes": 110235
+    },
+    {
+      "name": "final-online.jpg",
+      "bytes": 163006
+    },
+    {
+      "name": "health-request-records.json",
+      "bytes": 139703
+    },
+    {
+      "name": "health-samples.json",
+      "bytes": 133808
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 5096
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 198
+    },
+    {
+      "name": "native/跨180°观测站｜合成坐标核对 (2).geojson",
+      "bytes": 1394
+    },
+    {
+      "name": "observation-facts.json",
+      "bytes": 1289
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 204
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 82
+    },
+    {
+      "name": "pan-download-online.jpg",
+      "bytes": 106924
+    },
+    {
+      "name": "probe-health.py",
+      "bytes": 1092
+    },
+    {
+      "name": "probe-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "probe-start.json",
+      "bytes": 129
+    }
+  ],
+  "originalMemberBytes": 832635,
+  "excludes": [
+    "credentials",
+    "model catalog",
+    "databases",
+    "complete private request log",
+    "full production messages",
+    "unrelated downloads"
+  ],
+  "visualAcceptance": "Four native screenshots personally inspected; no UI automation tests"
+}
