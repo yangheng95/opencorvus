@@ -1,0 +1,17 @@
+{
+  "source": "763244299e7f4f14c58894c67e6e9aad5af24271",
+  "executable": ".scratch/release-0.1.59/published-cli/extracted/opencorvus.exe",
+  "root": "opencorvus-release59-IqQfQa",
+  "startedAt": "2026-12-02T20:23:12.494Z",
+  "deadlineAt": "2026-12-02T20:28:12.494Z",
+  "credentialsTransferred": false,
+  "manualReview": "Bundled settings changelog; no message sent or goal started; request transport not instrumented",
+  "version": "0.1.59",
+  "url": "http://127.0.0.1:64063",
+  "publicShutdown": {
+    "status": 200
+  },
+  "closedAt": "2026-12-02T20:27:42.617Z",
+  "processAndPipesSettled": true,
+  "ownedTemporaryRootRetired": true
+}

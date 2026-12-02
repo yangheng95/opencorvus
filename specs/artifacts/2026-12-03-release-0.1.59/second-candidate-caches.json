@@ -1,0 +1,28 @@
+{
+  "source": "763244299e7f4f14c58894c67e6e9aad5af24271",
+  "observedAt": "2026-12-02T19:48:26.199562+00:00",
+  "phase": "Second-candidate preparation cache resource snapshot; exact observation timestamp retained",
+  "cacheRecords": {
+    "intelRust": [
+      {
+        "createdAt": "2026-11-29T17:59:09.503585Z",
+        "id": 11279037174,
+        "key": "v0-rust-build-Darwin-x64-61d95267-e83e704d",
+        "lastAccessedAt": "2026-12-01T21:14:11.341849Z",
+        "ref": "refs/heads/main",
+        "sizeInBytes": 417830267
+      }
+    ],
+    "macOSBun": [
+      {
+        "createdAt": "2026-12-02T19:20:19.201936Z",
+        "id": 11467824706,
+        "key": "macOS-bun-15f5f19061da596c8fe687e2830efa746d535f3dc110b532066642e5e9f0efee",
+        "lastAccessedAt": "2026-12-02T19:47:46.446036Z",
+        "ref": "refs/heads/main",
+        "sizeInBytes": 497410439
+      }
+    ]
+  },
+  "scope": "Actual pre-existing dependency cache resources; current native hit and toolchain qualification must still be observed. Cargo workspace-only version changes are excluded by the upstream cache identity implementation."
+}

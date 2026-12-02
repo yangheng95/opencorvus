@@ -1,0 +1,25 @@
+{
+  "verifiedAt": "2026-12-02T20:27:10.476956+00:00",
+  "source": "763244299e7f4f14c58894c67e6e9aad5af24271",
+  "version": "0.1.59",
+  "publishedAsset": "opencorvus-windows-x64-baseline.tar.gz",
+  "screenshots": [
+    "published-settings-en-end.jpg",
+    "published-settings-en-middle.jpg",
+    "published-settings-en-top.jpg",
+    "published-settings-zh-middle.jpg",
+    "published-settings-zh-top.jpg",
+    "website-en-full.jpg",
+    "website-en-top.jpg",
+    "website-zh-full.jpg",
+    "website-zh-top.jpg"
+  ],
+  "settingsReview": "Actually downloaded immutable public package, empty isolated server and owned background IAB tab. Opened Settings / Release notes; viewed English top, middle and end images, then selected Simplified Chinese in Appearance and viewed Chinese top and middle/end. Current version/date, 3 additions, 4 changes, 10 fixes and 5 limitations were visible with localized navigation and website links. Finished in Chinese.",
+  "websiteReview": "Actual published English and Chinese version detail pages. Viewed both top and full-page images; date, all four sections, readable wrapping, headings, navigation and language links were visually reviewed. Followed the visible Chinese language link and finished there.",
+  "urls": [
+    "https://opencorvus.com/changelog/0.1.59/",
+    "https://opencorvus.com/zh-cn/changelog/0.1.59/"
+  ],
+  "browserCleanup": "Both owned tabs closed; IAB tab inventory returned empty after each review.",
+  "limits": "Manual changelog review, not all-product visual regression or installer-shell interaction. No UI automated tests, DOM assertions or pixel baselines. No message or goal was submitted, no credentials transferred; model request transport was not instrumented."
+}

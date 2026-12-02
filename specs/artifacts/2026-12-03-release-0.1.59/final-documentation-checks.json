@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.093,
+      "log": "final-evidence-docs.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.195,
+      "log": "final-evidence-architecture.log"
+    }
+  ],
+  "scope": "Final evidence and record validation; not a rerun of product qualification"
+}

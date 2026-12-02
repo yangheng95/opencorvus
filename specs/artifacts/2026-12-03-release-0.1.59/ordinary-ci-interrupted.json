@@ -1,0 +1,82 @@
+{
+  "runID": 46955814352,
+  "source": "763244299e7f4f14c58894c67e6e9aad5af24271",
+  "status": "completed",
+  "conclusion": "cancelled",
+  "updatedAt": "2026-12-02T20:14:46Z",
+  "jobs": [
+    {
+      "id": 143729666781,
+      "name": "changes",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-02T19:46:39Z",
+      "completed_at": "2026-12-02T19:52:45Z"
+    },
+    {
+      "id": 143729669645,
+      "name": "dependency review",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-02T19:46:37Z",
+      "completed_at": "2026-12-02T19:46:37Z"
+    },
+    {
+      "id": 143733950549,
+      "name": "verify",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-02T19:52:48Z",
+      "completed_at": "2026-12-02T19:58:10Z"
+    },
+    {
+      "id": 143733950723,
+      "name": "dependency audit",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-02T19:52:48Z",
+      "completed_at": "2026-12-02T19:54:21Z"
+    },
+    {
+      "id": 143737719314,
+      "name": "service tests",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-02T19:58:13Z",
+      "completed_at": "2026-12-02T20:01:27Z"
+    },
+    {
+      "id": 143737720372,
+      "name": "unit (linux)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-02T19:58:30Z",
+      "completed_at": "2026-12-02T20:14:34Z"
+    },
+    {
+      "id": 143737720968,
+      "name": "unit (macos)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-02T19:58:33Z",
+      "completed_at": "2026-12-02T20:14:38Z"
+    },
+    {
+      "id": 143737721297,
+      "name": "unit (windows)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-02T19:58:25Z",
+      "completed_at": "2026-12-02T20:14:32Z"
+    },
+    {
+      "id": 143749093719,
+      "name": "CI passed",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-02T20:14:41Z",
+      "completed_at": "2026-12-02T20:14:45Z"
+    }
+  ],
+  "scope": "Audit, verify and service checks passed. Three unit-test jobs were cancelled; the aggregate failed. This is not a complete three-platform ordinary CI pass. The exact cancellation initiator was not independently established."
+}
