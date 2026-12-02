@@ -1840,6 +1840,11 @@ Text file-preview artifacts use that same content-sized layout for the File
 frame's direct ResourceTextPreview child while inline. Short original files use
 their natural height and long files retain the same bounded inner scroller;
 workspace expansion exits this sizing, retaining the original mounted editor.
+Notebook code cells share this content-sized layout while inline and expanded.
+Short saved code uses its natural height; long code uses the same bounded
+CodeMirror scroller. The notebook body owns scrolling across cells and outputs,
+while each mounted editor retains its native query, cursor and code scrolling.
+No per-cell fixed minimum or parallel height measurement is retained.
 CodeArtifact exposes explicit Find and Go to line actions through the existing
 CodeEditor's navigation-ready handle. The same mounted editor owns the native
 query, line prompt, focus and cursor in both published and resource-inspector

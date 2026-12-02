@@ -5403,3 +5403,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [图表键盘导出真实文件验收](records/2026-12/2026-12-03-chart-keyboard-export.md)
 - [真实项目依赖调查与网络阅读](records/2026-12/2026-12-03-project-network-navigation.md)
 - [网络图画布尺寸与自动适配意图](records/2026-12/2026-12-03-network-viewport-fitting.md)
+- [CI分析笔记本与可编辑脚本真实交接](records/2026-12/2026-12-03-ci-notebook-handoff.md)

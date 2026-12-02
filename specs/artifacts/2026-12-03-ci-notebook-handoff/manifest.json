@@ -1,0 +1,235 @@
+{
+  "purpose": "Real CI Notebook/Code handoff and content-sized saved-code cells",
+  "members": [
+    {
+      "name": "business-analysis-command.json",
+      "bytes": 885
+    },
+    {
+      "name": "business-code-edited-reopened.jpg",
+      "bytes": 158110
+    },
+    {
+      "name": "business-code-edited.jpg",
+      "bytes": 158088
+    },
+    {
+      "name": "business-code-english.jpg",
+      "bytes": 159535
+    },
+    {
+      "name": "business-code-export-original.json",
+      "bytes": 3461
+    },
+    {
+      "name": "business-code-input-original.json",
+      "bytes": 3564
+    },
+    {
+      "name": "business-code-persisted-original.json",
+      "bytes": 3564
+    },
+    {
+      "name": "business-data-check-join.json",
+      "bytes": 118
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 2506
+    },
+    {
+      "name": "business-native-downloads.json",
+      "bytes": 426
+    },
+    {
+      "name": "business-notebook-english-stdout.jpg",
+      "bytes": 115139
+    },
+    {
+      "name": "business-notebook-english.jpg",
+      "bytes": 126358
+    },
+    {
+      "name": "business-notebook-export-original.json",
+      "bytes": 9583
+    },
+    {
+      "name": "business-notebook-input-original.json",
+      "bytes": 8582
+    },
+    {
+      "name": "business-notebook-output.jpg",
+      "bytes": 125009
+    },
+    {
+      "name": "business-notebook-persisted-original.json",
+      "bytes": 8582
+    },
+    {
+      "name": "business-notebook-source-search.jpg",
+      "bytes": 170615
+    },
+    {
+      "name": "business-notebook-top.jpg",
+      "bytes": 158844
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 131
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 569
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1724
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1288
+    },
+    {
+      "name": "business-started.jpg",
+      "bytes": 94902
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-code-workspace.jpg",
+      "bytes": 173355
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 315
+    },
+    {
+      "name": "candidate-notebook-110-command.jpg",
+      "bytes": 136096
+    },
+    {
+      "name": "candidate-notebook-110-output.jpg",
+      "bytes": 119658
+    },
+    {
+      "name": "candidate-notebook-110.jpg",
+      "bytes": 162806
+    },
+    {
+      "name": "candidate-notebook-english-110.jpg",
+      "bytes": 140278
+    },
+    {
+      "name": "candidate-notebook-inline.jpg",
+      "bytes": 151671
+    },
+    {
+      "name": "candidate-notebook-source-end.jpg",
+      "bytes": 135128
+    },
+    {
+      "name": "candidate-notebook-source-height.jpg",
+      "bytes": 151572
+    },
+    {
+      "name": "candidate-notebook-source-search-first-frame.jpg",
+      "bytes": 153265
+    },
+    {
+      "name": "candidate-notebook-source-search.jpg",
+      "bytes": 158295
+    },
+    {
+      "name": "candidate-notebook-top.jpg",
+      "bytes": 173474
+    },
+    {
+      "name": "candidate-publication-facts.json",
+      "bytes": 299
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 58
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 965
+    },
+    {
+      "name": "expected-data.json",
+      "bytes": 537
+    },
+    {
+      "name": "inputs/ci-runs.csv",
+      "bytes": 606
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1425
+    },
+    {
+      "name": "native/CI耗时分析｜可复核笔记本 (1).ipynb",
+      "bytes": 8842
+    },
+    {
+      "name": "native/CI耗时分析｜可复核笔记本.ipynb",
+      "bytes": 8842
+    },
+    {
+      "name": "native/analyze_ci (1).py",
+      "bytes": 3200
+    },
+    {
+      "name": "native/analyze_ci (2).py",
+      "bytes": 3199
+    },
+    {
+      "name": "native/analyze_ci.py",
+      "bytes": 3199
+    },
+    {
+      "name": "nbformat-install.log",
+      "bytes": 2467
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 582
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "product.diff",
+      "bytes": 3536
+    },
+    {
+      "name": "provider-checks-public.json",
+      "bytes": 3545
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 239
+    }
+  ],
+  "originalMemberBytes": 3064733,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native desktop screenshots personally inspected, no UI automated tests"
+}
