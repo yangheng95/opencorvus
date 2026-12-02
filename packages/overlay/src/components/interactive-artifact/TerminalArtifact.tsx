@@ -76,6 +76,19 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
     search?.findPrevious(query(), searchOptions())
   }
 
+  const refreshSearch = () => {
+    if (!query()) return
+    search?.clearDecorations()
+    search?.findNext(query(), searchOptions(true))
+  }
+
+  const fitTerminal = () => {
+    if (!terminal || !fit) return
+    const { cols, rows } = terminal
+    fit.fit()
+    if (terminal.cols !== cols || terminal.rows !== rows) refreshSearch()
+  }
+
   const applyTheme = () => {
     if (!terminal || !host) return
     const style = getComputedStyle(host)
@@ -85,10 +98,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
       foreground: style.getPropertyValue("--text").trim() || "#242424",
       selectionBackground: style.getPropertyValue("--accent").trim() || "#2f7ed8",
     }
-    if (query()) {
-      search?.clearDecorations()
-      search?.findNext(query(), searchOptions(true))
-    }
+    refreshSearch()
   }
 
   onMount(() => {
@@ -112,11 +122,14 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
     terminal.open(host)
     applyTheme()
     stopThemeObserver = observeAppliedTheme(applyTheme)
-    terminal.write(props.payload.output)
-    fit.fit()
-    resizeObserver = new ResizeObserver(() => fit?.fit())
+    terminal.write(props.payload.output, () => {
+      if (!terminal || !host) return
+      refreshSearch()
+      host.dataset.ready = "true"
+    })
+    fitTerminal()
+    resizeObserver = new ResizeObserver(fitTerminal)
     resizeObserver.observe(host)
-    host.dataset.ready = "true"
   })
 
   onCleanup(() => {

@@ -1,0 +1,248 @@
+{
+  "purpose": "Actual native resize event investigation and visible terminal search repair; human screenshot review only",
+  "members": [
+    {
+      "name": "baseline-after-resize-copy.txt",
+      "bytes": 0
+    },
+    {
+      "name": "baseline-expanded-active-search.jpg",
+      "bytes": 277945
+    },
+    {
+      "name": "baseline-inline-input.jpg",
+      "bytes": 244466
+    },
+    {
+      "name": "baseline-persisted-payload.json",
+      "bytes": 15735
+    },
+    {
+      "name": "baseline-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 987
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-collapsed-search.jpg",
+      "bytes": 242528
+    },
+    {
+      "name": "candidate-english-dark.jpg",
+      "bytes": 250668
+    },
+    {
+      "name": "candidate-english-zero.jpg",
+      "bytes": 251107
+    },
+    {
+      "name": "candidate-expanded-first-input.jpg",
+      "bytes": 278836
+    },
+    {
+      "name": "candidate-expanded-search.jpg",
+      "bytes": 278046
+    },
+    {
+      "name": "candidate-next-second.jpg",
+      "bytes": 277284
+    },
+    {
+      "name": "candidate-persisted-payload.json",
+      "bytes": 15735
+    },
+    {
+      "name": "candidate-restored-final.jpg",
+      "bytes": 243005
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "candidate-view-join-unavailable.json",
+      "bytes": 295
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 990
+    },
+    {
+      "name": "candidate-zoom110.jpg",
+      "bytes": 251398
+    },
+    {
+      "name": "clipboard-tool-boundary.json",
+      "bytes": 315
+    },
+    {
+      "name": "confirmation-api-receipt.json",
+      "bytes": 16297
+    },
+    {
+      "name": "confirmation-checker-notes.json",
+      "bytes": 548
+    },
+    {
+      "name": "confirmation-expanded-search.jpg",
+      "bytes": 244621
+    },
+    {
+      "name": "confirmation-expanded-settled.jpg",
+      "bytes": 278045
+    },
+    {
+      "name": "confirmation-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "confirmation-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "confirmation-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "confirmation-view-runtime.json",
+      "bytes": 993
+    },
+    {
+      "name": "delivered-terminal.tsx",
+      "bytes": 6873
+    },
+    {
+      "name": "diagnostic-build-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "diagnostic-build-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "diagnostic-expanded-events.json",
+      "bytes": 44977
+    },
+    {
+      "name": "diagnostic-expanded.jpg",
+      "bytes": 277940
+    },
+    {
+      "name": "diagnostic-final-events.json",
+      "bytes": 44977
+    },
+    {
+      "name": "diagnostic-inline-events.json",
+      "bytes": 42256
+    },
+    {
+      "name": "diagnostic-persisted-payload.json",
+      "bytes": 15735
+    },
+    {
+      "name": "diagnostic-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "diagnostic-startup-events.json",
+      "bytes": 33822
+    },
+    {
+      "name": "diagnostic-terminal.tsx",
+      "bytes": 8029
+    },
+    {
+      "name": "diagnostic-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "diagnostic-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "diagnostic-view-runtime.json",
+      "bytes": 992
+    },
+    {
+      "name": "diagnostic-vite.mts",
+      "bytes": 717
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 4828
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 162
+    },
+    {
+      "name": "native-terminal.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "original-business/business-data-result.json",
+      "bytes": 314
+    },
+    {
+      "name": "original-business/business-publication-facts.json",
+      "bytes": 301
+    },
+    {
+      "name": "original-business/business-terminal-export-original.json",
+      "bytes": 13188
+    },
+    {
+      "name": "original-business/business-terminal-input-original.json",
+      "bytes": 15724
+    },
+    {
+      "name": "original-business/provider-checks-public.json",
+      "bytes": 2406
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 68915
+    },
+    {
+      "name": "production-data-result.json",
+      "bytes": 379
+    },
+    {
+      "name": "protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 297
+    },
+    {
+      "name": "verify-originals.py",
+      "bytes": 2167
+    }
+  ],
+  "originalMemberBytes": 3823900,
+  "zipBytes": 2457739,
+  "limits": "120-line synthetic original; native resize may reset a cleared match to first; no independent Windows clipboard acceptance; original candidate tool completion lost, persisted exit0 and fresh confirmation original join0 retained"
+}

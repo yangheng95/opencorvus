@@ -2404,3 +2404,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [桌面页面健康探测真实观测](2026-12-03-health-probe-observation/README.md)
 - [地图站点属性与键盘真实验收证据](2026-12-03-map-point-inspection/README.md)
 - [真实入库校验与终端双向复核证据](2026-12-03-receipt-terminal-search/README.md)
+- [终端原生重排查找定位修复证据](2026-12-03-terminal-search-lifecycle/README.md)

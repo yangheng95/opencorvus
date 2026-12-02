@@ -7089,6 +7089,12 @@ the active highlighted position, highlighted count and zero-match status into
 localized visible feedback; highlighted counts are not claimed as uncapped
 full-transcript totals. Clearing retains native selection/decorations cleanup,
 and disposal releases the result subscription with the terminal.
+When fitting changes terminal dimensions, the same native query is refreshed
+after fit returns, once native resize selection cleanup has finished. An
+existing native selection anchors that refresh; a cleared selection starts at
+the first match, which native search brings into view. There is no retained
+parallel selection or delayed application search. The immutable transcript's
+write completion refreshes an active query before marking the terminal ready.
 
 Model Context Protocol (MCP) Apps are created only when a real MCP tool declares
 one `ui://` resource. The Session processor materializes the artifact at
