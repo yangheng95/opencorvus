@@ -1,0 +1,376 @@
+{
+  "purpose": "Actual six-part GLB production, native loading failure and complete camera reset review; human screenshots only",
+  "members": [
+    {
+      "name": "actual-business/generate_assembly.py",
+      "bytes": 11416
+    },
+    {
+      "name": "actual-business/inputs/parts.csv",
+      "bytes": 327
+    },
+    {
+      "name": "actual-business/outputs/assembly-load-error.glb",
+      "bytes": 20
+    },
+    {
+      "name": "actual-business/outputs/assembly.glb",
+      "bytes": 3580
+    },
+    {
+      "name": "actual-business/outputs/assembly.verification.json",
+      "bytes": 4653
+    },
+    {
+      "name": "baseline-broken-model.jpg",
+      "bytes": 121973
+    },
+    {
+      "name": "baseline-broken-native.ax.txt",
+      "bytes": 19123
+    },
+    {
+      "name": "baseline-model-error-logs.json",
+      "bytes": 801
+    },
+    {
+      "name": "baseline-native-a11y.ax.txt",
+      "bytes": 15286
+    },
+    {
+      "name": "business-assembly-load-error.glb",
+      "bytes": 20
+    },
+    {
+      "name": "business-assembly.glb",
+      "bytes": 3580
+    },
+    {
+      "name": "business-frozen-facts.json",
+      "bytes": 10276
+    },
+    {
+      "name": "business-model-3d-error-export-original.json",
+      "bytes": 207
+    },
+    {
+      "name": "business-model-3d-error-input-original.json",
+      "bytes": 496
+    },
+    {
+      "name": "business-model-3d-error-persisted-original.json",
+      "bytes": 496
+    },
+    {
+      "name": "business-model-3d-export-original.json",
+      "bytes": 196
+    },
+    {
+      "name": "business-model-3d-input-original.json",
+      "bytes": 651
+    },
+    {
+      "name": "business-model-3d-persisted-original.json",
+      "bytes": 651
+    },
+    {
+      "name": "business-model-first.jpg",
+      "bytes": 143706
+    },
+    {
+      "name": "business-model-keyboard.jpg",
+      "bytes": 132824
+    },
+    {
+      "name": "business-native-sent.jpg",
+      "bytes": 83490
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 119
+    },
+    {
+      "name": "business-observer-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "business-observer.json",
+      "bytes": 27457
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 554
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 845
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1295
+    },
+    {
+      "name": "business-session-ids.json",
+      "bytes": 58
+    },
+    {
+      "name": "business-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "candidate-broken-expanded.jpg",
+      "bytes": 81446
+    },
+    {
+      "name": "candidate-broken-visible.jpg",
+      "bytes": 126108
+    },
+    {
+      "name": "candidate-chinese-keyboard.jpg",
+      "bytes": 93888
+    },
+    {
+      "name": "candidate-data-result.json",
+      "bytes": 525
+    },
+    {
+      "name": "candidate-isolation-failure.json",
+      "bytes": 453
+    },
+    {
+      "name": "candidate-model-3d-error-payload.json",
+      "bytes": 510
+    },
+    {
+      "name": "candidate-model-3d-payload.json",
+      "bytes": 666
+    },
+    {
+      "name": "candidate-native-review.ax.txt",
+      "bytes": 20309
+    },
+    {
+      "name": "candidate-reset-camera-settled.jpg",
+      "bytes": 98267
+    },
+    {
+      "name": "candidate-reset-camera.jpg",
+      "bytes": 98259
+    },
+    {
+      "name": "candidate-rotated-zoomed.jpg",
+      "bytes": 94963
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 2922
+    },
+    {
+      "name": "capture-business.ts",
+      "bytes": 2586
+    },
+    {
+      "name": "check-candidate-data.py",
+      "bytes": 1463
+    },
+    {
+      "name": "check-model-data-before-linear-color.py",
+      "bytes": 3104
+    },
+    {
+      "name": "check-model-data.py",
+      "bytes": 3175
+    },
+    {
+      "name": "checker-color-correction.json",
+      "bytes": 475
+    },
+    {
+      "name": "checks-first-join.json",
+      "bytes": 362
+    },
+    {
+      "name": "checks-intermediate-join.json",
+      "bytes": 333
+    },
+    {
+      "name": "diagnostic-request.md",
+      "bytes": 701
+    },
+    {
+      "name": "final-before-reset-data-result.json",
+      "bytes": 501
+    },
+    {
+      "name": "final-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "final-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "final-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "final-view-runtime.json",
+      "bytes": 2842
+    },
+    {
+      "name": "formatter-notes.json",
+      "bytes": 293
+    },
+    {
+      "name": "history-view-before-resource-projection.ts",
+      "bytes": 4947
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6980
+    },
+    {
+      "name": "model-data-result.json",
+      "bytes": 2969
+    },
+    {
+      "name": "model-source-result.json",
+      "bytes": 580
+    },
+    {
+      "name": "native-assembly-load-error.glb",
+      "bytes": 20
+    },
+    {
+      "name": "native-assembly.glb",
+      "bytes": 3580
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 273
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 74069
+    },
+    {
+      "name": "protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "protection-prefix.py",
+      "bytes": 1576
+    },
+    {
+      "name": "provider-checks-public.json",
+      "bytes": 3877
+    },
+    {
+      "name": "source-protection-result.json",
+      "bytes": 71407
+    },
+    {
+      "name": "typecheck-final.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-build-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "verified-build-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "verified-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 300
+    },
+    {
+      "name": "verified-english-dark-model.jpg",
+      "bytes": 101413
+    },
+    {
+      "name": "verified-english-error.jpg",
+      "bytes": 88808
+    },
+    {
+      "name": "verified-english-model.ax.txt",
+      "bytes": 20686
+    },
+    {
+      "name": "verified-final-native.ax.txt",
+      "bytes": 20185
+    },
+    {
+      "name": "verified-initial-model.jpg",
+      "bytes": 126055
+    },
+    {
+      "name": "verified-initial-settled.jpg",
+      "bytes": 93430
+    },
+    {
+      "name": "verified-model-logs.json",
+      "bytes": 801
+    },
+    {
+      "name": "verified-reset-camera.jpg",
+      "bytes": 93124
+    },
+    {
+      "name": "verified-restored-final.jpg",
+      "bytes": 121780
+    },
+    {
+      "name": "verified-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "verified-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "verified-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "verified-view-runtime.json",
+      "bytes": 2847
+    },
+    {
+      "name": "verified-zoomed-before-reset.jpg",
+      "bytes": 91511
+    },
+    {
+      "name": "verify-originals.py",
+      "bytes": 1870
+    },
+    {
+      "name": "verify-source-originals.py",
+      "bytes": 3038
+    }
+  ],
+  "originalMemberBytes": 2210599,
+  "zipBytes": 1351023,
+  "limits": "No native GPU context loss or network fault injected; no gesture pan, animation or poster acceptance; native generic Live announcements label remains a next-batch localization investigation"
+}

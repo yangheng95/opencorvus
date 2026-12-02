@@ -5,6 +5,7 @@ export function createModelViewer() {
 }
 
 export function configureModelViewer(element, options) {
+  const sourceChanged = element.src !== options.src
   element.src = options.src
   element.alt = options.alt
   element.poster = options.poster ?? ""
@@ -14,9 +15,21 @@ export function configureModelViewer(element, options) {
   element.cameraOrbit = options.cameraOrbit ?? "auto auto auto"
   element.animationName = options.animation
   element.autoplay = Boolean(options.animation)
+  return sourceChanged
+}
+
+export function clearModelViewerSource(element) {
+  element.src = null
+  element.poster = ""
+}
+
+export function setModelViewerAccessibility(element, translations) {
+  element.a11y = translations
 }
 
 export function resetModelViewerCamera(element, cameraOrbit) {
   element.cameraOrbit = cameraOrbit ?? "auto auto auto"
+  element.cameraTarget = "auto auto auto"
+  element.fieldOfView = "auto"
   element.jumpCameraToGoal()
 }

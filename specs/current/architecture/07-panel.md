@@ -7059,6 +7059,17 @@ describes the authored stream, not the execution outcome. Unnamed text retains
 its ordinary display identity; the renderer does not infer a stream or run code.
 Presentations may reference canonical slide images; 3D models and their
 optional posters are canonical attachments under the same validation.
+The single native model viewer reports loading until its actual load event,
+then ready; native loadfailure and WebGL context-loss events become visible,
+localized failure states. Resource transport errors remain owned by the resource
+reader. The host stays mounted through these states, and reset is available
+only for a ready model. Clearing a source clears the native property used to
+configure it. Downloads retain the canonical original even when rendering fails.
+Native interaction instructions and all twelve viewpoint announcements use the
+current locale through the viewer's a11y property; authored alt text is retained.
+Locale changes update that property without reconfiguring the model or camera.
+Reset restores the authored orbit together with the native automatic target and
+field of view, then jumps to those goals, so user zoom is reset with direction.
 JavaScript Object Notation (JSON) glTF models may contain only embedded
 `data:` resources, so model buffers, images, and extension data cannot create
 an indirect network path.

@@ -5412,3 +5412,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [地图站点属性与原生键盘查看](records/2026-12/2026-12-03-map-point-inspection.md)
 - [真实入库校验与终端双向复核](records/2026-12/2026-12-03-receipt-terminal-search.md)
 - [终端原生重排查找定位修复](records/2026-12/2026-12-03-terminal-search-lifecycle.md)
+- [真实装配模型与加载相机修复](records/2026-12/2026-12-03-model-assembly-business.md)
