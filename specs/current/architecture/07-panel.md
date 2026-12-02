@@ -575,6 +575,10 @@ may shrink below the manual 50% minimum; destination views retain the existing
 250% rendering maximum. An XYZ destination with zero or null zoom retains the
 actual current scale. Manual zoom switches back to its bounded numeric intent
 and retains the reading anchor. Fit page explicitly reveals the whole page.
+Within the shared reader, F3 or Ctrl/Meta+G repeats the existing PDF search;
+Shift reverses its direction. With an empty query these keys open the current
+find field. The reader owns these keys only while focus is inside its subtree,
+and the previous/next match buttons expose the same accessible shortcuts.
 
 Nonimage file chips open an existing Dialog for review before submission. The
 shared util/text-mime classifier serves both model text projection and review:

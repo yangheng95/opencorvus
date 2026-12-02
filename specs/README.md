@@ -5387,3 +5387,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [Work独立审阅技能加载修复](records/2026-12/2026-12-02-work-review-skill-access.md)
 - [正式Word业务简报原生表格与分页调查](records/2026-12/2026-12-02-native-document-business-handoff.md)
 - [DOCX预览多行说明段落流调查](records/2026-12/2026-12-02-office-document-paragraph-flow.md)
+- [PDF查找、键盘导航与阅读位置调查](records/2026-12/2026-12-02-pdf-reader-search-navigation.md)

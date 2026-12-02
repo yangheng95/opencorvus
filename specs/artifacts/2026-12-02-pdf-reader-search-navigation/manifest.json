@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "description": "Original personal native desktop evidence and isolated zero-model viewer/check receipts; no credentials, databases, complete transcripts, UI test assertions or screenshot baselines.",
+  "originalMemberBytes": 2361751,
+  "members": [
+    {
+      "name": "baseline-find-f3-first.jpg",
+      "bytes": 131238
+    },
+    {
+      "name": "baseline-find-f3-settled.jpg",
+      "bytes": 131238
+    },
+    {
+      "name": "baseline-find-next-button.jpg",
+      "bytes": 139002
+    },
+    {
+      "name": "baseline-find-rf004-next.jpg",
+      "bytes": 195766
+    },
+    {
+      "name": "baseline-find-rf004.jpg",
+      "bytes": 141084
+    },
+    {
+      "name": "baseline-keyboard-page1-complete.jpg",
+      "bytes": 134708
+    },
+    {
+      "name": "baseline-keyboard-page1.jpg",
+      "bytes": 93842
+    },
+    {
+      "name": "baseline-projection-cleanup.json",
+      "bytes": 574
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 81
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 6242
+    },
+    {
+      "name": "candidate-english-find.jpg",
+      "bytes": 133464
+    },
+    {
+      "name": "candidate-english-next-complete.jpg",
+      "bytes": 143153
+    },
+    {
+      "name": "candidate-english-next.jpg",
+      "bytes": 100489
+    },
+    {
+      "name": "candidate-f3-next-complete.jpg",
+      "bytes": 195719
+    },
+    {
+      "name": "candidate-f3-next.jpg",
+      "bytes": 97474
+    },
+    {
+      "name": "candidate-f3-open.jpg",
+      "bytes": 171366
+    },
+    {
+      "name": "candidate-pageup-complete.jpg",
+      "bytes": 134711
+    },
+    {
+      "name": "candidate-projection-cleanup.json",
+      "bytes": 574
+    },
+    {
+      "name": "candidate-search-first.jpg",
+      "bytes": 140909
+    },
+    {
+      "name": "candidate-shift-f3-previous.jpg",
+      "bytes": 140961
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 6246
+    },
+    {
+      "name": "checks-join.json",
+      "bytes": 257
+    },
+    {
+      "name": "checks-start.json",
+      "bytes": 137
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6139
+    },
+    {
+      "name": "i18n-check.log",
+      "bytes": 80
+    },
+    {
+      "name": "manual-visual-results.json",
+      "bytes": 1317
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 18329
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "ui-build.log",
+      "bytes": 96570
+    }
+  ]
+}

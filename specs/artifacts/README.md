@@ -2380,3 +2380,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Work独立审阅技能加载修复证据](2026-12-02-work-review-skill-access/README.md)
 - [PDF完整绘制与加载反馈修复证据](2026-12-02-native-document-business-handoff/README.md)
 - [Office HTML标准模式与正文行距修复证据](2026-12-02-office-document-paragraph-flow/README.md)
+- [PDF重复查找快捷键真实桌面证据](2026-12-02-pdf-reader-search-navigation/README.md)

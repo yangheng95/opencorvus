@@ -715,6 +715,14 @@ export function PdfPreview(props: {
             event.preventDefault()
             event.stopPropagation()
             openFind()
+          } else if (!event.altKey && (
+            (event.key === "F3" && !event.ctrlKey && !event.metaKey) ||
+            ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g")
+          )) {
+            event.preventDefault()
+            event.stopPropagation()
+            if (findQuery()) find(findQuery(), true, event.shiftKey)
+            else openFind()
           } else if (event.key === "Escape" && findOpen()) {
             event.preventDefault()
             event.stopPropagation()
@@ -925,8 +933,12 @@ export function PdfPreview(props: {
                 if (findQuery()) find(findQuery())
               }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+                title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}
+                aria-keyshortcuts="Shift+F3 Control+Shift+g Meta+Shift+g"
                 onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
               <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+                title={`${t("artifact.file.find_next")} (F3, Ctrl/Cmd+G)`}
+                aria-keyshortcuts="F3 Control+g Meta+g"
                 onClick={() => find(findQuery(), true)}>{t("artifact.file.find_next")}</Button>
               <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
               <Button variant="ghost" size="sm" tone="neutral" onClick={closeFind}>{t("artifact.file.find_close")}</Button>
