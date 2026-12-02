@@ -1221,6 +1221,9 @@ project URL、`sha`、`mime`、`size` 和实际可读 bytes。
 具名 receipt。显式下载动作使用同一附件 GET 的 `download` 查询传递
 调用者文件名，强制 attachment 响应并读取同一已验证原字节；规范 source URL
 及 `/reference` 不变。动作与图片 variant 不能合用，返回明确 400 输入错误。
+公共附件 GET 对允许内联的文本媒体补全缺失的 HTTP `charset`，复用
+`util/text-decoding` 的原 BOM/UTF-8 默认；已有声明及其他媒体参数原样保留。
+规范发布 `mime`、`/reference` 和完整原字节不改写，命名下载复用同一响应规则。
 Read 读取规范附件时沿用其完整首发 `mime`；大小写与参数只在现有
 `baseMediaType` 分类时归一，不按物理后缀重新声明。Office、显式原件快照及
 图片/PDF 读取共用当前执行项目的唯一 AttachmentStore writer 和已授权文件读取；

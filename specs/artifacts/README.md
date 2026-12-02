@@ -2370,3 +2370,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 
 - [启动页、Goal 与模型目录刷新](2026-10-22-startup-model-refresh/README.md)：真实目录刷新、草稿预算与中英文视觉复核。
 - [真实任务控制与取消显示证据](2026-12-02-task-business-handoff/README.md)
+- [真实业务任务成果证据](2026-12-02-task-business-artifact-handoff/README.md)

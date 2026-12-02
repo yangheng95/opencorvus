@@ -27,7 +27,13 @@ test("canonical original responses use their published media and download policy
           { filename: "pixels.svg", mime: "Image/PNG", bytes: png, type: "Image/PNG", disposition: "inline" },
           { filename: "note.png", mime: "text/plain; charset=utf-8", bytes: Buffer.from("原件文本\n"), type: "text/plain; charset=utf-8", disposition: "inline" },
           { filename: "latin.pdf", mime: "text/plain; charset=iso-8859-1", bytes: Buffer.from("Caf\xe9", "latin1"), type: "text/plain; charset=iso-8859-1", disposition: "inline" },
-          { filename: "plain.mp3", mime: "text/plain", bytes: Buffer.from("plain"), type: "text/plain", disposition: "inline" },
+          { filename: "plain.mp3", mime: "text/plain", bytes: Buffer.from("plain"), type: "text/plain; charset=utf-8", disposition: "inline" },
+          { filename: "报告.md", mime: "text/markdown", bytes: Buffer.from("# 原始中文报告🙂\r\n"), type: "text/markdown; charset=utf-8", disposition: "inline" },
+          { filename: "清单.csv", mime: "text/csv; header=present", bytes: Buffer.from("名称,数量\r\n零依赖包,0\r\n"), type: "text/csv; header=present; charset=utf-8", disposition: "inline" },
+          { filename: "unicode.txt", mime: "text/plain", bytes: Buffer.from("\ufeff中文原件\n", "utf16le"), type: "text/plain; charset=utf-16le", disposition: "inline" },
+          { filename: "be.md", mime: "text/markdown; variant=CommonMark", bytes: Buffer.from([0xfe, 0xff, 0x4e, 0x2d, 0x65, 0x87]), type: "text/markdown; variant=CommonMark; charset=utf-16be", disposition: "inline" },
+          { filename: "declared.txt", mime: 'Text/Plain; Charset="windows-1252"; note="charset=literal"', bytes: Buffer.from("Caf\xe9!", "latin1"), type: 'Text/Plain; Charset="windows-1252"; note="charset=literal"', disposition: "inline" },
+          { filename: "explicit.txt", mime: 'text/plain; charset=""', bytes: Buffer.from("Explicit declaration"), type: 'text/plain; charset=""', disposition: "inline" },
           { filename: "empty.mp4", mime: "text/plain; charset=utf-8", bytes: Buffer.alloc(0), type: "text/plain; charset=utf-8", disposition: "inline" },
           { filename: "vector.png", mime: "Image/SVG+XML; charset=utf-8", bytes: svg, type: "application/octet-stream", disposition: "attachment" },
           { filename: "document.jpg", mime: office + "; version=1", bytes: Buffer.from("Office transport contract"), type: office + "; version=1", disposition: "attachment" },
@@ -64,6 +70,17 @@ test("canonical original responses use their published media and download policy
               cache: "public, max-age=31536000, immutable", sniff: "nosniff", bytes: input.bytes,
             })
           }
+          if (input.type.startsWith("text/")) {
+            const named = new URL(reference.url, server.url)
+            named.searchParams.set("download", input.filename)
+            const response = await fetch(named)
+            expect({ status: response.status, type: response.headers.get("content-type"),
+              disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
+              .toEqual({ status: 200, type: input.type,
+                disposition: `attachment; filename*=UTF-8''${encodeURIComponent(input.filename)}`, bytes: input.bytes })
+          }
+          const published = await fetch(new URL(`${reference.url}/reference`, server.url))
+          expect(await published.json()).toEqual(reference)
         }
       } finally {
         await server.stop(true)

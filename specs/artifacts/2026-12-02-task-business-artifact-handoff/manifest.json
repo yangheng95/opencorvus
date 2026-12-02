@@ -1,0 +1,171 @@
+{
+  "kind": "complete selected original evidence; no regenerated hashes used as acceptance",
+  "members": [
+    {
+      "name": "facts/business-data-check.json",
+      "bytes": 1755
+    },
+    {
+      "name": "facts/business-table-original-input.json",
+      "bytes": 1509
+    },
+    {
+      "name": "facts/request-facts.json",
+      "bytes": 31764
+    },
+    {
+      "name": "facts/text-header-probe-original.txt",
+      "bytes": 78
+    },
+    {
+      "name": "facts/text-header-probe.json",
+      "bytes": 1055
+    },
+    {
+      "name": "facts/validation-facts.json",
+      "bytes": 1403
+    },
+    {
+      "name": "inputs/AGENTS.md",
+      "bytes": 375
+    },
+    {
+      "name": "inputs/README.md",
+      "bytes": 1401
+    },
+    {
+      "name": "inputs/input-repository/package.json",
+      "bytes": 9173
+    },
+    {
+      "name": "inputs/input-repository/packages/channel-config/package.json",
+      "bytes": 360
+    },
+    {
+      "name": "inputs/input-repository/packages/channel-runtime/package.json",
+      "bytes": 1014
+    },
+    {
+      "name": "inputs/input-repository/packages/opencorvus/package.json",
+      "bytes": 5964
+    },
+    {
+      "name": "inputs/input-repository/packages/overlay/package.json",
+      "bytes": 3492
+    },
+    {
+      "name": "inputs/input-repository/packages/plugin/package.json",
+      "bytes": 2361
+    },
+    {
+      "name": "inputs/input-repository/packages/script/package.json",
+      "bytes": 214
+    },
+    {
+      "name": "inputs/input-repository/packages/sdk/js/package.json",
+      "bytes": 2569
+    },
+    {
+      "name": "inputs/input-repository/packages/transport-protocol/package.json",
+      "bytes": 580
+    },
+    {
+      "name": "inputs/input-repository/packages/util/package.json",
+      "bytes": 945
+    },
+    {
+      "name": "inputs/input-repository/packages/web/package.json",
+      "bytes": 2450
+    },
+    {
+      "name": "inputs/input-repository/sources.json",
+      "bytes": 1190
+    },
+    {
+      "name": "model-output/delivery-observations.json",
+      "bytes": 1958
+    },
+    {
+      "name": "model-output/dependency-inventory.json",
+      "bytes": 10097
+    },
+    {
+      "name": "model-output/dependency-report.zh-CN.md",
+      "bytes": 3510
+    },
+    {
+      "name": "model-output/dependency-table.rows.json",
+      "bytes": 1370
+    },
+    {
+      "name": "model-output/download-consumption.check.json",
+      "bytes": 1319
+    },
+    {
+      "name": "model-output/input-originals.before.zip",
+      "bytes": 12988
+    },
+    {
+      "name": "model-output/input-preservation.check.json",
+      "bytes": 1946
+    },
+    {
+      "name": "model-output/inventory-browser.png",
+      "bytes": 43979
+    },
+    {
+      "name": "model-output/report-browser.png",
+      "bytes": 97836
+    },
+    {
+      "name": "model-output/task-page-404.png",
+      "bytes": 5476
+    },
+    {
+      "name": "native-screens/business-final-table-recovered-filter-sdk.jpg",
+      "bytes": 98421
+    },
+    {
+      "name": "native-screens/business-final-table-recovered-sort.jpg",
+      "bytes": 124999
+    },
+    {
+      "name": "native-screens/business-json-preview-native.jpg",
+      "bytes": 198463
+    },
+    {
+      "name": "native-screens/business-mission-create-zh.jpg",
+      "bytes": 155517
+    },
+    {
+      "name": "native-screens/business-mission-final-result-native.jpg",
+      "bytes": 213938
+    },
+    {
+      "name": "native-screens/business-report-preview-native.jpg",
+      "bytes": 220742
+    },
+    {
+      "name": "native-screens/business-table-filter-sdk-confirmed-zh.jpg",
+      "bytes": 132274
+    },
+    {
+      "name": "native-screens/business-table-sort-ascending-zh.jpg",
+      "bytes": 169690
+    },
+    {
+      "name": "native-screens/business-table-sort-descending-zh.jpg",
+      "bytes": 169413
+    },
+    {
+      "name": "native-screens/business-task-completed-native.jpg",
+      "bytes": 184405
+    },
+    {
+      "name": "native-screens/business-task-created-receipt-zh.jpg",
+      "bytes": 168251
+    }
+  ],
+  "originalMemberBytes": 2086244,
+  "zipBytes": 1577019
+}

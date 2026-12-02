@@ -10,6 +10,7 @@ import { lazy } from "../../util/lazy"
 import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, AttachmentDownloadFilenameSchema, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { textContentType } from "@opencorvus-ai/util/text-decoding"
 
 const AttachmentReference = z.object({
   sha: z.string().length(64),
@@ -54,14 +55,14 @@ const INLINE_SOURCE_MIMES = new Set([
 
 const OFFICE_SOURCE_MIMES = new Set(WORK_ARTIFACT_PROFILE_IDS.flatMap((id) => WorkArtifactProfileRegistry.require(id).mimeTypes))
 
-function attachmentHeaders(name: string, reference: AttachmentStore.Reference, downloadFilename?: string) {
+function attachmentHeaders(name: string, reference: AttachmentStore.Reference, bytes: Uint8Array, downloadFilename?: string) {
   const mediaType = reference.mime.split(";", 1)[0]!.trim().toLowerCase()
   const passive = INLINE_SOURCE_MIMES.has(mediaType)
   const inline = downloadFilename === undefined && passive
   const mime = passive || OFFICE_SOURCE_MIMES.has(mediaType) ? reference.mime : "application/octet-stream"
   const disposition = inline ? "inline" : "attachment"
   const headers: Record<string, string> = {
-    "content-type": mime,
+    "content-type": passive && mediaType.startsWith("text/") ? textContentType(bytes, mime) : mime,
     "content-length": String(reference.size),
     "cache-control": "public, max-age=31536000, immutable",
     "x-content-type-options": "nosniff",
@@ -106,7 +107,8 @@ async function statFileOrMissing(abs: string) {
 /**
  * GET /attachment/:projectID/:name
  * Serves a content-addressed attachment previously written by AttachmentStore.
- * Content-Type comes from the verified publication receipt. Only the supported
+ * Content-Type comes from the verified publication receipt; missing text charset
+ * uses the common BOM/UTF-8 encoding contract. Only the supported
  * passive media types are inline; Office sources retain their declared type for
  * download. Other sources, including active SVG, are download-only octet-streams.
  * 404 when the project or file is unknown — no fallback lookups.
@@ -275,7 +277,7 @@ export const AttachmentRoutes = lazy(() =>
         }
         return new Response(snapshot.bytes as unknown as BodyInit, {
           status: 200,
-          headers: attachmentHeaders(name, snapshot.reference, download),
+          headers: attachmentHeaders(name, snapshot.reference, snapshot.bytes, download),
         })
       },
     ),

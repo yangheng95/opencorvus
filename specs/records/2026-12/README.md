@@ -31,3 +31,4 @@
 - [模型读取带标记Unicode文本调查](2026-12-01-model-unicode-text-reading.md)
 - [编码失败的可读说明](2026-12-01-text-decoding-feedback.md)
 - [真实任务控制与取消执行显示](2026-12-02-task-business-handoff.md)
+- [真实业务任务创建与成果交接](2026-12-02-task-business-artifact-handoff.md)

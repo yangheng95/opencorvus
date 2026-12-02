@@ -49,7 +49,7 @@ test("a named passive original downloads with its media and variant combinations
       const response = await fetch(new URL(action, server.url))
       expect({ status: response.status, mime: response.headers.get("content-type"),
         disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
-        .toEqual({ status: 200, mime: "text/plain", disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
+        .toEqual({ status: 200, mime: "text/plain; charset=utf-8", disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
       const invalid = await fetch(new URL(`${action}&variant=image-display`, server.url))
       expect({ status: invalid.status, body: await invalid.json() }).toEqual({ status: 400,
         body: { message: "Named downloads require the original attachment, without an image variant" } })

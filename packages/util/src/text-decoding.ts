@@ -26,6 +26,13 @@ export function textEncoding(bytes: Uint8Array, mime?: string): string {
   return detectTextBOM(bytes)?.encoding ?? (mime ? parse(mime).parameters.charset : undefined) ?? "utf-8"
 }
 
+/** Complete textual HTTP metadata without changing the published media declaration or bytes. */
+export function textContentType(bytes: Uint8Array, mime: string): string {
+  const declared = parse(mime)
+  if (!declared.type.startsWith("text/") || declared.parameters.charset !== undefined) return mime
+  return `${mime}; charset=${textEncoding(bytes, mime)}`
+}
+
 /** Identify only an explicit Unicode byte-order mark in the original prefix. */
 export function detectTextBOM(bytes: Uint8Array) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return { encoding: "utf-16le", byteLength: 2 } as const
