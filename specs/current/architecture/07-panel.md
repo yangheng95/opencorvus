@@ -6942,6 +6942,10 @@ Session/artifact share the original scalar choices and Clear filters action;
 returning to that source restores them within the retained memory bounds.
 Only presentation intent is retained, with undefined meaning All and null,
 false, zero and empty strings retaining their declared scalar identity.
+An empty string filter option uses a localized Empty text label in the native
+menu and selected value, including the option's accessible text. This label
+does not replace the original scalar or infer its business meaning; All remains
+undefined, and other scalar values retain their existing labels.
 The published rows, metric literals and View specifications keep their original
 contracts; this does not add reload persistence or another data cache.
 Floating controls, option tooltips and artifact-download portals use their

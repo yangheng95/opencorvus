@@ -3221,6 +3221,7 @@
   "artifact.workspace.close_label": "关闭 {{title}} 作品视图",
   "artifact.table.search": "搜索行：空格分隔多个词",
   "artifact.dashboard.all": "全部",
+  "artifact.dashboard.empty_text": "（空文本）",
   "artifact.dashboard.rows": "显示 {{visible}} / {{total}} 行",
   "artifact.dashboard.clear_filters": "清除筛选",
   "artifact.dashboard.empty": "当前筛选没有匹配数据",

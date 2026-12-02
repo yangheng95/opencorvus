@@ -57,7 +57,11 @@ function DashboardFilterControl(props: {
 }) {
   const options = createMemo<DashboardFilterOption[]>(() => [
     { id: "all", label: t("artifact.dashboard.all"), value: undefined },
-    ...props.filter.values.map((value, index) => ({ id: String(index), label: String(value), value })),
+    ...props.filter.values.map((value, index) => ({
+      id: String(index),
+      label: value === "" ? t("artifact.dashboard.empty_text") : String(value),
+      value,
+    })),
   ])
   const selectedOption = createMemo(
     () => options().find((option) => Object.is(option.value, props.selected)) ?? options()[0]!,

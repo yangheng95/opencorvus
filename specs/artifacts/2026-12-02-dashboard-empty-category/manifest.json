@@ -1,0 +1,158 @@
+{
+  "purpose": "Actual Sol service-ticket Dashboard and localized empty-string filter label",
+  "members": [
+    {
+      "name": "business-blank-queue-menu.jpg",
+      "bytes": 142820
+    },
+    {
+      "name": "business-blank-queue-selected.jpg",
+      "bytes": 142201
+    },
+    {
+      "name": "business-dashboard-input-original.json",
+      "bytes": 5453
+    },
+    {
+      "name": "business-dashboard-persisted-original.json",
+      "bytes": 5453
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 446
+    },
+    {
+      "name": "business-native-downloads.json",
+      "bytes": 406
+    },
+    {
+      "name": "business-native-started.jpg",
+      "bytes": 92488
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 86
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1247
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1314
+    },
+    {
+      "name": "business-table-first-frame.jpg",
+      "bytes": 141490
+    },
+    {
+      "name": "business-table-input-original.json",
+      "bytes": 2690
+    },
+    {
+      "name": "business-table-persisted-original.json",
+      "bytes": 2690
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55464
+    },
+    {
+      "name": "candidate-empty-east-first-frame.jpg",
+      "bytes": 142053
+    },
+    {
+      "name": "candidate-empty-east.jpg",
+      "bytes": 142408
+    },
+    {
+      "name": "candidate-empty-selected-zh.jpg",
+      "bytes": 144540
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 422
+    },
+    {
+      "name": "candidate-queue-menu-en.jpg",
+      "bytes": 146712
+    },
+    {
+      "name": "candidate-queue-menu-zh.jpg",
+      "bytes": 144913
+    },
+    {
+      "name": "candidate-table-filtered.jpg",
+      "bytes": 145667
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 1000
+    },
+    {
+      "name": "checker-correction.json",
+      "bytes": 366
+    },
+    {
+      "name": "expected-source.json",
+      "bytes": 2070
+    },
+    {
+      "name": "inputs/服务工单.csv",
+      "bytes": 477
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 941
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 627
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 58
+    },
+    {
+      "name": "product.diff",
+      "bytes": 3370
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 536
+    },
+    {
+      "name": "服务工单仪表盘｜合成聚合记录 (1).json",
+      "bytes": 5103
+    },
+    {
+      "name": "服务工单仪表盘｜合成聚合记录.json",
+      "bytes": 5103
+    },
+    {
+      "name": "服务工单原始明细｜全部 12 条（独立控制） (1).csv",
+      "bytes": 661
+    },
+    {
+      "name": "服务工单原始明细｜全部 12 条（独立控制）.csv",
+      "bytes": 661
+    }
+  ],
+  "originalMemberBytes": 1482054,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages"
+  ],
+  "visualAcceptance": "Actual native screenshots personally inspected; no UI automated tests"
+}
