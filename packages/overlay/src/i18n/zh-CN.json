@@ -3310,6 +3310,8 @@
   "artifact.network.no_match": "没有匹配的节点（共 {{total}} 个）",
   "artifact.tree.search": "搜索层级",
   "artifact.tree.nodes": "{{count}} 个节点",
+  "artifact.tree.properties": "属性（{{count}}）",
+  "artifact.tree.node_properties": "{{node}} 的属性（{{count}}）",
   "artifact.tree.empty": "没有匹配的节点。",
   "artifact.terminal.search": "搜索终端",
   "artifact.terminal.next_match": "下一个匹配项",

@@ -3311,6 +3311,8 @@
   "artifact.network.no_match": "No matching nodes ({{total}} total)",
   "artifact.tree.search": "Search hierarchy",
   "artifact.tree.nodes": "{{count}} nodes",
+  "artifact.tree.properties": "Properties ({{count}})",
+  "artifact.tree.node_properties": "Properties of {{node}} ({{count}})",
   "artifact.tree.empty": "No matching nodes.",
   "artifact.terminal.search": "Search terminal",
   "artifact.terminal.next_match": "Next match",

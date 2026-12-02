@@ -68,3 +68,4 @@
 - [终端原生重排查找定位修复](2026-12-03-terminal-search-lifecycle.md)
 - [真实装配模型与加载相机修复](2026-12-03-model-assembly-business.md)
 - [原生模型播报区域名称本地化](2026-12-03-model-announcement-region.md)
+- [目录树节点属性的阅读与检索](2026-12-03-tree-node-properties.md)

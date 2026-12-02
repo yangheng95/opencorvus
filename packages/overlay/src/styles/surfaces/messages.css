@@ -2753,6 +2753,36 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact-network__toolbar,
 .msg-artifact-tree__toolbar,
 .msg-artifact-terminal__meta,
+.msg-artifact-tree__properties {
+  margin: var(--ui-gap-xs) 0 var(--ui-gap-sm) var(--ui-gap-lg);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-tree__properties dl {
+  margin: var(--ui-gap-sm) 0;
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-left: 1px solid var(--divider-soft);
+}
+
+.msg-artifact-tree__properties dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: var(--ui-gap-md);
+  padding-block: var(--ui-gap-xs);
+}
+
+.msg-artifact-tree__properties dt,
+.msg-artifact-tree__properties dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg-artifact-tree__properties dt {
+  color: var(--text-soft);
+}
+
 .msg-artifact-terminal__toolbar,
 .msg-artifact-timeline__toolbar {
   display: flex;

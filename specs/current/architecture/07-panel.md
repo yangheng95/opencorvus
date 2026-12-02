@@ -6378,6 +6378,16 @@ toggle remains the sole interaction source. The pure tree search supplies the
 same declared-node/ancestor set to filtering and query navigation. It also serves
 the JSON artifact inspector; published nodes, original JSON text and their
 existing complete exports retain their own data contracts.
+Each published Tree node also exposes its original scalar metadata in a compact
+native properties disclosure, with original keys, order and scalar content.
+Zero, false, null and an empty string remain distinct readable values. Property
+keys and values participate in the same literal content search. A new normalized
+nonempty query reveals the visible nodes' properties through the same bounded
+disclosure owner; retaining or clearing that query keeps deliberate reader choices.
+The controls and counts follow the current interface language; authored keys and
+values keep their identity. JSON inspector nodes retain their existing typed
+label/description projection and original-text export.
+
 
 A directly inspected snapshot resource exposes Browse source snapshot in its
 file information. Its verified resource reference supplies the exact snapshot

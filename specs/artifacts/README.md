@@ -2407,3 +2407,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [终端原生重排查找定位修复证据](2026-12-03-terminal-search-lifecycle/README.md)
 - [真实装配模型与加载相机修复证据](2026-12-03-model-assembly-business/README.md)
 - [原生模型播报区域名称本地化证据](2026-12-03-model-announcement-region/README.md)
+- [目录树节点属性的阅读与检索证据](2026-12-03-tree-node-properties/README.md)
