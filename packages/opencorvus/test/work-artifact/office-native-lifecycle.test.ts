@@ -782,7 +782,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@4")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@5")
             const pdfjs = await import(
               pathToFileURL(
                 path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
@@ -795,6 +795,14 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             }).promise
             try {
               expect(previewPDF.numPages).toBe(receipt.renders.length)
+              const outline = await previewPDF.getOutline()
+              expect(outline?.map((item: { title: string }) => item.title)).toEqual(sheets.map((sheet) => sheet.name))
+              for (const [index, item] of outline!.entries()) {
+                const destination = typeof item.dest === "string"
+                  ? await previewPDF.getDestination(item.dest)
+                  : item.dest
+                expect(await previewPDF.getPageIndex(destination![0])).toBe(index)
+              }
               for (const render of receipt.renders) {
                 const page = await previewPDF.getPage(render.page)
                 const image = await fs.readFile(

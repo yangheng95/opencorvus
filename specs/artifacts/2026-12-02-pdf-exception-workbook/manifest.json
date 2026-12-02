@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 1,
+  "description": "Actual original PDF, two independent native XLSX/PDF deliveries, same-source production renders, positive native test and personally reviewed real desktop screenshots. No credentials, databases, complete transcripts or UI test baselines.",
+  "originalMemberBytes": 6076266,
+  "members": [
+    {
+      "name": "backend-types.log",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-projection-cleanup.json",
+      "bytes": 568
+    },
+    {
+      "name": "baseline-render-result.json",
+      "bytes": 638
+    },
+    {
+      "name": "baseline-render/native-export-stdout.html",
+      "bytes": 45006
+    },
+    {
+      "name": "baseline-render/office-preview.pdf",
+      "bytes": 678926
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 4341
+    },
+    {
+      "name": "baseline-workbook-outline-empty.jpg",
+      "bytes": 125810
+    },
+    {
+      "name": "baseline/business-final-delivery-original.json",
+      "bytes": 4014
+    },
+    {
+      "name": "baseline/business-goal-complete-original.json",
+      "bytes": 2618
+    },
+    {
+      "name": "baseline/business-native-before-submit-complete.jpg",
+      "bytes": 67355
+    },
+    {
+      "name": "baseline/business-native-before-submit.jpg",
+      "bytes": 43212
+    },
+    {
+      "name": "baseline/business-native-complete.jpg",
+      "bytes": 76525
+    },
+    {
+      "name": "baseline/business-native-delivery-initial.jpg",
+      "bytes": 118830
+    },
+    {
+      "name": "baseline/business-native-download-facts.json",
+      "bytes": 565
+    },
+    {
+      "name": "baseline/business-native-sheet1.jpg",
+      "bytes": 124427
+    },
+    {
+      "name": "baseline/business-native-sheet2-initial.jpg",
+      "bytes": 130243
+    },
+    {
+      "name": "baseline/business-native-sheet3-fit-complete.jpg",
+      "bytes": 172972
+    },
+    {
+      "name": "baseline/business-native-sheet3.jpg",
+      "bytes": 186977
+    },
+    {
+      "name": "baseline/business-native-start.jpg",
+      "bytes": 73661
+    },
+    {
+      "name": "baseline/business-observer-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "baseline/business-positive-results.json",
+      "bytes": 1613
+    },
+    {
+      "name": "baseline/business-runtime-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "baseline/business-runtime.json",
+      "bytes": 1296
+    },
+    {
+      "name": "baseline/first-live-validation/page1.png",
+      "bytes": 59000
+    },
+    {
+      "name": "baseline/first-live-validation/page2.png",
+      "bytes": 67694
+    },
+    {
+      "name": "baseline/first-live-validation/page3.png",
+      "bytes": 190996
+    },
+    {
+      "name": "baseline/native/异常订单复核-preview.pdf",
+      "bytes": 678927
+    },
+    {
+      "name": "baseline/native/异常订单复核.xlsx",
+      "bytes": 10891
+    },
+    {
+      "name": "baseline/tool-originals/prt_g0VcdelX4006erqouvsL.json",
+      "bytes": 457
+    },
+    {
+      "name": "baseline/tool-originals/prt_g0Vcdf3sG005o0UU3URE.json",
+      "bytes": 38005
+    },
+    {
+      "name": "baseline/tool-originals/prt_g0Vcdf9Zz0073quESoFg.json",
+      "bytes": 3676
+    },
+    {
+      "name": "baseline/tool-originals/prt_g0VcdfO3Q00tnGDujkwx.json",
+      "bytes": 4014
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1191
+    },
+    {
+      "name": "candidate-render-result.json",
+      "bytes": 639
+    },
+    {
+      "name": "candidate-render/office-preview.pdf",
+      "bytes": 788241
+    },
+    {
+      "name": "candidate/business-final-delivery-original.json",
+      "bytes": 4015
+    },
+    {
+      "name": "candidate/business-goal-complete-original.json",
+      "bytes": 2346
+    },
+    {
+      "name": "candidate/business-native-before-submit.jpg",
+      "bytes": 78735
+    },
+    {
+      "name": "candidate/business-native-download-facts.json",
+      "bytes": 573
+    },
+    {
+      "name": "candidate/business-native-outline-details-complete.jpg",
+      "bytes": 128842
+    },
+    {
+      "name": "candidate/business-native-outline-notes-fit-complete.jpg",
+      "bytes": 179865
+    },
+    {
+      "name": "candidate/business-native-outline-summary-complete.jpg",
+      "bytes": 140571
+    },
+    {
+      "name": "candidate/business-native-outline.jpg",
+      "bytes": 158899
+    },
+    {
+      "name": "candidate/business-native-start.jpg",
+      "bytes": 92208
+    },
+    {
+      "name": "candidate/business-observer-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "candidate/business-positive-results.json",
+      "bytes": 1825
+    },
+    {
+      "name": "candidate/business-runtime-join.json",
+      "bytes": 65
+    },
+    {
+      "name": "candidate/business-runtime.json",
+      "bytes": 1298
+    },
+    {
+      "name": "candidate/first-live-validation/page1.png",
+      "bytes": 64319
+    },
+    {
+      "name": "candidate/first-live-validation/page2.png",
+      "bytes": 38834
+    },
+    {
+      "name": "candidate/first-live-validation/page3.png",
+      "bytes": 183034
+    },
+    {
+      "name": "candidate/native/异常订单复核-preview.pdf",
+      "bytes": 765279
+    },
+    {
+      "name": "candidate/native/异常订单复核.xlsx",
+      "bytes": 10598
+    },
+    {
+      "name": "candidate/tool-originals/prt_g0VcdjKFy00leA5ZFgHp.json",
+      "bytes": 457
+    },
+    {
+      "name": "candidate/tool-originals/prt_g0VcdjbW200aplkbZo74.json",
+      "bytes": 36110
+    },
+    {
+      "name": "candidate/tool-originals/prt_g0VcdjhJ500skbcN8TzJ.json",
+      "bytes": 3678
+    },
+    {
+      "name": "candidate/tool-originals/prt_g0VcdjqSL00GOPyT9Gd2.json",
+      "bytes": 4015
+    },
+    {
+      "name": "capture-artifacts.py",
+      "bytes": 1257
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 5683
+    },
+    {
+      "name": "checks-join.json",
+      "bytes": 149
+    },
+    {
+      "name": "checks-start.json",
+      "bytes": 156
+    },
+    {
+      "name": "expected-private.json",
+      "bytes": 934
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6049
+    },
+    {
+      "name": "input-identity.json",
+      "bytes": 507
+    },
+    {
+      "name": "manual-visual-results.json",
+      "bytes": 1409
+    },
+    {
+      "name": "native-render-probe.ts",
+      "bytes": 2830
+    },
+    {
+      "name": "original-input.pdf",
+      "bytes": 117915
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 19622
+    },
+    {
+      "name": "preview-stage-identity.json",
+      "bytes": 1237
+    },
+    {
+      "name": "project-input-identity.json",
+      "bytes": 493
+    },
+    {
+      "name": "same-source-candidate/page1.png",
+      "bytes": 59000
+    },
+    {
+      "name": "same-source-candidate/page2.png",
+      "bytes": 67694
+    },
+    {
+      "name": "same-source-candidate/page3.png",
+      "bytes": 190996
+    },
+    {
+      "name": "same-source-outline-positive-results.json",
+      "bytes": 339
+    },
+    {
+      "name": "spreadsheet-native-test.log",
+      "bytes": 767
+    }
+  ]
+}

@@ -52,6 +52,17 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     // Office view clips fixed-height cells; retain its columns and typography
     // while letting review rows grow to fit wrapped text, as the PDF does.
     if (input.format === 'xlsx') {
+      // Keep the native worksheet caption and expose its actual name as a
+      // heading for the browser's tagged PDF outline.
+      await page.evaluate(() => {
+        for (const caption of document.querySelectorAll('.sheet-content caption')) {
+          const heading = document.createElement('h1');
+          heading.style.margin = '0';
+          heading.style.font = 'inherit';
+          heading.append(...caption.childNodes);
+          caption.append(heading);
+        }
+      });
       await page.addStyleTag({ content:
         '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
         // Interactive sticky headers paint relative to the capture viewport.
@@ -203,13 +214,14 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       printPages.join('\n') + '\n@media print { html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } body, .sheet-slider { display:block !important; } .sheet-content { margin:0 !important; break-after:page; } .sheet-content:last-child { break-after:auto; } }'});
     if (input.format !== 'pptx') {
       const pdf = await page.pdf({ ...(input.format === 'docx' ? { format:'A4' } : {}),
+        ...(input.format === 'xlsx' ? { tagged:true, outline:true } : {}),
         printBackground:true, preferCSSPageSize:true });
       outputBytes += pdf.length;
       if (outputBytes > input.maxBytes) throw new Error('Office preview output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@3' : input.format === 'xlsx' ? '; xlsx-layout@4' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@3' : input.format === 'xlsx' ? '; xlsx-layout@5' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {
