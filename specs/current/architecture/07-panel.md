@@ -555,6 +555,9 @@ that chip. Media decoding and PDF parsing retain their separate lifecycles.
 The shared PDF reader expresses page and zoom limits with guarded aria-disabled
 buttons and removes unavailable actions from the Tab sequence. Reaching a limit
 keeps the current button focused, allowing native Tab navigation to continue.
+Its existing completed canvas/text/annotation paint fact also owns page visibility
+and localized loading status. Initial loads, page changes, zoom and rotation retain
+page geometry while painting; only a completed current render becomes readable.
 Manual zoom retains the current page position at the leading edges of the
 reader after the new scale renders. Scroll boundaries still constrain the
 restored position. Explicit page changes and document links retain their own

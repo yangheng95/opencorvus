@@ -39,3 +39,4 @@
 - [MCP工具执行错误呈现](2026-12-02-mcp-error-presentation.md)
 - [订单对账与Excel交付真实验收](2026-12-02-order-workbook-handoff.md)
 - [Work独立审阅技能加载修复](2026-12-02-work-review-skill-access.md)
+- [正式Word业务简报原生表格与分页调查](2026-12-02-native-document-business-handoff.md)

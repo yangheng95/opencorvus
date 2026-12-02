@@ -2378,3 +2378,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [MCP工具执行错误呈现证据](2026-12-02-mcp-error-presentation/README.md)
 - [订单对账与Excel交付真实验收证据](2026-12-02-order-workbook-handoff/README.md)
 - [Work独立审阅技能加载修复证据](2026-12-02-work-review-skill-access/README.md)
+- [PDF完整绘制与加载反馈修复证据](2026-12-02-native-document-business-handoff/README.md)

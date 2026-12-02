@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "description": "Actual native screenshots manually reviewed, real fictitious business originals and streaming/download contracts. Credentials, databases and complete private transcripts excluded. Remaining document paragraph overlap is explicitly retained.",
+  "originalMemberBytes": 2309998,
+  "members": [
+    {
+      "name": "business-first-authored-original.docx",
+      "bytes": 8884
+    },
+    {
+      "name": "business-native-download-facts.json",
+      "bytes": 224
+    },
+    {
+      "name": "business-native-final-page3-settled.jpg",
+      "bytes": 128474
+    },
+    {
+      "name": "business-native-first-page3.jpg",
+      "bytes": 178392
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "business-positive-results.json",
+      "bytes": 1193
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 888
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1276
+    },
+    {
+      "name": "candidate-english-complete.jpg",
+      "bytes": 165805
+    },
+    {
+      "name": "candidate-english-loading.jpg",
+      "bytes": 105144
+    },
+    {
+      "name": "candidate-fit-first-frame.jpg",
+      "bytes": 101714
+    },
+    {
+      "name": "candidate-fit-page1-complete.jpg",
+      "bytes": 136932
+    },
+    {
+      "name": "candidate-page2-complete.jpg",
+      "bytes": 134421
+    },
+    {
+      "name": "candidate-page2-first-frame.jpg",
+      "bytes": 101902
+    },
+    {
+      "name": "candidate-page3-complete.jpg",
+      "bytes": 132880
+    },
+    {
+      "name": "candidate-page3-first-frame.jpg",
+      "bytes": 101722
+    },
+    {
+      "name": "candidate-rotate-complete.jpg",
+      "bytes": 157246
+    },
+    {
+      "name": "candidate-rotate-first-frame.jpg",
+      "bytes": 101787
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 807
+    },
+    {
+      "name": "candidate-zoom-complete.jpg",
+      "bytes": 173910
+    },
+    {
+      "name": "candidate-zoom-first-frame.jpg",
+      "bytes": 101701
+    },
+    {
+      "name": "candidate2-native-process-join.json",
+      "bytes": 143
+    },
+    {
+      "name": "candidate2-projection-cleanup.json",
+      "bytes": 586
+    },
+    {
+      "name": "candidate2-view-runtime.json",
+      "bytes": 7823
+    },
+    {
+      "name": "check-business.py",
+      "bytes": 3836
+    },
+    {
+      "name": "expected-reconciliation.json",
+      "bytes": 2797
+    },
+    {
+      "name": "first-delivery-preview.pdf",
+      "bytes": 117577
+    },
+    {
+      "name": "first-validation-preview.pdf",
+      "bytes": 117577
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6083
+    },
+    {
+      "name": "i18n-check.log",
+      "bytes": 80
+    },
+    {
+      "name": "inputs/orders.csv",
+      "bytes": 721
+    },
+    {
+      "name": "inputs/products.csv",
+      "bytes": 129
+    },
+    {
+      "name": "inputs/refunds.csv",
+      "bytes": 102
+    },
+    {
+      "name": "manual-visual-results.json",
+      "bytes": 696
+    },
+    {
+      "name": "native-11月订单经营简报-preview.pdf",
+      "bytes": 109240
+    },
+    {
+      "name": "native-11月订单经营简报.docx",
+      "bytes": 8634
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "ui-build.log",
+      "bytes": 98338
+    }
+  ]
+}

@@ -660,7 +660,6 @@ export function PdfPreview(props: {
       await Promise.all([renderTask.promise, textLayer.render(), renderLinks()])
       if (!ownsRender()) return
       frame.append(annotationTarget)
-      target.dataset.ready = "true"
       paintedSize = size
       setPaintedText({ layer: textLayer, page: pageNumber })
       if (navigationControls?.isConnected) props.onNavigationReady?.(navigationControls)
@@ -807,6 +806,9 @@ export function PdfPreview(props: {
               >
                 {t("artifact.file.next")}
               </Button>
+              <span class="msg-artifact-file__page-status" role="status" aria-live="polite">
+                {paintedText() ? "" : t("common.loading")}
+              </span>
             </div>
             <div class="msg-artifact-file__zoom-controls">
               <Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
@@ -956,6 +958,7 @@ export function PdfPreview(props: {
           }) : undefined}
           aria-description={zoomIntent() === "page" ? t("artifact.file.fit_page_keyboard_hint") : undefined}
           aria-keyshortcuts={zoomIntent() === "page" ? "PageUp PageDown" : undefined}
+          aria-busy={!paintedText() || undefined}
           onKeyDown={(event) => {
             if (zoomIntent() !== "page" || event.defaultPrevented || event.isComposing ||
               event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -975,6 +978,7 @@ export function PdfPreview(props: {
         >
           <div
             class="msg-artifact-pdf__page"
+            aria-hidden={!paintedText() || undefined}
             ref={(element) => {
               pageHost = element
             }}

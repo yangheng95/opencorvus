@@ -2355,6 +2355,15 @@ button.msg-source-chip .msg-source-chip__filename {
   margin-inline: auto;
 }
 
+.msg-artifact-pdf__page[aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.msg-artifact-file__page-status {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
 .msg-artifact-pdf canvas {
   display: block;
   max-width: none;
