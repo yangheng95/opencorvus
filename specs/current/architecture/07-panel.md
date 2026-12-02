@@ -6404,6 +6404,14 @@ current normalized query. That set drives native graph highlighting and the
 localized status count; adjacent context nodes do not inflate the match count.
 Zero matches report an explicit localized status while preserving the graph's
 dimmed context, search controls and complete published-data export.
+Native Network retains one transient automatic fit scope: the full graph or
+current search context. Cytoscape's own resize event reapplies that fit when
+the mounted canvas changes size, including workspace expansion and return.
+User drag-pan, wheel zoom or pinch zoom enters manual camera mode; resizing
+then preserves that native camera. Explicit Fit, clearing or a new search
+requests the corresponding automatic scope again. Cytoscape owns its size
+observer and disposal; the host does not observe the same canvas a second time
+or retain a parallel pan/zoom snapshot.
 The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and

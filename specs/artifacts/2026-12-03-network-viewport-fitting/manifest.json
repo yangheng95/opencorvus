@@ -1,0 +1,147 @@
+{
+  "purpose": "Native Network viewport automatic fitting with preserved manual camera",
+  "members": [
+    {
+      "name": "baseline-expanded-fit.jpg",
+      "bytes": 129868
+    },
+    {
+      "name": "baseline-expanded-unfitted.jpg",
+      "bytes": 119602
+    },
+    {
+      "name": "baseline-inline-after-fit.jpg",
+      "bytes": 151266
+    },
+    {
+      "name": "baseline-start.json",
+      "bytes": 52
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 72
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 986
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-empty-search.jpg",
+      "bytes": 119657
+    },
+    {
+      "name": "candidate-expanded-auto.jpg",
+      "bytes": 126654
+    },
+    {
+      "name": "candidate-expanded-manual-kept.jpg",
+      "bytes": 119617
+    },
+    {
+      "name": "candidate-explicit-fit-reset.jpg",
+      "bytes": 126454
+    },
+    {
+      "name": "candidate-final-cleared.jpg",
+      "bytes": 127827
+    },
+    {
+      "name": "candidate-inline-after-reset.jpg",
+      "bytes": 149310
+    },
+    {
+      "name": "candidate-inline-auto.jpg",
+      "bytes": 149310
+    },
+    {
+      "name": "candidate-inline-manual-pan.jpg",
+      "bytes": 148754
+    },
+    {
+      "name": "candidate-inline-manual-zoom-large.jpg",
+      "bytes": 150333
+    },
+    {
+      "name": "candidate-inline-manual-zoom.jpg",
+      "bytes": 149694
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 230
+    },
+    {
+      "name": "candidate-search-expanded-auto.jpg",
+      "bytes": 124435
+    },
+    {
+      "name": "candidate-search-inline.jpg",
+      "bytes": 145790
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 53
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 977
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1007
+    },
+    {
+      "name": "native/Python项目导入关系｜静态调查 (2).json",
+      "bytes": 5143
+    },
+    {
+      "name": "original-business/business-network-persisted-original.json",
+      "bytes": 5269
+    },
+    {
+      "name": "original-business/business-publication-facts.json",
+      "bytes": 599
+    },
+    {
+      "name": "original-business/provider-checks-public.json",
+      "bytes": 3356
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 703
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "product.diff",
+      "bytes": 5084
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 382
+    }
+  ],
+  "originalMemberBytes": 2118119,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native desktop screenshots personally inspected, no UI automated tests"
+}

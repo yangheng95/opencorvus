@@ -2395,3 +2395,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [仪表盘原生宽度与导出证据](2026-12-03-dashboard-native-width/README.md)
 - [图表键盘导出原生文件证据](2026-12-03-chart-keyboard-export/README.md)
 - [真实项目网络搜索反馈证据](2026-12-03-project-network-navigation/README.md)
+- [网络图尺寸与自动适配证据](2026-12-03-network-viewport-fitting/README.md)

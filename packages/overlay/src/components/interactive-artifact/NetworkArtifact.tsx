@@ -12,12 +12,26 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
   let stopThemeObserver: (() => void) | undefined
-  let resizeObserver: ResizeObserver | undefined
+  let fittingScope: "all" | "search" | undefined = "all"
   const [filter, setFilter] = createSignal("")
   const query = createMemo(() => filter().trim().toLowerCase())
   const matchingIDs = createMemo(() => new Set(
     props.payload.nodes.filter((node) => node.label.toLowerCase().includes(query())).map((node) => node.id),
   ))
+  const searchContext = () => {
+    const matches = graph?.nodes().filter((node) => matchingIDs().has(node.id()))
+    return matches?.union(matches.connectedEdges()).union(matches.neighborhood("node"))
+  }
+  const fitGraph = (scope: "all" | "search", animated = false) => {
+    fittingScope = scope
+    if (!graph || graph.width() <= 0 || graph.height() <= 0) return
+    const elements = scope === "all" ? graph.elements() : searchContext()
+    if (!elements?.length) return
+    const padding = scope === "all" ? 28 : 72
+    graph.stop()
+    if (animated) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
+    else graph.fit(elements, padding)
+  }
   const layoutOptions = () => ({
     name: props.payload.layout,
     animate: false,
@@ -101,10 +115,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
       boxSelectionEnabled: true,
     })
     applyTheme()
+    graph.on("resize", () => {
+      if (fittingScope) fitGraph(fittingScope)
+    })
+    graph.on("dragpan scrollzoom pinchzoom", () => {
+      fittingScope = undefined
+    })
     graph.layout(layoutOptions()).run()
     stopThemeObserver = observeAppliedTheme(applyTheme)
-    resizeObserver = new ResizeObserver(() => graph?.resize())
-    resizeObserver.observe(host)
     graph.one("layoutstop", () => {
       if (host) host.dataset.ready = "true"
     })
@@ -112,24 +130,21 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
 
   createEffect(() => {
     const currentQuery = query()
-    const matched = matchingIDs()
+    matchingIDs()
     if (!graph) return
     graph.stop()
     graph.elements().removeClass("dimmed")
     if (!currentQuery) {
-      graph.fit(graph.elements(), 28)
+      fitGraph("all")
       return
     }
-    const matches = graph.nodes().filter((node) => matched.has(node.id()))
     graph.elements().addClass("dimmed")
-    const context = matches.union(matches.connectedEdges()).union(matches.neighborhood("node"))
-    context.removeClass("dimmed")
-    if (matches.length) graph.animate({ fit: { eles: context, padding: 72 }, duration: 180 })
+    searchContext()?.removeClass("dimmed")
+    fitGraph("search", true)
   })
 
   onCleanup(() => {
     stopThemeObserver?.()
-    resizeObserver?.disconnect()
     graph?.destroy()
     graph = undefined
   })
@@ -148,10 +163,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
           variant="ghost"
           size="sm"
           tone="neutral"
-          onClick={() => {
-            graph?.stop()
-            graph?.fit(graph.elements(), 28)
-          }}
+          onClick={() => fitGraph("all")}
         >
           {t("artifact.network.fit")}
         </Button>
