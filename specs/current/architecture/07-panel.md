@@ -6394,8 +6394,15 @@ file information. Its verified resource reference supplies the exact snapshot
 identity and Task to the existing read-only snapshot inspector in a Dialog.
 The source collection can include inputs beyond the formally declared
 deliverables; the completion declaration remains the delivery inventory source.
-The ready resource owns this window, and source retirement closes it. A file
-already selected inside that snapshot stays in the current browser. Snapshot
+The ready resource owns this window, and source retirement closes it.
+Each confirmed file content mounts its renderer inside a local error boundary,
+before initializing format-specific reactive computations. A file-format or
+renderer failure keeps the original localized diagnostic in that content area;
+the snapshot resource list, filter and selection remain available. The existing
+keyed ready-resource owner supplies a fresh renderer boundary when another file
+is selected. The outer inspector boundary retains errors in the snapshot or
+inspector structure itself, with the same diagnostic presentation.
+A file already selected inside that snapshot stays in the current browser. Snapshot
 query and selection use their existing bounded presentation owner. Localized
 window captions do not change the original read-request identity.
 

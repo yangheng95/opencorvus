@@ -2409,3 +2409,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [原生模型播报区域名称本地化证据](2026-12-03-model-announcement-region/README.md)
 - [目录树节点属性的阅读与检索证据](2026-12-03-tree-node-properties/README.md)
 - [共享交付物工具栏布局修复证据](2026-12-03-artifact-toolbar-layout/README.md)
+- [JSON 交付快照错误隔离与阅读恢复](2026-12-03-json-snapshot-recovery/README.md)

@@ -5416,3 +5416,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [原生模型播报区域名称本地化](records/2026-12/2026-12-03-model-announcement-region.md)
 - [目录树节点属性的阅读与检索](records/2026-12/2026-12-03-tree-node-properties.md)
 - [修复共享交付物工具栏布局回归](records/2026-12/2026-12-03-artifact-toolbar-layout.md)
+- [JSON 交付快照错误隔离与阅读恢复](records/2026-12/2026-12-03-json-snapshot-recovery.md)

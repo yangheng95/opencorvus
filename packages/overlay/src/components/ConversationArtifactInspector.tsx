@@ -156,6 +156,14 @@ function ArtifactReadFailure(props: { error: unknown; retry: () => unknown }) {
   )
 }
 
+function ArtifactRenderFailure(props: { error: unknown }) {
+  return (
+    <Feedback tone="error" title={t("chat.artifacts.render_failed")} details={formatErrorDetails(props.error)}>
+      {t("chat.artifacts.render_failed_hint")}
+    </Feedback>
+  )
+}
+
 function useObjectURL(content: () => ConversationArtifactContent): () => string {
   const [url, setURL] = createSignal("")
   createEffect(() => {
@@ -218,7 +226,17 @@ function ArtifactFileInformation(props: { content: ConversationArtifactContent; 
   )
 }
 
-function ArtifactContentView(props: { taskID: string; title: string; content: ConversationArtifactContent; insideSnapshot?: boolean }) {
+type ArtifactContentViewProps = { taskID: string; title: string; content: ConversationArtifactContent; insideSnapshot?: boolean }
+
+function ArtifactContentView(props: ArtifactContentViewProps) {
+  return (
+    <ErrorBoundary fallback={(error) => <ArtifactRenderFailure error={error} />}>
+      <ArtifactContentRenderer {...props} />
+    </ErrorBoundary>
+  )
+}
+
+function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [snapshotOpen, setSnapshotOpen] = createSignal(false)
   const snapshotLocator = createMemo<ArtifactReadLocator | undefined>(() => {
     const locator = props.content.locator as CanonicalArtifactReadLocator
@@ -573,11 +591,7 @@ function ArtifactInspectorContent(props: ArtifactInspectorProps) {
 export function ConversationArtifactInspector(props: ArtifactInspectorProps) {
   return (
     <ErrorBoundary
-      fallback={(error) => (
-        <Feedback tone="error" title={t("chat.artifacts.render_failed")} details={formatErrorDetails(error)}>
-          {t("chat.artifacts.render_failed_hint")}
-        </Feedback>
-      )}
+      fallback={(error) => <ArtifactRenderFailure error={error} />}
     >
       <ArtifactInspectorContent {...props} />
     </ErrorBoundary>
