@@ -3034,6 +3034,16 @@ button.msg-source-chip .msg-source-chip__filename {
   font-size: var(--ui-font-caption);
 }
 
+.msg-artifact-terminal__toolbar {
+  flex-wrap: wrap;
+}
+
+.msg-artifact-terminal__results {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .msg-artifact-terminal__meta {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

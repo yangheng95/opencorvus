@@ -7082,6 +7082,13 @@ dependency as plain tool-output, error, progress and diagnostic presentation.
 OSC titles and hyperlink controls are removed while visible text, Unicode and
 original line breaks remain intact. This is escape-code conversion, not terminal
 screen emulation or a change to the saved transcript or complete tool result.
+Terminal search uses the same native SearchAddon for forward Enter/Next and
+backward Shift+Enter/Previous navigation. The component's local SearchField
+keyboard hook owns only the backward shortcut. Native result events project
+the active highlighted position, highlighted count and zero-match status into
+localized visible feedback; highlighted counts are not claimed as uncapped
+full-transcript totals. Clearing retains native selection/decorations cleanup,
+and disposal releases the result subscription with the terminal.
 
 Model Context Protocol (MCP) Apps are created only when a real MCP tool declares
 one `ui://` resource. The Session processor materializes the artifact at

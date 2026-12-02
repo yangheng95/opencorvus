@@ -1,0 +1,284 @@
+{
+  "purpose": "Real 120-row receipt checker and native terminal bidirectional review; no UI automation; first capture limitations retained",
+  "members": [
+    {
+      "name": "actual-business/inputs/receipts.csv",
+      "bytes": 3324
+    },
+    {
+      "name": "actual-business/outputs/check_receipts.py",
+      "bytes": 1727
+    },
+    {
+      "name": "actual-business/outputs/execution.json",
+      "bytes": 223
+    },
+    {
+      "name": "actual-business/outputs/exit_code.txt",
+      "bytes": 3
+    },
+    {
+      "name": "actual-business/outputs/stderr.txt",
+      "bytes": 0
+    },
+    {
+      "name": "actual-business/outputs/stdout.txt",
+      "bytes": 14034
+    },
+    {
+      "name": "baseline-first-fail.jpg",
+      "bytes": 266781
+    },
+    {
+      "name": "baseline-forward.jpg",
+      "bytes": 265120
+    },
+    {
+      "name": "baseline-shift-enter-settled.jpg",
+      "bytes": 265044
+    },
+    {
+      "name": "baseline-shift-enter.jpg",
+      "bytes": 265057
+    },
+    {
+      "name": "baseline-terminal.jpg",
+      "bytes": 230896
+    },
+    {
+      "name": "baseline-zero-match.jpg",
+      "bytes": 265021
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 314
+    },
+    {
+      "name": "business-frozen-facts.json",
+      "bytes": 8883
+    },
+    {
+      "name": "business-native-terminal.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 594
+    },
+    {
+      "name": "business-observer-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "business-observer.json",
+      "bytes": 14096
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 301
+    },
+    {
+      "name": "business-request-sent.jpg",
+      "bytes": 92434
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1034
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1290
+    },
+    {
+      "name": "business-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "business-terminal-export-original.json",
+      "bytes": 13188
+    },
+    {
+      "name": "business-terminal-input-original.json",
+      "bytes": 15724
+    },
+    {
+      "name": "business-terminal-persisted-original.json",
+      "bytes": 15724
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55464
+    },
+    {
+      "name": "candidate-cleared-copy.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "candidate-copy-completed.jpg",
+      "bytes": 278172
+    },
+    {
+      "name": "candidate-copy-selected-visible.jpg",
+      "bytes": 279199
+    },
+    {
+      "name": "candidate-data-join.json",
+      "bytes": 48
+    },
+    {
+      "name": "candidate-data-result.json",
+      "bytes": 810
+    },
+    {
+      "name": "candidate-english-cleared-copy.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "candidate-english-dark-inline-settled.jpg",
+      "bytes": 251618
+    },
+    {
+      "name": "candidate-english-dark-inline.jpg",
+      "bytes": 249982
+    },
+    {
+      "name": "candidate-english-zero.jpg",
+      "bytes": 250147
+    },
+    {
+      "name": "candidate-explicit-navigation-selection.jpg",
+      "bytes": 278876
+    },
+    {
+      "name": "candidate-first-match.jpg",
+      "bytes": 279321
+    },
+    {
+      "name": "candidate-forward-second.jpg",
+      "bytes": 277813
+    },
+    {
+      "name": "candidate-forward-settled.jpg",
+      "bytes": 279358
+    },
+    {
+      "name": "candidate-native-terminal.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "candidate-navigation-cleared-copy.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "candidate-navigation-copy.txt",
+      "bytes": 4
+    },
+    {
+      "name": "candidate-persisted-payload.json",
+      "bytes": 15735
+    },
+    {
+      "name": "candidate-previous-wrap.jpg",
+      "bytes": 278895
+    },
+    {
+      "name": "candidate-restored-final.jpg",
+      "bytes": 243276
+    },
+    {
+      "name": "candidate-reverse-first.jpg",
+      "bytes": 279393
+    },
+    {
+      "name": "candidate-selected-copy-confirmed.txt",
+      "bytes": 12954
+    },
+    {
+      "name": "candidate-selected-copy.txt",
+      "bytes": 0
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 979
+    },
+    {
+      "name": "candidate-zero-match.jpg",
+      "bytes": 279293
+    },
+    {
+      "name": "capture-business.ts",
+      "bytes": 2546
+    },
+    {
+      "name": "check-business-data.py",
+      "bytes": 2786
+    },
+    {
+      "name": "check-candidate-data.py",
+      "bytes": 2401
+    },
+    {
+      "name": "execution-data-result.json",
+      "bytes": 202
+    },
+    {
+      "name": "external-commit-observed.json",
+      "bytes": 2459
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 4599
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 66461
+    },
+    {
+      "name": "protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "provider-checks-public.json",
+      "bytes": 2406
+    },
+    {
+      "name": "session-admission-notes.json",
+      "bytes": 657
+    },
+    {
+      "name": "source-protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "source-protection-result.json",
+      "bytes": 64205
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 304
+    }
+  ],
+  "originalMemberBytes": 5546401,
+  "zipBytes": 3584918,
+  "limits": "Explicit navigation and zero-match feedback accepted; initial incremental-search/resize selection and viewport coherence remains an open next-batch investigation"
+}

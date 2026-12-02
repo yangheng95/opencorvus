@@ -1,12 +1,12 @@
 import { FitAddon } from "@xterm/addon-fit"
-import { SearchAddon } from "@xterm/addon-search"
-import { Terminal } from "@xterm/xterm"
+import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
+import { Terminal, type IDisposable } from "@xterm/xterm"
 import stripAnsi from "strip-ansi"
 import "@xterm/xterm/css/xterm.css"
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { Show, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -32,10 +32,22 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
   let terminal: Terminal | undefined
   let fit: FitAddon | undefined
   let search: SearchAddon | undefined
+  let searchResultsSubscription: IDisposable | undefined
   let resizeObserver: ResizeObserver | undefined
   let stopThemeObserver: (() => void) | undefined
   const [query, setQuery] = createSignal("")
+  const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
   const plain = stripAnsi(props.payload.output)
+
+  const resultStatus = () => {
+    const { resultIndex, resultCount } = results()
+    if (!resultCount) return t("artifact.terminal.no_matches")
+    const numbers = new Intl.NumberFormat(localeTag())
+    const count = numbers.format(resultCount)
+    return resultIndex >= 0
+      ? t("artifact.terminal.active_match", { current: numbers.format(resultIndex + 1), count })
+      : t("artifact.terminal.highlighted_matches", { count })
+  }
 
   const searchOptions = (incremental = false) => {
     if (!host) return { incremental }
@@ -57,6 +69,11 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
   const findNext = () => {
     if (!query()) return
     search?.findNext(query(), searchOptions())
+  }
+
+  const findPrevious = () => {
+    if (!query()) return
+    search?.findPrevious(query(), searchOptions())
   }
 
   const applyTheme = () => {
@@ -91,6 +108,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
     search = new SearchAddon()
     terminal.loadAddon(fit)
     terminal.loadAddon(search)
+    searchResultsSubscription = search.onDidChangeResults((result) => setResults(result))
     terminal.open(host)
     applyTheme()
     stopThemeObserver = observeAppliedTheme(applyTheme)
@@ -104,6 +122,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
   onCleanup(() => {
     stopThemeObserver?.()
     resizeObserver?.disconnect()
+    searchResultsSubscription?.dispose()
     terminal?.dispose()
     terminal = undefined
     search = undefined
@@ -131,15 +150,27 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
           value={query()}
           placeholder={t("artifact.terminal.search")}
           size="sm"
+          ariaKeyShortcuts="Enter Shift+Enter"
           onSubmit={findNext}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !event.shiftKey || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+            event.preventDefault()
+            findPrevious()
+          }}
           onValueChange={(value) => {
             setQuery(value)
             search?.findNext(value, searchOptions(true))
           }}
         />
+        <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} title={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>
+          {t("artifact.terminal.previous_match")}
+        </Button>
         <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findNext}>
           {t("artifact.terminal.next_match")}
         </Button>
+        <Show when={query()}>
+          <span class="msg-artifact-terminal__results" role="status" aria-live="polite" aria-atomic="true">{resultStatus()}</span>
+        </Show>
       </div>
       <div
         class="msg-artifact-terminal"
