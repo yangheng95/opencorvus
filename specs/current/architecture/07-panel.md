@@ -6754,6 +6754,11 @@ Presentation uses Reveal.js embedded mode with the official theme contract
 mapped to OpenCorvus semantic tokens. The declared aspect ratio owns compact
 stage geometry, keyboard navigation belongs only to a focused deck, and a
 container observer calls Reveal `layout()` after pane or workspace resizing.
+The managed Reveal Focus controller handles native `focusin` alongside
+`pointerdown` through the same focus/blur state. Tab entry activates keyboard
+navigation; focus transferred outside the deck or into another deck retires
+its keyboard ownership. Both event listeners follow the existing bind/unbind
+and destruction lifecycle, without a parallel host focus flag.
 The same owner projects the current interface language onto native navigation,
 jump, pause and help controls. Shortcut descriptions use the public registry's
 native key identities; existing help action cells are updated by those same

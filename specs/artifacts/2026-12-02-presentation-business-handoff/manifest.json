@@ -1,0 +1,227 @@
+{
+  "purpose": "Actual editable PPTX/source Word, source-native comparisons, original tool receipts, retained observer failure and ordered requalification, personally reviewed desktop screenshots; no application UI automation",
+  "members": [
+    {
+      "name": "business-final-delivery-original.json",
+      "bytes": 7276
+    },
+    {
+      "name": "business-goal-complete-original.json",
+      "bytes": 2573
+    },
+    {
+      "name": "business-keyboard-help.jpg",
+      "bytes": 176648
+    },
+    {
+      "name": "business-keyboard-tab-right-before.jpg",
+      "bytes": 149832
+    },
+    {
+      "name": "business-native-before-submit.jpg",
+      "bytes": 93420
+    },
+    {
+      "name": "business-native-download-facts.json",
+      "bytes": 370
+    },
+    {
+      "name": "business-native-start.jpg",
+      "bytes": 89142
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 63
+    },
+    {
+      "name": "business-page1-expanded.jpg",
+      "bytes": 149842
+    },
+    {
+      "name": "business-page1-notes.jpg",
+      "bytes": 159208
+    },
+    {
+      "name": "business-page2-notes.jpg",
+      "bytes": 161724
+    },
+    {
+      "name": "business-page3-notes.jpg",
+      "bytes": 193868
+    },
+    {
+      "name": "business-page4-jump.jpg",
+      "bytes": 184582
+    },
+    {
+      "name": "business-positive-results.json",
+      "bytes": 482
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 63
+    },
+    {
+      "name": "business-tool-originals/prt_g0Vcdzncf00Y9hDPTtoS.json",
+      "bytes": 22410
+    },
+    {
+      "name": "business-tool-originals/prt_g0Vcdzzns00mLa3sk09n.json",
+      "bytes": 790
+    },
+    {
+      "name": "business-tool-originals/prt_g0Vce0RDy00EPMDB4ETW.json",
+      "bytes": 126291
+    },
+    {
+      "name": "business-tool-originals/prt_g0Vce0Uq300uVDPmPQWw.json",
+      "bytes": 6992
+    },
+    {
+      "name": "business-tool-originals/prt_g0Vce0ccl00eOSNgc3M5.json",
+      "bytes": 7276
+    },
+    {
+      "name": "candidate-observer-join.json",
+      "bytes": 102
+    },
+    {
+      "name": "candidate-observer-start.json",
+      "bytes": 47
+    },
+    {
+      "name": "candidate-projection-cleanup.json",
+      "bytes": 349
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 63
+    },
+    {
+      "name": "candidate-view-start.json",
+      "bytes": 47
+    },
+    {
+      "name": "dependency-frozen-install.log",
+      "bytes": 167
+    },
+    {
+      "name": "dependency-patch-commit.json",
+      "bytes": 321
+    },
+    {
+      "name": "final-formal-resources/slide-1.png",
+      "bytes": 79579
+    },
+    {
+      "name": "final-formal-resources/slide-2.png",
+      "bytes": 83436
+    },
+    {
+      "name": "final-formal-resources/slide-3.png",
+      "bytes": 122511
+    },
+    {
+      "name": "final-formal-resources/slide-4.png",
+      "bytes": 111836
+    },
+    {
+      "name": "final-formal-resources/经营例会简报.pptx",
+      "bytes": 25182
+    },
+    {
+      "name": "first-authored-source-facts.json",
+      "bytes": 4060
+    },
+    {
+      "name": "first-authored-source.pptx",
+      "bytes": 25182
+    },
+    {
+      "name": "first-validation-personal-review.json",
+      "bytes": 565
+    },
+    {
+      "name": "first-validation-renders/slide-1.png",
+      "bytes": 79579
+    },
+    {
+      "name": "first-validation-renders/slide-2.png",
+      "bytes": 83436
+    },
+    {
+      "name": "first-validation-renders/slide-3.png",
+      "bytes": 122511
+    },
+    {
+      "name": "first-validation-renders/slide-4.png",
+      "bytes": 111836
+    },
+    {
+      "name": "fixed-keyboard-cancel-page3.jpg",
+      "bytes": 177112
+    },
+    {
+      "name": "fixed-keyboard-exit-page4.jpg",
+      "bytes": 158392
+    },
+    {
+      "name": "fixed-keyboard-help.jpg",
+      "bytes": 128865
+    },
+    {
+      "name": "fixed-keyboard-reopened-notes-page4.jpg",
+      "bytes": 184932
+    },
+    {
+      "name": "fixed-keyboard-tab-right-page2.jpg",
+      "bytes": 142288
+    },
+    {
+      "name": "manual-visual-results.json",
+      "bytes": 1244
+    },
+    {
+      "name": "native-11月经营例会简报.md",
+      "bytes": 4338
+    },
+    {
+      "name": "native-经营例会简报 (1).pptx",
+      "bytes": 25182
+    },
+    {
+      "name": "native-经营例会简报.pptx",
+      "bytes": 25182
+    },
+    {
+      "name": "observer-shutdown-investigation.json",
+      "bytes": 1143
+    },
+    {
+      "name": "original-input.docx",
+      "bytes": 10149
+    },
+    {
+      "name": "overlay-build.log",
+      "bytes": 97013
+    },
+    {
+      "name": "overlay-checks-join.json",
+      "bytes": 274
+    },
+    {
+      "name": "overlay-i18n.log",
+      "bytes": 80
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "provider-summary.json",
+      "bytes": 613
+    }
+  ],
+  "originalMemberBytes": 3340484,
+  "excluded": "credentials, model catalogs, private full request/message/SSE traces, database backups, runtime caches"
+}
