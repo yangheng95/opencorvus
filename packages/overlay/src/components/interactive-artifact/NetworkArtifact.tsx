@@ -1,8 +1,8 @@
 import cytoscape, { type Core } from "cytoscape"
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
 import { observeAppliedTheme } from "../../services/theme"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -14,6 +14,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
   let stopThemeObserver: (() => void) | undefined
   let resizeObserver: ResizeObserver | undefined
   const [filter, setFilter] = createSignal("")
+  const query = createMemo(() => filter().trim().toLowerCase())
+  const matchingIDs = createMemo(() => new Set(
+    props.payload.nodes.filter((node) => node.label.toLowerCase().includes(query())).map((node) => node.id),
+  ))
   const layoutOptions = () => ({
     name: props.payload.layout,
     animate: false,
@@ -107,18 +111,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
   })
 
   createEffect(() => {
-    const query = filter().trim().toLowerCase()
+    const currentQuery = query()
+    const matched = matchingIDs()
     if (!graph) return
     graph.stop()
     graph.elements().removeClass("dimmed")
-    if (!query) {
+    if (!currentQuery) {
       graph.fit(graph.elements(), 28)
       return
     }
-    const matches = graph.nodes().filter((node) => {
-      const label = String(node.data("label") ?? "").toLowerCase()
-      return label.includes(query)
-    })
+    const matches = graph.nodes().filter((node) => matched.has(node.id()))
     graph.elements().addClass("dimmed")
     const context = matches.union(matches.connectedEdges()).union(matches.neighborhood("node"))
     context.removeClass("dimmed")
@@ -153,6 +155,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
         >
           {t("artifact.network.fit")}
         </Button>
+        <span role="status">
+          {matchingIDs().size
+            ? t("artifact.network.matches", {
+                count: new Intl.NumberFormat(localeTag()).format(matchingIDs().size),
+                total: new Intl.NumberFormat(localeTag()).format(props.payload.nodes.length),
+              })
+            : t("artifact.network.no_match", {
+                total: new Intl.NumberFormat(localeTag()).format(props.payload.nodes.length),
+              })}
+        </span>
       </div>
       <div
         class="msg-artifact-network"

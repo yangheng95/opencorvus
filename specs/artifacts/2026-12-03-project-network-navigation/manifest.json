@@ -1,0 +1,243 @@
+{
+  "purpose": "Native network search feedback from real Sol project dependency investigation",
+  "members": [
+    {
+      "name": "business-analysis-command.json",
+      "bytes": 11450
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 314
+    },
+    {
+      "name": "business-native-downloads.json",
+      "bytes": 361
+    },
+    {
+      "name": "business-network-expanded-first.jpg",
+      "bytes": 122043
+    },
+    {
+      "name": "business-network-expanded.jpg",
+      "bytes": 117767
+    },
+    {
+      "name": "business-network-export-original.json",
+      "bytes": 5987
+    },
+    {
+      "name": "business-network-fit.jpg",
+      "bytes": 127380
+    },
+    {
+      "name": "business-network-input-original.json",
+      "bytes": 5269
+    },
+    {
+      "name": "business-network-no-matches.jpg",
+      "bytes": 118388
+    },
+    {
+      "name": "business-network-payments.jpg",
+      "bytes": 121151
+    },
+    {
+      "name": "business-network-persisted-original.json",
+      "bytes": 5269
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 103
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 599
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1582
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "business-runtime.json",
+      "bytes": 1293
+    },
+    {
+      "name": "business-tree-export-original.json",
+      "bytes": 3434
+    },
+    {
+      "name": "business-tree-input-original.json",
+      "bytes": 3262
+    },
+    {
+      "name": "business-tree-persisted-original.json",
+      "bytes": 3262
+    },
+    {
+      "name": "business-tree-search.jpg",
+      "bytes": 87346
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-final-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-final-cleared.jpg",
+      "bytes": 129886
+    },
+    {
+      "name": "candidate-final-english-match.jpg",
+      "bytes": 128112
+    },
+    {
+      "name": "candidate-final-english-no-match.jpg",
+      "bytes": 116832
+    },
+    {
+      "name": "candidate-final-isolated.jpg",
+      "bytes": 119138
+    },
+    {
+      "name": "candidate-final-no-match.jpg",
+      "bytes": 115167
+    },
+    {
+      "name": "candidate-final-payments.jpg",
+      "bytes": 125599
+    },
+    {
+      "name": "candidate-final-view-join.json",
+      "bytes": 72
+    },
+    {
+      "name": "candidate-final-view-runtime.json",
+      "bytes": 992
+    },
+    {
+      "name": "candidate-first-uninterpolated.jpg",
+      "bytes": 157212
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 194
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 167
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 980
+    },
+    {
+      "name": "checker-correction.json",
+      "bytes": 424
+    },
+    {
+      "name": "expected-source.json",
+      "bytes": 2908
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1305
+    },
+    {
+      "name": "native/Python项目导入关系｜静态调查 (1).json",
+      "bytes": 5143
+    },
+    {
+      "name": "native/Python项目导入关系｜静态调查.json",
+      "bytes": 5143
+    },
+    {
+      "name": "native/Python项目目录｜源文件核对.json",
+      "bytes": 2878
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 542
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "product.diff",
+      "bytes": 5598
+    },
+    {
+      "name": "provider-checks-public.json",
+      "bytes": 3356
+    },
+    {
+      "name": "source/src/shop/api/checkout.py",
+      "bytes": 332
+    },
+    {
+      "name": "source/src/shop/api/refunds.py",
+      "bytes": 279
+    },
+    {
+      "name": "source/src/shop/domain/money.py",
+      "bytes": 115
+    },
+    {
+      "name": "source/src/shop/domain/tax.py",
+      "bytes": 164
+    },
+    {
+      "name": "source/src/shop/persistence/events.py",
+      "bytes": 121
+    },
+    {
+      "name": "source/src/shop/persistence/orders.py",
+      "bytes": 178
+    },
+    {
+      "name": "source/src/shop/reporting/audit.py",
+      "bytes": 231
+    },
+    {
+      "name": "source/src/shop/services/cart.py",
+      "bytes": 224
+    },
+    {
+      "name": "source/src/shop/services/payments.py",
+      "bytes": 231
+    },
+    {
+      "name": "source/src/shop/services/pricing.py",
+      "bytes": 219
+    },
+    {
+      "name": "source/src/shop/services/refunds.py",
+      "bytes": 285
+    },
+    {
+      "name": "source/src/shop/tools/csv_export.py",
+      "bytes": 119
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 539
+    }
+  ],
+  "originalMemberBytes": 1772021,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native desktop screenshots personally inspected, no UI automated tests"
+}

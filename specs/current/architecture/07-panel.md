@@ -6399,6 +6399,11 @@ Spacing is calculated from the actual node labels rather than only the circles;
 the renderer does not rewrite labels, invent positions or select another layout
 to hide overlaps. Search context, theme, camera controls and complete node/edge
 exports retain their current ownership.
+Network search derives one matching node-ID set from the published labels and
+current normalized query. That set drives native graph highlighting and the
+localized status count; adjacent context nodes do not inflate the match count.
+Zero matches report an explicit localized status while preserving the graph's
+dimmed context, search controls and complete published-data export.
 The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and

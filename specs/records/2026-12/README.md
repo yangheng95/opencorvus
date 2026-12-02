@@ -55,3 +55,4 @@
 - [空队列工单仪表盘真实筛选与导出](2026-12-02-dashboard-empty-category.md)
 - [仪表盘原生适配宽度](2026-12-03-dashboard-native-width.md)
 - [图表键盘导出真实文件验收](2026-12-03-chart-keyboard-export.md)
+- [真实项目依赖调查与网络阅读](2026-12-03-project-network-navigation.md)
