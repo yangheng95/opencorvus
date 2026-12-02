@@ -1,0 +1,142 @@
+{
+  "members": [
+    {
+      "name": "PresentationArtifact-current.tsx",
+      "bytes": 11676
+    },
+    {
+      "name": "baseline-hidden-table-focus.jpg",
+      "bytes": 147855
+    },
+    {
+      "name": "baseline-projection-cleanup.json",
+      "bytes": 419
+    },
+    {
+      "name": "baseline-table-right-changes-slide.jpg",
+      "bytes": 158353
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 240
+    },
+    {
+      "name": "baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 2235
+    },
+    {
+      "name": "baseline-visible-table-focus.jpg",
+      "bytes": 159375
+    },
+    {
+      "name": "candidate-image-overview.jpg",
+      "bytes": 109576
+    },
+    {
+      "name": "candidate-image-preview.jpg",
+      "bytes": 142841
+    },
+    {
+      "name": "candidate-jump-cancel-overview-pending.jpg",
+      "bytes": 119654
+    },
+    {
+      "name": "candidate-notes-local-scroll.jpg",
+      "bytes": 150444
+    },
+    {
+      "name": "candidate-projection-cleanup.json",
+      "bytes": 420
+    },
+    {
+      "name": "candidate-table-final-column.jpg",
+      "bytes": 156579
+    },
+    {
+      "name": "candidate-table-right-settled.jpg",
+      "bytes": 157910
+    },
+    {
+      "name": "candidate-table-right.jpg",
+      "bytes": 159376
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 2231
+    },
+    {
+      "name": "download-original.md",
+      "bytes": 6418
+    },
+    {
+      "name": "download-result.json",
+      "bytes": 1835
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6199
+    },
+    {
+      "name": "image-projection-cleanup.json",
+      "bytes": 419
+    },
+    {
+      "name": "image-view-join.json",
+      "bytes": 58
+    },
+    {
+      "name": "image-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "image-view-runtime.json",
+      "bytes": 4105
+    },
+    {
+      "name": "image-view.ts",
+      "bytes": 6073
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1949
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 28910
+    },
+    {
+      "name": "originals-check-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "product-change.patch",
+      "bytes": 4220
+    },
+    {
+      "name": "retire-projection.py",
+      "bytes": 1140
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 429
+    },
+    {
+      "name": "verify-originals.py",
+      "bytes": 1753
+    }
+  ],
+  "originalMemberBytes": 1542819,
+  "method": "Explicit allowlist: synthetic real business artifacts, native screenshots, source diff and compact validation; excludes auth/models/databases/full private model requests/messages"
+}

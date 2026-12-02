@@ -2386,3 +2386,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [多页演示稿与键盘进入修复证据](2026-12-02-presentation-business-handoff/README.md)
 - [演示跳页取消证据](2026-12-02-presentation-jump-cancel/README.md)
 - [演示概览与点击选择证据](2026-12-02-presentation-overview-images/README.md)
+- [演示宽表键盘阅读与文字导出证据](2026-12-02-presentation-text-handoff/README.md)

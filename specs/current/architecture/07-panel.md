@@ -6766,6 +6766,13 @@ The managed Reveal Focus controller handles native `focusin` alongside
 navigation; focus transferred outside the deck or into another deck retires
 its keyboard ownership. Both event listeners follow the existing bind/unbind
 and destruction lifecycle, without a parallel host focus flag.
+Presentation uses Reveal's public keyboard condition with that same native
+focus fact. A focused Markdown table retains browser scrolling keys; the stage
+keeps Reveal navigation. Native slide and overview events project interaction
+onto the existing slide elements: only the current reading page is interactive,
+while overview thumbnails are all interactive. Inactive pages use native inert,
+and focus within a retiring page returns to the same stage before it becomes
+inert. No separate active-page or keyboard-focus state is stored.
 The native jump-input Escape handler cancels the key default before restoring
 the original slide and hiding that input. This consumes its own close request
 while retaining the containing artifact workspace; other native keyboard actions

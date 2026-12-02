@@ -5393,3 +5393,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [多页经营例会演示文稿真实交付调查](records/2026-12/2026-12-02-presentation-business-handoff.md)
 - [演示跳页取消与展开工作区的 Escape 归属](records/2026-12/2026-12-02-presentation-jump-cancel.md)
 - [演示概览页的真实内容显示](records/2026-12/2026-12-02-presentation-overview-images.md)
+- [文字演示导出与宽表键盘阅读](records/2026-12/2026-12-02-presentation-text-handoff.md)

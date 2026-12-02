@@ -52,6 +52,16 @@ export function PresentationArtifact(props: {
   const resetNotesScroll = () => {
     host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: 0, left: 0 })
   }
+  const syncSlideInteraction = () => {
+    if (!deck || !host) return
+    const current = deck.getCurrentSlide()
+    const overview = deck.isOverview()
+    for (const slide of deck.getSlides()) {
+      const inactive = !overview && slide !== current
+      if (inactive && slide.contains(host.ownerDocument.activeElement)) host.focus({ preventScroll: true })
+      slide.inert = inactive
+    }
+  }
 
   const toggleNotes = () => {
     if (!initialized() || !deck) return
@@ -140,7 +150,13 @@ export function PresentationArtifact(props: {
       progress: true,
       slideNumber: "c/t",
       keyboard: true,
-      keyboardCondition: "focused",
+      keyboardCondition: (event: KeyboardEvent) => {
+        if (!currentDeck.isFocused()) return false
+        // Focusable Markdown tables retain the browser's own scrolling keys.
+        const target = event.target
+        return !(target instanceof Element && target.closest("table[tabindex]") &&
+          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", " "].includes(event.key))
+      },
       center: false,
       overview: true,
       touch: true,
@@ -157,12 +173,16 @@ export function PresentationArtifact(props: {
     })
     contentSync = syncContent
     currentDeck.on("slidechanged", resetNotesScroll)
+    currentDeck.on("slidechanged", syncSlideInteraction)
+    currentDeck.on("overviewshown", syncSlideInteraction)
+    currentDeck.on("overviewhidden", syncSlideInteraction)
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
     void currentDeck.initialize().then(() => {
       if (deck !== currentDeck || !host) return
       setInitialized(true)
       host.dataset.ready = "true"
+      syncSlideInteraction()
       localizeDeck()
       contentObserver = new MutationObserver((records) => {
         const slide = currentDeck.getCurrentSlide()
@@ -193,6 +213,9 @@ export function PresentationArtifact(props: {
     if (layoutFrame !== undefined) cancelAnimationFrame(layoutFrame)
     layoutFrame = undefined
     deck?.off("slidechanged", resetNotesScroll)
+    deck?.off("slidechanged", syncSlideInteraction)
+    deck?.off("overviewshown", syncSlideInteraction)
+    deck?.off("overviewhidden", syncSlideInteraction)
     deck?.destroy()
     deck = undefined
   })
