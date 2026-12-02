@@ -1250,6 +1250,7 @@
   "tool.office.document": "Word document",
   "tool.office.presentation": "PowerPoint presentation",
   "tool.action.command": "Run command",
+  "tool.action.mcp": "Call MCP tool",
   "tool.action.search_code": "Search code",
   "tool.action.find_files": "Find files",
   "tool.action.list": "List directory",

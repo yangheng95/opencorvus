@@ -1,5 +1,5 @@
 import { Show } from "solid-js"
-import { displayToolIconName, displayToolLabel } from "../utils/tool"
+import { describeToolPart, displayToolIconName } from "../utils/tool"
 import {
   collapsedActivityPreviewText,
   collectLatestActivityText,
@@ -78,7 +78,7 @@ export function CardHeader(props: {
       <span class="card__main">
         <span class="card__title-row">
           <span class="card__title" title={rawToolTitle() ? props.node.title : undefined}>
-            {rawToolTitle() ? displayToolLabel(props.node.title) : cardTitleText(props.node.title)}
+            {rawToolTitle() ? describeToolPart(props.node.toolPart)?.label : cardTitleText(props.node.title)}
           </span>
           <Show when={props.node.subtitle}>
             <span class="card__subtitle" title={props.node.kind === "tool" ? undefined : props.node.subtitle}>

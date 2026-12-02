@@ -695,12 +695,13 @@ export const CONVERSATION_TOOL_IDENTITY_METADATA_KEY = "opencorvus_tool_identity
 export type ConversationToolIdentity =
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
+  | { kind: "mcp"; ref: string }
 
 function toolIdentityRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-function boundedIdentityPath(value: unknown): value is string {
+function boundedIdentityText(value: unknown): value is string {
   return (
     typeof value === "string" && !!value.trim() && new TextEncoder().encode(JSON.stringify(value)).byteLength <= 512
   )
@@ -715,7 +716,9 @@ export function conversationToolIdentity(
   const meta = toolIdentityRecord(metadata) ? metadata : {}
   if (conversationDeferredToolState(meta)) {
     const value = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
-    if (!toolIdentityRecord(value) || !Number.isSafeInteger(value.count) || Number(value.count) < 1) return undefined
+    if (!toolIdentityRecord(value)) return undefined
+    if (value.kind === "mcp" && boundedIdentityText(value.ref)) return { kind: "mcp", ref: value.ref }
+    if (!Number.isSafeInteger(value.count) || Number(value.count) < 1) return undefined
     if (tool === "question" && value.kind === "question" && Number(value.count) <= 4) {
       const status = value.status
       if (status !== undefined && status !== "answered" && status !== "expired") return undefined
@@ -726,7 +729,7 @@ export function conversationToolIdentity(
       }
     }
     if (tool === "apply_patch" && value.kind === "patch") {
-      if (value.path !== undefined && (value.count !== 1 || !boundedIdentityPath(value.path))) return undefined
+      if (value.path !== undefined && (value.count !== 1 || !boundedIdentityText(value.path))) return undefined
       return {
         kind: "patch",
         count: Number(value.count),
@@ -734,6 +737,11 @@ export function conversationToolIdentity(
       }
     }
     return undefined
+  }
+  if (meta.provider_tool_name === tool) {
+    const keys = ["default_mcp_tool_ref", "package_mcp_tool_ref"].filter((key) => meta[key] !== undefined)
+    const ref = keys.length === 1 ? meta[keys[0]!] : undefined
+    if (boundedIdentityText(ref)) return { kind: "mcp", ref }
   }
   if (tool === "question" && toolIdentityRecord(input) && Array.isArray(input.questions)) {
     const count = input.questions.length
@@ -749,7 +757,7 @@ export function conversationToolIdentity(
     paths.add(typeof file.movePath === "string" ? file.movePath : file.filePath)
   }
   const path = paths.size === 1 ? [...paths][0] : undefined
-  return { kind: "patch", count: paths.size, ...(boundedIdentityPath(path) ? { path } : {}) }
+  return { kind: "patch", count: paths.size, ...(boundedIdentityText(path) ? { path } : {}) }
 }
 
 /** Bounded observations of one immutable Tool comparison, not composed worktree totals. */

@@ -4624,6 +4624,13 @@ failure facts continue to use the canonical Tool record. Continuous Goal names
 match their actual create/get/update-first Tool declarations. A completed read
 uses its validated producer-owned readType to distinguish directory name/icon
 from file reading; request paths do not establish the resource type.
+Projected default and package MCP results expose their producer-owned canonical
+reference as a bounded Tool identity in both full and deferred transport. The
+shared presentation reads that reference for a localized MCP action label;
+compiled Provider names and complete results remain in the original disclosure.
+A record without that identity keeps its actual wire name rather than guessing
+from the compiled alias. This does not add identity to input drafts or executions
+whose producer has not recorded it, or change persisted historical Parts.
 Question summaries localize the actual request's question count and retain an
 explicit expired outcome from its result metadata. Completed patch summaries
 identify the original target path for one file, or the distinct recorded target

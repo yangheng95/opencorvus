@@ -1,0 +1,69 @@
+{
+  "batch": "2026-12-02-mcp-tool-display-identity",
+  "date": "2026-12-02",
+  "members": [
+    {
+      "name": "action-ui-binding.json",
+      "bytes": 831
+    },
+    {
+      "name": "actual-http-mcp-identity.json",
+      "bytes": 4907
+    },
+    {
+      "name": "mcp-action-first-final-en.jpg",
+      "bytes": 247756
+    },
+    {
+      "name": "mcp-action-first-final-zh.jpg",
+      "bytes": 239095
+    },
+    {
+      "name": "mcp-action-first-raw-input-en.jpg",
+      "bytes": 205969
+    },
+    {
+      "name": "mcp-action-first-restored-zh.jpg",
+      "bytes": 237630
+    },
+    {
+      "name": "mcp-action-view-join.json",
+      "bytes": 100
+    },
+    {
+      "name": "mcp-action-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "mcp-actual-browser-tool-after-zh.jpg",
+      "bytes": 238215
+    },
+    {
+      "name": "mcp-actual-browser-tool-before-zh.jpg",
+      "bytes": 238935
+    },
+    {
+      "name": "mcp-baseline-view-join.json",
+      "bytes": 106
+    },
+    {
+      "name": "mcp-baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "mcp-final-view-join.json",
+      "bytes": 105
+    },
+    {
+      "name": "mcp-final-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "validation-progress.json",
+      "bytes": 2223
+    }
+  ],
+  "originalMemberBytes": 1415881,
+  "zipBytes": 1164978,
+  "scope": "Original native screenshots, bounded identity facts, actual served-resource equality, positive validation and original process joins; excludes private prompts, complete messages, database and credentials."
+}

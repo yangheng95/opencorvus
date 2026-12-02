@@ -1250,6 +1250,7 @@
   "tool.office.document": "Word 文档",
   "tool.office.presentation": "PowerPoint 演示文稿",
   "tool.action.command": "运行命令",
+  "tool.action.mcp": "调用 MCP 工具",
   "tool.action.search_code": "搜索代码",
   "tool.action.find_files": "查找文件",
   "tool.action.list": "查看目录",

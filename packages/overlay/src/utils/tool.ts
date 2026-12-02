@@ -570,7 +570,7 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (n === "question") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     const detail = [
-      identity ? tc("tool.question_count", identity.count) : "",
+      identity?.kind === "question" ? tc("tool.question_count", identity.count) : "",
       identity?.kind === "question" && identity.status === "expired" ? t("interaction.expired") : "",
     ]
       .filter(Boolean)
@@ -639,7 +639,7 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (n === "applypatch" && safeState.status === "completed") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     if (identity?.kind === "patch" && identity.path) return shortRelativePath(identity.path, base)
-    return identity ? tc("tool.changed_file_count", identity.count) : toolStatusLabel("completed")
+    return identity?.kind === "patch" ? tc("tool.changed_file_count", identity.count) : toolStatusLabel("completed")
   }
   if (n === "workartifactdeliver") return firstNonEmptyString(safeInput.title)
   if (n === "artifactselect") return firstNonEmptyString(safeInput.purpose) || statusLabel
@@ -779,6 +779,8 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
   const cancelled = status === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled
   const commandExitCode = completedCommandExitCode(toolName, state)
   const key = toolNameKey(toolName)
+  const identity = conversationToolIdentity(toolName, input, record(state) ? (state as any).metadata : undefined)
+  const mcp = identity?.kind === "mcp" ? identity : undefined
   const readFacts = status === "completed" && (key === "read" || key === "readfile")
     ? ReadToolResultFacts.safeParse(record(state) ? (state as any).metadata : undefined)
     : undefined
@@ -789,10 +791,13 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
   return {
     name: toolName,
     icon: readsDirectory ? "folder-open" : skillDiscovery ? "search" : displayToolIconName(toolName),
-    label: readsDirectory ? t("tool.action.read_directory") : skillDiscovery
+    label: mcp ? `${t("tool.action.mcp")}${t("card.meta_separator")}${mcp.ref.slice(mcp.ref.lastIndexOf("/") + 1)}`
+      : readsDirectory ? t("tool.action.read_directory") : skillDiscovery
       ? t(firstNonEmptyString(skillInput?.query) ? "tool.action.skill_search" : "tool.action.skill_list")
       : displayToolLabel(toolName),
-    detail: displayToolDetail(toolName, input, state, base),
+    detail: mcp
+      ? [mcp.ref, status === "error" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
+      : displayToolDetail(toolName, input, state, base),
     status,
     cancelled,
     statusLabel: commandExitCode !== undefined

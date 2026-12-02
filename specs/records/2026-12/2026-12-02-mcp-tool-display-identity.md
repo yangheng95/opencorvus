@@ -1,0 +1,77 @@
+# MCP 工具执行显示身份
+
+## Recall
+
+用户要求本人持续按批次调查、先根因/影响/spec再修复、真实桌面交互与本人看截图、聚焦正向非UI测试、精确openai/gpt-6.1-sol全部流式真实验收、不限制模型请求、现有凭据及完整模型目录成对授权、清晰scope提交/fresh fetch普通upstream merge/normal push原进程0与独立保护后自主下一批，直到明确停止。禁止Codex子agent/委托/新聊天/分支/worktree；不得新增修改运行UI自动化测试。保留用户原178状态、五indices原bytes，三index只stage HEAD+ownline。现0.1.58/schema15/Bun1.4.3/Node25.7；不发布Release/tag/PR，不主动结束持续目标。
+
+前批043a60808afe2d7d26227e04f4659af31b9fa4b6已完整交付：HTTP（Hypertext Transfer Protocol，超文本传输协议）原件文本缺charset导致真实中文乱码，现附件唯一header复用util编码规则只补未声明passive文本charset，显式声明/媒体/原bytes/回执保留。7正向实际HTTP tests/158assert/22媒体、util/backend与normal8packages types、所有hooks/secret0、native同78-byte原件前乱码后中文、真实业务JSON/中文报告预览和10097/3510字节native下载、表格sdk/恢复/双向排序/重开最终表格均本人验证。真实Mission唯一Task自然完成，157准确Sol streaming/157HTTP200/157EOF；run431原63975→923035实际0及paired auth/models清理；无凭据viewer原41323→7e37bd实际0和0模型请求。前批14文件scope，commit b42011/0，fresh fetch普通merge5223f2/0，pending仅本批，normalpush原51793/537dd3→d8982b实际0，独立原81938/a8c781→b4ba9a实际0：remote/upstream/HEAD043a60808、0/0/index空、41ZIP完整原成员2086244B/ZIP1577019B及前后JPG原bytes、五新完整production会话126messages+空wrapper、3380Message/8923Part/6989Protocol/3Task/37EngineArtifact/2766Provider请求和outcome原行、33新Project文件/34canonical物理文件/2native下载全部保持；前72历史/146memory/113downloads/153canonical/44文件和两真实control DB合83Message/203Part/224Protocol等亦保持。用户178状态和全部五indices原bytes保持。实际交付receipt在前批私存delivery-result.json及Git，不重开追加旧模型任务。
+
+已应用并读过benchmark-debug-template及computer-use技能，不委托。当前架构以specs/current/architecture为准，已读02-data/03-control/04-extensions/06-provider/07-panel、Task-control-plane/runtime-directory、17-code-work-agent-platform/expert-squad-scheduling等相关合同。上批原真实业务制作Session ses_h4SHEaC5KOdUyC7MmGIl含浏览器MCP（Model Context Protocol，模型上下文协议）实际工具调用，UI中显示default_mcp_tool__default_mcp_browser_tool_screenshot__5e452c497541长编译别名及JSON输出摘要。工具status completed、title为空，实际metadata有default_mcp_tool_ref=default/mcp/browser/tool/screenshot和default_mcp_server/provider_tool_name；running阶段所见metadata只有openai。完整安全输入/输出在前批私存business-builder-browser-calls-private.json，公开本人截图有真实显示。不能按别名字符串截断或关键词猜工具身份，也不能改实际模型请求名来遮显示问题。
+
+本批初始HEAD043a60808、index空、178原状态与五indicesbytes已保存。原有Chrome页已仅余用户Gmail，本批如开页只用本人专用新页/服务。run431和历史viewer已退出0；不刷新或杀用户应用。旧模型业务Task/Mission全部冻结，不再给它们发送指导或追加执行。当前实际Provider界面前端/UI和显示链须完整调查后再写实施定稿。
+
+## 现象、已查证与未知
+
+已读expert-squad/provider-names.ts：投影别名使用canonical ref转小写/非字母替换/提示截40字符并加真实SHA256前12，目的是Provider标识，不可逆恢复完整原ref；它不是最终用户动作标题。prompt-profile-resolver.ts默认/包MCP工具在真实result metadata保留canonical ref和provider名、title为空。Overlay utils/tool.ts的单一展示registry仅覆盖普通工具，未知工具label直接返回原name；describeToolCall/describeToolPart/describeCurrentToolPart共用该路径。现有transport-protocol conversationToolIdentity只覆盖question与patch并支持deferred-state有限投影。
+
+未知：canonical身份在running/pending阶段可从哪个既有producer自然保留；公开HTTP/SSE（Server-Sent Events，服务器发送事件）大状态省略是否丢弃MCP原身份；所有默认/包MCP、prompt/resource同语义展示及失败/重启路径影响。不得把一条completed工具截图当全入口根因已完成，不新增影子注册表或解析编译name猜ref。
+
+## 调查计划（尚无产品改动）
+
+1. 全仓限定定义/调用搜索当前MCP工具绑定、真实工具声明、Session processor state、公开deferred-state投影、各显示reader/InlineToolPart；对照真实调用状态及历史决策，追唯一原始identity。先原生页面基线截图本人看。
+2. 完成现象/触发/控制与数据流根因/旧路径漏项，影响至少覆盖default/package MCP、running/completed/error、HTTP/SSE/完整Part懒读、历史重开/共享显示reader、测试/文档/交付/风险；不涉及项明确排除，未知不包装已解决，再落盘定稿实施。
+3. 若确证显示identity缺口，复用当前producer与公共投影承载原事实、UI本地化动作标签和技术身份分开显示，不改Provider调用身份/工具权限/消息来源/调度流程。聚焦非UI真实checker验证传输事实；不得写或跑UI自动化，真实开发/ui/native截图复核。必要真实模型验收使用完整paired authority与准确Sol streaming。
+4. normal scope commit→fresh fetch/ordinary upstream merge→pending review→normalhook push原实际0→独立所有新旧原件/历史/用户bytes→下一批。不提前停目标。
+
+## 根因与本批实施前定稿
+
+### 现象、直接触发和已证实的数据根因
+
+本人已在当前源码无凭据baseline服务50878/ui、专用Chrome816打开原真实Task→执行记录dynamic-builder→展开7次真实工具组，点击实际截图工具文本定位并亲自查看3张native截图；右侧导航/截图行显示长default_mcp_tool编译别名，截图调用摘要还塞入原始browser_screenshot_source JSON。baseline原进程11202/0115b9、子PID35996，0模型请求；未向冻结的业务Task或Mission发送任何新输入。编译name本身是正确的Provider身份，不修改它来解决UI问题。
+
+已查完整当前生产链：defaultMcpToolFromConfig/packageMcpToolFromDefinition在结果metadata分别保留default_mcp_tool_ref或package_mcp_tool_ref，以及完全相同的provider_tool_name；这两类是当前不同MCP来源的事实，不是新旧协议。SessionProcessor完整ToolPart保存这些原事实。conversation/transport.ts对超过4096-byte终态state省略大体，boundedToolMetadata只优先保留question/patch有限identity，普通metadata超过1024时白名单没有MCP引用字段；故大结果丢失用户可理解的规范身份，小结果则可保留。即使展开懒读恢复完整metadata，Overlay describeToolCall及CardHeader仍仅用编译name查普通工具registry，未知label回显编译name，detail泛化挑完整output，所以“只修标题长度”或只保留metadata任一端都不完整。
+
+### 全部相关路径审计及边界
+
+全仓同语义reader：CardParts、InlineToolPart、subagent-presentation、dialog均经过describeToolPart/describeToolCall；CardHeader的raw Tool标题单独调用displayToolLabel，须收敛到同一带Part的reader。公开HTTP历史、Session/Protocol实时event及完整Part懒读共用conversation transport投影；无第二生产serializer。现有conversationToolIdentity公共工具已经承载有限纯事实，复用它扩展MCP引用，避免平行状态/注册表/编译name逆向解析。默认及包MCP工具是本批对象；普通project MCP现有配置工具未使用此编译name，MCP prompt/resource是能力引用/现有core代理而非本次两个实际结果producer，不混改其执行或授权。
+
+pending只是Provider尚未通过验证的输入草稿，会被原processor丢弃；running只有name/input和live metadata，目前没有规范MCP ref。成功结果的规范身份完整，tool-error及failOpenToolParts当前也不保证保留MCP ref。真实规范ref在immutable projected runtime binding中存在，但prepareProviderTool/extra/coordination/SDK包装不会传播该非枚举binding，现有执行依靠闭包保持正确authority。此处不因显示改动重绑authority、改工具声明/运行时绑定digest或重写状态生产机制。**本批范围明确为保留并显示已经真实产生的规范MCP身份：所有拥有该原事实的状态统一读取；没有原事实的pending/running/error继续保留真实wire身份，不猜测。后续执行阶段身份缺口仍未修复，列为下一批独立调查。** 未发现调度/队列/唤醒/重启终态异常，不修改其控制路径；input-start/ensure/tool-call并发顺序可能影响将来metadata seeding，尚未用真实运行证明，禁止按猜测插写共享状态。
+
+### 公共合同、原件、测试与风险
+
+不改persisted Message/Part/Protocol、Provider请求/声明/权限/调用名/输入输出、ToolResult、数据库schema和任何历史原件。新增事实仅为现有公开deferred metadata中的派生有限identity variant，属于现有metadata record投影，无持久格式或SDK路由schema演进，不需数据迁移。full与deferred共用同一原引用reader，来源必须有恰好一个既有MCP引用key且provider_tool_name与原Part.tool一致，字符串保持完整且遵守既有512-byte身份预算。无身份或预算外事实不猜name。原source/output仍由既有展开/原始内容/复制/懒读完整取用；只让摘要改为本地化MCP动作与真实引用，避免把大JSON当动作。引用属于技术标识，不翻译改变它。前台工具调用汇总、展开标题及旧raw Tool卡共用同一reader。
+
+已检索触及的conversation-transport-projection.test.ts：是后端传输对象/预算/事件契约，没有DOM、组件、快照或源码文案断言；未发现负向断言。其stateSha256是终态Part懒读真实协议身份，非可变源码摘要，不作为功能验收替代。locale目录检索返回的i18n-loading与i18n-catalog-contract已读部分验证fetch/JSON/placeholder数据错误契约，不是界面渲染或当前文案快照，未运行，不擅自扩大删除。其fixture引用不作为UI验收。后续若实际发现触及UI自动化则按用户要求删除。
+
+### 当前实施方案
+
+1. transport-protocol的ConversationToolIdentity增mcp/ref派生变体；读取full producer原metadata及deferred已验证投影。已有有界身份检查复用为通用字符串检查。后端boundedToolMetadata自然保留该有限identity，不添加第二serializer。
+2. Overlay describeToolCall依该事实给本地化“MCP工具”加完整ref作为动作标签；成功摘要不再使用原JSON输出作动作，error仍保留原错误说明。真实provider wire名称继续保留name、输入标题和复制/审计原文。CardHeader raw Tool路径也使用describeToolPart，不新建格式规则；双locale补同key。
+3. 后端聚焦正向覆盖default/package、短/大输出、真实引用/原wire身份、预算和HTTP/SSE投影一致；并用现有真实历史Task在实际开发/ui读取与完整原Part对比。没有UI自动化测试，不把fixture用例当端到端。只修改显示和公开只读投影，不新增模型调用来重造冻结消息；如后续范围需要运行生产新调用，再成对授权目录和准确Sol stream执行。
+4. Node构建独占candidate UI，正常停baseline并join11202实际0，再用当前源码无凭据新viewer→同原Task实页中英文截图、展开/原始内容复核；所有历史完整production MessageStore/DB/33文件/34canonical/2下载及旧保护链必须保留。scope提交/上游同步/正常push/独立证明后进入执行阶段身份缺口下一批。
+
+## 首次候选验证与视觉返工方案
+
+新增4个default/package、短/大输出正向传输用例，连同原有HTTP形状/实时事件契约共39test/355assert通过（a9b075实际0）。protocol types974318/0；Overlay首次4750→061824/1发现旧question/patch两个count使用未作kind收窄，已明确按kind修正，62765→09ed02/0。Node初候选99561→48f32f/0，1m11s；类型收窄后独占final-ui原75532/d37525→a35eb4/0，446files32153348B/main-CJxKLj_u2702794B。无凭据当前源码候选服务原2670/8b19a3，子PID40008、64944/ui，尚在运行；新建native823，原baseline816因浏览器旧绑定debugger未附着未关闭，需结束前通过实际可用原生API清理，未动用户Gmail。
+
+实际HTTP checker最初错误选择/session/message完整原件接口，并将其当4096-byte conversation投影，故assert失败；定位路由后改为真实/session/conversation?tail_limit=200，而非改产品使错误验收通过。原67条制作会话共15个真实MCP完成调用，其中4个deferred终态，当前真实公共接口全部保持规范引用、原wire/call/Session/Message身份且state预算内，逐个完整Part GET均与前批完整冻结state深度相等（4f4841实际0）。9个完整实际UI资源与独占final-ui逐字节相等；不是自算源码摘要。
+
+本人实际打开候选823→dynamic-builder轮次→7操作展开→点击真实screenshot行，查看mcp-actual-browser-tool-after-zh.jpg：MCP中文标签与完整规范引用已出现，原输入调用名及全部结果仍可取用，但380px右栏会将长规范引用夹掉在具体navigate/screenshot前，视觉未通过。保留该候选图，不当最终成功。返工限共同显示结构：动作标题使用规范引用的末尾原始标识（这是一份已验证规范ref的显示后缀，不逆向编译name、不猜工具），完整ref作为detail及原生title可取用，失败说明继续追加原诊断。保证具体动作先可见，同时保留全部规范身份与原始wire名称。重新Node构建新的独占final-ui-action-first，真实中英文截图复核后才接受；公开投影和原事实逻辑不变。
+
+
+## 最终实现、真实页面与边界
+
+最终方案按上述视觉返工落地：从 producer 已保留的规范 ref 取末尾原始动作标识置于本地化标题开头，完整 ref 在详情和原生 title，真实 wire 名称保留在输入标题/原始内容。最终 Overlay types 原25820/79197c→140045实际0；Node最终独占 final-ui-action-first 原87507/7e3310→4e5129实际0，446文件32153446字节，main-Df3fJgI2.js2702892字节。9个实际服务资源与该构建完整字节相等（e030e1/0）。后端 types原3237→255d6f实际0。
+
+本人在最终56270/ui/专用Chrome827打开同一原Task/同一dynamic-builder真实轮次及7操作组，查看最终中文截图，再通过真实设置→外观切换英语，返回原Task并点击实际screenshot行，亲自看最终英语截图：窄侧栏先显示Call MCP tool · navigate/screenshot，规范ref详情仍在；输入标题保留原编译调用名，结果结构及历史截图完整。点击Raw Input后真实输入sessionId可读，截图记录；该展开同时使侧栏横向偏移，是新的真实UI线索，未归入本次身份修复，下一批独立分析。真实设置已恢复简体中文并重看截图。最终827已关闭，后续inventory确认消失；baseline816已多种文档支持绑定均debugger unattached，仍列为未清理专用旧标签，不动用户Gmail窗口，不再要求用户反复置前台。其服务早已正常停止。
+
+本批3个无凭据只读服务：baseline原11202→b093da/0、候选原2670→1365e2/0、最终原64106/00c5e0→800f4e实际0，3份request清单均为空。既有业务模型完成历史冻结，未追加prompt或重跑为本批制造结果；本批新增模型请求0。用户授权不限制准确Sol流式请求，后续真正需要新业务执行时继续使用完整成对凭据/模型目录和实际模型预检。pending/running/无规范ref的error身份仍未覆盖，不能把本批结果声称全生命周期完成。
+
+公开证据保留修复前、被退回候选、最终中文/英文、Raw Input及恢复中文原生截图、真实HTTP有限事实、实际UI完整资源字节核对、验证及原启动进程退出回执；私有全消息、数据库、请求payload、凭据均不入仓。所有原始历史和用户工作区差异仍须在提交前与推送后分别核对。历史保护脚本首次以Windows默认cp1252读取旧JSON失败，已将运行器明确改为python -X utf8并修复私有脚本Path变量遮蔽，重新进入原保护链，不以工具失败替代验收。
+
+
+## 提交前验证与交付范围
+
+历史保护原95926首次因旧脚本默认编码失败，修正私有运行器后原96501→4bd420实际0：原业务3380Message/8923Part/6989Protocol/3Task/37Artifact/0ArtifactVersion/2766Provider请求与outcome及504memory_chunk/498memory_file/0embedding全部逐行原件相等；33Project文件/34canonical文件/2native下载逐字节、项目Git身份和状态保持；两Task-control数据库各8表原行保持。完整6个业务Session的126条production MessageStore消息及之前72份完整历史会话、146memory/113downloads/153canonical/44旧业务文件保护链均通过。
+
+文档检查115469/0（354ops/26groups），本批源码diff空白检查3abe38/0。公开ZIP15份原成员1415881字节，压缩1164978字节，before/after独立JPG亦保留原bytes。拟提交16文件：protocol/共用显示reader/CardHeader/两locale/后端正向契约测试/当前面板架构7文件；本spec1文件；三个索引只stage HEAD加本批单行；证据README/manifest/ZIP/两原生JPG5文件。五个共享索引原用户bytes和178原状态不得混入。后续fresh fetch/ordinary merge、完整pending scope review、normal hooks/push原进程实际0和独立remote0/0/index/原件核验完成前不宣称已推送。无版本更新或发布。

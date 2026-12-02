@@ -15,6 +15,7 @@ import {
 } from "@/conversation/transport"
 import { Message } from "@/session/message"
 import { createHash } from "node:crypto"
+import { defaultMcpToolProviderName, packageMcpToolProviderName } from "@/expert-squad/provider-names"
 
 test.each([false, true])(
   "bounds failed comparisons and preserves their canonical failure identity (large diagnostics: %s)",
@@ -120,6 +121,39 @@ function projectedTools(part: Message.ToolPart): Message.ToolPart[] {
     (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part: visible }) as any).part,
     (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [visible] }) as any).parts[0],
   ] as Message.ToolPart[]
+}
+
+for (const source of [
+  { name: "default", key: "default_mcp_tool_ref", ref: "default/mcp/browser/tool/screenshot", provider: defaultMcpToolProviderName },
+  { name: "package", key: "package_mcp_tool_ref", ref: "mcp/analysis/tool/read_rows", provider: packageMcpToolProviderName },
+]) {
+  test.each([false, true])(`retains ${source.name} MCP result identity across historical and live transport (large: %s)`, (large) => {
+    const providerName = source.provider(source.ref)
+    const output = large ? "完整结果🙂\n".repeat(2000) : "完整结果🙂"
+    const part = completedTool({
+      id: `prt_mcp_${source.name}_${large}`,
+      tool: providerName,
+      input: { sessionId: "browser_session" },
+      output,
+      metadata: {
+        [source.key]: source.ref,
+        provider_tool_name: providerName,
+        mcp_tool_result: { content: [{ type: "text", text: output }] },
+      },
+    })
+    const original = structuredClone(part)
+    const identity = { kind: "mcp", ref: source.ref }
+    expect(conversationToolIdentity(part.tool, part.state.input, part.state.metadata)).toEqual(identity)
+    for (const projected of projectedTools(part)) {
+      expect({ tool: projected.tool, status: projected.state.status, time: projected.state.time })
+        .toEqual({ tool: providerName, status: "completed", time: { start: 10, end: 20 } })
+      expect(conversationToolIdentity(projected.tool, projected.state.input, projected.state.metadata)).toEqual(identity)
+      expect(Buffer.byteLength(JSON.stringify(projected.state), "utf8")).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
+      if (large) expect(projected.state.metadata[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]).toEqual(identity)
+      else expect(projected.state.output).toBe(output)
+    }
+    expect(part).toEqual(original)
+  })
 }
 
 test.each([

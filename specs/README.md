@@ -5378,3 +5378,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [启动页与模型目录刷新](records/2026-10/2026-10-22-startup-model-refresh.md)：首页布局、上游成本契约与真实刷新验收。
 - [真实任务控制与取消执行显示](records/2026-12/2026-12-02-task-business-handoff.md)
 - [真实业务任务创建与成果交接](records/2026-12/2026-12-02-task-business-artifact-handoff.md)
+- [MCP工具执行显示身份](records/2026-12/2026-12-02-mcp-tool-display-identity.md)
