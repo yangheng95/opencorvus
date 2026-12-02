@@ -1399,6 +1399,10 @@ Host 只解析一次并把结构化 `payload` 交给与 Plugin ToolHost `engineA
 `publishExpertArtifact` authority，两条入口只有 transport 不同。跨 Task 导入在 `import_lineage.source_provenance`
 保留源 Artifact 的原始 observed/source provenance；导入 envelope 自身的 observed/source 仍是目标 Task 本地事实。
 
+普通 locator/read 引用的未解析错误必须明确当前 physical Turn 的事实范围；
+同 Session 历史中存在引用不代表本次输入可使用。后续用户或编排 wake 输入需本 Turn 的引用。
+这一范围不改变 Mission completion 按同一当前 Task 终态 occurrence 解析较早完整读取的合同。
+
 Core `evolve_expert_squad_from_feedback` 复用同一组完整读取事实：本次修订显式提交 `source_read_refs`，
 Host 按实际调用的 Session、Message、Tool Part 解析，只有同 Turn 已完整覆盖的来源进入 candidate 的
 `provenance` 与 envelope `source_artifact_locators`；`observed_artifact_locators` 保留已完整读取的观察。

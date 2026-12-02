@@ -563,7 +563,7 @@ export function resolveArtifactReadReferenceBeforeSelectionInTransaction(
   ) {
     throw new ArtifactReferenceResolutionError(
       input.reference,
-      `Artifact read reference is not backed by complete persisted reads in Session ${input.sessionID}`,
+      `Artifact read reference is not backed by complete persisted reads in the current physical Turn of Session ${input.sessionID}`,
     )
   }
   return locator
@@ -656,7 +656,7 @@ export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(
     ) {
       throw new ArtifactReferenceResolutionError(
         reference,
-        `Panel Artifact read reference is not backed by a complete persisted read for Task ${input.taskID}`,
+        `Panel Artifact read reference is not backed by a complete persisted read for Task ${input.taskID} at the requested Task observation in the current physical Turn of Session ${input.sessionID}`,
       )
     }
     resolved.set(artifactReadLocatorKey(resolvedReference.locator), resolvedReference.locator)

@@ -5381,3 +5381,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [MCP工具执行显示身份](records/2026-12/2026-12-02-mcp-tool-display-identity.md)
 - [工具原始内容工具栏阅读](records/2026-12/2026-12-02-tool-payload-toolbar-reading.md)
 - [MCP执行身份与正文读取](records/2026-12/2026-12-02-mcp-execution-identity.md)
+- [产物引用轮次与错误契约](records/2026-12/2026-12-02-artifact-reference-context.md)

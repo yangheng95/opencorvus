@@ -143,7 +143,7 @@ export function resolveArtifactLocatorReferenceBeforeRead(input: {
   if (!locator) {
     throw new ArtifactReferenceResolutionError(
       input.reference,
-      `Artifact locator reference is not a prior persisted catalog or snapshot fact in Session ${input.sessionID}`,
+      `Artifact locator reference is not a prior persisted catalog or snapshot fact in the current physical Turn of Session ${input.sessionID}`,
     )
   }
   return locator
@@ -191,7 +191,7 @@ export function resolvePanelArtifactLocatorReferenceBeforeRead(input: {
   if (!resolved) {
     throw new ArtifactReferenceResolutionError(
       input.reference,
-      `Panel Artifact locator reference is not a prior persisted catalog fact for Task ${input.taskID}`,
+      `Panel Artifact locator reference is not a prior persisted catalog fact for Task ${input.taskID} in the current physical Turn of Session ${input.sessionID}`,
     )
   }
   return resolved

@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "originalMemberBytes": 911089,
+  "members": [
+    {
+      "name": "actual-provider-contract-probes.json",
+      "bytes": 893
+    },
+    {
+      "name": "backend-typecheck-join.json",
+      "bytes": 86
+    },
+    {
+      "name": "business-acceptance.json",
+      "bytes": 3348
+    },
+    {
+      "name": "final-native-create.jpg",
+      "bytes": 122615
+    },
+    {
+      "name": "final-native-mission-delivery.jpg",
+      "bytes": 196021
+    },
+    {
+      "name": "final-native-mission-expanded.jpg",
+      "bytes": 197415
+    },
+    {
+      "name": "final-native-notes-preview.jpg",
+      "bytes": 175653
+    },
+    {
+      "name": "final-native-sources-preview.jpg",
+      "bytes": 109579
+    },
+    {
+      "name": "final-native-started.jpg",
+      "bytes": 100263
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 587
+    },
+    {
+      "name": "native-download-acceptance.json",
+      "bytes": 291
+    },
+    {
+      "name": "original-replay-acceptance.json",
+      "bytes": 551
+    },
+    {
+      "name": "protection-summary.json",
+      "bytes": 552
+    },
+    {
+      "name": "real-run-summary.json",
+      "bytes": 1876
+    },
+    {
+      "name": "visual-review.json",
+      "bytes": 1359
+    }
+  ],
+  "identityCheck": "Every ZIP member directly equals its original bytes; no source-hash or pixel baseline acceptance",
+  "privateExcluded": [
+    "credentials and model catalogs",
+    "complete requests/messages/databases",
+    "business files and original external page bodies"
+  ]
+}

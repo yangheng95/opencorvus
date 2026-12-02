@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import {
+  ArtifactReferenceResolutionError,
   completeArtifactReadsBeforePanelAction,
   resolveMissionArtifactReadAcceptancesBeforeCompletion,
+  resolvePanelArtifactLocatorReferenceBeforeRead,
   resolvePanelArtifactReadReferencesBeforeAction,
 } from "@/agent/artifact-read-facts"
 import { Identifier } from "@/id/id"
@@ -385,7 +387,20 @@ describe("Artifact read facts from provider Tool input", () => {
             acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: [activeReadRef] }],
           }),
         ).toThrow("Artifact read does not belong to the accepted Task terminal occurrence")
-        expect(() =>
+        let locatorError: unknown
+        try {
+          resolvePanelArtifactLocatorReferenceBeforeRead({
+            sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
+            taskID, reference: locatorRef,
+          })
+        } catch (error) { locatorError = error }
+        expect(locatorError).toBeInstanceOf(ArtifactReferenceResolutionError)
+        expect(locatorError).toMatchObject({
+          code: "ARTIFACT_REFERENCE_UNRESOLVED", reference: locatorRef,
+          message: `Panel Artifact locator reference is not a prior persisted catalog fact for Task ${taskID} in the current physical Turn of Session ${session.id}: ${locatorRef}`,
+        })
+        let partialReadError: unknown
+        try {
           resolvePanelArtifactReadReferencesBeforeAction({
             sessionID: session.id,
             assistantMessageID: mutationMessage.id,
@@ -393,8 +408,13 @@ describe("Artifact read facts from provider Tool input", () => {
             taskID,
             observation: { terminal_lifecycle_reference: terminalReference },
             references: [terminalPartialRef],
-          }),
-        ).toThrow("not backed by a complete persisted read")
+          })
+        } catch (error) { partialReadError = error }
+        expect(partialReadError).toBeInstanceOf(ArtifactReferenceResolutionError)
+        expect(partialReadError).toMatchObject({
+          code: "ARTIFACT_REFERENCE_UNRESOLVED", reference: terminalPartialRef,
+          message: `Panel Artifact read reference is not backed by a complete persisted read for Task ${taskID} at the requested Task observation in the current physical Turn of Session ${session.id}: ${terminalPartialRef}`,
+        })
         expect(
           resolveMissionArtifactReadAcceptancesBeforeCompletion({
             sessionID: session.id,
@@ -425,6 +445,22 @@ describe("Artifact read facts from provider Tool input", () => {
             acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: [batchReferences[1]!] }],
           }),
         ).toEqual([{ taskID, evidenceLocators: [batchLocators[1]] }])
+        const nextInput = await Session.updateMessage({ id: Identifier.ascending("message"), sessionID: session.id,
+          role: "user", author: "user", agent: "mission", model: { providerID: "openai", modelID: "gpt-5.6-terra" },
+          time: { created: now + 5 } })
+        const later = await Session.updateMessage({ id: Identifier.ascending("message"), sessionID: session.id,
+          parentID: nextInput.id, role: "assistant", author: "mission", agent: "mission",
+          providerID: "openai", modelID: "gpt-5.6-terra", path: { cwd: project.path, root: project.path },
+          cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          time: { created: now + 6 } })
+        await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id, messageID: later.id, type: "step-start" })
+        const laterPart = await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
+          messageID: later.id, type: "tool", tool: "panel_complete_mission", callID: "later-completion",
+          state: { status: "running", input: {}, time: { start: now + 7 } } })
+        expect(resolveMissionArtifactReadAcceptancesBeforeCompletion({
+          sessionID: session.id, assistantMessageID: later.id, toolPartID: laterPart.id,
+          acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: batchReferences }],
+        })).toEqual([{ taskID, evidenceLocators: batchLocators }])
       },
     })
   })

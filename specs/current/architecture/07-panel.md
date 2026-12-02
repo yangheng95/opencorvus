@@ -5803,6 +5803,10 @@ would incorrectly reject the required publish, query, read, then complete Tool
 sequence, while a different parent remains a different occurrence and is never
 accepted as completion evidence.
 
+Artifact locator/read resolution errors name the current physical Turn of the
+Session. Panel read-reference errors also retain the requested Task observation
+scope; they do not describe a missing reference across the entire Session history.
+
 Mission completion stays current only while its receipt accepts the exact current child Task set and each completed terminal occurrence remains unchanged. New operator authority invalidates an earlier acceptance; internal scheduler notifications, proven one-shot delay wakes and recovery envelopes do not create a new user requirement merely by arriving later. A real scheduled Automation job remains fresh execution authority. The board derives this from canonical Task lifecycle references and the immutable completion receipt, never notification arrival order.
 
 Task creation publishes an exact durable child identity and retains exclusive mutation admission. Its Tool receipt

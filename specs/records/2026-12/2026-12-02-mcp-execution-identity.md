@@ -106,6 +106,6 @@ final隔离原8399/fd387f，子PID40756，新root/project，49753/ui/；精确op
 
 最终原件一次冻结：生产MessageStore 6会话/102Message，92张表原SQLite backup，740文件82161871B及Project Git身份/状态，0ac613/740af7实际0；a5959b实际0逐表全行、逐文件原bytes、完整重开消息及两原生下载保持。基线92表/42文件/5会话83消息与更早主DB、三Tool表、126完整业务消息/72更早历史、资源/记忆/下载和两个control DB完整原保护保持。完整Provider请求、原SSE、原DB、原全消息、全部业务资料与571059B外部规范全文仅私存。
 
-本轮还保留两次真实ArtifactReferenceResolutionError：调度器使用非本Session已持久读取的read/locator引用，随后重新搜索/读取本Session事实后恢复并完成；未以最后错误状态认定产品根因。这不属于调度/队列/唤醒/终态异常，没有更改Artifact权威或放松校验；可作为下批上下文/工具合同调查线索，证据不足不先补丁。包MCP和失败/恢复分支本轮以聚焦正向生产接口合同验证，实际模型业务只覆盖默认Browser，不假称所有角色/包均做过真实E2E（End-to-End，端到端）。
+本轮还保留两次真实ArtifactReferenceResolutionError：经下一批原始事实重放更正：调度器使用同一Session前一物理Turn已持久读取的read/locator引用，现有错误未说明该Turn过滤范围（见2026-12-02-artifact-reference-context.md），随后重新搜索/读取本Session事实后恢复并完成；未以最后错误状态认定产品根因。这不属于调度/队列/唤醒/终态异常，没有更改Artifact权威或放松校验；可作为下批上下文/工具合同调查线索，证据不足不先补丁。包MCP和失败/恢复分支本轮以聚焦正向生产接口合同验证，实际模型业务只覆盖默认Browser，不假称所有角色/包均做过真实E2E（End-to-End，端到端）。
 
 交付文件限既定身份producer/进度、既有Browser能力声明/描述、4个正向后端测试文件、当前04/07架构、Recall记录、3条本批索引及原字节证据。没有改UI、SDK、schema、processor、版本或发布流程。证据ZIP17成员1358061原字节/ZIP1012446B，加两张直接原图；每个成员直接与私有原件完整字节比较。基线启动器/observer原失败回执与最终正常闭合同时披露。提交后按用户授权执行fresh fetch普通upstream merge、完整pending ownership审查、正常hook push原进程实际0及独立remote0/0/index/原件保护；实际提交与推送身份由后续私有原始回执记录，不在尚未推送时预称已交付。

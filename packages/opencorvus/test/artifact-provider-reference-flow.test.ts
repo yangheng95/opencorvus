@@ -41,7 +41,7 @@ afterEach(async () => {
 for (const deliveries of [["materialized_file"], ["materialized_file", "materialized_file"],
   ["materialized_file", "inline"]] as const) {
   for (const differentTurn of [false, true]) {
-    test(`real resource ${deliveries.join("+")} publication ${differentTurn ? "rejects different Turn" : "preserves same-Turn provenance"}`, async () => {
+    test(`real resource ${deliveries.join("+")} publication ${differentTurn ? "reports its Turn scope and resumes with fresh reads" : "preserves same-Turn provenance"}`, async () => {
       await using project = await memoryProject()
       await Instance.provide({ directory: project.path, fn: async () => {
         const session = Session.prepareRootNext({ kind: "root", directory: project.path, title: "Complete resource reads" })
@@ -112,8 +112,48 @@ for (const deliveries of [["materialized_file"], ["materialized_file", "material
         const execution = () => publishTool.execute(args, { sessionID: session.id, messageID: action.id,
           callID: boundary.callID, agent: "reference-worker", abort: new AbortController().signal, messages: [],
           executionSurface: scope.executionSurface, metadata() {}, extra: { projectID: Instance.project.id, toolPartID: boundary.id } })
-        if (differentTurn) await expect(execution()).rejects.toBeInstanceOf(ArtifactReferenceResolutionError)
-        else {
+        if (differentTurn) {
+          const failure = await execution().catch((error) => error)
+          expect(failure).toBeInstanceOf(ArtifactReferenceResolutionError)
+          expect({ name: failure.name, code: failure.code, reference: failure.reference, message: failure.message }).toEqual({
+            name: "ArtifactReferenceResolutionError",
+            code: "ARTIFACT_REFERENCE_UNRESOLVED",
+            reference: references[0],
+            message: `Artifact read reference is not backed by complete persisted reads in the current physical Turn of Session ${session.id}: ${references[0]}`,
+          })
+          const freshLocatorRef = mintArtifactLocatorReference()
+          await completedToolPart({ sessionID: session.id, messageID: action.id, created: now + 22,
+            tool: "artifact_search", toolInput: {}, output: { entries: [{ locator, artifact_locator_ref: freshLocatorRef }] } })
+          const freshReadMessage = await assistantMessage({ sessionID: session.id, parentID: parent.id,
+            created: now + 24, projectPath: project.path })
+          const freshReadArgs = readTool.parameters.parse({ reads: [{ artifact_transport_version: 2,
+            artifact_locator_ref: freshLocatorRef, byte_offset: 0, max_bytes: 6000, delivery: "inline" }] })
+          const freshReadPart = await actionBoundary({ sessionID: session.id, messageID: freshReadMessage.id,
+            created: now + 24, tool: "artifact_read", toolInput: freshReadArgs })
+          const freshRead = await readTool.execute(freshReadArgs, { sessionID: session.id, messageID: freshReadMessage.id,
+            callID: freshReadPart.callID, agent: "reference-worker", abort: new AbortController().signal,
+            messages: [], executionSurface: scope.executionSurface, metadata() {},
+            extra: { projectID: Instance.project.id, toolPartID: freshReadPart.id } })
+          const freshChunk = JSON.parse(freshRead.output).results[0].value
+          expect({ complete: freshChunk.complete, text: freshChunk.text }).toEqual({ complete: true, text })
+          await Session.updatePart({ ...freshReadPart, state: { status: "completed", input: freshReadArgs,
+            output: freshRead.output, title: freshRead.title, metadata: freshRead.metadata,
+            time: { start: now + 24, end: now + 25 } } })
+          const resumed = await assistantMessage({ sessionID: session.id, parentID: parent.id,
+            created: now + 27, projectPath: project.path })
+          const resumedArgs = { ...args, source_read_refs: [freshChunk.artifact_read_ref] }
+          const resumedPart = await actionBoundary({ sessionID: session.id, messageID: resumed.id,
+            created: now + 27, tool: "artifact_publish", toolInput: resumedArgs })
+          owner.mockResolvedValue({ ...scope, messageID: resumed.id, toolPartID: resumedPart.id, toolCallID: resumedPart.callID })
+          const published = JSON.parse((await publishTool.execute(resumedArgs, { sessionID: session.id,
+            messageID: resumed.id, callID: resumedPart.callID, agent: "reference-worker",
+            abort: new AbortController().signal, messages: [], executionSurface: scope.executionSurface, metadata() {},
+            extra: { projectID: Instance.project.id, toolPartID: resumedPart.id } })).output)
+          const row = Database.use((db) => db.select({ payload: EngineArtifactTable.payload }).from(EngineArtifactTable)
+            .where(eq(EngineArtifactTable.id, published.locator.artifact_id)).get())
+          expect(EngineArtifactEnvelopeSchema.parse(row?.payload)).toMatchObject({ payload: { status: "complete" },
+            source_artifact_locators: [locator], observed_artifact_locators: [locator] })
+        } else {
           const result = JSON.parse((await execution()).output)
           const row = Database.use((db) => db.select({ payload: EngineArtifactTable.payload }).from(EngineArtifactTable)
             .where(eq(EngineArtifactTable.id, result.locator.artifact_id)).get())
@@ -346,14 +386,20 @@ describe("provider Artifact references", () => {
           tool: "artifact_read",
         })
 
-        expect(() =>
+        let earlyFailure: unknown
+        try {
           resolveArtifactLocatorReferenceBeforeRead({
             sessionID: session.id,
             assistantMessageID: assistant.id,
             toolPartID: earlyRead.id,
             reference,
-          }),
-        ).toThrow(ArtifactReferenceResolutionError)
+          })
+        } catch (error) { earlyFailure = error }
+        expect(earlyFailure).toBeInstanceOf(ArtifactReferenceResolutionError)
+        expect(earlyFailure).toMatchObject({
+          code: "ARTIFACT_REFERENCE_UNRESOLVED", reference,
+          message: `Artifact locator reference is not a prior persisted catalog or snapshot fact in the current physical Turn of Session ${session.id}: ${reference}`,
+        })
         expect(
           resolveArtifactLocatorReferenceBeforeRead({
             sessionID: session.id,

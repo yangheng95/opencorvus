@@ -35,3 +35,4 @@
 - [MCP工具执行显示身份](2026-12-02-mcp-tool-display-identity.md)
 - [工具原始内容工具栏阅读](2026-12-02-tool-payload-toolbar-reading.md)
 - [MCP执行身份与正文读取](2026-12-02-mcp-execution-identity.md)
+- [产物引用轮次与错误契约](2026-12-02-artifact-reference-context.md)
