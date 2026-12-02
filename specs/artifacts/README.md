@@ -2406,3 +2406,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实入库校验与终端双向复核证据](2026-12-03-receipt-terminal-search/README.md)
 - [终端原生重排查找定位修复证据](2026-12-03-terminal-search-lifecycle/README.md)
 - [真实装配模型与加载相机修复证据](2026-12-03-model-assembly-business/README.md)
+- [原生模型播报区域名称本地化证据](2026-12-03-model-announcement-region/README.md)

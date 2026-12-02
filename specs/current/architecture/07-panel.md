@@ -7068,6 +7068,8 @@ configure it. Downloads retain the canonical original even when rendering fails.
 Native interaction instructions and all twelve viewpoint announcements use the
 current locale through the viewer's a11y property; authored alt text is retained.
 Locale changes update that property without reconfiguring the model or camera.
+The native announcement region takes its localized accessible name from the
+same a11y map; its existing status node retains the viewer-generated messages.
 Reset restores the authored orbit together with the native automatic target and
 field of view, then jumps to those goals, so user zoom is reset with direction.
 JavaScript Object Notation (JSON) glTF models may contain only embedded

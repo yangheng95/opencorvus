@@ -1,0 +1,172 @@
+{
+  "purpose": "Native model announcement region localization; human native accessibility reading and bound screenshots",
+  "members": [
+    {
+      "name": "baseline-data-result.json",
+      "bytes": 525
+    },
+    {
+      "name": "baseline-model.jpg",
+      "bytes": 93055
+    },
+    {
+      "name": "baseline-native.ax.txt",
+      "bytes": 20549
+    },
+    {
+      "name": "baseline-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 2869
+    },
+    {
+      "name": "business-assembly-load-error.glb",
+      "bytes": 20
+    },
+    {
+      "name": "business-assembly.glb",
+      "bytes": 3580
+    },
+    {
+      "name": "business-model-3d-error-input-original.json",
+      "bytes": 496
+    },
+    {
+      "name": "business-model-3d-input-original.json",
+      "bytes": 651
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 554
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55464
+    },
+    {
+      "name": "candidate-chinese-model.jpg",
+      "bytes": 96475
+    },
+    {
+      "name": "candidate-chinese-native.ax.txt",
+      "bytes": 20555
+    },
+    {
+      "name": "candidate-data-result.json",
+      "bytes": 526
+    },
+    {
+      "name": "candidate-english-model.jpg",
+      "bytes": 94665
+    },
+    {
+      "name": "candidate-english-native.ax.txt",
+      "bytes": 20696
+    },
+    {
+      "name": "candidate-failure-regression.jpg",
+      "bytes": 85286
+    },
+    {
+      "name": "candidate-model-3d-error-payload.json",
+      "bytes": 510
+    },
+    {
+      "name": "candidate-model-3d-payload.json",
+      "bytes": 666
+    },
+    {
+      "name": "candidate-reset-model.jpg",
+      "bytes": 96000
+    },
+    {
+      "name": "candidate-restored-native.ax.txt",
+      "bytes": 19262
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 51
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 2873
+    },
+    {
+      "name": "check-candidate-data.py",
+      "bytes": 1463
+    },
+    {
+      "name": "checks-start.json",
+      "bytes": 259
+    },
+    {
+      "name": "frozen-install.json",
+      "bytes": 189
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 6961
+    },
+    {
+      "name": "model-viewer@4.3.1.patch",
+      "bytes": 3973
+    },
+    {
+      "name": "native-assembly.glb",
+      "bytes": 3580
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 133
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 76632
+    },
+    {
+      "name": "patch-install-result.json",
+      "bytes": 685
+    },
+    {
+      "name": "patch-prepare.json",
+      "bytes": 365
+    },
+    {
+      "name": "protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 309
+    },
+    {
+      "name": "verify-originals.py",
+      "bytes": 1751
+    }
+  ],
+  "originalMemberBytes": 711914,
+  "zipBytes": 374015,
+  "limits": "UI screenshots show the bound real model; accessible region names and natural messages are evidenced by manually reviewed native accessibility trees, not pixels or UI assertions. No new model calls."
+}

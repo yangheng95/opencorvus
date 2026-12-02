@@ -3325,6 +3325,7 @@
   "artifact.model3d.reset_camera": "Reset camera",
   "artifact.model3d.context_lost": "3D rendering was interrupted",
   "artifact.model3d.interaction_prompt": "Use mouse, touch or arrow keys to move.",
+  "artifact.model3d.live_announcements": "Viewpoint announcements",
   "artifact.model3d.view_front": "View from the front",
   "artifact.model3d.view_back": "View from the back",
   "artifact.model3d.view_left": "View from the left",

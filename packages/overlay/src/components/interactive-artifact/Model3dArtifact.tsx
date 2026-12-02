@@ -83,6 +83,7 @@ export function Model3dArtifact(props: { payload: Model3dPayload }) {
     if (!element) return
     setModelViewerAccessibility(element, {
       "interaction-prompt": t("artifact.model3d.interaction_prompt"),
+      "live-announcements": t("artifact.model3d.live_announcements"),
       front: t("artifact.model3d.view_front"),
       back: t("artifact.model3d.view_back"),
       left: t("artifact.model3d.view_left"),

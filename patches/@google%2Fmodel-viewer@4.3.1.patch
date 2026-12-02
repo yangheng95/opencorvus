@@ -1,0 +1,68 @@
+diff --git a/lib/features/controls.d.ts b/lib/features/controls.d.ts
+index 8e3cb9e43f34bf611b0807f0c2b8670dab0dcfa9..fd43c8bb1d3c05d0e09d53bc2a84daa6dd1de81f 100644
+--- a/lib/features/controls.d.ts
++++ b/lib/features/controls.d.ts
+@@ -35,6 +35,7 @@ export interface A11yTranslationsInterface {
+     'lower-front': string;
+     'lower-back': string;
+     'interaction-prompt': string;
++    'live-announcements'?: string;
+ }
+ export type InteractionPromptStrategy = 'auto' | 'none';
+ export type InteractionPromptStyle = 'basic' | 'wiggle';
+diff --git a/lib/features/controls.js b/lib/features/controls.js
+index 09aa5eb570cbe0bff0e1f258b656a63ae622e4c0..301c62ec19ecfa69dc79f7d982158740ed116ba5 100644
+--- a/lib/features/controls.js
++++ b/lib/features/controls.js
+@@ -21,7 +21,7 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
+ import { property } from 'lit/decorators.js';
+ import { Spherical, Vector3 } from 'three';
+ import { style } from '../decorators.js';
+-import { $ariaLabel, $container, $getModelIsVisible, $loadedTime, $needsRender, $onModelLoad, $onResize, $renderer, $scene, $tick, $updateStatus, $userInputElement, toVector3D } from '../model-viewer-base.js';
++import { $ariaLabel, $container, $getModelIsVisible, $loadedTime, $needsRender, $onModelLoad, $onResize, $renderer, $scene, $statusElement, $tick, $updateStatus, $userInputElement, toVector3D } from '../model-viewer-base.js';
+ import { degreesToRadians, normalizeUnit } from '../styles/conversions.js';
+ import { StyleEvaluator } from '../styles/evaluators.js';
+ import { numberNode, parseExpressions } from '../styles/parsers.js';
+@@ -651,6 +651,10 @@ export const ControlsMixin = (ModelViewerElement) => {
+                 this[$a11y] = {};
+             }
+             this[$userInputElement].setAttribute('aria-label', this[$ariaLabel]);
++            const liveAnnouncements = this[$a11y]['live-announcements'];
++            if (liveAnnouncements !== undefined) {
++              this[$statusElement].parentElement.setAttribute('aria-label', liveAnnouncements);
++            }
+         }
+     }
+     __decorate([
+diff --git a/src/features/controls.ts b/src/features/controls.ts
+index 3c5ba2ebf0f6158d8fee5e14ad10bd366fc35803..d48fe926d614d0f89dfa5a10ffb67badb0403ba4 100644
+--- a/src/features/controls.ts
++++ b/src/features/controls.ts
+@@ -17,7 +17,7 @@ import {property} from 'lit/decorators.js';
+ import {Event, PerspectiveCamera, Spherical, Vector3} from 'three';
+ 
+ import {style} from '../decorators.js';
+-import ModelViewerElementBase, {$ariaLabel, $container, $getModelIsVisible, $loadedTime, $needsRender, $onModelLoad, $onResize, $renderer, $scene, $tick, $updateStatus, $userInputElement, toVector3D, Vector3D} from '../model-viewer-base.js';
++import ModelViewerElementBase, {$ariaLabel, $container, $getModelIsVisible, $loadedTime, $needsRender, $onModelLoad, $onResize, $renderer, $scene, $statusElement, $tick, $updateStatus, $userInputElement, toVector3D, Vector3D} from '../model-viewer-base.js';
+ import {degreesToRadians, normalizeUnit} from '../styles/conversions.js';
+ import {EvaluatedStyle, Intrinsics, SphericalIntrinsics, StyleEvaluator, Vector3Intrinsics} from '../styles/evaluators.js';
+ import {IdentNode, NumberNode, numberNode, parseExpressions} from '../styles/parsers.js';
+@@ -103,6 +103,7 @@ export interface A11yTranslationsInterface {
+   'lower-front': string;
+   'lower-back': string;
+   'interaction-prompt': string;
++  'live-announcements'?: string;
+ }
+ 
+ export type InteractionPromptStrategy = 'auto'|'none';
+@@ -950,6 +951,10 @@ export const ControlsMixin = <T extends Constructor<ModelViewerElementBase>>(
+       }
+ 
+       this[$userInputElement].setAttribute('aria-label', this[$ariaLabel]);
++      const liveAnnouncements = this[$a11y]['live-announcements'];
++      if (liveAnnouncements !== undefined) {
++        this[$statusElement].parentElement!.setAttribute('aria-label', liveAnnouncements);
++      }
+     }
+   }
+ 
