@@ -1,0 +1,154 @@
+{
+  "purpose": "Real Sol grouped schedule; group detail identity and native top-anchored focus",
+  "members": [
+    {
+      "name": "baseline-expanded-groups.jpg",
+      "bytes": 153228
+    },
+    {
+      "name": "baseline-group-wheel.jpg",
+      "bytes": 153228
+    },
+    {
+      "name": "baseline-home-first-group.jpg",
+      "bytes": 161552
+    },
+    {
+      "name": "baseline-last-group-detail.jpg",
+      "bytes": 142550
+    },
+    {
+      "name": "baseline-previous-group-detail.jpg",
+      "bytes": 142504
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 444
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 86
+    },
+    {
+      "name": "business-request-summary.json",
+      "bytes": 1393
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 721
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "business-timeline-input-original.json",
+      "bytes": 8948
+    },
+    {
+      "name": "business-timeline-persisted-original.json",
+      "bytes": 7623
+    },
+    {
+      "name": "candidate-download-result.json",
+      "bytes": 126
+    },
+    {
+      "name": "candidate-first-group-range.jpg",
+      "bytes": 147829
+    },
+    {
+      "name": "candidate-first-group-settled.jpg",
+      "bytes": 147829
+    },
+    {
+      "name": "candidate-last-group-detail.jpg",
+      "bytes": 127846
+    },
+    {
+      "name": "candidate-previous-group-detail.jpg",
+      "bytes": 127780
+    },
+    {
+      "name": "candidate-repeat-home.jpg",
+      "bytes": 147173
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 161
+    },
+    {
+      "name": "checker-failure-original.json",
+      "bytes": 303
+    },
+    {
+      "name": "final-build.log",
+      "bytes": 55560
+    },
+    {
+      "name": "final-english-selection.jpg",
+      "bytes": 148353
+    },
+    {
+      "name": "final-first-home.jpg",
+      "bytes": 147657
+    },
+    {
+      "name": "final-fit-all.jpg",
+      "bytes": 142642
+    },
+    {
+      "name": "final-previous-group-detail.jpg",
+      "bytes": 127651
+    },
+    {
+      "name": "final-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1231
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 655
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "private-edit-failure.json",
+      "bytes": 196
+    },
+    {
+      "name": "product.diff",
+      "bytes": 3336
+    },
+    {
+      "name": "schedule-input.csv",
+      "bytes": 3121
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 948
+    },
+    {
+      "name": "合成项目排期｜12小组、36项 (1).csv",
+      "bytes": 2784
+    },
+    {
+      "name": "合成项目排期｜12小组、36项.csv",
+      "bytes": 2784
+    }
+  ],
+  "originalMemberBytes": 2108433,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "database",
+    "full private provider requests",
+    "full production messages"
+  ],
+  "visualAcceptance": "Person inspected actual native screenshots; no UI automated tests"
+}

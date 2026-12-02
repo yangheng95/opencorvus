@@ -6709,6 +6709,14 @@ The timeline has one keyboard focus entry for point/range selection. Localized
 instructions describe Left/Right and Home/End navigation in start-time order,
 retaining authored order for equal starts. The mounted library owns selection
 and focusing for both pointer and keyboard input; the detail is its projection.
+For a grouped selection, that same detail resolves the selected item's group
+against the declared groups and prefixes its authored label to the event title.
+Repeated titles and timestamps across groups therefore keep their business
+identity in the visible status, without another selection state or rewritten data.
+The native orientation config independently requests both time axes and top-aligned
+items. A string shared by both settings would also feed `both` into item alignment;
+its bottom-anchored height compensation can move a focused group during redraw.
+The explicit top alignment keeps native focus and visible group position together.
 Background spans remain non-selectable context. Background-only timelines are
 read-only regions. Navigation leaves original items, dates and exports intact.
 The sole library data projection preserves temporal item shapes: points carry

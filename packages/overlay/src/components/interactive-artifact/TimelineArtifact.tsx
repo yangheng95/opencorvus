@@ -27,6 +27,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
   const keyboardHintID = createUniqueId()
   const [selectedID, setSelectedID] = createSignal<string>()
   const selected = createMemo(() => props.payload.items.find((item) => item.id === selectedID()))
+  const selectedGroup = createMemo(() => props.payload.groups?.find((group) => group.id === selected()?.group))
   const navigableItems = createMemo(() =>
     props.payload.items
       .filter((item) => item.kind === "point" || item.kind === "range")
@@ -83,7 +84,8 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
       zoomable: true,
       stack: true,
       showCurrentTime: false,
-      orientation: "both" as const,
+      // Dual axes and top-aligned items keep native focus stable across redraws.
+      orientation: { axis: "both", item: "top" } as const,
       minHeight: 280,
       maxHeight: 520,
       margin: { item: 12, axis: 8 },
@@ -150,7 +152,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
       <Show when={selected()}>
         {(item) => (
           <div class="msg-artifact-timeline__detail" role="status">
-            <strong>{item().content}</strong>
+            <strong>
+              <Show when={selectedGroup()}>{(group) => <>{group().label} · </>}</Show>
+              {item().content}
+            </strong>
             <span>
               {presentation().formatDateTime(item().start)}
               {timelineItemEnd(item()) &&

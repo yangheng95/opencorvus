@@ -2388,3 +2388,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [演示概览与点击选择证据](2026-12-02-presentation-overview-images/README.md)
 - [演示宽表键盘阅读与文字导出证据](2026-12-02-presentation-text-handoff/README.md)
 - [报价公式编辑与地址控件证据](2026-12-02-spreadsheet-quote-edit/README.md)
+- [多组排期身份与定位证据](2026-12-02-timeline-group-navigation/README.md)
