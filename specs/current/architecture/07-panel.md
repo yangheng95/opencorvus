@@ -7015,6 +7015,14 @@ for both Point and every MultiPoint position, retaining the source feature and
 using longitude/latitude without changing the authored coordinates or GeoJSON
 export. Line and polygon vertices remain in their existing layers. Theme changes
 replace the same marker collection, and disposal removes it with the map.
+The single map bounds projection fits occupied longitude arcs across the
+antimeridian. Points occupy individual positions; each connected line or polygon
+retains its entire authored longitude interval, with multi-geometries processed
+per component. The complement of the largest uncovered longitude gap supplies
+native initial fitBounds, preserving full-world coverage and all latitudes.
+Only camera bounds use equivalent world coordinates; source geometry, marker
+inputs and complete GeoJSON exports retain their authored values. Native
+navigation and subsequent resize continue to own the current camera.
 The map's native controls, canvas name and unnamed point/series labels use the
 current product locale. Locale changes update existing labels through the
 public canvas/container elements, retaining native controls and the current map

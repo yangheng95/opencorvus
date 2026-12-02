@@ -1,0 +1,174 @@
+{
+  "purpose": "Real model-produced five-point map; antimeridian fitting root fix with positive geometry contracts and native manual review",
+  "members": [
+    {
+      "name": "baseline-expanded.jpg",
+      "bytes": 163615
+    },
+    {
+      "name": "baseline-inline.jpg",
+      "bytes": 158061
+    },
+    {
+      "name": "business-data-result.json",
+      "bytes": 99
+    },
+    {
+      "name": "business-map-export-original.json",
+      "bytes": 1724
+    },
+    {
+      "name": "business-map-input-original.json",
+      "bytes": 1670
+    },
+    {
+      "name": "business-map-persisted-original.json",
+      "bytes": 1670
+    },
+    {
+      "name": "business-native-downloads.json",
+      "bytes": 190
+    },
+    {
+      "name": "business-observer-join.json",
+      "bytes": 90
+    },
+    {
+      "name": "business-observer-start.json",
+      "bytes": 163
+    },
+    {
+      "name": "business-publication-facts.json",
+      "bytes": 302
+    },
+    {
+      "name": "business-request.md",
+      "bytes": 1041
+    },
+    {
+      "name": "business-runtime-join.json",
+      "bytes": 42
+    },
+    {
+      "name": "business-start.json",
+      "bytes": 163
+    },
+    {
+      "name": "candidate-connection-warnings.json",
+      "bytes": 656
+    },
+    {
+      "name": "candidate-data-result.json",
+      "bytes": 181
+    },
+    {
+      "name": "candidate-english.jpg",
+      "bytes": 171222
+    },
+    {
+      "name": "candidate-expanded.jpg",
+      "bytes": 110232
+    },
+    {
+      "name": "candidate-inline-after-navigation.jpg",
+      "bytes": 166444
+    },
+    {
+      "name": "candidate-inline-returned.jpg",
+      "bytes": 166599
+    },
+    {
+      "name": "candidate-inline.jpg",
+      "bytes": 171191
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 198
+    },
+    {
+      "name": "candidate-pan.jpg",
+      "bytes": 106868
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 129
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 972
+    },
+    {
+      "name": "candidate-zoom-out.jpg",
+      "bytes": 110051
+    },
+    {
+      "name": "map-data-tests.log",
+      "bytes": 729
+    },
+    {
+      "name": "map-production-check-first.log",
+      "bytes": 957
+    },
+    {
+      "name": "map-production-check.log",
+      "bytes": 190
+    },
+    {
+      "name": "map-production-check.ts",
+      "bytes": 1534
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 960
+    },
+    {
+      "name": "native/跨180°观测站｜合成坐标核对 (1).geojson",
+      "bytes": 1394
+    },
+    {
+      "name": "native/跨180°观测站｜合成坐标核对.geojson",
+      "bytes": 1394
+    },
+    {
+      "name": "original-protection-public.json",
+      "bytes": 492
+    },
+    {
+      "name": "provider-checks-public.json",
+      "bytes": 3414
+    },
+    {
+      "name": "source/build_stations.py",
+      "bytes": 885
+    },
+    {
+      "name": "source/stations.csv",
+      "bytes": 181
+    },
+    {
+      "name": "source/stations.geojson",
+      "bytes": 1479
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 984
+    }
+  ],
+  "originalMemberBytes": 1348253,
+  "excludes": [
+    "credentials",
+    "model catalog",
+    "databases",
+    "full private requests and messages",
+    "unrelated user downloads"
+  ],
+  "visualAcceptance": "Native Windows desktop interaction and screenshots personally inspected; no UI automation"
+}

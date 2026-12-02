@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { For, createEffect, onCleanup, onMount } from "solid-js"
 import mapBasemap from "../../config/map-basemap.json"
-import { artifactMapPoints } from "../../services/artifact-map"
+import { artifactMapBounds, artifactMapPoints } from "../../services/artifact-map"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
@@ -17,15 +17,6 @@ type MapFeature = MapPayload["geojson"]["features"][number]
 maplibregl.setWorkerUrl(maplibreWorker)
 
 const LINE_GEOMETRIES = new Set(["LineString", "MultiLineString", "Polygon", "MultiPolygon"])
-
-function visitPositions(value: unknown, visit: (longitude: number, latitude: number) => void): void {
-  if (!Array.isArray(value)) return
-  if (typeof value[0] === "number" && typeof value[1] === "number") {
-    visit(value[0], value[1])
-    return
-  }
-  value.forEach((entry) => visitPositions(entry, visit))
-}
 
 function featureLabel(feature: MapFeature): string | undefined {
   return Object.values(feature.properties).find((value): value is string => typeof value === "string")
@@ -133,10 +124,7 @@ export function MapArtifact(props: { payload: MapPayload }) {
         filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]],
         paint: { "line-color": ["get", "__opencorvusMapColor"], "line-opacity": 0.94, "line-width": 4 },
       })
-      const bounds = new maplibregl.LngLatBounds()
-      props.payload.geojson.features.forEach((feature) => {
-        visitPositions(feature.geometry.coordinates, (longitude, latitude) => bounds.extend([longitude, latitude]))
-      })
+      const bounds = artifactMapBounds(props.payload.geojson.features)
       renderMarkers(initialTheme.accent)
       stopThemeObserver = observeAppliedTheme(() => {
         if (!map || !host) return
@@ -145,7 +133,7 @@ export function MapArtifact(props: { payload: MapPayload }) {
         map.setPaintProperty("artifact-line-casing", "line-color", theme.surface)
         renderMarkers(theme.accent)
       })
-      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 36, maxZoom: 12, duration: 0 })
+      if (bounds) map.fitBounds(bounds, { padding: 36, maxZoom: 12, duration: 0 })
       map.once("idle", () => {
         if (host) host.dataset.ready = "true"
       })
