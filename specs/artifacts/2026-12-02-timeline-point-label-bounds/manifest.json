@@ -1,0 +1,122 @@
+{
+  "purpose": "Native timeline point label fit bounds; original real Sol business retained",
+  "members": [
+    {
+      "name": "baseline-fit-all.jpg",
+      "bytes": 138699
+    },
+    {
+      "name": "baseline-repeat-fit.jpg",
+      "bytes": 138399
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 58
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 973
+    },
+    {
+      "name": "business-provenance-summary.json",
+      "bytes": 269
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55561
+    },
+    {
+      "name": "candidate-download-result.json",
+      "bytes": 126
+    },
+    {
+      "name": "candidate-end-selection.jpg",
+      "bytes": 128540
+    },
+    {
+      "name": "candidate-english-fit-settled.jpg",
+      "bytes": 150396
+    },
+    {
+      "name": "candidate-english-fit.jpg",
+      "bytes": 156121
+    },
+    {
+      "name": "candidate-expanded-fit.jpg",
+      "bytes": 141027
+    },
+    {
+      "name": "candidate-fit-all.jpg",
+      "bytes": 160038
+    },
+    {
+      "name": "candidate-home-selection.jpg",
+      "bytes": 147731
+    },
+    {
+      "name": "candidate-refit-after-zoom.jpg",
+      "bytes": 140130
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 980
+    },
+    {
+      "name": "native-edit-receipt.json",
+      "bytes": 257
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 900
+    },
+    {
+      "name": "original-business/business-timeline-input-original.json",
+      "bytes": 8948
+    },
+    {
+      "name": "original-business/business-timeline-persisted-original.json",
+      "bytes": 7623
+    },
+    {
+      "name": "original-business/schedule-input.csv",
+      "bytes": 3121
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 523
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 73
+    },
+    {
+      "name": "product.diff",
+      "bytes": 2257
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 669
+    },
+    {
+      "name": "vis-timeline@8.5.4.patch",
+      "bytes": 849
+    },
+    {
+      "name": "合成项目排期｜12小组、36项 (2).csv",
+      "bytes": 2784
+    }
+  ],
+  "originalMemberBytes": 1387111,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages"
+  ],
+  "visualAcceptance": "Actual native screenshots personally inspected; no UI automated tests"
+}

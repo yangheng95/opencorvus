@@ -386,6 +386,7 @@
     "drizzle-orm@1.0.0-beta.20": "patches/drizzle-orm@1.0.0-beta.20.patch",
     "@kobalte/core@0.13.11": "patches/@kobalte%2Fcore@0.13.11.patch",
     "@standard-community/standard-openapi@0.2.9": "patches/@standard-community%2Fstandard-openapi@0.2.9.patch",
+    "vis-timeline@8.5.4": "patches/vis-timeline@8.5.4.patch",
     "venice-ai-sdk-provider@2.0.2": "patches/venice-ai-sdk-provider@2.0.2.patch",
     "chromium-bidi@14.0.0": "patches/chromium-bidi@14.0.0.patch",
     "pdfjs-dist@5.4.394": "patches/pdfjs-dist@5.4.394.patch",

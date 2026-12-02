@@ -1,0 +1,26 @@
+diff --git a/peer/esm/vis-timeline-graph2d.mjs b/peer/esm/vis-timeline-graph2d.mjs
+index f5ff15db4c085ebea95e983d9a020baae5a8cd66..22250b1636d327861acf6f5017b4a8ef4b4dee1e 100644
+--- a/peer/esm/vis-timeline-graph2d.mjs
++++ b/peer/esm/vis-timeline-graph2d.mjs
+@@ -25346,7 +25346,7 @@ class PointItem extends Item {
+    * @return {number}
+    */
+   getWidthRight() {
+-    return this.props.dot.width;
++    return this.width;
+   }
+ }
+ 
+diff --git a/peer/umd/vis-timeline-graph2d.cjs b/peer/umd/vis-timeline-graph2d.cjs
+index 686e66bcd5e3f72244102d2ad19ab6aa7b9b8d2b..a5899476959b57dc238120051a08918b314c2a43 100644
+--- a/peer/umd/vis-timeline-graph2d.cjs
++++ b/peer/umd/vis-timeline-graph2d.cjs
+@@ -25348,7 +25348,7 @@
+      * @return {number}
+      */
+     getWidthRight() {
+-      return this.props.dot.width;
++      return this.width;
+     }
+   }
+ 

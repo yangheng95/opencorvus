@@ -6705,6 +6705,10 @@ time-zone preference or change to authored timestamps or exports.
 Timeline's initial view without an authored viewport and its Fit all action use
 the mounted library's native fit operation, including item/label bounds and the
 existing zoom limits. Authored initial viewports retain their declared range.
+The locked PointItem's right-bound getter uses its full native measured point
+width, including its text, rather than only the dot. The managed root import and
+require bundles share that contract, so the existing native fit calculation
+reserves the last point's label without a host padding or measurement path.
 The timeline has one keyboard focus entry for point/range selection. Localized
 instructions describe Left/Right and Home/End navigation in start-time order,
 retaining authored order for equal starts. The mounted library owns selection
