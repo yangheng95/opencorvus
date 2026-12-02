@@ -6936,6 +6936,10 @@ no-match feedback in place of blank Views. Clearing filters restores the same
 inline source rows through the existing View lifecycle. Dashboard plot containers
 use their native rendered height, including an explicit height in the published
 specification; ordinary plots keep the shared default measurement.
+Dashboard's default View width uses the available container width minus the
+host's current CSS horizontal padding, as in the standalone Chart reader.
+Native fit owns space for axes, legends and titles within that View; the host
+does not reserve a second fixed allowance for them.
 Dashboard filter selections use that same bounded artifact reading record in
 the current API/source scope. Inline and project-delivery previews of a real
 Session/artifact share the original scalar choices and Clear filters action;

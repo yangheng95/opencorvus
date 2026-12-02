@@ -2392,3 +2392,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [时间线时点文字边界证据](2026-12-02-timeline-point-label-bounds/README.md)
 - [真实 CSV 对账代码任务与诊断阅读证据](2026-12-02-csv-reconciliation-code-task/README.md)
 - [空队列工单筛选与原始导出证据](2026-12-02-dashboard-empty-category/README.md)
+- [仪表盘原生宽度与导出证据](2026-12-03-dashboard-native-width/README.md)

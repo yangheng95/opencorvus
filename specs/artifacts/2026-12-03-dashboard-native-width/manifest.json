@@ -1,0 +1,131 @@
+{
+  "purpose": "Native Dashboard width fits actual padded host, with original real Sol business",
+  "members": [
+    {
+      "name": "baseline-expanded.jpg",
+      "bytes": 127280
+    },
+    {
+      "name": "baseline-inline.jpg",
+      "bytes": 141221
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 993
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-east-filter.jpg",
+      "bytes": 139712
+    },
+    {
+      "name": "candidate-empty-filter.jpg",
+      "bytes": 142161
+    },
+    {
+      "name": "candidate-english-first-frame.jpg",
+      "bytes": 144730
+    },
+    {
+      "name": "candidate-english.jpg",
+      "bytes": 144311
+    },
+    {
+      "name": "candidate-expanded.jpg",
+      "bytes": 127775
+    },
+    {
+      "name": "candidate-inline.jpg",
+      "bytes": 142915
+    },
+    {
+      "name": "candidate-native-downloads.json",
+      "bytes": 277
+    },
+    {
+      "name": "candidate-scale-110.jpg",
+      "bytes": 151712
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 992
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 1159
+    },
+    {
+      "name": "native-svg-review.json",
+      "bytes": 254
+    },
+    {
+      "name": "native-svg-review.png",
+      "bytes": 24431
+    },
+    {
+      "name": "original-business/business-dashboard-persisted-original.json",
+      "bytes": 5453
+    },
+    {
+      "name": "original-business/business-data-result.json",
+      "bytes": 446
+    },
+    {
+      "name": "original-business/business-table-persisted-original.json",
+      "bytes": 2690
+    },
+    {
+      "name": "original-business/expected-source.json",
+      "bytes": 2070
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 850
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 59
+    },
+    {
+      "name": "product.diff",
+      "bytes": 2798
+    },
+    {
+      "name": "sizing-source-review.json",
+      "bytes": 654
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 364
+    },
+    {
+      "name": "visualization (14).svg",
+      "bytes": 11022
+    },
+    {
+      "name": "visualization (6).png",
+      "bytes": 16640
+    }
+  ],
+  "originalMemberBytes": 1388552,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native screenshots and exports personally inspected; no UI automated tests"
+}
