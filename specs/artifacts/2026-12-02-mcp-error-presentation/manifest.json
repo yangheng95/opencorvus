@@ -1,0 +1,106 @@
+{
+  "members": [
+    {
+      "name": "backend-types-first-failure.log",
+      "bytes": 834
+    },
+    {
+      "name": "backend-types-retry.log",
+      "bytes": 75
+    },
+    {
+      "name": "baseline-native-group-count.jpg",
+      "bytes": 247590
+    },
+    {
+      "name": "baseline-native-mcp-error.jpg",
+      "bytes": 198538
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 100
+    },
+    {
+      "name": "baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 793
+    },
+    {
+      "name": "candidate-ui-files.json",
+      "bytes": 152
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 100
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 795
+    },
+    {
+      "name": "docs.log",
+      "bytes": 106
+    },
+    {
+      "name": "final-native-en-error.jpg",
+      "bytes": 204150
+    },
+    {
+      "name": "final-native-en-raw-settled.jpg",
+      "bytes": 204789
+    },
+    {
+      "name": "final-native-en-reopened-group.jpg",
+      "bytes": 248979
+    },
+    {
+      "name": "final-native-zh-error.jpg",
+      "bytes": 198392
+    },
+    {
+      "name": "final-native-zh-group.jpg",
+      "bytes": 251255
+    },
+    {
+      "name": "focused-checks.json",
+      "bytes": 795
+    },
+    {
+      "name": "focused-tests-first-failure.log",
+      "bytes": 6278
+    },
+    {
+      "name": "focused-tests-retry.log",
+      "bytes": 2014
+    },
+    {
+      "name": "history-protection-result.json",
+      "bytes": 12736
+    },
+    {
+      "name": "overlay-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "protocol-tests.log",
+      "bytes": 287
+    },
+    {
+      "name": "protocol-types.log",
+      "bytes": 16
+    },
+    {
+      "name": "public-original-acceptance.json",
+      "bytes": 5126
+    }
+  ],
+  "originalMemberBytes": 1583922,
+  "zipBytes": 1287924
+}

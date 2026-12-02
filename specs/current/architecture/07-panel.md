@@ -4634,6 +4634,13 @@ compiled Provider names and complete results remain in the original disclosure.
 A record without that identity keeps its actual wire name rather than guessing
 from the compiled alias. This does not add identity to input drafts or executions
 whose producer has not recorded it, or change persisted historical Parts.
+MCP execution results use the strict producer-owned `mcp_tool_result.is_error`
+fact shared by materialization, transport and presentation. A completed protocol
+call with that fact set to true displays an error in tool headers, chips and
+operation counts. Deferred transport retains the same small fact before optional
+metadata, within the existing state budget. Result bodies still follow the actual
+call lifecycle, retaining complete output, attachments and browser evidence;
+execution errors do not fabricate a ToolFailureCause or change Task/Mission state.
 Question summaries localize the actual request's question count and retain an
 explicit expired outcome from its result metadata. Completed patch summaries
 identify the original target path for one file, or the distinct recorded target

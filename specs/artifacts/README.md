@@ -2375,3 +2375,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [工具内容工具栏阅读证据](2026-12-02-tool-payload-toolbar-reading/README.md)
 - [MCP身份与正文读取证据](2026-12-02-mcp-execution-identity/README.md)
 - [产物引用轮次错误证据](2026-12-02-artifact-reference-context/README.md)
+- [MCP工具执行错误呈现证据](2026-12-02-mcp-error-presentation/README.md)

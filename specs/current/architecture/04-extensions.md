@@ -1024,6 +1024,10 @@ the same argument; whitespace outside quotes separates arguments. The form
 parser does not expand shell variables or execute a shell. The canonical local
 `command` array and supervised process retain those exact string values.
 Task Browser Preview 的 HTTP 存活探针与 Browser evidence 复用同一个 Node sidecar executor：native Task 由 packaged/dev Browser runtime 解析器选择 Node，Capsule Task 由自身 runtime fact 选择 Node；打包后的 OpenCorvus 可执行文件不承担 JavaScript 解释器角色。executor 等待进程退出及 stdout/stderr 结算后解析结果，统一保留超时和输出诊断。HTTP 不可达返回明确的 `reachable: false`；进程或协议错误继续可见，失败的进程内存活缓存项被释放，后续查询可以重新检查。
+MCP execution-result metadata has one strict shared reader/schema in the transport
+protocol package. Materialization records the actual `isError === true` boolean;
+conversation transport and presentation read that fact without changing the
+completed protocol outcome, original content or execution control authority.
 Generic MCP result materialization preserves explicit `structuredContent` as a
 JSON text segment after the original content-derived text, including any text
 copy supplied by the server. Embedded text resources accept every string,

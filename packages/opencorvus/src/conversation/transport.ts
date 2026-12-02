@@ -3,8 +3,10 @@ import {
   CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES,
   CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY,
   CONVERSATION_TOOL_IDENTITY_METADATA_KEY,
+  MCP_TOOL_RESULT_METADATA_FIELD,
   conversationAttachmentWriteChange,
   conversationToolIdentity,
+  mcpToolResultMetadata,
   type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
 import { createHash } from "node:crypto"
@@ -124,6 +126,8 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
   const identity = conversationToolIdentity(part.tool, part.state.input, value)
   const changes = observedFileChanges(part)
   let projected: Record<string, unknown> = identity ? { [CONVERSATION_TOOL_IDENTITY_METADATA_KEY]: identity } : {}
+  const mcpResult = mcpToolResultMetadata(value)
+  if (mcpResult) projected[MCP_TOOL_RESULT_METADATA_FIELD] = mcpResult
   if (changes) {
     const observation = { ...projected, [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: changes }
     if (jsonBytes(observation) <= maxBytes) projected = observation
@@ -134,6 +138,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
       ([key]) =>
         key !== CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY &&
         key !== CONVERSATION_TOOL_IDENTITY_METADATA_KEY &&
+        key !== MCP_TOOL_RESULT_METADATA_FIELD &&
         (!changes || !["files", "filediff", "diff"].includes(key)),
     ),
   )

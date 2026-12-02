@@ -10,6 +10,7 @@ import {
   ToolFailureCause,
   renderToolFailureCause,
   conversationToolIdentity,
+  mcpToolResultMetadata,
 } from "@opencorvus-ai/transport-protocol"
 
 // ── Helpers ──
@@ -775,8 +776,10 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
 
 export function describeToolCall(name: string, input: unknown, state: unknown, base = ""): ToolDisplayModel {
   const toolName = typeof name === "string" && name.trim() ? name.trim() : "tool"
-  const status = normalizeToolStatus(record(state) ? (state as any).status : undefined)
-  const cancelled = status === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled
+  const callStatus = normalizeToolStatus(record(state) ? (state as any).status : undefined)
+  const status = callStatus === "completed" && mcpToolResultMetadata(record(state) ? (state as any).metadata : undefined)?.is_error
+    ? "error" : callStatus
+  const cancelled = callStatus === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled
   const commandExitCode = completedCommandExitCode(toolName, state)
   const key = toolNameKey(toolName)
   const identity = conversationToolIdentity(toolName, input, record(state) ? (state as any).metadata : undefined)

@@ -1,6 +1,6 @@
 import type { CardNode } from "./card-tree"
 import { selectedConversationDirectory } from "../store/board"
-import { displayToolArguments, toolNameKey } from "./tool"
+import { describeToolPart, displayToolArguments, toolNameKey } from "./tool"
 import { requireTimelineOrderKeyDomain } from "./timeline-order"
 
 const TODO_CARD_TITLE_KEYS: Record<string, string> = {
@@ -31,12 +31,7 @@ export function toolToCardNode(part: any): CardNode {
   const id = requireNonEmptyString(part?.id, "tool part id")
   const toolName = requireNonEmptyString(part?.tool, `tool part ${id} tool`)
   const state = typeof part?.state === "object" && part.state !== null ? part.state : {}
-  const status = (() => {
-    const s = String(state.status || "").toLowerCase()
-    if (s === "pending" || s === "running" || s === "completed" || s === "error") return s as any
-    if (s === "failed") return "error"
-    return undefined
-  })()
+  const status = describeToolPart(part)?.status
   const key = toolNameKey(toolName)
   const args = displayToolArguments(toolName, state.input, state, selectedConversationDirectory())
   const title = TODO_CARD_TITLE_KEYS[key] || toolName

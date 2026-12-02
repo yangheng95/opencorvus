@@ -8,7 +8,7 @@ import z from "zod"
 import { materializeMcpToolResult } from "../../src/mcp/materialize"
 import { Instance } from "../../src/project/instance"
 import { AttachmentStore } from "../../src/storage/attachment-store"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { attachmentNameFromUrl, mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -172,6 +172,7 @@ for (const example of cases)
             metadata: { mcp_tool_result: { is_error: example.isError } },
           })
           expect(received).toEqual(example.result)
+          expect(mcpToolResultMetadata(materialized.metadata)).toEqual({ is_error: example.isError })
         }),
     })
   })

@@ -6,23 +6,8 @@ import { decodeRawBase64Payload } from "@/session/text-mime"
 import { decodeMcpResourceBlob } from "./resource-content"
 import { Identifier } from "@/id/id"
 import type { Message } from "@/session/message"
+import { MCP_TOOL_RESULT_METADATA_FIELD } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
-
-export const MCP_TOOL_RESULT_METADATA_FIELD = "mcp_tool_result" as const
-export const McpToolResultMetadataSchema = z
-  .object({
-    is_error: z.boolean(),
-  })
-  .strict()
-export type McpToolResultMetadata = z.infer<typeof McpToolResultMetadataSchema>
-
-export function mcpToolResultMetadata(input: unknown): McpToolResultMetadata | undefined {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined
-  const parsed = McpToolResultMetadataSchema.safeParse(
-    (input as Record<string, unknown>)[MCP_TOOL_RESULT_METADATA_FIELD],
-  )
-  return parsed.success ? parsed.data : undefined
-}
 
 export interface MaterializedMcpToolResult {
   text: string

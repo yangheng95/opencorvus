@@ -5,6 +5,7 @@ import { ChangeLineStats, DiffView, changeStatusLabel } from "./DiffView"
 import { summarizeFileChanges } from "../services/diff"
 import {
   describeToolCall,
+  normalizeToolStatus,
   displayToolDetail,
   readToolResultSummary,
   toolNameKey,
@@ -286,7 +287,9 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const toolName = () => part().tool || "unknown"
   const input = () => state().input || {}
   const display = createMemo(() => describeToolCall(toolName(), input(), state(), selectedConversationDirectory()))
-  const status = () => display().status || "pending"
+  // Result availability follows the original call lifecycle. MCP can return a
+  // completed protocol result whose execution is displayed as an error.
+  const status = () => normalizeToolStatus(state().status) || "pending"
   const icon = () => display().icon
   const detail = () => {
     const raw = display().detail
@@ -447,7 +450,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   return (
     <>
       <Show when={showChip()}>
-        <div class="msg-tool" data-status={status()} data-tool={toolName()}>
+        <div class="msg-tool" data-status={display().status || "pending"} data-tool={toolName()}>
           <span class="tool-icon" aria-hidden="true">
             <Icon name={icon()} />
           </span>

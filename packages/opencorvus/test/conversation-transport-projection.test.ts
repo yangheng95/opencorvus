@@ -6,6 +6,7 @@ import {
   CONVERSATION_TOOL_IDENTITY_METADATA_KEY,
   conversationToolIdentity,
   conversationToolFileChanges,
+  mcpToolResultMetadata,
 } from "@opencorvus-ai/transport-protocol"
 import {
   conversationTransportEventDisposition,
@@ -127,18 +128,24 @@ for (const source of [
   { name: "default", key: "default_mcp_tool_ref", ref: "default/mcp/browser/tool/screenshot", provider: defaultMcpToolProviderName },
   { name: "package", key: "package_mcp_tool_ref", ref: "mcp/analysis/tool/read_rows", provider: packageMcpToolProviderName },
 ]) {
-  test.each([false, true])(`retains ${source.name} MCP result identity across historical and live transport (large: %s)`, (large) => {
+  test.each([
+    { large: false, is_error: false },
+    { large: false, is_error: true },
+    { large: true, is_error: false },
+    { large: true, is_error: true },
+  ])(`retains ${source.name} MCP execution facts across historical and live transport: %j`, ({ large, is_error }) => {
     const providerName = source.provider(source.ref)
     const output = large ? "完整结果🙂\n".repeat(2000) : "完整结果🙂"
     const part = completedTool({
-      id: `prt_mcp_${source.name}_${large}`,
+      id: `prt_mcp_${source.name}_${large}_${is_error}`,
       tool: providerName,
       input: { sessionId: "browser_session" },
       output,
       metadata: {
         [source.key]: source.ref,
         provider_tool_name: providerName,
-        mcp_tool_result: { content: [{ type: "text", text: output }] },
+        mcp_tool_result: { is_error },
+        source: large ? "original metadata\n".repeat(1000) : "original metadata",
       },
     })
     const original = structuredClone(part)
@@ -148,6 +155,7 @@ for (const source of [
       expect({ tool: projected.tool, status: projected.state.status, time: projected.state.time })
         .toEqual({ tool: providerName, status: "completed", time: { start: 10, end: 20 } })
       expect(conversationToolIdentity(projected.tool, projected.state.input, projected.state.metadata)).toEqual(identity)
+      expect(mcpToolResultMetadata(projected.state.metadata)).toEqual({ is_error })
       expect(Buffer.byteLength(JSON.stringify(projected.state), "utf8")).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
       if (large) expect(projected.state.metadata[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]).toEqual(identity)
       else expect(projected.state.output).toBe(output)
