@@ -1,0 +1,208 @@
+{
+  "purpose": "Real station inspection from actual Sol-produced map; manual native desktop review, original first-candidate failure retained; zero new Provider requests",
+  "members": [
+    {
+      "name": "baseline-keyboard.ax.txt",
+      "bytes": 17255
+    },
+    {
+      "name": "baseline-pointer-click.jpg",
+      "bytes": 110236
+    },
+    {
+      "name": "baseline-start.json",
+      "bytes": 361
+    },
+    {
+      "name": "baseline-station-click.jpg",
+      "bytes": 110236
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "baseline-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 968
+    },
+    {
+      "name": "candidate-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "candidate-keyboard-first-failure.ax.txt",
+      "bytes": 17364
+    },
+    {
+      "name": "candidate-keyboard-first-failure.jpg",
+      "bytes": 110371
+    },
+    {
+      "name": "candidate-start.json",
+      "bytes": 129
+    },
+    {
+      "name": "candidate-station-a.jpg",
+      "bytes": 113846
+    },
+    {
+      "name": "candidate-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "candidate-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "candidate-view-runtime.json",
+      "bytes": 980
+    },
+    {
+      "name": "check-current-production.ts",
+      "bytes": 2060
+    },
+    {
+      "name": "current-production-result.json",
+      "bytes": 307
+    },
+    {
+      "name": "external-commit-observed.json",
+      "bytes": 1216
+    },
+    {
+      "name": "final-build.log",
+      "bytes": 55465
+    },
+    {
+      "name": "final-checks-join.json",
+      "bytes": 320
+    },
+    {
+      "name": "final-dark-station-d.jpg",
+      "bytes": 174427
+    },
+    {
+      "name": "final-english-dark-station-d.jpg",
+      "bytes": 179257
+    },
+    {
+      "name": "final-enter-station-a.jpg",
+      "bytes": 114337
+    },
+    {
+      "name": "final-inline-station-d.jpg",
+      "bytes": 170158
+    },
+    {
+      "name": "final-native-download.jpg",
+      "bytes": 172143
+    },
+    {
+      "name": "final-negative-longitude-c.jpg",
+      "bytes": 114538
+    },
+    {
+      "name": "final-persisted-payload.json",
+      "bytes": 1670
+    },
+    {
+      "name": "final-restored-station-e-settled.jpg",
+      "bytes": 177909
+    },
+    {
+      "name": "final-restored-station-e.jpg",
+      "bytes": 171917
+    },
+    {
+      "name": "final-space-station-b.jpg",
+      "bytes": 114272
+    },
+    {
+      "name": "final-start.json",
+      "bytes": 129
+    },
+    {
+      "name": "final-typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "final-view-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "final-view-requests.json",
+      "bytes": 3
+    },
+    {
+      "name": "final-view-runtime.json",
+      "bytes": 972
+    },
+    {
+      "name": "first-candidate-implementation.tsx",
+      "bytes": 9670
+    },
+    {
+      "name": "first-candidate-messages.css",
+      "bytes": 89464
+    },
+    {
+      "name": "history-view-first.ts",
+      "bytes": 4815
+    },
+    {
+      "name": "history-view.ts",
+      "bytes": 4850
+    },
+    {
+      "name": "native-stations.geojson",
+      "bytes": 1394
+    },
+    {
+      "name": "original-protection-result.json",
+      "bytes": 61817
+    },
+    {
+      "name": "production-check-join.json",
+      "bytes": 48
+    },
+    {
+      "name": "protection-join.json",
+      "bytes": 71
+    },
+    {
+      "name": "source-business/business-map-export-original.json",
+      "bytes": 1724
+    },
+    {
+      "name": "source-business/business-map-input-original.json",
+      "bytes": 1670
+    },
+    {
+      "name": "source-business/business-map-persisted-original.json",
+      "bytes": 1670
+    },
+    {
+      "name": "source-business/business-publication-facts.json",
+      "bytes": 302
+    },
+    {
+      "name": "source-business/provider-checks-public.json",
+      "bytes": 3414
+    },
+    {
+      "name": "typecheck.log",
+      "bytes": 16
+    },
+    {
+      "name": "verified-checks-join.json",
+      "bytes": 365
+    }
+  ],
+  "originalMemberBytes": 2169836,
+  "zipBytes": 1398783,
+  "limits": "Five Point features with flat properties; MultiPoint and complex/large properties not natively covered; historical health timeouts remain unexplained"
+}

@@ -3290,6 +3290,8 @@
   "artifact.map.zoom_out": "缩小地图",
   "artifact.map.toggle_attribution": "切换地图来源说明",
   "artifact.map.series": "系列 {{index}}",
+  "artifact.map.coordinates": "经度 / 纬度",
+  "artifact.map.close_details": "关闭点位详情",
   "artifact.candlestick.volume": "成交量",
   "artifact.candlestick.latest": "最新记录",
   "artifact.candlestick.crosshair": "交叉线记录",

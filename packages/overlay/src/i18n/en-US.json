@@ -3291,6 +3291,8 @@
   "artifact.map.zoom_out": "Zoom out",
   "artifact.map.toggle_attribution": "Toggle attribution",
   "artifact.map.series": "Series {{index}}",
+  "artifact.map.coordinates": "Longitude / latitude",
+  "artifact.map.close_details": "Close point details",
   "artifact.candlestick.volume": "Volume",
   "artifact.candlestick.latest": "Latest record",
   "artifact.candlestick.crosshair": "Crosshair record",

@@ -7023,6 +7023,15 @@ native initial fitBounds, preserving full-world coverage and all latitudes.
 Only camera bounds use equivalent world coordinates; source geometry, marker
 inputs and complete GeoJSON exports retain their authored values. Native
 navigation and subsequent resize continue to own the current camera.
+Every point marker binds a native Popup for its original longitude/latitude
+pair and complete source properties, rendered as JSON text through DOM text
+nodes. Native markers own click and Enter/Space activation and focusability.
+One native detail popup remains open; its close button and local Escape return
+focus to that marker, with Escape retaining an expanded artifact workspace.
+Locale updates change product labels on the existing popup; authored field
+identities and values retain their content. Theme marker replacement reopens
+the native popup at its previously open position. Source data and exports stay
+unchanged, and marker disposal removes its popup with the map.
 The map's native controls, canvas name and unnamed point/series labels use the
 current product locale. Locale changes update existing labels through the
 public canvas/container elements, retaining native controls and the current map

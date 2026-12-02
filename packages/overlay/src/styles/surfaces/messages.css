@@ -2504,6 +2504,74 @@ button.msg-source-chip .msg-source-chip__filename {
   color: inherit;
 }
 
+.msg-artifact-map .maplibregl-marker:focus-visible {
+  border-radius: var(--oc-radius-large);
+  outline: calc(2px * var(--ui-scale)) solid var(--accent);
+  outline-offset: calc(3px * var(--ui-scale));
+}
+
+.msg-artifact-map-popup .maplibregl-popup-content {
+  padding: var(--ui-gap-lg);
+  padding-right: calc(var(--oc-density-icon-button) + var(--ui-gap-sm));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
+.msg-artifact-map-popup .maplibregl-popup-close-button {
+  display: grid;
+  width: var(--oc-density-icon-button);
+  height: var(--oc-density-icon-button);
+  padding: 0;
+  place-items: center;
+  border-radius: var(--oc-radius-pill);
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-flat);
+}
+
+.msg-artifact-map-popup:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip {
+  border-bottom-color: var(--surface);
+}
+
+.msg-artifact-map-popup:is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+}
+
+.msg-artifact-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--surface);
+}
+
+.msg-artifact-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--surface);
+}
+
+.msg-artifact-map-properties {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  max-height: min(40vh, calc(260px * var(--ui-scale)));
+  margin: 0;
+  padding-right: var(--ui-gap-md);
+  overflow: auto;
+}
+
+.msg-artifact-map-properties :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg-artifact-map-properties dt {
+  color: var(--text-soft);
+}
+
 .msg-artifact-map-legend {
   position: absolute;
   bottom: calc(30px * var(--ui-scale));
