@@ -58,3 +58,4 @@
 - [真实项目依赖调查与网络阅读](2026-12-03-project-network-navigation.md)
 - [网络图画布尺寸与自动适配意图](2026-12-03-network-viewport-fitting.md)
 - [CI分析笔记本与可编辑脚本真实交接](2026-12-03-ci-notebook-handoff.md)
+- [CI生成文件的历史修改审阅](2026-12-03-ci-change-review.md)

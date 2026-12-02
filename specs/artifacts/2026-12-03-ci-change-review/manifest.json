@@ -1,0 +1,91 @@
+{
+  "purpose": "Actual single-created-file history/current-source review; no product change",
+  "members": [
+    {
+      "name": "baseline-after-version-end.jpg",
+      "bytes": 175696
+    },
+    {
+      "name": "baseline-after-version-search.jpg",
+      "bytes": 186093
+    },
+    {
+      "name": "baseline-current-file.jpg",
+      "bytes": 236918
+    },
+    {
+      "name": "baseline-english-version.jpg",
+      "bytes": 191544
+    },
+    {
+      "name": "baseline-original-empty.jpg",
+      "bytes": 156981
+    },
+    {
+      "name": "baseline-review-return.jpg",
+      "bytes": 213646
+    },
+    {
+      "name": "baseline-review.jpg",
+      "bytes": 213281
+    },
+    {
+      "name": "baseline-start.json",
+      "bytes": 58
+    },
+    {
+      "name": "baseline-view-join.json",
+      "bytes": 77
+    },
+    {
+      "name": "baseline-view-runtime.json",
+      "bytes": 969
+    },
+    {
+      "name": "comparison-check-first-result.json",
+      "bytes": 553
+    },
+    {
+      "name": "comparison-check-result.json",
+      "bytes": 581
+    },
+    {
+      "name": "native-downloads.json",
+      "bytes": 132
+    },
+    {
+      "name": "native-review.json",
+      "bytes": 905
+    },
+    {
+      "name": "native/analyze_ci (3).py",
+      "bytes": 3199
+    },
+    {
+      "name": "original-change-identity.json",
+      "bytes": 279
+    },
+    {
+      "name": "original-comparison.json",
+      "bytes": 3974
+    },
+    {
+      "name": "original-protection.json",
+      "bytes": 416
+    },
+    {
+      "name": "original-verification-join.json",
+      "bytes": 77
+    }
+  ],
+  "originalMemberBytes": 1385379,
+  "excludes": [
+    "credentials",
+    "model catalogs",
+    "databases",
+    "full private provider requests",
+    "full production messages",
+    "preexisting user downloads"
+  ],
+  "visualAcceptance": "Actual native desktop screenshots personally inspected, no UI automated tests"
+}

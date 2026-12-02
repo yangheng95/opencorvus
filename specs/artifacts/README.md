@@ -2397,3 +2397,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实项目网络搜索反馈证据](2026-12-03-project-network-navigation/README.md)
 - [网络图尺寸与自动适配证据](2026-12-03-network-viewport-fitting/README.md)
 - [CI笔记本交接与代码阅读证据](2026-12-03-ci-notebook-handoff/README.md)
+- [CI生成文件真实历史审阅证据](2026-12-03-ci-change-review/README.md)
