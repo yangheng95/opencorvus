@@ -88,11 +88,21 @@ function isFileUpdate(part: Record<string, any>, change: ToolFileChange): boolea
   const file = part.state?.metadata?.files?.[receipt.fileIndex]
   return record(file) && file.type === "update" && file.filePath === change.openPath && file.movePath === undefined
 }
+function isFileCreation(part: Record<string, any>, change: ToolFileChange): boolean {
+  if (change.previousPath !== undefined || change.status !== "added" || change.before !== "") return false
+  if (part.tool === "write") return true
+  if (part.tool !== "apply_patch") return false
+  const receipt = change.evidence.receipts.find((source) => "partID" in source)
+  if (!receipt || !("fileIndex" in receipt) || typeof receipt.fileIndex !== "number") return false
+  const file = part.state?.metadata?.files?.[receipt.fileIndex]
+  return record(file) && file.type === "add" && file.filePath === change.openPath && file.movePath === undefined
+}
 function normalRelation(
   left: Record<string, any>,
   right: Record<string, any>,
   facts: readonly ProjectedMessageFacts[],
   actor: string,
+  startsWithCreation: boolean,
 ): FileChangeIncompleteReason | undefined {
   const timeline = facts
     .filter((fact) => fact.sessionID === left.sessionID)
@@ -124,7 +134,10 @@ function normalRelation(
     if (starts.length !== 1 || finishes.length !== 1 || finishes[0].reason !== "tool-calls") return "non_normal_step"
     if (fact.toolParts.length !== 1) return "ambiguous_tool_step"
     const tool = fact.toolParts[0]
-    if (tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read") return "non_normal_step"
+    if (
+      tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read" &&
+      !(startsWithCreation && fact.id === left.messageID && tool.tool === "write")
+    ) return "non_normal_step"
     if (
       tool.status !== "completed" ||
       typeof tool.start !== "number" ||
@@ -281,6 +294,7 @@ export function reduceToolFileChangeGroups(
       for (let index = 1; index < deduplicated.length; index++) {
         const previous = deduplicated[index - 1],
           next = deduplicated[index]
+        const initialCreation = index === 1 && isFileCreation(previous.part, previous.change)
         if (previous.change.evidence.kind === "incomplete" || next.change.evidence.kind === "incomplete") {
           reason =
             previous.change.evidence.kind === "incomplete"
@@ -291,10 +305,9 @@ export function reduceToolFileChangeGroups(
           break
         }
         if (
-          [previous.change, next.change].some(
-            (change) =>
-              change.previousPath !== undefined || (change.status !== undefined && change.status !== "modified"),
-          )
+          previous.change.previousPath !== undefined || next.change.previousPath !== undefined ||
+          (!initialCreation && previous.change.status !== undefined && previous.change.status !== "modified") ||
+          (next.change.status !== undefined && next.change.status !== "modified")
         ) {
           reason = "unsupported_lifecycle"
           break
@@ -307,11 +320,11 @@ export function reduceToolFileChangeGroups(
           reason = "missing_endpoints"
           break
         }
-        if (!previous.update || !next.update) {
+        if ((!previous.update && !initialCreation) || !next.update) {
           reason = "unsupported_lifecycle"
           break
         }
-        reason = normalRelation(previous.part, next.part, facts, previous.agentID)
+        reason = normalRelation(previous.part, next.part, facts, previous.agentID, initialCreation)
         if (reason) break
         if (previous.change.after !== next.change.before) {
           reason = "endpoint_discontinuity"

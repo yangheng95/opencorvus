@@ -1522,7 +1522,7 @@
   "diff.incomplete.non_normal_step": "The execution did not provide a complete sequence for combining these edits. Inspect their individual tool results.",
   "diff.incomplete.changed_input_batch": "These edits belong to separate requests. Inspect their individual tool results.",
   "diff.incomplete.endpoint_discontinuity": "The recorded edits do not form a continuous before-and-after comparison.",
-  "diff.incomplete.unsupported_lifecycle": "Additions, deletions, moves, or operations of unverified type cannot be combined as continuous updates. Inspect their individual tool results.",
+  "diff.incomplete.unsupported_lifecycle": "These creation, deletion, move, or unverified operations do not form a continuous creation or update comparison. Inspect their individual tool results.",
   "diff.incomplete.conflicting_receipt": "The recorded results disagree for this change. Inspect the original tool results.",
   "diff.incomplete.unknown_resource": "The saved content references are incomplete. A reliable preview is unavailable.",
   "diff.non_text": "This file is not a text diff.",

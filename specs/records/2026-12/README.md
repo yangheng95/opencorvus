@@ -111,3 +111,5 @@
 - [库存对账 Task 执行与成果交接](2026-12-04-inventory-task-delivery.md)
 
 - [已完成 Task 的命名、归档与恢复](2026-12-04-task-retention-handoff.md)
+
+- [同名图片输入、视觉盘点与成果交接](2026-12-04-same-name-image-input.md)

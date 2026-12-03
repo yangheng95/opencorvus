@@ -16,7 +16,7 @@ const pathname = `${directory}/notes.txt`
 
 function step(
   index: number,
-  tool: "edit" | "apply_patch",
+  tool: "edit" | "apply_patch" | "write",
   before: string,
   after: string,
   options: {
@@ -25,6 +25,7 @@ function step(
     batch?: string
     extraFile?: boolean
     moveFrom?: string
+    creation?: boolean
   } = {},
 ) {
   const sessionID = options.sessionID ?? "session-one",
@@ -34,14 +35,14 @@ function step(
   const time = index * 10
   const file = {
     filePath: options.moveFrom ?? pathname,
-    type: options.moveFrom ? "move" : "update",
+    type: options.moveFrom ? "move" : options.creation ? "add" : "update",
     before,
     after,
     ...(options.moveFrom ? { movePath: pathname } : {}),
   }
   const metadata =
-    tool === "edit"
-      ? { filediff: { file: pathname, before, after } }
+    tool === "edit" || tool === "write"
+      ? { filediff: { file: pathname, before, after, status: options.creation ? "added" : "modified" } }
       : {
           files: [
             ...(options.extraFile
@@ -212,13 +213,79 @@ test("an original failed step produces its explicit non-normal-step reason", () 
   ).toMatchObject({ kind: "incomplete", reason: "non_normal_step" })
 })
 
-test("creation followed by an update retains the explicit lifecycle reason", () => {
-  const first = step(1, "apply_patch", "", "b\n")
-  first.input.part.state.metadata.files![0].type = "add"
-  const last = step(2, "apply_patch", "b\n", "c\n")
-  expect(
-    reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0].evidence,
-  ).toMatchObject({ kind: "incomplete", reason: "unsupported_lifecycle" })
+for (const creationTool of ["write", "apply_patch"] as const) {
+  for (const updateTool of ["edit", "apply_patch"] as const) {
+    test(`${creationTool} creation then ${updateTool} preserves added identity and final net counts`, () => {
+      const first = step(1, creationTool, "", "临时\r\n原图\r\n", { creation: true })
+      const last = step(2, updateTool, "临时\r\n原图\r\n", "盘点\r\n原图\r\n合计 72\r\n")
+      const [group] = reduceToolFileChangeGroups([last.input, first.input], [last.fact, first.fact], directory)
+      expect({ additions: group.additions, deletions: group.deletions }).toEqual({ additions: 3, deletions: 0 })
+      expect(group.changes[0]).toMatchObject({
+        status: "added", before: "", after: "盘点\r\n原图\r\n合计 72\r\n",
+        additions: 3, deletions: 0, evidence: { kind: "complete" },
+      })
+      expect(group.changes[0].evidence.receipts.map((source) => "partID" in source ? source.partID : undefined))
+        .toEqual([first.partID, last.partID])
+    })
+  }
+}
+
+test("creation and multiple updates retain their complete interval across a normal Read", () => {
+  const first = step(1, "write", "", "draft\n", { creation: true })
+  const read = step(2, "edit", "draft\n", "draft\n")
+  const readFact = { ...read.fact, toolParts: read.fact.toolParts!.map((part) => ({ ...part, tool: "read" })) }
+  const middle = step(3, "apply_patch", "draft\n", "draft\nkept\n")
+  const last = step(4, "edit", "draft\nkept\n", "final\n")
+  const [group] = reduceToolFileChangeGroups(
+    [first.input, middle.input, last.input], [first.fact, readFact, middle.fact, last.fact], directory,
+  )
+  expect(group.changes[0]).toMatchObject({
+    status: "added", before: "", after: "final\n", additions: 1, deletions: 0, evidence: { kind: "complete" },
+  })
+  expect(group.changes[0].evidence.receipts.map((source) => "partID" in source ? source.partID : undefined))
+    .toEqual([first.partID, middle.partID, last.partID])
+})
+
+test("a created file edited to empty retains a complete zero-line creation", () => {
+  const first = step(1, "write", "", "temporary\n", { creation: true })
+  const last = step(2, "edit", "temporary\n", "")
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0])
+    .toMatchObject({ status: "added", before: "", after: "", additions: 0, deletions: 0, evidence: { kind: "complete" } })
+})
+
+test("an empty creation followed by content retains its explicit initial empty endpoint", () => {
+  const first = step(1, "write", "", "", { creation: true })
+  const last = step(2, "apply_patch", "", "published\n")
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0])
+    .toMatchObject({ status: "added", before: "", after: "published\n", additions: 1, deletions: 0, evidence: { kind: "complete" } })
+})
+
+test("a declared creation with a nonempty before retains its lifecycle evidence reason", () => {
+  const first = step(1, "write", "existing\n", "draft\n", { creation: true })
+  const last = step(2, "edit", "draft\n", "final\n")
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0].evidence)
+    .toMatchObject({ kind: "incomplete", reason: "unsupported_lifecycle" })
+})
+
+test("creation with a changed accepted batch retains its explicit evidence reason", () => {
+  const first = step(1, "write", "", "draft\n", { creation: true })
+  const last = step(2, "apply_patch", "draft\n", "final\n", { batch: "actual-user-two" })
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0].evidence)
+    .toMatchObject({ kind: "incomplete", reason: "changed_input_batch" })
+})
+
+test("a creation with a different recorded endpoint retains its continuity reason", () => {
+  const first = step(1, "write", "", "draft\n", { creation: true })
+  const last = step(2, "edit", "external\n", "final\n")
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0].evidence)
+    .toMatchObject({ kind: "incomplete", reason: "endpoint_discontinuity" })
+})
+
+test("a second recorded creation retains its explicit lifecycle reason", () => {
+  const first = step(1, "write", "", "draft\n", { creation: true })
+  const last = step(2, "apply_patch", "", "replacement\n", { creation: true })
+  expect(reduceToolFileChangeGroups([first.input, last.input], [first.fact, last.fact], directory)[0].changes[0].evidence)
+    .toMatchObject({ kind: "incomplete", reason: "unsupported_lifecycle" })
 })
 
 test("bounded update observations resolve their verified complete outcomes through the shared reader", async () => {

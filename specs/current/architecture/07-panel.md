@@ -1382,8 +1382,11 @@ aggregate's original localized incomplete reason before its reading guidance;
 opening complete individual comparisons does not erase that aggregate reason.
 Incomplete message facts retain the
 received receipt order, rather than inventing a proved chronology. Patch updates retain their producer's
-actual update operation and file index; creation, deletion and movement do not
-become an existing-file update chain. Net counts compare the first complete before
+actual update operation and file index. A complete, explicit Write or Apply Patch
+creation with an empty before endpoint may start that same proved interval, followed
+by normal Edit or Apply Patch updates. Its physical status remains added, and only
+that verified initial creation admits a Write step. Later creation, deletion and
+movement retain their explicit lifecycle reason. Net counts compare the first complete before
 with the last complete after. Write path coverage supplies no invented
 after text. Canonical deferred mutation receipts remain visible even with no known
 path. Saved Session comparisons present text when the snapshot producer verified
