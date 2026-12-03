@@ -170,10 +170,6 @@ function useObjectURL(content: () => ConversationArtifactContent): () => string 
   const [url, setURL] = createSignal("")
   createEffect(() => {
     const value = content()
-    if (!value.bytes) {
-      setURL("")
-      return
-    }
     const next = URL.createObjectURL(new Blob([new Uint8Array(value.bytes).buffer], { type: value.mediaType }))
     setURL(next)
     onCleanup(() => URL.revokeObjectURL(next))
@@ -276,7 +272,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
       },
     }
   })
-  const originalTextExport = () => [{ filename: filename(), mime: props.content.mediaType, text: props.content.text! }]
+  const originalExport = () => [{ filename: filename(), mime: props.content.mediaType, url: objectURL() }]
   const sharedSource = () => ({
     url: objectURL(),
     mime: props.content.mediaType,
@@ -318,22 +314,25 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         )}
       </Show>
       <Switch>
+        <Match when={props.content.decodingError}>
+          {(error) => <ArtifactRenderFailure error={error()} />}
+        </Match>
         <Match when={textTable()}>
           {(payload) => (
             <TableArtifact
               stateKey={readingStateKey()}
               payload={payload()}
-              exportFiles={originalTextExport}
+              exportFiles={originalExport}
               compareCells={compareCells()}
             />
           )}
         </Match>
         <Match when={jsonTree()}>
-          {(payload) => <TreeArtifact stateKey={readingStateKey()} payload={payload()} exportFiles={originalTextExport} />}
+          {(payload) => <TreeArtifact stateKey={readingStateKey()} payload={payload()} exportFiles={originalExport} />}
         </Match>
         <Match when={props.content.mediaType === "text/markdown" && props.content.text !== undefined}>
           <DocumentArtifact
-            exportFiles={originalTextExport}
+            exportFiles={originalExport}
             payload={
               {
                 schemaVersion: "1",
@@ -346,6 +345,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={language() && props.content.text !== undefined}>
           <CodeArtifact
+            exportFiles={originalExport}
             payload={
               {
                 schemaVersion: "1",

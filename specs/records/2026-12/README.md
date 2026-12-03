@@ -76,3 +76,4 @@
 - [ZIP 成员表格的阅读连续性](2026-12-03-attachment-table-reading-intent.md)
 - [正式任务 ZIP 资源接入共享成员阅读](2026-12-03-task-zip-inspection.md)
 - [工作产物 UTF-8 解码与预算错误修复](2026-12-03-artifact-utf8-errors.md)
+- [原件交付的编码保持与 Git 操作权限](2026-12-03-encoded-text-delivery.md)

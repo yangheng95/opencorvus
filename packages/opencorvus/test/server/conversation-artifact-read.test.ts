@@ -171,6 +171,54 @@ async function readArtifact(
 }
 
 describe("Conversation Artifact byte route", () => {
+  test.each([
+    {
+      name: "UTF-16LE signature",
+      bytes: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("中🙂\r\n\uFEFFtail", "utf16le")]),
+      mediaType: "text/markdown",
+      text: "中🙂\r\n\uFEFFtail",
+    },
+    {
+      name: "UTF-16BE signature",
+      bytes: Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from("中🙂\r\n\uFEFFtail", "utf16le").swap16()]),
+      mediaType: "text/plain",
+      text: "中🙂\r\n\uFEFFtail",
+    },
+    { name: "UTF-16BE empty body", bytes: Buffer.from([0xfe, 0xff]), mediaType: "text/plain", text: "" },
+    { name: "UTF-16LE empty body", bytes: Buffer.from([0xff, 0xfe]), mediaType: "text/plain", text: "" },
+    { name: "malformed UTF-8 original", bytes: Buffer.from([0x61, 0xff, 0x62]), mediaType: "text/plain" },
+  ])("transports exact original bytes and their display result for $name", async ({ name, bytes, mediaType, text }) => {
+    await using project = await memoryProject()
+    const task = await createTask(project.path, name)
+    const publication = await publishResources(task.scope, [{ path: "original.txt", mediaType, bytes }])
+    const ref = publication.artifacts[0]!
+    const locator = { source: "task_artifact_resource", ref }
+    const chunks: Uint8Array[] = []
+    for (let offset = 0; offset < bytes.byteLength; offset += 5) {
+      const end = Math.min(offset + 5, bytes.byteLength)
+      const response = await readArtifact(project.path, task.taskID, locator, offset, 5)
+      const chunk = new Uint8Array(await response.arrayBuffer())
+      expect(chunk).toEqual(new Uint8Array(bytes.subarray(offset, end)))
+      expect({ range: response.headers.get("content-range"), type: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"), etag: response.headers.get("etag") }).toEqual({
+        range: `bytes ${offset}-${end - 1}/${bytes.byteLength}`, type: mediaType,
+        disposition: "inline", etag: `"sha256:${ref.sha256}"`,
+      })
+      chunks.push(chunk)
+    }
+    expect(Buffer.concat(chunks)).toEqual(bytes)
+    configureArtifactApi({ serverUrl: artifactListener().url.toString(), username: "dummy", password: "", directory: project.path })
+    setSettingsStore("directory", project.path)
+    const content = await loadConversationArtifactContent({ taskID: task.taskID, locator })
+    expect(content.bytes).toEqual(new Uint8Array(bytes))
+    expect(content.totalBytes).toBe(bytes.byteLength)
+    if (text === undefined) {
+      expect(content.decodingError).toMatchObject({
+        name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8", cause: expect.any(TypeError),
+      })
+    } else expect(content.text).toBe(text)
+  })
+
   test("cold published resources retain exact bytes and Project authority with an unavailable execution model", async () => {
     await using project = await memoryProject("artifact-cold-owner")
     await using other = await memoryProject("artifact-cold-other")
@@ -326,12 +374,11 @@ describe("Conversation Artifact byte route", () => {
     { name: "boundary BOM", boundaryText: "\uFEFF", firstBytes: 65_535 },
     { name: "three-byte character", boundaryText: "中", firstBytes: 65_535 },
     { name: "four-byte character", boundaryText: "🙂", firstBytes: 65_534 },
-  ])("preserves large Unicode text and short route ranges at $name", async ({ name, boundaryText, firstBytes }) => {
+  ])("preserves large original Unicode bytes across transport boundaries at $name", async ({ name, boundaryText, firstBytes }) => {
     await using project = await memoryProject()
     const task = await createTask(project.path, `Large Unicode ${name}`)
-    // The first literal BOM is data. The next code point crosses the nominal
-    // 65536-byte end, so the production route retreats to firstBytes. In the
-    // BOM case the second real response itself begins with a literal BOM.
+    // The source signature and later literal BOM remain in the original bytes.
+    // Original-byte transport can split any code point at its 65536-byte budget.
     const prefix = "\uFEFF" + "a".repeat(firstBytes - 3)
     const expectedText = prefix + boundaryText + "\uFEFF第二段🙂\n"
     const expectedBytes = Buffer.from(expectedText, "utf8")
@@ -353,7 +400,7 @@ describe("Conversation Artifact byte route", () => {
     let offset = 0
     while (offset < expectedBytes.byteLength) {
       const response = await readArtifact(project.path, task.taskID, locator, offset, 65_536)
-      const end = offset === 0 ? firstBytes : expectedBytes.byteLength
+      const end = Math.min(offset + 65_536, expectedBytes.byteLength)
       const expectedRange = `bytes ${offset}-${end - 1}/${expectedBytes.byteLength}`
       expect({
         status: response.status,
@@ -370,20 +417,16 @@ describe("Conversation Artifact byte route", () => {
       })
       const bytes = new Uint8Array(await response.arrayBuffer())
       expect(bytes).toEqual(new Uint8Array(expectedBytes.subarray(offset, end)))
-      expect(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)).toBe(
-        expectedBytes.subarray(offset, end).toString("utf8"),
-      )
       chunks.push(bytes)
       ranges.push(expectedRange)
       actualText += decoder.decode(bytes, { stream: true })
-      // Follow the actual short response, rather than jumping to the nominal
-      // budget. Every returned chunk is independently valid UTF-8.
+      // The current consumer owns decoding across exact physical byte windows.
       offset += bytes.byteLength
     }
     actualText += decoder.decode()
     expect(ranges).toEqual([
-      `bytes 0-${firstBytes - 1}/${expectedBytes.byteLength}`,
-      `bytes ${firstBytes}-${expectedBytes.byteLength - 1}/${expectedBytes.byteLength}`,
+      `bytes 0-65535/${expectedBytes.byteLength}`,
+      `bytes 65536-${expectedBytes.byteLength - 1}/${expectedBytes.byteLength}`,
     ])
     expect(Buffer.concat(chunks)).toEqual(expectedBytes)
     expect(actualText).toBe(expectedText)
@@ -402,12 +445,12 @@ describe("Conversation Artifact byte route", () => {
       mediaType: decoded.mediaType,
       sha256: decoded.sha256,
     }).toEqual({
-      text: expectedText,
+      text: expectedText.slice(1),
       bytes: expectedBytes.byteLength,
       mediaType: "text/plain",
       sha256: resource.sha256,
     })
-    expect(Buffer.from(decoded.text!, "utf8")).toEqual(expectedBytes)
+    expect(decoded.bytes).toEqual(new Uint8Array(expectedBytes))
   })
 
   test("returns a binary resource as exact raw bytes with immutable metadata", async () => {

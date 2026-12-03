@@ -1,5 +1,6 @@
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import {
+  ArtifactInlineReadInputSchema,
   ArtifactReadInputSchema,
   ArtifactSearchInputSchema,
   EngineArtifactEnvelopeSchema,
@@ -1867,6 +1868,45 @@ export function engineArtifactRevisionDigest(input: {
     throw new Error(`Exact Engine Artifact ${input.artifactID} belongs to another Task`)
   }
   return selected.sha256
+}
+
+/** Original-byte transport for the web reader; model inline text keeps its UTF-8 contract. */
+export async function readTaskArtifactBytes(input: {
+  authority: TaskArtifactReadAuthority
+  read: Omit<ArtifactReadInput, "delivery">
+}) {
+  const read = ArtifactInlineReadInputSchema.parse(input.read)
+  if (read.locator.source === "task_artifact_resource") {
+    const ref = read.locator.ref
+    const bytes = await readTaskArtifactRef({ ...input.authority, ref })
+    const text = isDecodableText(ref.media_type, ref.path)
+    if (read.byte_offset > bytes.byteLength) {
+      throw new Error(`artifact_read resource ${ref.tree}/${ref.path}: byte_offset ${read.byte_offset} exceeds ${bytes.byteLength}`)
+    }
+    if (!text && read.byte_offset !== 0) {
+      throw new Error("artifact_read binary resource: byte_offset must be 0 because binary media is returned as one complete attachment")
+    }
+    const byteEnd = text ? Math.min(bytes.byteLength, read.byte_offset + read.max_bytes) : bytes.byteLength
+    return {
+      bytes: bytes.subarray(read.byte_offset, byteEnd),
+      byteStart: read.byte_offset,
+      byteEnd,
+      totalBytes: bytes.byteLength,
+      mediaType: ref.media_type,
+      sha256: ref.sha256,
+      filename: text ? undefined : (ref.path.split("/").at(-1) ?? "artifact"),
+    }
+  }
+  const result = await readTaskArtifact({ authority: input.authority, read })
+  return {
+    bytes: Uint8Array.from(Buffer.from(result.chunk.text ?? "", "utf8")),
+    byteStart: result.chunk.byte_start,
+    byteEnd: result.chunk.byte_end,
+    totalBytes: result.chunk.total_bytes,
+    mediaType: result.chunk.media_type,
+    sha256: result.chunk.sha256,
+    filename: undefined,
+  }
 }
 
 export async function readTaskArtifact(input: {

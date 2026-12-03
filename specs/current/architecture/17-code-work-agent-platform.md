@@ -372,6 +372,10 @@ steps. The selected runtime owns its local commit and merge contract, subject to
 explicit operator and repository restrictions; a local commit grants no remote
 push or publication authority. The shared Task-request scope prompt carries
 this authoring contract for Chat, Work, Mission and Control.
+Runtime templates receive project mutation ownership from one shared prompt
+fragment. Its default scoped commit discipline yields to an original operator's
+explicit prohibition or deferral of Git commits. Role bounds and read-only
+responsibilities remain authoritative; the prompt grants no remote write authority.
 
 `PromptProfileResolver` receives the immutable Task pillar and rejects an
 incompatible active package before runtime projection. The pillar answers

@@ -38,4 +38,3 @@ Output contract:
 - Update scope, summary, evidence_index, facts, inferences, problem_statements, user_needs, constraints, document_outline, subpage_research_tasks, bundle sections, evidence notes, citation map, and open_questions before finishing with a visible summary.
 - Do not submit raw markdown or JSON documents as string fields. Use update_research_bundle_section with short single-line points; split multiline notes into separate array items. The host will render those sections into research-bundle.md and serialize evidence_notes / citation_map into JSON files.
 - Use fact_check_items only for factual claims in your visible final message that you did not verify through tools.
-- Every agent owns its file mutations: if you modify project files, commit your own changes before finishing; if your role is read-only or only emits structured records, do not claim file changes.

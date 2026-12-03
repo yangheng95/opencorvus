@@ -68,6 +68,7 @@ test("one artifact read retains entry directory, authority and exact complete da
     mediaType: "text/plain",
     sha256: digest,
     totalBytes: 12,
+    bytes: encoder.encode(value),
     text: value,
   })
   expect(
@@ -196,6 +197,7 @@ test("current attachment and empty text preserve their exact return contracts", 
     mediaType: "text/plain",
     sha256: "e".repeat(64),
     totalBytes: 0,
+    bytes: new Uint8Array(),
     text: "",
   })
   expect(requests.map((request) => ({ authority: request.authority, query: request.query }))).toEqual([
@@ -234,16 +236,17 @@ test.each(["route boundary", "split bytes", "literal BOM"])("exact Unicode bytes
     mediaType: "text/plain",
     sha256: "f".repeat(64),
     totalBytes: bytes.length,
-    text: value,
+    bytes,
+    text: kind === "literal BOM" ? value.slice(1) : value,
   })
-  expect(encoder.encode(result.text!)).toEqual(bytes)
+  expect(result.bytes).toEqual(bytes)
   expect(offsets).toEqual([0, boundary])
 })
 
 test.each([
   [0xc3, 0x28],
   [0xf0, 0x9f],
-])("invalid final UTF-8 bytes %j yield native TypeError", async (first, second) => {
+])("malformed UTF-8 originals %j retain bytes and the exact decoding error", async (first, second) => {
   setup()
   const bytes = new Uint8Array([first, second])
   transport(async () => ({
@@ -257,10 +260,11 @@ test.each([
     },
     body: bytes,
   }))
-  const error: unknown = await loadConversationArtifactContent({ taskID: "tsk_artifact", locator }).catch(
-    (error: unknown) => error,
-  )
-  expect(error).toBeInstanceOf(TypeError)
+  const content = await loadConversationArtifactContent({ taskID: "tsk_artifact", locator })
+  expect(content.bytes).toEqual(bytes)
+  expect(content.decodingError).toMatchObject({
+    name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8", cause: expect.any(TypeError),
+  })
 })
 
 test("supplied original authority validates entry and current completion", async () => {

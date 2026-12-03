@@ -1,6 +1,7 @@
 import { ApiError, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import { activeProjectDirectory } from "./project-directory"
 import { taskScopedPath } from "./task-path"
+import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 
 export type ArtifactReadLocator = Record<string, unknown> & { source: string }
 
@@ -21,7 +22,8 @@ export type ConversationArtifactContent = {
   sha256: string
   totalBytes: number
   text?: string
-  bytes?: Uint8Array
+  bytes: Uint8Array
+  decodingError?: TextDecodingError
   filename?: string
 }
 
@@ -121,8 +123,7 @@ export async function loadConversationArtifactContent(input: {
   let mediaType = ""
   let sha256 = ""
   let totalBytes = -1
-  const text: string[] = []
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  const chunks: Uint8Array[] = []
   for (;;) {
     input.signal?.throwIfAborted()
     const chunk = await readChunk({ ...input, authority, directory, byteOffset: offset })
@@ -147,15 +148,22 @@ export async function loadConversationArtifactContent(input: {
         filename: chunk.filename,
       }
     }
-    text.push(decoder.decode(chunk.bytes, { stream: true }))
+    chunks.push(chunk.bytes)
     if (chunk.byteEnd === totalBytes) {
-      text.push(decoder.decode())
-      const value = text.join("")
-      if (new TextEncoder().encode(value).byteLength !== totalBytes) {
-        throw new Error("Text Artifact bytes do not match their declared total")
+      const bytes = new Uint8Array(totalBytes)
+      let cursor = 0
+      for (const chunk of chunks) {
+        bytes.set(chunk, cursor)
+        cursor += chunk.byteLength
       }
       assertApiAuthorityCurrent(authority)
-      return { locator: input.locator, mediaType, sha256, totalBytes, text: value }
+      const content = { locator: input.locator, mediaType, sha256, totalBytes, bytes }
+      try {
+        return { ...content, text: decodeText(bytes, mediaType) }
+      } catch (error) {
+        if (!(error instanceof TextDecodingError)) throw error
+        return { ...content, decodingError: error }
+      }
     }
     if (chunk.byteEnd <= offset) throw new Error("Artifact read did not advance")
     offset = chunk.byteEnd

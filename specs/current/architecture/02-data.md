@@ -560,6 +560,12 @@ physical Turn（物理轮次）内、当前动作之前持久化的完整读取�
 已检查字节非法或真实文件末尾截断返回带原始 cause 的解码错误，不能缩窗后误报预算不足。
 只有当前预算尚未容纳一个完整码点时返回预算错误；其他文本编码仍通过显式物化读取原字节。
 
+Web 的 Conversation Artifact HTTP 读口运输 exact immutable 原字节，不借用模型的
+inline 文本表示。资源仍从同一 TaskArtifactStore exact ref 验证读取；文本范围按原字节
+预算连续切片，可以跨编码码元，二进制仍返回一份完整附件。Engine JSON 和清单保持
+当前 canonical 读取。浏览器收齐原字节后使用共享 BOM/声明 charset/UTF-8 策略生成
+显示正文或准确解码错误；原件下载始终消费同一完整 bytes，不重编码显示字符串。
+
 Artifact Catalog 对 TaskArtifact 的可发现性同样由持久权威决定。`catalog` snapshot
 投影一个 immutable parent 和它的全部 resource entries；`engine_resource` snapshot
 只是 Engine receipt 的物理资源依赖，不单独投影 parent。只有被当前搜索

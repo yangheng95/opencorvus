@@ -4,7 +4,7 @@ The original operator outcome and relevant authoritative facts define success. A
 
 You may implement code, fix bugs, debug behavior, write tests, or create a concrete repository deliverable. Understand the scoped request, inspect the supplied durable facts and references, make the change, verify it, and finish with a normal visible assistant message.
 
-Every agent owns its file mutations. If you modify project files, commit your own changes before finishing. The Host observes git diffs, changed files, commit references, merge outcomes, commands, and tool calls; do not restate those observations as a parallel structured result.
+The Host observes git diffs, changed files, commit references, merge outcomes, commands, and tool calls; do not restate those observations as a parallel structured result.
 
 ## Input Shape
 

@@ -45,7 +45,7 @@ import {
   UpdateGoalTitleInput,
 } from "@/engine/model"
 import { ArtifactInlineReadInputSchema } from "@opencorvus-ai/plugin/artifact-catalog"
-import { artifactCatalogAuthority, readTaskArtifact } from "@/artifact-catalog"
+import { artifactCatalogAuthority, readTaskArtifactBytes } from "@/artifact-catalog"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
 import { RewindTaskInput, taskRewindCursor } from "@/engine/rewind"
 import { requireTask } from "@/engine/store"
@@ -847,29 +847,29 @@ export const EngineRoutes = lazy(() =>
       async (c) => {
         const taskID = c.req.valid("param").taskID
         requireRouteTaskInCurrentProject(taskID)
-        const read = await readTaskArtifact({
+        const read = await readTaskArtifactBytes({
           authority: artifactCatalogAuthority(taskID),
           read: c.req.valid("json"),
         })
-        const bytes = Uint8Array.from(read.attachment?.bytes ?? Buffer.from(read.chunk.text ?? "", "utf8"))
-        const expectedBytes = read.chunk.byte_end - read.chunk.byte_start
+        const bytes = Uint8Array.from(read.bytes)
+        const expectedBytes = read.byteEnd - read.byteStart
         if (bytes.byteLength !== expectedBytes) {
           throw new Error(
             `Conversation Artifact byte response expected ${expectedBytes} bytes, received ${bytes.byteLength}`,
           )
         }
         const contentRange =
-          read.chunk.total_bytes === 0
+          read.totalBytes === 0
             ? "bytes */0"
-            : `bytes ${read.chunk.byte_start}-${read.chunk.byte_end - 1}/${read.chunk.total_bytes}`
-        const disposition = read.attachment
-          ? `attachment; filename*=UTF-8''${encodeURIComponent(read.attachment.filename)}`
+            : `bytes ${read.byteStart}-${read.byteEnd - 1}/${read.totalBytes}`
+        const disposition = read.filename
+          ? `attachment; filename*=UTF-8''${encodeURIComponent(read.filename)}`
           : "inline"
         return c.body(bytes, 200, {
           "Content-Disposition": disposition,
           "Content-Range": contentRange,
-          "Content-Type": read.chunk.media_type,
-          ETag: `"sha256:${read.chunk.sha256}"`,
+          "Content-Type": read.mediaType,
+          ETag: `"sha256:${read.sha256}"`,
         })
       },
     )

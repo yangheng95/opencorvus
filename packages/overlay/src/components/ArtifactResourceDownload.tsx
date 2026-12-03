@@ -50,7 +50,7 @@ export function ArtifactResourceDownload(props: { taskID: string; locator: Artif
         taskID, locator, authority: entry.authority, signal: entry.controller.signal,
       })
       if (!owns(entry)) return
-      const bytes = content.bytes ?? new TextEncoder().encode(content.text ?? "")
+      const bytes = content.bytes
       downloadBlob(new Blob([new Uint8Array(bytes).buffer], { type: content.mediaType }), filename)
     } catch (error) {
       if (!owns(entry)) return

@@ -6423,6 +6423,14 @@ the snapshot resource list, filter and selection remain available. The existing
 keyed ready-resource owner supplies a fresh renderer boundary when another file
 is selected. The outer inspector boundary retains errors in the snapshot or
 inspector structure itself, with the same diagnostic presentation.
+The content owner retains complete verified original bytes independently of its
+display text. The shared text decoder selects an explicit BOM, declared charset
+or UTF-8 and consumes only the leading encoding signature; internal characters
+remain data. A decoding error stays local while the original resource remains
+downloadable. Resource buttons and Table, Tree, Document and read-only Code
+toolbar exports all use the same owned original Blob, preserving source encoding
+and bytes. Task resources retain their normalized media type contract. Generated
+publications and editable Code retain their existing exports.
 A file already selected inside that snapshot stays in the current browser. Snapshot
 query and selection use their existing bounded presentation owner. Localized
 window captions do not change the original read-request identity.

@@ -44,6 +44,7 @@ test("all exact resource chunks retain the initial directory while the selected 
     mediaType: "text/plain",
     sha256,
     totalBytes: 12,
+    bytes: new TextEncoder().encode(text),
     text,
   })
   expect(requests.map((request) => request.query)).toEqual([{ directory: "D:/delivery" }, { directory: "D:/delivery" }])

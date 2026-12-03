@@ -4,7 +4,7 @@ import { CodeEditor, type CodeEditorNavigation } from "../ui/CodeEditor"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { t } from "../../utils/i18n"
-import { CODE_EXTENSIONS } from "../../services/artifact-export"
+import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
 
 type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
 export type ArtifactCodeLanguage = CodePayload["language"]
@@ -13,7 +13,7 @@ export function artifactCodeFilename(language: ArtifactCodeLanguage): string {
   return `artifact.${CODE_EXTENSIONS[language]}`
 }
 
-export function CodeArtifact(props: { payload: CodePayload }) {
+export function CodeArtifact(props: { payload: CodePayload; exportFiles?: () => ArtifactExport[] }) {
   const [source, setSource] = createSignal(props.payload.source)
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
@@ -21,6 +21,7 @@ export function CodeArtifact(props: { payload: CodePayload }) {
   return (
     <ArtifactFrame
       payload={{ ...props.payload, source: source() }}
+      exportFiles={props.exportFiles}
       title={props.payload.title}
       kind="Code"
       headerActions={

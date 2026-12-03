@@ -15,6 +15,7 @@ import ENGINEERING_CRAFT from "@/prompt/core/engineering-craft.txt"
 import { BUILD_RUNTIME_DISCIPLINE } from "@/prompt/fragments/build-runtime-discipline"
 import { withFactCheckRegistration } from "@/prompt/fragments/fact-check-registration"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
+import { withProjectMutationOwnership } from "@/prompt/fragments/project-mutation-ownership"
 import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "./dispatch-adapter-contract"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import { AgentToolPool, type ToolPoolAssignment } from "./tool-pool-contract"
@@ -155,7 +156,7 @@ function createContract(id: RuntimeTemplateIDValue): RuntimeTemplateContract {
     id,
     templateABIVersion: 1,
     dispatchAdapterID: definition.adapterID,
-    corePromptSeed: withObservableWorkNarrative(definition.corePromptSeed),
+    corePromptSeed: withObservableWorkNarrative(withProjectMutationOwnership(definition.corePromptSeed)),
     description: definition.description,
     skillMountable: definition.skillMountable,
     exactRuntimeContract: definition.exactRuntimeContract,
