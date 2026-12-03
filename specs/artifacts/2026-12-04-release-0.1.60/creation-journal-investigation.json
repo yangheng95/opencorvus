@@ -1,0 +1,95 @@
+{
+  "previousFailure": {
+    "runID": 47189199931,
+    "jobID": 144554311389,
+    "file": "test/project-implicit-creation-journal.test.ts",
+    "observed": {
+      "registration": "registered",
+      "directory": "owned",
+      "project": "correct worktree",
+      "retained": [],
+      "journal": "open"
+    },
+    "missingEvidence": "Old checker omitted convergence.failures and child stderr"
+  },
+  "cause": "unknown; local successful observations do not exclude a shared production defect",
+  "diagnostic": "Record actual registration/convergence/inspection child exit, stderr and durable facts before the existing exact success assertion; require failures=[] as part of that assertion",
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/project-implicit-creation-journal.test.ts",
+        "--test-name-pattern=registration.owns.directory.admission.first"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 8.513,
+      "log": "creation-journal-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/project-implicit-creation-journal.test.ts",
+        "--test-name-pattern=registration.owns.directory.admission.first"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 9.253,
+      "log": "creation-journal-diagnostic.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/project-implicit-creation-journal.test.ts",
+        "--test-name-pattern=registration.owns.directory.admission.first"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 8.049,
+      "log": "creation-journal-diagnostic-2.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/project-implicit-creation-journal.test.ts",
+        "--test-name-pattern=registration.owns.directory.admission.first"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 10.027,
+      "log": "creation-journal-diagnostic-3.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/project-implicit-creation-journal.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 88.569,
+      "log": "creation-journal-diagnostic-full.log"
+    }
+  ],
+  "currentFullFile": {
+    "passed": 28,
+    "assertions": 70,
+    "allChildren": "real Bun backend processes; canonical admission queue and SQLite generations"
+  },
+  "removedStaleTest": "The settled-sweep case whose only final contract was absence was deleted. Exact intentional cut exit replaces generic nonzero; recursive-reclamation sole-occupancy safety preconditions remain.",
+  "requiredNext": "Hosted same-source three-platform complete suite and selected original journal file, investigate actual errors without weakening project_exists/settled contract or changing production from a guess"
+}

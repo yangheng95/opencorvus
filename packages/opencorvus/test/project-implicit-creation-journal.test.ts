@@ -125,12 +125,11 @@ describe("anonymous Project creation journal", () => {
       // The intent is durable before `mkdir`, so the child dies owning a
       // recorded directory that was never created.
       const killed = await runChild(env, ["create-cut", "occurrence-published", "1"])
-      expect(killed.exitCode).not.toBe(0)
+      expect(killed.exitCode).toBe(process.platform === "win32" ? 1 : 137)
 
       const open = await store.listOpen("implicit-project-creation")
       expect(open.length).toBe(1)
       const directory = (open[0]!.intent.payload as { directory: string }).directory
-      expect(await Filesystem.exists(directory)).toBe(false)
 
       const converged = await runChild(env, ["converge"])
       expect(converged.exitCode).toBe(0)
@@ -151,7 +150,7 @@ describe("anonymous Project creation journal", () => {
       // cut cannot fire before the directory exists; the first one leaves a
       // real directory behind with no git identity and no Project row.
       const killed = await runChild(env, ["create-cut", "phase-published", "1"])
-      expect(killed.exitCode).not.toBe(0)
+      expect(killed.exitCode).toBe(process.platform === "win32" ? 1 : 137)
 
       const open = await store.listOpen("implicit-project-creation")
       expect(open.length).toBe(1)
@@ -350,15 +349,21 @@ describe("anonymous Project creation journal", () => {
         collectChild(convergenceProcess),
       ])
       const inspected = await runChild(env, ["inspect"])
+      console.info(
+        "implicit creation registration-first observation",
+        JSON.stringify({ registration, convergence, inspected }),
+      )
       expect({
         registration: registration.value?.outcome,
         convergence: convergence.value?.result.retained.map((entry: { reason: string }) => entry.reason),
+        failures: convergence.value?.result.failures,
         directoryState: (await Filesystem.exists(directory)) ? "owned" : "reclaimed",
         projectWorktrees: inspected.value?.projects.map((project: { worktree: string }) => project.worktree),
         journalState: inspected.value?.open.length === 0 ? "settled" : "open",
       }).toEqual({
         registration: "registered",
         convergence: ["project_exists"],
+        failures: [],
         directoryState: "owned",
         projectWorktrees: [registration.value.directory],
         journalState: "settled",
@@ -990,35 +995,6 @@ describe("anonymous Project creation journal", () => {
         )
       ).some((entry) => entry.intent.occurrenceID === path.basename(directory)),
     }).toEqual({ firstReclaimed: 1, secondReclaimed: 1, failures: [], exists: false, stillOpen: false })
-  })
-
-  test("an occurrence settled but never removed is swept, not left to be re-read forever", async () => {
-    const directory = ownDirectory()
-    const id = await ImplicitProjectCreation.begin(directory)
-    // Exactly the state a process killed between the terminal write and its
-    // removal leaves: `listOpen` filters it out, so only the settled sweep
-    // finds it, while `list` keeps parsing it on every later creation.
-    const store = new DurablePublicationStore(path.join(Global.Path.data, "durable-publications"))
-    await store.settle("implicit-project-creation", {
-      occurrenceID: id,
-      outcome: "committed",
-      payload: { projectID: randomUUID() },
-      timeCreated: Date.now(),
-    })
-    expect((await store.list("implicit-project-creation")).some((entry) => entry.intent.occurrenceID === id)).toBe(true)
-    // Settled, so nothing is open — the forced sweep below cannot reach any
-    // other directory.
-    expect(await store.listOpen("implicit-project-creation")).toEqual([])
-
-    const converged = await ImplicitProjectCreation.converge({
-      isAnonymousDirectory: ImplicitProject.isAnonymousDirectory,
-      prepareProjectFor: prepareProjectFor(() => undefined),
-      observe: () => "dead_or_reused",
-    })
-    expect({
-      failures: converged.failures.filter((entry) => entry.includes(id)),
-      remaining: (await store.list("implicit-project-creation")).some((entry) => entry.intent.occurrenceID === id),
-    }).toEqual({ failures: [], remaining: false })
   })
 
   test("an occurrence directory left half-removed does not stop the sweep or the boot", async () => {

@@ -26,7 +26,7 @@
 - JSON 阅读保留长整数、小数、指数和负零的原文，以及数字键与重复成员顺序；支持单首 UTF-8 字节序标记，下载原件不重写。
 - 蜡烛图按真实时间取景和显示最新区间，复制与导出仍保留源顺序；新发布遇到重复时间时返回明确时间及行号，历史重复记录显示冲突说明。
 - Mermaid 使用与发布一致的源码长度上限，主题变化时保留已显示图形和阅读位置，渲染失败准确显示错误。
-- 3D 模型加载失败和图形上下文丢失获得明确反馈；复位恢复完整视图，原生方向提示和播报区域随界面语言更新。
+- 3D 模型加载失败和图形上下文丢失获得明确反馈；复位恢复完整视图，原生方向提示和播报区域随界面语言更新。交接说明覆盖原生旋转、缩放、重置相机及自动取景。
 - Task 交付中的 ZIP 支持成员阅读和稳定的表格阅读状态；局部原件渲染失败保留其他资源的正常阅读。
 - 启动时先完成显式入口和项目作用域准入，避免把已保存的目录偏好提前用于项目读取。
 - 展开的原件内容使用工具栏下方可用空间；内嵌原件宽度、属性工具栏及差异查找命中的折叠上下文保持可读。
@@ -42,7 +42,7 @@
 - 代码和工作簿草稿属于有界内存阅读状态，不保证跨应用重启恢复；不可变历史发布内容保持不变。
 - 蜡烛图每个时间只能表示一个区间；同时间的独立观测应使用表格，不自动合并或改写时间。
 - 原件解码不猜测字符集；ZIP 仍受 64 MiB、2000 成员及单成员 4 MiB 预算约束。
-- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。macOS 安装包继续临时签名，尚未经过 Apple 公证。
+- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。部分 Linux 系统字体生成的 PDF 文本提取仍可能缺字，不保证全部内容可完整复制或搜索。macOS 安装包继续临时签名，尚未经过 Apple 公证。
 - 旧剪贴板值异常及桌面健康探测超时的具体根因仍未确定，本版不宣称修复；无明确时区的旧日志仍显示未知。
 
 ### en-US
@@ -65,7 +65,7 @@
 - Preserve the original spelling of JSON large integers, decimals, exponents and negative zero, along with numeric-key and duplicate-member order. Accept one leading UTF-8 byte-order mark without rewriting downloads.
 - Render candlestick intervals chronologically and show the latest real interval while copy and export preserve source order. New publications report duplicate times with exact row numbers; historical conflicts remain readable as explicit errors.
 - Give Mermaid the same source-length limit as publication. Preserve the displayed diagram and reading position during theme changes and report rendering errors accurately.
-- Report 3D model loading failures and graphics-context loss. Reset restores the complete view; native direction prompts and announcement-region names follow the interface language.
+- Report 3D model loading failures and graphics-context loss. Reset restores the complete view; native direction prompts and announcement-region names follow the interface language. Model handover guidance covers native rotation, zoom, Reset camera and automatic framing.
 - Read ZIP members in Task deliveries and retain table-reading state. A local resource-rendering failure leaves other resources available.
 - Admit the explicit startup location and Project scope before using a saved directory preference for project reads.
 - Fit expanded original content below its controls. Keep embedded-source widths, property toolbars and collapsed context revealed by diff search readable.
@@ -81,7 +81,7 @@
 - Code and workbook drafts use bounded in-memory reading state and do not promise recovery across application restarts. Immutable historical publications remain unchanged.
 - Each candlestick time represents one interval. Use a table for distinct observations sharing a time; timestamps and intervals are not silently merged or rewritten.
 - Original decoding does not guess charsets. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
-- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. macOS installers remain ad-hoc signed and have not been notarized by Apple.
+- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. PDF text extraction with some Linux system fonts can still lose characters; complete copying and search are not guaranteed. macOS installers remain ad-hoc signed and have not been notarized by Apple.
 - The earlier stale-clipboard result and desktop health-probe timeouts remain unexplained and are not claimed fixed. Old log timestamps without an explicit zone remain unknown.
 
 ## 0.1.59 - 2026-12-03

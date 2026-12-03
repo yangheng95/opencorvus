@@ -14,3 +14,7 @@
 - [真实Turbo子任务与CI诊断根修正](ci-evidence-root-qualification.json)：原Mac上传缺失事实、实际三临时变量前后检查和完整44项工作流合同。
 
 - [macOS字体打印根因与浏览器运行时修复](browser-runtime-qualification.json)：实际147目录/文本异常、159对应上游字体序列化代码、Windows原967断言及当前审计/冻结安装/类型；新Mac与完整来源尚待结算。
+
+- [三平台定向实际通过](targeted-repairs-qualification.json)：d75来源三宿主Office原967合同、Task及Mission全部通过；保留真实PDF文本边界，不能替代完整CI。
+- [root-first物理前提与工具包验收](owned-tree-qualification.json)：原Windows自然终态及夹具前后事实，真实根已退出/后代仍活后主动清退，179项工具包通过。
+- [创建日志并发失败的调查状态](creation-journal-investigation.json)：旧Windows失败仍未确定根因；本机严格28项通过及完整诊断已补齐，不能将未复现宣称已修复。

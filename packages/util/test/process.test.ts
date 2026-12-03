@@ -618,7 +618,7 @@ describe("structured process facade", () => {
       [
         'const { spawn } = require("node:child_process")',
         'const fs = require("node:fs")',
-        'const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })',
+        'const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: process.platform === "win32", windowsHide: true })',
         "child.unref()",
         `fs.writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid))`,
         "process.exit(0)",
@@ -627,17 +627,30 @@ describe("structured process facade", () => {
     let childPID: number | undefined
     try {
       const handle = await NodeProcess.spawn({
-        command: { executable: process.execPath, args: [script] },
+        // The fixture uses Node's declared detached lifetime on Windows while
+        // its descendant remains inside our outer supervisor's native Job.
+        command: { executable: "node", args: [script] },
         occurrenceID: "process-contract-root-first-tree",
         ownership: "owned_tree",
       })
-      childPID = Number(await waitForFile(childPidFile))
+      const childPIDText = await waitForFile(childPidFile)
+      childPID = Number(childPIDText)
+      console.log(
+        JSON.stringify({ observation: "owned-tree root-first physical identities", rootPID: handle.pid, childPIDText, childPID }),
+      )
+      expect(Number.isSafeInteger(childPID) && childPID > 0).toBe(true)
+      expect(await waitForExit(handle.pid)).toBe(true)
+      expect(processIsAlive(childPID)).toBe(true)
       const receipt = await handle.dispose()
       expect(receipt).toMatchObject({
         occurrenceID: "process-contract-root-first-tree",
         pid: handle.pid,
         reason: "terminated",
+        exitCode: 0,
+        signal: null,
       })
+      await handle.outputSettled
+      expect(await handle.settled).toEqual(receipt)
       expect(await waitForExit(childPID)).toBe(true)
     } finally {
       if (childPID && processIsAlive(childPID)) process.kill(childPID, "SIGKILL")

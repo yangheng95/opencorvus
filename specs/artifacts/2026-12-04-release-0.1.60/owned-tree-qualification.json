@@ -1,0 +1,90 @@
+{
+  "sourceBefore": "d75fe5f91ac45f49ac64963a7fe14937abdfb8b2",
+  "hostFailure": {
+    "runID": 47199593960,
+    "jobID": 144591627444,
+    "stage": "utility",
+    "case": "root exits first, then disposal reclaims descendant",
+    "observedReason": "exited",
+    "exitCode": 0
+  },
+  "cause": "The fixture did not establish that the descendant survived its root. Both Bun and Node parents cleaned up a non-detached Windows child on parent exit; disposal cannot rewrite an already natural terminal receipt.",
+  "repair": "Run the existing Node adapter fixture with Node, use detached=true for the Windows child only, prove root exited and descendant is still live, then verify disposal terminates the outer owned tree with root exitCode 0 and identical final settlement.",
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "--test-name-pattern=root.exits.first"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 1,
+      "elapsedSeconds": 1.099,
+      "log": "owned-tree-physical-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "--test-name-pattern=root.exits.first"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 1,
+      "elapsedSeconds": 1.471,
+      "log": "owned-tree-node-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "--test-name-pattern=root.exits.first"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 1,
+      "elapsedSeconds": 2.434,
+      "log": "owned-tree-identities.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "--test-name-pattern=root.exits.first"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 0,
+      "elapsedSeconds": 2.424,
+      "log": "owned-tree-detached-child-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 0,
+      "elapsedSeconds": 9.547,
+      "log": "root-first-utility-suite.log"
+    }
+  ],
+  "after": {
+    "focusedPassed": 1,
+    "focusedAssertions": 6,
+    "fullUtilityPassed": 179,
+    "fullUtilitySkipped": 1,
+    "fullUtilityAssertions": 11232
+  },
+  "scope": "Real owned processes and the canonical native Job/POSIX process group; no production adapter, Task/Mission/Session scheduler, ownership or terminal behavior changed. A new complete same-source three-platform CI is required.",
+  "primaryReferences": [
+    "https://nodejs.org/api/child_process.html#optionsdetached",
+    "https://github.com/libuv/libuv/blob/v1.51.0/src/win/process.c"
+  ]
+}
