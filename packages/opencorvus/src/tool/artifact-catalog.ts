@@ -68,7 +68,8 @@ const ARTIFACT_READ_DESCRIPTION =
   "Read up to eight exact current-Task Artifacts in one reads array using artifact_locator_ref from artifact_search or artifact_snapshot. References belong to the current physical Turn: one user or orchestrator input. A later input or wake requires references from that new Turn. One aggregate output budget is shared; pass next_reads unchanged to continue. Engine JSON, snapshot manifests, and text resources return " +
   "explicit UTF-8 byte chunks with total bytes and SHA-256. Binary resources return one verified complete media " +
   "attachment; byte_offset must remain zero and binary data is never split into invalid media fragments. " +
-  "For a large text task_artifact_resource, delivery=materialized_file verifies the complete immutable bytes once " +
+  "Inline text must be valid UTF-8; invalid encoding is a decoding error, distinct from an insufficient byte budget. " +
+  "For a text task_artifact_resource requiring byte-preserving inspection, including other encodings, delivery=materialized_file verifies the complete immutable bytes once " +
   "and returns a content-addressed local cache path for bounded command-line inspection without copying the body into model context. " +
   "Missing, foreign-Task, corrupt, wrong-path, and digest-mismatched references fail explicitly; no locator is inferred or substituted."
 

@@ -1,0 +1,87 @@
+# 工作产物 UTF-8 解码与字节预算错误调查
+
+## Recall
+
+- 用户要求本人持续按批迭代直到明确停止，不使用Codex子agent/新聊天/额外branch或worktree。已授权现有成对凭据与完整模型目录、精确openai/gpt-6.1-sol流式请求不限次数。先完整根因影响分析并spec落盘再改；实际checker/正向非UI测试、真实桌面截图本人复核、范围提交/fresh fetch普通merge/pending完整归属审查/正常hook push原0/独立远端和原件核对，再下一批。禁止UI自动化，保留用户178原状态和五共享索引原bytes。
+- 前批39236740f0f3d514ce774828f47ec72f311af0f9完整交付正式Task ZIP共享成员阅读：唯一Inspector15行接现isZipArchive/ZipPreview，使用已验证完整binary bytes按需owned Blob，原下载/文件信息保持，07-panel同步。中文/英文深色内联和来源snapshot、TSV原文/56表格/2页重开/北仓28升序/跨JSON与UTF16LE及主题往返恢复、原件5次下载均实际截图与全bytes核对。ProjectDeliveries/旧FileEditorPane/限额压力/Tauri未专项，不伪称通过。
+- 前批真实唯一Task tsk_g00VchRNxL00x1ua6VTo/唯一实现session ses_htkGYbDty5CRzwrhvBj3，三轮复用，Work3自然user消息。166精确Sol流全部HTTP200EOF、161逻辑done/0retry/0transportfailure；初始统计假设测试exit1后模型真实修正重跑0。本人发现负向核心断言后自然要求修成正向，私有actual三测试+两CLI0/完整56行与Fraction/三成员3362/10525/86B及ZIP1712B相等。本人曾错误要求专用supersedes接口，导致模型如实fail；核对generic artifact_publish仅追加不可变声明后本人第三条消息澄清，原任务自然完成，准确最终art_hZqhjdgvfjE8PfZl1Z8f/revision20与snapshot f2dd6821-738b-5f49-a3c2-fd25acb5ff2e，正式ZIP1712/报告9806，旧声明历史保留；不能据payload某字段声称host执行不存在的替代动作。
+- 前批observer55123→00ecb3/0，health39c333/200后source87565→3c45c3/0/paired副本退役/源auth+catalog相等；一次730aac冻结92表78文件1974856B，f0a1a1完整MessageStore5sessions154msgs。candidate6940→ee9cde/0/0models；完整保护97839→818a42/0串联全部更早原件。前scratch opencorvus-iteration-20261203-task-zip-inspection，verify-originals.py为最新保护入口，只验证不能重冻/重开追加旧Work/Task。本人518/526页已关，无takeover或服务遗漏。
+- 前批types36635→4c2d5e/0，Node94532→37dfdc/0/69秒，CSS42bd0e/renderer28a573/docs b6253e/architecture5f7b0c全0。10范围文件/安全ZIP64members3529558展开/2302266B；stage0d726b/reviewdbce23、commit0997d1，fetch75fe65/merge308980，pendingef6d8a仅本批。正常push8772→607ed2/0全hooks/secret0；独立9add04/0实际remote/upstream/HEAD39236740f、0/0、index空、178原status/五indices/ZIP原成员相等。无版本/tag/Release/PR。
+- 本批真实线索不是模型自述：前Task orchestrator在固定四输入后调用artifact_read(delivery inline/max24576总预算)，其中86B UTF16LE签名说明.md实际抛UTF8ChunkBudgetError，message说max6144无法容纳offset0的完整UTF-8代码点。原输入完整bytes和真实Tool error已复制到本scratch；旧持久化只读保持。当前工具公开inline文本是UTF-8 byte chunks、materialized_file可保留完整原bytes，故不先认定应该自动解码UTF16或加fallback。
+- 已定位artifact-catalog/index.ts1369错误类型、1380唯一utf8Chunk：fatal UTF8 decoder反复end--直到找到可解码前缀，任何解码异常最终都归预算不足；panel.ts1367预校验/1407消息批量调用及1414只捕Budget以返回next_messages。textReadResult由同一函数生成Artifact文本窗口。全部caller/公开契约/测试/历史、真实server/API工具路径仍须完整审查；尚未改产品或测试。
+- 本地调查数次错误将Windows通配符拼成rg实路径（含前批artifact-publish.ts猜测），属于工具操作错误，不是产品故障。本批后续仅rg --files/rg -l定位后用确切路径，glob只用rg -g；所有Python显式PYTHONUTF8=1及read_text UTF8。无效可变源码/EOL摘要门槛禁止。
+
+## 调查与验收方案（待根因分析完成）
+
+1. 读取唯一utf8Chunk、ArtifactCatalog/textReadResult、artifact_read工具总预算与材料化、server Artifact-read route及panel消息分页所有调用、schema/错误合同/现存正向非UI tests和历史决策。搜索成熟UTF8 primitive可复用，核对当前TextDecoder fatal/stream/BOM标准。确定非法编码、非法offset、合法多字节被预算切断三类真实输入输出，不能靠反复重试或自动转码遮蔽。
+2. 使用86B真实不可变原件经生产reader/checker复现，量化end--缩窗与错误分类关系；代码/数据支持后再落完整现象/触发/根因/旧路径/公共调用/数据测试文档交付风险及明确实现方案。无调度/队列/恢复/occurrence异常当前证据；任何真实异常立即按共享机制全入口/终态/重启/串并行/项目隔离横审。
+3. 聚焦正向非UI合同验证真实正确UTF8文本、UTF8边界、合法小预算typed预算错误、真实非法编码typed解码错误和保留原完整bytes的材料化/下载；进入实际ArtifactCatalog和需要的真实HTTP/模型工具链，不让fixture或mock替代端到端。是否需要新模型业务和界面截图根据影响面决定；旧会话不能追加，无UI自动化。
+4. 完整保护最新链和当前用户工作区，spec索引同步/当前docs检查；范围提交/fresh fetch普通merge/全部pending审查/正常push原0与独立远端/178状态/五索引/证据原件后自主下一批。当前没有实现决定或新产品修改。
+
+
+## 实施前根因与影响分析
+
+900934/0实际导入生产ArtifactCatalog.utf8Chunk并使用前Task真实86B原件复现：max6144/offset0抛UTF8ChunkBudgetError(code=utf8_chunk_budget_too_small/cause为空)；完整范围中的a FF b被缩成text=a/byteEnd1；实际EOF处F0 9F截断也误抛预算不足。相对地合法中🙂/budget1是准确预算错误，A中🙂/budget3应返回A/byteEnd1，签名U+FEFF+中🙂CRLF12B全量正确，合法offset1切入中按既有boundary错误返回。baseline-reader.ts/results保存真实生产输出，非UI测试，未以模型叙述代替复现。
+
+直接触发是任何fatal解码错误均进入end--。控制流把非法编码/真实EOF截断与合法跨窗口尾部截断混为一类；可退回有效前缀时先返回不完整文本，首字节非法时全部退到0并误归预算错误，原TypeError原因丢失。对长坏数据还重复解码多个前缀；不增加耗时断言，依据实际循环代码认定重复工作，避免在事件循环进行大坏文件压力。旧测试覆盖正常Unicode跨65536窗口与BOM保留、完整原bytes/元数据及材料化身份，但没有非法编码窗口的独立错误合同，故未根治。非UTF8文本进入textReadResult是当前isDecodableText按媒体/文件名判定格式后的UTF8 inline契约；不将格式classifier改成逐字节猜编码，不新增fallback。
+
+全仓定义/同语义审查还发现boundedEngineArtifactTextReadResult有第二份while(relativeEnd--)相同解码重试。Engine从不可变SQLite payload/index校验后按block读取有界窗口，含请求末尾额外3B并保持校验；windowStart可落在别的UTF8字符内部，不能直接拿通用整资源prefix边界校验去验证物理block起点。Engine当前明确检查实际requested relativeOffset的continuation byte，保留此范围特有校验。通用utf8Chunk另由textReadResult用于snapshot manifest和文件资源，以及panel.read_task_message预校验/批量窗口共同使用；panel只捕UTF8ChunkBudgetError将当前part放next_messages，不能把解码错误捕成正常续读。Panel text来自Buffer.from真实Part文本，本身为合法UTF8，需正向回归多Part/29999B余1B遇3B字符时的原next_messages。
+
+已读生产入口：generic artifact_read resolve当前physicalTurn exact locator→readTaskArtifact；Package ToolHost和metric读取同reader；TaskAPI Mission跨Task权限先校验再同reader；POST /task/:id/artifact-read强制inline并将text重新编码实际字节/校验ContentRange；visual QA consumer主要binary与manifest亦共用。Engine JSON经单独完整性校验窗口交同一解码能力。材料化branch在格式classifier前验证不可变ref/digest/完整bytes、no-replace只读cache，不解码，当前已能按UTF16原bytes读取，不应重做编码或材料化路径。
+
+公共错误/数据与风险：新增明确UTF8解码错误类型和原生cause；仅检查实际已读窗口，未读后缀不提前扫描。合法非EOF窗口末尾未完成字符由标准stream模式缓冲，返回已完成码点和精确byteEnd；真实EOF处不启stream，严格拒绝截断。当前EOF空窗口/超范围offset和合法offset切入字符的既有boundary错误保持；请求prefix中真正非法bytes须明确编码错误。保留BOM为原文本数据(ignoreBOM true)，返回string重新编码字节数定义已消费范围；不添加替换字符/转码。Engine窗口继续现block身份/哈希/extra3B范围，不能全量扫描payload或开cache。错误message只含context/offset，不泄漏原数据。两种text窗口只保留一个内部解码实现。
+
+HTTP route仍按既有错误处理传播，不新建状态码/路由/SDK/schema/DB/数据迁移；工具失败保留真实name/message/cause，不能合成自然消息。模型/调度/队列/Task或Mission终态策略、权限/配置/依赖/版本无改动，均不适用。工具公开description补清UTF8 inline要求及原字节材料化可检查其他文本编码这一已有能力；不新增发现门/白名单或host流程路由。02-data同一读取合同补错误边界。现有非UI server Artifact路由测试虽调用overlay API服务/设置数据，没有DOM/组件/渲染/截图断言，确认为后端字节契约；材料化/Panel消息测试亦完整审阅并rg确认无not/assertNot/mock核心负向断言，非法输入到明确错误属于正向合同。未发现或运行UI自动化。
+
+权威资料：已实际打开WHATWG Encoding Living Standard（2026-11-20版本） https://encoding.spec.whatwg.org/#dom-textdecoder-decode 。decode的stream模式保留未完成输入；fatal错误抛TypeError，末尾flush负责真实EOF完成性。以标准TextDecoder/TextEncoder取代手写UTF8重试/长度解码，不新造UTF8解析器；不是照猜运行时行为，后续Node/Bun实际生产检查需验证。
+
+## 最终实施方案（先记录后修改）
+
+1. 在artifact-catalog/index.ts新增UTF8TextDecodingError(code=invalid_utf8_text，context/窗口起始offset/native cause)，并增加唯一私有decodeUTF8Window：对最多maxBytes的当前bytes执行一次fatal UTF8 decode，stream仅当提供窗口还有真实后续bytes；已完成文本用TextEncoder算精确原UTF8字节数并返回绝对byteEnd。当前非空source窗口产出0完整byte时仍抛原UTF8ChunkBudgetError；非法已检字节和实际EOF截断抛新解码错误，不逐字节重试、不丢cause、不自动放宽预算。emptyEOF保持空输出。
+2. 通用utf8Chunk保留范围检查，对requested prefix先fatal stream decode验证真实非法bytes，再flush区分合法前缀的未完成字符（原boundary错误）；实际窗口交同一decoder。Engine保留原requested offset continuation检查和所有精确payload/block验证，只把其while缩窗替换为同一window函数，正确传绝对offset。删除两旧循环，不能保留兼容fallback或第二实现。
+3. 先新增聚焦纯字节正向测试并运行当前基线，明确合法1/2/3/4B/BOM/Unicode/CRLF/空与EOF/分段重建、非法编码和EOF截断的明确typed错误、合法小budget和offset错误。补实际Task资源发布→inline错误→原字节材料化完整读取正向合同；实际HTTP Engine JSON Unicode小窗口重建；保留现server大Unicode/BOM实际字节测试和Panel续读生产checker。测试不以函数重实现、mock或源码字符串作为oracle，不添加UI自动化。
+4. 更新后执行上述聚焦checker、后端typecheck/当前文档检查；用新本人隔离项目、同一已交付392 UI bundle、配对凭据/完整catalog及准确Sol预检，以一个应用内Task/唯一实现者自然完成混合编码说明的无损审阅，真实artifact_read错误与材料化/CLI检查和正式报告。由真实消息记录确认新typed错误及完整原bytes；原服务/ui实际交互/截图人工核对错误详情和报告，不把API单测冒充模型E2E。旧Task不追加，旧原件链保持。
+5. 先observer原0/health200再source原0与配对副本退休，终态自然收敛后一次冻结全部表/文件/完整生产消息/trace/Git；必要候选0模型阅读同不可变资源。新spec索引、当前docs/architecture检查、完整前392原件链、用户178/五索引字节，范围commit/fresh fetchmerge/pending审查/正常push原0与独立remote后下一批。
+
+当前方案完成，产品与测试尚未修改。
+
+
+## 实施与聚焦验证
+
+55ea5c完整根因/影响及方案先落盘，7eaec9确认5个现有目标无用户差异后先新增纯字节测试。基线803659实际1：20测试9pass/11fail，失败正对应新非法编码/EOF明确错误；既有Unicode/BOM/小预算/boundary正确合同通过。之后替换两份逐字节缩窗为唯一fatal stream窗口decoder，保留原生cause/byteEnd及source特有prefix或DB offset校验，补工具公开UTF8要求/其他文本编码完整bytes物化能力与02-data合同；无数据/prompt/调度/版本改动。
+
+聚焦原65418→ad78f2实际0，34测试349断言：纯utf8窗口20/30断言，真实文件系统材料化6/60，真实loopback HTTP路由7/161（含两Task隔离Engine JSON Unicode5B窗口、Task资源BOM/65536边界完整原bytes、原binary），Panel实际完成决定消息批量读取1/98（包括29999B后余1B/3B字符next_messages及完整所有Part重建）。Server checker自有pid32944/50563监听已canonical stop awaited，未遗留。不是模型端到端或UI测试。后端Node类型原32690→00963a实际0。e0c55d/0实际生产reader重验86B/6144、a FF b、真实EOF截断均为UTF8TextDecodingError(code invalid_utf8_text/native TypeError cause)，合法小预算仍BudgetError，BOM12B/合法缩到完整码点/boundary旧输出保持。基线result另存未覆盖。
+
+新业务输入明确副本：说明86B UTF16LE，清单604B UTF8BOM/CRLF，两个设备含字符串超长/前导零编号、内部FEFF/中文/emoji/字段CRLF、0/负数/false/true/null/空列表/精确十进制原字符串。4302a0准备seed/独立期望；不改旧Task输入。自有source原69819/pid33704/56887/新root opencorvus-test-run-hxHBZG/runner-33704-cpf7ul/artifact-utf8-errors-business；paired auth/full catalog separately preflight usable/projected，actual精确Sol流。UI绑定已交付392 bundle（本批无frontend改动），后端加载当前修复。新Work ses_heKt91DSbwCLts5NJ2cf/project prj_hBZcb7QLofbprf34ViL9，preflight ses_h3prn01oIzRnHDoTY0rw；尚未原生发送任务，后续不能把准备或preflight冒充业务完成。
+
+
+原生专用Chrome534通过正确完整Work deep link到56887/UI，model确认为openai/gpt-6.1-sol。本人输入自然请求并点Send，input清空/Stop状态，settled截图可见真实user消息及助手读README13行/开始执行；business-submitted.jpg是发送前缓存帧，仅保留调查，business-submitted-settled.jpg才证明实际提交。CUA inactive reset导致首nameSession调用未执行，随后单getBrowser3恢复文档、命名新自有会话才新建534，没有重复发送请求。只操作自有页面，无用户takeover。原只读observer6062已启动，停止仍需先join6062实际0/health200，再source69819实际0；当前均持续在线，尚未冻结。
+
+
+本轮真实Task tsk_g00VchfNcJ00FN2KqeQ7/orchestrator ses_-zUNIKavlzzWmK5QQglS首先固定原件，18请求时真实artifact_read prt_g0VchfVAO00AwbwxlTA7已经返回UTF8TextDecodingError；随后显式materialized读取两份原bytes成功。本人534进入Task并展开9操作/真实失败的详细信息，candidate-real-tool-decoding-error.jpg可见工具错误name、resource resources/inputs/说明.md、byte_offset0解码失败和后一条两项读取complete=true；已实际看图，不是文案或DOM断言。模型自然叙述区分UTF8解码与预算，并继续唯一实现者ses_hPfStjrvKrDKVifZAWKO做代码与测试，当前source/observer仍在线，不追加其他Task。
+
+限制澄清：新Error对象的原生TypeError cause已由生产helper/材料化测试验证保留；当前Session ToolFailure公开回执仍是现有name/message/origin/data投影，截图没有额外展示native cause或code，不能把内部cause合同误报为UI额外展示能力。本批不扩改通用ToolFailure序列化。
+
+## 真实业务结果与桌面复核
+
+一个自然Work用户请求经一个应用内代码Task和唯一实现者完成（不是Codex委派；本轮没有使用任何Codex子agent）。实现者从真实cwd读取86B UTF16LE和604B UTF8BOM/CRLF，产出inspect_inputs.py与正向test_inspect_inputs.py，默认JSON1088B及中文报告8627B。真实首轮四测试两失败：测试字面量把真实CRLF/tab/quote写成了反斜线文本。模型核对实际码点后修正独立期望，真实第二次四测试全0、默认CLI0及完整对象/递归精确类型/两输入完整bytes只读复核0。未把首次失败删掉或重写为成功。
+
+本人完整审阅源码/四个真实子进程正向测试：原件、另一组合法UTF16LE和JSON（混合行尾、内部FEFF、空容器、布尔与数值/字符串区别）、仅BOM的空正文及空JSON列表、中文空格自定义输出。在独立私有副本实际执行四测试0、默认CLI0、自定义CLI0；完整字面期望按递归精确类型比较，独立两个输出与原正式JSON1088B完全相同，输入86/604B保持。fd0bf9/0原始复跑记录不覆盖，143688/0再次确认实际执行代码/测试与最终原源码完全相同。冻结后的原项目没有重跑任何输出命令。
+
+92f87e/0在原服务在线时读取真实完成Task API，正式唯一声明art_hfQkVI15LPNoxYG0J7PD/catalog revision8，资源快照c1d740c3-40da-5245-a9ad-b2a37b27b196。完成决定合法选中该Engine声明和同一快照的两项resource locators；143688精确比对全部三个定位，不把封装声明计为第三份文件。两个真实HTTP200资源分别application/json1088B和text/markdown8627B，全部bytes与实际最终项目一致。8e3760/0进入生产TaskArtifactSnapshotManifestSchema/TaskArtifactRefSchema验证清单和refs。
+
+本人自有Chrome534中查看Task已完成、准确两文件、展开JSON原正文与设备首项：长编号字符串9007199254740993、内部FEFF/中🙂/CRLF、数量0、false、null及精确单价原文均实际截图可读。树内当前未入视口的节点点击没有作用，截图定位后滚动真实内部区域再展开成功，没有DOM/组件/源码文案测试。随后实际打开中文报告，阅读范围/真实解码错误/首轮失败和修正/四项正向测试与实际命令结果；报告截图表格包含原始exit1和修正后0。candidate-report-decoding-diagnostic.jpg文件名不能代替图像事实：该帧显示测试结果表，不是错误详情；实际错误详情证据为candidate-real-tool-decoding-error.jpg。原生下载原件核验.json1088B、核验报告 (1).md8627B，并与HTTP原件完整bytes核对，旧核验报告.md9806B保持。534已关闭，仅操作本人页面，无takeover。
+
+本批后端修复已在真实Sol业务前加载并贯穿完整运行，frontend未改，使用392已交付bundle；没有必要再建0模型候选服务重复相同页面。未声称Tauri原生壳、任意编码自动识别、HTTP新增错误状态码或完整native cause UI投影已专项验收。
+
+## 原始运行收敛、限制与保护
+
+原observer6062→30457f实际0，77dfba在source仍在线时确认/global/health200后才停止自有source69819→79d2ae实际0。成对auth/model目录副本已退役，原始auth/models完整bytes相等。请求总84，83次精确gpt-6.1-sol流HTTP200并源reader EOF；第54（从0计）物理请求在fetch阶段失败且无HTTP响应，下一物理请求55真实activity attempt1成功。持久Provider81逻辑活动全done，一项attempt_count2，未把fetch_failed记成HTTP200或0retry。现有trace未记录失败底层网络原因，具体DNS/socket/TLS原因未知，不能凭终态猜测；未观察到队列、唤醒、发生轮次或终态收敛异常。本批没有证据支持扩大修改Provider或调度。
+
+a81fd8/0在原退出之后一次备份92张全表和71个文件913002B、所有trace/项目Git；2256ef/0一次生产MessageStore完整保存5sessions71messages（2/31/0/8/30）。任务和Work自然完成，所有工具均真实terminal。最终helper最初f3cb2b/1误假设完成决定只有Engine locator，真实5ebf1f输入证明还含两个合法resource refs，按公开union修正checker后143688/0精确匹配三定位，不改产品/原任务。8bd7ee最后一条读取猜错前批脚本名失败；其前sample实际成功，之后612af6先枚举实际capture-resources.py再读取，没有把组合命令exit1当整体成功。数据库原件不重冻，所有Python显式UTF8。
+
+后续完整保护需逐表/全部文件/所有原trace/Git和完整生产messages，以及前392链/两下载完整bytes相等后才交付；不使用可变源码摘要/EOL门槛。无版本、迁移、Release、tag或PR；范围提交和fresh fetch普通merge/待推送归属/正常hooks push原0/独立远端及178用户状态与五索引保持按原计划执行。
+
+完整保护原46012→8e7cab实际0：本轮全部92表/71文件913002B/所有trace/Git、完整5sessions71messages、84请求83HTTP200EOF/1fetch失败和81逻辑done、两项原生下载，以及前392及其全部历史保护链通过。535506/0准备13个范围文件，证据ZIP43members829819展开/518480B；敏感配对凭据、完整私人消息及原数据库不入仓。共享三索引仅追加本条，另两索引和原171删除/两untracked目录保持；02-data新增段落置于原读取审计段后，避免打断“后者”指代材料化合同。文档、索引、staged审查与正常交付继续执行。
+
+当前声明文档检查1ed0c0/0（354 operations/26 groups），架构索引9dd4eb/0（20当前文档），diff d0803e/0。共享索引CRLF提示只属Git正常提示，不重写用户字节，不设EOL摘要检查。最终产品差异已完整人工审阅：两旧解码循环替换为单一helper、精确Error/cause和bytes消费、工具描述、纯字节/真实材料化/真实HTTP正向合同及02-data单一合同；无UI自动化或额外兼容路径。

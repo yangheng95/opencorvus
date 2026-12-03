@@ -229,7 +229,7 @@ describe("Conversation Artifact byte route", () => {
     })
   })
 
-  test("reads the exact Engine Artifact owned by each addressed Task", async () => {
+  test("reads exact Engine Unicode bytes owned by each addressed Task through short windows", async () => {
     await using project = await memoryProject()
     const firstTask = await createTask(project.path, "First Artifact owner")
     const secondTask = await createTask(project.path, "Second Artifact owner")
@@ -244,7 +244,7 @@ describe("Conversation Artifact byte route", () => {
             taskID: entry.taskID,
             kind: "expert_output",
             label: `${entry.owner} deliverable`,
-            payload: { owner: entry.owner },
+            payload: { owner: entry.owner, note: "\uFEFF中🙂\r\n" },
           })
           return {
             ...entry,
@@ -256,10 +256,29 @@ describe("Conversation Artifact byte route", () => {
     for (const entry of [first, second]) {
       const response = await readArtifact(project.path, entry.taskID, entry.locator)
       const payload = JSON.parse(await response.text())
-      expect(payload).toEqual({ owner: entry.owner })
+      expect(payload).toEqual({ owner: entry.owner, note: "\uFEFF中🙂\r\n" })
       expect(response.headers.get("content-disposition")).toBe("inline")
       expect(response.headers.get("content-type")).toBe("application/json")
       expect(response.headers.get("etag")).toBe(`"sha256:${entry.locator.expected_sha256}"`)
+      const expected = Buffer.from(JSON.stringify({ owner: entry.owner, note: "\uFEFF中🙂\r\n" }), "utf8")
+      const chunks: Uint8Array[] = []
+      let offset = 0
+      while (offset < expected.byteLength) {
+        const page = await readArtifact(project.path, entry.taskID, entry.locator, offset, 5)
+        const bytes = new Uint8Array(await page.arrayBuffer())
+        expect(bytes.byteLength).toBeGreaterThan(0)
+        expect(bytes.byteLength).toBeLessThanOrEqual(5)
+        expect(bytes).toEqual(new Uint8Array(expected.subarray(offset, offset + bytes.byteLength)))
+        expect(page.headers.get("content-range")).toBe(
+          `bytes ${offset}-${offset + bytes.byteLength - 1}/${expected.byteLength}`,
+        )
+        expect(Buffer.from(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes))).toEqual(
+          Buffer.from(bytes),
+        )
+        chunks.push(bytes)
+        offset += bytes.byteLength
+      }
+      expect(Buffer.concat(chunks)).toEqual(expected)
     }
   })
 

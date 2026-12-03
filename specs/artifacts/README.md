@@ -2414,3 +2414,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [快照报告固有宽度与局部滚动修复](2026-12-03-snapshot-content-width/README.md)
 - [ZIP 成员表格的阅读连续性证据](2026-12-03-attachment-table-reading-intent/README.md)
 - [正式任务 ZIP 成员阅读证据](2026-12-03-task-zip-inspection/README.md)
+- [工作产物 UTF-8 读取错误证据](2026-12-03-artifact-utf8-errors/README.md)

@@ -81,6 +81,32 @@ test("serial repeated immutable resource returns the same verified readonly byte
   } })
 }, 60_000)
 
+test("UTF-16LE resource returns an exact inline decoding error and complete materialized bytes", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const fixture = await establish(project.path)
+    const bytes = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from("# 合成归档核验说明\r\n\r\n原件保留，不重编码。仓库北/仓库南只是合成验收数据。\r\n", "utf16le"),
+    ])
+    await fs.writeFile(path.join(project.path, "说明.md"), bytes)
+    const publication = await fixture.publish([{ path: "说明.md", mediaType: "text/markdown" }])
+    const ref = publication.artifacts.find((ref) => ref.path === "说明.md")!
+    await expect(readTaskArtifact({
+      authority: fixture.scope,
+      read: { locator: { source: "task_artifact_resource", ref }, byte_offset: 0, max_bytes: 6144 },
+    })).rejects.toMatchObject({ name: "UTF8TextDecodingError", code: "invalid_utf8_text", cause: expect.any(TypeError) })
+    const { chunk } = await fixture.read(fixture.request(ref))
+    expect({ complete: chunk.complete, start: chunk.byte_start, end: chunk.byte_end,
+      total: chunk.total_bytes, next: chunk.next_offset, mediaType: chunk.media_type }).toEqual({
+      complete: true, start: 0, end: 86, total: 86, next: null, mediaType: "text/markdown",
+    })
+    expect(await fs.readFile(chunk.materialized_path!)).toEqual(bytes)
+    expect((await fs.stat(chunk.materialized_path!)).mode & 0o777).toBe(0o444)
+    expect(await fs.readFile(path.join(project.path, "说明.md"))).toEqual(bytes)
+  } })
+}, 60_000)
+
 test("actual serial batch resolves distinct snapshots with identical bytes and basename", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {

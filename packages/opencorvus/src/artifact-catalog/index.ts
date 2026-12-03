@@ -1377,6 +1377,35 @@ export class UTF8ChunkBudgetError extends Error {
   }
 }
 
+export class UTF8TextDecodingError extends Error {
+  readonly code = "invalid_utf8_text"
+
+  constructor(input: { context: string; offset: number }, options: ErrorOptions) {
+    super(`${input.context}: UTF-8 decoding failed for the byte window starting at byte_offset ${input.offset}`, options)
+    this.name = "UTF8TextDecodingError"
+  }
+}
+
+function decodeUTF8Window(input: { bytes: Uint8Array; offset: number; maxBytes: number; context: string }): {
+  text: string
+  byteEnd: number
+} {
+  const end = Math.min(input.bytes.byteLength, input.maxBytes)
+  let text: string
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(input.bytes.subarray(0, end), {
+      stream: end < input.bytes.byteLength,
+    })
+  } catch (cause) {
+    throw new UTF8TextDecodingError(input, { cause })
+  }
+  const byteEnd = input.offset + new TextEncoder().encode(text).byteLength
+  if (byteEnd === input.offset && input.bytes.byteLength > 0) {
+    throw new UTF8ChunkBudgetError({ context: input.context, maxBytes: input.maxBytes, offset: input.offset })
+  }
+  return { text, byteEnd }
+}
+
 export function utf8Chunk(input: { bytes: Uint8Array; offset: number; maxBytes: number; context: string }): {
   text: string
   byteEnd: number
@@ -1384,27 +1413,23 @@ export function utf8Chunk(input: { bytes: Uint8Array; offset: number; maxBytes: 
   if (input.offset > input.bytes.byteLength) {
     throw new Error(`${input.context}: byte_offset ${input.offset} exceeds ${input.bytes.byteLength}`)
   }
-  const fatalDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
   if (input.offset === input.bytes.byteLength) {
     return { text: "", byteEnd: input.offset }
   }
-  try {
-    fatalDecoder.decode(input.bytes.subarray(0, input.offset))
-  } catch (cause) {
-    throw new Error(`${input.context}: byte_offset ${input.offset} is not a UTF-8 boundary`, { cause })
-  }
-  let end = Math.min(input.bytes.byteLength, input.offset + input.maxBytes)
-  while (end > input.offset) {
+  if (input.offset > 0) {
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
     try {
-      return {
-        text: fatalDecoder.decode(input.bytes.subarray(input.offset, end)),
-        byteEnd: end,
-      }
-    } catch {
-      end--
+      decoder.decode(input.bytes.subarray(0, input.offset), { stream: true })
+    } catch (cause) {
+      throw new UTF8TextDecodingError({ context: input.context, offset: 0 }, { cause })
+    }
+    try {
+      decoder.decode()
+    } catch (cause) {
+      throw new Error(`${input.context}: byte_offset ${input.offset} is not a UTF-8 boundary`, { cause })
     }
   }
-  throw new UTF8ChunkBudgetError({ context: input.context, maxBytes: input.maxBytes, offset: input.offset })
+  return decodeUTF8Window({ ...input, bytes: input.bytes.subarray(input.offset) })
 }
 
 function textReadResult(input: {
@@ -1763,24 +1788,12 @@ function boundedEngineArtifactTextReadResult(input: {
   if (relativeOffset < input.bytes.byteLength && (input.bytes[relativeOffset]! & 0xc0) === 0x80) {
     throw new Error(`artifact_read ${input.index.id}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
   }
-  let relativeEnd = Math.min(input.bytes.byteLength, relativeOffset + input.maxBytes)
-  let text = ""
-  while (relativeEnd >= relativeOffset) {
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-        input.bytes.subarray(relativeOffset, relativeEnd),
-      )
-      break
-    } catch {
-      relativeEnd -= 1
-    }
-  }
-  if (relativeEnd < relativeOffset || (relativeEnd === relativeOffset && input.byteOffset < input.index.payloadBytes)) {
-    throw new Error(
-      `artifact_read ${input.index.id}: max_bytes ${input.maxBytes} cannot contain the complete UTF-8 code point at byte_offset ${input.byteOffset}`,
-    )
-  }
-  const byteEnd = input.windowStart + relativeEnd
+  const { text, byteEnd } = decodeUTF8Window({
+    bytes: input.bytes.subarray(relativeOffset),
+    offset: input.byteOffset,
+    maxBytes: input.maxBytes,
+    context: `artifact_read ${input.index.id}`,
+  })
   const complete = byteEnd === input.index.payloadBytes
   return {
     chunk: {

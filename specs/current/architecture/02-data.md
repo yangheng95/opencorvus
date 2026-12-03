@@ -556,6 +556,10 @@ physical Turn（物理轮次）内、当前动作之前持久化的完整读取�
 读取可共同覆盖同一 locator，非法窗口仍使对应 locator 的审计失败。发布不得重建模型引用、
 隐藏失败回执或改走另一来源授权路径。
 
+内联文本以同一 fatal UTF-8 窗口解码器读取：合法跨窗口尾部保留完整码点及精确续读偏移，
+已检查字节非法或真实文件末尾截断返回带原始 cause 的解码错误，不能缩窗后误报预算不足。
+只有当前预算尚未容纳一个完整码点时返回预算错误；其他文本编码仍通过显式物化读取原字节。
+
 Artifact Catalog 对 TaskArtifact 的可发现性同样由持久权威决定。`catalog` snapshot
 投影一个 immutable parent 和它的全部 resource entries；`engine_resource` snapshot
 只是 Engine receipt 的物理资源依赖，不单独投影 parent。只有被当前搜索
