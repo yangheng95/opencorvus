@@ -19,6 +19,7 @@ import {
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
   foldCapabilityRevealReceipts,
+  matchesPermanentRegistryTool,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
@@ -352,9 +353,8 @@ export function createCapabilityRevealOwner(input: {
             )
           }
           const definition = normalizedProviderToolDefinition(materialized.providerName, materialized.tool)
-          assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
           const payloadChars = providerToolDefinitionChars(definition)
-          return ActivatedCapability.parse({
+          const activation = ActivatedCapability.parse({
             requested_ref: requestedRef,
             executable_ref: executableRef,
             provider_name: materialized.providerName,
@@ -364,6 +364,10 @@ export function createCapabilityRevealOwner(input: {
             payload_tokens: providerToolDefinitionTokens(definition),
             materializer_binding_digest: materialized.materializerBindingDigest,
           })
+          if (!matchesPermanentRegistryTool(input.baseDefinition, activation)) {
+            assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
+          }
+          return activation
         }),
       )
       const candidate = reduceCapabilityRevealCandidate({

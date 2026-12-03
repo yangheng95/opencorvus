@@ -27,6 +27,7 @@ import { NATIVE_MISSION_TRANSPORT_TOOL_IDS } from "../../src/tool/tool-id-catalo
 import {
   CAPABILITY_SEARCH_INITIAL_MAX_CHARS,
   CAPABILITY_SEARCH_INITIAL_MAX_TOKENS,
+  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   capabilityRevealBaseDefinitions,
   providerToolDefinitionChars,
   providerToolDefinitionTokens,
@@ -296,7 +297,7 @@ describe("Provider Tool definition accounting", () => {
     })
   })
 
-  test("projects and accounts for the complete Mission routine base on its initial Provider step", async () => {
+  test("accounts for the complete Mission routine base through initial projection and exact re-reveal", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -353,7 +354,7 @@ describe("Provider Tool definition accounting", () => {
             model,
             abort: new AbortController().signal,
           })
-          const resolved = await resolveTestCapabilityTools({
+          const occurrenceInput = {
             config,
             model,
             session,
@@ -363,7 +364,8 @@ describe("Provider Tool definition accounting", () => {
             agentID: "mission",
             messages: await Session.messages({ sessionID: session.id }),
             includeMcpTools: false,
-          })
+          }
+          const resolved = await resolveTestCapabilityTools(occurrenceInput)
           const names = Object.keys(resolved.tools).sort()
           const definitions = Object.entries(resolved.tools).map(([name, tool]) =>
             normalizedProviderToolDefinition(name, tool),
@@ -402,6 +404,30 @@ describe("Provider Tool definition accounting", () => {
               revision: projection.revision,
             }),
           )
+          const publicationRef = resolved.occurrence.ref("publish_interactive_artifact")
+          const result = (await resolved.tools.capability_search!.execute!(
+            { queries: [""], kinds: ["tool"], exact_refs: [publicationRef], deactivate_refs: [], limit: 1 },
+            {
+              toolCallId: "reveal-permanent-publication-" + model.providerID,
+              messages: [],
+              abortSignal: new AbortController().signal,
+            },
+          )) as { metadata: Record<string, any> }
+          const receipt = result.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
+          expect({
+            revision: receipt.revision,
+            refs: receipt.active_refs,
+            chars: receipt.active_payload_chars,
+            tokens: receipt.active_payload_tokens,
+          }).toEqual({ revision: 1, refs: [publicationRef], chars, tokens })
+          const replayed = await resolveTestCapabilityTools(occurrenceInput)
+          const replay = SessionLoop.capabilityProjectionForResolvedTools(replayed.tools)!
+          expect({
+            names: Object.keys(replayed.tools).sort(),
+            revision: replay.revision,
+            chars: replay.active_payload_chars,
+            tokens: replay.active_payload_tokens,
+          }).toEqual({ names: expectedNames, revision: 1, chars, tokens })
         }
       },
     })

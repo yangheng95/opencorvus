@@ -217,6 +217,10 @@ conflict.
 - Revealed extension definitions have an allowance of 32,000 normalized
   characters and 8,000 estimated tokens. The immutable routine base is included
   in total accounting but does not consume the extension allowance.
+  Reveal admission uses the same exact permanent Registry identity/definition
+  predicate as receipt reduction and reconstruction before applying the
+  individual extension limit. An exact repeated base definition stays in the
+  base even when its complete normalized size exceeds the extension allowance.
 - SessionLoop's existing predictive budget counts the complete system prompt,
   messages and all tool definitions against the selected model's input budget
   before a Provider call. Routine tools are not silently removed to fit a fixed

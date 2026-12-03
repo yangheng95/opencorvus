@@ -22,3 +22,4 @@
 - [已淘汰CI来源的实际完整与部分结果](ci-history.json)：六个自有旧run的source、作业、失败及停止事实；只把真实867结束的平台计为完整，取消和部分结果均不算最终资格。
 - [通用工具永久base与扩展预算的真实修正](capability-base-qualification.json)：原32291/32000失败复现、当前两Provider格式各39工具直接投影、53项157断言及扩展超限合同通过；未改生产工具或预算。
 - [Intel原生预检与缓存准备](intel-preflight-qualification.json)：fc来源现有debug producer成功，实际首次运行/重启与Bun/Rust缓存事实；不替代最终候选的canonical五宿主资格。
+- [永久工具真实重复加载修复](permanent-reveal-qualification.json)：真实Owner原32291/8058超限复现、两个Provider格式各39工具的持久收据与重建通过，七文件78项240断言及后端类型检查通过；新来源完整三平台仍待结算。

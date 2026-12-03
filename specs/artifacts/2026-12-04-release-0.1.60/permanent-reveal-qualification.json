@@ -1,0 +1,79 @@
+{
+  "problem": "Exact rediscovery of a permanent Registry tool was checked against the single-extension limit before the existing permanent-definition identity rule could apply.",
+  "before": {
+    "exitCode": 1,
+    "elapsedSeconds": 10.597,
+    "passed": 0,
+    "failed": 1,
+    "assertions": 29,
+    "error": "CapabilityToolDefinitionBudgetError",
+    "code": "capability_tool_definition_budget_exceeded",
+    "chars": 32291,
+    "estimatedTokens": 8058,
+    "limits": {
+      "chars": 32000,
+      "estimatedTokens": 8000
+    },
+    "scope": "Real Mission occurrence, capability_search execution and receipt reconstruction; no external model request."
+  },
+  "repair": "Reuse the existing exact permanent Registry identity and normalized-definition predicate in reveal admission, with base membership included in that same predicate. Preserve extension admission, aggregate budgets, conflict classification and persisted formats.",
+  "after": {
+    "exitCode": 0,
+    "elapsedSeconds": 14.299,
+    "passed": 1,
+    "assertions": 31,
+    "providerFormats": 2,
+    "routineToolsPerProvider": 39,
+    "initialRevision": 0,
+    "rediscoveryRevision": 1,
+    "reconstruction": "Same complete routine names and complete base payload accounting after actual persisted receipt."
+  },
+  "shared": {
+    "exitCode": 0,
+    "elapsedSeconds": 201.658,
+    "files": [
+      {
+        "path": "test/capability/tool-definition-budget.test.ts",
+        "passed": 3,
+        "assertions": 50
+      },
+      {
+        "path": "test/capability/reveal-owner.test.ts",
+        "passed": 7,
+        "assertions": 33
+      },
+      {
+        "path": "test/capability/reveal-receipt.test.ts",
+        "passed": 10,
+        "assertions": 18
+      },
+      {
+        "path": "test/capability/native-mission-transport-base.test.ts",
+        "passed": 21,
+        "assertions": 51
+      },
+      {
+        "path": "test/capability/task-routine-tools.test.ts",
+        "passed": 19,
+        "assertions": 42
+      },
+      {
+        "path": "test/expert-squad/authorized-capability-execution.test.ts",
+        "passed": 17,
+        "assertions": 41
+      },
+      {
+        "path": "test/capability/artifact-publication-execution.test.ts",
+        "passed": 1,
+        "assertions": 5
+      }
+    ],
+    "passed": 78,
+    "assertions": 240
+  },
+  "backendTypecheck": {
+    "exitCode": 0,
+    "elapsedSeconds": 37.701
+  },
+  "scope": "Backend persisted receipt/occurrence and normalized Provider ABI contracts, cross-process continuation/recovery, real publication execution and typed professional-extension errors. No external Provider conformance or full three-platform CI claim."
+}

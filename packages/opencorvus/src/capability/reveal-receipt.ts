@@ -355,11 +355,12 @@ function activeDefinitionState(
   return { definitions, payloadChars, payloadTokens, digest }
 }
 
-function matchesPermanentRegistryTool(
+export function matchesPermanentRegistryTool(
   base: CapabilityRevealBaseDefinition,
   activation: ActivatedCapability,
 ): boolean {
   return (
+    base.providerNames.includes(activation.provider_name) &&
     activation.executable_ref.kind === "tool" &&
     activation.executable_ref.source === "platform" &&
     activation.executable_ref.owner_ref === "tool-registry" &&

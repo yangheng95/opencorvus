@@ -36,6 +36,7 @@
 - Mermaid 使用的 DOMPurify 更新至 3.4.18，纳入上游模板清理修复并通过当前锁定依赖安全审计。
 - 完整记录的新建文件及后续连续编辑可合并为一份创建对比，显示最终净增删行数，并保留每次工具操作的原始来源。
 - 更新浏览器自动化运行时与原生 Office 验收浏览器，纳入 macOS 系统字体打印修复，保留工作簿 PDF 的中文书签和对应页面。
+- 重复精确加载已可直接使用的通用工具时复用同一永久定义，避免误报扩展预算超限。
 
 #### 升级影响与已知限制
 
@@ -76,6 +77,7 @@
 - Update Mermaid's DOMPurify dependency to 3.4.18 with the upstream template-sanitization fix and a fresh audit of the locked dependency graph.
 - Combine a fully recorded file creation and its subsequent continuous edits into one creation comparison, with final net line counts and the original tool-operation provenance.
 - Update the browser automation runtime and native Office qualification browser with the macOS system-font printing fix, preserving workbook PDF bookmark text and target pages.
+- Reuse the same permanent definition when an already available routine tool is revealed again, avoiding an incorrect extension-budget error.
 
 #### Upgrade impact and known limitations
 
