@@ -257,7 +257,9 @@ Tool的action属于其选择契约，三个分支向共享严格服务仅投影�
 Package Tool RPC（Remote Procedure Call，远程过程调用）的单次调用由
 `runPackageToolRpc` 拥有。它与现有 Task/Session occurrence 共用原执行入口，
 只在当前调用的异步上下文内传播 `PhysicalOperationScope`，不持久化另一份状态。
-Host 调用从接纳到结果编码均受追踪；嵌套 Task/Host 进程仍由原
+Host 调用在接纳时立即进入方法，其异步 Promise 从接纳到结果编码均受追踪；
+不将已接纳 dispatch 延至下一微任务，保证同块或分块的后续 terminal 按相同线序封闭与结算。
+嵌套 Task/Host 进程仍由原
 `ProcessSupervisor` 回收。command、file broker 和 ProcessFacade 的真实输出、
 已完成的 Host 文件操作及 HTTP 响应体真实字节向该调用报告活动，不发送计时心跳。
 文件 broker 保持原 workspace 映射与符号链接安全检查。

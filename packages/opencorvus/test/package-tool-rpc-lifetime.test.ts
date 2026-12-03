@@ -191,7 +191,7 @@ const rpcPrefix = "\u001eopencorvus-package-tool-rpc-v1:"
 async function runRpc(
   task: RpcTask,
   host: ToolHost,
-  options: { inactivityMs?: number; tail?: string; abort?: AbortSignal } = {},
+  options: { inactivityMs?: number; tail?: string; abort?: AbortSignal; packets?: Record<string, unknown>[] } = {},
 ) {
   const handle = await ProcessSupervisor.spawnTaskCommand(
     { taskID: task.taskID, cwd: task.project.path },
@@ -207,7 +207,10 @@ let started = false;
 lines.on("line", (line) => {
   if (!started) {
     started = true;
-    process.stdout.write(prefix + JSON.stringify({ kind: "host_call", id: "1", path: ["engineArtifacts", "publish"], args: [] }) + "\\n");
+    process.stdout.write(${JSON.stringify(
+      (options.packets ?? [{ kind: "host_call", id: "1", path: ["engineArtifacts", "publish"], args: [] }])
+        .map((packet) => rpcPrefix + JSON.stringify(packet) + "\n").join(""),
+    )});
     ${options.tail ?? ""}
   } else {
     const response = JSON.parse(line);
@@ -234,6 +237,45 @@ lines.on("line", (line) => {
 function publisher(operation: () => Promise<unknown>): ToolHost {
   return { kind: "task", engineArtifacts: { publish: operation } } as never
 }
+
+test("coalesced Host requests begin in wire order and settle before their premature terminal error", async () => {
+  await withRpcTask(async (task) => {
+    const events: string[] = []
+    let count = 0
+    const outcome = await runRpc(
+      task,
+      publisher(async () => {
+        const index = ++count
+        events.push(`entered-${index}`)
+        PhysicalOperationScope.current()!.signal.addEventListener("abort", () => events.push(`revoke-${index}`), {
+          once: true,
+        })
+        await new Promise((resolve) => setTimeout(resolve, index * 100))
+        await fs.writeFile(path.join(task.project.path, `coalesced-${index}.txt`), `effect-${index}`)
+        events.push(`effect-${index}`)
+        return index
+      }),
+      { packets: [
+        { kind: "host_call", id: "1", path: ["engineArtifacts", "publish"], args: [] },
+        { kind: "host_call", id: "2", path: ["engineArtifacts", "publish"], args: [] },
+        { kind: "result", value: "premature" },
+      ] },
+    ).then(
+      () => "success",
+      (error: Error) => {
+        events.push("terminal")
+        return error.message
+      },
+    )
+    expect(outcome).toBe("Package tool lifetime/probe sent a terminal RPC response with 2 active Host call(s)")
+    expect(events.slice(0, 4)).toEqual(["entered-1", "entered-2", "revoke-1", "revoke-2"])
+    expect(events.slice(4, -1).sort()).toEqual(["effect-1", "effect-2"])
+    expect(events.at(-1)).toBe("terminal")
+    expect(await fs.readFile(path.join(task.project.path, "coalesced-1.txt"), "utf8")).toBe("effect-1")
+    expect(await fs.readFile(path.join(task.project.path, "coalesced-2.txt"), "utf8")).toBe("effect-2")
+    expect(await runRpc(task, publisher(async () => "next occurrence"))).toBe("next occurrence")
+  })
+})
 
 test("nested Task process bytes keep the real RPC owner active across idle windows", async () => {
   await withRpcTask(async (task) => {

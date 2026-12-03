@@ -683,7 +683,9 @@ export async function runPackageToolRpc(input: {
       throw new Error("Invalid package tool Host RPC call")
     }
     callIDs.add(message.id)
-    const pending = Promise.resolve().then(() => physical.run(() => dispatch(message)))
+    // Enter an admitted Host call before parsing any following terminal frame,
+    // including when both frames arrive in the same process-output chunk.
+    const pending = physical.run(() => dispatch(message))
     calls.add(pending)
     void pending.then(
       () => calls.delete(pending),

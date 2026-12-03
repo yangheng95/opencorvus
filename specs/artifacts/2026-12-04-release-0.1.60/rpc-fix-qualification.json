@@ -1,0 +1,157 @@
+{
+  "baselineHostedRun": 47169977235,
+  "baselineHostedJob": 144484988038,
+  "baselineHostedSource": "21bc41aed905f3069bf145ddcfdc45f7cf273739",
+  "failedHostedFile": "test/package-tool-rpc-lifetime.test.ts",
+  "rootCause": "Host request admission deferred dispatch to a microtask; a following terminal frame in the same output chunk revoked the scope before the admitted methods entered. Same wire bytes had chunk-dependent effects.",
+  "realOldSourceReproduction": "Real supervised Task Node process wrote two Host calls and a premature result in one write; protocol error counted both calls but events only contained terminal. Positive event-order assertion failed.",
+  "fix": "Start dispatch in the existing physical scope synchronously on admission; retain the Promise owner, terminal fence, cancellation and full join. No protocol, timeout, storage or UI change.",
+  "checks": [
+    {
+      "label": "coalesced-rpc-before",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/package-tool-rpc-lifetime.test.ts",
+        "--test-name-pattern=coalesced"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 10.494,
+      "log": "coalesced-rpc-before.log",
+      "summaries": [
+        " 0 pass",
+        " 1 fail",
+        " 2 expect() calls",
+        "[1/1] DONE test/package-tool-rpc-lifetime.test.ts exit=1 duration=10.12s"
+      ]
+    },
+    {
+      "label": "coalesced-rpc-after",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/package-tool-rpc-lifetime.test.ts",
+        "--test-name-pattern=coalesced"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 9.805,
+      "log": "coalesced-rpc-after.log",
+      "summaries": [
+        " 1 pass",
+        " 0 fail",
+        " 5 expect() calls",
+        "[1/1] DONE test/package-tool-rpc-lifetime.test.ts exit=0 duration=9.35s"
+      ]
+    },
+    {
+      "label": "rpc-shared-qualification",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/package-tool-rpc-lifetime.test.ts",
+        "test/expert-squad/package-tool-native-runtime.test.ts",
+        "test/package-tool-capsule-rpc.test.ts",
+        "test/portable-publisher-runtime.test.ts",
+        "test/plugin-process-facade.test.ts",
+        "test/process-facade-settlement-barrier.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 84.937,
+      "log": "rpc-shared-qualification.log",
+      "summaries": [
+        " 12 pass",
+        " 0 fail",
+        " 42 expect() calls",
+        "Ran 12 tests across 1 file. [61.28s]",
+        "[1/6] DONE test/package-tool-rpc-lifetime.test.ts exit=0 duration=62.20s",
+        " 1 pass",
+        " 0 fail",
+        " 11 expect() calls",
+        "[2/6] DONE test/expert-squad/package-tool-native-runtime.test.ts exit=0 duration=8.27s",
+        " 3 pass",
+        " 0 fail",
+        " 5 expect() calls",
+        "Ran 3 tests across 1 file. [1012.00ms]",
+        "[3/6] DONE test/package-tool-capsule-rpc.test.ts exit=0 duration=1.14s",
+        " 1 pass",
+        " 0 fail",
+        " 2 expect() calls",
+        "[4/6] DONE test/portable-publisher-runtime.test.ts exit=0 duration=6.46s",
+        " 4 pass",
+        " 0 fail",
+        " 7 expect() calls",
+        "Ran 4 tests across 1 file. [1118.00ms]",
+        "[5/6] DONE test/plugin-process-facade.test.ts exit=0 duration=1.48s",
+        " 5 pass",
+        " 0 fail",
+        " 18 expect() calls",
+        "Ran 5 tests across 1 file. [4.72s]",
+        "[6/6] DONE test/process-facade-settlement-barrier.test.ts exit=0 duration=4.87s"
+      ]
+    },
+    {
+      "label": "windows-compaction-rechecked",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/compaction-task-runtime.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 73.826,
+      "log": "windows-compaction-rechecked.log",
+      "summaries": [
+        " 9 pass",
+        " 0 fail",
+        " 162 expect() calls",
+        "Ran 9 tests across 1 file. [72.51s]",
+        "[1/1] DONE test/compaction-task-runtime.test.ts exit=0 duration=73.17s"
+      ]
+    },
+    {
+      "label": "rpc-docs",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 5.915,
+      "log": "rpc-docs.log",
+      "summaries": []
+    },
+    {
+      "label": "rpc-architecture",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.176,
+      "log": "rpc-architecture.log",
+      "summaries": []
+    },
+    {
+      "label": "rpc-notes",
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/check-release-notes.ts",
+        "0.1.60"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.294,
+      "log": "rpc-notes.log",
+      "summaries": []
+    }
+  ],
+  "sharedCasesPassed": 26,
+  "sharedAssertions": 85,
+  "acceptanceScope": "Local real Task/Node/process/file/HTTP and package-validation paths plus local contract checks. Full new-source three-platform hosted CI remains required."
+}
