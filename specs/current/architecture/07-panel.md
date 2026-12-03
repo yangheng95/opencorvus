@@ -510,7 +510,10 @@ selection changes and disposal retire the current action before delivery.
 Short documents use their natural reading height; the editor's internal
 scroller bounds longer documents to the viewport. Other
 file presentations and unknown binary formats retain their current behavior.
-ZIP project originals and ZIP attachments share one explicit member disclosure.
+ZIP project originals, attachments and formal Task resources share one explicit
+member disclosure. Task delivery previews and their source-snapshot browser use
+the same inspector: its already verified complete binary bytes provide the owned
+Blob on explicit disclosure, retaining file information and original download.
 Member filtering derives an ordered view from that accepted directory through
 the existing literal Unicode search policy. It retains original names and member
 objects, keeps archive totals separate from matching member counts, and uses the

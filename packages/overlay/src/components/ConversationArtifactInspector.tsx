@@ -41,7 +41,9 @@ import { captureApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
+import { isZipArchive } from "../services/zip-archive"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../store/conversation-ui"
+import { ZipPreview, type ZipPreviewSource } from "./ZipPreview"
 
 // Loaded with the artifact the inspector is actually opening; keeping these
 // static held CodeMirror and its grammars in the startup bundle.
@@ -262,6 +264,18 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const language = createMemo(() => codeLanguage(props.content.mediaType))
   const objectURL = useObjectURL(() => props.content)
   const filename = () => props.content.filename ?? props.title
+  const zipSource = createMemo<ZipPreviewSource | undefined>(() => {
+    const content = props.content
+    const bytes = content.bytes
+    if (!bytes || !isZipArchive(content.mediaType, filename())) return undefined
+    return {
+      size: content.totalBytes,
+      async read(signal) {
+        signal.throwIfAborted()
+        return new Blob([new Uint8Array(bytes).buffer], { type: content.mediaType })
+      },
+    }
+  })
   const originalTextExport = () => [{ filename: filename(), mime: props.content.mediaType, text: props.content.text! }]
   const sharedSource = () => ({
     url: objectURL(),
@@ -401,6 +415,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.bytes}>
           <ArtifactFrame title={props.title} kind={t("chat.artifacts.binary_kind")} expandable={false}>
+            <Show when={zipSource()}>{(source) => <ZipPreview name={filename()} source={source()} />}</Show>
             <div class="conversation-artifact-inspector__binary">
               <span>{props.content.mediaType}</span>
               <span>{artifactByteCount(props.content.totalBytes)}</span>
