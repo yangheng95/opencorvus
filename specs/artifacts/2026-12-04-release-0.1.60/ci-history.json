@@ -1,0 +1,395 @@
+{
+  "verifiedAt": "2026-12-03T22:17:09.728762+00:00",
+  "scope": "Earlier owned sources stopped after real failures and a corrected replacement dispatch. Completed or partial file facts are preserved separately; no cancelled/partial platform is counted as final qualification. These are CI attempts, not published Release objects.",
+  "runs": [
+    {
+      "runID": 47169977235,
+      "source": "21bc41aed905f3069bf145ddcfdc45f7cf273739",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T18:06:18Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47169977235",
+      "platforms": [
+        {
+          "jobID": 144484988038,
+          "name": "unit (linux)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 348,
+              "file": "test/package-tool-rpc-lifetime.test.ts",
+              "exitCode": 1,
+              "seconds": 122.16
+            },
+            {
+              "index": 706,
+              "file": "test/capability/advanced-browser-grants.test.ts",
+              "exitCode": 1,
+              "seconds": 1.27
+            }
+          ],
+          "failedCases": [
+            "real package worker reports a premature terminal protocol error after joining its admitted Host effect [60000.00ms]",
+            "nested Task process bytes keep the real RPC owner active across idle windows [60000.00ms]",
+            "genuinely quiet nested Task process returns the idle error after physical settlement [41.60ms]",
+            "completed Host file operations keep a serial RPC active [37.08ms]",
+            "streaming local HTTP bytes refresh idle and a stalled body is cancelled and joined [36.98ms]",
+            "the production command Host propagates real output and returns a settled cancellation receipt [37.30ms]",
+            "worker exit, worker failure and protocol failure revoke then join real finite Host effects [37.22ms]",
+            "concurrent Projects and subsequent calls own independent physical scopes [72.70ms]",
+            "a premature result joins every parallel admitted Host call [36.36ms]",
+            "the terminal error preserves worker failure and an injected diagnostic after real process cleanup [38.58ms]",
+            "(unnamed) [0.28ms]",
+            "Advanced browser responsibilities resolve exact Browser execution grants on their own worker turns [503.45ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144484988084,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 517,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144484988189,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 787,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 583,
+              "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+              "exitCode": 1,
+              "seconds": 185.87
+            }
+          ],
+          "failedCases": [
+            "office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [154210.21ms]"
+          ],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47171796626,
+      "source": "83d835a405f0d4e9f36f95399f8454166a03953a",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T18:15:50Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47171796626",
+      "platforms": [
+        {
+          "jobID": 144491608537,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 765,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 583,
+              "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+              "exitCode": 1,
+              "seconds": 157.69
+            }
+          ],
+          "failedCases": [
+            "office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [146165.31ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144491608737,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 443,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144491608815,
+          "name": "unit (linux)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 794,
+              "file": "test/capability/advanced-browser-grants.test.ts",
+              "exitCode": 1,
+              "seconds": 1.09
+            }
+          ],
+          "failedCases": [
+            "Advanced browser responsibilities resolve exact Browser execution grants on their own worker turns [441.44ms]"
+          ],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47183071414,
+      "source": "c7d6eefdc2aa5afb12a49c82338a0991a58353b2",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T19:16:00Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47183071414",
+      "platforms": [
+        {
+          "jobID": 144532003599,
+          "name": "unit (linux)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 794,
+              "file": "test/capability/advanced-browser-grants.test.ts",
+              "exitCode": 1,
+              "seconds": 1.62
+            }
+          ],
+          "failedCases": [
+            "Advanced browser responsibilities resolve exact Browser execution grants on their own worker turns [630.24ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144532003808,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 407,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144532003923,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 587,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 583,
+              "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+              "exitCode": 1,
+              "seconds": 163.9
+            }
+          ],
+          "failedCases": [
+            "office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [149212.58ms]"
+          ],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47186901463,
+      "source": "265e8793ed1ce1729e188887a26fd04e0cef1ac3",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T19:36:41Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47186901463",
+      "platforms": [
+        {
+          "jobID": 144545063573,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 259,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144545063592,
+          "name": "unit (linux)",
+          "conclusion": "success",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144545064281,
+          "name": "unit (macos)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 351,
+              "file": "test/task-root-process-owner.test.ts",
+              "exitCode": 1,
+              "seconds": 8.47
+            },
+            {
+              "index": 583,
+              "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+              "exitCode": 1,
+              "seconds": 119.22
+            }
+          ],
+          "failedCases": [
+            "a dead peer's exact partial invocation settles before its accepted input resumes [363.53ms]",
+            "missing physical identity returns its typed error and the same input recovers after identity admission [346.73ms]",
+            "office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [111087.44ms]"
+          ],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47189199931,
+      "source": "7e878587f13523c8f87f671ff913a59c076fe166",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T19:49:21Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47189199931",
+      "platforms": [
+        {
+          "jobID": 144554311389,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 552,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 312,
+              "file": "test/project-implicit-creation-journal.test.ts",
+              "exitCode": 1,
+              "seconds": 70.32
+            }
+          ],
+          "failedCases": [
+            "anonymous Project creation journal > when registration owns directory admission first, reclamation preserves the committed Project [2555.15ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144554311518,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 742,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 583,
+              "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+              "exitCode": 1,
+              "seconds": 188.4
+            }
+          ],
+          "failedCases": [
+            "office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [155355.26ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144554311757,
+          "name": "unit (linux)",
+          "conclusion": "success",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47199593960,
+      "source": "d75fe5f91ac45f49ac64963a7fe14937abdfb8b2",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T20:46:55Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47199593960",
+      "platforms": [
+        {
+          "jobID": 144591627435,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 74,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144591627444,
+          "name": "unit (windows)",
+          "conclusion": "failure",
+          "completedBackendFiles": 0,
+          "declaredBackendFiles": null,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [
+            "structured process facade > settles an owned tree after the root exits first and disposal reclaims its descendant [93.84ms]"
+          ],
+          "utilityConclusion": "failure"
+        },
+        {
+          "jobID": 144591627495,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 416,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
+    }
+  ],
+  "replacementSourceCI": {
+    "source": "1cfeced40ab23ca02929698695f0669d41a94622",
+    "runID": 47206395548,
+    "status": "Qualification must be supplied separately by its completed exact-source full-suite receipt"
+  }
+}

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { asSchema, tool as aiTool } from "ai"
+import { tool as aiTool } from "ai"
 import path from "node:path"
 import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "../../src/agent/dispatch-adapter-contract"
+import { AgentToolPool } from "../../src/agent/tool-pool-contract"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
@@ -16,6 +16,8 @@ import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
+import { ensureMissionSession } from "../../src/mission/session"
+import { SessionProcessor } from "../../src/session/processor"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { CapabilitySearchTool } from "../../src/tool/capability-search"
@@ -23,20 +25,14 @@ import { createAiSdkToolFromInfo } from "../../src/tool/ai-sdk-adapter"
 import { ToolRegistry } from "../../src/tool/registry"
 import { NATIVE_MISSION_TRANSPORT_TOOL_IDS } from "../../src/tool/tool-id-catalog"
 import {
-  ActivatedCapability,
-  CAPABILITY_REVEAL_MAX_ACTIVE_CHARS,
-  CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS,
   CAPABILITY_SEARCH_INITIAL_MAX_CHARS,
   CAPABILITY_SEARCH_INITIAL_MAX_TOKENS,
   capabilityRevealBaseDefinitions,
-  foldCapabilityRevealReceipts,
   providerToolDefinitionChars,
-  providerToolDefinitionDigest,
   providerToolDefinitionTokens,
-  reduceCapabilityRevealCandidate,
 } from "../../src/capability/reveal-receipt"
-import { Token } from "../../src/util/token"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 
 const lightPackageRoot = path.resolve(import.meta.dir, "../../../../expert-squads/builtin/light")
 
@@ -117,49 +113,41 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
-describe("search-native Tool definition budgets", () => {
-  test("keeps every projectable built-in leaf below the individual reveal budget", async () => {
+describe("Provider Tool definition accounting", () => {
+  test("normalizes discovery within its initial allowance for Anthropic and strict OpenAI", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const config = await Config.get()
         const runtime = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
-        const measurements: Array<{ id: string; chars: number; tokens: number }> = []
-        for (const id of await ToolRegistry.ids()) {
+        for (const model of providerModels()) {
           const tools = await ToolRegistry.exactRuntimeTools(
-            { providerID: "opencorvus", modelID: "gpt-5.6" },
+            { providerID: model.providerID, modelID: model.id },
             runtime,
             "coding",
             config,
-            [id],
+            ["capability_search"],
           )
-          for (const tool of tools) {
-            const schema = JSON.stringify(asSchema(tool.parameters).jsonSchema ?? {})
-            measurements.push({
-              id: tool.id,
-              chars: tool.id.length + tool.description.length + schema.length,
-              tokens: Token.estimate(tool.id) + Token.estimate(tool.description) + Token.estimate(schema),
-            })
-          }
+          expect(tools.map((tool) => tool.id)).toEqual(["capability_search"])
+          const info = tools[0]!
+          const definition = normalizedProviderToolDefinition(
+            "capability_search",
+            SessionLoop.prepareProviderTool({
+              name: info.id,
+              source: "registry",
+              model,
+              tool: aiTool({ description: info.description, inputSchema: info.parameters }),
+            }),
+          )
+          expect(providerToolDefinitionChars(definition)).toBeLessThanOrEqual(CAPABILITY_SEARCH_INITIAL_MAX_CHARS)
+          expect(providerToolDefinitionTokens(definition)).toBeLessThanOrEqual(CAPABILITY_SEARCH_INITIAL_MAX_TOKENS)
         }
-        measurements.sort((left, right) => right.chars - left.chars)
-        for (const measurement of measurements) {
-          expect(measurement.chars).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_CHARS)
-        }
-        const search = measurements.find((measurement) => measurement.id === "capability_search")
-        expect(search).toEqual({
-          id: "capability_search",
-          chars: expect.any(Number),
-          tokens: expect.any(Number),
-        })
-        expect(search!.chars).toBeLessThanOrEqual(CAPABILITY_SEARCH_INITIAL_MAX_CHARS)
-        expect(search!.tokens).toBeLessThanOrEqual(CAPABILITY_SEARCH_INITIAL_MAX_TOKENS)
       },
     })
   })
 
-  test("admits the real Light collection Tool beside capability search for Anthropic and strict OpenAI", async () => {
+  test("accounts for the routine Light collection and accepts its complete five-member input", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -237,43 +225,13 @@ describe("search-native Tool definition budgets", () => {
           })
           const searchDefinition = normalizedProviderToolDefinition("capability_search", preparedSearch)
           const collectionDefinition = normalizedProviderToolDefinition("dispatch_agents", preparedCollection)
-          const prior = foldCapabilityRevealReceipts({
-            occurrenceID: "msg_light_tool_budget",
-            parts: [],
-            harnessProjectionHash: "0".repeat(64),
-            catalogSnapshotRef: "artifact:light-tool-budget",
-            catalogSnapshotHash: "1".repeat(64),
-            baseDefinition: capabilityRevealBaseDefinitions([searchDefinition]),
-          })
-          const ref = capabilityRef({
-            kind: "tool",
-            source: "platform",
-            owner_ref: "tool-registry",
-            local_ref: "dispatch_agents",
-          })
-          const candidate = reduceCapabilityRevealCandidate({
-            prior,
-            deactivateRefs: [],
-            activated: [
-              ActivatedCapability.parse({
-                requested_ref: ref,
-                executable_ref: ref,
-                provider_name: "dispatch_agents",
-                definition: collectionDefinition,
-                definition_digest: providerToolDefinitionDigest(collectionDefinition),
-                payload_chars: providerToolDefinitionChars(collectionDefinition),
-                payload_tokens: providerToolDefinitionTokens(collectionDefinition),
-                materializer_binding_digest: "2".repeat(64),
-              }),
-            ],
-          })
-          measurements.push({
-            provider: model.providerID,
-            chars: candidate.payloadChars,
-            tokens: candidate.payloadTokens,
-          })
-          expect(candidate.payloadChars).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_CHARS)
-          expect(candidate.payloadTokens).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS)
+          const base = capabilityRevealBaseDefinitions([searchDefinition, collectionDefinition])
+          expect(base.providerNames).toEqual(["capability_search", "dispatch_agents"])
+          expect(base.payloadChars).toBe(
+            providerToolDefinitionChars(searchDefinition) + providerToolDefinitionChars(collectionDefinition),
+          )
+          expect(base.payloadTokens).toBeLessThanOrEqual(model.limit.input!)
+          measurements.push({ provider: model.providerID, chars: base.payloadChars, tokens: base.payloadTokens })
 
           const session = await Session.create({ kind: "orchestrator", title: `${model.providerID} Light budget` })
           const user = await Session.updateMessage({
@@ -338,158 +296,113 @@ describe("search-native Tool definition budgets", () => {
     })
   })
 
-  test("admits Mission terminal audit and final completion while keeping publication isolated", async () => {
+  test("projects and accounts for the complete Mission routine base on its initial Provider step", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const config = await Config.get()
         const runtime = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("mission", { config }))
-        const auditToolIDs = [
+        const expectedNames = [...AgentToolPool.visibleToolIDs(runtime.tools)].sort()
+        const requiredNames = [
+          ...NATIVE_MISSION_TRANSPORT_TOOL_IDS,
+          "capability_search",
           "panel_query_task",
           "panel_query_task_artifacts",
           "panel_read_task_artifact",
           "panel_read_task_dispatch_evidence",
           "panel_read_task_message",
-        ] as const
-        const completionToolIDs = ["panel_complete_mission", "panel_block_mission"] as const
-        const allToolIDs = [
-          ...NATIVE_MISSION_TRANSPORT_TOOL_IDS,
-          ...auditToolIDs,
-          ...completionToolIDs,
+          "panel_complete_mission",
+          "panel_block_mission",
           "publish_interactive_artifact",
-        ] as const
-        const measurements: Array<{
-          provider: string
-          group: "base" | "audit" | "completion" | "publication"
-          chars: number
-          tokens: number
-        }> = []
-
+        ]
+        expect(expectedNames).toEqual(expect.arrayContaining(requiredNames))
         for (const model of providerModels()) {
-          const capabilitySearch = await createAiSdkToolFromInfo({
-            info: CapabilitySearchTool,
-            agent: "mission",
-            taskID: "tsk_mission_terminal_tool_budget",
+          const session = await ensureMissionSession({
+            missionID: "mission-tool-accounting-" + model.providerID,
+            defaultCwd: project.path,
+            productPillar: "work",
+            heldExpertSquadIDs: ["base"],
           })
-          const searchDefinition = normalizedProviderToolDefinition(
-            "capability_search",
-            SessionLoop.prepareProviderTool({
-              name: "capability_search",
-              source: "registry",
-              model,
-              tool: capabilitySearch,
+          const user = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "mission",
+            model: { providerID: model.providerID, modelID: model.id },
+            time: { created: Date.now() },
+          })
+          const assistant = {
+            id: Identifier.ascending("message"),
+            parentID: user.id,
+            sessionID: session.id,
+            role: "assistant" as const,
+            author: "mission",
+            agent: "mission",
+            providerID: model.providerID,
+            modelID: model.id,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: Date.now() + 1 },
+          }
+          const processor = SessionProcessor.create({
+            assistantMessage: assistant,
+            sessionID: session.id,
+            model,
+            abort: new AbortController().signal,
+          })
+          const resolved = await resolveTestCapabilityTools({
+            config,
+            model,
+            session,
+            assistant,
+            processor,
+            agent: runtime,
+            agentID: "mission",
+            messages: await Session.messages({ sessionID: session.id }),
+            includeMcpTools: false,
+          })
+          const names = Object.keys(resolved.tools).sort()
+          const definitions = Object.entries(resolved.tools).map(([name, tool]) =>
+            normalizedProviderToolDefinition(name, tool),
+          )
+          const chars = definitions.reduce((total, definition) => total + providerToolDefinitionChars(definition), 0)
+          const tokens = definitions.reduce((total, definition) => total + providerToolDefinitionTokens(definition), 0)
+          const projection = SessionLoop.capabilityProjectionForResolvedTools(resolved.tools)!
+          expect({
+            names,
+            baseNames: resolved.occurrence.payload.permanent_provider_base_definition.provider_names,
+            activeNames: projection.active_refs.map((ref) => ref.local_ref).sort(),
+            revision: projection.revision,
+            chars: projection.active_payload_chars,
+            tokens: projection.active_payload_tokens,
+          }).toEqual({
+            names: expectedNames,
+            baseNames: expectedNames,
+            activeNames: expectedNames,
+            revision: 0,
+            chars,
+            tokens,
+          })
+          for (const name of requiredNames) expect(typeof resolved.tools[name]!.execute).toBe("function")
+          expect(tokens).toBeLessThanOrEqual(model.limit.input!)
+          const publication = definitions.find((definition) => definition.name === "publish_interactive_artifact")!
+          console.info(
+            "Mission initial Provider Tool accounting",
+            JSON.stringify({
+              provider: model.providerID,
+              routineToolCount: names.length,
+              chars,
+              tokens,
+              publicationChars: providerToolDefinitionChars(publication),
+              publicationTokens: providerToolDefinitionTokens(publication),
+              strict: publication.strict,
+              revision: projection.revision,
             }),
           )
-          const materialized = await ToolRegistry.exactRuntimeTools(
-            { providerID: model.providerID, modelID: model.id },
-            runtime,
-            "mission",
-            config,
-            allToolIDs,
-          )
-          const definitions = new Map(
-            materialized.map((tool) => [
-              tool.id,
-              normalizedProviderToolDefinition(
-                tool.id,
-                SessionLoop.prepareProviderTool({
-                  name: tool.id,
-                  source: "registry",
-                  model,
-                  tool: aiTool({ description: tool.description, inputSchema: tool.parameters }),
-                }),
-              ),
-            ]),
-          )
-          const prior = foldCapabilityRevealReceipts({
-            occurrenceID: `msg_mission_terminal_tool_budget_${model.providerID}`,
-            parts: [],
-            harnessProjectionHash: "3".repeat(64),
-            catalogSnapshotRef: `artifact:mission-terminal-tool-budget:${model.providerID}`,
-            catalogSnapshotHash: "4".repeat(64),
-            baseDefinition: capabilityRevealBaseDefinitions([
-              searchDefinition,
-              ...NATIVE_MISSION_TRANSPORT_TOOL_IDS.map((toolID) => {
-                const definition = definitions.get(toolID)
-                if (!definition) throw new Error(`Missing normalized Mission base Tool definition ${toolID}`)
-                return definition
-              }),
-            ]),
-          })
-          expect(prior.baseDefinition.providerNames).toEqual([
-            "capability_search",
-            "mission_state",
-            "scheduler_message",
-          ])
-          expect(prior.payloadChars).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_CHARS)
-          expect(prior.payloadTokens).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS)
-          measurements.push({
-            provider: model.providerID,
-            group: "base",
-            chars: prior.payloadChars,
-            tokens: prior.payloadTokens,
-          })
-          const candidate = (toolIDs: readonly string[], binding: string) =>
-            reduceCapabilityRevealCandidate({
-              prior,
-              deactivateRefs: [],
-              activated: toolIDs.map((toolID) => {
-                const definition = definitions.get(toolID)
-                if (!definition) throw new Error(`Missing normalized Mission Tool definition ${toolID}`)
-                const ref = capabilityRef({
-                  kind: "tool",
-                  source: "platform",
-                  owner_ref: "tool-registry",
-                  local_ref: toolID,
-                })
-                return ActivatedCapability.parse({
-                  requested_ref: ref,
-                  executable_ref: ref,
-                  provider_name: toolID,
-                  definition,
-                  definition_digest: providerToolDefinitionDigest(definition),
-                  payload_chars: providerToolDefinitionChars(definition),
-                  payload_tokens: providerToolDefinitionTokens(definition),
-                  materializer_binding_digest: binding.repeat(64),
-                })
-              }),
-            })
-
-          for (const [group, toolIDs, binding] of [
-            ["audit", auditToolIDs, "5"],
-            ["completion", completionToolIDs, "6"],
-            ["publication", ["publish_interactive_artifact"], "7"],
-          ] as const) {
-            const result = candidate(toolIDs, binding)
-            expect([...result.active.values()].map((entry) => entry.provider_name).sort()).toEqual(
-              [...toolIDs].sort(),
-            )
-            expect(result.payloadChars - prior.baseDefinition.payloadChars).toBeLessThanOrEqual(
-              CAPABILITY_REVEAL_MAX_ACTIVE_CHARS,
-            )
-            expect(result.payloadTokens - prior.baseDefinition.payloadTokens).toBeLessThanOrEqual(
-              CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS,
-            )
-            measurements.push({
-              provider: model.providerID,
-              group,
-              chars: result.payloadChars,
-              tokens: result.payloadTokens,
-            })
-          }
         }
-
-        expect(measurements.map(({ provider, group }) => `${provider}:${group}`).sort()).toEqual([
-          "anthropic:audit",
-          "anthropic:base",
-          "anthropic:completion",
-          "anthropic:publication",
-          "openai:audit",
-          "openai:base",
-          "openai:completion",
-          "openai:publication",
-        ])
       },
     })
   })

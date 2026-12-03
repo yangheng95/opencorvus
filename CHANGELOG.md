@@ -20,6 +20,7 @@
 - 文本原件按声明字符集阅读并保留原始下载字节；模型行内文本仍遵循严格 UTF-8，其他编码可使用完整原件材料化检查。
 - 可编辑代码和工作簿在阅读器回收、视图切换或语言往返后恢复当前内存草稿；复制和导出使用当前编辑内容。
 - 项目修改提示统一说明角色权限和原始用户限制；用户明确禁止或延后 Git 提交时保留该边界，不将默认提交纪律扩展为远端推送或发布授权。
+- Office 文档方法将目标语言中的完整表头纳入列宽复核；制作新修订时保留源数值和技术标识。
 
 #### 修复
 
@@ -59,6 +60,7 @@
 - Read original text using its declared charset while preserving downloaded bytes. Model inline text remains strict UTF-8; other encodings can be inspected through complete materialized originals.
 - Editable code and workbooks restore their current in-memory drafts after reader recycling, view changes and language changes. Copy and export use the current edits.
 - Shared project-mutation guidance respects role permissions and explicit operator restrictions. A request to forbid or defer Git commits takes precedence; default commit discipline grants no remote-push or publication authority.
+- Office document guidance checks column widths against complete headers in the target language, preserving source values and technical identifiers when authoring a revision.
 
 #### Fixed
 

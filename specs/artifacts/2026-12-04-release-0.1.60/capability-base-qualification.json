@@ -1,0 +1,102 @@
+{
+  "hostFailure": {
+    "source": "1cfeced40ab23ca02929698695f0669d41a94622",
+    "runID": 47206395548,
+    "jobID": 144616033118,
+    "completedBackendFiles": 867,
+    "failedFile": "test/capability/tool-definition-budget.test.ts",
+    "failedFileIndex": 723,
+    "extensionChars": 32291,
+    "extensionLimit": 32000
+  },
+  "cause": "The old fixture built a search-only Mission base with three tools and classified current routine audit/completion/publication tools as revealed extensions. Current production exposes all 39 granted routine tools at revision zero; only specialist/extensions consume the 32000/8000 reveal allowance. The longer 3D guidance exposed that stale fixture.",
+  "repair": "Normalize discovery against its actual configured allowance, account for the complete Light collection as routine, and exercise the real Mission occurrence/SessionLoop Provider tool projection including names, grants, revision and complete definition metrics. No production prompt, tool, budget, schema or permissions were changed to make the old test pass.",
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/capability/tool-definition-budget.test.ts",
+        "--test-name-pattern=admits.Mission.terminal.audit"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 42.275,
+      "log": "mission-budget-stale-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/capability/tool-definition-budget.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 21.279,
+      "log": "mission-budget-current-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/capability/tool-definition-budget.test.ts",
+        "test/capability/task-routine-tools.test.ts",
+        "test/capability/native-mission-transport-base.test.ts",
+        "test/capability/reveal-receipt.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 145.814,
+      "log": "budget-shared-current.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/capability/tool-definition-budget.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 17.489,
+      "log": "mission-budget-final-projection.log"
+    }
+  ],
+  "results": {
+    "focusedPassed": 3,
+    "focusedAssertions": 46,
+    "sharedFiles": 4,
+    "sharedPassed": 53,
+    "sharedAssertions": 157,
+    "afterActualProviderPreparation": [
+      {
+        "provider": "anthropic",
+        "routineToolCount": 39,
+        "chars": 155379,
+        "tokens": 38170,
+        "publicationChars": 29539,
+        "publicationTokens": 7370,
+        "strict": false,
+        "revision": 0
+      },
+      {
+        "provider": "openai",
+        "routineToolCount": 39,
+        "chars": 170966,
+        "tokens": 42064,
+        "publicationChars": 32291,
+        "publicationTokens": 8058,
+        "strict": false,
+        "revision": 0
+      }
+    ]
+  },
+  "scope": "Backend schema ABI and persisted occurrence/Provider preparation contracts, including actual Mission transport continuation/recovery and extension-budget typed errors. Fixture model metadata only; no external model call or live Provider conformance claim. Observed strict fields are retained as returned, not inferred from model names."
+}

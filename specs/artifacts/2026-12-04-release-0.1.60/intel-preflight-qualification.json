@@ -1,0 +1,80 @@
+{
+  "runID": 47218404783,
+  "source": "fc591a1cd91842b4b51ccce4b844558e73a8e916",
+  "createdAt": "2026-12-03T22:32:19Z",
+  "completedAt": "2026-12-03T22:48:17Z",
+  "conclusion": "success",
+  "jobs": [
+    {
+      "id": 144653877171,
+      "name": "select-platforms",
+      "conclusion": "success"
+    },
+    {
+      "id": 144654299737,
+      "name": "overlay (darwin-x64) / compile (darwin-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 144663471319,
+      "name": "overlay (darwin-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 144663473000,
+      "name": "overlay (darwin-x64) / validate installers (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    }
+  ],
+  "dispatch": {
+    "source": "fc591a1cd91842b4b51ccce4b844558e73a8e916",
+    "releaseCandidateSource": "1cfeced40ab23ca02929698695f0669d41a94622",
+    "candidateProductInputDelta": "",
+    "runID": 47218404783,
+    "createdAt": "2026-12-03T22:32:19Z",
+    "event": "workflow_dispatch",
+    "workflow": ".github/workflows/build-overlays.yml",
+    "platform": "darwin-x64",
+    "scope": "Existing main debug native producer preflight and Intel dependency-cache population; exact product inputs match candidate, source-stamp and evidence commit differ. No tag/Release publication or replacement of candidate full CI qualification.",
+    "dispatchResponse": {
+      "workflow_run_id": 47218404783,
+      "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/47218404783",
+      "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/47218404783"
+    }
+  },
+  "beforeIntelBuildCacheEntries": 0,
+  "afterIntelBuildCacheEntries": [
+    {
+      "createdAt": "2026-12-03T22:48:12.610588Z",
+      "id": 11542931154,
+      "key": "v0-rust-build-Darwin-x64-61d95267-e83e704d",
+      "lastAccessedAt": "2026-12-03T22:48:12.610588Z",
+      "ref": "refs/heads/main",
+      "sizeInBytes": 417333409
+    }
+  ],
+  "cacheAndCompilerLines": [
+    "2026-12-03T22:33:27.3762350Z   key: macOS-bun-c50b8e7602562fd29820085277ae3c3df4d32ed327718b4f8fa6d8ae5200aad8",
+    "2026-12-03T22:33:27.3763310Z   restore-keys: macOS-bun-",
+    "2026-12-03T22:33:27.7077900Z Cache hit for: macOS-bun-c50b8e7602562fd29820085277ae3c3df4d32ed327718b4f8fa6d8ae5200aad8",
+    "2026-12-03T22:34:37.6567790Z Cache restored from key: macOS-bun-c50b8e7602562fd29820085277ae3c3df4d32ed327718b4f8fa6d8ae5200aad8",
+    "2026-12-03T22:35:20.8646890Z     v0-rust-build-Darwin-x64-61d95267",
+    "2026-12-03T22:35:20.8648110Z     v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-12-03T22:35:20.8649710Z   - v0-rust-build-Darwin-x64",
+    "2026-12-03T22:38:29.0060860Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 38.90s",
+    "2026-12-03T22:46:37.2440610Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 7m 29s",
+    "2026-12-03T22:47:20.4327390Z Overlay assets validated for darwin-x64",
+    "2026-12-03T22:47:32.8366480Z     v0-rust-build-Darwin-x64-61d95267",
+    "2026-12-03T22:47:32.8367650Z     v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "2026-12-03T22:47:32.8368850Z   - v0-rust-build-Darwin-x64"
+  ],
+  "actualFirstRun": [
+    {
+      "firstRun": "passed",
+      "sessionsCreated": 4,
+      "persistedAcrossRestart": 2,
+      "realProvider": false
+    }
+  ],
+  "scope": "Existing debug-only main Intel native producer; prepares dependency caches and verifies its own actual compiled runtime. This is not the final Release source, tag admission, canonical five-host run, or a reset of the later original 60-minute publication budget."
+}

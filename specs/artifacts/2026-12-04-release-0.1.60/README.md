@@ -18,3 +18,7 @@
 - [三平台定向实际通过](targeted-repairs-qualification.json)：d75来源三宿主Office原967合同、Task及Mission全部通过；保留真实PDF文本边界，不能替代完整CI。
 - [root-first物理前提与工具包验收](owned-tree-qualification.json)：原Windows自然终态及夹具前后事实，真实根已退出/后代仍活后主动清退，179项工具包通过。
 - [创建日志并发失败的调查状态](creation-journal-investigation.json)：旧Windows失败仍未确定根因；本机严格28项通过及完整诊断已补齐，不能将未复现宣称已修复。
+- [创建日志三平台原生实际资格](journal-native-qualification.json)：1cf来源Linux/macOS/Windows各28项70断言通过，真实并发注册回执、Project归属及创建日志结算均一致；旧失败根因仍未知，不替代完整全套。
+- [已淘汰CI来源的实际完整与部分结果](ci-history.json)：六个自有旧run的source、作业、失败及停止事实；只把真实867结束的平台计为完整，取消和部分结果均不算最终资格。
+- [通用工具永久base与扩展预算的真实修正](capability-base-qualification.json)：原32291/32000失败复现、当前两Provider格式各39工具直接投影、53项157断言及扩展超限合同通过；未改生产工具或预算。
+- [Intel原生预检与缓存准备](intel-preflight-qualification.json)：fc来源现有debug producer成功，实际首次运行/重启与Bun/Rust缓存事实；不替代最终候选的canonical五宿主资格。
