@@ -12,6 +12,24 @@ import {
 const resource = JSON.stringify(["artifact-reader", "resource", "task-sales", "snapshot-east/csv"])
 const publication = JSON.stringify(["artifact-reader", "interactive", "session-files", "artifact-files"])
 
+test("snapshot navigation keeps its resource and section in the existing presentation record", () => {
+  loadConversationUiStateForSource({ kind: "task", id: "snapshot-document-navigation" }, { revision: 121 })
+  const browser = JSON.stringify(["artifact-browser", "task-delivery", "snapshot-delivery"])
+  setConversationArtifactDisplayState(browser, {
+    query: "", selectedResourceKey: "appendix", selectedResourceSection: { fragment: "补货口径" },
+  })
+  setConversationArtifactDisplayState(browser, { query: "计算" })
+  expect(conversationArtifactDisplayState(browser)).toEqual({
+    query: "计算", selectedResourceKey: "appendix", selectedResourceSection: { fragment: "补货口径" },
+  })
+  setConversationArtifactDisplayState(browser, {
+    query: "", selectedResourceKey: "report", selectedResourceSection: { fragment: "补货汇总" },
+  })
+  expect(conversationArtifactDisplayState(browser)).toEqual({
+    query: "", selectedResourceKey: "report", selectedResourceSection: { fragment: "补货汇总" },
+  })
+})
+
 test("artifact reading merges query, sort direction and page into one retained record", () => {
   loadConversationUiStateForSource({ kind: "task", id: "reading-merge" }, { revision: 101 })
   setConversationArtifactDisplayState(resource, {

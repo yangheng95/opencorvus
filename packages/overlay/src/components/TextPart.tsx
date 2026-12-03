@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createEffect, For, onCleanup, Show, type JSX } from "solid-js"
+import { MARKDOWN_FILE_HREF_ATTRIBUTE } from "../utils/file-reference"
 import { t } from "../utils/i18n"
 import { markdownSectionIndex, markdownSections } from "../utils/markdown-section"
 import { createStreamingTextPartModel } from "./text-part-model"
@@ -34,6 +35,8 @@ function revealMarkdownSection(owner: HTMLElement, fragment: string, moveFocus =
   return true
 }
 
+export type MarkdownFileLinkHandler = (reference: string, trigger: HTMLAnchorElement) => void
+
 export type MarkdownRenderedHandler = (
   revealSection: (fragment: string, moveFocus: boolean) => "found" | "missing" | "render-failed",
 ) => void
@@ -56,6 +59,7 @@ export function StreamingMarkdownPart(props: {
   className?: string
   trailing?: JSX.Element
   images?: MarkdownImageReader
+  onFileLink?: MarkdownFileLinkHandler
   onRendered?: MarkdownRenderedHandler
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
 }) {
@@ -97,12 +101,19 @@ export function StreamingMarkdownPart(props: {
   })
 
   function navigateSection(event: MouseEvent & { currentTarget: HTMLDivElement }): void {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    if (event.defaultPrevented || event.button !== 0) return
     const target = event.target
     if (!(target instanceof Element) || target.closest("[data-image-preview-trigger]")) return
     const owner = event.currentTarget
     const anchor = target.closest<HTMLAnchorElement>("a[href]")
     if (!anchor || anchor.closest("[data-markdown-owner]") !== owner) return
+    const reference = anchor.getAttribute(MARKDOWN_FILE_HREF_ATTRIBUTE)
+    if (reference !== null && props.onFileLink) {
+      event.preventDefault()
+      props.onFileLink(reference, anchor)
+      return
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     const href = anchor.getAttribute("href") ?? ""
     if (!href.startsWith("#") || href.length < 2) return
     event.preventDefault()
@@ -110,7 +121,7 @@ export function StreamingMarkdownPart(props: {
   }
 
   return (
-    <div ref={owner} class={props.className || "msg-text"} data-markdown-owner="true" onClick={navigateSection}
+    <div ref={owner} class={props.className || "msg-text"} data-markdown-owner="true" on:click={navigateSection}
       data-markdown-rendering={pending() ? "true" : undefined}>
       <For each={frozenHtml()}>
         {(html) => (
@@ -139,8 +150,8 @@ export function StreamingMarkdownPart(props: {
 }
 
 /** Static documents share the same asynchronous renderer as streamed prose. */
-export function StaticTextPart(props: { text: string; images?: MarkdownImageReader; onRendered?: MarkdownRenderedHandler;
+export function StaticTextPart(props: { text: string; images?: MarkdownImageReader; onFileLink?: MarkdownFileLinkHandler; onRendered?: MarkdownRenderedHandler;
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void }) {
-  return <StreamingMarkdownPart text={props.text} images={props.images} onRendered={props.onRendered}
+  return <StreamingMarkdownPart text={props.text} images={props.images} onFileLink={props.onFileLink} onRendered={props.onRendered}
     onNavigationReady={props.onNavigationReady} />
 }

@@ -23,6 +23,7 @@ import {
   parseFileReference,
   FILE_REFERENCE_PATH_ATTRIBUTE,
   PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE,
+  MARKDOWN_FILE_HREF_ATTRIBUTE,
   type FileReference,
 } from "./file-reference"
 import { iconHtml } from "./icon-html"
@@ -203,7 +204,7 @@ marked.use({
       if (projectFile) {
         const attributes = fileReferenceHtmlAttributes(PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE, projectFile, escapeAttr)
         const title = token.title ? ` title="${escapeAttr(token.title)}"` : ""
-        return `<a href="#"${attributes}${title}>${label}</a>`
+        return `<a href="#"${attributes} ${MARKDOWN_FILE_HREF_ATTRIBUTE}="${escapeAttr(token.href)}"${title}>${label}</a>`
       }
       const href = safeMarkdownHref(token.href)
       if (!href) return label

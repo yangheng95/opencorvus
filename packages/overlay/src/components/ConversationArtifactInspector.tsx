@@ -10,6 +10,7 @@ import {
   createSignal,
   lazy,
   onCleanup,
+  untrack,
 } from "solid-js"
 import type {
   TaskArtifactRef,
@@ -42,6 +43,9 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
 import { loadArtifactDocumentImage } from "../services/artifact-document-images"
+import { resolveArtifactDocumentReference } from "../services/artifact-document-reference"
+import { closeArtifactWorkspace } from "../utils/top-layer"
+import type { MarkdownFileLinkHandler } from "./TextPart"
 import type { MarkdownImageReader } from "./MarkdownDocumentImages"
 import { isZipArchive } from "../services/zip-archive"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../store/conversation-ui"
@@ -229,7 +233,17 @@ function ArtifactFileInformation(props: { content: ConversationArtifactContent; 
   )
 }
 
-type ArtifactContentViewProps = { taskID: string; title: string; content: ConversationArtifactContent; scope: ArtifactReadScope; insideSnapshot?: boolean }
+type DocumentLinkIntent = { source: TaskArtifactRef; reference: string }
+
+type ArtifactContentViewProps = {
+  taskID: string
+  title: string
+  content: ConversationArtifactContent
+  scope: ArtifactReadScope
+  insideSnapshot?: boolean
+  onDocumentLink?: (intent: DocumentLinkIntent) => void
+  section?: { fragment: string }
+}
 
 function ArtifactContentView(props: ArtifactContentViewProps) {
   return (
@@ -241,6 +255,26 @@ function ArtifactContentView(props: ArtifactContentViewProps) {
 
 function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [snapshotOpen, setSnapshotOpen] = createSignal(false)
+  const [initialNavigation, setInitialNavigation] = createSignal<DocumentLinkIntent>()
+  const [navigationError, setNavigationError] = createSignal<unknown>()
+  const openDocumentLink: MarkdownFileLinkHandler = (reference, trigger) => {
+    const content = props.content
+    const locator = content.locator as CanonicalArtifactReadLocator
+    if (locator.source !== "task_artifact_resource") return
+    const workspace = trigger.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
+    if (workspace) closeArtifactWorkspace(workspace)
+    void (async () => {
+      if (document.fullscreenElement?.contains(trigger)) await document.exitFullscreen()
+      if (props.content !== content || !trigger.isConnected) return
+      setNavigationError(undefined)
+      const intent = { source: locator.ref, reference }
+      if (props.onDocumentLink) props.onDocumentLink(intent)
+      else {
+        setInitialNavigation(intent)
+        setSnapshotOpen(true)
+      }
+    })().catch((error) => { if (props.content === content) setNavigationError(error) })
+  }
   const snapshotLocator = createMemo<ArtifactReadLocator | undefined>(() => {
     const locator = props.content.locator as CanonicalArtifactReadLocator
     return !props.insideSnapshot && locator.source === "task_artifact_resource"
@@ -299,7 +333,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     <div class="conversation-artifact-inspector__content">
       <ArtifactFileInformation
         content={props.content}
-        onBrowseSnapshot={snapshotLocator() ? () => setSnapshotOpen(true) : undefined}
+        onBrowseSnapshot={snapshotLocator() ? () => { setInitialNavigation(undefined); setSnapshotOpen(true) } : undefined}
       />
       <Show when={snapshotOpen() && snapshotLocator()}>
         {(locator) => (
@@ -323,10 +357,12 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
             }
           >
             <p class="conversation-artifact-inspector__status">{t("chat.artifacts.source_snapshot_hint")}</p>
-            <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope} />
+            <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope}
+              initialNavigation={initialNavigation()} />
           </Dialog>
         )}
       </Show>
+      <Show when={navigationError()}><ArtifactRenderFailure error={navigationError()} /></Show>
       <Switch>
         <Match when={props.content.decodingError}>
           {(error) => <ArtifactRenderFailure error={error()} />}
@@ -348,6 +384,8 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
           <DocumentArtifact
             exportFiles={originalExport}
             images={markdownImages()}
+            onFileLink={(props.content.locator as CanonicalArtifactReadLocator).source === "task_artifact_resource" ? openDocumentLink : undefined}
+            section={props.section}
             payload={
               {
                 schemaVersion: "1",
@@ -463,6 +501,7 @@ function SnapshotArtifactView(props: {
   content: ConversationArtifactContent
   scope: ArtifactReadScope
   onContentChanged?: () => void
+  initialNavigation?: DocumentLinkIntent
 }) {
   const manifest = createMemo(() => JSON.parse(props.content.text ?? "") as TaskArtifactSnapshotManifest)
   const snapshot = createMemo(() => props.locator.snapshot as TaskArtifactSnapshotIdentity)
@@ -489,6 +528,27 @@ function SnapshotArtifactView(props: {
   const selection = createMemo(() => {
     const key = display()?.selectedResourceKey
     return key ? resources().find((resource) => resourceKey(resource) === key) : undefined
+  })
+  const [navigationError, setNavigationError] = createSignal<unknown>()
+  function navigateDocument(intent: DocumentLinkIntent): void {
+    try {
+      const target = resolveArtifactDocumentReference(intent.source, manifest(), intent.reference)
+      const locator = { source: "task_artifact_resource" as const, ref: target.ref }
+      setConversationArtifactDisplayState(stateKey(), {
+        query: "",
+        selectedResourceKey: artifactReadLocatorKey(locator),
+        selectedResourceSection: target.ref.media_type === "text/markdown" && target.fragment
+          ? { fragment: target.fragment.slice(1) } : undefined,
+      })
+      setNavigationError(undefined)
+    } catch (error) {
+      setNavigationError(error)
+    }
+  }
+  createEffect(() => {
+    const intent = props.initialNavigation
+    void manifest()
+    if (intent) untrack(() => navigateDocument(intent))
   })
   const filteredResources = createMemo(() => {
     const value = query().trim().toLowerCase()
@@ -537,7 +597,12 @@ function SnapshotArtifactView(props: {
                 tone="neutral"
                 class="conversation-artifact-inspector__resource"
                 data-selected={selection()?.locator === resource.locator ? "true" : undefined}
-                onClick={() => setConversationArtifactDisplayState(stateKey(), { selectedResourceKey: resourceKey(resource) })}
+                onClick={() => {
+                  setNavigationError(undefined)
+                  setConversationArtifactDisplayState(stateKey(), {
+                    selectedResourceKey: resourceKey(resource), selectedResourceSection: undefined,
+                  })
+                }}
               >
                 <Icon name="file-document" size="compact" />
                 <span class="conversation-artifact-inspector__resource-copy">
@@ -551,6 +616,7 @@ function SnapshotArtifactView(props: {
             )}
           </For>
         </div>
+        <Show when={navigationError()}><ArtifactRenderFailure error={navigationError()} /></Show>
         <Show when={resourceContent.loading}>
           <div class="conversation-artifact-inspector__status" role="status">
             {t("chat.artifacts.loading")}
@@ -560,7 +626,8 @@ function SnapshotArtifactView(props: {
           <ArtifactReadFailure error={resourceError()} retry={retryResource} />
         </Show>
         <Show when={readyResource()} keyed>
-          {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} scope={resolved.request.scope} insideSnapshot />}
+          {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} scope={resolved.request.scope} insideSnapshot
+            onDocumentLink={navigateDocument} section={display()?.selectedResourceSection} />}
         </Show>
       </div>
     </ArtifactFrame>
@@ -575,6 +642,7 @@ type ArtifactInspectorProps = {
   locator: ArtifactReadLocator
   onContentChanged?: () => void
   scope?: ArtifactReadScope
+  initialNavigation?: DocumentLinkIntent
 }
 
 function ArtifactInspectorContent(props: ArtifactInspectorProps) {
@@ -614,6 +682,7 @@ function ArtifactInspectorContent(props: ArtifactInspectorProps) {
               content={loaded.content}
               scope={loaded.request.scope}
               onContentChanged={props.onContentChanged}
+              initialNavigation={props.initialNavigation}
             />
           </Show>
         )}

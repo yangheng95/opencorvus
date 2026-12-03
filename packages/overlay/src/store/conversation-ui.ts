@@ -22,6 +22,7 @@ export type ConversationArtifactDisplayState = {
   openArtifactID?: string
   query?: string
   selectedResourceKey?: string
+  selectedResourceSection?: { fragment: string }
   tableSorting?: { id: string; desc: boolean }[]
   tablePageIndex?: number
   dashboardFilters?: Record<string, string | number | boolean | null | undefined>

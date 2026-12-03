@@ -6462,6 +6462,20 @@ publications and editable Code retain their existing exports.
 A file already selected inside that snapshot stays in the current browser. Snapshot
 query and selection use their existing bounded presentation owner. Localized
 window captions do not change the original read-request identity.
+Explicit local file links in formal Markdown resources retain their original
+encoded destination alongside the shared file-reference attributes. That text
+owner consumes its native bubbling click before the project-file delegate.
+Document links and lazy images share one immutable URI resolver: the document's
+parent path, accepted snapshot identity and resource tree select a complete
+resource reference, with one URI decoding pass. File navigation opens the
+existing source-snapshot Dialog; within it, links update the existing resource
+selection and optional section intent. All content reads retain the accepted
+API authority and project directory. A missing or invalid resource reports its
+error beside the available resource picker. Markdown section intents use the
+same rendered-heading reveal and localized missing-section feedback, moving
+focus once per successful intent. Manual resource selection clears that intent.
+These links use immutable resources and their original-byte exports.
+
 
 The project delivery inventory closes its Popover when opening a preview. Its
 caller supplies the surviving environment toolbar trigger as the preview

@@ -13,6 +13,8 @@ import type { SourceFileRange } from "@opencorvus-ai/sdk"
 export const FILE_REFERENCE_PATH_ATTRIBUTE = "data-file-path"
 /** Attribute carrying the cited path on a rendered markdown link. */
 export const PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE = "data-project-file-path"
+/** Original encoded destination for a document-owned relative link. */
+export const MARKDOWN_FILE_HREF_ATTRIBUTE = "data-markdown-file-href"
 const FILE_REFERENCE_LINE_ATTRIBUTE = "data-file-line"
 const FILE_REFERENCE_END_LINE_ATTRIBUTE = "data-file-end-line"
 const FILE_REFERENCE_COLUMN_ATTRIBUTE = "data-file-column"

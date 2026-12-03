@@ -5433,3 +5433,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [正式 Markdown 交付中的快照相对图片](records/2026-12/2026-12-03-markdown-snapshot-images.md)
 
 - [显式页面入口与启动项目读取作用域](records/2026-12/2026-12-03-startup-project-scope.md)
+
+- [正式 Markdown 快照内文件导航](records/2026-12/2026-12-03-snapshot-document-links.md)

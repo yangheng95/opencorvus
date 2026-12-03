@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { TaskArtifactRef, TaskArtifactSnapshotManifest } from "@opencorvus-ai/plugin/task-artifact"
-import { ArtifactDocumentImageError, resolveArtifactDocumentImage } from "../src/services/artifact-document-images"
+import { resolveArtifactDocumentImage } from "../src/services/artifact-document-images"
+import { ArtifactDocumentReferenceError } from "../src/services/artifact-document-reference"
 
 const snapshot: TaskArtifactRef["snapshot"] = {
   schema_version: 2,
@@ -87,8 +88,8 @@ test.each([
       return error
     }
   })()
-  expect(error).toBeInstanceOf(ArtifactDocumentImageError)
-  expect(error).toMatchObject({ name: "ArtifactDocumentImageError", code, reference })
+  expect(error).toBeInstanceOf(ArtifactDocumentReferenceError)
+  expect(error).toMatchObject({ name: "ArtifactDocumentReferenceError", code, reference })
 })
 
 test.each(["project_id", "task_id", "snapshot_id"] as const)(
@@ -100,6 +101,6 @@ test.each(["project_id", "task_id", "snapshot_id"] as const)(
         { ...manifest, [field]: "11111111-1111-5111-8111-111111111111" },
         "assets/现场%20概览.png",
       ),
-    ).toThrow(new ArtifactDocumentImageError("SNAPSHOT_MISMATCH", "assets/现场%20概览.png"))
+    ).toThrow(new ArtifactDocumentReferenceError("SNAPSHOT_MISMATCH", "assets/现场%20概览.png"))
   },
 )
