@@ -119,3 +119,5 @@
 - [外部几何GLB的导入与离线交接](2026-12-04-glb-resource-boundary.md)
 
 - [上传Word后的英文修订与完整交接](2026-12-04-docx-english-revision.md)
+
+- [地图路线与区域的原始属性查看](2026-12-04-map-feature-inspection.md)

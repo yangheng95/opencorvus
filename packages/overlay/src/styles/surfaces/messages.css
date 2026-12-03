@@ -2486,6 +2486,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact-map {
   width: 100%;
   height: 100%;
+  container-type: size;
 }
 
 .msg-artifact-map .maplibregl-ctrl-group {
@@ -2504,7 +2505,9 @@ button.msg-source-chip .msg-source-chip__filename {
   color: inherit;
 }
 
-.msg-artifact-map .maplibregl-marker:focus-visible {
+.msg-artifact-map .maplibregl-marker:focus-visible,
+.msg-artifact-map-legend-item:focus-visible,
+.msg-artifact-map-properties:focus-visible {
   border-radius: var(--oc-radius-large);
   outline: calc(2px * var(--ui-scale)) solid var(--accent);
   outline-offset: calc(3px * var(--ui-scale));
@@ -2555,7 +2558,7 @@ button.msg-source-chip .msg-source-chip__filename {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   gap: var(--ui-gap-sm) var(--ui-gap-md);
-  max-height: min(40vh, calc(260px * var(--ui-scale)));
+  max-height: min(40vh, calc(260px * var(--ui-scale)), calc(50cqh - (4 * var(--ui-gap-lg))));
   margin: 0;
   padding-right: var(--ui-gap-md);
   overflow: auto;
@@ -2598,10 +2601,13 @@ button.msg-source-chip .msg-source-chip__filename {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   box-shadow: var(--shadow-md);
   color: var(--text);
+  font-family: inherit;
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .msg-artifact-map-legend-item:nth-child(5n + 2) {

@@ -7186,8 +7186,17 @@ navigation and subsequent resize continue to own the current camera.
 Every point marker binds a native Popup for its original longitude/latitude
 pair and complete source properties, rendered as JSON text through DOM text
 nodes. Native markers own click and Enter/Space activation and focusability.
+Line and polygon layers use native rendered-feature hits whose generated array
+indices identify the original source features, preserving complete properties
+independently of tile query serialization. Each line/region legend entry is a
+native button with keyboard activation; it centers the map on that feature's
+existing bounds and opens the same detail popup. Layer clicks anchor the popup
+at the clicked position. Only point details show authored coordinates.
+The focusable property area scrolls within the local map viewport; its size
+leaves native popup anchoring enough space in both regular and expanded views.
 One native detail popup remains open; its close button and local Escape return
-focus to that marker, with Escape retaining an expanded artifact workspace.
+focus to the activating marker, legend button, or map canvas, with Escape
+retaining an expanded artifact workspace.
 Locale updates change product labels on the existing popup; authored field
 identities and values retain their content. Theme marker replacement reopens
 the native popup at its previously open position. Source data and exports stay

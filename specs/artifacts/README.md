@@ -2458,3 +2458,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [外部几何GLB与可编辑Word真实交付](2026-12-04-glb-resource-boundary/README.md)
 
 - [英文Word表头与真实修订交付](2026-12-04-docx-english-revision/README.md)
+
+- [地图路线与区域属性查看](2026-12-04-map-feature-inspection/README.md)

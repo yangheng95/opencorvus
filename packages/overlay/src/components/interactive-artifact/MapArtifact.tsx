@@ -22,15 +22,18 @@ function featureLabel(feature: MapFeature): string | undefined {
   return Object.values(feature.properties).find((value): value is string => typeof value === "string")
 }
 
-function pointDetails(feature: MapFeature, coordinates: [number, number]): HTMLDListElement {
+function featureDetails(feature: MapFeature, coordinates?: [number, number]): HTMLDListElement {
   const details = document.createElement("dl")
   details.className = "msg-artifact-map-properties"
-  const coordinateLabel = document.createElement("dt")
-  coordinateLabel.className = "msg-artifact-map-coordinates-label"
-  coordinateLabel.textContent = t("artifact.map.coordinates")
-  const coordinateValue = document.createElement("dd")
-  coordinateValue.textContent = JSON.stringify(coordinates)
-  details.append(coordinateLabel, coordinateValue)
+  details.tabIndex = 0
+  if (coordinates) {
+    const coordinateLabel = document.createElement("dt")
+    coordinateLabel.className = "msg-artifact-map-coordinates-label"
+    coordinateLabel.textContent = t("artifact.map.coordinates")
+    const coordinateValue = document.createElement("dd")
+    coordinateValue.textContent = JSON.stringify(coordinates)
+    details.append(coordinateLabel, coordinateValue)
+  }
   for (const [name, value] of Object.entries(feature.properties)) {
     const term = document.createElement("dt")
     term.textContent = name
@@ -59,10 +62,13 @@ export function MapArtifact(props: { payload: MapPayload }) {
   let map: maplibregl.Map | undefined
   let stopThemeObserver: (() => void) | undefined
   let resizeObserver: ResizeObserver | undefined
-  let activeMarker: maplibregl.Marker | undefined
+  let activeDetail: { popup: maplibregl.Popup; label: () => string } | undefined
   const markers: maplibregl.Marker[] = []
   const points = artifactMapPoints(props.payload.geojson.features)
   const lineFeatures = props.payload.geojson.features.filter((feature) => LINE_GEOMETRIES.has(feature.geometry.type))
+  const lineLabel = (feature: MapFeature, index: number) => featureLabel(feature) || t("artifact.map.series", {
+    index: new Intl.NumberFormat(localeTag()).format(index + 1),
+  })
   const mapLocale = () => ({
     "Map.Title": t("artifact.map.canvas", { title: props.payload.title }),
     "Marker.Title": t("artifact.map.point"),
@@ -88,9 +94,45 @@ export function MapArtifact(props: { payload: MapPayload }) {
     markers.forEach((marker, index) => {
       const label = featureLabel(points[index]!.feature) ?? labels["Marker.Title"]
       marker.getElement().setAttribute("aria-label", label)
-      syncPopupLocale(marker.getPopup(), label)
     })
+    if (activeDetail) syncPopupLocale(activeDetail.popup, activeDetail.label())
   })
+
+  const detailPopup = (feature: MapFeature, target: HTMLElement, label: () => string, coordinates?: [number, number]) => {
+    const popup = new maplibregl.Popup({
+      className: "msg-artifact-map-popup",
+      maxWidth: "min(calc(420px * var(--ui-scale)), calc(100cqw - 2 * var(--ui-gap-lg)))",
+    })
+    popup.on("open", () => {
+      if (activeDetail?.popup !== popup) activeDetail?.popup.remove()
+      activeDetail = { popup, label }
+      popup.setDOMContent(featureDetails(feature, coordinates))
+      syncPopupLocale(popup, label())
+      const element = popup.getElement()
+      element.setAttribute("role", "dialog")
+      element.onkeydown = (event) => {
+        if (event.key !== "Escape") return
+        event.preventDefault()
+        event.stopPropagation()
+        popup.remove()
+        target.focus()
+      }
+      const close = element.querySelector<HTMLButtonElement>(".maplibregl-popup-close-button")
+      if (close) close.onclick = () => target.focus()
+    })
+    popup.on("close", () => {
+      if (activeDetail?.popup === popup) activeDetail = undefined
+    })
+    return popup
+  }
+
+  const openLineDetails = (feature: MapFeature, target: HTMLElement) => {
+    const bounds = artifactMapBounds([feature])
+    if (!map || !bounds) return
+    const center = new maplibregl.LngLatBounds(bounds).getCenter()
+    map.easeTo({ center, duration: 0 })
+    detailPopup(feature, target, () => lineLabel(feature, lineFeatures.indexOf(feature))).setLngLat(center).addTo(map)
+  }
 
   const themedGeoJson = (palette: string[]): GeoJSON.FeatureCollection => {
     let lineIndex = 0
@@ -113,30 +155,10 @@ export function MapArtifact(props: { payload: MapPayload }) {
     markers.splice(0).forEach((marker) => marker.remove())
     if (!map) return
     points.forEach(({ feature, coordinates }) => {
-      const label = featureLabel(feature)
-      const popup = new maplibregl.Popup({ className: "msg-artifact-map-popup" })
-      const marker = new maplibregl.Marker({ color }).setLngLat(coordinates).addTo(map!).setPopup(popup)
-      marker.getElement().setAttribute("aria-label", label ?? t("artifact.map.point"))
-      popup.on("open", () => {
-        if (activeMarker !== marker) activeMarker?.getPopup()?.remove()
-        activeMarker = marker
-        popup.setDOMContent(pointDetails(feature, coordinates))
-        syncPopupLocale(popup, label ?? t("artifact.map.point"))
-        const element = popup.getElement()
-        element.setAttribute("role", "dialog")
-        element.onkeydown = (event) => {
-          if (event.key !== "Escape") return
-          event.preventDefault()
-          event.stopPropagation()
-          popup.remove()
-          marker.getElement().focus()
-        }
-        const close = element.querySelector<HTMLButtonElement>(".maplibregl-popup-close-button")
-        if (close) close.onclick = () => marker.getElement().focus()
-      })
-      popup.on("close", () => {
-        if (activeMarker === marker) activeMarker = undefined
-      })
+      const label = () => featureLabel(feature) ?? t("artifact.map.point")
+      const marker = new maplibregl.Marker({ color }).setLngLat(coordinates).addTo(map!)
+      marker.setPopup(detailPopup(feature, marker.getElement(), label, coordinates))
+      marker.getElement().setAttribute("aria-label", label())
       markers.push(marker)
     })
     if (openIndex >= 0) markers[openIndex]?.togglePopup()
@@ -161,6 +183,7 @@ export function MapArtifact(props: { payload: MapPayload }) {
       map.addSource("artifact", {
         type: "geojson",
         data: themedGeoJson(initialTheme.palette),
+        generateId: true,
       })
       map.addLayer({
         id: "artifact-fill",
@@ -183,6 +206,22 @@ export function MapArtifact(props: { payload: MapPayload }) {
         filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]],
         paint: { "line-color": ["get", "__opencorvusMapColor"], "line-opacity": 0.94, "line-width": 4 },
       })
+      const detailLayers = ["artifact-line", "artifact-line-casing", "artifact-fill"]
+      map.on("click", detailLayers, (event) => {
+        const target = event.originalEvent.target
+        if (target instanceof Element && target.closest(".maplibregl-marker, .maplibregl-popup")) return
+        const index = event.features?.[0]?.id
+        const feature = typeof index === "number" ? props.payload.geojson.features[index] : undefined
+        if (!map || !feature) return
+        detailPopup(feature, map.getCanvas(), () => lineLabel(feature, lineFeatures.indexOf(feature)))
+          .setLngLat(event.lngLat).addTo(map)
+      })
+      map.on("mouseenter", detailLayers, () => {
+        if (map) map.getCanvas().style.cursor = "pointer"
+      })
+      map.on("mouseleave", detailLayers, () => {
+        if (map) map.getCanvas().style.cursor = ""
+      })
       const bounds = artifactMapBounds(props.payload.geojson.features)
       renderMarkers(initialTheme.accent)
       stopThemeObserver = observeAppliedTheme(() => {
@@ -202,6 +241,7 @@ export function MapArtifact(props: { payload: MapPayload }) {
   onCleanup(() => {
     stopThemeObserver?.()
     resizeObserver?.disconnect()
+    activeDetail?.popup.remove()
     markers.forEach((marker) => marker.remove())
     map?.remove()
     map = undefined
@@ -219,10 +259,16 @@ export function MapArtifact(props: { payload: MapPayload }) {
         <div class="msg-artifact-map-legend">
           <For each={lineFeatures}>
             {(feature, index) => (
-              <div class="msg-artifact-map-legend-item">
+              <button
+                type="button"
+                class="msg-artifact-map-legend-item"
+                aria-label={t("artifact.map.inspect_feature", { name: lineLabel(feature, index()) })}
+                title={t("artifact.map.inspect_feature", { name: lineLabel(feature, index()) })}
+                onClick={(event) => openLineDetails(feature, event.currentTarget)}
+              >
                 <span class="msg-artifact-map-legend-swatch" aria-hidden="true" />
-                <span>{featureLabel(feature) || t("artifact.map.series", { index: new Intl.NumberFormat(localeTag()).format(index() + 1) })}</span>
-              </div>
+                <span>{lineLabel(feature, index())}</span>
+              </button>
             )}
           </For>
         </div>
