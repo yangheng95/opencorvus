@@ -406,6 +406,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={language() && props.content.text !== undefined}>
           <CodeArtifact
+            stateKey={readingStateKey()}
             exportFiles={originalExport}
             lineRange={sourceRange()}
             revealRevision={props.reveal?.revision}

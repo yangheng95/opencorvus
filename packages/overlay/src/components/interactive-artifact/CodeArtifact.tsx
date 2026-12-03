@@ -6,6 +6,8 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
+import { captureApiAuthority } from "../../services/api"
+import { artifactCodeSource, setArtifactCodeSource } from "../../store/conversation-ui"
 
 type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
 export type ArtifactCodeLanguage = CodePayload["language"]
@@ -16,11 +18,17 @@ export function artifactCodeFilename(language: ArtifactCodeLanguage): string {
 
 export function CodeArtifact(props: {
   payload: CodePayload
+  stateKey: string
   exportFiles?: () => ArtifactExport[]
   lineRange?: SourceFileRange
   revealRevision?: number
 }) {
-  const [source, setSource] = createSignal(props.payload.source)
+  const source = () => props.payload.editable
+    ? artifactCodeSource(props.stateKey, props.payload.source, captureApiAuthority())
+    : props.payload.source
+  const setSource = (value: string) => {
+    if (props.payload.editable) setArtifactCodeSource(props.stateKey, props.payload.source, value, captureApiAuthority())
+  }
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
 

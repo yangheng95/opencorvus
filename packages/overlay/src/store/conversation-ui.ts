@@ -43,6 +43,7 @@ const [store, setStore] = createStore({
   activeKey: "",
   conversations: {} as Record<string, ConversationUiState | undefined>,
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
+  artifactCodeDrafts: {} as Record<string, string>,
 })
 
 export { store as conversationUiStore }
@@ -65,6 +66,20 @@ function remember<T>(record: Record<string, T>, id: string, value: T): Record<st
   const entries = Object.entries(record).filter(([key]) => key !== id)
   entries.push([id, value])
   return Object.fromEntries(entries.slice(-MAX_UI_ENTRIES))
+}
+
+/** Editable code follows its canonical reader across virtualized mounts.
+ * Drafts share the existing global entry bound and remain memory-only. */
+export function artifactCodeSource(id: string, original: string, authority: ApiAuthority): string {
+  return store.artifactCodeDrafts[JSON.stringify([authority.revision, id])] ?? original
+}
+
+export function setArtifactCodeSource(id: string, original: string, value: string, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  const next = value === original
+    ? Object.fromEntries(Object.entries(store.artifactCodeDrafts).filter(([entry]) => entry !== key))
+    : remember(store.artifactCodeDrafts, key, value)
+  setStore("artifactCodeDrafts", reconcile(next, { merge: false }))
 }
 
 function isStorageAvailable(): boolean {

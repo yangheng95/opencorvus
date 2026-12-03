@@ -6410,7 +6410,15 @@ URL, or HTML content. Sorting, filtering, pagination, code editing, slide and
 sheet navigation, graph/timeline/tree exploration, terminal transcript search,
 3D camera control, and other interactions remain presentation-only. Table, Tree
 and Dashboard reading intent uses the bounded conversation presentation owner below;
-other renderer-local choices retain their existing lifetimes.
+editable Code source uses that same UI state store's globally bounded set of
+200 recent edited readers. Its canonical reader identity and API authority
+revision own the local source across virtualization, refresh and view changes,
+including independent Project Deliveries readers. The original publication
+remains immutable; the editor, modified status, Copy and Download consume the
+same local source. Restoring the published content releases its draft. Drafts
+remain memory-only and can retire on cache eviction or page reload; Copy and
+Download provide explicit saving. Other renderer-local choices retain their
+existing lifetimes.
 
 Native Tree query uses the existing artifact presentation record, and each
 branch uses the existing bounded disclosure record under its artifact/node

@@ -153,7 +153,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <DiagramArtifact payload={record().payload as DiagramPayload} />
               </Match>
               <Match when={record().payload.renderer === "code@1"}>
-                <CodeArtifact payload={record().payload as CodePayload} />
+                <CodeArtifact stateKey={readingStateKey()} payload={record().payload as CodePayload} />
               </Match>
               <Match when={record().payload.renderer === "diff@1"}>
                 <DiffArtifact payload={record().payload as DiffPayload} />

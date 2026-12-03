@@ -91,3 +91,5 @@
 - [正式 Markdown 快照内文件导航](2026-12-03-snapshot-document-links.md)
 
 - [正式源码快照的位置引用与导航面板](2026-12-03-snapshot-code-locations.md)
+
+- [代码作品本地编辑与真实文件交付](2026-12-03-code-edit-handoff.md)
