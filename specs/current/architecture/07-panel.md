@@ -4265,6 +4265,11 @@ Copy and download use the original decoded delimited text and filename rather th
 data from the table. This is a view of canonical resource bytes, not a new
 interactive-artifact publication or an extension-based renderer inference. Literal
 U+FEFF bytes are retained as content rather than removed as a decoding signature.
+The JSON tree projection accepts one leading U+FEFF as an original UTF-8
+signature before its single native JSON parse. Authored keys and string values,
+including literal U+FEFF, retain their values. Other syntax errors retain the
+native diagnostic. This format projection does not change the accepted source
+text, byte identity or original copy/download, and does not affect JSON Lines.
 The shared artifact download Blob encodes its given text exactly; MIME type does
 not add a BOM or any other content. An explicitly authored signature remains part
 of the source, including for generated CSV exports.

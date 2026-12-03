@@ -2410,3 +2410,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [目录树节点属性的阅读与检索证据](2026-12-03-tree-node-properties/README.md)
 - [共享交付物工具栏布局修复证据](2026-12-03-artifact-toolbar-layout/README.md)
 - [JSON 交付快照错误隔离与阅读恢复](2026-12-03-json-snapshot-recovery/README.md)
+- [含 UTF-8 签名的 JSON 正式交付阅读](2026-12-03-json-signature-reading/README.md)

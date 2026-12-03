@@ -22,6 +22,6 @@ export function jsonArtifactTree(title: string, source: string): TreePayload {
     nodes.push({ id, label, ...(parentID ? { parentID } : {}), description })
     for (const [key, item] of entries ?? []) visit(key, item, id)
   }
-  visit(title, JSON.parse(source))
+  visit(title, JSON.parse(source.startsWith("\uFEFF") ? source.slice(1) : source))
   return { schemaVersion: "1", renderer: "tree@1", title, nodes, defaultExpandedDepth: 2 }
 }

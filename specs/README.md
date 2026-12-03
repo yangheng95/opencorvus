@@ -5417,3 +5417,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [目录树节点属性的阅读与检索](records/2026-12/2026-12-03-tree-node-properties.md)
 - [修复共享交付物工具栏布局回归](records/2026-12/2026-12-03-artifact-toolbar-layout.md)
 - [JSON 交付快照错误隔离与阅读恢复](records/2026-12/2026-12-03-json-snapshot-recovery.md)
+- [含 UTF-8 签名的 JSON 正式交付阅读](records/2026-12/2026-12-03-json-signature-reading.md)
