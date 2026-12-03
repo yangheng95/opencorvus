@@ -1,7 +1,7 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "globalEnv": ["CI", "OPENCORVUS_DISABLE_SHARE"],
-  "globalPassThroughEnv": ["CI", "OPENCORVUS_DISABLE_SHARE"],
+  "globalPassThroughEnv": ["CI", "OPENCORVUS_DISABLE_SHARE", "TEMP", "TMP", "TMPDIR"],
   "tasks": {
     "typecheck": {},
     "build": {

@@ -22,6 +22,7 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
+import { ensureMissionDeleteRetentionIntentInTransaction } from "@/mission/retention-facts"
 import { Database } from "@/storage/db"
 import "@/task-api"
 
@@ -154,13 +155,12 @@ describe("canonical Mission close and process reconciliation", () => {
             productPillar: "code",
             heldExpertSquadIDs: ["base"],
           })
-          await closeMissionExecutionOperation({
+          Database.immediateTransaction(db => ensureMissionDeleteRetentionIntentInTransaction(db, {
             missionID,
             sessionID: mission.id,
-            source: "mission.delete",
             requestID: `delete-project-scope-${index}:request`,
             provenance: { kind: "request", surface: "api", reason: `Delete Project-scoped Mission ${index}` },
-          })
+          }))
           pending.push({ sessionID: mission.id, missionID, projectID: Instance.project.id, directory })
         },
       })

@@ -1,0 +1,73 @@
+{
+  "base": "2cb6ff8ac31c2387fcdba50711d300bb29d48ac0",
+  "hostFailure": {
+    "runID": 47193771795,
+    "jobID": 144570831321,
+    "actualRuntimeRoot": "/private/tmp/opencorvus-test-run-*",
+    "selectedUploadRoot": "/private/var/folders/<runner>/T/opencorvus-test-run-*",
+    "artifactResult": "No files found; actual failure PDF was retained locally on the runner but was not uploaded"
+  },
+  "cause": "Strict Turbo task environment did not retain TMPDIR; selector outside Turbo and actual test process chose different roots",
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "script/github-actions-workflow-contract.test.ts",
+        "--test-name-pattern=backend.diagnostics"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.373,
+      "log": "turbo-evidence-root-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "./script/github-actions-workflow-contract.test.ts",
+        "--test-name-pattern=backend.diagnostics"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 2.102,
+      "log": "turbo-evidence-root-three-vars-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "./script/github-actions-workflow-contract.test.ts",
+        "--test-name-pattern=backend.diagnostics"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.849,
+      "log": "turbo-evidence-root-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "./script/ci-scope.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/install-ubuntu-packages.test.ts",
+        "./script/i18next-resource-contract.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 8.248,
+      "log": "repair-workflow-contracts.log"
+    }
+  ],
+  "observedBefore": "Windows TEMP and TMP already arrived through Turbo built-ins, so an os.tmpdir-only probe passed; explicit positive verification of all three input paths reproduced missing TMPDIR",
+  "repair": "Declare TEMP, TMP and TMPDIR in the existing globalPassThroughEnv; actual installed Turbo task receives all three exact selected paths",
+  "after": {
+    "focusedPassed": 1,
+    "focusedAssertions": 5,
+    "fullWorkflowPassed": 44,
+    "fullWorkflowSkipped": 1,
+    "fullWorkflowAssertions": 265
+  },
+  "scope": "Executed the real installed Turbo in an owned single-package workspace and read its child output; no mocked environment filtering, no extra production diagnostic directory or UI automation. Later hosted success does not itself claim a failed artifact upload occurred."
+}

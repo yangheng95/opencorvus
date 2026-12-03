@@ -553,17 +553,35 @@ describe("GitHub Actions workflow contract", () => {
     const temporary = await fs.realpath(os.tmpdir())
     const root = await fs.realpath(await fs.mkdtemp(path.join(temporary, "opencorvus-workflow-evidence-")))
     try {
+      const selectedTemporary = path.join(root, "selected-temporary")
+      await fs.mkdir(selectedTemporary)
+      const environment = { ...process.env, TEMP: selectedTemporary, TMP: selectedTemporary, TMPDIR: selectedTemporary }
       const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
       const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", selector!.run!], {
         cwd: root,
-        env: { ...process.env, GITHUB_OUTPUT: "evidence.out" },
+        env: { ...environment, GITHUB_OUTPUT: "evidence.out" },
         stdout: "pipe",
         stderr: "pipe",
       })
       expect({ exit: result.exitCode, stderr: result.stderr.toString() }).toEqual({ exit: 0, stderr: "" })
       expect(await fs.readFile(path.join(root, "evidence.out"), "utf8")).toBe(
-        `path=${temporary.split(path.sep).join("/")}\n`,
+        `path=${selectedTemporary.split(path.sep).join("/")}\n`,
       )
+      const repository = path.resolve(import.meta.dir, "..")
+      const configuration = JSON.parse(await fs.readFile(path.join(repository, "turbo.json"), "utf8"))
+      const { packageManager } = JSON.parse(await fs.readFile(path.join(repository, "package.json"), "utf8"))
+      await fs.writeFile(path.join(root, "package.json"), JSON.stringify({
+        name: "ci-evidence-root-probe", private: true, packageManager, scripts: { probe: "node probe.cjs" },
+      }))
+      await fs.writeFile(path.join(root, "turbo.json"), JSON.stringify({ ...configuration, tasks: { probe: { cache: false } } }))
+      await fs.writeFile(path.join(root, "probe.cjs"),
+        'const fs=require("node:fs"),os=require("node:os");fs.writeFileSync("observed.json",JSON.stringify({temporary:fs.realpathSync(os.tmpdir()),TEMP:process.env.TEMP,TMP:process.env.TMP,TMPDIR:process.env.TMPDIR}));')
+      const task = Bun.spawnSync([process.execPath, Bun.resolveSync("turbo", repository), "run", "probe"], {
+        cwd: root, env: environment, stdout: "pipe", stderr: "pipe", timeout: 30_000,
+      })
+      expect({ exit: task.exitCode, stderr: task.stderr.toString() }).toMatchObject({ exit: 0 })
+      expect(JSON.parse(await fs.readFile(path.join(root, "observed.json"), "utf8")))
+        .toEqual({ temporary: selectedTemporary, TEMP: selectedTemporary, TMP: selectedTemporary, TMPDIR: selectedTemporary })
       expect({ if: retention?.if, uses: retention?.uses, with: retention?.with }).toEqual({
         if: "failure()",
         uses: "actions/upload-artifact@v7",
@@ -580,7 +598,7 @@ describe("GitHub Actions workflow contract", () => {
         throw new Error("Unexpected workflow evidence fixture root")
       await fs.rm(root, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 
   test("uses the current checkout action across every active workflow", async () => {
     const workflowFiles = (await fs.readdir(workflowRoot)).filter((file) => file.endsWith(".yml")).sort()

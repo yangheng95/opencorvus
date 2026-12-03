@@ -80,10 +80,11 @@ async function invocation(frame: Awaited<ReturnType<typeof taskFrame>>, activati
   return { assistant, part }
 }
 
-async function finish(invoked: Awaited<ReturnType<typeof invocation>>, output: string) {
+async function finish(invoked: Awaited<ReturnType<typeof invocation>>, output: string, observedAt = Date.now()) {
+  const start = invoked.part.state.time.start
   const part = await Session.updatePart({ ...invoked.part, state: { status: "completed",
     input: invoked.part.state.input, output, title: "Original inspection", metadata: {},
-    time: { start: invoked.part.state.status === "running" ? invoked.part.state.time.start : Date.now(), end: Date.now() } } })
+    time: { start, end: Math.max(observedAt, start + 1) } } })
   const message = await Session.updateMessage({ ...invoked.assistant, finish: "stop",
     time: { ...invoked.assistant.time, completed: Date.now() } })
   return { finalMessageID: message.id, part }
@@ -193,7 +194,11 @@ test("missing physical identity returns its typed error and the same input recov
     await peer.exit()
     using runner = TestHooks.replaceTaskIngressRunner({ runner: async input => {
       if (!input.activationID || !input.predecessorID) throw new Error("Expected exact resumed activation")
-      return finish(await invocation(frame, input.activationID, input.predecessorID), "Recovered after exact identity admission")
+      const resumed = await invocation(frame, input.activationID, input.predecessorID)
+      const completed = await finish(resumed, "Recovered after exact identity admission", resumed.part.state.time.start)
+      expect(completed.part).toMatchObject({ state: { status: "completed",
+        time: { start: resumed.part.state.time.start, end: resumed.part.state.time.start + 1 } } })
+      return completed
     } })
     await reconcileTaskControlPlane(frame.taskID)
     expect(projectTaskRootIngress(frame.ingress.id, Date.now(), readTaskRootIngressEvidence)).toMatchObject({ state: "resolved" })

@@ -9,3 +9,6 @@
 - [DOMPurify锁图与真实审计修复](dependency-audit-qualification.json)：上游3.4.18、1767包新审计0、冻结安装、类型与生产构建通过。
 
 - [macOS 原生工作簿目录失败原证据](office-outline-failure-before.json)：两次同一PDF正向合同失败，根因仍在定向调查，未宣称修复。
+
+- [Task/Mission恢复夹具的真实合同修正](control-recovery-qualification.json)：同毫秒复现与10例29断言、Mission4例10断言、Session三进程切点25断言；原失败仍如实保留。
+- [真实Turbo子任务与CI诊断根修正](ci-evidence-root-qualification.json)：原Mac上传缺失事实、实际三临时变量前后检查和完整44项工作流合同。

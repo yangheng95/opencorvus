@@ -1,0 +1,100 @@
+{
+  "base": "2cb6ff8ac31c2387fcdba50711d300bb29d48ac0",
+  "macTaskFailure": {
+    "runID": 47186901463,
+    "jobID": 144545064281,
+    "file": "test/task-root-process-owner.test.ts",
+    "fileExitCode": 1,
+    "failure": "Tool completion observation equals its original start in the test helper; strict terminal contract rejects that fact"
+  },
+  "taskChecks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/task-root-process-owner.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 29.971,
+      "log": "task-root-owner-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/task-root-process-owner.test.ts",
+        "--test-name-pattern=missing.physical.identity"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 9.012,
+      "log": "task-root-owner-same-clock-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/task-root-process-owner.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 28.97,
+      "log": "task-root-owner-same-clock-after.log"
+    }
+  ],
+  "taskAfter": {
+    "passed": 10,
+    "assertions": 29,
+    "sameClock": "Explicit original start is the observed completion; the persisted terminal fact advances one millisecond"
+  },
+  "sharedRecoveryBefore": {
+    "command": [
+      "bun (pinned 1.4.0)",
+      "run",
+      "test",
+      "--",
+      "test/mission-process-recovery.test.ts",
+      "test/session/tool-result-process-recovery.test.ts"
+    ],
+    "cwd": "packages\\opencorvus",
+    "exitCode": 1,
+    "elapsedSeconds": 53.495,
+    "log": "root-owner-shared-recovery.log"
+  },
+  "sharedSessionAfter": {
+    "passed": 3,
+    "assertions": 25,
+    "cuts": [
+      "receipt-cut",
+      "transaction-cut",
+      "mission-cut"
+    ]
+  },
+  "missionFailure": "Preparation used full close, which correctly initializes a one-second Project cleanup driver; the first candidate could finish while preparing the sibling",
+  "missionRepair": "Prepare the current persisted delete-retention intent with its existing canonical transaction writer; actual Project bootstrap subsequently commits each Session deletion",
+  "missionAfter": {
+    "command": [
+      "bun (pinned 1.4.0)",
+      "run",
+      "test",
+      "--",
+      "test/mission-process-recovery.test.ts"
+    ],
+    "cwd": "packages\\opencorvus",
+    "exitCode": 0,
+    "elapsedSeconds": 27.522,
+    "log": "mission-fixture-after.log"
+  },
+  "missionResults": {
+    "passed": 4,
+    "assertions": 10
+  },
+  "scope": "Real backend checker, physical peer and restart paths, exact Task/Session/Mission occurrences and parallel Projects; production scheduling and strict Message schema remain unchanged. The pre-repair shared command failed overall and is retained as such."
+}
