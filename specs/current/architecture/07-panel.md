@@ -6400,6 +6400,11 @@ identity and Task to the existing read-only snapshot inspector in a Dialog.
 The source collection can include inputs beyond the formally declared
 deliverables; the completion declaration remains the delivery inventory source.
 The ready resource owns this window, and source retirement closes it.
+The snapshot list and each selected file content own a shrinkable single-column
+grid with a zero track minimum. Intrinsically wide tables or code remain inside
+their renderer's local scrolling area; they do not widen the file frame, move
+its actions outside the viewport or stretch surrounding prose. The same content
+boundary applies to inline and project delivery inspection.
 Each confirmed file content mounts its renderer inside a local error boundary,
 before initializing format-specific reactive computations. A file-format or
 renderer failure keeps the original localized diagnostic in that content area;
