@@ -1,0 +1,90 @@
+# 正式 Markdown 交付的相对图片阅读调查
+
+## Recall
+
+用户要求持续本人按批迭代，直到明确停止；不使用Codex子agent。精确openai/gpt-6.1-sol全流式、不限请求，现有成对凭据和完整模型目录授权。先根因/影响及spec，再有证修复、真实桌面交互截图本人复核、聚焦正向非UI测试，范围提交/fresh fetch普通merge/完整待推审查/正常hook push原句柄实际0和独立remote之后下一批。不建branch/worktree、不reset/clean/rebase/force/no-verify、不发Release/tag/PR，不碰用户进程，凭据内容不得进入prompt/日志/spec/提交。发生任何调度/唤醒/恢复/并发/终态异常立即审计全部共享生产入口、Task/Mission/Session执行轮次、正常终态/重试重启/串并行/多项目，不靠模型自述或状态标题判根因。
+
+前批8c64fe31a9c2b16be379814fae7120233d770d3c已完成JSON源码AST读取，保存大整数/小数尺度/指数/负零与成员原顺序和重复出现。13范围文件，43纯数据测试/43断言、overlay实际typecheck/renderer和正确cwd的Node构建0；真实Task唯一worker97完整消息/109精确Sol HTTP200EOF/103logicaldone/0retry，同Task三个轮次保留首失败及两完成，原345B JSON/1717B报告和四原生下载逐bytes一致。source61556→cb4c53/0、observer41129→253e56/0/health200、候选38238→8608b4/0/0模型，92表71文件1081186B一次冻结；156 ZIP成员43658398展开/6743609压缩，before84193/after91831，本人桌面验证精确值/搜索/数组类型/ENdark/恢复ZHSystem100，721743关闭。新保护verify-originals.py必须传入全新当前核验输出目录；不能覆写final-guard已归档日志，不能调用旧diff unsafe入口。实现归档为scratch独立副本，不以未来可变源码作冻结业务门槛。
+
+提交e38308/0，freshfetch50f301/0、普通merge/唯一待推集合及178用户状态保护df1238/0；正常push原74123→1c256a/0，全部type/routes/docs/lease/arch/package/release/module/secret0通过，8c64fe31a已到origin/main。独立1a7b73/0实际remote/upstream/local一致0/0、索引空、原178status/五共享索引用户bytes/13scope156归档全部原件保持。本批从此HEAD开始，f6f419/0保存178原status、五共享索引和六相关干净源码/架构文件至独立scratch markdown-snapshot-images。禁止重开前批原业务或二次冻结/重跑其原程序。
+
+已读07-panel约1689–1720文档相对图片/原reader权威与取消、865–902图片原件/放大、8054–8081导出原URL语义；完整MarkdownDocumentImages、TextPart/StaticTextPart、DocumentArtifact、Inspector markdown分支、FileEditorPane已接受content绑定previewImages。全仓rg显示唯一MarkdownImageReader目前只有FileEditorPane注入，DocumentArtifact对StaticTextPart未传images，Inspector传payload/exportFiles而未给正式snapshot资源图片上下文。这只是代码线索，尚未证明实际正式交付图片失败，不提前改产品。已读2026-10-31-markdown-local-images与2026-11-09-markdown-local-image-retry相关Recall/根因/方案/结论：项目可变文件用原file.content与server-path，不可伪装不可变attachment缓存；插入前relative img转现lazy槽/Portal/PreviewableImage，reader须属于已接受的同文档/请求/授权，不能旧文档绑定新选择。正式资源是不可变snapshot，不得退回项目当前文件、猜HTTP/UI路径或引入第二Markdown parser/cache。
+
+## 调查与真实任务验收计划（产品未修改）
+
+1. 新隔离项目输入8行合成设备检验CSV，真实一个产品内Task由正常orchestrator启动唯一implementation worker，此worker亲自写Python标准库程序/至少三项正向子进程测试（默认/其它cwd/中文空格输入输出），不再委派/新Task/Mission/Git/联网/安装。精确Decimal汇总8项、通过6、复查2、总50.00/45.25/4.75，写Markdown报告、两张PNG和完整JSON；报告分别通过同目录assets/中文空格percent编码与../figures/中文空格图片reference引用。四份文件实际正式发布同snapshot，引用和原bytes不为UI调整。
+2. 复制配对授权auth及完整model目录，分别预检credential usable/catalog projected/actual exact Sol streaming；只180秒真实Provider无活动超时，无整体服务截止。正常开发/ui使用刚交付8c64fe31a构建，原生页面一次自然请求；模型自然Task与全部session/reader终态。本人实际打开正式Markdown，查看两张图/点击放大与单独图片资源对照，下载全bytes；不可只凭alt/模型自述/DOM判成功。若失败，先追manifest身份、路径解析、真实生产reader和页面资源，再补完整根因/影响及唯一实现方案。
+3. 未定实现：若正式snapshot Markdown未接现图片槽，需复用唯一MarkdownImageReader/PreviewableImage，按当前实际resource locator在相同snapshot/tree及当前原authority读原图，不能用当前项目文件或host旁路。需要全仓搜locator规范化/manifest/资源API、same-semantic URL/path解析、作用域和命名错误合同，明确relative/..//percent/Unicode/重复basename、BOM/typedimage、API切换/卸载取消以及missing资源的当前语言反馈。分析未完不实施。
+4. UI只用真实原生页面交互/截图本人复核，不新增修改运行UI自动化。非UI路径解析/读取如改动须纯函数/实际生产正向输出与typederror契约测试。正常流结束observer先原0+health200→source原0/配对退役→所有表/文件/消息/trace/Git一次冻结；私有副本复验三项正向程序测试和全报告/PNG格式与像素实际输出、原resources完整bytes。候选0模型clone同完整资源，真实页面两图/放大/报告与图片切换/locale恢复/原下载，完整旧链保护后文档三索引/声明checker/范围提交/freshmerge/normalpush原0/实际remote下一批。
+
+此时无产品修改、无本批模型请求；正式资源相对图是否失败和具体正确解析合同仍未知。恢复先重读本Recall、继续当前真实任务，不能重建原件或重跑已冻结业务。
+
+## 当前调查进展（尚未修改产品）
+
+source原47071/pid2076/59089，preflight ses_heXAF64em4rRRYMAKSNJ分别credential usable/catalog projected/actual exact Sol streaming；Work ses_hBTOANe95XhPFA3UwKuW/prj_h9eFjSchTZcY2VYiZTRL，observer原85998。903730/0新Work创建后，自有747在精确/ui自然发送一次business-request；business-submitted-settled.jpg本人亲见用户请求已接收/Work自然确认/实际专家团查询。原生CUA状态因空闲reset后恢复Chrome3、先nameSession再建747；没有重复发送。实际panel_create_task prt_g0VcjFtWO00wFe3BTjvi / tsk_g00VcjFypv002C31iVJG已active，不能提前称交付完成。
+
+完整旧链新入口12306→62468a/0在本批prior-guard目录核验92表71文件1081186B、97条完整消息/109Sol/103done、四原生下载及更早链通过，未覆盖任何已归档日志。前批13文件/156归档/五用户索引独立remote1a7b73/0保持。
+
+新页面额外观察到旧“长编号交接 验收项目”空分组；ab4fa3实际新DB有三project（本次项目、preflight匿名项目及旧已冻结项目路径元数据），该旧行time_created1796288676835，SSE确实收到project.updated。现所有session目录仅本次项目及preflight匿名项目，没有旧目录session/模型或Task证据。Chrome3已控tabs和user.openTabs按精确59089筛选均只有本批747，无第二同端口窗口，不据猜测关闭任何窗口/服务。入口原因尚未知，需检查客户端savedDirectory/deep-link初始化与实际调用；不把metadata行直接称调度/恢复异常，也不能谎称新DB只有一个业务project。全部原件保护已经通过，仍需持续保全。若实际发现执行调度、队列、唤醒/恢复/终态或跨项目执行异常，立即按共享机制全入口/轮次审计，不能用本次Markdown成功降级。
+
+源码进一步证据：TaskArtifactRelativePathSchema复用ProjectRelativePathSchema，实际Ref包含完整snapshot/tree/path/media_type/bytes/sha256；manifest持有该tree全部文件。loadConversationArtifactContent是既有单一完整bytes reader，当前独立捕获activeProjectDirectory，逐chunk/ETag/range验证，binary完整响应可直接读，局部cancel/authority保持；不可另建同义reader。DocumentArtifact还被InteractiveArtifactPart用于一般document@1，此类没有snapshot基准，不能猜项目路径替代。FileEditorPane文档reader仅用已接受content.target/readerAuthority，两旧规格明确解释为何不能绑定新目录旧正文。
+
+## 业务checker换行门槛复核（产品仍未改）
+
+902b48全读实际site_report.py5864B、test_site_report.py10150B和run_checks.py1838B、950B报告/1900B JSON及两PNG593/416B；最新实际5项正向测试/默认CLI/final-surface均0，硬编码8行明细和两图每个RGB行、真实PNG协议CRC/尺寸完整输出。额外空集/零分钟2项也是明确正向输出。首checks/unittest.json仍保留实际5fail/exit1；e747c3定位为test.check_output直接decode原CRLF bytes后用LF拼接整张表assertIn，表格业务内容完全相同，model之后给program write_text加newline=LF使旧oracle通过。这个失败不是数据/像素或Markdown业务错误，不能拿换行差异充验收门槛。需先修checker按Markdown等价行尾验证，再重跑原真实验收；不能把5fail当产品bug或通过后隐去。
+
+本人下一自然line-ending-checker-review-request要求同Task原唯一worker ses_hXTcfd3r4iLPxWRIcfBV 限域修checker，保留全内容/像素/原bytes正向验证，增加私有临时输出LF/CRLF均通过同checker的明确正向结果。已有四delivery原bytes/已发布snapshot保持，不能重发资源替代、清旧日志或新增实现者。请求尚待真实UI发送，未提前称修复。产品Markdown图片根因仍待正式resource页面证据，不实施产品。
+
+路径调查官方资料：RFC3986 https://www.rfc-editor.org/rfc/rfc3986.html 第5节规定相对引用相对于基准文档父目录合并及dot-segment移除（turn617search2/0），不能以浏览器/ui/代替正式snapshot文档基准。已有server-path纯转换和decodeMarkdownFilePath可复用，TaskArtifactRef完整manifest文件身份须从相同snapshot/tree解析；一般document@1没有该基准，不猜可变项目文件。现scope/compound-authority两既有测试全读，是HostTransport服务契约纯输出/typederror测试，没有DOM/组件渲染/静态源码UI断言；没有运行UI自动化。
+
+line-ending-checker-review请求已在原747 Work输入框准备，但原Work仍在实际bash sleep180，发送按钮disabled；checker-review-draft-awaiting-idle.jpg本人亲见草稿未提交。尚未产生第二自然输入，不重复Enter、不停止真实任务。before-checker-review已保留原完整程序/测试/报告/两图/汇总和首次失败及本轮成功日志，等待可发送后自然递交同Task原worker限域反馈。
+
+真实上游中断已核实，不仅是模型解释：6b141b现物理请求全部HTTP200/reader EOF，但逻辑act_g0VcjHCqB00Dzk4AmrW4持久outcome=failed/attempt_count1/error_class provider_stream_error；8a6e01完整worker消息msg_g0VcjHCkS00E02PfWW2G保存上游responseBody type=service_unavailable_error/code=server_is_overloaded/sequence496、APIError isRetryable。首次流已发生实际资源snapshot，未能继续artifact_publish；orchestrator正常dispatch_agents(prt_g0VcjHL7N00Kgsv8P4iC) continuation prior_dispatch到原worker同会话，真实accepted且同session，完整已有证据读回后prt_g0VcjHsuE00a4fQ8l1Fy正式发布art_hOX4CrgHclyrqQF2WByF/catalog10，resource snapshot728bb480-bbfa-5635-a8ee-b542d6f622c1恰好四文件。Task仍active，尚未声明最终完成；该证据表明上游明确语义错误后的真实续作，不直接归因调度异常，也不把200/EOF当模型逻辑成功。
+
+现source历史helper的最终逻辑检查硬要求所有Provider activity均done，会把保留下来的上游语义failed误当未排空；这与Task原worker实际续作并最终业务成功的可能结果不同。不能改数据库/抹掉failed、不能伪造原句柄0、不能重启替换原进程。最终必须保留原source真实退出结果及错误，先修当前验收checker按真实terminal activity、明确上游语义错误及后续同职责恢复证据区分drain和业务结果，再对同份原始事实/生产MessageStore/真实功能验收重跑；若无法给出精确限定证据，不把结果写成通过。源和observer尚未停止或冻结，不预判实际退出码。下一批当前runtime脚本应沿修正合同，历史已运行源码保留原件。
+
+## 实施前根因、影响与唯一方案（真实正式页面与原图已对照）
+
+自有752真实Task最终完成页已打开正式950B报告并展开，baseline-markdown-relative-images.jpg本人亲见完整8行/50.00汇总正常、两相对图片均破图；点首图后baseline-relative-image-error.jpg本人亲见现图片预览“无法显示这张图片”。同一Task同一已发布snapshot的593B PNG单独打开，baseline-standalone-original-image.jpg本人亲见320x100真实绿240/橙80色块正常，说明源图与共享图像解码/放大组件可用。7d109c/0通过生产artifact-read从真实publication资源snapshot728bb480-bbfa-5635-a8ee-b542d6f622c1读取完整manifest及四文件，与当前源、before-checker-review原件及四次真实native下载逐完整bytes相同：950B MD、593/416B PNG、1900B JSON。首次1afa13/1误取已存在的旧summary.json238B；9f1658按实际09:26:13–17四下载文件事实确认本次为summary (4).json1900B，修核验对象后原四对象完整核验0，未删除旧下载/改数据来适配。CSV原155B与seed保持。
+
+触发/数据根因：Inspector识别text/markdown并通过DocumentArtifact→StaticTextPart→MarkdownBlock复用唯一Markdown worker，正文的原relative img src被直接交给浏览器，按/ui/基准解释；DocumentArtifact没有接收现MarkdownImageReader，正式资源的snapshot/tree/document path身份没有到达图片槽。文件编辑器已有reader只解决可变项目文件阅读，2026-10-31旧方案明确不把所有Chat/Artifact解释为项目路径，所以没有覆盖不可变正式snapshot，这不是PNG字节/相对引用格式或模型发布错误。只修图片URL文案/要求模型改附件/把MD重写绝对路径/读当前项目同名图片都会丢失正式资源身份，不能根治。
+
+影响/调用面：全仓唯一DocumentArtifact定义、Inspector及InteractiveArtifactPart两类调用已经搜索。只给正式task_artifact_resource Markdown接原snapshot图片reader；普通document@1没有manifest身份，保留其真实正文/attachment/external URL语义。MarkdownDocumentImages/PreviewableImage保持唯一解析与图片owner，不改它的lazy/失败/重试/焦点/放大逻辑。TaskArtifactRef和manifest已含snapshot/tree/path/MIME/bytes/sha256，可用同snapshot现loadConversationArtifactContent依次读manifest和精确图resource。此单一reader当前在Inspector和ArtifactResourceDownload调用，全读两既有服务契约测试（不是UI自动化），原每次读取绑定authority/entry directory/分块range/ETag/bytes。异步lazy图片还须绑定已接受文档的原directory/authority，而非重新读当前选择。
+
+唯一实施：给现完整bytes loader增加可选明确directory输入（未提供仍在同一入口捕获activeProjectDirectory），无第二reader。createArtifactContentResource将原scope={authority,directory}与同一已接受content一并发布，根请求仅捕获一次，snapshot子选择和“查看原快照”沿原scope传递；局部image reader绑定该scope和原resource ref。给DocumentArtifact增加可选images并直接传现StaticTextPart；Inspector仅在正式MD资源创建reader，每张可见图同signal通过原loader读取该snapshot manifest、纯解析选出同tree的真实文件Ref，再通过同loader读完整原图bytes，用现bytes/base64工具形成data:image源。每次lazy图读均有完整snapshot/Ref身份校验，不加独立资源缓存、项目文件fallback、第二MD renderer或影子数据；两个图各自读同一不可变manifest，可按现取消/重试处理，避免另建promise缓存。
+
+纯路径/成员映射进入一个现有服务层新纯函数：相对于编码后的原MD路径用标准URL解析相对URI（无网络请求），处理dot segments、Unicode、空格/percent一次解码及query/fragment；实际取pathname映射相同manifest/tree完整file描述并保留fragment给图像URL。只有manifest内image MIME文件可呈现。基准中的literal #/%须按每段编码；解码后的slash/backslash不能把一个segment变为另一个路径身份；明确输入映射到ArtifactDocumentImageError类型和错误码（无效引用、snapshot不符、资源缺失、资源非图），原技术locator/文件身份不做语言翻译，现Feedback产品提示跟随locale。文件编辑器的可变host路径reader不改为snapshot语义，不导入依赖node:path的SDK schema到浏览器。辅助文件及调用名以实现前rg真实发现为准，不猜路径。
+
+契约/交付/风险：API/SDK/schema/持久数据/发布工具/角色权限/业务四原件均不改，无迁移/版本发布。公开loader只新增可选scope输入，所有真实调用搜索并复核，默认下载路径保持。树/JSON/表格/媒体原导出不变。主要风险为URI错误解码/跨tree同名误选、旧文档绑定新directory、manifest与parent身份不符、未能取消两步读取、图片错误遮住报告；分别以纯函数完整Ref/fragment及typederror正向契约、服务正向输出测试、真实原readerchecker/同snapshot4资源、现局部lazy槽和原生报告/图片切换进行核验。不写或运行UI自动化，UI仅真实页面/截图本人看。当前业务两图涵盖同目录/父目录、中文空格和引用式MD；额外编码符号/跨tree错配只纯数据验证时需如实界限。
+
+line-ending-checker-review草稿已在原Work自然空闲后真正发送一次，checker-review-submitted-settled.jpg本人亲见第二自然用户输入/Work回应与正常panel_send_task_message；未停止原活动或API合成消息。该轮仍在执行，须核对原worker身份、LF/CRLF同checker结果与四delivery原bytes后才冻结。发生过真实Provider server_is_overloaded语义错误及正常原worker续作，全部错误事实保留；source历史helper最终postcondition已知有误，必须如前文先修当前核验工具并重跑，原source实际退出码未知，绝不预填0。
+
+此完整根因/影响及方案落盘后才开始产品实施。首次缩写：URI（Uniform Resource Identifier，统一资源标识符）；MIME（Multipurpose Internet Mail Extensions，媒体类型）；API（Application Programming Interface，应用程序接口）；SDK（Software Development Kit，软件开发工具包）。
+
+## 实施与原真实任务最终核验
+
+路径/完整同tree Ref/typederror及读取原directory的聚焦正向服务测试2503e7/0，38项/74断言；typecheck65518→c09dbd/0，renderer1e1697/0和正确overlay cwd的Node候选构建47530→ac2e9e/0，1m5。上一上下文末次测试输出丢失未据此判通过，以本次真实重跑为准。07-panel唯一现文档合同补入正式snapshot相对图及已接受scope，没有第二reader/Markdown解析器。
+
+原任务第二轮实际完成。新鲜页面source-second-round-final.jpg本人亲见Task完成及checker修订/7项正向/原四资源沿用说明。原747/752因闲置Debugger unattached，先按文档读取浏览器恢复指南；未改用户Gmail窗口，browser.tabs.new创建同源独立页面成功取得真实截图，visibility选项不支持未反复猜API。4d1f99/0原151精确Sol全部流式HTTP200/源reader settled EOF、147逻辑146done+1failed；五完整session 2/48/0/12/61，共123消息，Work两真实用户输入/最终stop，无pending/running工具，一个Task最终completed。原worker继续本人原session，第二轮实际LF950B/CRLF983B同checker均通过；完整7项、默认CLI、verify_published日志真实0。本人完整读修订checker，规范Markdown行尾仅影响语义检查，原bytes、全8设备/精确Decimal/完整JSON/两PNG全部100RGB行及实际两路径保持；verify_published使用Host已固定snapshot的协议hash身份，不用可变源码摘要当功能门槛。4d1f99本人私有全源码/原输入副本复跑7项/default/发布消费三个真实进程0，四资源完整bytes与正式固定原件相同，源Git HEAD/index原身份保持。
+
+按已落盘根因修本批工具：保留freeze/history旧checker原文，新增qualify-business-terminal按生产完整MessageStore、真实147持久outcome、上游error payload、同worker continuation accepted/正式publish/最终manage_task和Task终态、完整7项+私有进程检查区分terminal排空及业务结果。只接受本次精确一条failed及确证续作，不抹DB/错称allDone/合成模型消息/伪造原exit0。observer原85998→cc9532/0、f16f57原service健康200后才发本进程stop；source原47071→823425实际exit1，已原样保存join/error及成对凭据退役/源auth/catalog bytes相同。该1来自原已加载helper将一条已终态failed错误等同未排空，不能追改原退出码。修正后的同原件checker1bc247/0已完整重跑通过，明确146done/1保留上游failed、151settled streams和真实原worker恢复；这是新checker合同通过，不把原source说成0。一次冻结92表118文件2074012B、五生产session123完整消息、全部trace/Git。旧失败及新换行日志均保留。多project metadata来源尚未确证，不把本次验收称单project数据库或作根因已排除；没有跨旧project模型/Task运行证据。
+
+## 候选真实页面与下载复核
+
+候选原75798/pid33768/50770无凭据/模型目录，clone同一完整DB、启动前真实listStartedIncompleteTaskIDs=[]，不重建业务。自有767真实/ui在最终Task交付列表打开原950B报告；candidate-both-images-complete.jpg本人亲见两图全貌，数量图绿240/橙80、分钟图绿289/橙30，与实际PNG100行checker及593/416B原图一致。第一图320x100原图/100%与125%缩放分别candidate-first-relative-image-preview.jpg、candidate-first-image-zoom.jpg亲见；第二图320x100完整candidate-parent-reference-image-preview-settled.jpg亲见。之前同名未settled截图截到过渡帧，仅保留调查不用于成功证据。Escape后返回同一报告，inline两图也真实正常。
+
+文件信息→浏览来源快照→选择950B报告→展开，candidate-snapshot-both-images-complete.jpg本人再次亲见同/父目录两图均完整；同scope被递归传入真实快照子读取。英文+Dark candidate-english-dark-two-images.jpg亲见工具/无障碍图像入口跟随当前语言，用户原中文报告/文件名保持；恢复简体中文+System，candidate-restored-chinese-system.jpg亲见两图及完整汇总。桌面原比例，没有扩展mobile/屏幕阅读器/极端超大图/取消竞态实机验收；额外编码边界与typederror仅纯数据验证，不声称是网页视觉验收。未新增/修改/运行任何UI自动化测试。
+
+四次真实native下载为现场 概览 (1).png593B、检验报告 (1).md950B、数量 对比 (1).png416B、summary (5).json1900B，真实UTC09:48:21–22。5996cd/0从候选生产artifact-read再次读同一完整Ref，协议sha256/长度与HTTP200，四资源完整bytes等于baseline生产原件/正式源和原生下载；没有用修改文件后重算摘要替代内容验收。原baseline四次与候选四次共8个native文件均保护。
+
+候选767已正常关闭；原已结束747/752闲置后Debugger unattached，tabs.get和user.claimTab也未能重新控制并关闭，仍在浏览器清单，不能写成已清理。没有操作用户Gmail/重启浏览器/用户进程，后续可继续用新独立tab；这不是本产品图片故障。候选原75798→25e3f6实际exit0/0模型请求，无活动Task恢复。源actual1/observer0/candidate0已分别保留准确原句柄join；修正checker明确已接受上游error终态后同worker恢复，并保持actual1，不靠补造source0通过。
+
+Task生命周期实际两轮均completed：epoch1终态pev_g0VcjIjon00bivZOsU2K/1796289749317；原用户checker反馈开epoch2 pev_g0VcjJcrt00E9UDXDhhS/1796289963484，终态pev_g0VcjLaWT00AITYCfryF/1796290428581。单Task/原唯一worker，原真实server_is_overloaded错误、正常continuation和两个真实完成轮次全部保留。最终保护与范围提交/上游普通merge/正常push尚待完成，不能提前宣称已推送。
+
+## 完整原件保护与交付范围
+
+15cd70→1841d8/0完整保护已通过92表118文件2074012B/5session123消息/151stream/146done+1保留failed/8native及更早全链。15个范围文件：6项产品实现/正向服务测试、07-panel、当前spec、3个索引及4个证据文件；索引工作区保持用户原bytes仅追加本条，暂存将基于HEAD只追加该条。证据统计{"archiveBytes": 8768873, "members": 225, "expandedBytes": 58205501, "beforeBytes": 106329, "afterBytes": 111811}；全ZIP成员与独立源副本逐bytes复核。不会使用当前可变源码摘要作后续业务保护门槛；实现归档指向独立implementation-final副本。
+
+[本批真实页面与完整证据](../../artifacts/2026-12-03-markdown-snapshot-images/README.md)。本批没有版本/Release/tag/PR，没有新增UI自动化，也没有额外branch/worktree或Codex子agent。文档检查/提交/推送仍待真实完成。
+
+文档d52965/0（354 ops/26 groups），架构索引22b18f/0（20个当前文档/全部链接）已通过；证据225 ZIP成员58205501展开/8768873压缩、before106329/after111811逐全bytes核验。开始仅15文件暂存审查，禁止混入171用户删除或五原索引用户差异。

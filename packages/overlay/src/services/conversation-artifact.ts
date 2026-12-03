@@ -112,13 +112,14 @@ async function readChunk(input: {
 
 export async function loadConversationArtifactContent(input: {
   authority?: ApiAuthority
+  directory?: string
   taskID: string
   locator: ArtifactReadLocator
   signal?: AbortSignal
 }): Promise<ConversationArtifactContent> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const directory = activeProjectDirectory()
+  const directory = input.directory ?? activeProjectDirectory()
   let offset = 0
   let mediaType = ""
   let sha256 = ""

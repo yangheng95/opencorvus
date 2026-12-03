@@ -37,10 +37,12 @@ import { Disclosure } from "./ui/Disclosure"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { formatErrorDetails } from "../utils/error-details"
-import { captureApiAuthority } from "../services/api"
+import { captureApiAuthority, type ApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
+import { loadArtifactDocumentImage } from "../services/artifact-document-images"
+import type { MarkdownImageReader } from "./MarkdownDocumentImages"
 import { isZipArchive } from "../services/zip-archive"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../store/conversation-ui"
 import { ZipPreview, type ZipPreviewSource } from "./ZipPreview"
@@ -81,7 +83,10 @@ type ArtifactContentRequest = {
   taskID: string
   title: string
   locator: ArtifactReadLocator
+  scope?: ArtifactReadScope
 }
+
+type ArtifactReadScope = { authority: ApiAuthority; directory: string }
 
 function codeLanguage(mediaType: string): ArtifactCodeLanguage | undefined {
   const normalized = mediaType.toLowerCase()
@@ -99,12 +104,12 @@ function createArtifactContentResource(source: () => ArtifactContentRequest | un
     () => {
       const input = source()
       if (!input) return undefined
-      const authority = captureApiAuthority()
+      const scope = input.scope ?? { authority: captureApiAuthority(), directory: activeProjectDirectory() }
       const locatorKey = artifactReadLocatorKey(input.locator as CanonicalArtifactReadLocator)
       return {
-        key: JSON.stringify([authority.revision, activeProjectDirectory(), input.taskID, locatorKey, input.title]),
+        key: JSON.stringify([scope.authority.revision, scope.directory, input.taskID, locatorKey, input.title]),
         input: { ...input, locator: JSON.parse(locatorKey) as ArtifactReadLocator },
-        authority,
+        scope,
       }
     },
     undefined,
@@ -119,7 +124,7 @@ function createArtifactContentResource(source: () => ArtifactContentRequest | un
       const content = await loadConversationArtifactContent({
         taskID: current.input.taskID,
         locator: current.input.locator,
-        authority: current.authority,
+        ...current.scope,
         signal: controller.signal,
       })
       return { request: current, content }
@@ -224,7 +229,7 @@ function ArtifactFileInformation(props: { content: ConversationArtifactContent; 
   )
 }
 
-type ArtifactContentViewProps = { taskID: string; title: string; content: ConversationArtifactContent; insideSnapshot?: boolean }
+type ArtifactContentViewProps = { taskID: string; title: string; content: ConversationArtifactContent; scope: ArtifactReadScope; insideSnapshot?: boolean }
 
 function ArtifactContentView(props: ArtifactContentViewProps) {
   return (
@@ -256,6 +261,15 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const jsonTree = createMemo(() => {
     if (props.content.mediaType !== "application/json" || props.content.text === undefined) return undefined
     return jsonArtifactTree(props.title, props.content.text)
+  })
+  const markdownImages = createMemo<MarkdownImageReader | undefined>(() => {
+    const content = props.content
+    const locator = content.locator as CanonicalArtifactReadLocator
+    if (content.mediaType !== "text/markdown" || locator.source !== "task_artifact_resource") return
+    const scope = props.scope
+    const taskID = props.taskID
+    const source = locator.ref
+    return { read: (reference, signal) => loadArtifactDocumentImage({ ...scope, taskID, source, reference, signal }) }
   })
   const language = createMemo(() => codeLanguage(props.content.mediaType))
   const objectURL = useObjectURL(() => props.content)
@@ -309,7 +323,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
             }
           >
             <p class="conversation-artifact-inspector__status">{t("chat.artifacts.source_snapshot_hint")}</p>
-            <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} />
+            <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope} />
           </Dialog>
         )}
       </Show>
@@ -333,6 +347,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         <Match when={props.content.mediaType === "text/markdown" && props.content.text !== undefined}>
           <DocumentArtifact
             exportFiles={originalExport}
+            images={markdownImages()}
             payload={
               {
                 schemaVersion: "1",
@@ -446,6 +461,7 @@ function SnapshotArtifactView(props: {
   displayTitle?: string
   locator: ArtifactReadLocator
   content: ConversationArtifactContent
+  scope: ArtifactReadScope
   onContentChanged?: () => void
 }) {
   const manifest = createMemo(() => JSON.parse(props.content.text ?? "") as TaskArtifactSnapshotManifest)
@@ -484,7 +500,7 @@ function SnapshotArtifactView(props: {
   })
   const [resourceContent, readyResource, resourceError, retryResource] = createArtifactContentResource(() => {
     const selected = selection()
-    return selected ? { taskID: props.taskID, title: selected.file.path, locator: selected.locator } : undefined
+    return selected ? { taskID: props.taskID, title: selected.file.path, locator: selected.locator, scope: props.scope } : undefined
   })
 
   createEffect(() => {
@@ -544,7 +560,7 @@ function SnapshotArtifactView(props: {
           <ArtifactReadFailure error={resourceError()} retry={retryResource} />
         </Show>
         <Show when={readyResource()} keyed>
-          {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} insideSnapshot />}
+          {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} scope={resolved.request.scope} insideSnapshot />}
         </Show>
       </div>
     </ArtifactFrame>
@@ -558,6 +574,7 @@ type ArtifactInspectorProps = {
   displayTitle?: string
   locator: ArtifactReadLocator
   onContentChanged?: () => void
+  scope?: ArtifactReadScope
 }
 
 function ArtifactInspectorContent(props: ArtifactInspectorProps) {
@@ -565,6 +582,7 @@ function ArtifactInspectorContent(props: ArtifactInspectorProps) {
     taskID: props.taskID,
     title: props.title,
     locator: props.locator,
+    scope: props.scope,
   }))
 
   createEffect(() => {
@@ -587,13 +605,14 @@ function ArtifactInspectorContent(props: ArtifactInspectorProps) {
         {(loaded) => (
           <Show
             when={loaded.request.input.locator.source === "task_artifact_snapshot"}
-            fallback={<ArtifactContentView taskID={loaded.request.input.taskID} title={loaded.request.input.title} content={loaded.content} />}
+            fallback={<ArtifactContentView taskID={loaded.request.input.taskID} title={loaded.request.input.title} content={loaded.content} scope={loaded.request.scope} />}
           >
             <SnapshotArtifactView
               taskID={loaded.request.input.taskID}
               displayTitle={props.displayTitle}
               locator={loaded.request.input.locator}
               content={loaded.content}
+              scope={loaded.request.scope}
               onContentChanged={props.onContentChanged}
             />
           </Show>

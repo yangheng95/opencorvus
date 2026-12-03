@@ -5429,3 +5429,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [时间序列发布的顺序契约与错误反馈](records/2026-12/2026-12-03-candlestick-time-order.md)
 - [Diff 公共段查找命中的原生展开修复](records/2026-12/2026-12-03-diff-patch-handoff.md)
 - [JSON 正式交付数值原文与精度阅读](records/2026-12/2026-12-03-json-number-reading.md)
+
+- [正式 Markdown 交付中的快照相对图片](records/2026-12/2026-12-03-markdown-snapshot-images.md)

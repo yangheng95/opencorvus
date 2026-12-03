@@ -1720,6 +1720,18 @@ attachment images use these same lazy slots even without a document reader.
 The current API authority reads the verified attachment reference; its actual
 media, canonical URL and original filename feed the existing FilePart image
 presentation and image viewer. Authored alt text remains the image label.
+Formal task-resource Markdown supplies the same lazy image slots with its
+accepted API authority, project directory and immutable document reference.
+Relative image URIs resolve from that document's parent inside the same
+snapshot and tree. The existing artifact reader reads the manifest and the
+selected image's complete resource identity, then supplies its original bytes
+to PreviewableImage. Percent-encoded path segments decode once; URI fragments
+remain image fragments. Snapshot mismatches, missing resources, non-image
+members and invalid references produce local typed read errors. Resource
+selection and source-snapshot browsing retain the accepted read scope; they do
+not reinterpret the report against the currently selected project's files.
+General document artifacts without a task resource reference keep their
+existing image semantics.
 An explicit named-download destination retains its caller filename through the
 shared attachment URL parser. SVG display uses image-display and download keeps
 the original bytes and filename. The slots do not infer media from a suffix or

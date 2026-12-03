@@ -49,3 +49,38 @@ test("all exact resource chunks retain the initial directory while the selected 
   })
   expect(requests.map((request) => request.query)).toEqual([{ directory: "D:/delivery" }, { directory: "D:/delivery" }])
 })
+
+test("a lazy document read uses its accepted directory after another project is selected", async () => {
+  setSettingsStore("directory", "D:/other-project")
+  setBoardStore({ selectedSource: null, board: null })
+  const bytes = new Uint8Array([137, 80, 78, 71])
+  const requests: TransportRequest[] = []
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  __setHostTransportForTest({
+    ...createTauriTransport("browser"),
+    async request(request) {
+      requests.push(request)
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "content-disposition": "attachment; filename*=UTF-8''diagram.png",
+          etag: `"sha256:${sha256}"`,
+          "content-range": "bytes 0-3/4",
+        },
+        body: bytes,
+      }
+    },
+  } as HostTransport)
+  const locator = { source: "task_artifact_resource", ref: { path: "diagram.png" } }
+  expect(await loadConversationArtifactContent({ taskID: "tsk_delivery", locator, directory: "D:/delivery" })).toEqual({
+    locator,
+    mediaType: "image/png",
+    sha256,
+    totalBytes: 4,
+    bytes,
+    filename: "diagram.png",
+  })
+  expect(requests.map((request) => request.query)).toEqual([{ directory: "D:/delivery" }])
+})
