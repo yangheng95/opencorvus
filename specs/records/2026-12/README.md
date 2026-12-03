@@ -115,3 +115,5 @@
 - [同名图片输入、视觉盘点与成果交接](2026-12-04-same-name-image-input.md)
 
 - [三维展示模型的制作、查看与原件交接](2026-12-04-model3d-delivery.md)
+
+- [外部几何GLB的导入与离线交接](2026-12-04-glb-resource-boundary.md)
