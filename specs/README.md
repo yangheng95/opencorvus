@@ -5445,3 +5445,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [订单明细表查找、排序、分页与导出](records/2026-12/2026-12-03-table-order-review.md)
 
 - [源 CSV 附件精确读取、切换与导出](records/2026-12/2026-12-03-source-csv-reading-review.md)
+
+- [笔记本同名媒体交接与导出调查](records/2026-12/2026-12-04-notebook-media-handoff.md)

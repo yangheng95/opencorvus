@@ -2438,3 +2438,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [表格当前结果 CSV 与真实订单复核](2026-12-03-table-order-review/README.md)
 
 - [源 CSV 原文展开正文布局](2026-12-03-source-csv-reading-review/README.md)
+
+- [笔记本同名媒体交接与导出](2026-12-04-notebook-media-handoff/README.md)

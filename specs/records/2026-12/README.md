@@ -99,3 +99,5 @@
 - [订单明细表查找、排序、分页与导出](2026-12-03-table-order-review.md)
 
 - [源 CSV 附件精确读取、切换与导出](2026-12-03-source-csv-reading-review.md)
+
+- [笔记本同名媒体交接与导出调查](2026-12-04-notebook-media-handoff.md)
