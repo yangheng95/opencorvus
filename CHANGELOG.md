@@ -33,6 +33,8 @@
 - 无效 UTF-8 与不足以容纳一个完整字符的字节预算返回不同的错误，避免把编码故障误报为预算不足。
 - 包工具连续收到主机操作请求和提前结束结果时，按消息顺序接纳操作，等待已接纳效果结算后返回明确协议错误；行为不再取决于进程输出如何分块。
 - Mermaid 使用的 DOMPurify 更新至 3.4.18，纳入上游模板清理修复并通过当前锁定依赖安全审计。
+- 完整记录的新建文件及后续连续编辑可合并为一份创建对比，显示最终净增删行数，并保留每次工具操作的原始来源。
+- 更新浏览器自动化运行时与原生 Office 验收浏览器，纳入 macOS 系统字体打印修复，保留工作簿 PDF 的中文书签和对应页面。
 
 #### 升级影响与已知限制
 
@@ -40,7 +42,7 @@
 - 代码和工作簿草稿属于有界内存阅读状态，不保证跨应用重启恢复；不可变历史发布内容保持不变。
 - 蜡烛图每个时间只能表示一个区间；同时间的独立观测应使用表格，不自动合并或改写时间。
 - 原件解码不猜测字符集；ZIP 仍受 64 MiB、2000 成员及单成员 4 MiB 预算约束。
-- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；macOS 安装包继续临时签名，尚未经过 Apple 公证。
+- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。macOS 安装包继续临时签名，尚未经过 Apple 公证。
 - 旧剪贴板值异常及桌面健康探测超时的具体根因仍未确定，本版不宣称修复；无明确时区的旧日志仍显示未知。
 
 ### en-US
@@ -70,6 +72,8 @@
 - Distinguish invalid UTF-8 from a byte budget too small for one complete character, so encoding failures are not reported as budget errors.
 - Admit package-tool Host requests in wire order when an early result follows in the same output chunk. Settle admitted effects before returning the protocol error, consistently across process-output chunk boundaries.
 - Update Mermaid's DOMPurify dependency to 3.4.18 with the upstream template-sanitization fix and a fresh audit of the locked dependency graph.
+- Combine a fully recorded file creation and its subsequent continuous edits into one creation comparison, with final net line counts and the original tool-operation provenance.
+- Update the browser automation runtime and native Office qualification browser with the macOS system-font printing fix, preserving workbook PDF bookmark text and target pages.
 
 #### Upgrade impact and known limitations
 
@@ -77,7 +81,7 @@
 - Code and workbook drafts use bounded in-memory reading state and do not promise recovery across application restarts. Immutable historical publications remain unchanged.
 - Each candlestick time represents one interval. Use a table for distinct observations sharing a time; timestamps and intervals are not silently merged or rewritten.
 - Original decoding does not guess charsets. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
-- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. macOS installers remain ad-hoc signed and have not been notarized by Apple.
+- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. macOS installers remain ad-hoc signed and have not been notarized by Apple.
 - The earlier stale-clipboard result and desktop health-probe timeouts remain unexplained and are not claimed fixed. Old log timestamps without an explicit zone remain unknown.
 
 ## 0.1.59 - 2026-12-03

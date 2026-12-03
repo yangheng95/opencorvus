@@ -12,3 +12,5 @@
 
 - [Task/Mission恢复夹具的真实合同修正](control-recovery-qualification.json)：同毫秒复现与10例29断言、Mission4例10断言、Session三进程切点25断言；原失败仍如实保留。
 - [真实Turbo子任务与CI诊断根修正](ci-evidence-root-qualification.json)：原Mac上传缺失事实、实际三临时变量前后检查和完整44项工作流合同。
+
+- [macOS字体打印根因与浏览器运行时修复](browser-runtime-qualification.json)：实际147目录/文本异常、159对应上游字体序列化代码、Windows原967断言及当前审计/冻结安装/类型；新Mac与完整来源尚待结算。
