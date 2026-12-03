@@ -19,12 +19,16 @@ const TableArtifact = lazy(async () => ({
   default: (await import("./interactive-artifact/TableArtifact")).TableArtifact,
 }))
 
-type TextSource = { mime: string } & ({ url: string; authority?: ApiAuthority; blob?: never } | { blob: Blob; url?: never; authority?: never })
+type TextSource = { mime: string } & (
+  | { url: string; authority?: ApiAuthority; blob?: never; readingKey?: never }
+  | { blob: Blob; readingKey: string; url?: never; authority?: never }
+)
 type PreparedTextSource = TextSource & { href?: string }
-type TextContent = { href: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
+type TextContent = { href: string; readingKey: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
 
 async function loadText(source: PreparedTextSource): Promise<TextContent> {
   const href = source.blob ? source.href! : await fetchResourceAsObjectUrl(source.url!, { authority: source.authority })
+  const readingKey = source.blob ? source.readingKey : href
   const bytes = source.blob ? new Uint8Array(await source.blob.arrayBuffer()) : await (async () => {
     const response = await fetch(href)
     if (!response.ok) throw new Error(`Text preview failed with HTTP ${response.status}`)
@@ -32,10 +36,10 @@ async function loadText(source: PreparedTextSource): Promise<TextContent> {
   })()
   if (source.authority) assertApiAuthorityCurrent(source.authority)
   try {
-    return { href, value: decodeText(bytes, source.mime) }
+    return { href, readingKey, value: decodeText(bytes, source.mime) }
   } catch (error) {
     if (!(error instanceof TextDecodingError)) throw error
-    return { href, value: error }
+    return { href, readingKey, value: error }
   }
 }
 
@@ -105,7 +109,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
   const decoded = () => {
     const content = props.read.content()
     if (content && typeof content.value === "string")
-      return { href: content.href, value: content.value, focusOrigin: content.focusOrigin }
+      return { href: content.href, readingKey: content.readingKey, value: content.value, focusOrigin: content.focusOrigin }
   }
   const table = createMemo(() => {
     const format = delimitedTextFormat(props.read.mime() ?? "")
@@ -227,7 +231,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                     payload={payload}
                     embedded={props.embeddedTable}
                     compareCells={compareCells()}
-                    stateKey={JSON.stringify(["resource-text-table", content.href])}
+                    stateKey={JSON.stringify(["resource-text-table", content.readingKey])}
                     exportFiles={() => [{ filename: props.filename, mime: props.read.mime()!, url: content.href }]}
                   />
                 </Suspense>

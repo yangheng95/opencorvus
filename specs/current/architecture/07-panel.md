@@ -527,7 +527,15 @@ index, including duplicate names, and validates its complete accepted metadata.
 The pinned reader verifies the member CRC while streaming into an actual output-byte
 limit. Its single policy bounds archive bytes, member count and each selected member.
 The existing strict text reader accepts this owned Blob directly, with one scoped
-download URL, and reuses original/source and CSV/TSV table presentations. PDF and
+download URL, and reuses original/source and CSV/TSV table presentations.
+Text table reading uses a separate lifetime owner: a temporary member download URL
+can retire while its query, sorting and page remain in the existing bounded
+conversation presentation record. A private scope on the accepted archive and
+the original central-directory index identify that member's reading record.
+Reopening a member within that archive restores it; another member has its own
+record, while retiring or reloading the archive starts a new scope. Opening a
+member still defaults to source view. URL-based text readers retain their
+existing accepted resource-cache identity and download lifetime. PDF and
 PNG/JPEG members share one scoped binary object URL for their bounded original
 Blob and original member download. PDFs use the existing lazy PDF reader for
 format validation, pages, contents and search. PNG/JPEG members use the existing

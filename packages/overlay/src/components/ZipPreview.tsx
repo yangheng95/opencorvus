@@ -11,6 +11,7 @@ import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } fro
 import { DownloadLink } from "./OriginalFileDownload"
 import { PreviewableImage } from "./ImagePreview"
 import { closeImagePreview, imagePreviewState } from "../services/image-preview"
+import { randomUUID } from "../utils/random-id"
 
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 
@@ -19,11 +20,13 @@ export interface ZipPreviewSource {
   read(signal: AbortSignal): Promise<Blob>
 }
 
+type AcceptedZip = { blob: Blob; directory: ZipDirectory; readingID: string }
+
 export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
   const [open, setOpen] = createSignal(false)
-  const [archive, setArchive] = createSignal<{ blob: Blob; directory: ZipDirectory }>()
+  const [archive, setArchive] = createSignal<AcceptedZip>()
   const directory = () => archive()?.directory
-  const [selected, setSelected] = createSignal<{ archive: { blob: Blob; directory: ZipDirectory }; member: ZipMember; trigger: HTMLButtonElement; source: ZipPreviewSource }>()
+  const [selected, setSelected] = createSignal<{ archive: AcceptedZip; member: ZipMember; trigger: HTMLButtonElement; source: ZipPreviewSource }>()
   const [memberOpen, setMemberOpen] = createSignal(false)
   const [failure, setFailure] = createSignal<unknown>()
   const [loading, setLoading] = createSignal(false)
@@ -61,7 +64,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
       const value = await readZipDirectory(blob, action.signal)
       if (owns()) {
         const restoreFocus = retryOrigin && document.activeElement === retryOrigin
-        setArchive({ blob, directory: value })
+        setArchive({ blob, directory: value, readingID: randomUUID() })
         setFailure(undefined)
         if (restoreFocus) queueMicrotask(() => {
           if (props.source === source && !action.signal.aborted &&
@@ -141,12 +144,13 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
       </Disclosure.Content>
     </Disclosure.Root>
     <Show when={selected()} keyed>{(selection) => <ZipMemberPreview open={memberOpen()} blob={selection.archive.blob} member={selection.member}
+      readingKey={JSON.stringify(["zip-member", selection.archive.readingID, selection.member.index])}
       returnFocusTarget={() => props.source === selection.source && archive() === selection.archive ? selection.trigger : null}
       onClose={() => setMemberOpen(false)} />}</Show></>
   )
 }
 
-function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember; returnFocusTarget: () => HTMLElement | null; onClose: () => void }) {
+function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember; readingKey: string; returnFocusTarget: () => HTMLElement | null; onClose: () => void }) {
   let controller: AbortController | undefined
   onCleanup(() => controller?.abort())
   const [member, { refetch, mutate }] = createResource(() => props.open ? props.member : undefined, async () => {
@@ -166,7 +170,7 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
     return { href, mime: blob.type }
   })
   const textRead = createResourceTextRead(() => props.open && member.state === "ready" && member() && !binaryPreview()
-    ? { blob: member()!, mime: member()!.type } : undefined)
+    ? { blob: member()!, mime: member()!.type, readingKey: props.readingKey } : undefined)
   const filename = () => props.member.path.split("/").pop()!
   const label = () => t("zip_preview.read_named", { name: props.member.path, position: new Intl.NumberFormat(localeTag()).format(props.member.index + 1) })
   return <Dialog open={props.open} wide class="attachment-preview-dialog" formClass="attachment-preview-dialog__frame" title={label()}

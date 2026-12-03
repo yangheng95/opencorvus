@@ -73,3 +73,4 @@
 - [JSON 交付快照错误隔离与阅读恢复](2026-12-03-json-snapshot-recovery.md)
 - [含 UTF-8 签名的 JSON 正式交付阅读](2026-12-03-json-signature-reading.md)
 - [快照报告固有宽度与局部滚动修复](2026-12-03-snapshot-content-width.md)
+- [ZIP 成员表格的阅读连续性](2026-12-03-attachment-table-reading-intent.md)

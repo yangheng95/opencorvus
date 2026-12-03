@@ -2412,3 +2412,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [JSON 交付快照错误隔离与阅读恢复](2026-12-03-json-snapshot-recovery/README.md)
 - [含 UTF-8 签名的 JSON 正式交付阅读](2026-12-03-json-signature-reading/README.md)
 - [快照报告固有宽度与局部滚动修复](2026-12-03-snapshot-content-width/README.md)
+- [ZIP 成员表格的阅读连续性证据](2026-12-03-attachment-table-reading-intent/README.md)

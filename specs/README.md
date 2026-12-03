@@ -5419,3 +5419,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [JSON 交付快照错误隔离与阅读恢复](records/2026-12/2026-12-03-json-snapshot-recovery.md)
 - [含 UTF-8 签名的 JSON 正式交付阅读](records/2026-12/2026-12-03-json-signature-reading.md)
 - [快照报告固有宽度与局部滚动修复](records/2026-12/2026-12-03-snapshot-content-width.md)
+- [ZIP 成员表格的阅读连续性](records/2026-12/2026-12-03-attachment-table-reading-intent.md)
