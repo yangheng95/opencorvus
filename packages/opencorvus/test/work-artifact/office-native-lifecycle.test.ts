@@ -796,7 +796,29 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             try {
               expect(previewPDF.numPages).toBe(receipt.renders.length)
               const outline = await previewPDF.getOutline()
-              expect(outline?.map((item: { title: string }) => item.title)).toEqual(sheets.map((sheet) => sheet.name))
+              const firstPageText = await (await previewPDF.getPage(1)).getTextContent()
+              const outlineObservation = {
+                observation: "native workbook PDF text and outline",
+                platform: process.platform,
+                arch: process.arch,
+                renderer: receipt.renderer,
+                outlineTitles: outline?.map((item: { title: string }) => item.title),
+                firstPageText: firstPageText.items.map((item: { str?: string }) => item.str ?? ""),
+                textStyles: firstPageText.styles,
+              }
+              console.log(JSON.stringify(outlineObservation))
+              await withPackageQualificationWorkspace(
+                process.env.OPENCORVUS_TEST_PROCESS_ROOT!,
+                "office-pdf-outline-",
+                async (evidence) => {
+                  await fs.copyFile(
+                    AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(receipt.preview.url))!,
+                    path.join(evidence, "workbook-preview.pdf"),
+                  )
+                  await fs.writeFile(path.join(evidence, "observation.json"), JSON.stringify(outlineObservation, null, 2))
+                  expect(outline?.map((item: { title: string }) => item.title)).toEqual(sheets.map((sheet) => sheet.name))
+                },
+              )
               for (const [index, item] of outline!.entries()) {
                 const destination = typeof item.dest === "string"
                   ? await previewPDF.getDestination(item.dest)

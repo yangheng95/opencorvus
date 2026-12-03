@@ -7,3 +7,5 @@
 - [Linux完整867文件与浏览器授权合同修正](browser-grants-qualification.json)：完整基线实际两个失败文件；当前18项工具的五角色名单/授权映射1例10断言通过，未修改已发布能力。
 
 - [DOMPurify锁图与真实审计修复](dependency-audit-qualification.json)：上游3.4.18、1767包新审计0、冻结安装、类型与生产构建通过。
+
+- [macOS 原生工作簿目录失败原证据](office-outline-failure-before.json)：两次同一PDF正向合同失败，根因仍在定向调查，未宣称修复。

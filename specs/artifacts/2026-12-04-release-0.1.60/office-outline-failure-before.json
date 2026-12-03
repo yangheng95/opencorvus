@@ -1,0 +1,55 @@
+{
+  "scope": "Actual macOS native document-lifecycle failure discovered after terminal raw-log read. Incomplete canceled old sources do not qualify the final source. Root cause remains unknown pending targeted character observations.",
+  "expectedTitles": [
+    "跨表汇总",
+    "工时汇总",
+    "类型",
+    "金额",
+    "原生汇总",
+    "分类汇总",
+    "原文匹配",
+    "类型 状'态"
+  ],
+  "actualTitles": [
+    " '"
+  ],
+  "runs": [
+    {
+      "runID": 47169977235,
+      "jobID": 144484988189,
+      "platform": "macos",
+      "completedFiles": 787,
+      "failedFiles": [
+        {
+          "index": 583,
+          "total": 867,
+          "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+          "exitCode": 1,
+          "seconds": 185.87
+        }
+      ],
+      "failureCases": [
+        "2026-12-03T19:40:16.5747210Z opencorvus:test: (fail) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [154210.21ms]"
+      ]
+    },
+    {
+      "runID": 47171796626,
+      "jobID": 144491608537,
+      "platform": "macos",
+      "completedFiles": 765,
+      "failedFiles": [
+        {
+          "index": 583,
+          "total": 867,
+          "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+          "exitCode": 1,
+          "seconds": 157.69
+        }
+      ],
+      "failureCases": [
+        "2026-12-03T19:42:30.3741870Z opencorvus:test: (fail) office.spreadsheet@1 native author, inspect, validate and receipt-authorized delivery [146165.31ms]"
+      ]
+    }
+  ],
+  "diagnosticChange": "Preserve exact existing outline assertion and actual PDF/text/style facts using existing owned qualification workspace; no UI automation"
+}
