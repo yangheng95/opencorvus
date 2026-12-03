@@ -5459,3 +5459,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [已完成 Task 的命名、归档与恢复](records/2026-12/2026-12-04-task-retention-handoff.md)
 
 - [同名图片输入、视觉盘点与成果交接](records/2026-12/2026-12-04-same-name-image-input.md)
+
+- [三维展示模型的制作、查看与原件交接](records/2026-12/2026-12-04-model3d-delivery.md)

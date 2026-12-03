@@ -7232,6 +7232,10 @@ The native announcement region takes its localized accessible name from the
 same a11y map; its existing status node retains the viewer-generated messages.
 Reset restores the authored orbit together with the native automatic target and
 field of view, then jumps to those goals, so user zoom is reset with direction.
+The shared Chat, Work, and publication-tool authoring guidance describes these
+native rotation, zoom, reset, and original-download controls. It recommends
+automatic framing by omitting the orbit or retaining an automatic radius for
+an authored angle; a fixed metric distance needs an actual framing check.
 JavaScript Object Notation (JSON) glTF models may contain only embedded
 `data:` resources, so model buffers, images, and extension data cannot create
 an indirect network path.

@@ -7,6 +7,7 @@ import {
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
+  MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
   PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION,
   TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
@@ -20,6 +21,13 @@ import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
 import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
+  test("projects native model viewing and framing through both tools, Chat and Work", async () => {
+    expect((await PublishInteractiveArtifactTool.init()).description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
+    expect(createPublishInteractiveArtifactAiTool().description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
+    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
+    expect(WORK_RUNTIME_PROMPT).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
+  })
+
   test("projects native Table CSV download semantics through both tools, Chat and Work", async () => {
     expect((await PublishInteractiveArtifactTool.init()).description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
     expect(createPublishInteractiveArtifactAiTool().description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)

@@ -28,6 +28,9 @@ export const TABLE_ARTIFACT_DOWNLOAD_GUIDANCE =
 export const INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE =
   "Inline assistant messages and Markdown artifacts have no containing file. Their local file links and path-like inline code refer to the current project directory, or to exact absolute paths already observed through tools. When presenting content from a saved Markdown file inline, resolve its document-relative references against that file first and present the actual project file identities. Inline Markdown images use canonical attachment URLs returned by tools; named original downloads use the returned downloadUrl. The saved Markdown file may keep its document-relative references. To explain a document-relative spelling verbatim, use a fenced code block and provide a separate actionable link with the actual project or attachment identity."
 
+export const MODEL3D_ARTIFACT_VIEWING_GUIDANCE =
+  "For Model 3D, the native viewer supports dragging or arrow keys to rotate, the mouse wheel to zoom, and Reset camera to restore the authored direction and reset zoom. Explain these existing controls when handing over a model. Omit cameraOrbit for automatic framing of the whole model; to choose an angle while retaining automatic distance, use an auto radius such as '25deg 65deg auto'. A fixed distance in meters depends on model dimensions and the viewing pane; use it when the actual framing has been checked. The card downloads the unchanged canonical model original."
+
 export const WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE =
   "A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact."
 
@@ -41,6 +44,7 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
+  MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
 
@@ -110,6 +114,7 @@ export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   `- ${INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE}`,
   `- ${TABLE_ARTIFACT_DOWNLOAD_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE}`,
+  `- ${MODEL3D_ARTIFACT_VIEWING_GUIDANCE}`,
   `- ${WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE}`,
   "- A terminal artifact replays existing American National Standards Institute (ANSI) output. It never starts a shell, process, socket, or pseudoterminal.",
   "- Media, file previews, presentation images, notebook media outputs, and three-dimensional (3D) models require a canonical attachment object with its 64-character SHA-256 (Secure Hash Algorithm 256-bit) digest, `/attachment/<projectID>/<name>` URL, Multipurpose Internet Mail Extensions (MIME) type, byte size, and optional filename. Never guess an attachment reference, publish raw remote URLs, or embed base64 bytes.",

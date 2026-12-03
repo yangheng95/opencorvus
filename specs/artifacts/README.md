@@ -2452,3 +2452,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [已完成 Task 的命名、归档与恢复](2026-12-04-task-retention-handoff/README.md)
 
 - [同名图片输入与新增文件审阅](2026-12-04-same-name-image-input/README.md)
+
+- [三维成果交接的取景与操作指导](2026-12-04-model3d-delivery/README.md)
