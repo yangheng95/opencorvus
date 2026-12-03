@@ -1,4 +1,5 @@
 import mermaid from "mermaid"
+import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH } from "@opencorvus-ai/util/interactive-artifact-limits"
 import { Show, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
@@ -78,6 +79,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
       startOnLoad: false,
       securityLevel: "strict",
       suppressErrorRendering: true,
+      maxTextSize: INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH,
       htmlLabels: false,
       theme: dark ? "dark" : "neutral",
       fontFamily: artifactVisualTheme(host).font,

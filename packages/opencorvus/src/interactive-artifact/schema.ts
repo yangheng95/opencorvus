@@ -1,6 +1,7 @@
 import z from "zod"
 import { isoDateTimeSchema } from "@opencorvus-ai/util/iso-date-time"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH } from "@opencorvus-ai/util/interactive-artifact-limits"
 
 export const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
 export const INTERACTIVE_ARTIFACT_MIN_HEIGHT = 180
@@ -92,7 +93,7 @@ export const InteractiveArtifactChart = InteractiveArtifactBase.extend({
 
 export const InteractiveArtifactDiagram = InteractiveArtifactBase.extend({
   renderer: z.literal("diagram@1"),
-  source: z.string().min(1).max(200_000).refine((source) => source.trim().length > 0, {
+  source: z.string().min(1).max(INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH).refine((source) => source.trim().length > 0, {
     message: "diagram source must contain non-whitespace characters",
   }),
 }).strict()

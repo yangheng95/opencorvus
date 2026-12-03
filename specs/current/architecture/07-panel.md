@@ -6822,13 +6822,18 @@ root uses the current host background; an authored root background retains its
 computed color. A first-layer SVG rectangle paints that color over the complete
 viewBox; root CSS background is transparent rather than a second paint source.
 The visible graph is unchanged by export, the original source remains the
-copy value, and a new rendering retires the previous SVG immediately. No second
+copy value, and the latest successful rendering replaces the displayed SVG;
+a failed generation retires its SVG export. No second
 renderer, screenshot export, embedded font bundle or browser event listeners
 supply this static vector file.
 Diagram's single source schema validates nonblank content without trimming its
 original whitespace or line endings. Tool normalization, publication, persisted
 reads, Copy and MMD export retain that same complete source. Historical sources
 already trimmed by an earlier writer are not reconstructed.
+The shared utility source-length contract sets both the publication schema and
+Mermaid's `maxTextSize` to 200000 UTF-16 code units. Rendering therefore accepts
+the complete admitted source budget rather than Mermaid's smaller default;
+strict security, native SVG labels and the library's separate graph limits remain.
 Chart, Dashboard views and Diagram route asynchronous rendering failures through
 the existing Feedback and native Details disclosure, with the current product
 language's rendering-failure title and hint. The full library diagnostic remains

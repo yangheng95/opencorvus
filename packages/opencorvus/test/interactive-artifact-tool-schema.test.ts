@@ -59,6 +59,25 @@ describe("interactive artifact Tool schema", () => {
     )
   })
 
+  test("preserves the complete diagram source at the publication length boundary", () => {
+    const prefix = "flowchart LR\n  A[\"原件😀\"] --> B[\"交接\"]\n"
+    const source = prefix + " ".repeat(200_000 - prefix.length)
+    const input = { artifact: { schemaVersion: "1" as const, title: "Full source", content: { renderer: "diagram@1" as const, source } } }
+    const parsed = PublishInteractiveArtifactParameters.parse(input)
+    expect(parsed).toEqual(input)
+    const canonical = canonicalPublishableInteractiveArtifactFromToolPayload(parsed.artifact)
+    expect(InteractiveArtifactPayload.parse(canonical)).toEqual({ schemaVersion: "1", title: "Full source", renderer: "diagram@1", source })
+  })
+
+  test("maps a diagram beyond the publication length boundary to its precise source error", () => {
+    const result = PublishInteractiveArtifactParameters.safeParse({
+      artifact: { schemaVersion: "1", title: "Over budget", content: { renderer: "diagram@1", source: "x".repeat(200_001) } },
+    })
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ code: "too_big", maximum: 200_000, inclusive: true, path: ["artifact", "content", "source"] }),
+    )
+  })
+
   test("accepts the canonical document payload through the factored Provider projection", () => {
     const result = PublishInteractiveArtifactParameters.parse({
       artifact: {
@@ -199,13 +218,10 @@ describe("interactive artifact Tool schema", () => {
       },
     })
 
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toContainEqual({
-        path: ["artifact", "content", "source", "mime"],
-        message: "media kind must match attachment MIME",
-      })
-    }
+    expect(result.error?.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toContainEqual({
+      path: ["artifact", "content", "source", "mime"],
+      message: "media kind must match attachment MIME",
+    })
   })
 
   test("maps unknown Tool input to the strict projection error before canonical persistence", () => {
@@ -221,9 +237,8 @@ describe("interactive artifact Tool schema", () => {
       },
     })
 
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.issues.map((issue) => issue.path)).toContainEqual(["artifact"])
-    }
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ code: "unrecognized_keys", keys: ["forged"], path: ["artifact"] }),
+    ])
   })
 })
