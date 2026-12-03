@@ -2440,3 +2440,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [源 CSV 原文展开正文布局](2026-12-03-source-csv-reading-review/README.md)
 
 - [笔记本同名媒体交接与导出](2026-12-04-notebook-media-handoff/README.md)
+
+- [会话全文搜索与来源定位](2026-12-04-conversation-search-handoff/README.md)
