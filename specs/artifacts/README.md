@@ -2424,3 +2424,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [JSON 数值原文与真实任务交付证据](2026-12-03-json-number-reading/README.md)
 
 - [正式 Markdown 快照图片与真实任务证据](2026-12-03-markdown-snapshot-images/README.md)
+
+- [启动项目作用域与真实请求对照证据](2026-12-03-startup-project-scope/README.md)

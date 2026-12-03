@@ -40,8 +40,8 @@ export interface OverlaySettings {
   directory: string
   workspaceTaskID: string
   workspaceDirectory: string
-  /** Last persisted directory value; used to detect uncommitted changes and
-   *  restored on next cold start by loadSettings(). */
+  /** Last persisted directory choice; restored by default workspace resolution
+   *  when a cold start has no explicit location. */
   savedDirectory: string
   /** Preferred IDE used by the workspace launcher and file-link open actions. */
   preferredProjectEditor: ProjectEditorID
@@ -309,7 +309,9 @@ export async function loadSettings(): Promise<void> {
   const persisted = await getHostTransport().native({ kind: "settings.load" })
   if (persisted && typeof persisted === "object" && !Array.isArray(persisted)) {
     const settings = parsePersistedOverlaySettings(persisted)
-    applySettings(settings)
+    // A saved preference is not an admitted runtime Project. The ordinary
+    // location/default-directory owner selects the startup scope after hydration.
+    applySettings({ ...settings, directory: "" })
     setSavedDirectory(savedDirectoryValue(settings.directory))
     confirmedPersistedSettings = bootstrapOverlaySettings(settingsStore)
     return

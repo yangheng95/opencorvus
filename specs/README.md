@@ -5431,3 +5431,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [JSON 正式交付数值原文与精度阅读](records/2026-12/2026-12-03-json-number-reading.md)
 
 - [正式 Markdown 交付中的快照相对图片](records/2026-12/2026-12-03-markdown-snapshot-images.md)
+
+- [显式页面入口与启动项目读取作用域](records/2026-12/2026-12-03-startup-project-scope.md)

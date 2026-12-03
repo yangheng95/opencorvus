@@ -65,6 +65,12 @@ Session identity and Mission status before using the same explicit navigation
 lifecycle. A global Composer launcher records its product pillar and conversation
 target, so a refresh preserves explicit creation intent over an older saved Task.
 Startup captures the location before workspace initialization can clear it.
+Settings hydration retains the saved directory preference but starts with an
+empty runtime directory. A healthy transport cannot make reactive capability
+readers treat that preference as an already admitted Project. The ordinary
+explicit-location owner accepts its original scope; without a locator, default
+directory resolution accepts the saved choice. Hydration preserves the complete
+persisted settings receipt, including that directory and saved Task preference.
 After locale hydration, the first healthy connection restores an explicit
 location through its ordinary navigation owner before default-directory
 discovery, including a document which first started offline. A newer selection
