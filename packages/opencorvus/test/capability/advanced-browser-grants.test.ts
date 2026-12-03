@@ -28,7 +28,7 @@ test("Advanced browser responsibilities resolve exact Browser execution grants o
         })
         expect(capability.defaultMcpTools.map((entry) => entry.ref).sort()).toEqual(
           [
-            "check", "click", "diagnostics_get", "hover", "navigate", "observe", "press_key",
+            "check", "click", "diagnostics_get", "get_text", "hover", "navigate", "observe", "press_key",
             "screenshot", "scroll", "select_option", "session_create", "session_destroy", "type",
             "uncheck", "viewport_set", "wait_for_load", "wait_for_selector",
           ].map((name) => `default/mcp/browser/tool/${name}`),

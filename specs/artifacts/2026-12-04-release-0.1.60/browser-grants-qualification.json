@@ -1,0 +1,62 @@
+{
+  "baselineSource": "21bc41aed905f3069bf145ddcfdc45f7cf273739",
+  "baselineRunID": 47169977235,
+  "baselineLinuxJobID": 144484988038,
+  "completedBackendFiles": 867,
+  "failedFiles": [
+    {
+      "index": 348,
+      "file": "test/package-tool-rpc-lifetime.test.ts",
+      "exitCode": 1,
+      "seconds": 122.16
+    },
+    {
+      "index": 706,
+      "file": "test/capability/advanced-browser-grants.test.ts",
+      "exitCode": 1,
+      "seconds": 1.27
+    }
+  ],
+  "currentBrowserManifest": "packages/opencorvus/src/expert-squad/builtin/advanced/expert-squad.jsonc @ 2026.12.02.1",
+  "declaredTool": "default/mcp/browser/tool/get_text",
+  "rootCause": "The positive exact-grant test retained the pre-get_text 17-tool expectation; current declaration and production worker projection correctly include the published tool.",
+  "change": "Update this independent expected list to all 18 declared tools. All five existing roles and their exact harness mapping remain checked; no production authorization or UI change.",
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/capability/advanced-browser-grants.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 9.966,
+      "log": "browser-grants-before.log",
+      "summaries": [
+        " 0 pass",
+        " 1 fail",
+        " 1 expect() calls",
+        "[1/1] DONE test/capability/advanced-browser-grants.test.ts exit=1 duration=9.50s"
+      ]
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/run-tests.ts",
+        "test/capability/advanced-browser-grants.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 10.002,
+      "log": "browser-grants-after.log",
+      "summaries": [
+        " 1 pass",
+        " 0 fail",
+        " 10 expect() calls",
+        "[1/1] DONE test/capability/advanced-browser-grants.test.ts exit=0 duration=9.47s"
+      ]
+    }
+  ],
+  "afterAssertions": 10,
+  "scope": "Backend declaration/projection/harness contract, not browser UI automation or a substitute for complete hosted CI."
+}
