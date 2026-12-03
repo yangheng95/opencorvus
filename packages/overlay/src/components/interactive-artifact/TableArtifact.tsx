@@ -11,7 +11,7 @@ import {
 } from "@tanstack/solid-table"
 import { For, Show, createEffect, createMemo, on } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import type { ArtifactExport } from "../../services/artifact-export"
+import { artifactExportFilenames, artifactExports, artifactFilename, artifactTableCSV, type ArtifactExport } from "../../services/artifact-export"
 import {
   compareArtifactTableBooleans,
   compareArtifactTableDates,
@@ -36,18 +36,6 @@ type TableArtifactProps = {
 }
 
 export function TableArtifact(props: TableArtifactProps) {
-  return (
-    <Show when={props.embedded} fallback={
-      <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Table" exportFiles={props.exportFiles}>
-        <TableBody payload={props.payload} stateKey={props.stateKey} compareCells={props.compareCells} />
-      </ArtifactFrame>
-    }>
-      <TableBody payload={props.payload} stateKey={props.stateKey} compareCells={props.compareCells} />
-    </Show>
-  )
-}
-
-function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "compareCells">) {
   const display = () => conversationArtifactDisplayState(props.stateKey)
   const filter = () => display()?.query ?? ""
   const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
@@ -125,7 +113,23 @@ function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "com
     table.setPageIndex(previous ? 0 : Math.min(pagination().pageIndex, Math.max(0, table.getPageCount() - 1)))
   }))
 
-  return (
+  const hasView = () => !!filter().trim() || sorting().length > 0
+  const files = (): ArtifactExport[] => {
+    const original = props.exportFiles ? props.exportFiles() : artifactExports(props.payload)
+    if (!hasView()) return original
+    const exports: ArtifactExport[] = [
+      ...original,
+      {
+        filename: `${artifactFilename(props.payload.title)} - ${t("artifact.table.current_results")}.csv`,
+        mime: "text/csv;charset=utf-8",
+        text: artifactTableCSV(props.payload, table.getPrePaginationRowModel().rows.map((row) => row.original)),
+      },
+    ]
+    const filenames = artifactExportFilenames(exports.map((file) => file.filename))
+    return exports.map((file, index) => ({ ...file, filename: filenames[index]! }))
+  }
+
+  const body = (
     <>
       <div class="msg-artifact-table__toolbar">
         <SearchField
@@ -141,8 +145,10 @@ function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "com
             total: props.payload.rows.length,
           })}
         </span>
-        <Show when={filter().trim() || sorting().length > 0}>
-          <p class="msg-artifact-table__download-note">{t("artifact.table.download_scope")}</p>
+        <Show when={hasView()}>
+          <p class="msg-artifact-table__download-note">
+            {t(props.embedded ? "artifact.table.download_scope" : "artifact.table.view_download_scope")}
+          </p>
         </Show>
       </div>
       <div class="msg-artifact-table__scroll">
@@ -231,5 +237,15 @@ function TableBody(props: Pick<TableArtifactProps, "payload" | "stateKey" | "com
         </Button>
       </div>
     </>
+  )
+
+  return (
+    <Show when={props.embedded} fallback={
+      <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Table" exportFiles={files}>
+        {body}
+      </ArtifactFrame>
+    }>
+      {body}
+    </Show>
   )
 }

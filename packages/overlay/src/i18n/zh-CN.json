@@ -3234,6 +3234,8 @@
   "artifact.table.no": "否",
   "artifact.table.rows": "显示 {{visible}} / {{total}} 行",
   "artifact.table.download_scope": "下载保留完整表格和原始行序。",
+  "artifact.table.current_results": "当前结果",
+  "artifact.table.view_download_scope": "原始下载保留完整表格和原始行序；“当前结果”包含全部匹配行并保留当前排序。",
   "artifact.table.empty": "没有匹配的行。",
   "artifact.table.previous": "上一页",
   "artifact.table.next": "下一页",

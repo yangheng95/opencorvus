@@ -111,6 +111,16 @@ export function artifactCSV(rows: unknown[][]): string {
     .join("\r\n")
 }
 
+export function artifactTableCSV(
+  payload: Extract<InteractiveArtifactPayload, { renderer: "table@1" }>,
+  rows = payload.rows,
+): string {
+  return artifactCSV([
+    payload.columns.map((column) => column.label),
+    ...rows.map((row) => payload.columns.map((column) => row[column.id])),
+  ])
+}
+
 export const CODE_EXTENSIONS = {
   plaintext: "txt",
   css: "css",
@@ -187,10 +197,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
     case "terminal@1":
       return text("txt", stripAnsi(payload.output))
     case "table@1":
-      return csv([
-        payload.columns.map((column) => column.label),
-        ...payload.rows.map((row) => payload.columns.map((column) => row[column.id])),
-      ])
+      return text("csv", () => artifactTableCSV(payload), "text/csv;charset=utf-8")
     case "candlestick@1":
       return csv([
         ["time", "open", "high", "low", "close", "volume"],

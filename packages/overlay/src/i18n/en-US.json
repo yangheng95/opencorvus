@@ -3235,6 +3235,8 @@
   "artifact.table.no": "No",
   "artifact.table.rows": "{{visible}} of {{total}} rows",
   "artifact.table.download_scope": "Downloads include the full table in its original row order.",
+  "artifact.table.current_results": "Current results",
+  "artifact.table.view_download_scope": "The original download preserves the full table and original row order; “Current results” includes all matching rows in the current sort order.",
   "artifact.table.empty": "No matching rows.",
   "artifact.table.previous": "Previous",
   "artifact.table.next": "Next",
