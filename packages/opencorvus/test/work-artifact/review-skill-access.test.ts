@@ -82,6 +82,18 @@ test.each(["parent", "review"] as const)(
           lines: 5,
         })
         expect(security.metadata.totalLines).toBeGreaterThanOrEqual(5)
+        const document = await loader.execute(
+          { name: "work-artifacts", file: "references/office-document.md" },
+          context,
+        )
+        expect(document.metadata).toMatchObject({
+          name: "work-artifacts",
+          file: "references/office-document.md",
+          agent: "work",
+          scope: "session",
+        })
+        expect(document.output).toContain("Size columns for the actual header words as well as their values.")
+        expect(document.output).toContain("Use concise, clear headings or redistribute the existing column widths.")
         expect(
           WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS.map((id) => CapabilityRules.evaluate(id, "*", permission).action),
         ).toEqual(WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS.map(() => (role === "review" ? "deny" : "allow")))

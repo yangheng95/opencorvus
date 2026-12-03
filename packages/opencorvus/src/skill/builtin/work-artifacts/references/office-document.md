@@ -28,6 +28,14 @@ the item and completion columns. The overall table fits the available page width
 the native grid distributes that width. Omit the field for native equal columns.
 Inspect returns actual `columnWidthsTwips`; retain original text while revising a
 complete plan and review every rendered page for wrapping and pagination.
+Size columns for the actual header words as well as their values.
+When translating a document, reassess the complete grid for the target
+language; a narrow numeric column also has to fit its translated heading.
+Use concise, clear headings or redistribute the existing column widths.
+Keep source values, technical identifiers and decimal precision intact.
+Review headers and cell text at a readable scale in the rendered pages.
+If ordinary header words split into fragments, revise the complete plan
+with suitable headings and widths, then inspect and review the new source.
 The first row repeats as a header and individual rows stay together across
 pages. Tables can continue across pages; inspect every fresh page and confirm
 all rows, repeated headers and final content remain readable.

@@ -5463,3 +5463,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [三维展示模型的制作、查看与原件交接](records/2026-12/2026-12-04-model3d-delivery.md)
 
 - [外部几何GLB的导入与离线交接](records/2026-12/2026-12-04-glb-resource-boundary.md)
+
+- [上传Word后的英文修订与完整交接](records/2026-12/2026-12-04-docx-english-revision.md)
