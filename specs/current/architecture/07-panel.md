@@ -1881,6 +1881,11 @@ Code frames. Actions become available with that handle and retire with its
 cleanup; no separate query or navigation state is introduced. Local editable
 copies continue exporting their current source without changing the original
 publication or project file.
+The shared editor reveals a focused native navigation-panel control through
+its scrolling ancestors, so Find and Go to line remain visible inside source
+snapshot dialogs as well as expanded readers. The library retains panel creation,
+query and cursor ownership; the focus listener belongs to the mounted editor
+and retires with it.
 Code, Notebook and Diff artifacts resolve editor grammar from the declared
 language through the shared code-extension mapping. An authored Code filename
 remains the displayed and exported file identity; it cannot override that grammar,
@@ -6469,12 +6474,24 @@ Document links and lazy images share one immutable URI resolver: the document's
 parent path, accepted snapshot identity and resource tree select a complete
 resource reference, with one URI decoding pass. File navigation opens the
 existing source-snapshot Dialog; within it, links update the existing resource
-selection and optional section intent. All content reads retain the accepted
+selection and one canonical file-location intent with its reveal revision.
+All content reads retain the accepted
 API authority and project directory. A missing or invalid resource reports its
 error beside the available resource picker. Markdown section intents use the
 same rendered-heading reveal and localized missing-section feedback, moving
 focus once per successful intent. Manual resource selection clears that intent.
 These links use immutable resources and their original-byte exports.
+Source citations split their encoded path and location with the shared
+file-reference grammar before that URI resolution. Both `path#L15-L18` and
+`path:65:1` supply the existing canonical inclusive range and optional column.
+An explicit source range on readable text uses the same read-only CodeArtifact,
+including when the file's normal presentation is a table, tree or document.
+CodeArtifact forwards the range and reveal revision to the existing CodeEditor
+layout, cursor, highlight and focus owner. Repeating an explicit citation creates
+a new reveal revision; manual selection returns to the file's normal renderer.
+Markdown sections retain their existing document-heading reveal. Image readers
+keep their URI fragment semantics independently of file-citation parsing.
+
 
 
 The project delivery inventory closes its Popover when opening a preview. Its

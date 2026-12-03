@@ -12,21 +12,32 @@ import {
 const resource = JSON.stringify(["artifact-reader", "resource", "task-sales", "snapshot-east/csv"])
 const publication = JSON.stringify(["artifact-reader", "interactive", "session-files", "artifact-files"])
 
-test("snapshot navigation keeps its resource and section in the existing presentation record", () => {
+test("snapshot navigation keeps its resource and location in the existing presentation record", () => {
   loadConversationUiStateForSource({ kind: "task", id: "snapshot-document-navigation" }, { revision: 121 })
   const browser = JSON.stringify(["artifact-browser", "task-delivery", "snapshot-delivery"])
   setConversationArtifactDisplayState(browser, {
-    query: "", selectedResourceKey: "appendix", selectedResourceSection: { fragment: "补货口径" },
+    query: "", selectedResourceKey: "appendix", selectedResourceReveal: { location: { markdownSection: "补货口径" }, revision: 1 },
   })
   setConversationArtifactDisplayState(browser, { query: "计算" })
   expect(conversationArtifactDisplayState(browser)).toEqual({
-    query: "计算", selectedResourceKey: "appendix", selectedResourceSection: { fragment: "补货口径" },
+    query: "计算", selectedResourceKey: "appendix", selectedResourceReveal: { location: { markdownSection: "补货口径" }, revision: 1 },
   })
   setConversationArtifactDisplayState(browser, {
-    query: "", selectedResourceKey: "report", selectedResourceSection: { fragment: "补货汇总" },
+    query: "", selectedResourceKey: "report", selectedResourceReveal: { location: { markdownSection: "补货汇总" }, revision: 2 },
   })
   expect(conversationArtifactDisplayState(browser)).toEqual({
-    query: "", selectedResourceKey: "report", selectedResourceSection: { fragment: "补货汇总" },
+    query: "", selectedResourceKey: "report", selectedResourceReveal: { location: { markdownSection: "补货汇总" }, revision: 2 },
+  })
+  setConversationArtifactDisplayState(browser, {
+    selectedResourceKey: "source", selectedResourceReveal: {
+      location: { startLine: 65, endLine: 65, startColumn: 1 }, revision: 3,
+    },
+  })
+  setConversationArtifactDisplayState(browser, { query: "汇总" })
+  expect(conversationArtifactDisplayState(browser)).toEqual({
+    query: "汇总", selectedResourceKey: "source", selectedResourceReveal: {
+      location: { startLine: 65, endLine: 65, startColumn: 1 }, revision: 3,
+    },
   })
 })
 

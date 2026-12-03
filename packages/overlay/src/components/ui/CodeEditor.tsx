@@ -121,7 +121,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     const range = local.lineRange
     const target = resolveRevealTarget(editor.state.doc.lines, range)
     // Explicit file opens share the same layout and keyboard handoff whether
-    // or not they carry a citation. Artifact mounts have no reveal revision.
+    // or not they carry a citation. Unranged artifact mounts have no reveal revision.
     // Retained views keep the request unsettled until their Dock is visible.
     if (
       (range || local.revealRevision !== undefined) &&
@@ -213,6 +213,14 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       ],
     })
     const editor = view
+    const revealPanelFocus = (event: FocusEvent) => {
+      const target = event.target
+      if (!(target instanceof HTMLElement)) return
+      if (target.closest(".cm-panels")?.closest(".cm-editor") !== editor.dom) return
+      target.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }
+    editor.dom.addEventListener("focusin", revealPanelFocus)
+    onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
     local.onNavigationReady?.({
       find: () => {
         if (view === editor) openSearchPanel(editor)

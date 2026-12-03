@@ -43,12 +43,12 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
 import { loadArtifactDocumentImage } from "../services/artifact-document-images"
-import { resolveArtifactDocumentReference } from "../services/artifact-document-reference"
+import { resolveArtifactDocumentFileLink } from "../services/artifact-document-reference"
 import { closeArtifactWorkspace } from "../utils/top-layer"
 import type { MarkdownFileLinkHandler } from "./TextPart"
 import type { MarkdownImageReader } from "./MarkdownDocumentImages"
 import { isZipArchive } from "../services/zip-archive"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../store/conversation-ui"
+import { conversationArtifactDisplayState, setConversationArtifactDisplayState, type ConversationArtifactDisplayState } from "../store/conversation-ui"
 import { ZipPreview, type ZipPreviewSource } from "./ZipPreview"
 
 // Loaded with the artifact the inspector is actually opening; keeping these
@@ -242,7 +242,7 @@ type ArtifactContentViewProps = {
   scope: ArtifactReadScope
   insideSnapshot?: boolean
   onDocumentLink?: (intent: DocumentLinkIntent) => void
-  section?: { fragment: string }
+  reveal?: ConversationArtifactDisplayState["selectedResourceReveal"]
 }
 
 function ArtifactContentView(props: ArtifactContentViewProps) {
@@ -285,14 +285,20 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     "artifact-reader", "resource", props.taskID,
     artifactReadLocatorKey(props.content.locator as CanonicalArtifactReadLocator),
   ])
+  const sourceRange = createMemo(() => {
+    const location = props.reveal?.location
+    return location && "startLine" in location ? location : undefined
+  })
   const compareCells = createMemo(() => delimitedCellComparator(localeTag()))
   const textTable = createMemo(() => {
+    if (sourceRange()) return undefined
     const format = delimitedTextFormat(props.content.mediaType)
     return format && props.content.text !== undefined
       ? delimitedArtifactTable(props.title, props.content.text, format, (position) => t("artifact.table.column", { position }))
       : undefined
   })
   const jsonTree = createMemo(() => {
+    if (sourceRange()) return undefined
     if (props.content.mediaType !== "application/json" || props.content.text === undefined) return undefined
     return jsonArtifactTree(props.title, props.content.text)
   })
@@ -305,7 +311,8 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     const source = locator.ref
     return { read: (reference, signal) => loadArtifactDocumentImage({ ...scope, taskID, source, reference, signal }) }
   })
-  const language = createMemo(() => codeLanguage(props.content.mediaType))
+  const language = createMemo(() => codeLanguage(props.content.mediaType) ??
+    (sourceRange() && props.content.text !== undefined ? "plaintext" : undefined))
   const objectURL = useObjectURL(() => props.content)
   const filename = () => props.content.filename ?? props.title
   const zipSource = createMemo<ZipPreviewSource | undefined>(() => {
@@ -380,12 +387,13 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         <Match when={jsonTree()}>
           {(payload) => <TreeArtifact stateKey={readingStateKey()} payload={payload()} exportFiles={originalExport} />}
         </Match>
-        <Match when={props.content.mediaType === "text/markdown" && props.content.text !== undefined}>
+        <Match when={!sourceRange() && props.content.mediaType === "text/markdown" && props.content.text !== undefined}>
           <DocumentArtifact
             exportFiles={originalExport}
             images={markdownImages()}
             onFileLink={(props.content.locator as CanonicalArtifactReadLocator).source === "task_artifact_resource" ? openDocumentLink : undefined}
-            section={props.section}
+            location={props.reveal?.location}
+            revealRevision={props.reveal?.revision}
             payload={
               {
                 schemaVersion: "1",
@@ -399,6 +407,8 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         <Match when={language() && props.content.text !== undefined}>
           <CodeArtifact
             exportFiles={originalExport}
+            lineRange={sourceRange()}
+            revealRevision={props.reveal?.revision}
             payload={
               {
                 schemaVersion: "1",
@@ -532,13 +542,13 @@ function SnapshotArtifactView(props: {
   const [navigationError, setNavigationError] = createSignal<unknown>()
   function navigateDocument(intent: DocumentLinkIntent): void {
     try {
-      const target = resolveArtifactDocumentReference(intent.source, manifest(), intent.reference)
+      const target = resolveArtifactDocumentFileLink(intent.source, manifest(), intent.reference)
       const locator = { source: "task_artifact_resource" as const, ref: target.ref }
       setConversationArtifactDisplayState(stateKey(), {
         query: "",
         selectedResourceKey: artifactReadLocatorKey(locator),
-        selectedResourceSection: target.ref.media_type === "text/markdown" && target.fragment
-          ? { fragment: target.fragment.slice(1) } : undefined,
+        selectedResourceReveal: target.location
+          ? { location: target.location, revision: (display()?.selectedResourceReveal?.revision ?? 0) + 1 } : undefined,
       })
       setNavigationError(undefined)
     } catch (error) {
@@ -600,7 +610,7 @@ function SnapshotArtifactView(props: {
                 onClick={() => {
                   setNavigationError(undefined)
                   setConversationArtifactDisplayState(stateKey(), {
-                    selectedResourceKey: resourceKey(resource), selectedResourceSection: undefined,
+                    selectedResourceKey: resourceKey(resource), selectedResourceReveal: undefined,
                   })
                 }}
               >
@@ -627,7 +637,7 @@ function SnapshotArtifactView(props: {
         </Show>
         <Show when={readyResource()} keyed>
           {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} scope={resolved.request.scope} insideSnapshot
-            onDocumentLink={navigateDocument} section={display()?.selectedResourceSection} />}
+            onDocumentLink={navigateDocument} reveal={display()?.selectedResourceReveal} />}
         </Show>
       </div>
     </ArtifactFrame>

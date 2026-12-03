@@ -5,6 +5,7 @@ import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
+import type { SourceFileRange } from "@opencorvus-ai/sdk"
 
 type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
 export type ArtifactCodeLanguage = CodePayload["language"]
@@ -13,7 +14,12 @@ export function artifactCodeFilename(language: ArtifactCodeLanguage): string {
   return `artifact.${CODE_EXTENSIONS[language]}`
 }
 
-export function CodeArtifact(props: { payload: CodePayload; exportFiles?: () => ArtifactExport[] }) {
+export function CodeArtifact(props: {
+  payload: CodePayload
+  exportFiles?: () => ArtifactExport[]
+  lineRange?: SourceFileRange
+  revealRevision?: number
+}) {
   const [source, setSource] = createSignal(props.payload.source)
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
@@ -57,6 +63,8 @@ export function CodeArtifact(props: { payload: CodePayload; exportFiles?: () => 
         path={artifactCodeFilename(props.payload.language)}
         ariaLabel={props.payload.title}
         readOnly={!props.payload.editable}
+        lineRange={props.lineRange}
+        revealRevision={props.revealRevision}
         onValueChange={setSource}
         onNavigationReady={setNavigation}
       />

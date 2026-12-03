@@ -6,6 +6,7 @@ import type { ArtifactExport } from "../../services/artifact-export"
 import { StaticTextPart, type MarkdownFileLinkHandler, type MarkdownRenderedHandler } from "../TextPart"
 import type { MarkdownImageReader } from "../MarkdownDocumentImages"
 import { ArtifactFrame } from "./ArtifactFrame"
+import type { FileRevealLocation } from "../../utils/file-reference"
 
 type DocumentPayload = Extract<InteractiveArtifactPayload, { renderer: "document@1" }>
 
@@ -14,16 +15,19 @@ export function DocumentArtifact(props: {
   exportFiles?: () => ArtifactExport[]
   images?: MarkdownImageReader
   onFileLink?: MarkdownFileLinkHandler
-  section?: { fragment: string }
+  location?: FileRevealLocation
+  revealRevision?: number
 }) {
   const [missingSection, setMissingSection] = createSignal(false)
   const revealSection = createMemo<MarkdownRenderedHandler>(() => {
-    const section = props.section
+    const location = props.location
+    const fragment = location && "markdownSection" in location ? location.markdownSection : undefined
+    void props.revealRevision
     let consumed = false
     setMissingSection(false)
     return (reveal) => {
-      if (!section || consumed) return
-      const result = reveal(section.fragment, true)
+      if (!fragment || consumed) return
+      const result = reveal(fragment, true)
       setMissingSection(result === "missing")
       consumed = result === "found"
     }

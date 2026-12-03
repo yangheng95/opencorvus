@@ -3,6 +3,7 @@ import { createStore, reconcile } from "solid-js/store"
 import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
+import type { FileRevealLocation } from "../utils/file-reference"
 
 export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
 export type ToolPayloadDisplayState = {
@@ -22,7 +23,7 @@ export type ConversationArtifactDisplayState = {
   openArtifactID?: string
   query?: string
   selectedResourceKey?: string
-  selectedResourceSection?: { fragment: string }
+  selectedResourceReveal?: { location: FileRevealLocation; revision: number }
   tableSorting?: { id: string; desc: boolean }[]
   tablePageIndex?: number
   dashboardFilters?: Record<string, string | number | boolean | null | undefined>

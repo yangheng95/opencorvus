@@ -2428,3 +2428,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [启动项目作用域与真实请求对照证据](2026-12-03-startup-project-scope/README.md)
 
 - [正式 Markdown 快照内文件导航与真实任务证据](2026-12-03-snapshot-document-links/README.md)
+
+- [正式源码快照位置引用与真实任务证据](2026-12-03-snapshot-code-locations/README.md)
