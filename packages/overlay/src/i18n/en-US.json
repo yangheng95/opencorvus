@@ -3283,7 +3283,7 @@
   "artifact.diagram.fit_view": "Fit to view",
   "artifact.spreadsheet.fit_columns": "Fit columns to content",
   "artifact.spreadsheet.export_too_large": "The used range of worksheet “{{name}}” has {{cells}} cells, exceeding the export limit of {{limit}}. Clear distant cells or reduce the range, then export again.",
-  "artifact.spreadsheet.local_edits": "Edits stay in this view. Before leaving or collapsing it, download the edited sheets as CSV. CSV keeps cell values, not formulas or formatting.",
+  "artifact.spreadsheet.local_edits": "Download the edited sheets as CSV to save your local edits. CSV keeps cell values, not formulas or formatting.",
   "artifact.timeline.fit": "Fit all",
   "artifact.map.canvas": "Map: {{title}}",
   "artifact.map.point": "Map point",

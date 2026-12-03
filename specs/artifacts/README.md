@@ -2432,3 +2432,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [正式源码快照位置引用与真实任务证据](2026-12-03-snapshot-code-locations/README.md)
 
 - [代码作品草稿保留与真实程序消费证据](2026-12-03-code-edit-handoff/README.md)
+
+- [可编辑表格导航后恢复与真实导出](2026-12-03-spreadsheet-edit-handoff/README.md)

@@ -93,3 +93,5 @@
 - [正式源码快照的位置引用与导航面板](2026-12-03-snapshot-code-locations.md)
 
 - [代码作品本地编辑与真实文件交付](2026-12-03-code-edit-handoff.md)
+
+- [可编辑表格公式、状态与导出调查](2026-12-03-spreadsheet-edit-handoff.md)

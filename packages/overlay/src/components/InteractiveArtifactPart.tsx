@@ -180,7 +180,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 />
               </Match>
               <Match when={record().payload.renderer === "spreadsheet@1"}>
-                <SpreadsheetArtifact payload={record().payload as SpreadsheetPayload} />
+                <SpreadsheetArtifact stateKey={readingStateKey()} payload={record().payload as SpreadsheetPayload} />
               </Match>
               <Match when={record().payload.renderer === "dashboard@1"}>
                 <DashboardArtifact stateKey={readingStateKey()} payload={record().payload as DashboardPayload} />

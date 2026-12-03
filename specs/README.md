@@ -5439,3 +5439,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [正式源码快照的位置引用与导航面板](records/2026-12/2026-12-03-snapshot-code-locations.md)
 
 - [代码作品本地编辑与真实文件交付](records/2026-12/2026-12-03-code-edit-handoff.md)
+
+- [可编辑表格公式、状态与导出调查](records/2026-12/2026-12-03-spreadsheet-edit-handoff.md)

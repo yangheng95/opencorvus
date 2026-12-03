@@ -44,6 +44,7 @@ const [store, setStore] = createStore({
   conversations: {} as Record<string, ConversationUiState | undefined>,
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
   artifactCodeDrafts: {} as Record<string, string>,
+  artifactSpreadsheetDrafts: {} as Record<string, string>,
 })
 
 export { store as conversationUiStore }
@@ -80,6 +81,16 @@ export function setArtifactCodeSource(id: string, original: string, value: strin
     ? Object.fromEntries(Object.entries(store.artifactCodeDrafts).filter(([entry]) => entry !== key))
     : remember(store.artifactCodeDrafts, key, value)
   setStore("artifactCodeDrafts", reconcile(next, { merge: false }))
+}
+
+/** A retired spreadsheet retains its complete workbook until its reader returns. */
+export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority): string | undefined {
+  return store.artifactSpreadsheetDrafts[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactSpreadsheetDrafts", reconcile(remember(store.artifactSpreadsheetDrafts, key, snapshot), { merge: false }))
 }
 
 function isStorageAvailable(): boolean {

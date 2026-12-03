@@ -6417,8 +6417,14 @@ including independent Project Deliveries readers. The original publication
 remains immutable; the editor, modified status, Copy and Download consume the
 same local source. Restoring the published content releases its draft. Drafts
 remain memory-only and can retire on cache eviction or page reload; Copy and
-Download provide explicit saving. Other renderer-local choices retain their
-existing lifetimes.
+Download provide explicit saving. Editable Spreadsheet readers use the same
+UI store's separate bounded set of 200 retired workbook snapshots, keyed by
+canonical reader identity and API authority revision. Before disposing the
+mounted Univer instance, the reader retains its complete public `save()` data
+as JSON; its next mount creates a workbook from those values, formulas, formats
+and sheet definitions. Active editing remains in Univer; this is memory-only
+retirement state, released on eviction or page reload. Other renderer-local
+choices retain their existing lifetimes.
 
 Native Tree query uses the existing artifact presentation record, and each
 branch uses the existing bounded disclosure record under its artifact/node
@@ -6618,11 +6624,11 @@ This reads the retained view state; native Table exports and original CSV
 file exports retain their existing complete-data sources and bytes.
 Authored labels and exported payload values retain their original identities.
 
-Editable Code presents this local lifetime beside the editor, asks the operator
-to copy or download before leaving, and derives a modified marker from its one
-current source against the published payload. It does not write a durable draft
-or mutate the original publication. Copy/download continue to export the current
-mounted source; recreating the renderer restores the published content.
+Editable Code asks the operator to copy or download to save local edits and
+derives a modified marker from its one current source against the published
+payload. The bounded canonical source owner above retains edits across renderer
+recreation. It does not write a durable draft or mutate the original publication.
+Copy/download continue to export that current source.
 
 Spreadsheet passes its canonical payload identity to the shared Frame while its
 custom export accessor continues to read the currently mounted workbook. Cell
@@ -6649,12 +6655,14 @@ source, authority or selection changes retire it. Displaying feedback never
 evaluates an export supplier. Spreadsheet published and mounted exports share
 one size guard and structured SpreadsheetExportLimitError, preserving the
 worksheet identity and actual used cell count for localized recovery guidance.
-Editable spreadsheets show a current-language note before editing: changes live
-only in the current view, and edited sheets must be downloaded before leaving or
-collapsing it. CSV exports preserve cell values rather than workbook formulas or
+Editable spreadsheets show a current-language note before editing: edited sheets
+must be downloaded to save local changes. CSV exports preserve cell values rather than workbook formulas or
 formatting. A local column layout gives the note its natural height and the same
 mounted workbook the remaining expanded-window space. This guidance does not add a
-durable draft, a dirty-state owner or a navigation prompt.
+durable draft, a dirty-state owner or a navigation prompt. Retired editable
+workbooks use the bounded snapshot owner above; returning creates a fresh Univer
+instance from the complete snapshot. Undo history, active sheet and cursor are
+instance-local; simultaneous editing in separate views does not merge changes.
 The installed Univer locale packages own sheet-tab, Sidebar and notification
 accessibility names. Their four mounted components redraw from the same locale
 service with the existing disposable update binder. Sidebar projection includes
@@ -7210,7 +7218,8 @@ field of view, then jumps to those goals, so user zoom is reset with direction.
 JavaScript Object Notation (JSON) glTF models may contain only embedded
 `data:` resources, so model buffers, images, and extension data cannot create
 an indirect network path.
-Spreadsheet edits are renderer-local and do not mutate the durable workbook.
+Spreadsheet edits and their bounded retired-reader snapshots are local to the
+current application page and do not mutate the durable workbook.
 Each Univer workbench owns one stable floating-content container. Its existing
 configuration supplies that container to context menus and their submenus,
 dialogs, dropdowns, popovers and tooltips. The owner attaches it to the containing

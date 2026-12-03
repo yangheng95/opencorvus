@@ -86,8 +86,9 @@ function spreadsheetLocale(language) {
   return language === "zh-CN" ? LocaleType.ZH_CN : LocaleType.EN_US
 }
 
-export function mountUniverSpreadsheet(host, payload, language, darkMode) {
+export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot) {
   const locale = spreadsheetLocale(language)
+  const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
   const { univer, univerAPI } = createUniver({
     locale,
     darkMode,
@@ -111,12 +112,13 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode) {
       }),
     ],
   })
-  const workbook = univerAPI.createWorkbook(workbookSnapshot(payload, locale))
+  const workbook = univerAPI.createWorkbook(data)
   if (!payload.editable) void workbook.getWorkbookPermission().setReadOnly()
   const themeService = univer.__getInjector().get(ThemeService)
   host.dataset.ready = "true"
   return {
     dispose: () => univer.dispose(),
+    snapshot: () => JSON.stringify(workbook.save()),
     setDarkMode: (enabled) => themeService.setDarkMode(enabled),
     setLocale: (language) => univerAPI.setLocale(spreadsheetLocale(language)),
     fitColumns: () => {

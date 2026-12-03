@@ -5,19 +5,30 @@ import { getLocale, t } from "../../utils/i18n"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { mountUniverSpreadsheet } from "./univer-spreadsheet-adapter"
 import { Button } from "../ui/Button"
+import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { artifactSpreadsheetSnapshot, setArtifactSpreadsheetSnapshot } from "../../store/conversation-ui"
 
 type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "spreadsheet@1" }>
 
-export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload }) {
+export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let stopThemeObserver: (() => void) | undefined
+  let draftOwner: { id: string; authority: ApiAuthority } | undefined
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
   const [error, setError] = createSignal(false)
 
   onMount(() => {
     if (!host) return
     try {
-      const mounted = mountUniverSpreadsheet(host, props.payload, getLocale(), appliedColorScheme() === "dark")
+      const owner = { id: props.stateKey, authority: captureApiAuthority() }
+      const mounted = mountUniverSpreadsheet(
+        host,
+        props.payload,
+        getLocale(),
+        appliedColorScheme() === "dark",
+        props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
+      )
+      if (props.payload.editable) draftOwner = owner
       setRuntime(mounted)
       stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
       createEffect(() => mounted.setLocale(getLocale()))
@@ -28,7 +39,13 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload }) {
 
   onCleanup(() => {
     stopThemeObserver?.()
-    runtime()?.dispose()
+    const mounted = runtime()
+    if (!mounted) return
+    try {
+      if (draftOwner) setArtifactSpreadsheetSnapshot(draftOwner.id, mounted.snapshot(), draftOwner.authority)
+    } finally {
+      mounted.dispose()
+    }
   })
 
   return (
