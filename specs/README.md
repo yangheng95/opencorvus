@@ -5455,3 +5455,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实提示音媒体与原件交接](records/2026-12/2026-12-04-audio-artifact-handoff.md)
 
 - [库存对账 Task 执行与成果交接](records/2026-12/2026-12-04-inventory-task-delivery.md)
+
+- [已完成 Task 的命名、归档与恢复](records/2026-12/2026-12-04-task-retention-handoff.md)

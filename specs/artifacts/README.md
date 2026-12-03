@@ -2448,3 +2448,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实提示音媒体与原件交接](2026-12-04-audio-artifact-handoff/README.md)
 
 - [库存对账 Task 与正式资源交付](2026-12-04-inventory-task-delivery/README.md)
+
+- [已完成 Task 的命名、归档与恢复](2026-12-04-task-retention-handoff/README.md)
