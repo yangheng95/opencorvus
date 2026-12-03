@@ -138,7 +138,9 @@ export const InteractiveArtifactCandlestickPoint = z
 
 export const InteractiveArtifactCandlestick = InteractiveArtifactBase.extend({
   renderer: z.literal("candlestick@1"),
-  series: InteractiveArtifactCandlestickPoint.array().min(1).max(20_000),
+  series: InteractiveArtifactCandlestickPoint.array().min(1).max(20_000).describe(
+    "Intervals may arrive in any order, but each time must be distinct. The chart renders chronologically; copying and CSV export preserve source order.",
+  ),
 }).strict()
 
 export const InteractiveArtifactMedia = InteractiveArtifactBase.extend({

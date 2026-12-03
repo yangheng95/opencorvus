@@ -3301,6 +3301,7 @@
   "artifact.candlestick.low": "Low",
   "artifact.candlestick.close": "Close",
   "artifact.candlestick.not_provided": "Not provided",
+  "artifact.candlestick.duplicate_time": "Source rows {{first}} and {{second}} share the same time ({{time}}) and cannot be plotted as separate intervals. Download the complete source to review it; use a table to retain independent observations.",
   "artifact.timeline.zoom_in": "Zoom in",
   "artifact.timeline.zoom_out": "Zoom out",
   "artifact.timeline.keyboard_hint": "Focus the timeline. Use Left/Right to select points and ranges in time order, or Home/End for the first/last event.",

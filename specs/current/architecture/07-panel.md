@@ -7042,6 +7042,16 @@ subtree; Kobalte retains modal exclusion, focus and placement/collision behavior
 Explicit native media fullscreen keeps its existing ownership when no enclosing
 dialog or artifact popover owns the trigger.
 
+Candlestick intervals retain their authored sequence and values in persistence,
+copying and CSV export. One shared pure time projection supplies chronological
+points to the native chart, both price and volume panes, crosshair lookup and
+latest-record readout. Each time represents one interval: new publication of
+duplicate times returns `InteractiveArtifactCandlestickTimeConflictError` with
+the actual time and original one-based row pair. Existing records remain
+readable; a conflicting source displays a localized explanation within its
+original artifact frame, whose complete source downloads remain available.
+The renderer does not merge observations or invent replacement timestamps.
+
 Candlestick price presentation derives its native tick denominator from all
 authored open/high/low/close decimal values, including exponent notation, within
 JavaScript's finite denominator range, using decimal exponent parsing. One native

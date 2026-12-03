@@ -9,7 +9,8 @@ import {
   type MouseEventParams,
   type UTCTimestamp,
 } from "lightweight-charts"
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
 import { artifactCandlestickVolumeData, createArtifactCandlestickPresentation } from "../../services/artifact-candlestick"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme, themeColor } from "../../services/theme"
@@ -21,15 +22,41 @@ type CandlestickPayload = Extract<InteractiveArtifactPayload, { renderer: "candl
 const MAX_CANDLE_BAR_SPACING = 32
 
 export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
+  const projection = createMemo(() => projectCandlestickSeries(props.payload.series))
+  const series = () => {
+    const current = projection()
+    return current.kind === "series" ? current.series : undefined
+  }
+  const conflictMessage = () => {
+    const current = projection()
+    if (current.kind === "series") return ""
+    const numbers = new Intl.NumberFormat(localeTag())
+    const presentation = createArtifactCandlestickPresentation(props.payload.series, localeTag())
+    return t("artifact.candlestick.duplicate_time", {
+      first: numbers.format(current.rows[0]),
+      second: numbers.format(current.rows[1]),
+      time: presentation.formatTime(current.time),
+    })
+  }
+  return (
+    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Candlestick">
+      <Show when={series()} fallback={<div class="msg-artifact-state msg-tool-error" role="alert">{conflictMessage()}</div>}>
+        {(points) => <CandlestickChart series={points()} height={props.payload.presentation?.height ?? 320} />}
+      </Show>
+    </ArtifactFrame>
+  )
+}
+
+function CandlestickChart(props: { series: CandlestickPayload["series"]; height: number }) {
   let container!: HTMLDivElement
   let currentChart: IChartApi | undefined
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
-  const presentation = createMemo(() => createArtifactCandlestickPresentation(props.payload.series, localeTag()))
-  const pointsByTime = createMemo(() => new Map(props.payload.series.map((point) => [point.time, point])))
+  const presentation = createMemo(() => createArtifactCandlestickPresentation(props.series, localeTag()))
+  const pointsByTime = createMemo(() => new Map(props.series.map((point) => [point.time, point])))
   const [crosshairTime, setCrosshairTime] = createSignal<number>()
   const currentPoint = () => crosshairTime() === undefined
-    ? props.payload.series.at(-1)!
+    ? props.series.at(-1)!
     : pointsByTime().get(crosshairTime()!)!
   createEffect(() => {
     const next = presentation()
@@ -96,7 +123,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
     currentChart = chart
     currentCandles = candles
     candles.setData(
-      props.payload.series.map((point) => ({
+      props.series.map((point) => ({
         time: point.time as UTCTimestamp,
         open: point.open,
         high: point.high,
@@ -111,7 +138,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
         : undefined)
     }
     chart.subscribeCrosshairMove(readCrosshair)
-    const volume = props.payload.series.some((point) => point.volume !== undefined)
+    const volume = props.series.some((point) => point.volume !== undefined)
       ? chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, title: t("artifact.candlestick.volume") }, 1)
       : undefined
     if (volume) {
@@ -119,7 +146,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
       candles.getPane().setStretchFactor(4)
       volume.getPane().setStretchFactor(1)
       volume.setData(
-        artifactCandlestickVolumeData(props.payload.series, { up: initial.upVolumeColor, down: initial.downVolumeColor }),
+        artifactCandlestickVolumeData(props.series, { up: initial.upVolumeColor, down: initial.downVolumeColor }),
       )
     }
     const stopThemeObserver = observeAppliedTheme(() => {
@@ -144,7 +171,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
         wickDownColor: next.downColor,
       })
       volume?.setData(
-        artifactCandlestickVolumeData(props.payload.series, { up: next.upVolumeColor, down: next.downVolumeColor }),
+        artifactCandlestickVolumeData(props.series, { up: next.upVolumeColor, down: next.downVolumeColor }),
       )
     })
     let fitPending = true
@@ -175,7 +202,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
   })
 
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Candlestick">
+    <>
       <div class="msg-artifact-candlestick__readout">
         <div class="msg-artifact-candlestick__record">
           <span>{t(crosshairTime() === undefined ? "artifact.candlestick.latest" : "artifact.candlestick.crosshair")}</span>
@@ -195,8 +222,8 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
         class="msg-artifact-chart"
         ref={container}
         data-chart="candlestick"
-        style={{ height: `calc(${props.payload.presentation?.height ?? 320}px * var(--ui-scale))` }}
+        style={{ height: `calc(${props.height}px * var(--ui-scale))` }}
       />
-    </ArtifactFrame>
+    </>
   )
 }

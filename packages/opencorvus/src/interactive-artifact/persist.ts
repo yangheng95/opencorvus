@@ -13,6 +13,7 @@ import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database, and, eq, sql } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
 import { createHash } from "node:crypto"
 import z from "zod"
 import {
@@ -35,6 +36,15 @@ export const InteractiveArtifactCorruptionError = NamedError.create(
   z.object({
     message: z.string(),
     artifactID: z.string(),
+  }),
+)
+
+export const InteractiveArtifactCandlestickTimeConflictError = NamedError.create(
+  "InteractiveArtifactCandlestickTimeConflictError",
+  z.object({
+    message: z.string(),
+    time: z.number().int().positive(),
+    rows: z.tuple([z.number().int().positive(), z.number().int().positive()]),
   }),
 )
 
@@ -109,6 +119,16 @@ export async function publishInteractiveArtifact(input: {
   payload: unknown
 }): Promise<InteractiveArtifactRecord> {
   const payload = InteractiveArtifactPayload.parse(input.payload)
+  if (payload.renderer === "candlestick@1") {
+    const projection = projectCandlestickSeries(payload.series)
+    if (projection.kind === "duplicate-time") {
+      throw new InteractiveArtifactCandlestickTimeConflictError({
+        message: `Candlestick rows ${projection.rows.join(" and ")} share time ${projection.time}. Each time can represent only one interval; use a table to preserve separate same-time observations without merging or changing timestamps.`,
+        time: projection.time,
+        rows: projection.rows,
+      })
+    }
+  }
   if (
     payload.renderer === "mcp-app@1" &&
     createHash("sha256").update(payload.resource.html).digest("hex") !== payload.resource.sha
