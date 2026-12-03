@@ -1,0 +1,14 @@
+{
+  "source": "21bc41aed905f3069bf145ddcfdc45f7cf273739",
+  "runID": 47169977235,
+  "createdAt": "2026-12-03T18:06:18Z",
+  "event": "workflow_dispatch",
+  "workflow": ".github/workflows/test.yml",
+  "testFiles": "",
+  "scope": "complete suite, isolated existing manual concurrency",
+  "dispatchResponse": {
+    "workflow_run_id": 47169977235,
+    "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/47169977235",
+    "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/47169977235"
+  }
+}

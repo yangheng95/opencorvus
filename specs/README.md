@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [0.1.60：完整三平台 CI 与发布](records/2026-12/2026-12-04-release-0.1.60.md)
+
 - [0.1.59 发布](records/2026-12/2026-12-03-release-0.1.59.md)
 
 - [图表异步渲染失败反馈与生命周期](records/2026-12/2026-12-02-vega-render-failure-feedback.md)

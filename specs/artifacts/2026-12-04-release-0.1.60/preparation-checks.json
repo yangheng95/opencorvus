@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.063,
+      "log": "version-qualification.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/check-release-notes.ts",
+        "0.1.60"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.125,
+      "log": "release-notes.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 7.376,
+      "log": "docs-preparation.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.139,
+      "log": "architecture-preparation.log"
+    }
+  ],
+  "scope": "Version and written notes admission; full hosted suites are still running"
+}

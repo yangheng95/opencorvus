@@ -4,6 +4,78 @@
 
 ## 未发布
 
+## 0.1.60 - 2026-12-04
+
+### zh-CN
+
+#### 新增
+
+- 地图位置支持键盘打开已发布属性，目录树可展开节点属性并检索其真实内容；保留作者提供的键、值及空值。
+- 终端日志提供上一个匹配、Shift+Enter 和本地化结果计数，窗口尺寸变化后刷新原生搜索结果。
+- 独立表格可另行导出完整的当前筛选与排序结果，不受分页限制；原件下载继续保留原始数据。
+
+#### 调整
+
+- 快照文档中的相对图片、文件、章节和代码行列链接在同一不可变来源内解析，打开文件时直接定位被引用内容。
+- 文本原件按声明字符集阅读并保留原始下载字节；模型行内文本仍遵循严格 UTF-8，其他编码可使用完整原件材料化检查。
+- 可编辑代码和工作簿在阅读器回收、视图切换或语言往返后恢复当前内存草稿；复制和导出使用当前编辑内容。
+- 项目修改提示统一说明角色权限和原始用户限制；用户明确禁止或延后 Git 提交时保留该边界，不将默认提交纪律扩展为远端推送或发布授权。
+
+#### 修复
+
+- JSON 阅读保留长整数、小数、指数和负零的原文，以及数字键与重复成员顺序；支持单首 UTF-8 字节序标记，下载原件不重写。
+- 蜡烛图按真实时间取景和显示最新区间，复制与导出仍保留源顺序；新发布遇到重复时间时返回明确时间及行号，历史重复记录显示冲突说明。
+- Mermaid 使用与发布一致的源码长度上限，主题变化时保留已显示图形和阅读位置，渲染失败准确显示错误。
+- 3D 模型加载失败和图形上下文丢失获得明确反馈；复位恢复完整视图，原生方向提示和播报区域随界面语言更新。
+- Task 交付中的 ZIP 支持成员阅读和稳定的表格阅读状态；局部原件渲染失败保留其他资源的正常阅读。
+- 启动时先完成显式入口和项目作用域准入，避免把已保存的目录偏好提前用于项目读取。
+- 展开的原件内容使用工具栏下方可用空间；内嵌原件宽度、属性工具栏及差异查找命中的折叠上下文保持可读。
+- 无效 UTF-8 与不足以容纳一个完整字符的字节预算返回不同的错误，避免把编码故障误报为预算不足。
+
+#### 升级影响与已知限制
+
+- 数据库保持版本 15，既有自动迁移继续保留用户数据；本版不要求清库。升级后刷新旧页面，混用旧版与新版编辑未单独验收。
+- 代码和工作簿草稿属于有界内存阅读状态，不保证跨应用重启恢复；不可变历史发布内容保持不变。
+- 蜡烛图每个时间只能表示一个区间；同时间的独立观测应使用表格，不自动合并或改写时间。
+- 原件解码不猜测字符集；ZIP 仍受 64 MiB、2000 成员及单成员 4 MiB 预算约束。
+- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；macOS 安装包继续临时签名，尚未经过 Apple 公证。
+- 旧剪贴板值异常及桌面健康探测超时的具体根因仍未确定，本版不宣称修复；无明确时区的旧日志仍显示未知。
+
+### en-US
+
+#### Added
+
+- Open published map-point properties with the keyboard, and expand and search tree-node properties. Authored keys, values and empty values retain their original meaning.
+- Terminal logs offer previous-match navigation, Shift+Enter and localized result counts. Native search results refresh after the viewport changes size.
+- Standalone tables can export all currently filtered and sorted results, across pages. Original downloads continue to preserve the source data.
+
+#### Changed
+
+- Resolve relative images, files, sections and code locations inside the same immutable document snapshot. File links reveal the cited content directly.
+- Read original text using its declared charset while preserving downloaded bytes. Model inline text remains strict UTF-8; other encodings can be inspected through complete materialized originals.
+- Editable code and workbooks restore their current in-memory drafts after reader recycling, view changes and language changes. Copy and export use the current edits.
+- Shared project-mutation guidance respects role permissions and explicit operator restrictions. A request to forbid or defer Git commits takes precedence; default commit discipline grants no remote-push or publication authority.
+
+#### Fixed
+
+- Preserve the original spelling of JSON large integers, decimals, exponents and negative zero, along with numeric-key and duplicate-member order. Accept one leading UTF-8 byte-order mark without rewriting downloads.
+- Render candlestick intervals chronologically and show the latest real interval while copy and export preserve source order. New publications report duplicate times with exact row numbers; historical conflicts remain readable as explicit errors.
+- Give Mermaid the same source-length limit as publication. Preserve the displayed diagram and reading position during theme changes and report rendering errors accurately.
+- Report 3D model loading failures and graphics-context loss. Reset restores the complete view; native direction prompts and announcement-region names follow the interface language.
+- Read ZIP members in Task deliveries and retain table-reading state. A local resource-rendering failure leaves other resources available.
+- Admit the explicit startup location and Project scope before using a saved directory preference for project reads.
+- Fit expanded original content below its controls. Keep embedded-source widths, property toolbars and collapsed context revealed by diff search readable.
+- Distinguish invalid UTF-8 from a byte budget too small for one complete character, so encoding failures are not reported as budget errors.
+
+#### Upgrade impact and known limitations
+
+- Database version remains 15, with existing automatic migrations preserving user data. No database reset is required. Refresh old pages after upgrading; editing with mixed versions has not been separately qualified.
+- Code and workbook drafts use bounded in-memory reading state and do not promise recovery across application restarts. Immutable historical publications remain unchanged.
+- Each candlestick time represents one interval. Use a table for distinct observations sharing a time; timestamps and intervals are not silently merged or rewritten.
+- Original decoding does not guess charsets. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
+- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. macOS installers remain ad-hoc signed and have not been notarized by Apple.
+- The earlier stale-clipboard result and desktop health-probe timeouts remain unexplained and are not claimed fixed. Old log timestamps without an explicit zone remain unknown.
+
 ## 0.1.59 - 2026-12-03
 
 ### zh-CN
