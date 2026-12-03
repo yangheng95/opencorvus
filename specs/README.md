@@ -5423,3 +5423,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [正式任务 ZIP 资源接入共享成员阅读](records/2026-12/2026-12-03-task-zip-inspection.md)
 - [工作产物 UTF-8 解码与预算错误修复](records/2026-12/2026-12-03-artifact-utf8-errors.md)
 - [原件交付的编码保持与 Git 操作权限](records/2026-12/2026-12-03-encoded-text-delivery.md)
+- [依赖流程图主题重绘的阅读连续性修复](records/2026-12/2026-12-03-diagram-dependency-handoff.md)

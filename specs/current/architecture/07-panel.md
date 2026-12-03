@@ -5112,6 +5112,11 @@ settings validation and native menu boundaries accept the same identifiers.
 Embedded diagram, spreadsheet and MCP app binary light/dark modes read the
 applied CSS color-scheme rather than comparing specific palette names. The static
 frosted material, primitive geometry and interaction semantics stay shared.
+Diagram palette changes render a replacement SVG before replacing the displayed
+one. The current SVG geometry and native scroll position remain owned by the
+reader throughout asynchronous generation; the latest generation alone may
+replace it. Mermaid's temporary error rendering is suppressed in favor of the
+existing local error feedback, and a failed generation retires its SVG export.
 
 The Right Dock uses the same opaque `--chat-canvas` reading/editing surface as
 the conversation. Files, Browser chrome/new-tab/host canvas, editor, Review and

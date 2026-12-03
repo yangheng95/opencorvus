@@ -72,13 +72,12 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
   const render = () => {
     if (!host) return
     const generation = ++renderGeneration
-    setRenderedSVG(undefined)
-    host.replaceChildren()
     setError("")
     const dark = appliedColorScheme() === "dark"
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
+      suppressErrorRendering: true,
       htmlLabels: false,
       theme: dark ? "dark" : "neutral",
       fontFamily: artifactVisualTheme(host).font,
@@ -86,7 +85,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
     })
     const id = `artifact-diagram-${randomUUID().replaceAll("-", "")}`
     void mermaid
-      .render(id, props.payload.source, host)
+      .render(id, props.payload.source)
       .then(({ svg, bindFunctions }) => {
         if (!host || generation !== renderGeneration) return
         host.innerHTML = svg
@@ -95,6 +94,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
       })
       .catch((reason: unknown) => {
         if (generation !== renderGeneration) return
+        setRenderedSVG(undefined)
         setError(reason instanceof Error ? reason.message : String(reason))
       })
   }
