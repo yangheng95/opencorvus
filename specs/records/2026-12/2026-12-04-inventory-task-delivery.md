@@ -1,0 +1,109 @@
+# 库存对账 Task 执行入口、状态与成果交接
+
+## Recall
+
+用户要求本人持续分批迭代直到明确停止；不用Codex子agent，现有完整auth/models与精确openai/gpt-6.1-sol流式请求不限已授权。先读代码/契约/历史并落根因影响spec，再有证据改产品；真实开发/ui桌面交互/截图本人复核，聚焦正向非UI检查。每批范围提交→fresh fetch/普通upstream merge/全pending归属→正常hooks push实际原句柄终态→独立远端与原件保护，再下一批。不能用只写记录代替已证实可修的产品问题，不凭标题/模型自述/最后状态造根因。不建主仓branch/worktree、不发布、不操用户窗口/进程、不新增或运行UI自动化。
+
+上一批audio-artifact-handoff在真正Sol Work完成三阶段12秒WAV生成、三实际模型子进程、本人三私有原程序子进程全部逐样本正确；media/Notebook实际发布、两canonical原件路由、native Play/Pause到7s和Notebook6s、seek约5s、展开收起位置保持、中英当前动作与三原生下载/nbformat直接validate。未复现产品缺陷，八文件21bc41aed905f3069bf145ddcfdc45f7cf273739。提交1fb9e5/0，fresh fetch de72d4/0、普通merge54c715/0、全pending9d381f仅该八文件，原正常push93283→48f6dc actual0，完整hooks/secret0；独立50497e/0远端/上游/HEAD一致0/0、index空、178原状态/五索引保留、183 ZIP成员完整bytes。710523首次独立核对实际已比较183成员，但摘要仍写父批硬编码145；修正摘要取len(manifest)后50497e重跑0，保留前次收据，不修改原ZIP或业务事实。
+
+原音频Source78149→09c25e actual0、observer41974→a990e6 actual0且49ee91 health200；21精确Sol200/streaming/EOF、19逻辑done/0Task/重试/失败/中止。9626a4生产MessageStore两session21完整消息，393009一次冻结92表39文件1001439B及四trace/Git；final50949→581e96 actual0，postpush61037→755894 actual0全链通过。只用audio-artifact-handoff/verify-originals.py到新输出目录保护旧链，禁止重开/重跑/重冻任何原项目或旧任务。
+
+继续computer-use与benchmark-debug-template已读技能，已有普通工具直接提供，不另加发现白名单、Host gate、合成模型消息或UI旁路。仓库调查实现和验收只由本人完成；本批验收的是产品既有Task内部正常参与者执行链，并非把本仓审计委托给其它Codex agent，所有产品消息/工具/结果自然可见。任务数据为合成库存，不涉及用户真实库存系统或外部写入。
+
+## 已读资料与搜索
+
+读Task公开CreateTaskInput（engine/model）、CheckConfig、orchestrator POST/task及真实actor=user/202回执、task-api createTask/preflight/profile选择、PromptProfile/builtin ids、Base manifest的单owner执行和独立验证定位。当前公开Task必须显式productPillar和promptProfile，不能照抄历史缺字段调用；人工选择内置base，在新隔离服务先实际inspect确认身份/能力。创建接受的唯一requestID及全部caller语义由task-creation-contract/fingerprint事实源保证，Task标题/请求/身份与package revision被固定，不据名称猜队列。
+
+读task-lifecycle当前epoch/Protocol事实投影、task-status active/completed/failed/cancelled、TaskStatusHeader从同一ledger生命周期与活动事实显示时间、task-runtime-directory唯一ProjectRuntimePaths、03-control的原始入口/取消与恢复边界、07-panel Task创建摘要/queued说明和17-code-work-agent-platform创建契约。Task URL只能?taskID，不混入session/directory双身份。UI没有另一个独立createTask表单事实，不能把未找到表单当入口缺失；本批使用公开Task API真实用户入口，再原生/ui导航与读取。
+
+已读12月2日task-business-handoff Recall/真实控制链：历史旧32请求预算失败保留；后续不限预算的三阶段真实控制检查36精确Sol通过、已有取消后历史执行显示修复。该正常证据不等于本批新业务已跑，也不复造旧取消/FIFO修复。12月2日csv-reconciliation-code-task先真实业务再修多行工具阅读，已覆盖Bash当前stdout/stderr独立通道；本批不重复实现。当前触及路径未发现UI自动化测试，没有运行测试；源码目录先用rg --files确认。之前猜task.ts路由、01-overview.md和Base manifest.json均不是当前路径，随后定位orchestrator.ts、engine/model.ts及base/expert-squad.jsonc，不以这些本地检索故障判产品缺陷。
+
+RealProviderAudit为实际fetch/Provider-source-reader观察；native supervisor沿既有prepare-test-process-supervisor提供工具进程所有权，不另建假Provider。准备沿上一批成功runtime完整auth/models投影、Provider/model/stream预检、真实恢复启动与原UI构建；若Task其它进程请求未被观察，必须补全真实进程审计后才能宣称完整模型统计。不能以parent请求数冒充全部参与者。无schema/版本/发布变更计划。
+
+## 业务输入、验收指标与实施边界
+
+新隔离项目包含故意错误src/stock_reconcile.py、原输入与只读正向tests。期初6行、3仓/特殊SKU后实际7持仓；14异动包含入出、零结存、同SKU不同仓、北仓新持仓、前导零与100%_lab [A]身份。接口reconcile(opening_path,moves_path)输出positions按warehouse/sku排序，每项warehouse/sku/opening/received/shipped/closing，数量均int；totals期初42、入29、出26、结45，movement_count14/position_count7。东仓0007为10/5/5/10，东仓0012为0/9/9/0，东仓特殊SKU4/2/1/5，北仓0007为0/6/1/5，西仓0007为20/1/7/14，西仓0012为8/2/3/7，西仓0030为0/4/0/4。
+
+故意错误只按SKU分组且把出库也加正数；这是合成任务起始代码，必须保留原正向checker失败与最终正确结果，绝不能报告为OpenCorvus产品缺陷。模型按现有Task工作流只修业务模块/交付报告，不改输入/tests/README、不联网、不装依赖、不提交主仓。CLI接受--opening/--moves/--output，实际生成JSON；四项真实正向unittest核对完整7行/总计/类型身份/CLI。主agent独立私有副本运行同checker与CLI并按独立expected全量核对，源码/实际输出/过程可读。
+
+通过真实POST/task提交一次同一requestID，当前目录/精确model/productPillar=code/promptProfile=base/checks.test绑定真实Python unittest；再原body重放核对接受的同一task_id和持久创建身份。之后不重发业务或伪造消息以帮助完成。产品内部正常执行参与者由当前package工作流决定，任务可见性/成果与原数据必须自然产生。本人打开/ui?taskID，检查原请求、执行中状态、来源/工具、成果与最终Task lifecycle，截图绑定真实Task和目标区域。需要读取成果时走当前Task Artifact公开locators，不能用模型最终自述或只看后台文件冒充交付。
+
+目前没有本批产品缺陷，不先改代码。发现失败先分离业务起始故意错、checker/路径准备、模型选择与真正Host/协议/UI问题；可观察现象/触发、数据控制流根因、旧路径遗漏、全定义调用/同义/契约/数据/测试/文档/交付/风险完整补spec后才修。任何调度/队列/唤醒/恢复/并发/终态异常立即按共享机制横审全部生产入口、Task/Mission/Session occurrence、正常/终态、重试/重启、串并行/多项目，未以代码+持久事实+真实运行排除不得局部化。
+
+本批初始只覆盖正常创建/接受重放/执行/交付收敛，不预设覆盖取消、重启恢复、所有队列并发或多项目；一旦异常须按上一段扩展调查。非UI改动须聚焦正向契约，UI只能本人真实交互/截图，不能新增运行DOM/组件/浏览器fixture/像素等自动化。最终实际流式drain/逻辑终态、observer先退出且服务health200、source原句柄join、成对副本退役/源权限bytes保持、全表/消息/文件/Git/trace一次冻结，安全旧保护到新目录。同步spec/索引/证据及docs检查，所有本批修改范围提交/普通上游合并/全pending审查/正常push与独立远端/178原项确认后继续下一批。
+
+## 当前真实启动和创建证据
+
+a1793c/0保存178原状态/五索引、6期初/14异动/四正向原checker/故意错误模块；服务原89372/pid7144，7bb287 ready56130，root opencorvus-test-run-pPW2Gl/runner-7144-RuNh7H/inventory-task-delivery-business。159791/0预检凭据usable/完整目录projected/实际gpt-6.1-sol streaming一致，preflight ses_h0fvj3XfuKFSimlSzfOO。真实observer原42838已读global/event。
+
+dca3c4/0真实GET inspect内置Base 2026.12.02.1支持code，手动选定该精确profile；POST/task202得到tsk_g00VclM5r200wmORruj9/prj_hb9iCbNwNEQF4ZmY71Jl，同一原body/requestID f5b84b97-146b-490c-a0fb-d71ff137f0d8再次POST202完整接受回执相同。c63ec5/0实际DB仅1Task，epoch1/open pev_g0VclM67F00vv18o4nMl，原始用户请求与代码pillar/精确Base package绑定保持；metadata由现有检查面投影test命令及既有artifact/judge/spec_check默认，没有为本批另加host门。
+
+本人Chrome241807987实际/ui?taskID进入，task-initial.jpg查看原任务标题/原用户正文/执行中49秒和真实orchestrator；展开八项实际工具，真实artifact_select与dispatch_agents均自然消息。点击base-developer完整会话，task-member-reading-settled.jpg稳定右侧显示原build ses_hPLJoEj4DzIHP6WZKQBL、独立managed worktree、原checker真实exit1和读取的CSV/tests，主Task仍执行中；切换中间帧截图保留但不作为稳定结果。未调用Codex子agent工具；产品现有Task内部原orchestrator与developer均完整可见。接收请求页一开始显示加载/空闲的中间态，后续实际执行与持久epoch一致，不能直接判状态收敛缺陷。
+
+65ce4f/0旧局部sample-runtime脚本只搜panel_create_task工具，因此对API创建错误摘要tasks=[]。立即修本批私有工具从真实engine_task查ID并GET真实Task；11e96d/0重跑显示唯一Task active，原checker exit1后模型已apply_patch并真实checker exit0。c63ec5/0独立GET Task/board/progress及DB事实确认同一epoch1，4session、31精确Sol流/29逻辑其中28done/1进行中，0逻辑失败中止；这里不是最终统计，不把sample漏计归咎产品或声称已完成。当前产品未改，尚待实际独立验收/成果交接和终态。
+
+## 实际业务正确性与原任务澄清
+
+ce0e1c/0经真实read asAttachment取得2403B修后源码、1245B完整JSON、4269B报告、6205B修复前失败日志，逐个canonical GET200。本人私有副本运行四项原正向unittest及真实CLI，两个进程actualExit0；7完整positions/14异动/totals42/29/26/45全部相同，实际CLI文件完整bytes与已发布JSON相同。原README/两CSV/tests四文件原bytes保持。该结论限定当时已发布版本，Task独立Tester/正式资源集/终态还未完成。
+
+原Task文案“不在主仓工作或提交”未精确限定用户D盘仓库，模型orchestrator向实际developer传成“不得提交、不得合并”。c8b0e3读取真实request_orchestrator_decision：原请求art_g0VclNgEy00aE4Wd0dEY/dispatch lineage art_g0VclMMd700eoADlZTtc按正常coordination_handoff交回，报告当前artifact_snapshot要求最新成功merge_back的真实primary_head，禁止全部提交时不能冒充资源集，现仅附件可读。根因是本人合成任务授权范围表述含糊及模型传递扩大，不是库存计算、凭据、队列丢失或快照数据损坏；其阻塞是业务权限待澄清，尚无调度异常证据。不能为了验收加绕行快照、伪commit或Host gate，不能把附件读通包装为正式Task交付。
+
+本人在同一原Task真实桌面composer发送一次自然澄清，task-clarification-message.txt/accepted.ax.txt和本人task-clarification.jpg：明确用户主仓仅D:/myhexin-local/opencorvus；允许本批Temp隔离项目/Task managed worktree内正常commit、系统merge_back和artifact_snapshot，继续保护用户主仓、所有旧批项目及原inputs/tests/README。原Task立即显示真实用户消息及orchestrator“已收到澄清”，沿同一Task/epoch继续，没有新建Task、改写旧消息或伪工具输出。该调整只修验收任务描述，不修改产品代码/公开授权面。后续必须核对实际临时Git/真实快照与独立Tester，不凭收到澄清视为交付。
+
+## 运行器准备遗漏：先行根因、影响和修复方案
+
+本人task-merge-blocked.jpg和140784/0真实工具显示：业务八文件已正常提交fd0e4fc6c242a88a909f178665e7131392b38ad3，首次merge_back因三个未跟踪.gitattributes/.gitignore/.opencorvus/opencorvus.jsonc阻塞。原业务ready收据projectBaseline已记录同三项，尚未执行Task时即存在。直接触发为Worktree.mergeWithMerge对gitSourceStatus所有普通dirty行拒绝，保护未提交工作；不能按三个名字绕过它。managed工作树从primary真实HEAD创建，Instance.bootstrapContext再ensureGitProjectMetadata，TerminalProfile初始化按既有配置面写默认配置。private business-runtime先手工Git seed提交，再InstanceBootstrap/preflight，漏了将已初始化的项目策略纳入测试基线。此前Work批次不调用merge_back，未触发这个准备缺口。
+
+已读8f2167/d0d66b/4c250c/98ae14：git-project-metadata只按原用户bytes追加缺失ignore/binary规则，当前Project.initGit不承诺替已有Git项目提交所有后续配置；Task prepareProject确保写规则，不会清用户工作树。Worktree.create/checkout/start/readiness从primary分支checkout，mergeWithMerge清洁前置、primary recovery和internal runtime提交拒绝共用既有primitive；statusLinesBlockingMerge保留所有真实dirty。engine-git-project-metadata及worktree-readiness现有非UI生产测试在建worker前显式提交项目metadata，不能靠本批新忽略规则放宽合并验收。源码中“Commit canonical metadata”等旧注释不等于实际执行提交。当前没有证据表明合并拒绝破坏了其安全契约；产品初始化对普通用户Git工作树的完整体验可另查，本批先修有确定证据的私有运行器准备。
+
+原产品参与者曾按真实协调指令stash精确三项；移走.gitignore使宿主session-diff缓存暴露为untracked，二次merge仍blocked。worker实际保留stash，恢复三文件后发现LF/CRLF转换，再从保全前附件恢复150/16/1398B原bytes，实际比较通过；尝试写primary .git/info/exclude被其工作区权限明确拒绝，没有shell绕过。orchestrator随后在本批Temp父项目追加四个精确本地exclude（含runtime根），原文件保留，业务src/delivery仍可见。此后merge_back成功、primary_head仍fd0e4fc6，生产artifact_snapshot成功。这里是已保留的真实恢复经历，不能把排除后的通过称作初始化准备已经修复，也不能把本地exclude做成产品fallback。
+
+修复方案只在下一次同业务隔离运行器：保持相同seed/原四测试/预检与生产启动，完整InstanceBootstrap和Provider preflight后，Task启动前在唯一新Temp项目正常stage并commit这三个由本次初始化生成的策略文件，保存完整原bytes与Git身份，真实status为clean后记录projectBaseline；不改主仓、旧项目、业务文件或.git/info/exclude。重跑同一库存任务及接受重放、独立checker/正式资源读/桌面验收，首条任务文案就明确用户主仓和本批Temp Git边界。原第一轮必须先正常结束/一次冻结，随后retry-2独立新runtime，保留两个阶段的全部失败/恢复/模型/原件证据。没有公共函数、路由、schema、模型工具或版本变化；风险仅限私有新项目基线新增正常已初始化策略，不能误纳任何用户数据。首轮源码运行器完整副本保存，禁止覆盖已启动事实。
+
+## 首轮正式快照与独立复核
+
+69fb38/0通过真实POST/task/artifact-read读取manifest和八个资源，完整bytes分别与不可变fd0e4fc6 Git blob相同；快照53c9eb77-57c8-5288-a116-2d0bc367b844，资源含源码2332B、JSON1178B、报告5471B和五日志。本人从这些正式资源源码另建私有目录跑原四测试/CLI，均actualExit0，完整七行和汇总正确。此前附件源码2403B和JSON1245B是工作树CRLF，快照是Git规范LF，不以换行差异阻塞功能验收；这次以真实不可变Git对象证明身份，并另跑真实行为。
+
+产品base-tester ses_h0txK1zVMaY4n8S89Qbt真实逐份读完正式资源，运行primary原四测试、原CSV独立求和、两个真实入口CLI及四组合法CSV变体。1b17a2/0原发布base/test-report art_hCn7Ir9SWPiABe5kAfN9明确verdict=accepted，绑定正式交付art_hQODQzos72TknO6rjk4h/同快照；完整输入输出留存。56a07e中一次可变primary源码与Git快照bytes断言因71个CRLF/LF不同而失败；报告明确撤销该无效判断，不改产品、实际查HEAD blob与正式资源相同，随后两个入口真正运行通过。不将该失败当业务错误，不保留行尾一致作为后续验收门槛。Task最终完成决定和本人最终资源页面尚待核对，不先宣称首轮完成。
+
+## 首轮最终页面、正式下载及原件封存
+
+a54753/0重新读取实际消息及Task/board/progress：同一epoch1 completed，terminal pev_g0VclSSNq00f5wVHCqJL/1796321618280，完成决定art_g0VclSRjj00adWzH2cPA/catalog41绑定原orchestrator manage_task工具及已验收开发/测试报告和正式快照。168次精确Sol HTTP200/stream/EOF、165逻辑done，零failed/aborted，全部Prompt owner已收敛。不是以标题或模型最后文本判定。
+
+本人新临时Chrome241807990在56130原Task真实页面看到已完成25分14秒、八交付文件；展开正式JSON树及首行东仓0007，展开源码和Markdown报告，各自截图人工确认正常可读。原生下载源码2332B、JSON1178B、报告5471B，ed2462/0完整bytes与实际正式快照相同；本地Downloads先行基线文件为[]，原创建调用输出被上下文截断，未伪补原exit收据。本人所用新标签已关闭；旧同批241807987仍在浏览器列表但绑定/关闭报Debugger unattached，保留该清理限制，不操作用户Gmail窗口或刷新浏览器。初次重连browser3暂不可用，创建独立Chrome后恢复；第一次失败let绑定不存在，改为声明后正常，均为本地工具恢复，不算产品缺陷。
+
+prepare-stop首次17ca5c/1错误沿用Work的idle要求；实际SessionStatus公开契约为Task参与者terminal/completed，读session/status.ts后修正工具正向终态契约，ed2462/0通过。observer原42838→f9fb16 actual0，3cc582 health200后source原89372→f456e0 actual0，成对凭据和模型目录副本已退役且源bytes保持。ea8448/0生产MessageStore五session145完整消息；7ffabb/0一次封存92表、149文件3599052B、四trace和完整Temp primary Git元数据/refs/index/worktree列表，保留正常业务提交fd0e4fc6与原恢复stash。不得再启动/重跑/重冻第一轮项目。
+
+a1a438/0按前述方案生成retry-2独立运行器，保存首轮运行器完整源码副本；完整bootstrap/preflight后只正常提交三个已初始化策略文件、记录原bytes与Git状态，干净后才ready/创建Task。未改产品安全合并条件。相同库存seed/只读原测试保持，首条请求精确限定D盘用户主仓和本批Temp Git许可。后续实际重跑尚未完成，不能以准备脚本本身声称修复验收通过。
+
+## 重跑中的实际路径与聚焦检查
+
+运行器原19881/pid19596，496e04 ready62400；预检ses_hdnFpqmxNM2n2weWmkGD实际usable/projected/精确Sol流式。初始seed7002d0aa，bootstrap/preflight后的三个策略文件原样保存并正常限定提交811dfa98fe6da3505ae61fa15c7ed1e6c8486659，实际status空。observer原53037；66fbe7/0实际创建并原requestID重放同一tsk_g00VclVeAX00T1YPJgwJ/prj_h36t5cBJVFmtwiPMRz2d，Base仍2026.12.02.1。本人241807994原生页面确认完整新请求和执行中状态，独立base-tester真实右侧会话原输入、原始工具和0退出命令正常可见；截图亲自查看，不以AX替代视觉。
+
+本轮编排器自然选择在canonical primary直接开发、正常提交af3e5804ebb461afa99a5d9dd87461b3d9c78edf，再交产品base-tester独立验收，未走managed Build合并。171b8e读当前artifact-catalog.ts公开定义：CURRENT_PROJECT快照读取primary稳定原文件，MANAGED_BUILD快照才必须绑定merge_back返回的source_commit，两者声明和请求一致，不是本批新增fallback。因此本轮准确记录为当前项目快照，不虚称managed merge重跑；7df5d2/0从实际七文件快照684bc3fb-48c3-5805-a77f-18b79307d367逐份读出并对当前声明源完整bytes及不可变ref身份核对，本人用该源码私有副本原四测试/真实CLI均actualExit0、完整七行/总计正确。两CSV/tests/README也纳入该正式资源集，文件数七是模型实际交付，不沿用首轮固定八文件的偶然数。
+
+本批私有reader在调用前按真实不同authority修正：有source_commit才对精确Git blob；CURRENT_PROJECT对实际稳定primary bytes并按immutable ref验证，不因工作树CRLF和Git规范LF不同设置门槛。没有先触发KeyError或伪造source_commit。期间e27c17因本人误用Windows路径glob导致rg exit1，改用目录与-g/精确文件后78e078/171b8e完成搜索；0239c0组合调用exit1是rg零匹配，git log本身正常。历史73e1c6显示当前metadata helper自2cd42857d初次引入即只写规则，并非本批回退已交付自动提交功能。
+
+为补足正常managed合并的独立聚焦证据，使用仓库声明run-tests.ts仅跑既有engine-git-project-metadata.test.ts：原60627→ea0159 actual0，两正向测试/13明确断言通过。真实Git autocrlf checkout完整PDF bytes保持，真实Worktree创建、提交、mergeSafely返回merged、primary PDF完整bytes相同且实际PDF解析器读到1页。未新增测试、未执行UI自动化，也不将此聚焦真实生产primitive测试冒称本轮Task走过merge_back。a764c3/0首轮完整原件保护通过，原46797→126aab actual0音频及全旧链通过。
+
+## 重跑完整验收结果
+
+71fe9d/0独立核对运行器修正：初始化提交811dfa98的父为原seed7002d0aa，精确只含三个策略文件；捕获的150/16/1398B原初始化bytes始终保持。后续af3e580相对初始化基线精确仅改src、增加delivery两文件，实际工作树干净；.git/info/exclude仍为六行Git原模板，未加入首轮恢复的四条排除。原只读数据/测试和README保持。本轮新增变体一次exit1经实际前后工具序列确证是私有预期把0009排在0001特殊SKU前，改正预期后实际exit0、两次之间未改业务程序；不是产品缺陷。原错误和失败收据保留。
+
+8c6790/0读取实际发布base/test-report art_hKIUAfdmEQbwMiIF9uSX/catalog5：verdict accepted；对原数据独立逐组求和、原四测试、primary真实CLI、发布JSON与全部明确预期一致，另三个合法CLI变体涵盖quoted/BOM、无BOM逆序、空表，以及嵌入换行/CRLF/逗号引号/首尾空格、重复期初累计、跨仓隔离、归零、新出库组合负结存、非根cwd和输出父目录创建。保留报告限制：不承诺任意未定义输入；历史执行范围判断来自完整可见原工具记录，不是独立系统网络/文件审计。
+
+9ece29/0实际原Task completed，epoch1 terminal pev_g0VclXokJ005WuoRzj3k/1796322896172；6783d3/0完成决定art_g0VclXoBz00q9z4oa7t8/catalog7绑定真实manage_task、Tester完整消息/报告及七文件快照，三交付locator为该快照中的源码/JSON/报告。本人原生页面已完成8分35秒，最终三文件卡与汇总清楚可读，展开源码和报告截图复核正常；三实际下载stock_reconcile (1).py 2739B、库存对账 [v2] 100%_lab (1).json 1245B、库存对账说明 (1).md 2762B，2d218f/0完整bytes均与正式不可变资源相同。所有核心原始SKU/七持仓/14异动及42+29−26=45保持。新临时标签241807994关闭后二次inventory62400为空。
+
+66次精确Sol HTTP200/stream/EOF、64逻辑done、0failed/aborted，无剩余Prompt owner和交互。observer原53037→f63ffb actual0，36e2fc health200后Source原19881→a1e51e actual0，成对授权副本退役/源auth与models bytes保持；5a9771/0生产MessageStore四session29完整消息，566bcf/0一次封存92表76文件1109281B、四trace和完整Git元数据/refs/index。两轮共234物理Sol流/229逻辑完成，统计均含各自真实预检，没有省略首轮恢复成本。
+
+本批实际修改的是隔离验收运行器的初始化顺序和正向checker对真实Task/两类快照合同的适配，修改前后源码完整进入证据；没有OpenCorvus产品实现、API、schema、工具声明、模型路由或版本变化。没有以健康路径冒称产品修复。原任务澄清和首轮恢复只属本批自然历史，不引入Host gate/假消息/产品fallback。未覆盖重启、取消、所有队列并发、多项目执行及英文页面；任何后续相关异常仍须完整共享机制横审。旧同批241807987在fresh用户标签清单中可见，但原控/get/claim/close均Debugger unattached，未操用户窗口强行清理；该浏览器清理限制明确保留，服务和任务本身已正常退出。当前尚待最终全旧链保护、文档检查、归档和主仓范围提交/上游合并/正常push，不先声明整批交付。
+
+## 交付收敛及共享工作区
+
+最终保护原61489→e5b147 actual0：首轮92表149文件/145完整消息/98 Git元数据文件及三下载，第二轮92表76文件/29完整消息/64 Git元数据文件及三下载，真实最终Git提交/refs/index、Provider trace与全旧链都保持。完整快照对象、业务原件和所有失败历史不再重跑或重冻。
+
+共享main在本批执行期间由另一项已授权0.1.60发布工作推进到83d835a405f0d4e9f36f95399f8454166a03953a，并已正常推送；ae75ec审查24文件只含版本metadata/根日志和发布spec证据，既有产品实现未变化。0148f9状态179行相较本批初始178多出的仅为该发布spec后续未提交进展，ff70de读取明确属另一授权发布，不纳入本批。cbc2d1实读五索引与原副本，三索引只有新发布入口及其作者换行变化，10/11月索引无新语义。保留原始副本，新增delivery-user-indices捕获当前完整bytes；本批只追加自己的三链接，暂存仍从最新HEAD加本批链接，保留另一发布提交，不混用户差异。
+
+e0d564/1准备工具因旧索引基线未包含并行发布链接而停止，已创建的本批三artifact文件逐份确认归属后明确续作；861877首次按raw行尾定位并行差异失败，改为只用语义行定位已经可核对的发布插入、实际保存并保护作者当前完整bytes，不设置EOL一致性门槛。9c3ce7/0完成精确八文件范围，原副本不覆盖。它们均为本地工具准备故障，未写用户release文件、未撤销发布提交，也未变更本批业务原件。后续主仓提交只含本批spec、三索引入口、artifact README/两张本人截图/完整证据ZIP；没有创建tag、Release或介入其它发布流程。
+
+文档5303bc/0确认354 ops/26 groups当前生成结果一致，cf94c1/0确认20 current架构文档索引链接有效。实际功能证据已完成，剩余交付操作按原授权执行精确范围暂存/提交、fresh remote merge/全待推集合归属、正常hook push和独立远端/用户改动及原件保护；后续批次Recall记下实际提交和推送收据，不预填未知提交身份。
