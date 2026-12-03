@@ -4281,9 +4281,10 @@ data from the table. This is a view of canonical resource bytes, not a new
 interactive-artifact publication or an extension-based renderer inference. Literal
 U+FEFF bytes are retained as content rather than removed as a decoding signature.
 The JSON tree projection accepts one leading U+FEFF as an original UTF-8
-signature before its single native JSON parse. Authored keys and string values,
-including literal U+FEFF, retain their values. Other syntax errors retain the
-native diagnostic. This format projection does not change the accepted source
+signature before its single strict JSON source-tree parse. Comments, trailing
+commas and incomplete values report SyntaxError with the parser diagnostic and
+the original UTF-16 position. Authored keys and string values, including literal
+U+FEFF, retain their values. This format projection does not change the accepted source
 text, byte identity or original copy/download, and does not affect JSON Lines.
 The shared artifact download Blob encodes its given text exactly; MIME type does
 not add a BOM or any other content. An explicitly authored signature remains part
@@ -6711,10 +6712,13 @@ snapshot search, resource selection or mounted renderer.
 
 JSON Inspector content is projected once from its original text into the shared
 Tree. Scalar descriptions retain value kinds, with JSON string literals preserving
-quotes, escapes and the empty string. Booleans/null keep their literals; numbers
-retain the existing JavaScript parse and number representation, including overflow,
-rather than serializing a parsed numeric value as null. Empty objects/arrays display `{}`/`[]`;
-nonempty containers display `{…}`/`[…]` with their original ordered children.
+quotes, escapes and the empty string. Booleans/null keep their literals. Numeric
+descriptions use the exact source token, preserving precision, exponent spelling,
+negative zero and decimal scale without converting through JavaScript numbers.
+Empty objects/arrays display `{}`/`[]`; nonempty containers display `{…}`/`[…]`.
+Object members retain source order, including numeric-looking names and every
+repeated key occurrence; each occurrence has its own node identity. Array children
+retain their positions. This is source reading, not object assignment or arithmetic.
 Tree search consumes those same descriptions, so quoted strings and empty values
 remain distinguishable and searchable. These technical literals retain their
 identity across product languages. Downloads continue to export the original

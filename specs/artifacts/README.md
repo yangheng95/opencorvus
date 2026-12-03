@@ -2421,3 +2421,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [作品展开视图原生点击焦点修复证据](2026-12-03-candlestick-range-recovery/README.md)
 - [时间序列顺序与错误反馈证据](2026-12-03-candlestick-time-order/README.md)
 - [Diff 公共段查找与真实补丁应用证据](2026-12-03-diff-patch-handoff/README.md)
+- [JSON 数值原文与真实任务交付证据](2026-12-03-json-number-reading/README.md)
