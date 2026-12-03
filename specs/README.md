@@ -5449,3 +5449,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [笔记本同名媒体交接与导出调查](records/2026-12/2026-12-04-notebook-media-handoff.md)
 
 - [会话全文搜索与来源定位](records/2026-12/2026-12-04-conversation-search-handoff.md)
+
+- [真实提示音媒体与原件交接](records/2026-12/2026-12-04-audio-artifact-handoff.md)
