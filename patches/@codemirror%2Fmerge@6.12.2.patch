@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f3f999863..51ba33977 100644
+index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144ceab5b5a1 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -1006,19 +1006,21 @@ class CollapseWidget extends view.WidgetType {
@@ -26,7 +26,51 @@ index f3f999863..51ba33977 100644
      get estimatedHeight() { return 27; }
      get type() { return "collapsed-unchanged-code"; }
  }
-@@ -1153,6 +1155,11 @@ const baseTheme = view.EditorView.baseTheme({
+@@ -1031,6 +1033,9 @@ function mapPos(pos, chunks, isA) {
+         [startOur, startOther] = isA ? [next.toA, next.toB] : [next.toB, next.toA];
+     }
+ }
++function selectionTouchesRange(selection, from, to) {
++    return selection.ranges.some(range => range.from <= to && range.to >= from);
++}
+ const CollapsedRanges = state.StateField.define({
+     create(state) { return view.Decoration.none; },
+     update(deco, tr) {
+@@ -1038,6 +1043,8 @@ const CollapsedRanges = state.StateField.define({
+         for (let e of tr.effects)
+             if (e.is(uncollapseUnchanged))
+                 deco = deco.update({ filter: from => from != e.value });
++        if (tr.selection && deco.size)
++            deco = deco.update({ filter: (from, to) => !selectionTouchesRange(tr.selection, from, to) });
+         if (deco.size && tr.state.field(ChunkField) != tr.startState.field(ChunkField, false)) {
+             let sideA = tr.state.facet(mergeConfig).side == "a", touchingChange = [];
+             for (let chunk of tr.state.field(ChunkField)) {
+@@ -1051,7 +1058,23 @@ const CollapsedRanges = state.StateField.define({
+     provide: f => view.EditorView.decorations.from(f)
+ });
+ function collapseUnchanged({ margin = 3, minSize = 4 }) {
+-    return CollapsedRanges.init(state => buildCollapsedRanges(state, margin, minSize));
++    return [
++        CollapsedRanges.init(state => buildCollapsedRanges(state, margin, minSize)),
++        view.EditorView.updateListener.of(update => {
++            if (!update.selectionSet)
++                return;
++            let { side, sibling } = update.state.facet(mergeConfig);
++            if (!sibling)
++                return;
++            let effects = [];
++            update.startState.field(CollapsedRanges).map(update.changes).between(0, update.state.doc.length, (from, to) => {
++                if (selectionTouchesRange(update.state.selection, from, to))
++                    effects.push(uncollapseUnchanged.of(mapPos(from, update.state.field(ChunkField), side == "a")));
++            });
++            if (effects.length)
++                sibling().dispatch({ effects });
++        })
++    ];
+ }
+ function buildCollapsedRanges(state$1, margin, minLines) {
+     let builder = new state.RangeSetBuilder();
+@@ -1153,6 +1176,11 @@ const baseTheme = view.EditorView.baseTheme({
          },
      },
      ".cm-collapsedLines": {
@@ -39,7 +83,7 @@ index f3f999863..51ba33977 100644
          cursor: "pointer",
          "&:before": {
 diff --git a/dist/index.js b/dist/index.js
-index 8322cf9b1..87a7d604f 100644
+index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921a4ade62e 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1004,19 +1004,21 @@ class CollapseWidget extends WidgetType {
@@ -66,7 +110,51 @@ index 8322cf9b1..87a7d604f 100644
      get estimatedHeight() { return 27; }
      get type() { return "collapsed-unchanged-code"; }
  }
-@@ -1151,6 +1153,11 @@ const baseTheme = /*@__PURE__*/EditorView.baseTheme({
+@@ -1029,6 +1031,9 @@ function mapPos(pos, chunks, isA) {
+         [startOur, startOther] = isA ? [next.toA, next.toB] : [next.toB, next.toA];
+     }
+ }
++function selectionTouchesRange(selection, from, to) {
++    return selection.ranges.some(range => range.from <= to && range.to >= from);
++}
+ const CollapsedRanges = /*@__PURE__*/StateField.define({
+     create(state) { return Decoration.none; },
+     update(deco, tr) {
+@@ -1036,6 +1041,8 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
+         for (let e of tr.effects)
+             if (e.is(uncollapseUnchanged))
+                 deco = deco.update({ filter: from => from != e.value });
++        if (tr.selection && deco.size)
++            deco = deco.update({ filter: (from, to) => !selectionTouchesRange(tr.selection, from, to) });
+         if (deco.size && tr.state.field(ChunkField) != tr.startState.field(ChunkField, false)) {
+             let sideA = tr.state.facet(mergeConfig).side == "a", touchingChange = [];
+             for (let chunk of tr.state.field(ChunkField)) {
+@@ -1049,7 +1056,23 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
+     provide: f => EditorView.decorations.from(f)
+ });
+ function collapseUnchanged({ margin = 3, minSize = 4 }) {
+-    return CollapsedRanges.init(state => buildCollapsedRanges(state, margin, minSize));
++    return [
++        CollapsedRanges.init(state => buildCollapsedRanges(state, margin, minSize)),
++        EditorView.updateListener.of(update => {
++            if (!update.selectionSet)
++                return;
++            let { side, sibling } = update.state.facet(mergeConfig);
++            if (!sibling)
++                return;
++            let effects = [];
++            update.startState.field(CollapsedRanges).map(update.changes).between(0, update.state.doc.length, (from, to) => {
++                if (selectionTouchesRange(update.state.selection, from, to))
++                    effects.push(uncollapseUnchanged.of(mapPos(from, update.state.field(ChunkField), side == "a")));
++            });
++            if (effects.length)
++                sibling().dispatch({ effects });
++        })
++    ];
+ }
+ function buildCollapsedRanges(state, margin, minLines) {
+     let builder = new RangeSetBuilder();
+@@ -1151,6 +1174,11 @@ const baseTheme = /*@__PURE__*/EditorView.baseTheme({
          },
      },
      ".cm-collapsedLines": {

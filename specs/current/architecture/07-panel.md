@@ -1902,7 +1902,11 @@ two-column footer outside the native merge scroller; the expanded body reserves
 an automatic footer row while the merge retains its existing scrolling owner.
 The merge library's unchanged-region widget is a native button in the maintained
 package patch; Enter and Space use its existing synchronized expansion action,
-then return focus to the originating editor. Collapsed text and action names use
+then return focus to the originating editor. Explicit selection ranges, including
+native search navigation, reveal every unchanged region they touch through that
+same native collapse field. The mapped sibling region expands through the existing
+uncollapse effect and chunk mapping, retaining native query, selection, focus,
+spacer and scroll ownership. Collapsed text and action names use
 the same phrase catalog, and the shared editor theme owns their surface and focus.
 Citation reveal completion also requires a visible editor host with usable
 dimensions. A retained hidden view keeps the current request unsettled;

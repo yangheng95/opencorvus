@@ -5427,3 +5427,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [流程图发布与渲染上限统一](records/2026-12/2026-12-03-diagram-source-limit.md)
 - [作品展开视图的原生点击焦点修复](records/2026-12/2026-12-03-candlestick-range-recovery.md)
 - [时间序列发布的顺序契约与错误反馈](records/2026-12/2026-12-03-candlestick-time-order.md)
+- [Diff 公共段查找命中的原生展开修复](records/2026-12/2026-12-03-diff-patch-handoff.md)
