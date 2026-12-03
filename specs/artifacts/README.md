@@ -2418,3 +2418,4 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [原件交付的编码保持与 Git 操作权限证据](2026-12-03-encoded-text-delivery/README.md)
 - [依赖流程图主题重绘的阅读连续性证据](2026-12-03-diagram-dependency-handoff/README.md)
 - [流程图发布与渲染上限统一证据](2026-12-03-diagram-source-limit/README.md)
+- [作品展开视图原生点击焦点修复证据](2026-12-03-candlestick-range-recovery/README.md)

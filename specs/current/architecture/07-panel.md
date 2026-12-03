@@ -6728,6 +6728,10 @@ When keyboard focus moves to a real target outside the expanded work surface,
 the same workspace closes so that the new target is visible. Focus order and the
 new target remain native; internal controls and their owned portals stay within
 the workspace, and window blur without a page focus target leaves it open.
+The workspace root is natively click-focusable with `tabindex=-1` only while
+expanded. Static content and chart canvases therefore keep pointer focus inside
+that same surface without adding a sequential Tab stop; closing removes the
+attribute through the shared workspace owner.
 The existing reading-viewport transition carries this actual outside target to
 its transcript owner, whose new reading intent retires the covered viewport's
 saved scroll restoration. Ordinary closure retains its existing reading anchor.

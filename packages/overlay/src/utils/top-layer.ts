@@ -35,6 +35,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       slot.style.setProperty("--artifact-inline-height", `${element.getBoundingClientRect().height}px`)
     }
     element.setAttribute("data-artifact-workspace", "")
+    element.setAttribute("tabindex", "-1")
     element.setAttribute("popover", "auto")
     element.showPopover()
     element.addEventListener("focusout", closeWorkspaceOnFocusOut)
@@ -49,6 +50,7 @@ export function closeArtifactWorkspace(element: HTMLElement): void {
   if (element.matches(":popover-open")) element.hidePopover()
   element.removeAttribute("popover")
   element.removeAttribute("data-artifact-workspace")
+  element.removeAttribute("tabindex")
   if (element.parentElement?.classList.contains("msg-artifact-slot")) {
     element.parentElement.style.removeProperty("--artifact-inline-height")
   }

@@ -5425,3 +5425,4 @@ The current connection-workspace authority record also includes metadata selecti
 - [原件交付的编码保持与 Git 操作权限](records/2026-12/2026-12-03-encoded-text-delivery.md)
 - [依赖流程图主题重绘的阅读连续性修复](records/2026-12/2026-12-03-diagram-dependency-handoff.md)
 - [流程图发布与渲染上限统一](records/2026-12/2026-12-03-diagram-source-limit.md)
+- [作品展开视图的原生点击焦点修复](records/2026-12/2026-12-03-candlestick-range-recovery.md)
