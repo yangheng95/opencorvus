@@ -5,3 +5,5 @@
 - [首个CI失败与RPC同步接纳修复资格](rpc-fix-qualification.json)：真实旧源码同块失败、新源码通过及六文件共享实际回归。完整新来源CI仍待结算。
 
 - [Linux完整867文件与浏览器授权合同修正](browser-grants-qualification.json)：完整基线实际两个失败文件；当前18项工具的五角色名单/授权映射1例10断言通过，未修改已发布能力。
+
+- [DOMPurify锁图与真实审计修复](dependency-audit-qualification.json)：上游3.4.18、1767包新审计0、冻结安装、类型与生产构建通过。

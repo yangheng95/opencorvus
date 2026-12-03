@@ -1,0 +1,119 @@
+{
+  "ciRunID": 47186901463,
+  "jobID": 144542303215,
+  "sourceBefore": "265e8793ed1ce1729e188887a26fd04e0cef1ac3",
+  "advisory": "https://github.com/advisories/GHSA-qm7q-q8h9-jg8q",
+  "upstreamRelease": "https://github.com/cure53/DOMPurify/releases/tag/3.4.18",
+  "dependency": {
+    "package": "dompurify",
+    "before": "3.4.17",
+    "after": "3.4.18",
+    "consumer": "overlay -> mermaid@11.16.1 (^3.3.3)",
+    "lockMutation": "Official Bun installer changed only this package and root catalog/override projections"
+  },
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 0.404,
+      "log": "dompurify-audit-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "install"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.229,
+      "log": "dompurify-install.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.491,
+      "log": "dompurify-frozen.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "pm",
+        "why",
+        "dompurify"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.04,
+      "log": "dompurify-resolved.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.612,
+      "log": "dompurify-audit-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 25.707,
+      "log": "dompurify-overlay-typecheck.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "build"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 71.451,
+      "log": "dompurify-overlay-build.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/check-release-notes.ts",
+        "0.1.60"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.059,
+      "log": "dompurify-notes.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 7.859,
+      "log": "dompurify-docs.log"
+    }
+  ],
+  "auditAfter": {
+    "checkedPackages": 1767,
+    "vulnerabilities": 0,
+    "exitCode": 0
+  },
+  "scope": "Actual locked-dependency checker before/after, frozen install, actual resolution, consuming overlay typecheck and production build. No UI automated test, DOM assertion or claim that the product exploit was reproduced. Full new-source hosted CI remains required."
+}

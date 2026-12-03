@@ -32,6 +32,7 @@
 - 展开的原件内容使用工具栏下方可用空间；内嵌原件宽度、属性工具栏及差异查找命中的折叠上下文保持可读。
 - 无效 UTF-8 与不足以容纳一个完整字符的字节预算返回不同的错误，避免把编码故障误报为预算不足。
 - 包工具连续收到主机操作请求和提前结束结果时，按消息顺序接纳操作，等待已接纳效果结算后返回明确协议错误；行为不再取决于进程输出如何分块。
+- Mermaid 使用的 DOMPurify 更新至 3.4.18，纳入上游模板清理修复并通过当前锁定依赖安全审计。
 
 #### 升级影响与已知限制
 
@@ -68,6 +69,7 @@
 - Fit expanded original content below its controls. Keep embedded-source widths, property toolbars and collapsed context revealed by diff search readable.
 - Distinguish invalid UTF-8 from a byte budget too small for one complete character, so encoding failures are not reported as budget errors.
 - Admit package-tool Host requests in wire order when an early result follows in the same output chunk. Settle admitted effects before returning the protocol error, consistently across process-output chunk boundaries.
+- Update Mermaid's DOMPurify dependency to 3.4.18 with the upstream template-sanitization fix and a fresh audit of the locked dependency graph.
 
 #### Upgrade impact and known limitations
 
