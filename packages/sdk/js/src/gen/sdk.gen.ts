@@ -5129,7 +5129,7 @@ export class Control extends HeyApiClient {
                */
               delivery?: "inline" | "materialized_file"
               /**
-               * Maximum UTF-8 text bytes to return in this exact-read chunk. Binary resources use one complete attachment and ignore text pagination.
+               * Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.
                */
               max_bytes?: number
               taskID: string

@@ -96,3 +96,12 @@ Observer原23517→6f9ed8/0，c3f2a8确认source health200后原service32481→9
 最终聚焦非UI正向检查合计54测试330断言（UTF8窗口20/30、材料化6/60、真实HTTP12/200、两个纯数据服务16/40），业务程序另有实际两个正向子进程测试及独立默认/自定义CLI。后端/前端类型、Node桌面bundle、CSS/renderer均通过；前述首轮charset夹具/schema及Hono类型错误原日志保留。尚未进行畸形UTF8本地错误分支、只读Code工具栏的单独原生交互；其数据/HTTP/类型合同已覆盖，不能称这些分支已截图验收。未做Tauri打包、版本更新或发布，未改变模型inline严格UTF8/物化合同、数据库格式、媒体schema及角色工具权限。
 
 源码和公共合同差异已逐项审阅；交付阶段限定本批26源码/测试/架构路径、此记录、三个索引的新增行，以及证据README/最终图/ZIP。用户原178状态行和五索引原始bytes单独保存，索引暂存仅HEAD加本批一行。后续正常hooks提交与推送回执、实际remote及证据全bytes独立核对另存本批scratch，未在推送前宣称已送达。
+
+## 正常推送钩子发现的生成契约遗漏
+
+首次范围提交3e0ae4e47041f5a962963eb0c630bf806966d95e后，fresh fetch892416/0、普通merge edc8ad/0已最新，0b02a1完整待推送集合仅本批一项；19288b/0确认33路径、用户178行/五索引和64证据成员bytes保持。正常push原11180→360a34实际1：八package类型检查全部成功，真实routes checker在packages/sdk/openapi.json的两处max_bytes说明发现旧UTF8文字，hook正确阻止推送，不能称已推送。
+
+直接原因是共享ArtifactInlineReadInput schema描述投影至生成OpenAPI；首轮范围分析遗漏生成契约消费面。已读generate-openapi.ts、SDK script/build.ts及routes生成比较机制：SDK现有事务生成器从同一生产schema生成OpenAPI/TypeScript并类型编译后替换，不能手改生成文字或跳过hook。先保存全部已跟踪生成文件原bytes且确认无用户差异，再执行现有SDK生成器，复核完整差异；预计只影响描述，实际字段/路由/状态以生成diff为准。无DB/迁移/模型/前端行为变更，不重跑已冻结业务原件。生成契约、此调查及证据说明作为同批独立补齐提交；重新执行routes/docs/architecture和正常hooks，再fresh fetch/merge/完整pending归属检查/push及独立remote。
+
+
+SDK原18665→19b0ce实际0，完整生成后仅三个tracked文件变化：openapi.json两处description、types.gen.ts两处注释、sdk.gen.ts一处注释；完整差异c1fe62/7e27cd已读。字段、默认、预算、route与运行逻辑保持。真实原routes186212/0通过六规则/36文件；生成器同时完成SDK类型编译。该补齐不改变已验收产品行为，不重复冻结或执行原业务。最终同批总范围36路径，第二提交限三个生成契约、此记录、证据README和ZIP补充三份原始结果回执（共67成员）。首次push失败原11180及生成成功原18665原回执均保留，接下来再次fresh fetch/普通merge/两项pending完整归属检查、正常hook推送及独立actual remote。

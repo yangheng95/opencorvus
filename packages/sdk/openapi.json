@@ -76375,7 +76375,7 @@
                             },
                             "max_bytes": {
                               "default": 24576,
-                              "description": "Maximum UTF-8 text bytes to return in this exact-read chunk. Binary resources use one complete attachment and ignore text pagination.",
+                              "description": "Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.",
                               "maximum": 65536,
                               "minimum": 1,
                               "type": "integer"
@@ -120453,7 +120453,7 @@
                   },
                   "max_bytes": {
                     "default": 24576,
-                    "description": "Maximum UTF-8 text bytes to return in this exact-read chunk. Binary resources use one complete attachment and ignore text pagination.",
+                    "description": "Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.",
                     "maximum": 65536,
                     "minimum": 1,
                     "type": "integer"
