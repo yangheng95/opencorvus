@@ -4328,6 +4328,12 @@ types; opening or replacing the accepted source starts in Source view, preservin
 raw-text navigation and retry focus. Their Table exports use the accepted original
 Blob URL and filename, retaining original bytes/encoding and the complete source
 while filtering or sorting. Extensions and content do not infer the delimiter.
+In an expanded File workspace, the Source body uses a vertical flex container:
+the optional Source/Table control and navigation toolbar take their natural
+height, and the existing CodeEditor flex owner receives the remaining space.
+The layout supports both two-child plain text and three-child delimited Source
+views without assigning the toolbar an expanding grid track or clipping the
+editor into an implicit row. Table mode retains its shared table layout.
 The pure `services/mcp-app-payload.ts` owns MCP App policy serialization and
 bounded download-byte decoding. The renderer and service contracts import that
 same implementation; DOM materialization remains in the browser renderer.

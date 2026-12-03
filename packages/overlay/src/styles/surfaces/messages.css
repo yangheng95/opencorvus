@@ -2744,8 +2744,8 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="File"] .msg-artifact__body:has(> .resource-text-preview) {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
