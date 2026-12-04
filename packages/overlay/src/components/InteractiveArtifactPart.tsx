@@ -175,6 +175,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
               </Match>
               <Match when={record().payload.renderer === "presentation@1"}>
                 <PresentationArtifact
+                  stateKey={readingStateKey()}
                   payload={record().payload as PresentationPayload}
                   downloads={record().downloads}
                 />

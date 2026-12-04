@@ -6432,8 +6432,16 @@ canonical reader identity and API authority revision. Before disposing the
 mounted Univer instance, the reader retains its complete public `save()` data
 as JSON; its next mount creates a workbook from those values, formulas, formats
 and sheet definitions. Active editing remains in Univer; this is memory-only
-retirement state, released on eviction or page reload. Other renderer-local
-choices retain their existing lifetimes.
+retirement state, released on eviction or page reload. Presentation readers use
+a separate 200-entry memory-only retirement record under the same canonical
+publication identity and captured API authority revision. Before destroying a
+successfully initialized Reveal instance, they retain its public native h/v/f
+indices, notes visibility and notes scroll offset. The next mount restores the
+native slide and notes configuration, then applies the notes offset after the
+first native layout. Active navigation remains exclusively in Reveal; paused,
+overview and external preview panels are not reading return state. Normal slide
+changes still start that slide's notes at the top. Other renderer-local choices
+retain their existing lifetimes.
 
 Native Tree query uses the existing artifact presentation record, and each
 branch uses the existing bounded disclosure record under its artifact/node

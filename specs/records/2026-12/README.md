@@ -123,3 +123,5 @@
 - [地图路线与区域的原始属性查看](2026-12-04-map-feature-inspection.md)
 
 - [上传工作簿后的日期与数据保真调查](2026-12-04-workbook-source-dates.md)
+
+- [演示文稿切换对话后的阅读进度调查](2026-12-04-presentation-reading-return.md)

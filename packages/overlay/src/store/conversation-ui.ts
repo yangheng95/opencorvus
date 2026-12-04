@@ -1,5 +1,5 @@
 import { batch } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, produce, reconcile } from "solid-js/store"
 import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
@@ -15,6 +15,11 @@ export type ToolPayloadDisplayState = {
 }
 export type MainConversationReadingPosition = ConversationReadingPosition & {
   viewportWidth: number
+}
+export type PresentationReadingPosition = {
+  indices: { h: number; v: number; f?: number }
+  notesVisible: boolean
+  notesScrollTop: number
 }
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
@@ -45,6 +50,7 @@ const [store, setStore] = createStore({
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
   artifactCodeDrafts: {} as Record<string, string>,
   artifactSpreadsheetDrafts: {} as Record<string, string>,
+  artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -91,6 +97,18 @@ export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority)
 export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactSpreadsheetDrafts", reconcile(remember(store.artifactSpreadsheetDrafts, key, snapshot), { merge: false }))
+}
+
+/** Only retired decks are retained; the mounted Reveal instance owns navigation. */
+export function artifactPresentationPosition(id: string, authority: ApiAuthority): PresentationReadingPosition | undefined {
+  return store.artifactPresentationPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactPresentationPosition(id: string, position: PresentationReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore(produce((state) => {
+    state.artifactPresentationPositions = remember(state.artifactPresentationPositions, key, position)
+  }))
 }
 
 function isStorageAvailable(): boolean {

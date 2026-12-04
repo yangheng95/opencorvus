@@ -2462,3 +2462,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [地图路线与区域属性查看](2026-12-04-map-feature-inspection/README.md)
 
 - [现有工作簿日期与交接保真证据](2026-12-04-workbook-source-dates/README.md)
+
+- [演示文稿阅读位置返回验收](2026-12-04-presentation-reading-return/README.md)

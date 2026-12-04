@@ -10,6 +10,8 @@ import { FilePart } from "../FilePart"
 import { StaticTextPart } from "../TextPart"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { Button } from "../ui/Button"
+import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
 
 type PresentationPayload = Extract<InteractiveArtifactPayload, { renderer: "presentation@1" }>
 
@@ -37,6 +39,7 @@ const PRESENTATION_SHORTCUTS = [
 ] as const
 
 export function PresentationArtifact(props: {
+  stateKey: string
   payload: PresentationPayload
   downloads?: InteractiveArtifact["downloads"]
 }) {
@@ -47,6 +50,7 @@ export function PresentationArtifact(props: {
   let contentObserver: MutationObserver | undefined
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
+  let readingOwner: { id: string; authority: ApiAuthority } | undefined
   const [initialized, setInitialized] = createSignal(false)
   const [notesVisible, setNotesVisible] = createSignal(false)
   const resetNotesScroll = () => {
@@ -132,16 +136,24 @@ export function PresentationArtifact(props: {
 
   onMount(() => {
     if (!host) return
+    const owner = { id: props.stateKey, authority: captureApiAuthority() }
+    const position = artifactPresentationPosition(owner.id, owner.authority)
+    let initialNotesScrollTop = position?.notesScrollTop
     const dimensions = PRESENTATION_DIMENSIONS[props.payload.aspectRatio]
     const scheduleLayout = () => {
       if (!initialized() || layoutFrame !== undefined) return
       layoutFrame = requestAnimationFrame(() => {
         layoutFrame = undefined
         deck?.layout()
+        if (initialNotesScrollTop !== undefined) {
+          host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: initialNotesScrollTop, left: 0 })
+          initialNotesScrollTop = undefined
+        }
       })
     }
     const currentDeck = new Reveal(host, {
       embedded: true,
+      showNotes: position?.notesVisible ?? false,
       // Reveal owns visibility even when its inactive slides carry hidden.
       display: "grid !important",
       hash: false,
@@ -180,6 +192,9 @@ export function PresentationArtifact(props: {
     observer.observe(host)
     void currentDeck.initialize().then(() => {
       if (deck !== currentDeck || !host) return
+      readingOwner = owner
+      if (position) currentDeck.slide(position.indices.h, position.indices.v, position.indices.f)
+      setNotesVisible(Boolean(currentDeck.getConfig().showNotes))
       setInitialized(true)
       host.dataset.ready = "true"
       syncSlideInteraction()
@@ -201,6 +216,13 @@ export function PresentationArtifact(props: {
   })
 
   onCleanup(() => {
+    if (deck && readingOwner) {
+      setArtifactPresentationPosition(readingOwner.id, {
+        indices: deck.getIndices(),
+        notesVisible: Boolean(deck.getConfig().showNotes),
+        notesScrollTop: host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0,
+      }, readingOwner.authority)
+    }
     setInitialized(false)
     contentObserver?.disconnect()
     contentObserver = undefined
