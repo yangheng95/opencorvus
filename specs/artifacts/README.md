@@ -2518,3 +2518,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [区间图日期范围真实证据](2026-12-04-candlestick-time-range/README.md)
 
 - [树状交付物键盘阅读真实证据](2026-12-05-tree-keyboard-reading/README.md)
+
+- [树查询展开范围调查证据](2026-12-05-tree-query-expansion/README.md)
