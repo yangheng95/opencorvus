@@ -6927,7 +6927,12 @@ preserves measured item sizes until the existing visible resize/redraw path runs
 The guard also retains Core's destroyed-container behavior. Native stacking and
 the product's existing resize and range-settled observers remain the only layout path.
 The timeline has one keyboard focus entry for point/range selection. Localized
-instructions describe Left/Right and Home/End navigation in start-time order,
+instructions describe native row scrolling and Ctrl-modified wheel zoom.
+The shared native options enable vertical scrolling inside the bounded reader
+and use `ctrlKey` for zoom, so an ordinary wheel browses overflowing groups
+without also changing the time range. The library's group scrollbar and center
+share its existing scroll position; the host adds no wheel handler or scroll state.
+They also describe Left/Right and Home/End navigation in start-time order,
 retaining authored order for equal starts. The mounted library owns selection
 and focusing for both pointer and keyboard input; the detail is its projection.
 For a grouped selection, that same detail resolves the selected item's group

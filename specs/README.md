@@ -5487,3 +5487,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [时间线跨项目阅读连续性](records/2026-12/2026-12-04-timeline-reading-return.md)
 
 - [时间线缩放与收起后的堆叠布局](records/2026-12/2026-12-04-timeline-resize-stack.md)
+
+- [受限高度时间线的分组滚动](records/2026-12/2026-12-04-timeline-group-scroll.md)

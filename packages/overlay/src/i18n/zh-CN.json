@@ -3306,7 +3306,7 @@
   "artifact.candlestick.duplicate_time": "原数据第 {{first}} 条和第 {{second}} 条记录具有相同时间（{{time}}），无法作为两个独立区间绘制。请下载完整原数据核对；独立观测可用表格保留。",
   "artifact.timeline.zoom_in": "放大",
   "artifact.timeline.zoom_out": "缩小",
-  "artifact.timeline.keyboard_hint": "聚焦时间线后，用 ←/→ 按时间顺序选择点和区间，Home/End 到首末事件。",
+  "artifact.timeline.keyboard_hint": "滚轮浏览各行，按住 Ctrl 滚轮缩放。聚焦时间线后，用 ←/→ 按时间顺序选择事件，Home/End 到首末事件。",
   "artifact.timeline.time_zone": "显示时区：{{zone}}",
   "artifact.network.search": "搜索节点",
   "artifact.network.fit": "适应画布",

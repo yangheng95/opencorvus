@@ -141,3 +141,5 @@
 - [时间线跨项目阅读连续性](2026-12-04-timeline-reading-return.md)
 
 - [时间线缩放与收起后的堆叠布局](2026-12-04-timeline-resize-stack.md)
+
+- [受限高度时间线的分组滚动](2026-12-04-timeline-group-scroll.md)

@@ -2480,3 +2480,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [时间线阅读连续性证据](2026-12-04-timeline-reading-return/README.md)
 
 - [时间线堆叠布局证据](2026-12-04-timeline-resize-stack/README.md)
+
+- [时间线分组滚动证据](2026-12-04-timeline-group-scroll/README.md)

@@ -88,6 +88,8 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       multiselect: false,
       moveable: true,
       zoomable: true,
+      verticalScroll: true,
+      zoomKey: "ctrlKey" as const,
       stack: true,
       showCurrentTime: false,
       // Dual axes and top-aligned items keep native focus stable across redraws.
