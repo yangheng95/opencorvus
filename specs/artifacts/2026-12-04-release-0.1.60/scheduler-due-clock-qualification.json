@@ -1,0 +1,236 @@
+{
+  "verifiedAt": "2026-12-04T12:56:25.745729+00:00",
+  "priorRunID": 47308564527,
+  "priorSource": "276b7c1d7f2e1c4588034c962615d19cce850777",
+  "nativePlatforms": [
+    {
+      "jobID": 144960703493,
+      "platform": "unit (macos)",
+      "conclusion": "success",
+      "completedBackendFiles": 868,
+      "failedFiles": []
+    },
+    {
+      "jobID": 144960703500,
+      "platform": "unit (windows)",
+      "conclusion": "failure",
+      "completedBackendFiles": 868,
+      "failedFiles": [
+        "test/scheduler-claim-and-fire-identity.test.ts"
+      ]
+    },
+    {
+      "jobID": 144960703642,
+      "platform": "unit (linux)",
+      "conclusion": "success",
+      "completedBackendFiles": 868,
+      "failedFiles": []
+    }
+  ],
+  "originalNativeFailure": {
+    "file": "test/scheduler-claim-and-fire-identity.test.ts",
+    "firstCase": "scheduled settlement publishes the next immutable Fire in the terminal transaction",
+    "declaredTestTimeoutMilliseconds": 30000,
+    "reportedCaseMilliseconds": 90001.36,
+    "wholeFileSeconds": 124.77,
+    "cases": {
+      "passed": 1,
+      "failed": 24,
+      "errors": 1
+    },
+    "downstreamError": "Runtime execution settlement is already in progress",
+    "exactOriginalDue": "unknown; retained databases were reset by later cleanup"
+  },
+  "downloadedNativeEvidence": {
+    "artifactID": 15841842259,
+    "runID": 47308564527,
+    "name": "failed-backend-windows-1",
+    "downloadedBytes": 1528526466,
+    "immutableUploadedObjectDigest": "sha256:df74011698f039bb2c88047fb8d415542fefe90ec746d9974d980b034bc31b9c",
+    "downloadMatchesUploadedObject": true,
+    "archiveReport": {
+      "status": "complete",
+      "sourceRoot": "C:\\Users\\runneradmin\\AppData\\Local\\Temp",
+      "roots": [
+        "opencorvus-test-run-CH6jBv"
+      ],
+      "archive": "runtime-evidence.tar.gz",
+      "archiveBytes": 1528525901,
+      "writer": "archiver",
+      "timeoutMs": 300000,
+      "errors": []
+    },
+    "readDatabaseSets": 64,
+    "databaseMembers": 70,
+    "automationFacts": "Every retained automation table was empty at final cleanup; exact original failing-case due time is unknown. The archive is not evidence that its initial callback had no data."
+  },
+  "deterministicExperiment": {
+    "kind": "1100ms injected delay after constructing DTSTART and before the real create call; not a natural reproduction or a replay of the original CI",
+    "phases": [
+      {
+        "schedulerFixture": "scheduled-successor",
+        "phase": "created",
+        "now": 1796388457156,
+        "createdAt": 1796388457142,
+        "recurrence": "DTSTART:20261204T124737Z\nRRULE:FREQ=SECONDLY;INTERVAL=120",
+        "firstDueAt": 1796388577000
+      },
+      {
+        "schedulerFixture": "scheduled-successor",
+        "phase": "due",
+        "now": 1796388577011,
+        "firstDueAt": 1796388577000
+      },
+      {
+        "schedulerFixture": "scheduled-successor",
+        "phase": "settled",
+        "now": 1796388577117,
+        "firstDueAt": 1796388577000
+      }
+    ],
+    "result": "Real first due advanced to the next 120-second recurrence before production poll was called; the original 30-second test/60-second cleanup failure sequence was reproduced."
+  },
+  "fix": "Use the existing scoped bun:test Date.now clock and exact persisted due in same-process scheduler checks; test both DTSTART-1ms and exact-DTSTART creation, then run the real poll, claim, SQLite terminal transaction and successor publication. All production scheduler and real cross-process clock paths remain as before.",
+  "controlledBoundaryPhases": [
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": -1,
+      "phase": "created",
+      "now": 1796388807999,
+      "createdAt": 1796388807999,
+      "recurrence": "DTSTART:20261204T125328Z\nRRULE:FREQ=SECONDLY;INTERVAL=120",
+      "firstDueAt": 1796388808000
+    },
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": -1,
+      "phase": "due",
+      "now": 1796388808001,
+      "firstDueAt": 1796388808000
+    },
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": -1,
+      "phase": "settled",
+      "now": 1796388808001,
+      "firstDueAt": 1796388808000
+    },
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": 0,
+      "phase": "created",
+      "now": 1796388810000,
+      "createdAt": 1796388810000,
+      "recurrence": "DTSTART:20261204T125330Z\nRRULE:FREQ=SECONDLY;INTERVAL=120",
+      "firstDueAt": 1796388930000
+    },
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": 0,
+      "phase": "due",
+      "now": 1796388930001,
+      "firstDueAt": 1796388930000
+    },
+    {
+      "schedulerFixture": "scheduled-successor",
+      "clock": "controlled fixture clock",
+      "admissionDelta": 0,
+      "phase": "settled",
+      "now": 1796388930001,
+      "firstDueAt": 1796388930000
+    }
+  ],
+  "checks": {
+    "scheduler-original": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/scheduler-claim-and-fire-identity.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 93.367,
+      "log": "scheduler-original.log"
+    },
+    "scheduler-phases": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/scheduler-claim-and-fire-identity.test.ts",
+        "--test-name-pattern=scheduled settlement publishes the next immutable Fire"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 12.581,
+      "log": "scheduler-phases.log"
+    },
+    "scheduler-admission-delay-before": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/scheduler-claim-and-fire-identity.test.ts",
+        "--test-name-pattern=scheduled settlement publishes the next immutable Fire"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 130.188,
+      "log": "scheduler-admission-delay-before.log"
+    },
+    "scheduler-clock-qualified": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/scheduler-claim-and-fire-identity.test.ts",
+        "test/scheduler-automation-remediation.test.ts",
+        "test/scheduler-automation-target-revision.test.ts",
+        "test/scheduler-busy-session-cross-process.test.ts",
+        "test/runtime-execution-settlement.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 127.568,
+      "log": "scheduler-clock-qualified.log"
+    },
+    "scheduler-typecheck": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 45.678,
+      "log": "scheduler-typecheck.log"
+    },
+    "scheduler-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 5.799,
+      "log": "scheduler-docs.log"
+    }
+  },
+  "sharedChecker": {
+    "files": 5,
+    "passed": 58,
+    "failed": 0,
+    "assertions": 312,
+    "crossProcess": "Actual independent busy-Session worker/poller with the real physical clock passed.",
+    "scope": "Backend contract checks, not UI automation or external-provider end-to-end."
+  },
+  "toolCorrection": "First five-file invocation named a nonexistent scheduler-disposal.test.ts; its four real files passed but invocation exited 1. Replaced the path with runtime-execution-settlement.test.ts and reran all five successfully; no tool failure counted as acceptance.",
+  "finalQualification": "New exact pushed source still requires independent complete three-platform CI; targeted success must remain separate."
+}

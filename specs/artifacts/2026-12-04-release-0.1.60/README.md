@@ -19,7 +19,7 @@
 - [root-first物理前提与工具包验收](owned-tree-qualification.json)：原Windows自然终态及夹具前后事实，真实根已退出/后代仍活后主动清退，179项工具包通过。
 - [创建日志并发失败的调查状态](creation-journal-investigation.json)：旧Windows失败仍未确定根因；本机严格28项通过及完整诊断已补齐，不能将未复现宣称已修复。
 - [创建日志三平台原生实际资格](journal-native-qualification.json)：1cf来源Linux/macOS/Windows各28项70断言通过，真实并发注册回执、Project归属及创建日志结算均一致；旧失败根因仍未知，不替代完整全套。
-- [已淘汰CI来源的实际完整与部分结果](ci-history.json)：十三个自有旧run的source、作业、失败及停止事实；1cf三宿主已各867结束，仅旧预算用例失败，Windows上传失败另立修复；6805的Windows权限夹具失败、e58的新增高危公告审计失败与未完成事实分别保留，取消和部分结果均不算最终资格。
+- [已淘汰CI来源的实际完整与部分结果](ci-history.json)：十四个自有旧run的source、作业、失败及停止事实；1cf三宿主已各867结束，仅旧预算用例失败，Windows上传失败另立修复；6805的Windows权限夹具失败、e58的新增高危公告审计失败与未完成事实分别保留，取消和部分结果均不算最终资格。
 - [新增高危公告与DOMPurify 3.5.0资格](dependency-audit-3.5.0-qualification.json)：e58两次真实审计失败、本机复现、官方安装器的单包锁图修正及九项本机检查。1767包当前零漏洞；真实页面与最终同源三平台资格仍单独要求，旧3.4.18结果保留为历史。
 - [DOMPurify升级后的真实页面复核](mermaid-3.5-page-qualification.json)：真实历史参与者与图源的隔离数据库副本，实际开发/ui、0模型请求、原16文件bytes保持、自有页面/进程/端口/临时根结算。[长图适合窗口](mermaid-3.5-fit.jpg)、[原始尺寸](mermaid-3.5-natural.jpg)及[短图](mermaid-3.5-short.jpg)均本人查看，完整三中文节点/两箭头；最终发布包及其16条修复中英日志另验。
 - [三平台归档上传下载实证](archive-native-upload-qualification.json)：a798定向47249080893实际三宿主checker、GitHub上传/下载及TAR原字节/链接成员复核全部通过；Windows目录实际可读，按complete合同保留受保护文件原文和兄弟字节，没有把本地EPERM误称CI事实。
@@ -43,3 +43,5 @@
 - [发布库存与清理结算](cleanup.json)：唯一成功候选、零失败原生候选、原35对象保持，最终36对象；[发布前](release-inventory-before.json)/[发布后](release-inventory-after.json)保留准确事实，96版历史日志仍在。
 
 - [发布后完整CI的预算与回执修正](ci-timeout-and-receipt-qualification.json)：独立47280773837的Linux/macOS完整通过；Windows839/868后撞官方180分钟边界，其中742实际JSON回执EOF失败。旧本机自然复现后原子回执发布、四文件13项33断言与工作流32项257断言通过；矩阵Windows240/两Unix180，正式发布60分钟保持，新来源完整三平台另验。
+
+- [调度fixture的真实到期边界修正](scheduler-due-clock-qualification.json)：原完整Windows868仅此文件失败，首个30秒超时及清理连锁；真实1.5GB失败归档与64DB读取保留准确未知边界。一次1100毫秒注入通过实际定义/Fire/阶段证明旧fixture可先等待120秒再进入poll，修复后两个创建边界和真实五文件58项通过；未修改生产调度，新的完整三平台资格另验。

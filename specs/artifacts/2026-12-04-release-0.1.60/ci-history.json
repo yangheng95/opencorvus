@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-04T09:35:37.177029+00:00",
+  "verifiedAt": "2026-12-04T12:56:25.485032+00:00",
   "scope": "Earlier owned sources, including natural completed failures and obsolete cancelled candidates. Completed and partial facts remain separate; no failed/cancelled/partial platform is final qualification. These are CI attempts, not published Release objects.",
   "runs": [
     {
@@ -772,6 +772,84 @@
           "utilityConclusion": "success"
         }
       ]
+    },
+    {
+      "runID": 47308564527,
+      "source": "276b7c1d7f2e1c4588034c962615d19cce850777",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-04T09:39:29Z",
+      "conclusion": "failure",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47308564527",
+      "platforms": [
+        {
+          "jobID": 144960703493,
+          "name": "unit (macos)",
+          "conclusion": "success",
+          "completedBackendFiles": 868,
+          "declaredBackendFiles": 868,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144960703500,
+          "name": "unit (windows)",
+          "conclusion": "failure",
+          "completedBackendFiles": 868,
+          "declaredBackendFiles": 868,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 384,
+              "file": "test/scheduler-claim-and-fire-identity.test.ts",
+              "exitCode": 1,
+              "seconds": 124.77
+            }
+          ],
+          "failedCases": [
+            "scheduler immutable definition and fire identity > scheduled settlement publishes the next immutable Fire in the terminal transaction [90001.36ms]",
+            "scheduler immutable definition and fire identity > a retrying manual Fire is the sole due candidate before its scheduled sibling [432.16ms]",
+            "scheduler immutable definition and fire identity > same-millisecond lease ordering admits only the current owner while retaining an earlier valid attempt [423.74ms]",
+            "scheduler immutable definition and fire identity > uses the unfinished-assistant frontier index across long idle and busy Session histories [457.00ms]",
+            "scheduler immutable definition and fire identity > a busy Session retains its exact due occurrence behind one timed control lease [449.32ms]",
+            "scheduler immutable definition and fire identity > manual execution ignores stale local lifecycle when durable Session execution is idle [464.06ms]",
+            "scheduler immutable definition and fire identity > a live standby Prompt owner without an unfinished assistant allows one manual claim [450.38ms]",
+            "scheduler immutable definition and fire identity > a dead Prompt owner with an unfinished assistant permits one manual takeover claim [439.93ms]",
+            "scheduler immutable definition and fire identity > an unknown-live Prompt owner with an unfinished assistant keeps manual execution fenced [451.77ms]",
+            "scheduler immutable definition and fire identity > manual execution returns only runs bound to its exact definition revision and fire [456.47ms]",
+            "scheduler immutable definition and fire identity > updates and removal append revisions while historical runs retain their exact definition [440.91ms]",
+            "scheduler immutable definition and fire identity > a claim publishes the lease it took and a refused claim leaves the first owner in place [491.58ms]",
+            "scheduler immutable definition and fire identity > terminal scheduled Fire history advances recurrence without replaying an old due occurrence [437.30ms]",
+            "scheduler immutable definition and fire identity > indexed frontier pages use fixed set queries and agree with public reduction across definitions and targets [443.25ms]",
+            "scheduler immutable definition and fire identity > global due discovery reads one indexed Fire page without materializing future definitions [437.34ms]",
+            "scheduler immutable definition and fire identity > manual API and scheduled Fires at the same due millisecond retain distinct occurrence identities [443.70ms]",
+            "scheduler immutable definition and fire identity > a completed fire ends its execution lease with its terminal receipt, so the definition is immediately mutable [428.52ms]",
+            "scheduler immutable definition and fire identity > a Mission run stays bound to its first opened occurrence when the Mission closes and reopens [454.14ms]",
+            "scheduler immutable definition and fire identity > a closed Mission reservation atomically survives a post-commit crash and a later reopen [427.32ms]",
+            "scheduler immutable definition and fire identity > a target retry receipt releases ownership while retaining one pending logical fire [467.93ms]",
+            "scheduler immutable definition and fire identity > a pre-reservation failure settles only its physical attempt and retains the logical fire [415.69ms]",
+            "scheduler immutable definition and fire identity > a multi-project retry keeps one logical fire and executes only the unsettled target [843.91ms]",
+            "scheduler immutable definition and fire identity > a live execution lease atomically rejects definition mutation [453.92ms]",
+            "scheduler immutable definition and fire identity > a global fire uses the process runtime creator and wakes its exact canonical Session [425.05ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144960703642,
+          "name": "unit (linux)",
+          "conclusion": "success",
+          "completedBackendFiles": 868,
+          "declaredBackendFiles": 868,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
     }
   ],
   "replacementSourceCI": {
@@ -782,9 +860,9 @@
     "qualification": "final-ci-qualification.json"
   },
   "latestDeliveryFollowup": {
-    "runID": 47280773837,
-    "status": "cancelled",
-    "cause": "Windows 180-minute job budget plus one real fixture receipt race; Linux/macOS complete success. Further independent full CI required after fixes.",
-    "qualification": "ci-timeout-and-receipt-qualification.json"
+    "runID": 47308564527,
+    "status": "failure",
+    "cause": "Complete Windows 868 files: one scheduler fixture file failed; MCP receipt and complete-job budget fixes passed. Linux/macOS complete success.",
+    "qualification": "scheduler-due-clock-qualification.json"
   }
 }

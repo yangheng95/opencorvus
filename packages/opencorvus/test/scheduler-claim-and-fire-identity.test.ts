@@ -153,7 +153,7 @@ async function acquireDurablePromptExecution(
 }
 
 describe("scheduler immutable definition and fire identity", () => {
-  test("does not claim a due Automation after its execution permit is granted to an aborted owner", async () => {
+  test("an aborted post-permit owner retains the exact due scheduled Fire", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const startsAt = Date.now() + 1_000
@@ -167,7 +167,7 @@ describe("scheduler immutable definition and fire identity", () => {
         recurrence: `DTSTART:${stamp}\nRRULE:FREQ=SECONDLY;INTERVAL=120`,
         prompt: "do not claim after owner cancellation",
       })
-      while (Date.now() <= automation.nextRun) await Bun.sleep(10)
+      using _clock = spyOn(Date, "now").mockImplementation(() => automation.nextRun + 1)
 
       const controller = new AbortController()
       const reason = new DOMException("Automation owner cancelled after permit grant", "AbortError")
@@ -192,10 +192,13 @@ describe("scheduler immutable definition and fire identity", () => {
     } })
   }, 30_000)
 
-  test("scheduled settlement publishes the next immutable Fire in the terminal transaction", async () => {
+  test.each([-1, 0])("scheduled settlement publishes the next immutable Fire in the terminal transaction (admission delta %ims)", async (admissionDelta) => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
-      const stamp = new Date(Date.now() + 1_000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")
+      const anchor = Math.floor(Date.now() / 1_000) * 1_000 + 1_000
+      let now = anchor + admissionDelta
+      using _clock = spyOn(Date, "now").mockImplementation(() => now)
+      const stamp = new Date(anchor).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")
       const automation = await AutomationService.create({
         name: "scheduled successor",
         target: { scope: "project", projectIds: [Instance.project.id] },
@@ -206,15 +209,19 @@ describe("scheduler immutable definition and fire identity", () => {
       const first = Database.use((db) => db.select().from(AutomationFireTable)
         .where(eq(AutomationFireTable.automation_revision_id, definition.id)).get())!
       expect({ origin: first.origin, dueAt: first.scheduled_due_at })
-        .toEqual({ origin: "scheduled", dueAt: automation.nextRun })
+        .toEqual({ origin: "scheduled", dueAt: anchor + (admissionDelta < 0 ? 0 : 120_000) })
+      expect(automation.nextRun).toBe(first.scheduled_due_at)
+      console.info(JSON.stringify({ schedulerFixture: "scheduled-successor", clock: "controlled fixture clock", admissionDelta, phase: "created", now: Date.now(), createdAt: definition.time_created, recurrence: definition.recurrence, firstDueAt: first.scheduled_due_at }))
       using _wake = AutomationService.TestHooks.installWakeExecutor(async (input) => ({
         sessionID: input.sessionID!,
         messageID: input.messageID!,
         activation: Promise.resolve({ owner: new AbortController().signal }),
         completion: Promise.resolve({ ok: true as const }),
       }))
-      while (Date.now() <= automation.nextRun) await Bun.sleep(10)
+      now = automation.nextRun + 1
+      console.info(JSON.stringify({ schedulerFixture: "scheduled-successor", clock: "controlled fixture clock", admissionDelta, phase: "due", now: Date.now(), firstDueAt: first.scheduled_due_at }))
       await AutomationService.TestHooks.runDueWithSignal(new AbortController().signal)
+      console.info(JSON.stringify({ schedulerFixture: "scheduled-successor", clock: "controlled fixture clock", admissionDelta, phase: "settled", now: Date.now(), firstDueAt: first.scheduled_due_at }))
       const result = Database.use((db) => {
         const fires = db.select().from(AutomationFireTable)
           .where(eq(AutomationFireTable.automation_revision_id, definition.id))
@@ -491,6 +498,8 @@ describe("scheduler immutable definition and fire identity", () => {
   test("a busy Session retains its exact due occurrence behind one timed control lease", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
+      let now = Date.now()
+      using _clock = spyOn(Date, "now").mockImplementation(() => now)
       const session = await Session.create({ kind: "assistant", title: "busy Automation target" })
       const input = await Session.updateMessage({
         id: Identifier.ascending("message"),
@@ -537,7 +546,7 @@ describe("scheduler immutable definition and fire identity", () => {
           prompt: "retain this due occurrence",
         })
         await expect(AutomationService.runNow(automation.id)).rejects.toBeInstanceOf(AutomationRunningConflictError)
-        while (Date.now() <= automation.nextRun) await Bun.sleep(25)
+        now = automation.nextRun + 1
         await AutomationService.runDueNow()
 
         const delayed = Database.use((db) =>
@@ -1167,13 +1176,11 @@ describe("scheduler immutable definition and fire identity", () => {
         completion: Promise.resolve({ ok: true as const }),
       }))
       const exactDue = AutomationService.list().find((row) => row.id === automation.id)!.nextRun
-      while (Date.now() < exactDue) await Bun.sleep(10)
+      using _clock = spyOn(Date, "now").mockImplementation(() => exactDue)
       const manualOwner = `manual-exact-due:${exactDue}`
       const manual = AutomationService.TestHooks.claim(automation.id, manualOwner, exactDue, true)!
       expect(manual).toBeDefined()
       await AutomationService.TestHooks.executeClaimedOccurrence({ job: manual, owner: manualOwner, now: exactDue })
-      await Bun.sleep(10)
-
       const scheduledOwner = `scheduled-exact-due:${exactDue}`
       const scheduled = AutomationService.TestHooks.claim(automation.id, scheduledOwner, Date.now(), false)!
       expect(scheduled).toBeDefined()
