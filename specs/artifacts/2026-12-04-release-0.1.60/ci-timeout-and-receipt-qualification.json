@@ -1,0 +1,120 @@
+{
+  "verifiedAt": "2026-12-04T09:35:37.348708+00:00",
+  "priorDeliveryRunID": 47280773837,
+  "priorSource": "f5d56972ff670fc0774de92118a0eef17c052984",
+  "jobID": 144867826327,
+  "annotations": [
+    {
+      "level": "failure",
+      "message": "The job has exceeded the maximum execution time of 3h0m0s"
+    },
+    {
+      "level": "failure",
+      "message": "The operation was canceled."
+    }
+  ],
+  "startedAt": "2026-12-04T06:27:31Z",
+  "completedAt": "2026-12-04T09:27:44Z",
+  "completedBackendFiles": 839,
+  "successfulBackendFiles": 838,
+  "failedFiles": [
+    {
+      "index": 742,
+      "total": 868,
+      "file": "test/mcp/tool-cancellation-projection.test.ts",
+      "exitCode": 1,
+      "seconds": 5.92
+    }
+  ],
+  "lastFileStart": "2026-12-04T09:27:12.5811854Z opencorvus:test: [840/868] START test/capability/native-mission-transport-base.test.ts",
+  "sumCompletedFileSeconds": 10372.92,
+  "remainingFileCount": 29,
+  "earlierCompleteWindowsRemainingSeconds": 257.62,
+  "earlierTimingReferenceRunID": 47249049751,
+  "earlierTimingLimit": "Reference workload only; the missing 29 files were not completed by the cancelled delivery run.",
+  "matrixMinutes": {
+    "linux": 180,
+    "macos": 180,
+    "windows": 240
+  },
+  "configuration": "The existing matrix owns the job timeout; bounded per-case, per-file and inactivity guards retain their current contracts. Formal native-plus-website publication remains 60 minutes.",
+  "receiptRootCause": "Real MCP fixture child opens final JSON path before all bytes are written. The CI catalog and local scoped-definition failed reading started.json before cancellation was invoked. Publish both started and cancellation receipts through same-directory pending write then rename; retain strict JSON reader and exact SDK cancellation/request identity assertions.",
+  "checks": {
+    "unit-budget-before": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "script/github-actions-workflow-contract.test.ts",
+        "--test-name-pattern",
+        "budgets each complete native test matrix row"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 3.6,
+      "log": "unit-budget-before.log"
+    },
+    "unit-budget-after": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/ci-scope.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 8.167,
+      "log": "unit-budget-after.log"
+    },
+    "cancellation-original": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/mcp/tool-cancellation-projection.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 15.726,
+      "log": "cancellation-original.log"
+    },
+    "cancellation-after": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/mcp/tool-cancellation-projection.test.ts",
+        "test/mcp/scoped-connection-owner-recovery.test.ts",
+        "test/execution-cancellation-protocol.test.ts",
+        "test/session/prompt-cancellation-occurrence.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 35.416,
+      "log": "cancellation-after.log"
+    },
+    "timeout-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 4.935,
+      "log": "timeout-docs.log"
+    }
+  },
+  "sharedCancellationChecker": {
+    "files": 4,
+    "passed": 13,
+    "failed": 0,
+    "assertions": 33,
+    "realMCPModes": [
+      "catalog",
+      "scoped-definition",
+      "scoped-direct"
+    ],
+    "scope": "Actual local MCP child process and real Session occurrence/cancellation checker; no external models or UI automation."
+  },
+  "finalQualification": "New pushed source must complete the existing independent full three-platform CI. Local configuration and focused checks do not replace that run."
+}

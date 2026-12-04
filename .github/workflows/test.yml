@@ -142,7 +142,7 @@ jobs:
     name: ${{ inputs.test_files != '' && 'selected unit' || 'unit' }} (${{ matrix.settings.name }})
     needs: verify
     if: needs.verify.outputs.scope == 'code'
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.settings.timeoutMinutes }}
     concurrency:
       group: ci-unit-${{ matrix.settings.name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: true
@@ -152,10 +152,14 @@ jobs:
         settings:
           - name: linux
             host: ubuntu-24.04
+            timeoutMinutes: 180
           - name: macos
             host: macos-latest
+            timeoutMinutes: 180
           - name: windows
             host: windows-latest
+            # The complete serial suite plus native setup exceeds three hours.
+            timeoutMinutes: 240
     runs-on: ${{ matrix.settings.host }}
     defaults:
       run:

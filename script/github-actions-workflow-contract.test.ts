@@ -17,7 +17,7 @@ type WorkflowStep = {
 
 type WorkflowJob = {
   name?: string
-  "timeout-minutes"?: number
+  "timeout-minutes"?: number | string
   permissions?: Record<string, string>
   uses?: string
   with?: Record<string, unknown>
@@ -31,7 +31,7 @@ type WorkflowJob = {
     matrix?: string | {
       include?: Array<{ runner: string; platform: string }>
       kind?: string[]
-      settings?: Array<{ name: string; host: string }>
+      settings?: Array<{ name: string; host: string; timeoutMinutes?: number }>
     }
   }
   steps?: WorkflowStep[]
@@ -52,6 +52,21 @@ async function readWorkflow(file: string): Promise<Workflow> {
 }
 
 describe("GitHub Actions workflow contract", () => {
+  test("budgets each complete native test matrix row for its measured host workload", async () => {
+    const workflow = await readWorkflow("test.yml")
+    const unit = workflow.jobs?.unit
+    expect(unit?.["timeout-minutes"]).toBe("${{ matrix.settings.timeoutMinutes }}")
+    expect(unit?.strategy).toMatchObject({
+      matrix: {
+        settings: [
+          { name: "linux", host: "ubuntu-24.04", timeoutMinutes: 180 },
+          { name: "macos", host: "macos-latest", timeoutMinutes: 180 },
+          { name: "windows", host: "windows-latest", timeoutMinutes: 240 },
+        ],
+      },
+    })
+  })
+
   test("selects qualified installer files through the shared native transfer owner", async () => {
     const overlay = await readWorkflow("package-overlay.yml")
     for (const job of [overlay.jobs?.build, overlay.jobs?.["assemble-linux"]]) {
@@ -1198,9 +1213,9 @@ describe("GitHub Actions workflow contract", () => {
       "fail-fast": false,
       matrix: {
         settings: [
-          { name: "linux", host: "ubuntu-24.04" },
-          { name: "macos", host: "macos-latest" },
-          { name: "windows", host: "windows-latest" },
+          { name: "linux", host: "ubuntu-24.04", timeoutMinutes: 180 },
+          { name: "macos", host: "macos-latest", timeoutMinutes: 180 },
+          { name: "windows", host: "windows-latest", timeoutMinutes: 240 },
         ],
       },
     })

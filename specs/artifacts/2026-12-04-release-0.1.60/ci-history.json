@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-04T05:50:46.680688+00:00",
+  "verifiedAt": "2026-12-04T09:35:37.177029+00:00",
   "scope": "Earlier owned sources, including natural completed failures and obsolete cancelled candidates. Completed and partial facts remain separate; no failed/cancelled/partial platform is final qualification. These are CI attempts, not published Release objects.",
   "runs": [
     {
@@ -671,6 +671,107 @@
           "utilityConclusion": null
         }
       ]
+    },
+    {
+      "runID": 47277425185,
+      "source": "925d2659688da29032cc82b905018ada1fe5a11c",
+      "event": "push",
+      "createdAt": "2026-12-04T05:55:34Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47277425185",
+      "platforms": [
+        {
+          "jobID": 144856954199,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 49,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144856954575,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 225,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144856954660,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 61,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47280773837,
+      "source": "f5d56972ff670fc0774de92118a0eef17c052984",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-04T06:22:11Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47280773837",
+      "platforms": [
+        {
+          "jobID": 144867826327,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 839,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 742,
+              "file": "test/mcp/tool-cancellation-projection.test.ts",
+              "exitCode": 1,
+              "seconds": 5.92
+            }
+          ],
+          "failedCases": [
+            "catalog forwards caller cancellation to the real MCP request [2265.93ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144867826413,
+          "name": "unit (linux)",
+          "conclusion": "success",
+          "completedBackendFiles": 868,
+          "declaredBackendFiles": 868,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144867826478,
+          "name": "unit (macos)",
+          "conclusion": "success",
+          "completedBackendFiles": 868,
+          "declaredBackendFiles": 868,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
     }
   ],
   "replacementSourceCI": {
@@ -679,5 +780,11 @@
     "status": "success",
     "completeBackendFilesPerPlatform": 868,
     "qualification": "final-ci-qualification.json"
+  },
+  "latestDeliveryFollowup": {
+    "runID": 47280773837,
+    "status": "cancelled",
+    "cause": "Windows 180-minute job budget plus one real fixture receipt race; Linux/macOS complete success. Further independent full CI required after fixes.",
+    "qualification": "ci-timeout-and-receipt-qualification.json"
   }
 }
