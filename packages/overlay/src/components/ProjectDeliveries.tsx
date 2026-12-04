@@ -5,11 +5,14 @@ import { cardTreeStore } from "../store/card-tree"
 import type { ArtifactReadLocator } from "../services/conversation-artifact"
 import { loadSessionInteractiveArtifact } from "../services/interactive-artifact"
 import { activeProjectDirectory } from "../services/project-directory"
+import { captureApiAuthority } from "../services/api"
+import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
 import { ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
 import { Section } from "./ui/Section"
+import { Feedback } from "./ui/Feedback"
 import { Dialog } from "./ui/Dialog"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -19,57 +22,94 @@ type Delivery = { id: string; title: string; description: string } & (
   | { kind: "interactive"; part: any }
 )
 
-/** The floating inventory derives from the same current conversation records
- * as message deliveries. It never re-registers or copies Artifact authority. */
-export function createProjectDeliveries(props: { onOpen: () => void; returnFocusTarget: () => HTMLElement | null }) {
-  const [selected, setSelected] = createSignal<Delivery>()
-  createEffect(() => {
-    void boardStore.selectedSource?.id
-    setSelected(undefined)
-  })
-  const deliveries = createMemo(() => {
-    const rows = new Map<string, Delivery>()
-    for (const card of Object.values(cardTreeStore.cards)) {
-      for (const summary of card.turnArtifacts ?? []) {
-        for (const output of summary.declaredOutputs) {
-          for (const resource of output.resources) {
-            const locator = { source: "task_artifact_resource", ref: resource }
-            const id = JSON.stringify(locator)
-            rows.set(id, {
-              id,
-              kind: "resource",
-              title: resource.path,
-              description: summary.task.title,
-              taskID: summary.task.id,
-              locator,
-            })
-          }
+/** One inventory derived from the current accepted conversation projection. */
+export function currentConversationDeliveries(): Delivery[] {
+  if (!boardStore.selectedSource || boardStore.taskSwitching) return []
+  const rows = new Map<string, Delivery>()
+  for (const card of Object.values(cardTreeStore.cards)) {
+    for (const summary of card.turnArtifacts ?? []) {
+      for (const output of summary.declaredOutputs) {
+        for (const resource of output.resources) {
+          const locator = { source: "task_artifact_resource", ref: resource }
+          const id = JSON.stringify(locator)
+          rows.set(id, {
+            id,
+            kind: "resource",
+            title: resource.path,
+            description: summary.task.title,
+            taskID: summary.task.id,
+            locator,
+          })
         }
       }
-      for (const part of card.parts) {
-        if (part.type !== "interactive-artifact") continue
-        const artifact = parseConversationInteractiveArtifactMessagePart(part)
-        const id = `${part.sessionID}:${artifact.artifactID}`
-        rows.set(id, {
-          id,
-          kind: "interactive",
-          title: t("project_runtime.interactive_delivery"),
-          description: t("project_runtime.interactive_delivery"),
-          part,
-        })
-      }
     }
-    return [...rows.values()]
+    for (const part of card.parts) {
+      if (part.type !== "interactive-artifact") continue
+      const artifact = parseConversationInteractiveArtifactMessagePart(part)
+      const id = `${part.sessionID}:${artifact.artifactID}`
+      rows.set(id, {
+        id,
+        kind: "interactive",
+        title: t("project_runtime.interactive_delivery"),
+        description: t("project_runtime.interactive_delivery"),
+        part,
+      })
+    }
+  }
+  return [...rows.values()]
+}
+
+export function ProjectDeliveriesPanel() {
+  const [selected, setSelected] = createSignal<Delivery>()
+  let opener: HTMLButtonElement | null = null
+  createEffect(() => {
+    void boardStore.selectEpoch
+    void captureApiAuthority().revision
+    setSelected(undefined)
+    opener = null
   })
+  const deliveries = createMemo(currentConversationDeliveries)
+  const failure = () => {
+    const error = boardStore.taskSelectionError
+    return boardStore.selectedSource?.kind === "task" && error?.taskID === boardStore.selectedSource.id ? error : undefined
+  }
+  const emptyMessage = () => {
+    if (failure()) return t("task_scope.load_failed")
+    if (boardStore.taskSwitching || boardStore.loading) return t("task_scope.loading")
+    return t(boardStore.selectedSource ? "deliveries.empty" : "deliveries.choose_source")
+  }
   const Inventory = () => (
-    <Show when={deliveries().length > 0}>
+    <Show
+      when={deliveries().length > 0}
+      fallback={
+        <Feedback
+          tone={failure() ? "error" : "neutral"}
+          details={failure()?.details}
+          actions={
+            <Show when={failure()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                onClick={() => void retrySelectedTaskSelection().catch(() => undefined)}
+              >
+                {t("common.retry")}
+              </Button>
+            </Show>
+          }
+        >
+          {emptyMessage()}
+        </Feedback>
+      }
+    >
       <Section
         title={t("project_runtime.deliveries", { count: deliveries().length })}
         indicatorPosition="end"
-        class="project-runtime-category"
+        class="project-deliveries-category"
         defaultOpen
       >
-        <div class="project-runtime-bounded-list" data-runtime-list="deliveries">
+        <div class="project-deliveries-list">
           <For each={deliveries()}>
             {(delivery) => {
               const [artifact] = createResource(
@@ -86,17 +126,17 @@ export function createProjectDeliveries(props: { onOpen: () => void; returnFocus
               const title = () =>
                 artifact.error ? t("artifact.load_failed") : artifact()?.payload.title || delivery.title
               return (
-                <div class="project-runtime-delivery-row">
+                <div class="project-delivery-row">
                   <Button
                     type="button"
                     variant="ghost"
                     tone="neutral"
                     size="sm"
-                    class="project-runtime-delivery-open"
+                    class="project-delivery-open"
                     title={title()}
-                    onClick={() => {
+                    onClick={(event) => {
+                      opener = event.currentTarget
                       setSelected({ ...delivery, title: title() })
-                      props.onOpen()
                     }}
                   >
                     <Icon name="file-document" size="compact" />
@@ -126,7 +166,7 @@ export function createProjectDeliveries(props: { onOpen: () => void; returnFocus
     <Dialog
       open={Boolean(selected())}
       onClose={() => setSelected(undefined)}
-      returnFocusTarget={props.returnFocusTarget}
+      returnFocusTarget={() => opener}
       title={selected()?.title ?? ""}
       wider
       headerActions={
@@ -173,5 +213,10 @@ export function createProjectDeliveries(props: { onOpen: () => void; returnFocus
       </Show>
     </Dialog>
   )
-  return { Inventory, Preview }
+  return (
+    <div class="project-deliveries-panel right-dock-panel-body">
+      <Inventory />
+      <Preview />
+    </div>
+  )
 }

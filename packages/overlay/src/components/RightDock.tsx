@@ -12,6 +12,7 @@ import { restoreRightDockFocus } from "../utils/right-dock-focus"
 export type RightDockPanel =
   | "requirements"
   | "goals"
+  | "deliveries"
   | "explorer"
   | "diff"
   | "browser"
@@ -39,6 +40,7 @@ export const RIGHT_DOCK_CATALOG: readonly RightDockPanelMeta[] = [
   { id: "diff", icon: "files", labelKey: "right_dock.tool.review", tabLabelKey: "right_dock.tool.review" },
   { id: "explorer", icon: "folder", labelKey: "explorer.title", tabLabelKey: "explorer.title" },
   { id: "screenshots", icon: "screenshots", labelKey: "screenshots.title", tabLabelKey: "screenshots.title" },
+  { id: "deliveries", icon: "file-document", labelKey: "deliveries.title", tabLabelKey: "deliveries.title" },
   {
     id: "requirements",
     icon: "spec",
@@ -342,7 +344,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
       icon: meta.icon,
       enabled: meta.id === "browser" || !props.tabs().some((tab) => tab.panel === meta.id),
     }))
-    return [{ items: items.slice(0, 4) }, { items: items.slice(4, 5) }, { items: items.slice(5) }]
+    return [{ items: items.slice(0, 5) }, { items: items.slice(5, 6) }, { items: items.slice(6) }]
   }
 
   return (

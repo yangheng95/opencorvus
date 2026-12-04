@@ -1984,13 +1984,24 @@
 .project-runtime-repository-status[data-tone="bad"] {
   color: var(--bad);
 }
-.project-runtime-delivery-row {
+.project-deliveries-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--ui-gap-md);
+}
+.project-deliveries-list {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+.project-delivery-row {
   display: flex;
   align-items: center;
   gap: var(--ui-gap-xs);
   min-width: 0;
 }
-.project-runtime-delivery-open.oc-button {
+.project-delivery-open.oc-button {
   flex: 1;
   min-width: 0;
   height: auto;
@@ -2000,18 +2011,18 @@
   justify-content: flex-start;
   text-align: left;
 }
-.project-runtime-delivery-open > span {
+.project-delivery-open > span {
   display: grid;
   min-width: 0;
   gap: var(--ui-gap-3xs);
 }
-.project-runtime-delivery-open strong {
+.project-delivery-open strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: var(--ui-font-weight-body);
 }
-.project-runtime-delivery-open small {
+.project-delivery-open small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

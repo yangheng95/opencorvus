@@ -4348,10 +4348,13 @@ replacing a newer result. Directory/session ownership isolates shared streams.
 Terminal `declaredOutputs` contains published file resources. Resource-free
 engine records remain in the exact catalog `entries` as inspectable evidence;
 they do not count as usable delivery files. Resource cards offer direct download
-and the existing content preview. The environment popover derives its delivery
-inventory from the same current conversation projection, including message-owned
-interactive artifacts, and opens those same exact resources without another
-registry or publication protocol. Resource-free summaries retain their actual
+and the existing content preview. Right Dock Deliverables derives its single
+inventory from the same accepted current conversation projection, including
+message-owned interactive artifacts. Environment Information exposes a counted
+shortcut to that same panel. Task acceptance remains the separate TaskBoard Goals
+panel; ordinary Chat/Work and Mission deliveries never require a synthetic Task.
+Both inventory entries open the same exact resources without another registry or
+publication protocol. Resource-free summaries retain their actual
 records, provider errors and failed/cancelled outcome. A completed summary with
 no resources, records or provider errors adds no file card to the original
 assistant reply; the actual narrative and completion remain their message and
@@ -5476,7 +5479,7 @@ The menu uses owner-aware native-surface occlusion and releases that owner on
 close/unmount. Local directory and branch menus use the shared command-menu
 owner and renderer; the existing host kind selects either the native window or
 the Web UI Popover presentation. Changes, branch facts, Subagents and actual Task Sources precede
-conditional resource classifications and deliveries; Sources has no decorative
+conditional resource classifications including the Deliverables panel shortcut; Sources has no decorative
 add action. The panel and command menu use the shared extra-large radius as
 explicitly rounded macro surfaces. Classification title rows retain transparent hover/focus chrome;
 interaction is communicated by text and the stable trailing affordance rather
@@ -6535,10 +6538,11 @@ keep their URI fragment semantics independently of file-citation parsing.
 
 
 
-The project delivery inventory closes its Popover when opening a preview. Its
-caller supplies the surviving environment toolbar trigger as the preview
-Dialog's return-focus target while that anchor remains visible. File resources
-and interactive publications share this same close lifecycle. The shared Dialog
+The Right Dock delivery inventory opens its existing preview Dialog from the
+actual selected row and returns focus to that connected row on close. Environment
+Information closes its Popover when launching this same inventory panel. Selection
+epoch or API authority retirement closes the owned preview. File resources and
+interactive publications share this same close lifecycle. The shared Dialog
 retains its connected, visible and current-focus checks; nested source previews
 keep their own opener within the still-open delivery preview.
 

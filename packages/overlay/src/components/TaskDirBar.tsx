@@ -32,7 +32,7 @@ import {
   switchVcsBranch,
   type VcsBranch,
 } from "../services/meta"
-import { t, tc } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { AppLog } from "../utils/log"
 import { canInitGit, initGitCurrent } from "../utils/git"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -84,7 +84,7 @@ import { occludeNativeSurfaces, revealNativeSurfaces } from "../services/native-
 import { settingsStore } from "../store/settings"
 import { rightDockOpen } from "../store/right-dock"
 import { layoutTokenPx } from "../utils/layout-tokens"
-import { createProjectDeliveries } from "./ProjectDeliveries"
+import { currentConversationDeliveries } from "./ProjectDeliveries"
 
 const directoryMemo = () => activeDirectory()
 const WORKTREE_PROJECTION_RETRY_MS = 3_000
@@ -201,10 +201,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const ownsProject = (authority: ApiAuthority, directory: string, selectionEpoch: number) =>
     ownsAuthority(authority) && boardStore.selectEpoch === selectionEpoch && dir().trim() === directory
   const projectName = createMemo(() => dir().split(/[\\/]/).filter(Boolean).at(-1) || t("project_runtime.local"))
-  const deliveries = createProjectDeliveries({
-    onOpen: () => closeRuntimePanel(),
-    returnFocusTarget: () => props.anchorVisible ? runtimePanelTrigger ?? null : null,
-  })
+  const deliveryCount = createMemo(() => currentConversationDeliveries().length)
   const environmentAnchorShift = createMemo(() => {
     settingsStore.zoom
     return layoutTokenPx("--ui-runtime-environment-anchor-shift")
@@ -468,6 +465,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     () =>
       new Set<RightDockPanel>([
         ...taskScopeShortcuts().map((shortcut) => shortcut.id),
+        ...(deliveryCount() > 0 ? (["deliveries"] as const) : []),
         ...(browserCanInspect() ? (["browser"] as const) : []),
         ...(changedFileCount() > 0 ? (["diff"] as const) : []),
         ...(filesHaveInformation() ? (["explorer"] as const) : []),
@@ -481,7 +479,12 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
       (meta) => meta.id !== "goals" && resourceToolInformation().has(meta.id),
     ).map((meta) => {
       const taskScope = taskScopeByID.get(meta.id)
-      return taskScope ?? { id: meta.id, label: t(meta.labelKey), summary: "", resource: true }
+      return taskScope ?? {
+        id: meta.id,
+        label: t(meta.labelKey),
+        summary: meta.id === "deliveries" ? deliveryCount().toLocaleString(localeTag()) : "",
+        resource: true,
+      }
     })
   })
   const taskInformationShortcuts = createMemo(() => runtimeToolShortcuts().filter((shortcut) => !shortcut.resource))
@@ -2011,7 +2014,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               </Show>
             </div>
           </Show>
-          <deliveries.Inventory />
         </div>
       </Show>
     </div>
@@ -2019,7 +2021,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
 
   return (
     <>
-      <deliveries.Preview />
       <span class="project-runtime-trigger-anchor">
         <Popover.Root
           open={runtimePanelOpen()}

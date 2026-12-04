@@ -127,3 +127,5 @@
 - [演示文稿切换对话后的阅读进度调查](2026-12-04-presentation-reading-return.md)
 
 - [阅读缓存更新次序与有界保留](2026-12-04-cache-update-retention.md)
+
+- [Work交付入口与任务成果面板调查](2026-12-04-work-deliveries-entry.md)

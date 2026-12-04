@@ -24,6 +24,7 @@ import { App } from "./components/App"
 import { Icon, LUCIDE_ICON_NAMES, REGISTERED_ICONS, type IconName } from "./components/ui/Icon"
 import { Conversation } from "./components/Conversation"
 import { GoalsBoardPanel, RequirementsBoardPanel } from "./components/Board"
+import { ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
 import { ChatComposer, type ChatComposerProps, type ComposerStopAction } from "./components/ChatComposer"
 import {
   DEFAULT_COMPOSER_INTENT,
@@ -507,6 +508,7 @@ type CenterWorkbenchPanel =
   | "conversation"
   | "requirements"
   | "goals"
+  | "deliveries"
   | "explorer"
   | "diff"
   | "browser"
@@ -526,6 +528,7 @@ const CENTER_WORKBENCH_PANEL_ORDER: readonly CenterWorkbenchPanel[] = [
   "conversation",
   "requirements",
   "goals",
+  "deliveries",
   "explorer",
   "diff",
   "browser",
@@ -1972,6 +1975,7 @@ function getCenterWorkbenchViews(): Record<CenterWorkbenchPanel, HTMLElement | n
     conversation: document.getElementById("centerWorkbenchConversation"),
     requirements: document.getElementById("centerWorkbenchRequirements"),
     goals: document.getElementById("centerWorkbenchGoals"),
+    deliveries: document.getElementById("centerWorkbenchDeliveries"),
     explorer: document.getElementById("centerWorkbenchExplorer"),
     diff: document.getElementById("centerWorkbenchDiff"),
     browser: document.getElementById("centerWorkbenchBrowser"),
@@ -3585,6 +3589,18 @@ function OverlayRoot() {
           >
             <div id="solidGoalsPanelMount" class="center-workbench-activity task-scope-activity">
               <GoalsBoardPanel />
+            </div>
+          </TabPanel>
+          <TabPanel
+            value="deliveries"
+            class="center-workbench-view"
+            id="centerWorkbenchDeliveries"
+            data-workbench-view="deliveries"
+            data-open={String(isCenterWorkbenchPanelOpen("deliveries"))}
+            data-active={String(selectedCenterWorkbenchTab()?.id === "deliveries")}
+          >
+            <div class="center-workbench-activity">
+              <ProjectDeliveriesPanel />
             </div>
           </TabPanel>
           <TabPanel
