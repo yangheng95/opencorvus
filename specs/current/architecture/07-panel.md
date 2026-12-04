@@ -6596,6 +6596,11 @@ The bounded, keyboard-focusable detail region scrolls independently under the
 canvas, with a third expanded workspace row. Cytoscape retains sole ownership
 of selection, camera and layout; the host projection does not select nodes or
 export library theme annotations, and retires with the mounted graph.
+The Network query uses the existing bounded API/source-owned artifact display
+record and the actual Session/artifact reader key. Returning to the reader
+reapplies that query through its same matching, native neighborhood styling and
+fit effect. An explicit clear stays empty; native selection, layout coordinates
+and manual camera remain owned by the mounted graph.
 
 Terminal transcript search uses one native SearchAddon: Enter and the next-match
 button invoke the same forward navigation, while input edits retain incremental

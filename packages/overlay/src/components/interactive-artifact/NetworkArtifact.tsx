@@ -2,18 +2,20 @@ import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
 import { observeAppliedTheme } from "../../services/theme"
+import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme } from "./theme-color"
 
-export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
+export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
   let stopThemeObserver: (() => void) | undefined
   let fittingScope: "all" | "search" | undefined = "all"
-  const [filter, setFilter] = createSignal("")
+  const filter = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
+  const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
   const [selectedIDs, setSelectedIDs] = createSignal<string[]>([])
   const selectedNodes = createMemo(() => {
     const ids = new Set(selectedIDs())

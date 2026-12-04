@@ -190,7 +190,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <TimelineArtifact stateKey={readingStateKey()} payload={record().payload as TimelinePayload} />
               </Match>
               <Match when={record().payload.renderer === "network@1"}>
-                <NetworkArtifact payload={record().payload as NetworkPayload} />
+                <NetworkArtifact stateKey={readingStateKey()} payload={record().payload as NetworkPayload} />
               </Match>
               <Match when={record().payload.renderer === "tree@1"}>
                 <TreeArtifact stateKey={readingStateKey()} payload={record().payload as TreePayload} />
