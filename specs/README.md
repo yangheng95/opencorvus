@@ -5533,3 +5533,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [合成工单去重交接完整任务](records/2026-12/2026-12-05-ticket-handoff.md)
 
 - [三维交付物跨工作阅读视角调查](records/2026-12/2026-12-05-model3d-reading-return.md)
+
+- [同一工作两轮更正与交接](records/2026-12/2026-12-05-work-followup-handoff.md)
