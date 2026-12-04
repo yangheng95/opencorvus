@@ -5,6 +5,7 @@ import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
 import type { FileRevealLocation } from "../utils/file-reference"
 import type { CodeEditorSearchQuery } from "../services/code-editor-search"
+import type { PaddingOptions } from "maplibre-gl"
 
 export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
 export type ToolPayloadDisplayState = {
@@ -27,6 +28,14 @@ export type TimelineReadingPosition = {
   selection: string[]
 }
 export type CandlestickReadingPosition = { from: number; to: number }
+export type MapReadingPosition = {
+  center: [number, number]
+  zoom: number
+  bearing: number
+  pitch: number
+  roll: number
+  padding: PaddingOptions
+}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -62,6 +71,7 @@ const [store, setStore] = createStore({
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
+  artifactMapPositions: {} as Record<string, MapReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -142,6 +152,16 @@ export function artifactCandlestickPosition(id: string, authority: ApiAuthority)
 export function setArtifactCandlestickPosition(id: string, position: CandlestickReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactCandlestickPositions", remember(key, position))
+}
+
+/** Retired maps retain their native camera; mounted maps own all navigation. */
+export function artifactMapPosition(id: string, authority: ApiAuthority): MapReadingPosition | undefined {
+  return store.artifactMapPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactMapPosition(id: string, position: MapReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactMapPositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {

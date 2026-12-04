@@ -7336,6 +7336,13 @@ The localized Fit data button uses the same bounds and native fit operation as
 initial load, allowing an explicit return to all authored features after zooming,
 panning or inspecting an individual feature. It stops native camera animation
 before fitting, without introducing another camera state or resetting on resize.
+Retiring an initialized map records its native center, zoom, orientation and
+padding in the bounded memory-only artifact reader store, keyed by the current
+API authority revision and canonical Session/artifact identity. A returning map
+restores those native camera options after loading; its first visit still fits
+the complete source. Mounted maps remain the navigation owner, and explicit Fit
+or feature navigation supplies the latest position when the reader retires.
+Incomplete initialization leaves the previous retired position intact.
 Every point marker binds a native Popup for its original longitude/latitude
 pair and complete source properties, rendered as JSON text through DOM text
 nodes. Native markers own click and Enter/Space activation and focusability.

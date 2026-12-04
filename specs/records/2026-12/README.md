@@ -181,3 +181,5 @@
 - [树状交付物键盘阅读调查](2026-12-05-tree-keyboard-reading.md)
 
 - [树查询展开范围调查](2026-12-05-tree-query-expansion.md)
+
+- [地图跨工作阅读视角调查](2026-12-05-map-reading-return.md)

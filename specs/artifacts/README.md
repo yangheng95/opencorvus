@@ -2520,3 +2520,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [树状交付物键盘阅读真实证据](2026-12-05-tree-keyboard-reading/README.md)
 
 - [树查询展开范围调查证据](2026-12-05-tree-query-expansion/README.md)
+
+- [地图跨工作阅读视角证据](2026-12-05-map-reading-return/README.md)

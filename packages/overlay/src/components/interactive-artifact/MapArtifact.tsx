@@ -4,9 +4,11 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { For, createEffect, onCleanup, onMount } from "solid-js"
 import mapBasemap from "../../config/map-basemap.json"
+import { captureApiAuthority } from "../../services/api"
 import { artifactMapBounds, artifactMapPoints } from "../../services/artifact-map"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
+import { artifactMapPosition, setArtifactMapPosition } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -58,7 +60,7 @@ function syncPopupLocale(popup: maplibregl.Popup | undefined, label: string): vo
   }
 }
 
-export function MapArtifact(props: { payload: MapPayload }) {
+export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let map: maplibregl.Map | undefined
   let stopThemeObserver: (() => void) | undefined
@@ -173,6 +175,9 @@ export function MapArtifact(props: { payload: MapPayload }) {
 
   onMount(() => {
     if (!host) return
+    const owner = { id: props.stateKey, authority: captureApiAuthority() }
+    const position = artifactMapPosition(owner.id, owner.authority)
+    let initialized = false
     const initialTheme = artifactVisualTheme(host)
     map = new maplibregl.Map({
       container: host,
@@ -237,20 +242,35 @@ export function MapArtifact(props: { payload: MapPayload }) {
         map.setPaintProperty("artifact-line-casing", "line-color", theme.surface)
         renderMarkers(theme.accent)
       })
-      fitMap()
+      if (position) map.jumpTo(position)
+      else fitMap()
+      initialized = true
       map.once("idle", () => {
         if (host) host.dataset.ready = "true"
       })
     })
-  })
-
-  onCleanup(() => {
-    stopThemeObserver?.()
-    resizeObserver?.disconnect()
-    activeDetail?.popup.remove()
-    markers.forEach((marker) => marker.remove())
-    map?.remove()
-    map = undefined
+    onCleanup(() => {
+      stopThemeObserver?.()
+      resizeObserver?.disconnect()
+      activeDetail?.popup.remove()
+      markers.forEach((marker) => marker.remove())
+      try {
+        if (map && initialized) {
+          const center = map.getCenter()
+          setArtifactMapPosition(owner.id, {
+            center: [center.lng, center.lat],
+            zoom: map.getZoom(),
+            bearing: map.getBearing(),
+            pitch: map.getPitch(),
+            roll: map.getRoll(),
+            padding: { ...map.getPadding() },
+          }, owner.authority)
+        }
+      } finally {
+        map?.remove()
+        map = undefined
+      }
+    })
   })
 
   return (
