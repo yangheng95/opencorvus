@@ -3298,6 +3298,7 @@
   "artifact.map.inspect_feature": "View properties: {{name}}",
   "artifact.candlestick.volume": "Volume",
   "artifact.candlestick.latest": "Latest record",
+  "artifact.candlestick.fit_data": "Fit data",
   "artifact.candlestick.crosshair": "Crosshair record",
   "artifact.candlestick.open": "Open",
   "artifact.candlestick.high": "High",

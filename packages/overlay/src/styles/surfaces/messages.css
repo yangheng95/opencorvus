@@ -2135,6 +2135,14 @@ button.msg-source-chip .msg-source-chip__filename {
   color: var(--text-soft);
 }
 
+.msg-artifact-candlestick__record {
+  align-items: center;
+}
+
+.msg-artifact-candlestick__fit {
+  margin-inline-start: auto;
+}
+
 .msg-artifact-candlestick__values {
   margin: var(--ui-gap-sm) 0 0;
   font-variant-numeric: tabular-nums;

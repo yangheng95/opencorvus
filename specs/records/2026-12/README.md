@@ -151,3 +151,5 @@
 - [终端交付物的检索上下文](2026-12-04-terminal-query-return.md)
 
 - [关系图检索的项目返回](2026-12-04-network-query-return.md)
+
+- [区间图的数据范围恢复](2026-12-04-candlestick-fit-content.md)

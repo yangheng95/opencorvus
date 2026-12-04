@@ -7239,6 +7239,10 @@ Price and time reuse the native presentation, while volume preserves its own
 numeric precision. The source time index is read-only; the native chart remains
 the sole owner of crosshair and view. The readout and graph occupy the existing
 two-row expanded workspace layout without changing complete CSV exports.
+The localized Fit data button uses that same native chart's time-scale
+`fitContent` operation to fit all source intervals after zooming or panning.
+Initial construction fits once after a positive measured size; later resizing
+preserves the user's native view until they explicitly request another fit.
 
 Maps carry inline GeoJSON and never accept model-selected styles, tiles, scripts,
 or network data. Their single point projection creates native MapLibre markers

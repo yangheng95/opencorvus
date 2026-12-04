@@ -15,6 +15,7 @@ import { artifactCandlestickVolumeData, createArtifactCandlestickPresentation } 
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme, themeColor } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
+import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 
 type CandlestickPayload = Extract<InteractiveArtifactPayload, { renderer: "candlestick@1" }>
@@ -52,6 +53,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   let currentChart: IChartApi | undefined
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
+  const fitData = () => currentChart?.timeScale().fitContent()
   const presentation = createMemo(() => createArtifactCandlestickPresentation(props.series, localeTag()))
   const pointsByTime = createMemo(() => new Map(props.series.map((point) => [point.time, point])))
   const [crosshairTime, setCrosshairTime] = createSignal<number>()
@@ -184,7 +186,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         height,
       })
       if (fitPending) {
-        chart.timeScale().fitContent()
+        fitData()
         fitPending = false
         container.dataset.ready = "true"
       }
@@ -207,6 +209,9 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         <div class="msg-artifact-candlestick__record">
           <span>{t(crosshairTime() === undefined ? "artifact.candlestick.latest" : "artifact.candlestick.crosshair")}</span>
           <time dateTime={new Date(currentPoint().time * 1000).toISOString()}>{presentation().formatTime(currentPoint().time)}</time>
+          <Button class="msg-artifact-candlestick__fit" variant="ghost" size="sm" tone="neutral" onClick={fitData}>
+            {t("artifact.candlestick.fit_data")}
+          </Button>
         </div>
         <dl class="msg-artifact-candlestick__values">
           <div><dt>{t("artifact.candlestick.open")}</dt><dd>{presentation().formatPrice(currentPoint().open)}</dd></div>

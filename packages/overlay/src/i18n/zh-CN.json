@@ -3297,6 +3297,7 @@
   "artifact.map.inspect_feature": "查看属性：{{name}}",
   "artifact.candlestick.volume": "成交量",
   "artifact.candlestick.latest": "最新记录",
+  "artifact.candlestick.fit_data": "适应数据",
   "artifact.candlestick.crosshair": "交叉线记录",
   "artifact.candlestick.open": "开",
   "artifact.candlestick.high": "高",
