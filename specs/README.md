@@ -5523,3 +5523,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [区间图切换工作后的阅读范围调查](records/2026-12/2026-12-04-candlestick-reading-return.md)
 
 - [区间图日期表示范围调查](records/2026-12/2026-12-04-candlestick-time-range.md)
+
+- [树状交付物键盘阅读调查](records/2026-12/2026-12-05-tree-keyboard-reading.md)

@@ -3338,6 +3338,7 @@
   "artifact.network.properties": "属性",
   "artifact.network.no_properties": "未声明属性。",
   "artifact.tree.search": "搜索层级",
+  "artifact.tree.keyboard_hint": "用 ↑/↓ 浏览节点，→/← 展开、收起或在父子节点间移动，Home/End 到首末可见节点。回车或空格收放分支，Tab 访问节点属性。",
   "artifact.tree.nodes": "{{count}} 个节点",
   "artifact.tree.properties": "属性（{{count}}）",
   "artifact.tree.node_properties": "{{node}} 的属性（{{count}}）",

@@ -3339,6 +3339,7 @@
   "artifact.network.properties": "Properties",
   "artifact.network.no_properties": "No declared properties.",
   "artifact.tree.search": "Search hierarchy",
+  "artifact.tree.keyboard_hint": "Use Up/Down to browse nodes, Right/Left to expand, collapse or move between parent and child, and Home/End for the first/last visible node. Enter or Space toggles a branch; Tab reaches node properties.",
   "artifact.tree.nodes": "{{count}} nodes",
   "artifact.tree.properties": "Properties ({{count}})",
   "artifact.tree.node_properties": "Properties of {{node}} ({{count}})",

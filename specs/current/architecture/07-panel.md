@@ -6496,8 +6496,8 @@ within the retained 50-conversation/200-entry memory bounds; reload persistence
 is not added. Branch defaults follow defaultExpandedDepth or a current query.
 Only a changed normalized nonempty input expands its actual matching ancestor
 branches. Mounting the same query preserves a deliberate collapse; clearing
-shows the complete collection with its current branch state. Native disclosure
-toggle remains the sole interaction source. The pure tree search supplies the
+shows the complete collection with its current branch state. Branch activation
+uses the native disclosure toggle and its existing bounded record. The pure tree search supplies the
 same declared-node/ancestor set to filtering and query navigation. It also serves
 the JSON artifact inspector; published nodes, original JSON text and their
 existing complete exports retain their own data contracts.
@@ -6514,6 +6514,18 @@ Tree branch summaries keep the native disclosure indicator beside a shrinkable
 text column, with the original description below its label. Both branch and
 leaf content wrap otherwise unbroken names and descriptions within the reader,
 preserving original characters and whitespace instead of abbreviating data.
+Tree reading focus uses the same bounded artifact presentation record under its
+current reader identity. A single visible node participates in the node Tab
+sequence; an unavailable retained node derives that entry from the first visible
+node without moving focus out of search. Up/Down and Home/End follow the visible
+depth-first projection of the same source sibling order, filtering and branch
+state. Right/Left activate the native branch toggle or move to a real child or
+parent; Enter/Space activate that same toggle from a node. Properties retain
+their separate native Tab and Enter behavior. Focus has an original-node name,
+description and row indicator; it is not a selection or a source mutation.
+Parent tree items expose the same current expansion state. Keyboard hints follow
+the active interface language. Reload persistence and character type-ahead are
+not added.
 
 
 A directly inspected snapshot resource exposes Browse source snapshot in its

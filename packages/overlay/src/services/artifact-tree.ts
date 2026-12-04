@@ -8,6 +8,26 @@ export const normalizeArtifactTreeQuery = (query: string): string => query.trim(
 export const artifactTreeMetadataText = (value: NonNullable<TreeNode["metadata"]>[string]): string =>
   typeof value === "string" ? (value === "" ? '""' : value) : String(value)
 
+/** Read the visible forest in its authored sibling order and current branch state. */
+export function artifactTreeVisibleNodes(
+  childrenByParent: ReadonlyMap<string | undefined, readonly TreeNode[]>,
+  visible: ReadonlySet<string>,
+  expanded: (nodeID: string, depth: number) => boolean,
+): TreeNode[] {
+  const pending = [...(childrenByParent.get(undefined) ?? [])].reverse().map((node) => ({ node, depth: 0 }))
+  const result: TreeNode[] = []
+  while (pending.length) {
+    const { node, depth } = pending.pop()!
+    if (!visible.has(node.id)) continue
+    result.push(node)
+    if (!expanded(node.id, depth)) continue
+    const children = childrenByParent.get(node.id) ?? []
+    for (let index = children.length - 1; index >= 0; index--)
+      pending.push({ node: children[index]!, depth: depth + 1 })
+  }
+  return result
+}
+
 /** Search the published content and retain its real ancestors. */
 export function createArtifactTreeSearch(nodes: readonly TreeNode[]) {
   const byID = new Map(nodes.map((node) => [node.id, node]))

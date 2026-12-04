@@ -3096,6 +3096,23 @@ button.msg-source-chip .msg-source-chip__filename {
   padding-left: 0;
 }
 
+.msg-artifact-tree__hint {
+  margin: 0;
+  padding: 0 var(--ui-gap-lg) var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-tree__node:focus-visible {
+  outline: none;
+}
+
+.msg-artifact-tree__node:focus-visible > .msg-artifact-tree__leaf,
+.msg-artifact-tree__node:focus-visible > .oc-disclosure > .msg-artifact-tree__branch {
+  outline: calc(2 * var(--oc-border-width)) solid var(--accent-ring);
+  outline-offset: calc(-2 * var(--oc-border-width));
+}
+
 .msg-artifact-tree__branch,
 .msg-artifact-tree__leaf {
   min-height: calc(30px * var(--ui-scale));

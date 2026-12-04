@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import {
   artifactTreeMetadataText,
+  artifactTreeVisibleNodes,
   createArtifactTreeSearch,
   normalizeArtifactTreeQuery,
 } from "../src/services/artifact-tree"
@@ -92,4 +93,48 @@ test("metadata scalar content maps to explicit preserved text and matching paths
   expect(propertySearch("null")).toEqual(new Set(["pump", "line", "root"]))
   expect(propertySearch('""')).toEqual(new Set(["pump", "line", "root"]))
   expect(propertySearch("true")).toEqual(new Set(["valve", "line", "root"]))
+})
+
+const forest = [
+  { id: "leaf-a", parentID: "branch", label: "Same" },
+  { id: "root", label: "First" },
+  { id: "branch", parentID: "root", label: "Branch" },
+  { id: "leaf-b", parentID: "branch", label: "Same" },
+  { id: "root-two", label: "Second" },
+  { id: "leaf-c", parentID: "root-two", label: "Same" },
+  { id: "archive", label: "Archive" },
+]
+const forestIndex = new Map<string | undefined, typeof forest>()
+for (const node of forest) {
+  const siblings = forestIndex.get(node.parentID) ?? []
+  siblings.push(node)
+  forestIndex.set(node.parentID, siblings)
+}
+const allForestIDs = new Set(forest.map((node) => node.id))
+
+test("visible forest follows source sibling order across roots and the current expansion depth", () => {
+  expect(artifactTreeVisibleNodes(forestIndex, allForestIDs, (_id, depth) => depth < 1).map((node) => node.id))
+    .toEqual(["root", "branch", "root-two", "leaf-c", "archive"])
+})
+
+test("complete expanded forest preserves original nodes, duplicate labels and the authored array", () => {
+  const original = structuredClone(forest)
+  expect({ visible: artifactTreeVisibleNodes(forestIndex, allForestIDs, () => true), source: forest }).toStrictEqual({
+    visible: [forest[1], forest[2], forest[0], forest[3], forest[4], forest[5], forest[6]],
+    source: original,
+  })
+})
+
+test("filtered forest uses the same actual ancestor set and reader branch choices", () => {
+  const visible = createArtifactTreeSearch(forest)("same")
+  expect(artifactTreeVisibleNodes(forestIndex, visible, (id) => id === "root-two").map((node) => node.id))
+    .toEqual(["root", "root-two", "leaf-c"])
+  expect(artifactTreeVisibleNodes(forestIndex, visible, () => true).map((node) => node.id))
+    .toEqual(["root", "branch", "leaf-a", "leaf-b", "root-two", "leaf-c"])
+})
+
+test("an exact descendant query retains its real source path in visible depth-first order", () => {
+  const visible = new Set(["root", "branch", "leaf-b"])
+  expect(artifactTreeVisibleNodes(forestIndex, visible, () => true).map((node) => node.id))
+    .toEqual(["root", "branch", "leaf-b"])
 })

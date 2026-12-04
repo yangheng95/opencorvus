@@ -33,6 +33,7 @@ export type ConversationArtifactDisplayState = {
   openOutputID?: string
   openArtifactID?: string
   query?: string
+  treeNodeID?: string
   selectedResourceKey?: string
   selectedResourceReveal?: { location: FileRevealLocation; revision: number }
   tableSorting?: { id: string; desc: boolean }[]
