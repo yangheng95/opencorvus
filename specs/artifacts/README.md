@@ -2478,3 +2478,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [工作簿布尔值导出证据](2026-12-04-workbook-boolean-export/README.md)
 
 - [时间线阅读连续性证据](2026-12-04-timeline-reading-return/README.md)
+
+- [时间线堆叠布局证据](2026-12-04-timeline-resize-stack/README.md)

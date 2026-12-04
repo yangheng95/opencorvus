@@ -6920,6 +6920,12 @@ The locked PointItem's right-bound getter uses its full native measured point
 width, including its text, rather than only the dot. The managed root import and
 require bundles share that contract, so the existing native fit calculation
 reserves the last point's label without a host padding or measurement path.
+Those same native Timeline bundles check the Core root visibility condition at
+the start of public `redraw()`, before refreshing item measurements. Automatic
+popover dismissal can temporarily hide the mounted reader; this early check
+preserves measured item sizes until the existing visible resize/redraw path runs.
+The guard also retains Core's destroyed-container behavior. Native stacking and
+the product's existing resize and range-settled observers remain the only layout path.
 The timeline has one keyboard focus entry for point/range selection. Localized
 instructions describe Left/Right and Home/End navigation in start-time order,
 retaining authored order for equal starts. The mounted library owns selection
