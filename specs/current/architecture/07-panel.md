@@ -6612,7 +6612,7 @@ User drag-pan, wheel zoom or pinch zoom enters manual camera mode; resizing
 then preserves that native camera. Explicit Fit, clearing or a new search
 requests the corresponding automatic scope again. Cytoscape owns its size
 observer and disposal; the host does not observe the same canvas a second time
-or retain a parallel pan/zoom snapshot.
+or retain a parallel active pan/zoom snapshot.
 The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and
@@ -6639,9 +6639,18 @@ of selection, camera and layout; the read-only detail projection does not own
 selection or export library theme annotations, and retires with the mounted graph.
 The Network query uses the existing bounded API/source-owned artifact display
 record and the actual Session/artifact reader key. Returning to the reader
-reapplies that query through its same matching, native neighborhood styling and
-fit effect. An explicit clear stays empty; native selection, layout coordinates
-and manual camera remain owned by the mounted graph.
+reapplies that query through its same matching and native neighborhood styling.
+An explicit clear stays empty. A completed graph captures its native node
+positions, selected private element identities, pan/zoom and automatic fit scope
+only when retiring, in the existing memory-only 200-entry reading bound keyed
+by captured API authority revision and the actual Session/artifact reader key.
+On return, native preset layout restores those positions and native selection
+events rebuild the same source-owned details. A manual viewport is restored
+without an initial query fit; an automatic scope resumes its existing fit and
+resize behavior. Subsequent searches and explicit Fit retain their existing
+scope changes. First visits use the published layout. The mounted graph remains
+the sole owner of selection, layout and camera; the retired record stores no
+payload, labels, metadata, theme or second active selection index.
 Explicit Previous/Next node actions cycle through the matching native nodes in
 authored order. Enter and Shift+Enter in the search field invoke those same
 actions without moving focus or consuming input-method composition. The first

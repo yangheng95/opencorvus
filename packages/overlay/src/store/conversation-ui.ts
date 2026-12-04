@@ -6,6 +6,7 @@ import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conv
 import type { FileRevealLocation } from "../utils/file-reference"
 import type { CodeEditorSearchQuery } from "../services/code-editor-search"
 import type { PaddingOptions } from "maplibre-gl"
+import type { Position } from "cytoscape"
 
 export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
 export type ToolPayloadDisplayState = {
@@ -29,6 +30,13 @@ export type TimelineReadingPosition = {
 }
 export type CandlestickReadingPosition = { from: number; to: number }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
+export type NetworkReadingPosition = {
+  positions: Record<string, Position>
+  selected: string[]
+  pan: Position
+  zoom: number
+  fittingScope?: "all" | "search"
+}
 export type MapReadingPosition = {
   center: [number, number]
   zoom: number
@@ -74,6 +82,7 @@ const [store, setStore] = createStore({
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
+  artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -174,6 +183,16 @@ export function artifactModel3dPosition(id: string, authority: ApiAuthority): Mo
 export function setArtifactModel3dPosition(id: string, position: Model3dReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactModel3dPositions", remember(key, position))
+}
+
+/** Retired networks retain native exploration; mounted graphs own all navigation. */
+export function artifactNetworkPosition(id: string, authority: ApiAuthority): NetworkReadingPosition | undefined {
+  return store.artifactNetworkPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactNetworkPosition(id: string, position: NetworkReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactNetworkPositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {

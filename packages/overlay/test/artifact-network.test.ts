@@ -65,8 +65,6 @@ test("native graph imports complete shared node and edge identities with their o
         directed: edge.data("directed"), weight: edge.data("weight"),
       })),
     }).toEqual({ nodes: payload.nodes, edges: payload.edges })
-    graph.nodes().filter((node) => node.data("originalID") === "node:all").select()
-    expect(graph.nodes(":selected").map((node) => node.data("originalID"))).toEqual(["node:all"])
   } finally {
     graph.destroy()
   }

@@ -2528,3 +2528,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [三维交付物跨工作阅读视角证据](2026-12-05-model3d-reading-return/README.md)
 
 - [同一工作两轮更正与交接证据](2026-12-05-work-followup-handoff/README.md)
+
+- [网络图跨工作探索状态证据](2026-12-05-network-reading-return/README.md)

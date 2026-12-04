@@ -1,8 +1,9 @@
 import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { captureApiAuthority } from "../../services/api"
 import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
 import { observeAppliedTheme } from "../../services/theme"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { artifactNetworkPosition, conversationArtifactDisplayState, setArtifactNetworkPosition, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
@@ -13,7 +14,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
   let stopThemeObserver: (() => void) | undefined
+  let initialized = false
   let fittingScope: "all" | "search" | undefined = "all"
+  const authority = captureApiAuthority()
+  const stateKey = props.stateKey
   const filter = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
   const [selection, setSelection] = createSignal<{ nodes: string[]; edges: string[] }>({ nodes: [], edges: [] })
@@ -139,6 +143,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
 
   onMount(() => {
     if (!host) return
+    const position = artifactNetworkPosition(stateKey, authority)
     graph = cytoscape({
       container: host,
       elements: artifactNetworkElements(props.payload),
@@ -161,30 +166,51 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     graph.on("dragpan scrollzoom pinchzoom", () => {
       fittingScope = undefined
     })
-    graph.layout(layoutOptions()).run()
-    stopThemeObserver = observeAppliedTheme(applyTheme)
-    graph.one("layoutstop", () => {
+    const layout = graph.layout(position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions())
+    layout.one("layoutstop", () => {
+      initialized = true
       if (host) host.dataset.ready = "true"
     })
-  })
-
-  createEffect(() => {
-    const currentQuery = query()
-    matchingIDs()
-    if (!graph) return
-    graph.stop()
-    graph.elements().removeClass("dimmed")
-    if (!currentQuery) {
-      fitGraph("all")
-      return
+    layout.run()
+    if (position) {
+      graph.elements().filter((element) => position.selected.includes(element.id())).select()
+      fittingScope = position.fittingScope
+      if (fittingScope) fitGraph(fittingScope)
+      else graph.viewport({ pan: position.pan, zoom: position.zoom })
     }
-    graph.elements().addClass("dimmed")
-    searchContext()?.removeClass("dimmed")
-    fitGraph("search", true)
+    stopThemeObserver = observeAppliedTheme(applyTheme)
+
+    let restoring = !!position
+    createEffect(() => {
+      const currentQuery = query()
+      matchingIDs()
+      if (!graph) return
+      graph.stop()
+      graph.elements().removeClass("dimmed")
+      if (currentQuery) {
+        graph.elements().addClass("dimmed")
+        searchContext()?.removeClass("dimmed")
+      }
+      if (restoring) {
+        restoring = false
+        return
+      }
+      fitGraph(currentQuery ? "search" : "all", !!currentQuery)
+    })
   })
 
   onCleanup(() => {
     stopThemeObserver?.()
+    if (graph && initialized) {
+      graph.stop()
+      setArtifactNetworkPosition(stateKey, {
+        positions: Object.fromEntries(graph.nodes().map((node) => [node.id(), { ...node.position() }])),
+        selected: graph.elements(":selected").map((element) => element.id()),
+        pan: { ...graph.pan() },
+        zoom: graph.zoom(),
+        fittingScope,
+      }, authority)
+    }
     graph?.destroy()
     graph = undefined
   })
