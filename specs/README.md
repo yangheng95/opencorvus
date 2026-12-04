@@ -5491,3 +5491,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [受限高度时间线的分组滚动](records/2026-12/2026-12-04-timeline-group-scroll.md)
 
 - [重名依赖节点的实际检查](records/2026-12/2026-12-04-network-node-inspection.md)
+
+- [树形交付物完整长名称的实际阅读](records/2026-12/2026-12-04-tree-long-content.md)

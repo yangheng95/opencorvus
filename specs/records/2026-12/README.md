@@ -145,3 +145,5 @@
 - [受限高度时间线的分组滚动](2026-12-04-timeline-group-scroll.md)
 
 - [重名依赖节点的实际检查](2026-12-04-network-node-inspection.md)
+
+- [树形交付物完整长名称的实际阅读](2026-12-04-tree-long-content.md)

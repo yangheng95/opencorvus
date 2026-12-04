@@ -6492,6 +6492,10 @@ disclosure owner; retaining or clearing that query keeps deliberate reader choic
 The controls and counts follow the current interface language; authored keys and
 values keep their identity. JSON inspector nodes retain their existing typed
 label/description projection and original-text export.
+Tree branch summaries keep the native disclosure indicator beside a shrinkable
+text column, with the original description below its label. Both branch and
+leaf content wrap otherwise unbroken names and descriptions within the reader,
+preserving original characters and whitespace instead of abbreviating data.
 
 
 A directly inspected snapshot resource exposes Browse source snapshot in its

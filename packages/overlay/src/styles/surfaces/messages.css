@@ -3084,6 +3084,19 @@ button.msg-source-chip .msg-source-chip__filename {
   min-height: calc(30px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-sm);
   border-radius: var(--oc-radius-large);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg-artifact-tree__branch {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  row-gap: var(--ui-gap-xs);
+}
+
+.msg-artifact-tree__branch > small {
+  grid-column: 2;
 }
 
 .msg-artifact-tree__leaf {
