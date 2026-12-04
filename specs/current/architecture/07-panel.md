@@ -1924,6 +1924,13 @@ refresh that memory-only intent; a new MergeView restores it once through the
 public search effect. Active queries and matching remain owned by CodeMirror.
 Restoration leaves panel opening, focus, selection and scrolling to native
 commands and stores neither document copies nor editor instances.
+Code artifacts retain the same five search-intent fields in their canonical
+artifact-display record. The shared CodeMirror search service owns their query
+snapshot projection and the Diff listener alike. CodeEditor accepts an optional
+mount-only initial query and native-query change callback; only Code artifacts
+bind this contract to conversation memory. Other editor hosts keep their own
+existing lifecycle. Source drafts, replacement text and native navigation remain
+independent of this memory-only query intent.
 CodeEditor and each Diff side share one search-feedback extension. Native query
 validity supplies invalid-regex feedback, and the native directional no-match
 callback supplies the next/previous outcome. Query, document or selection changes

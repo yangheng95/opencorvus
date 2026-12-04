@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test"
 import { getSearchQuery, search, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { EditorState } from "@codemirror/state"
+import { codeEditorSearchQuery, type CodeEditorSearchQuery } from "../src/services/code-editor-search"
 import * as ui from "../src/store/conversation-ui"
 
-const original: ui.DiffSearchQuery = {
+const original: CodeEditorSearchQuery = {
   search: "value", caseSensitive: true, literal: true, regexp: false, wholeWord: true,
 }
-const modified: ui.DiffSearchQuery = {
+const modified: CodeEditorSearchQuery = {
   search: "v[a-z]+", caseSensitive: false, literal: false, regexp: true, wholeWord: true,
 }
 
@@ -45,10 +46,10 @@ test("diff query intent retains both native sides, merged reader fields and sour
 
 test("restored native queries apply their complete options to concrete source ranges", () => {
   const source = EditorState.create({ doc: "Value value values\nvalue", extensions: [search()] })
-  const restore = (query: ui.DiffSearchQuery) => {
+  const restore = (query: CodeEditorSearchQuery) => {
     const state = source.update({ effects: setSearchQuery.of(new SearchQuery(query)) }).state
     const restored = getSearchQuery(state)
-    expect(restored.eq(new SearchQuery(query))).toBe(true)
+    expect(codeEditorSearchQuery(restored)).toEqual(query)
     return Array.from(restored.getCursor(state)).map(({ from, to }) => ({ from, to }))
   }
   expect(restore(original)).toEqual([{ from: 6, to: 11 }, { from: 19, to: 24 }])

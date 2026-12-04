@@ -1,10 +1,11 @@
 import { Compartment, EditorSelection, Prec } from "@codemirror/state"
-import { gotoLine, openSearchPanel, searchKeymap } from "@codemirror/search"
+import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
+import { codeEditorSearchMemory, type CodeEditorSearchQuery } from "../../services/code-editor-search"
 import { Button } from "./Button"
 import { editorLanguage } from "./code-editor-language"
 import { createCodeEditorLocale } from "./code-editor-locale"
@@ -51,6 +52,8 @@ export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>
   ariaLabel: string
   onValueChange: (value: string) => void
   onNavigationReady?: (navigation: CodeEditorNavigation | undefined) => void
+  initialSearchQuery?: CodeEditorSearchQuery
+  onSearchQueryChange?: (query: CodeEditorSearchQuery) => void
   onGoToLineShortcut?: () => void
   shouldFocusOnMount?: () => boolean
   lineRange?: SourceFileRange
@@ -67,6 +70,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     "ariaLabel",
     "onValueChange",
     "onNavigationReady",
+    "initialSearchQuery",
+    "onSearchQueryChange",
     "onGoToLineShortcut",
     "shouldFocusOnMount",
     "lineRange",
@@ -184,6 +189,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   onMount(() => {
     if (!host) return
     const onGoToLineShortcut = local.onGoToLineShortcut
+    const initialSearchQuery = local.initialSearchQuery
+    const onSearchQueryChange = local.onSearchQueryChange
     view = new EditorView({
       doc: local.value,
       parent: host,
@@ -199,6 +206,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
           },
         }))) : [],
         searchFeedback.extensions,
+        onSearchQueryChange ? codeEditorSearchMemory(onSearchQueryChange) : [],
         codeEditorLineEndingExtensions(local.value),
         ...overlayCodeEditorExtensions(),
         localeExtension(),
@@ -212,6 +220,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         }),
       ],
     })
+    if (initialSearchQuery) view.dispatch({ effects: setSearchQuery.of(new SearchQuery(initialSearchQuery)) })
     const editor = view
     const revealPanelFocus = (event: FocusEvent) => {
       const target = event.target

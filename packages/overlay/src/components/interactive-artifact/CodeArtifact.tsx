@@ -7,7 +7,7 @@ import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { captureApiAuthority } from "../../services/api"
-import { artifactCodeSource, setArtifactCodeSource } from "../../store/conversation-ui"
+import { artifactCodeSource, setArtifactCodeSource, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 
 type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
 export type ArtifactCodeLanguage = CodePayload["language"]
@@ -75,6 +75,8 @@ export function CodeArtifact(props: {
         revealRevision={props.revealRevision}
         onValueChange={setSource}
         onNavigationReady={setNavigation}
+        initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
+        onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
       />
     </ArtifactFrame>
   )

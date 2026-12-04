@@ -5515,3 +5515,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [仪表盘原始筛选值的可辨识身份](records/2026-12/2026-12-04-dashboard-filter-identity.md)
 
 - [代码对比的查找返回调查](records/2026-12/2026-12-04-diff-search-return.md)
+
+- [代码原件的查找返回调查](records/2026-12/2026-12-04-code-search-return.md)

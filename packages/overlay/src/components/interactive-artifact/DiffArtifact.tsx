@@ -1,10 +1,10 @@
 import { MergeView } from "@codemirror/merge"
-import { getSearchQuery, openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
+import { openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { Compartment } from "@codemirror/state"
-import { EditorView } from "@codemirror/view"
 import { basicSetup } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
+import { codeEditorSearchMemory } from "../../services/code-editor-search"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { t } from "../../utils/i18n"
 import { editorLanguage } from "../ui/code-editor-language"
@@ -29,14 +29,11 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   const modifiedContent = new Compartment()
   const originalSearch = createCodeEditorSearchFeedback()
   const modifiedSearch = createCodeEditorSearchFeedback()
-  const retainSearch = (side: "original" | "modified") => EditorView.updateListener.of((update) => {
-    const query = getSearchQuery(update.state)
-    if (query.eq(getSearchQuery(update.startState))) return
-    const { search, caseSensitive, literal, regexp, wholeWord } = query
+  const retainSearch = (side: "original" | "modified") => codeEditorSearchMemory((query) => {
     setConversationArtifactDisplayState(props.stateKey, {
       diffSearch: {
         ...conversationArtifactDisplayState(props.stateKey)?.diffSearch,
-        [side]: { search, caseSensitive, literal, regexp, wholeWord },
+        [side]: query,
       },
     })
   })

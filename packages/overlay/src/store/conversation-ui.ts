@@ -4,6 +4,7 @@ import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
 import type { FileRevealLocation } from "../utils/file-reference"
+import type { CodeEditorSearchQuery } from "../services/code-editor-search"
 
 export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
 export type ToolPayloadDisplayState = {
@@ -25,13 +26,6 @@ export type TimelineReadingPosition = {
   window: { start: number; end: number }
   selection: string[]
 }
-export type DiffSearchQuery = {
-  search: string
-  caseSensitive: boolean
-  literal: boolean
-  regexp: boolean
-  wholeWord: boolean
-}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -43,7 +37,8 @@ export type ConversationArtifactDisplayState = {
   tableSorting?: { id: string; desc: boolean }[]
   tablePageIndex?: number
   dashboardFilters?: Record<string, string | number | boolean | null | undefined>
-  diffSearch?: Partial<Record<"original" | "modified", DiffSearchQuery>>
+  diffSearch?: Partial<Record<"original" | "modified", CodeEditorSearchQuery>>
+  codeSearch?: CodeEditorSearchQuery
 }
 
 type ConversationUiState = {
