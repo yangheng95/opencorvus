@@ -208,6 +208,16 @@ named by platform and workflow attempt. Originals, canonical review images,
 validation receipts and logs remain available for investigation. Successful
 workspaces retire normally; publication still requires complete qualification.
 
+All four raw-runtime failure-retention entries use
+`script/archive-runtime-evidence.ts` before upload. The shared helper creates a
+streamed tar archive with the existing Archiver library, explicit link entries
+and per-entry errors in an archive report. The uploader reads only these regular staging files. A read
+or archive failure remains a failed step; its report and any partial archive
+are still uploaded, without changing the original runtime tree or claiming
+complete evidence. The archive writer has one shared five-minute limit.
+Each platform's unit job also uploads the real archive-checker output, including
+the Windows permission-error contract, as `ci-evidence-archive-<platform>-<attempt>`.
+
 Intel macOS preflight uses the same native producer and can save its normal Rust
 dependency cache from the default branch. Canonical Intel publication restores
 that cache and keeps optional cache saving off its critical path. The cache

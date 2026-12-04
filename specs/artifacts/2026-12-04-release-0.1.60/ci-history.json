@@ -1,6 +1,6 @@
 {
-  "verifiedAt": "2026-12-03T22:17:09.728762+00:00",
-  "scope": "Earlier owned sources stopped after real failures and a corrected replacement dispatch. Completed or partial file facts are preserved separately; no cancelled/partial platform is counted as final qualification. These are CI attempts, not published Release objects.",
+  "verifiedAt": "2026-12-04T00:46:13.053530+00:00",
+  "scope": "Earlier owned sources, including natural completed failures and obsolete cancelled candidates. Completed and partial facts remain separate; no failed/cancelled/partial platform is final qualification. These are CI attempts, not published Release objects.",
   "runs": [
     {
       "runID": 47169977235,
@@ -385,11 +385,130 @@
           "utilityConclusion": "success"
         }
       ]
+    },
+    {
+      "runID": 47206395548,
+      "source": "1cfeced40ab23ca02929698695f0669d41a94622",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T21:25:06Z",
+      "conclusion": "failure",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47206395548",
+      "platforms": [
+        {
+          "jobID": 144616032972,
+          "name": "unit (macos)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 808,
+              "file": "test/capability/tool-definition-budget.test.ts",
+              "exitCode": 1,
+              "seconds": 3.98
+            }
+          ],
+          "failedCases": [
+            "search-native Tool definition budgets > admits Mission terminal audit and final completion while keeping publication isolated [708.39ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144616032992,
+          "name": "unit (windows)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 856,
+              "file": "test/capability/tool-definition-budget.test.ts",
+              "exitCode": 1,
+              "seconds": 5.43
+            }
+          ],
+          "failedCases": [
+            "search-native Tool definition budgets > admits Mission terminal audit and final completion while keeping publication isolated [947.86ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144616033118,
+          "name": "unit (linux)",
+          "conclusion": "failure",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 723,
+              "file": "test/capability/tool-definition-budget.test.ts",
+              "exitCode": 1,
+              "seconds": 1.97
+            }
+          ],
+          "failedCases": [
+            "search-native Tool definition budgets > admits Mission terminal audit and final completion while keeping publication isolated [235.20ms]"
+          ],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47224104375,
+      "source": "5250bd2d57a33c779b930216dd0f62fa7e5e84dc",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T23:05:56Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47224104375",
+      "platforms": [
+        {
+          "jobID": 144677056090,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 394,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144677056290,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 131,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144677056539,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 110,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
     }
   ],
   "replacementSourceCI": {
-    "source": "1cfeced40ab23ca02929698695f0669d41a94622",
-    "runID": 47206395548,
-    "status": "Qualification must be supplied separately by its completed exact-source full-suite receipt"
+    "source": "e4513000285eba1d64f2401d35ba3f0b5d6603b5",
+    "runID": 47229622627,
+    "status": "Reference run continues; the archive repair and later reviewed product additions require a newer exact-source complete CI"
   }
 }

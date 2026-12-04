@@ -324,14 +324,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Retain failed native first-run diagnostics
+      - name: Archive failed native first-run diagnostics
         if: failure()
+        id: native-evidence
+        run: bun ./script/archive-runtime-evidence.ts .scratch/package-runtime/tmp opencorvus-first-run- work-artifact-
+
+      - name: Retain failed native first-run diagnostics
+        if: failure() && steps.native-evidence.outputs.path != ''
         uses: actions/upload-artifact@v7
         with:
           name: first-run-diagnostics-cli-${{ matrix.platform }}
-          path: |
-            .scratch/package-runtime/tmp/opencorvus-first-run-*/
-            .scratch/package-runtime/tmp/work-artifact-*/
+          path: ${{ steps.native-evidence.outputs.path }}
+          compression-level: 0
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

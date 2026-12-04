@@ -1,0 +1,113 @@
+{
+  "before": {
+    "source": "1cfeced40ab23ca02929698695f0669d41a94622",
+    "runID": 47206395548,
+    "jobID": 144616032992,
+    "completedBackendFiles": 867,
+    "onlyFailedBackendFile": "test/capability/tool-definition-budget.test.ts",
+    "backendDuration": "2h44m3.278s",
+    "upload": "failure",
+    "errorCode": "EPERM",
+    "operation": "scandir",
+    "relativePath": "test-6632-grsIuq/home/AppData/Local/Microsoft/Windows/INetCache/Content.IE5",
+    "originalNodeType": "unknown; old log did not record lstat or creator"
+  },
+  "cause": "The raw-runtime uploader recursively reads the original tree and hardcodes link following. A directory permission failure prevented uploading all otherwise readable retained evidence. Four backend/native runtime retention entries used the same mechanism.",
+  "repair": "One shared streaming Archiver writer with explicit lstat/readlink traversal and link entries, per-entry typed errors, real ordinary upload files, and a five-minute archive budget. Preserve the original tree; archive_failed remains failed while its report and readable evidence remain uploadable.",
+  "rejectedLocalCandidate": {
+    "fixedGitToolchain": "GNU tar passed the real fixture",
+    "nativeWindowsPATH": "System32 tar followed the real directory junction and included its target child; the entire command implementation was replaced, with no platform fallback retained"
+  },
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "./script/ci-scope.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/install-ubuntu-packages.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./script/archive-runtime-evidence.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 7.674,
+      "log": "archive-final-contracts.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 7.088,
+      "log": "archive-docs-final.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--moduleResolution",
+        "bundler",
+        "--module",
+        "ESNext",
+        "--target",
+        "ES2022",
+        "--esModuleInterop",
+        "--skipLibCheck",
+        "--typeRoots",
+        "./packages/opencorvus/node_modules/@types,./node_modules/@types",
+        "--types",
+        "bun",
+        "script/archive-runtime-evidence.ts",
+        "script/archive-runtime-evidence.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.865,
+      "log": "archive-script-typecheck-resolved.log"
+    }
+  ],
+  "results": {
+    "localPassed": 46,
+    "localPlatformSkips": 1,
+    "localAssertions": 289,
+    "actualWindowsPATHAndStepOutput": {
+      "exitCode": 0,
+      "elapsedSeconds": 2.814,
+      "actualArchiveReader": "Windows System32 tar.exe",
+      "PATHModified": false,
+      "stepOutputLines": 2,
+      "retainedReports": [
+        {
+          "status": "complete",
+          "roots": [
+            "opencorvus-first-run-cedar",
+            "work-artifact-cedar"
+          ],
+          "archiveBytes": 402,
+          "writer": "archiver",
+          "errors": []
+        },
+        {
+          "status": "archive_failed",
+          "roots": [
+            "opencorvus-test-run-cedar"
+          ],
+          "archiveBytes": 200,
+          "writer": "archiver",
+          "errors": [
+            {
+              "path": "opencorvus-test-run-cedar/home/protected-directory",
+              "code": "EPERM"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "scope": "Real local filesystem, ACL, archive bytes and step-output delivery contracts. The new exact-source three-platform CI must still prove actual GitHub artifact uploads; no application UI or external model request was introduced."
+}

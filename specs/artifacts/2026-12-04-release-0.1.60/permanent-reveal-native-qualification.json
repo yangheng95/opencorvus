@@ -1,0 +1,364 @@
+{
+  "source": "e4513000285eba1d64f2401d35ba3f0b5d6603b5",
+  "runID": 47229652334,
+  "createdAt": "2026-12-03T23:41:34Z",
+  "completedAt": "2026-12-03T23:57:01Z",
+  "runAttempt": 1,
+  "conclusion": "success",
+  "testFiles": [
+    "test/capability/tool-definition-budget.test.ts",
+    "test/capability/reveal-owner.test.ts",
+    "test/capability/reveal-receipt.test.ts",
+    "test/capability/native-mission-transport-base.test.ts",
+    "test/capability/task-routine-tools.test.ts",
+    "test/expert-squad/authorized-capability-execution.test.ts",
+    "test/capability/artifact-publication-execution.test.ts"
+  ],
+  "platforms": [
+    {
+      "platform": "linux",
+      "jobID": 144696562033,
+      "conclusion": "success",
+      "files": [
+        {
+          "index": 1,
+          "total": 7,
+          "file": "test/capability/tool-definition-budget.test.ts",
+          "exitCode": 0,
+          "seconds": 3.76
+        },
+        {
+          "index": 2,
+          "total": 7,
+          "file": "test/capability/reveal-owner.test.ts",
+          "exitCode": 0,
+          "seconds": 3.17
+        },
+        {
+          "index": 3,
+          "total": 7,
+          "file": "test/capability/reveal-receipt.test.ts",
+          "exitCode": 0,
+          "seconds": 0.53
+        },
+        {
+          "index": 4,
+          "total": 7,
+          "file": "test/capability/native-mission-transport-base.test.ts",
+          "exitCode": 0,
+          "seconds": 55.57
+        },
+        {
+          "index": 5,
+          "total": 7,
+          "file": "test/capability/task-routine-tools.test.ts",
+          "exitCode": 0,
+          "seconds": 0.54
+        },
+        {
+          "index": 6,
+          "total": 7,
+          "file": "test/expert-squad/authorized-capability-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 3.97
+        },
+        {
+          "index": 7,
+          "total": 7,
+          "file": "test/capability/artifact-publication-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 8.41
+        }
+      ],
+      "initialProviderAccounting": [
+        {
+          "provider": "anthropic",
+          "routineToolCount": 39,
+          "chars": 155273,
+          "tokens": 38146,
+          "publicationChars": 29539,
+          "publicationTokens": 7370,
+          "strict": false,
+          "revision": 0
+        },
+        {
+          "provider": "openai",
+          "routineToolCount": 39,
+          "chars": 170860,
+          "tokens": 42040,
+          "publicationChars": 32291,
+          "publicationTokens": 8058,
+          "strict": false,
+          "revision": 0
+        }
+      ],
+      "exactPermanentRevealAndPersistedReconstruction": [
+        "2026-12-03T23:51:35.8259981Z opencorvus:test: (pass) Provider Tool definition accounting > accounts for the complete Mission routine base through initial projection and exact re-reveal [1511.42ms]"
+      ],
+      "testSummaryLines": [
+        "2026-12-03T23:50:59.4760118Z  180 pass",
+        "2026-12-03T23:50:59.4760303Z  0 fail",
+        "2026-12-03T23:50:59.4760515Z  11209 expect() calls",
+        "2026-12-03T23:50:59.4760787Z Ran 180 tests across 17 files. [2.26s]",
+        "2026-12-03T23:51:35.8329055Z opencorvus:test:  3 pass",
+        "2026-12-03T23:51:35.8329315Z opencorvus:test:  0 fail",
+        "2026-12-03T23:51:35.8329626Z opencorvus:test:  50 expect() calls",
+        "2026-12-03T23:51:35.8329974Z opencorvus:test: Ran 3 tests across 1 file. [3.46s]",
+        "2026-12-03T23:51:39.0190649Z opencorvus:test:  7 pass",
+        "2026-12-03T23:51:39.0190902Z opencorvus:test:  0 fail",
+        "2026-12-03T23:51:39.0191176Z opencorvus:test:  33 expect() calls",
+        "2026-12-03T23:51:39.0191463Z opencorvus:test: Ran 7 tests across 1 file. [3.15s]",
+        "2026-12-03T23:51:39.5523790Z opencorvus:test:  10 pass",
+        "2026-12-03T23:51:39.5524006Z opencorvus:test:  0 fail",
+        "2026-12-03T23:51:39.5524239Z opencorvus:test:  18 expect() calls",
+        "2026-12-03T23:51:39.5524535Z opencorvus:test: Ran 10 tests across 1 file. [511.00ms]",
+        "2026-12-03T23:52:35.1117397Z opencorvus:test:  21 pass",
+        "2026-12-03T23:52:35.1117819Z opencorvus:test:  0 fail",
+        "2026-12-03T23:52:35.1118142Z opencorvus:test:  51 expect() calls",
+        "2026-12-03T23:52:35.1118535Z opencorvus:test: Ran 21 tests across 1 file. [55.54s]",
+        "2026-12-03T23:52:35.6630860Z opencorvus:test:  19 pass",
+        "2026-12-03T23:52:35.6631070Z opencorvus:test:  0 fail",
+        "2026-12-03T23:52:35.6631318Z opencorvus:test:  42 expect() calls",
+        "2026-12-03T23:52:35.6631663Z opencorvus:test: Ran 19 tests across 1 file. [520.00ms]",
+        "2026-12-03T23:52:39.6250884Z opencorvus:test:  17 pass",
+        "2026-12-03T23:52:39.6251128Z opencorvus:test:  0 fail",
+        "2026-12-03T23:52:39.6251407Z opencorvus:test:  41 expect() calls",
+        "2026-12-03T23:52:39.6251766Z opencorvus:test: Ran 17 tests across 1 file. [3.94s]",
+        "2026-12-03T23:52:48.0329373Z opencorvus:test:  1 pass",
+        "2026-12-03T23:52:48.0329599Z opencorvus:test:  0 fail",
+        "2026-12-03T23:52:48.0329854Z opencorvus:test:  5 expect() calls"
+      ]
+    },
+    {
+      "platform": "macos",
+      "jobID": 144696562218,
+      "conclusion": "success",
+      "files": [
+        {
+          "index": 1,
+          "total": 7,
+          "file": "test/capability/tool-definition-budget.test.ts",
+          "exitCode": 0,
+          "seconds": 9.01
+        },
+        {
+          "index": 2,
+          "total": 7,
+          "file": "test/capability/reveal-owner.test.ts",
+          "exitCode": 0,
+          "seconds": 6.07
+        },
+        {
+          "index": 3,
+          "total": 7,
+          "file": "test/capability/reveal-receipt.test.ts",
+          "exitCode": 0,
+          "seconds": 0.67
+        },
+        {
+          "index": 4,
+          "total": 7,
+          "file": "test/capability/native-mission-transport-base.test.ts",
+          "exitCode": 0,
+          "seconds": 84.6
+        },
+        {
+          "index": 5,
+          "total": 7,
+          "file": "test/capability/task-routine-tools.test.ts",
+          "exitCode": 0,
+          "seconds": 0.6
+        },
+        {
+          "index": 6,
+          "total": 7,
+          "file": "test/expert-squad/authorized-capability-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 7.6
+        },
+        {
+          "index": 7,
+          "total": 7,
+          "file": "test/capability/artifact-publication-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 11.3
+        }
+      ],
+      "initialProviderAccounting": [
+        {
+          "provider": "anthropic",
+          "routineToolCount": 39,
+          "chars": 155377,
+          "tokens": 38172,
+          "publicationChars": 29539,
+          "publicationTokens": 7370,
+          "strict": false,
+          "revision": 0
+        },
+        {
+          "provider": "openai",
+          "routineToolCount": 39,
+          "chars": 170964,
+          "tokens": 42066,
+          "publicationChars": 32291,
+          "publicationTokens": 8058,
+          "strict": false,
+          "revision": 0
+        }
+      ],
+      "exactPermanentRevealAndPersistedReconstruction": [
+        "2026-12-03T23:55:00.7485350Z opencorvus:test: (pass) Provider Tool definition accounting > accounts for the complete Mission routine base through initial projection and exact re-reveal [2956.89ms]"
+      ],
+      "testSummaryLines": [
+        "2026-12-03T23:53:56.6769050Z  179 pass",
+        "2026-12-03T23:53:56.6769240Z  1 skip",
+        "2026-12-03T23:53:56.6769420Z  0 fail",
+        "2026-12-03T23:53:56.6769650Z  11208 expect() calls",
+        "2026-12-03T23:53:56.6769940Z Ran 180 tests across 17 files. [3.40s]",
+        "2026-12-03T23:55:00.8032270Z opencorvus:test:  3 pass",
+        "2026-12-03T23:55:00.8049470Z opencorvus:test:  0 fail",
+        "2026-12-03T23:55:00.8094310Z opencorvus:test:  50 expect() calls",
+        "2026-12-03T23:55:00.8095230Z opencorvus:test: Ran 3 tests across 1 file. [8.33s]",
+        "2026-12-03T23:55:06.8625000Z opencorvus:test:  7 pass",
+        "2026-12-03T23:55:06.8626490Z opencorvus:test:  0 fail",
+        "2026-12-03T23:55:06.8628270Z opencorvus:test:  33 expect() calls",
+        "2026-12-03T23:55:06.8632050Z opencorvus:test: Ran 7 tests across 1 file. [6.02s]",
+        "2026-12-03T23:55:07.5450160Z opencorvus:test:  10 pass",
+        "2026-12-03T23:55:07.5450460Z opencorvus:test:  0 fail",
+        "2026-12-03T23:55:07.5450820Z opencorvus:test:  18 expect() calls",
+        "2026-12-03T23:55:07.5451220Z opencorvus:test: Ran 10 tests across 1 file. [635.00ms]",
+        "2026-12-03T23:56:32.1180350Z opencorvus:test:  21 pass",
+        "2026-12-03T23:56:32.1213810Z opencorvus:test:  0 fail",
+        "2026-12-03T23:56:32.1314930Z opencorvus:test:  51 expect() calls",
+        "2026-12-03T23:56:32.1406740Z opencorvus:test: Ran 21 tests across 1 file. [84.53s]",
+        "2026-12-03T23:56:32.7338660Z opencorvus:test:  19 pass",
+        "2026-12-03T23:56:32.7338960Z opencorvus:test:  0 fail",
+        "2026-12-03T23:56:32.7339400Z opencorvus:test:  42 expect() calls",
+        "2026-12-03T23:56:32.7339950Z opencorvus:test: Ran 19 tests across 1 file. [553.00ms]",
+        "2026-12-03T23:56:40.3041680Z opencorvus:test:  17 pass",
+        "2026-12-03T23:56:40.3042050Z opencorvus:test:  0 fail",
+        "2026-12-03T23:56:40.3042520Z opencorvus:test:  41 expect() calls",
+        "2026-12-03T23:56:40.3043070Z opencorvus:test: Ran 17 tests across 1 file. [7.52s]",
+        "2026-12-03T23:56:51.6253960Z opencorvus:test:  1 pass",
+        "2026-12-03T23:56:51.6255200Z opencorvus:test:  0 fail",
+        "2026-12-03T23:56:51.6255950Z opencorvus:test:  5 expect() calls"
+      ]
+    },
+    {
+      "platform": "windows",
+      "jobID": 144696562151,
+      "conclusion": "success",
+      "files": [
+        {
+          "index": 1,
+          "total": 7,
+          "file": "test/capability/tool-definition-budget.test.ts",
+          "exitCode": 0,
+          "seconds": 11.81
+        },
+        {
+          "index": 2,
+          "total": 7,
+          "file": "test/capability/reveal-owner.test.ts",
+          "exitCode": 0,
+          "seconds": 14.38
+        },
+        {
+          "index": 3,
+          "total": 7,
+          "file": "test/capability/reveal-receipt.test.ts",
+          "exitCode": 0,
+          "seconds": 0.67
+        },
+        {
+          "index": 4,
+          "total": 7,
+          "file": "test/capability/native-mission-transport-base.test.ts",
+          "exitCode": 0,
+          "seconds": 85.74
+        },
+        {
+          "index": 5,
+          "total": 7,
+          "file": "test/capability/task-routine-tools.test.ts",
+          "exitCode": 0,
+          "seconds": 0.64
+        },
+        {
+          "index": 6,
+          "total": 7,
+          "file": "test/expert-squad/authorized-capability-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 9.2
+        },
+        {
+          "index": 7,
+          "total": 7,
+          "file": "test/capability/artifact-publication-execution.test.ts",
+          "exitCode": 0,
+          "seconds": 14.13
+        }
+      ],
+      "initialProviderAccounting": [
+        {
+          "provider": "anthropic",
+          "routineToolCount": 39,
+          "chars": 155389,
+          "tokens": 38172,
+          "publicationChars": 29539,
+          "publicationTokens": 7370,
+          "strict": false,
+          "revision": 0
+        },
+        {
+          "provider": "openai",
+          "routineToolCount": 39,
+          "chars": 170976,
+          "tokens": 42066,
+          "publicationChars": 32291,
+          "publicationTokens": 8058,
+          "strict": false,
+          "revision": 0
+        }
+      ],
+      "exactPermanentRevealAndPersistedReconstruction": [
+        "2026-12-03T23:53:03.6628185Z opencorvus:test: (pass) Provider Tool definition accounting > accounts for the complete Mission routine base through initial projection and exact re-reveal [2553.06ms]"
+      ],
+      "testSummaryLines": [
+        "2026-12-03T23:52:20.2855266Z  179 pass",
+        "2026-12-03T23:52:20.2855377Z  1 skip",
+        "2026-12-03T23:52:20.2855489Z  0 fail",
+        "2026-12-03T23:52:20.2855606Z  11232 expect() calls",
+        "2026-12-03T23:52:20.2855763Z Ran 180 tests across 17 files. [8.67s]",
+        "2026-12-03T23:53:03.7105560Z opencorvus:test:  3 pass",
+        "2026-12-03T23:53:03.7105787Z opencorvus:test:  0 fail",
+        "2026-12-03T23:53:03.7106056Z opencorvus:test:  50 expect() calls",
+        "2026-12-03T23:53:03.7106403Z opencorvus:test: Ran 3 tests across 1 file. [11.37s]",
+        "2026-12-03T23:53:18.1225462Z opencorvus:test:  7 pass",
+        "2026-12-03T23:53:18.1225782Z opencorvus:test:  0 fail",
+        "2026-12-03T23:53:18.1226017Z opencorvus:test:  33 expect() calls",
+        "2026-12-03T23:53:18.1226325Z opencorvus:test: Ran 7 tests across 1 file. [14.29s]",
+        "2026-12-03T23:53:18.8012237Z opencorvus:test:  10 pass",
+        "2026-12-03T23:53:18.8012475Z opencorvus:test:  0 fail",
+        "2026-12-03T23:53:18.8012741Z opencorvus:test:  18 expect() calls",
+        "2026-12-03T23:53:18.8013066Z opencorvus:test: Ran 10 tests across 1 file. [599.00ms]",
+        "2026-12-03T23:54:44.5084258Z opencorvus:test:  21 pass",
+        "2026-12-03T23:54:44.5085737Z opencorvus:test:  0 fail",
+        "2026-12-03T23:54:44.5086391Z opencorvus:test:  51 expect() calls",
+        "2026-12-03T23:54:44.5086812Z opencorvus:test: Ran 21 tests across 1 file. [85.63s]",
+        "2026-12-03T23:54:45.1797792Z opencorvus:test:  19 pass",
+        "2026-12-03T23:54:45.1798007Z opencorvus:test:  0 fail",
+        "2026-12-03T23:54:45.1798258Z opencorvus:test:  42 expect() calls",
+        "2026-12-03T23:54:45.1798626Z opencorvus:test: Ran 19 tests across 1 file. [564.00ms]",
+        "2026-12-03T23:54:54.3527135Z opencorvus:test:  17 pass",
+        "2026-12-03T23:54:54.3527640Z opencorvus:test:  0 fail",
+        "2026-12-03T23:54:54.3527912Z opencorvus:test:  41 expect() calls",
+        "2026-12-03T23:54:54.3528219Z opencorvus:test: Ran 17 tests across 1 file. [9.10s]",
+        "2026-12-03T23:55:08.4804983Z opencorvus:test:  1 pass",
+        "2026-12-03T23:55:08.4805139Z opencorvus:test:  0 fail",
+        "2026-12-03T23:55:08.4805314Z opencorvus:test:  5 expect() calls"
+      ]
+    }
+  ],
+  "scope": "Selected real backend contracts on all three native hosts, including exact permanent-tool re-reveal and receipt reconstruction. Does not replace the final complete 867-file-per-platform CI."
+}

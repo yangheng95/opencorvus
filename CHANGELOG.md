@@ -10,7 +10,7 @@
 
 #### 新增
 
-- 地图位置支持键盘打开已发布属性，目录树可展开节点属性并检索其真实内容；保留作者提供的键、值及空值。
+- 地图点位、路线和区域可通过原生点击或键盘图例打开完整属性，长详情在当前地图内滚动；目录树可展开节点属性并检索其真实内容，保留作者提供的键、值及空值。
 - 终端日志提供上一个匹配、Shift+Enter 和本地化结果计数，窗口尺寸变化后刷新原生搜索结果。
 - 独立表格可另行导出完整的当前筛选与排序结果，不受分页限制；原件下载继续保留原始数据。
 
@@ -37,6 +37,7 @@
 - 完整记录的新建文件及后续连续编辑可合并为一份创建对比，显示最终净增删行数，并保留每次工具操作的原始来源。
 - 更新浏览器自动化运行时与原生 Office 验收浏览器，纳入 macOS 系统字体打印修复，保留工作簿 PDF 的中文书签和对应页面。
 - 重复精确加载已可直接使用的通用工具时复用同一永久定义，避免误报扩展预算超限。
+- 工作簿检查提供原始 1900/1904 日期系统，避免将日期序号误读后写入新报表；保留原数值、编号和空白。
 
 #### 升级影响与已知限制
 
@@ -44,14 +45,14 @@
 - 代码和工作簿草稿属于有界内存阅读状态，不保证跨应用重启恢复；不可变历史发布内容保持不变。
 - 蜡烛图每个时间只能表示一个区间；同时间的独立观测应使用表格，不自动合并或改写时间。
 - 原件解码不猜测字符集；ZIP 仍受 64 MiB、2000 成员及单成员 4 MiB 预算约束。
-- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。部分 Linux 系统字体生成的 PDF 文本提取仍可能缺字，不保证全部内容可完整复制或搜索。macOS 安装包继续临时签名，尚未经过 Apple 公证。
+- Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；1904 日期系统原件可检查，预览验证返回明确的不支持错误，新建报表使用 1900 系统。预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。部分 Linux 系统字体生成的 PDF 文本提取仍可能缺字，不保证全部内容可完整复制或搜索。macOS 安装包继续临时签名，尚未经过 Apple 公证。
 - 旧剪贴板值异常及桌面健康探测超时的具体根因仍未确定，本版不宣称修复；无明确时区的旧日志仍显示未知。
 
 ### en-US
 
 #### Added
 
-- Open published map-point properties with the keyboard, and expand and search tree-node properties. Authored keys, values and empty values retain their original meaning.
+- Open complete map-point, route and region properties with native clicks or keyboard legends, and scroll long details inside the current map. Expand and search tree-node properties while retaining authored keys, values and empty values.
 - Terminal logs offer previous-match navigation, Shift+Enter and localized result counts. Native search results refresh after the viewport changes size.
 - Standalone tables can export all currently filtered and sorted results, across pages. Original downloads continue to preserve the source data.
 
@@ -78,6 +79,7 @@
 - Combine a fully recorded file creation and its subsequent continuous edits into one creation comparison, with final net line counts and the original tool-operation provenance.
 - Update the browser automation runtime and native Office qualification browser with the macOS system-font printing fix, preserving workbook PDF bookmark text and target pages.
 - Reuse the same permanent definition when an already available routine tool is revealed again, avoiding an incorrect extension-budget error.
+- Expose the original 1900/1904 workbook date system during inspection so date serials are interpreted correctly in new reports, preserving source values, identifiers and empty cells.
 
 #### Upgrade impact and known limitations
 
@@ -85,7 +87,7 @@
 - Code and workbook drafts use bounded in-memory reading state and do not promise recovery across application restarts. Immutable historical publications remain unchanged.
 - Each candlestick time represents one interval. Use a table for distinct observations sharing a time; timestamps and intervals are not silently merged or rewritten.
 - Original decoding does not guess charsets. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
-- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. PDF text extraction with some Linux system fonts can still lose characters; complete copying and search are not guaranteed. macOS installers remain ad-hoc signed and have not been notarized by Apple.
+- Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Sources using the 1904 date system remain inspectable; preview validation returns an explicit unsupported error, and newly authored reports use the 1900 system. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. PDF text extraction with some Linux system fonts can still lose characters; complete copying and search are not guaranteed. macOS installers remain ad-hoc signed and have not been notarized by Apple.
 - The earlier stale-clipboard result and desktop health-probe timeouts remain unexplained and are not claimed fixed. Old log timestamps without an explicit zone remain unknown.
 
 ## 0.1.59 - 2026-12-03

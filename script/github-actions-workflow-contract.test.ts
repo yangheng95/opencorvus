@@ -413,6 +413,7 @@ describe("GitHub Actions workflow contract", () => {
       "bun test ./script/ci-scope.test.ts ./script/github-actions-workflow-contract.test.ts ./script/install-ubuntu-packages.test.ts ./script/i18next-resource-contract.test.ts",
       "sudo --preserve-env=GITHUB_ACTIONS bash script/install-ubuntu-packages.sh ripgrep\n",
       "bun run --cwd packages/opencorvus build --single --skip-install",
+      "bun ./script/archive-runtime-evidence.ts .scratch/package-runtime/tmp opencorvus-first-run-",
     ])
     expect(ci.jobs?.audit?.steps).toEqual([
       {
@@ -524,13 +525,12 @@ describe("GitHub Actions workflow contract", () => {
         "first-run-diagnostics-overlay-${{ inputs.platform }}",
         "first-run-diagnostics-cli-${{ matrix.platform }}",
       ].map((name, index) => ({
-        if: "failure()",
+        if: "failure() && steps.native-evidence.outputs.path != ''",
         uses: "actions/upload-artifact@v7",
         with: {
           name,
-          path: index === 2
-            ? ".scratch/package-runtime/tmp/opencorvus-first-run-*/\n.scratch/package-runtime/tmp/work-artifact-*/\n"
-            : ".scratch/package-runtime/tmp/opencorvus-first-run-*/",
+          path: "${{ steps.native-evidence.outputs.path }}",
+          "compression-level": 0,
           "include-hidden-files": true,
           "if-no-files-found": "ignore",
           "retention-days": index === 1 ? "${{ inputs.retention-days }}" : 7,
@@ -538,6 +538,14 @@ describe("GitHub Actions workflow contract", () => {
         },
       })),
     )
+    expect([build.jobs?.verify, overlay.jobs?.build, release.jobs?.["package-cli"]].map((job) =>
+      job?.steps?.find((step) => step.id === "native-evidence")))
+      .toEqual([false, false, true].map((workArtifacts) => ({
+        name: "Archive failed native first-run diagnostics",
+        if: "failure()",
+        id: "native-evidence",
+        run: "bun ./script/archive-runtime-evidence.ts .scratch/package-runtime/tmp opencorvus-first-run-" + (workArtifacts ? " work-artifact-" : ""),
+      })))
     expect(
       release.jobs?.["publish-release-assets"]?.steps
         ?.filter((step) => step.uses === "actions/download-artifact@v8")
@@ -583,13 +591,39 @@ describe("GitHub Actions workflow contract", () => {
       expect(JSON.parse(await fs.readFile(path.join(root, "observed.json"), "utf8")))
         .toEqual({ temporary: selectedTemporary, TEMP: selectedTemporary, TMP: selectedTemporary, TMPDIR: selectedTemporary })
       expect({ if: retention?.if, uses: retention?.uses, with: retention?.with }).toEqual({
-        if: "failure()",
+        if: "failure() && steps.backend-evidence.outputs.path != ''",
         uses: "actions/upload-artifact@v7",
         with: {
           name: "failed-backend-${{ matrix.settings.name }}-${{ github.run_attempt }}",
-          path: "${{ steps.test-evidence.outputs.path }}/opencorvus-test-run-*/",
+          path: "${{ steps.backend-evidence.outputs.path }}",
+          "compression-level": 0,
           "include-hidden-files": true,
           "if-no-files-found": "ignore",
+          "retention-days": 7,
+        },
+      })
+      expect(steps.find((step) => step.id === "backend-evidence")).toEqual({
+        name: "Archive failed backend evidence",
+        if: "failure() && steps.test-evidence.outcome == 'success'",
+        id: "backend-evidence",
+        env: { TEST_EVIDENCE_ROOT: "${{ steps.test-evidence.outputs.path }}" },
+        run: 'bun ./script/archive-runtime-evidence.ts "$TEST_EVIDENCE_ROOT" opencorvus-test-run-',
+      })
+      expect(steps.find((step) => step.id === "evidence-contract")).toEqual({
+        name: "Verify runtime evidence archives",
+        id: "evidence-contract",
+        env: { ARCHIVE_QUALIFICATION_PARENT: "${{ runner.temp }}" },
+        run: "bun test ./script/archive-runtime-evidence.test.ts",
+      })
+      expect(steps.find((step) => step.name === "Retain runtime evidence archive qualification")).toEqual({
+        name: "Retain runtime evidence archive qualification",
+        if: "always() && steps.evidence-contract.outputs.path != ''",
+        uses: "actions/upload-artifact@v7",
+        with: {
+          name: "ci-evidence-archive-${{ matrix.settings.name }}-${{ github.run_attempt }}",
+          path: "${{ steps.evidence-contract.outputs.path }}",
+          "compression-level": 0,
+          "if-no-files-found": "error",
           "retention-days": 7,
         },
       })
