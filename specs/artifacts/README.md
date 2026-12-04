@@ -2522,3 +2522,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [树查询展开范围调查证据](2026-12-05-tree-query-expansion/README.md)
 
 - [地图跨工作阅读视角证据](2026-12-05-map-reading-return/README.md)
+
+- [合成工单去重交接真实证据](2026-12-05-ticket-handoff/README.md)

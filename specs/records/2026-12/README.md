@@ -183,3 +183,5 @@
 - [树查询展开范围调查](2026-12-05-tree-query-expansion.md)
 
 - [地图跨工作阅读视角调查](2026-12-05-map-reading-return.md)
+
+- [合成工单去重交接完整任务](2026-12-05-ticket-handoff.md)
