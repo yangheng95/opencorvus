@@ -23,6 +23,12 @@ const owners = [
     record: () => ui.conversationUiStore.artifactPresentationPositions,
   },
   {
+    name: "timeline", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactTimelinePosition(id, { window: { start: n, end: n + 60_000 }, selection: [`item-${n}`] }, authority),
+    read: (id: string) => ui.artifactTimelinePosition(id, authority),
+    record: () => ui.conversationUiStore.artifactTimelinePositions,
+  },
+  {
     name: "card", bound: 200,
     write: (id: string, n: number) => ui.setCardExpanded(id, n === 999),
     read: (id: string) => ui.cardExpanded(id, false),
@@ -89,6 +95,18 @@ for (const owner of owners) {
       : expected)
   })
 }
+
+test("retired timeline windows and selections retain their complete canonical reader and authority identity", () => {
+  const first = { window: { start: 1797577170000, end: 1797577230000 }, selection: ["ops-06-handoff"] }
+  const second = { window: { start: 1796612400000, end: 1796616000000 }, selection: ["ops-01-prep"] }
+  const other = { window: { start: 1797000000000, end: 1797010000000 }, selection: [] }
+  ui.setArtifactTimelinePosition("timeline-canonical-one", first, { revision: 801 })
+  ui.setArtifactTimelinePosition("timeline-canonical-two", second, { revision: 801 })
+  ui.setArtifactTimelinePosition("timeline-canonical-one", other, { revision: 802 })
+  expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 801 })).toEqual(first)
+  expect(ui.artifactTimelinePosition("timeline-canonical-two", { revision: 801 })).toEqual(second)
+  expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 802 })).toEqual(other)
+})
 
 test("refreshing a reading entry preserves its complete merged fields and other entry identities", () => {
   ui.loadConversationUiStateForSource({ kind: "session", id: "retention-fields" }, authority)

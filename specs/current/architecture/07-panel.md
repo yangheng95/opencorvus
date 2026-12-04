@@ -6905,6 +6905,14 @@ formatter supplies its resolved display time-zone identifier to the localized
 toolbar label and includes each instant's localized time-zone name in selected
 details, preserving seconds and seasonal offsets. The label and details add no
 time-zone preference or change to authored timestamps or exports.
+When a ready timeline reader retires, the existing conversation UI store retains
+its native `getWindow()` time boundaries and `getSelection()` item IDs under the
+canonical reader key and captured API authority revision, within the same
+200-entry memory bound used by other artifact readers. A returning reader passes
+that window to its native initial options and restores selection after the first
+draw, projecting the detail from the same native selection without refocusing.
+The mounted timeline remains the sole live owner; this retirement state adds no
+persistent data or changes to authored viewports, items, groups or exports.
 Timeline's initial view without an authored viewport and its Fit all action use
 the mounted library's native fit operation, including item/label bounds and the
 existing zoom limits. Authored initial viewports retain their declared range.

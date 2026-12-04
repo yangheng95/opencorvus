@@ -187,7 +187,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <DashboardArtifact stateKey={readingStateKey()} payload={record().payload as DashboardPayload} />
               </Match>
               <Match when={record().payload.renderer === "timeline@1"}>
-                <TimelineArtifact payload={record().payload as TimelinePayload} />
+                <TimelineArtifact stateKey={readingStateKey()} payload={record().payload as TimelinePayload} />
               </Match>
               <Match when={record().payload.renderer === "network@1"}>
                 <NetworkArtifact payload={record().payload as NetworkPayload} />

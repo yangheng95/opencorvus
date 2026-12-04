@@ -5483,3 +5483,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [工作簿独立系统剪贴板复验](records/2026-12/2026-12-04-workbook-system-copy.md)
 
 - [可编辑工作簿布尔值导出调查](records/2026-12/2026-12-04-workbook-boolean-export.md)
+
+- [时间线跨项目阅读连续性](records/2026-12/2026-12-04-timeline-reading-return.md)

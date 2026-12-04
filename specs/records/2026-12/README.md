@@ -137,3 +137,5 @@
 - [工作簿独立系统剪贴板复验](2026-12-04-workbook-system-copy.md)
 
 - [可编辑工作簿布尔值导出调查](2026-12-04-workbook-boolean-export.md)
+
+- [时间线跨项目阅读连续性](2026-12-04-timeline-reading-return.md)

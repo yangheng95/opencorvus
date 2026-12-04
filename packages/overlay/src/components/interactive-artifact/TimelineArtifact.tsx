@@ -6,6 +6,8 @@ import type { InteractiveArtifactPayload } from "../../services/interactive-arti
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { artifactTimelinePosition, setArtifactTimelinePosition } from "../../store/conversation-ui"
 
 type TimelinePayload = Extract<InteractiveArtifactPayload, { renderer: "timeline@1" }>
 type TimelineItem = TimelinePayload["items"][number]
@@ -20,10 +22,11 @@ function timelineItemEnd(item: TimelineItem): string | undefined {
   return "end" in item ? item.end : undefined
 }
 
-export function TimelineArtifact(props: { payload: TimelinePayload }) {
+export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let timeline: Timeline | undefined
   let resizeObserver: ResizeObserver | undefined
+  let readingOwner: { id: string; authority: ApiAuthority } | undefined
   const keyboardHintID = createUniqueId()
   const [selectedID, setSelectedID] = createSignal<string>()
   const selected = createMemo(() => props.payload.items.find((item) => item.id === selectedID()))
@@ -69,6 +72,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
 
   onMount(() => {
     if (!host) return
+    const owner = { id: props.stateKey, authority: captureApiAuthority() }
+    const position = artifactTimelinePosition(owner.id, owner.authority)
+    const viewport = position?.window ?? props.payload.viewport
     const items = artifactTimelineItems(props.payload.items)
     const groups: DataGroup[] = (props.payload.groups ?? []).map((group) => ({
       id: group.id,
@@ -91,16 +97,22 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
       margin: { item: 12, axis: 8 },
       template: safeTextTemplate,
       groupTemplate: safeTextTemplate,
-      ...(props.payload.viewport
+      ...(viewport
         ? {
-            start: props.payload.viewport.start,
-            end: props.payload.viewport.end,
+            start: viewport.start,
+            end: viewport.end,
           }
         : {}),
       zoomMin: 60_000,
       zoomMax: 315_576_000_000,
       onInitialDrawComplete: () => {
-        if (!props.payload.viewport) fitAll(false)
+        if (!timeline) return
+        if (!viewport) fitAll(false)
+        if (position) {
+          timeline.setSelection(position.selection)
+          syncSelection()
+        }
+        readingOwner = owner
         if (host) host.dataset.ready = "true"
       },
     }
@@ -115,8 +127,20 @@ export function TimelineArtifact(props: { payload: TimelinePayload }) {
 
   onCleanup(() => {
     resizeObserver?.disconnect()
-    timeline?.destroy()
-    timeline = undefined
+    const mounted = timeline
+    if (!mounted) return
+    try {
+      if (readingOwner) {
+        const window = mounted.getWindow()
+        setArtifactTimelinePosition(readingOwner.id, {
+          window: { start: window.start.getTime(), end: window.end.getTime() },
+          selection: mounted.getSelection().map(String),
+        }, readingOwner.authority)
+      }
+    } finally {
+      mounted.destroy()
+      timeline = undefined
+    }
   })
 
   return (

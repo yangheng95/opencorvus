@@ -21,6 +21,10 @@ export type PresentationReadingPosition = {
   notesVisible: boolean
   notesScrollTop: number
 }
+export type TimelineReadingPosition = {
+  window: { start: number; end: number }
+  selection: string[]
+}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -51,6 +55,7 @@ const [store, setStore] = createStore({
   artifactCodeDrafts: {} as Record<string, string>,
   artifactSpreadsheetDrafts: {} as Record<string, string>,
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
+  artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -111,6 +116,16 @@ export function artifactPresentationPosition(id: string, authority: ApiAuthority
 export function setArtifactPresentationPosition(id: string, position: PresentationReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactPresentationPositions", remember(key, position))
+}
+
+/** Retired timelines retain their native time window and selected item identities. */
+export function artifactTimelinePosition(id: string, authority: ApiAuthority): TimelineReadingPosition | undefined {
+  return store.artifactTimelinePositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactTimelinePosition(id: string, position: TimelineReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactTimelinePositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {
