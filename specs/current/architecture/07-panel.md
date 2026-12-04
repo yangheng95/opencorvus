@@ -6593,11 +6593,16 @@ same node projection. Published nodes and edges may share an ID across their
 collections; all authored identities, endpoints and JSON exports remain original.
 The native copies retain their source `originalID` for search and selection;
 internal graph IDs do not become published or displayed business identities.
-Network's native node select/unselect events project the complete current
-source-node ID set into its detail region. Details resolve those IDs against the
-original published nodes in authored order, including every selected node, its
-ID, optional group and declared metadata. JSON scalar text preserves original
-types and values; product labels and selection counts follow the current locale.
+Network's native node and edge select/unselect events project the complete current
+selection into one transient source-ID record, with separate node and edge
+collections. Details resolve those IDs against the original published collections
+in authored order, including every selected node's ID, optional group and declared
+metadata, and each selected edge's ID, original source/target, direction and weight.
+An omitted edge label uses a localized type heading, and an omitted weight is
+explicitly undeclared rather than the graph's drawing default. JSON scalar text
+preserves original types and values; numeric weights, product labels and both
+selection counts follow the current locale. Native selected edges have distinct
+theme-aware line, arrow and label contrast.
 The bounded, keyboard-focusable detail region scrolls independently under the
 canvas, with a third expanded workspace row. Cytoscape retains sole ownership
 of selection, camera and layout; the host projection does not select nodes or
@@ -6609,7 +6614,7 @@ fit effect. An explicit clear stays empty; native selection, layout coordinates
 and manual camera remain owned by the mounted graph.
 The stable, localized Clear selection toolbar button delegates to Cytoscape's
 current selected collection and native `unselect` operation. Its existing events
-update the same node-detail projection; clearing an empty selection is idempotent,
+update the same node/edge detail projection; clearing an empty selection is idempotent,
 and clearing details leaves keyboard focus on the same toolbar button.
 
 Terminal transcript search uses one native SearchAddon: Enter and the next-match

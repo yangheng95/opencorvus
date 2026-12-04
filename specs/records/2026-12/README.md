@@ -157,3 +157,5 @@
 - [关系图多选与明确清除操作](2026-12-04-network-selection-clear.md)
 
 - [关系图节点与边的身份隔离](2026-12-04-network-element-identity.md)
+
+- [关系图连线详情](2026-12-04-network-edge-inspection.md)

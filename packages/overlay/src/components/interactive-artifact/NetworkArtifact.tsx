@@ -16,13 +16,18 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   let fittingScope: "all" | "search" | undefined = "all"
   const filter = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
-  const [selectedIDs, setSelectedIDs] = createSignal<string[]>([])
+  const [selection, setSelection] = createSignal<{ nodes: string[]; edges: string[] }>({ nodes: [], edges: [] })
   const selectedNodes = createMemo(() => {
-    const ids = new Set(selectedIDs())
+    const ids = new Set(selection().nodes)
     return props.payload.nodes.filter((node) => ids.has(node.id))
   })
+  const selectedEdges = createMemo(() => {
+    const ids = new Set(selection().edges)
+    return props.payload.edges.filter((edge) => ids.has(edge.id))
+  })
   const selectionLabel = () => t("artifact.network.selected", {
-    count: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
+    nodes: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
+    edges: new Intl.NumberFormat(localeTag()).format(selectedEdges().length),
   })
   const query = createMemo(() => filter().trim().toLowerCase())
   const matchingIDs = createMemo(() => new Set(
@@ -110,7 +115,11 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       .selector(".dimmed")
       .style({ opacity: 0.15 })
       .selector(":selected")
-      .style({ "border-width": 4, "border-color": theme.textStrong, opacity: 1 })
+      .style({ opacity: 1 })
+      .selector("node:selected")
+      .style({ "border-width": 4, "border-color": theme.textStrong })
+      .selector("edge:selected")
+      .style({ "line-color": theme.textStrong, "target-arrow-color": theme.textStrong, color: theme.textStrong, width: 4 })
       .update()
   }
 
@@ -125,8 +134,12 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       boxSelectionEnabled: true,
     })
     applyTheme()
-    graph.on("select unselect", "node", () => {
-      setSelectedIDs(graph?.nodes(":selected").map((node) => node.data("originalID")) ?? [])
+    graph.on("select unselect", "node, edge", () => {
+      const selected = graph!.elements(":selected")
+      setSelection({
+        nodes: selected.nodes().map((node) => node.data("originalID")),
+        edges: selected.edges().map((edge) => edge.data("originalID")),
+      })
     })
     graph.on("resize", () => {
       if (fittingScope) fitGraph(fittingScope)
@@ -207,7 +220,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           host = element
         }}
       />
-      <Show when={selectedNodes().length}>
+      <Show when={selectedNodes().length + selectedEdges().length}>
         <section class="msg-artifact-network__details" aria-label={selectionLabel()} tabIndex={0}>
           <div role="status">{selectionLabel()}</div>
           <For each={selectedNodes()}>
@@ -233,6 +246,22 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
                 </article>
               )
             }}
+          </For>
+          <For each={selectedEdges()}>
+            {(edge) => (
+              <article>
+                <h4>{edge.label ?? t("artifact.network.edge")}</h4>
+                <dl>
+                  <div><dt>{t("artifact.network.edge_id")}</dt><dd>{edge.id}</dd></div>
+                  <div><dt>{t("artifact.network.edge_source")}</dt><dd>{edge.source}</dd></div>
+                  <div><dt>{t("artifact.network.edge_target")}</dt><dd>{edge.target}</dd></div>
+                  <div><dt>{t("artifact.network.direction")}</dt><dd>{t(edge.directed ? "artifact.network.directed" : "artifact.network.undirected")}</dd></div>
+                  <div><dt>{t("artifact.network.weight")}</dt><dd>{edge.weight === undefined
+                    ? t("artifact.network.not_declared")
+                    : new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 }).format(edge.weight)}</dd></div>
+                </dl>
+              </article>
+            )}
           </For>
         </section>
       </Show>
