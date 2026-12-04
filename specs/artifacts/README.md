@@ -2474,3 +2474,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [可编辑工作簿导出证据](2026-12-04-spreadsheet-cell-export/README.md)
 
 - [工作簿独立系统剪贴板证据](2026-12-04-workbook-system-copy/README.md)
+
+- [工作簿布尔值导出证据](2026-12-04-workbook-boolean-export/README.md)

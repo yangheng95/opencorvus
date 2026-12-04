@@ -1,4 +1,4 @@
-import { getOriginCellValue, type IWorkbookData } from "@univerjs/core"
+import { BooleanNumber, CellValueType, getOriginCellValue, type IWorkbookData } from "@univerjs/core"
 import { artifactCSV, artifactExportFilenames, artifactFilename, assertSpreadsheetExportSize } from "./artifact-export"
 
 /** Serialize the mounted workbook's saved values, including native rich text. */
@@ -12,7 +12,9 @@ export function artifactSpreadsheetExports(title: string, snapshot: Pick<IWorkbo
     const rows = Array.from({ length: lastRow + 1 }, (_, row) =>
       Array.from({ length: lastColumn + 1 }, (_, column) => {
         const cell = cells[row]?.[column]
-        return getOriginCellValue(cell) ?? cell?.f ?? ""
+        const value = getOriginCellValue(cell)
+        if (cell?.t === CellValueType.BOOLEAN && typeof value === "number") return value === BooleanNumber.TRUE
+        return value ?? cell?.f ?? ""
       }),
     )
     return {

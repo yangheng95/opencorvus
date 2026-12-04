@@ -6439,8 +6439,12 @@ retirement state, released on eviction or page reload.
 Mounted workbook CSV serialization reads
 the native `save()` snapshot through one `artifact-spreadsheet-export` service.
 Univer's public `getOriginCellValue` decodes rich text, removing its document
-terminator while preserving user spaces, tabs and final paragraphs. Scalar
-types and current formula results feed the same CSV escaping, range limit and
+terminator while preserving user spaces, tabs and final paragraphs.
+When a `CellValueType.BOOLEAN` cell stores a number, the export compares it with
+`BooleanNumber.TRUE` and passes a boolean to the shared CSV writer. Ordinary
+numbers, literal strings and decoded rich text retain their values. Current
+Boolean formula results follow the same type contract. All values feed the
+same CSV escaping, range limit and
 filename allocation used by other artifact exports. This service stays within
 the lazy workbook dependency graph; ordinary artifact exports do not load Univer.
 Presentation readers use

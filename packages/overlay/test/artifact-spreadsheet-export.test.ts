@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { LocaleType, Univer, UniverInstanceType, type IWorkbookData } from "@univerjs/core"
+import { BooleanNumber, CellValueType, LocaleType, Univer, UniverInstanceType, type IWorkbookData } from "@univerjs/core"
 import { artifactSpreadsheetExports } from "../src/services/artifact-spreadsheet-export"
 import { SpreadsheetExportLimitError } from "../src/services/artifact-export"
 
@@ -46,6 +46,36 @@ test("saved native formula values export their current zero and amount alongside
   } })
   expect(artifactSpreadsheetExports("Report", snapshot)[0]!.text)
     .toBe('"0","120","\'=SUM(C2:C5)","check ""quoted"", text"')
+})
+
+test("saved native Boolean numbers export logical values alongside their distinct numeric and text cells", () => {
+  const snapshot = savedWorkbook({ flags: {
+    id: "flags", name: "Flags", rowCount: 3, columnCount: 5,
+    cellData: {
+      0: {
+        0: { v: "Reviewed" },
+        1: { t: CellValueType.BOOLEAN, v: BooleanNumber.TRUE },
+        2: { t: CellValueType.BOOLEAN, v: BooleanNumber.FALSE },
+        3: { t: CellValueType.NUMBER, v: 1 }, 4: { t: CellValueType.NUMBER, v: 0 },
+      },
+      1: {
+        0: { t: CellValueType.BOOLEAN, f: "=TRUE()", v: BooleanNumber.TRUE },
+        1: { t: CellValueType.BOOLEAN, f: "=FALSE()", v: BooleanNumber.FALSE },
+        2: { t: CellValueType.STRING, v: "TRUE" }, 3: { t: CellValueType.STRING, v: "fAlSe" },
+        4: { t: CellValueType.STRING, v: "001" },
+      },
+      2: {
+        0: { t: CellValueType.BOOLEAN, v: true }, 1: { t: CellValueType.BOOLEAN, v: false },
+        2: { t: CellValueType.BOOLEAN, v: 1, p: { id: "literal", body: { dataStream: "TRUE text  \r\n" } } },
+        3: { v: null }, 4: { v: -1, t: CellValueType.NUMBER },
+      },
+    },
+  } })
+  expect(artifactSpreadsheetExports("Book", snapshot)[0]!.text).toBe(
+    '"Reviewed","true","false","1","0"\r\n' +
+    '"true","false","TRUE","fAlSe","001"\r\n' +
+    '"true","false","TRUE text  ","","-1"',
+  )
 })
 
 test("saved native worksheets export in their declared order with uniquely allocated CSV names", () => {
