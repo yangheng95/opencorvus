@@ -5499,3 +5499,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [关系图检索的项目返回](records/2026-12/2026-12-04-network-query-return.md)
 
 - [区间图的数据范围恢复](records/2026-12/2026-12-04-candlestick-fit-content.md)
+
+- [关系图多选与明确清除操作](records/2026-12/2026-12-04-network-selection-clear.md)

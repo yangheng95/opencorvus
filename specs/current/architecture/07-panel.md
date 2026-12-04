@@ -6601,6 +6601,10 @@ record and the actual Session/artifact reader key. Returning to the reader
 reapplies that query through its same matching, native neighborhood styling and
 fit effect. An explicit clear stays empty; native selection, layout coordinates
 and manual camera remain owned by the mounted graph.
+The stable, localized Clear selection toolbar button delegates to Cytoscape's
+current selected collection and native `unselect` operation. Its existing events
+update the same node-detail projection; clearing an empty selection is idempotent,
+and clearing details leaves keyboard focus on the same toolbar button.
 
 Terminal transcript search uses one native SearchAddon: Enter and the next-match
 button invoke the same forward navigation, while input edits retain incremental

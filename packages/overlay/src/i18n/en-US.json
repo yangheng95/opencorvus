@@ -3312,6 +3312,7 @@
   "artifact.timeline.time_zone": "Display time zone: {{zone}}",
   "artifact.network.search": "Search nodes",
   "artifact.network.fit": "Fit graph",
+  "artifact.network.clear_selection": "Clear selection",
   "artifact.network.matches": "Matching {{count}} / {{total}} nodes",
   "artifact.network.no_match": "No matching nodes ({{total}} total)",
   "artifact.network.selected": "Selected nodes ({{count}})",

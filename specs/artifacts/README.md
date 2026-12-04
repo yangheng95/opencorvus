@@ -2492,3 +2492,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [关系图检索返回证据](2026-12-04-network-query-return/README.md)
 
 - [区间图范围恢复证据](2026-12-04-candlestick-fit-content/README.md)
+
+- [关系图多选清除证据](2026-12-04-network-selection-clear/README.md)

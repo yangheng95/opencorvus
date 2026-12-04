@@ -180,6 +180,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         >
           {t("artifact.network.fit")}
         </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          onClick={() => graph?.elements(":selected").unselect()}
+        >
+          {t("artifact.network.clear_selection")}
+        </Button>
         <span role="status">
           {matchingIDs().size
             ? t("artifact.network.matches", {
