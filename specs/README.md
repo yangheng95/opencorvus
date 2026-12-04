@@ -5509,3 +5509,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [仪表盘极小数值的显示精度](records/2026-12/2026-12-04-dashboard-metric-precision.md)
 
 - [关系图匹配节点的键盘阅读](records/2026-12/2026-12-04-network-search-navigation.md)
+
+- [地图恢复全部数据范围](records/2026-12/2026-12-04-map-fit-content.md)

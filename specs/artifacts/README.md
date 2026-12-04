@@ -2502,3 +2502,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [仪表盘数值精度证据](2026-12-04-dashboard-metric-precision/README.md)
 
 - [关系图键盘阅读证据](2026-12-04-network-search-navigation/README.md)
+
+- [地图恢复取景证据](2026-12-04-map-fit-content/README.md)

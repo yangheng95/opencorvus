@@ -3290,6 +3290,7 @@
   "artifact.map.point": "地图点位",
   "artifact.map.zoom_in": "放大地图",
   "artifact.map.zoom_out": "缩小地图",
+  "artifact.map.fit_data": "显示全部数据",
   "artifact.map.toggle_attribution": "切换地图来源说明",
   "artifact.map.series": "系列 {{index}}",
   "artifact.map.coordinates": "经度 / 纬度",

@@ -7281,10 +7281,14 @@ The single map bounds projection fits occupied longitude arcs across the
 antimeridian. Points occupy individual positions; each connected line or polygon
 retains its entire authored longitude interval, with multi-geometries processed
 per component. The complement of the largest uncovered longitude gap supplies
-native initial fitBounds, preserving full-world coverage and all latitudes.
+the native fitBounds operation, preserving full-world coverage and all latitudes.
 Only camera bounds use equivalent world coordinates; source geometry, marker
 inputs and complete GeoJSON exports retain their authored values. Native
 navigation and subsequent resize continue to own the current camera.
+The localized Fit data button uses the same bounds and native fit operation as
+initial load, allowing an explicit return to all authored features after zooming,
+panning or inspecting an individual feature. It stops native camera animation
+before fitting, without introducing another camera state or resetting on resize.
 Every point marker binds a native Popup for its original longitude/latitude
 pair and complete source properties, rendered as JSON text through DOM text
 nodes. Native markers own click and Enter/Space activation and focusability.

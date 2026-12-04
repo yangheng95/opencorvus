@@ -2497,6 +2497,13 @@ button.msg-source-chip .msg-source-chip__filename {
   container-type: size;
 }
 
+.msg-artifact-map-fit {
+  position: absolute;
+  top: var(--ui-gap-sm);
+  left: var(--ui-gap-sm);
+  z-index: 1;
+}
+
 .msg-artifact-map .maplibregl-ctrl-group {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);

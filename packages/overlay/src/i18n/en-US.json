@@ -3291,6 +3291,7 @@
   "artifact.map.point": "Map point",
   "artifact.map.zoom_in": "Zoom in",
   "artifact.map.zoom_out": "Zoom out",
+  "artifact.map.fit_data": "Fit data",
   "artifact.map.toggle_attribution": "Toggle attribution",
   "artifact.map.series": "Series {{index}}",
   "artifact.map.coordinates": "Longitude / latitude",

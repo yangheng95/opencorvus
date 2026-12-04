@@ -8,6 +8,7 @@ import { artifactMapBounds, artifactMapPoints } from "../../services/artifact-ma
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
+import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme } from "./theme-color"
 
@@ -64,11 +65,17 @@ export function MapArtifact(props: { payload: MapPayload }) {
   let resizeObserver: ResizeObserver | undefined
   let activeDetail: { popup: maplibregl.Popup; label: () => string } | undefined
   const markers: maplibregl.Marker[] = []
+  const bounds = artifactMapBounds(props.payload.geojson.features)
   const points = artifactMapPoints(props.payload.geojson.features)
   const lineFeatures = props.payload.geojson.features.filter((feature) => LINE_GEOMETRIES.has(feature.geometry.type))
   const lineLabel = (feature: MapFeature, index: number) => featureLabel(feature) || t("artifact.map.series", {
     index: new Intl.NumberFormat(localeTag()).format(index + 1),
   })
+  const fitMap = () => {
+    if (!map || !bounds) return
+    map.stop()
+    map.fitBounds(bounds, { padding: 36, maxZoom: 12, duration: 0 })
+  }
   const mapLocale = () => ({
     "Map.Title": t("artifact.map.canvas", { title: props.payload.title }),
     "Marker.Title": t("artifact.map.point"),
@@ -222,7 +229,6 @@ export function MapArtifact(props: { payload: MapPayload }) {
       map.on("mouseleave", detailLayers, () => {
         if (map) map.getCanvas().style.cursor = ""
       })
-      const bounds = artifactMapBounds(props.payload.geojson.features)
       renderMarkers(initialTheme.accent)
       stopThemeObserver = observeAppliedTheme(() => {
         if (!map || !host) return
@@ -231,7 +237,7 @@ export function MapArtifact(props: { payload: MapPayload }) {
         map.setPaintProperty("artifact-line-casing", "line-color", theme.surface)
         renderMarkers(theme.accent)
       })
-      if (bounds) map.fitBounds(bounds, { padding: 36, maxZoom: 12, duration: 0 })
+      fitMap()
       map.once("idle", () => {
         if (host) host.dataset.ready = "true"
       })
@@ -250,6 +256,9 @@ export function MapArtifact(props: { payload: MapPayload }) {
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Map">
       <div class="msg-artifact-map-shell">
+        <Button class="msg-artifact-map-fit" variant="outline" tone="neutral" size="sm" disabled={!bounds} onClick={fitMap}>
+          {t("artifact.map.fit_data")}
+        </Button>
         <div
           class="msg-artifact-map"
           ref={(element) => {
