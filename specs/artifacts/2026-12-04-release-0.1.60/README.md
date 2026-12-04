@@ -19,7 +19,8 @@
 - [root-first物理前提与工具包验收](owned-tree-qualification.json)：原Windows自然终态及夹具前后事实，真实根已退出/后代仍活后主动清退，179项工具包通过。
 - [创建日志并发失败的调查状态](creation-journal-investigation.json)：旧Windows失败仍未确定根因；本机严格28项通过及完整诊断已补齐，不能将未复现宣称已修复。
 - [创建日志三平台原生实际资格](journal-native-qualification.json)：1cf来源Linux/macOS/Windows各28项70断言通过，真实并发注册回执、Project归属及创建日志结算均一致；旧失败根因仍未知，不替代完整全套。
-- [已淘汰CI来源的实际完整与部分结果](ci-history.json)：八个自有旧run的source、作业、失败及停止事实；1cf三宿主已各867结束，仅旧预算用例失败，Windows上传失败另立修复；取消和部分结果均不算最终资格。
+- [已淘汰CI来源的实际完整与部分结果](ci-history.json)：十个自有旧run的source、作业、失败及停止事实；1cf三宿主已各867结束，仅旧预算用例失败，Windows上传失败另立修复；6805的Windows权限夹具失败和两Unix未完成事实分别保留，取消和部分结果均不算最终资格。
+- [新增高危公告与DOMPurify 3.5.0资格](dependency-audit-3.5.0-qualification.json)：e58两次真实审计失败、本机复现、官方安装器的单包锁图修正及九项本机检查。1767包当前零漏洞；真实页面与最终同源三平台资格仍单独要求，旧3.4.18结果保留为历史。
 - [通用工具永久base与扩展预算的真实修正](capability-base-qualification.json)：原32291/32000失败复现、当前两Provider格式各39工具直接投影、53项157断言及扩展超限合同通过；未改生产工具或预算。
 - [Intel原生预检与缓存准备](intel-preflight-qualification.json)：fc来源现有debug producer成功，实际首次运行/重启与Bun/Rust缓存事实；不替代最终候选的canonical五宿主资格。
 - [永久工具真实重复加载修复](permanent-reveal-qualification.json)：真实Owner原32291/8058超限复现、两个Provider格式各39工具的持久收据与重建通过，七文件78项240断言及后端类型检查通过；新来源完整三平台仍待结算。

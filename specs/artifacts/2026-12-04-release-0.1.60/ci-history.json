@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-04T00:46:13.053530+00:00",
+  "verifiedAt": "2026-12-04T01:53:30.012751+00:00",
   "scope": "Earlier owned sources, including natural completed failures and obsolete cancelled candidates. Completed and partial facts remain separate; no failed/cancelled/partial platform is final qualification. These are CI attempts, not published Release objects.",
   "runs": [
     {
@@ -504,11 +504,132 @@
           "utilityConclusion": "success"
         }
       ]
+    },
+    {
+      "runID": 47229622627,
+      "source": "e4513000285eba1d64f2401d35ba3f0b5d6603b5",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-03T23:41:23Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47229622627",
+      "platforms": [
+        {
+          "jobID": 144695855407,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 383,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144695855442,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 867,
+          "declaredBackendFiles": 867,
+          "completeBackend": true,
+          "completeBackendPassed": true,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144695855615,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 500,
+          "declaredBackendFiles": 867,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": "success"
+        }
+      ]
+    },
+    {
+      "runID": 47239300244,
+      "source": "6805f6f86caa5d7832aef5d477eb1a4058e43873",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-04T00:53:26Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47239300244",
+      "platforms": [
+        {
+          "jobID": 144728492566,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 690,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 683,
+              "file": "test/work-artifact/office-spreadsheet-date-system.test.ts",
+              "exitCode": 1,
+              "seconds": 6.48
+            }
+          ],
+          "failedCases": [
+            "native 1904 inspection preserves the workbook epoch, numeric dates and literal source cells [5845.85ms]",
+            "new native reports expose the default 1900 system and validate every worksheet [102.62ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144728492694,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 583,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [
+            {
+              "index": 582,
+              "file": "test/work-artifact/office-spreadsheet-date-system.test.ts",
+              "exitCode": 1,
+              "seconds": 6.72
+            },
+            {
+              "index": 583,
+              "file": "test/work-artifact/source-runtime.test.ts",
+              "exitCode": 1,
+              "seconds": 1.41
+            }
+          ],
+          "failedCases": [
+            "native 1904 inspection preserves the workbook epoch, numeric dates and literal source cells [5956.63ms]",
+            "new native reports expose the default 1900 system and validate every worksheet [326.17ms]",
+            "source Office tools execute the prepared, manifest-verified pinned runtime through default dependencies [965.54ms]"
+          ],
+          "utilityConclusion": "success"
+        },
+        {
+          "jobID": 144728492741,
+          "name": "unit (windows)",
+          "conclusion": "failure",
+          "completedBackendFiles": 0,
+          "declaredBackendFiles": null,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [
+            "a real denied directory reports archive_failed and retains readable sibling bytes [65.00ms]"
+          ],
+          "utilityConclusion": "skipped"
+        }
+      ]
     }
   ],
   "replacementSourceCI": {
-    "source": "e4513000285eba1d64f2401d35ba3f0b5d6603b5",
-    "runID": 47229622627,
-    "status": "Reference run continues; the archive repair and later reviewed product additions require a newer exact-source complete CI"
+    "source": "e58ea46204d9b147a4eed21814e4a49e9053e49f",
+    "runID": 47246789682,
+    "status": "Frozen-source complete 868-file CI running independently; not yet qualified"
   }
 }

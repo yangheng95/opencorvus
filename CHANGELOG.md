@@ -33,7 +33,7 @@
 - 展开的原件内容使用工具栏下方可用空间；内嵌原件宽度、属性工具栏及差异查找命中的折叠上下文保持可读。
 - 无效 UTF-8 与不足以容纳一个完整字符的字节预算返回不同的错误，避免把编码故障误报为预算不足。
 - 包工具连续收到主机操作请求和提前结束结果时，按消息顺序接纳操作，等待已接纳效果结算后返回明确协议错误；行为不再取决于进程输出如何分块。
-- Mermaid 使用的 DOMPurify 更新至 3.4.18，纳入上游模板清理修复并通过当前锁定依赖安全审计。
+- Mermaid 使用的 DOMPurify 更新至 3.5.0，纳入上游模板清理与重解析修复并通过当前锁定依赖安全审计。
 - 完整记录的新建文件及后续连续编辑可合并为一份创建对比，显示最终净增删行数，并保留每次工具操作的原始来源。
 - 更新浏览器自动化运行时与原生 Office 验收浏览器，纳入 macOS 系统字体打印修复，保留工作簿 PDF 的中文书签和对应页面。
 - 重复精确加载已可直接使用的通用工具时复用同一永久定义，避免误报扩展预算超限。
@@ -76,7 +76,7 @@
 - Fit expanded original content below its controls. Keep embedded-source widths, property toolbars and collapsed context revealed by diff search readable.
 - Distinguish invalid UTF-8 from a byte budget too small for one complete character, so encoding failures are not reported as budget errors.
 - Admit package-tool Host requests in wire order when an early result follows in the same output chunk. Settle admitted effects before returning the protocol error, consistently across process-output chunk boundaries.
-- Update Mermaid's DOMPurify dependency to 3.4.18 with the upstream template-sanitization fix and a fresh audit of the locked dependency graph.
+- Update Mermaid's DOMPurify dependency to 3.5.0 with the upstream template-sanitization and reparse fixes and a fresh audit of the locked dependency graph.
 - Combine a fully recorded file creation and its subsequent continuous edits into one creation comparison, with final net line counts and the original tool-operation provenance.
 - Update the browser automation runtime and native Office qualification browser with the macOS system-font printing fix, preserving workbook PDF bookmark text and target pages.
 - Reuse the same permanent definition when an already available routine tool is revealed again, avoiding an incorrect extension-budget error.

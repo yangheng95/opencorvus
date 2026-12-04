@@ -1,0 +1,129 @@
+{
+  "verifiedAt": "2026-12-04T01:58:48.577681+00:00",
+  "sourceBefore": "e58ea46204d9b147a4eed21814e4a49e9053e49f",
+  "failedCI": [
+    {
+      "runID": 47246789682,
+      "jobID": 144752804798
+    },
+    {
+      "runID": 47246910857,
+      "jobID": 144753233491
+    }
+  ],
+  "advisory": "https://github.com/advisories/GHSA-hrxw-jjj6-2g2j",
+  "upstreamRelease": "https://github.com/cure53/DOMPurify/releases/tag/3.5.0",
+  "dependency": {
+    "package": "dompurify",
+    "before": "3.4.18",
+    "after": "3.5.0",
+    "consumer": "overlay -> mermaid@11.16.1 (^3.3.3)",
+    "lockMutation": "Official Bun installer changed only this package and root catalog/override projections"
+  },
+  "audit": {
+    "packagesChecked": 1767,
+    "vulnerabilities": 0,
+    "exitCode": 0
+  },
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 0.407,
+      "log": "dompurify35-audit-before.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "install"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 2.399,
+      "log": "dompurify35-install.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.772,
+      "log": "dompurify35-frozen.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "pm",
+        "why",
+        "dompurify"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.644,
+      "log": "dompurify35-resolved.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.89,
+      "log": "dompurify35-audit-after.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 30.923,
+      "log": "dompurify35-overlay-typecheck.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "build"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 90.46,
+      "log": "dompurify35-overlay-build.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "script/check-release-notes.ts",
+        "0.1.60"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.079,
+      "log": "dompurify35-notes.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 8.091,
+      "log": "dompurify35-docs.log"
+    }
+  ],
+  "scope": "Local real frozen installation, resolved dependency identity, current audit, overlay typecheck/Node production build and documentation checks. Local worktree also contained the independently authored conversation UI retention change; exact-source clean builds and complete three-host CI remain required. These checks are not UI or exploit qualification. No new UI automated tests or model requests.",
+  "behaviorReview": "Mermaid passes string labels/markup to DOMPurify; its before/after attribute hooks preserve link targets and do not call sanitize recursively. Product initialization remains strict with htmlLabels false. No product exploit chain through a Vue/Angular template compiler was established. Real-page Mermaid review of the final downloaded package remains required."
+}
