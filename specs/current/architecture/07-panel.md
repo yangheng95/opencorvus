@@ -7262,6 +7262,13 @@ the actual time and original one-based row pair. Existing records remain
 readable; a conflicting source displays a localized explanation within its
 original artifact frame, whose complete source downloads remain available.
 The renderer does not merge observations or invent replacement timestamps.
+The same projection identifies a source timestamp above the inclusive
+ECMAScript Date maximum of 8640000000000 Unix seconds. New publication returns
+`InteractiveArtifactCandlestickTimeRangeError` with the original row, time and
+supported maximum. Canonical historical parsing retains its existing shape;
+an unsupported original date displays a localized explanation inside its
+artifact frame, preserving the complete source downloads and the other results
+in the conversation. Date conversion occurs only for supported chart data.
 
 Candlestick price presentation derives its native tick denominator from all
 authored open/high/low/close decimal values, including exponent notation, within

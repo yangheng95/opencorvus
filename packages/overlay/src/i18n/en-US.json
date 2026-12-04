@@ -3312,6 +3312,7 @@
   "artifact.candlestick.close": "Close",
   "artifact.candlestick.not_provided": "Not provided",
   "artifact.candlestick.duplicate_time": "Source rows {{first}} and {{second}} share the same time ({{time}}) and cannot be plotted as separate intervals. Download the complete source to review it; use a table to retain independent observations.",
+  "artifact.candlestick.time_out_of_range": "Source row {{row}} has Unix timestamp {{time}} seconds, exceeding the supported date maximum {{maxTime}} seconds. Download the complete original data to review it.",
   "artifact.timeline.zoom_in": "Zoom in",
   "artifact.timeline.zoom_out": "Zoom out",
   "artifact.timeline.keyboard_hint": "Scroll to browse rows; hold Ctrl while scrolling to zoom. Focus the timeline and use Left/Right to select events in time order, or Home/End for the first/last event.",

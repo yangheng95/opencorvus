@@ -5521,3 +5521,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [笔记本图像交接调查](records/2026-12/2026-12-04-notebook-image-handoff.md)
 
 - [区间图切换工作后的阅读范围调查](records/2026-12/2026-12-04-candlestick-reading-return.md)
+
+- [区间图日期表示范围调查](records/2026-12/2026-12-04-candlestick-time-range.md)

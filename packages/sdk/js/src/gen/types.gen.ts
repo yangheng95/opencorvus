@@ -2827,7 +2827,7 @@ export type InteractiveArtifactPayload =
       renderer: "candlestick@1"
       schemaVersion: "1"
       /**
-       * Intervals may arrive in any order, but each time must be distinct. The chart renders chronologically; copying and CSV export preserve source order.
+       * Intervals may arrive in any order, but each time must be distinct. Publication requires positive integer Unix-second timestamps no greater than 8640000000000. The chart renders chronologically; copying and CSV export preserve source order.
        */
       series: Array<{
         close: number

@@ -25,3 +25,37 @@ test.each([
 ])("identifies the first conflicting source rows without merging observations: %j", ({ source, time, rows }) => {
   expect(projectCandlestickSeries(source)).toStrictEqual({ kind: "duplicate-time", time, rows: [rows[0], rows[1]] })
 })
+
+test("projects the complete supported date boundary while preserving authored order", () => {
+  const latest = { time: 8_640_000_000_000, volume: 0 }
+  const earliest = { time: 1 }
+  const middle = { time: 8_639_999_999_100, volume: 1 }
+  const source = [latest, earliest, middle]
+  expect({ projection: projectCandlestickSeries(source), source }).toStrictEqual({
+    projection: { kind: "series", series: [earliest, middle, latest] },
+    source: [latest, earliest, middle],
+  })
+})
+
+test.each([
+  { source: [{ time: 8_640_000_000_001 }], time: 8_640_000_000_001, row: 1 },
+  { source: [{ time: 1 }, { time: 9_000_000_000_000 }, { time: 9_000_000_000_900 }], time: 9_000_000_000_000, row: 2 },
+])("identifies the first unsupported source date and its exact row: %j", ({ source, time, row }: {
+  source: readonly { time: number }[]; time: number; row: number
+}) => {
+  const original = source.map((point) => ({ ...point }))
+  expect({ projection: projectCandlestickSeries(source), source }).toStrictEqual({
+    projection: { kind: "time-out-of-range", time, row, maxTime: 8_640_000_000_000 },
+    source: original,
+  })
+})
+
+test("reports the first encountered source problem for mixed date and duplicate cases", () => {
+  expect([
+    projectCandlestickSeries([{ time: 100 }, { time: 100 }, { time: 9_000_000_000_000 }]),
+    projectCandlestickSeries([{ time: 100 }, { time: 9_000_000_000_000 }, { time: 100 }]),
+  ]).toStrictEqual([
+    { kind: "duplicate-time", time: 100, rows: [1, 2] },
+    { kind: "time-out-of-range", time: 9_000_000_000_000, row: 2, maxTime: 8_640_000_000_000 },
+  ])
+})

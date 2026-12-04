@@ -30,10 +30,15 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload; stateK
     const current = projection()
     return current.kind === "series" ? current.series : undefined
   }
-  const conflictMessage = () => {
+  const projectionMessage = () => {
     const current = projection()
     if (current.kind === "series") return ""
     const numbers = new Intl.NumberFormat(localeTag())
+    if (current.kind === "time-out-of-range") return t("artifact.candlestick.time_out_of_range", {
+      row: numbers.format(current.row),
+      time: numbers.format(current.time),
+      maxTime: numbers.format(current.maxTime),
+    })
     const presentation = createArtifactCandlestickPresentation(props.payload.series, localeTag())
     return t("artifact.candlestick.duplicate_time", {
       first: numbers.format(current.rows[0]),
@@ -43,7 +48,7 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload; stateK
   }
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Candlestick">
-      <Show when={series()} fallback={<div class="msg-artifact-state msg-tool-error" role="alert">{conflictMessage()}</div>}>
+      <Show when={series()} fallback={<div class="msg-artifact-state msg-tool-error" role="alert">{projectionMessage()}</div>}>
         {(points) => <CandlestickChart stateKey={props.stateKey} series={points()} height={props.payload.presentation?.height ?? 320} />}
       </Show>
     </ArtifactFrame>

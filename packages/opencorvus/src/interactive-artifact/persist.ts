@@ -48,6 +48,16 @@ export const InteractiveArtifactCandlestickTimeConflictError = NamedError.create
   }),
 )
 
+export const InteractiveArtifactCandlestickTimeRangeError = NamedError.create(
+  "InteractiveArtifactCandlestickTimeRangeError",
+  z.object({
+    message: z.string(),
+    time: z.number().int().positive(),
+    row: z.number().int().positive(),
+    maxTime: z.number().int().positive(),
+  }),
+)
+
 function attachmentReferences(payload: z.infer<typeof InteractiveArtifactPayload>) {
   const direct =
     payload.renderer === "media@1" || payload.renderer === "file-preview@1" || payload.renderer === "model-3d@1"
@@ -121,6 +131,14 @@ export async function publishInteractiveArtifact(input: {
   const payload = InteractiveArtifactPayload.parse(input.payload)
   if (payload.renderer === "candlestick@1") {
     const projection = projectCandlestickSeries(payload.series)
+    if (projection.kind === "time-out-of-range") {
+      throw new InteractiveArtifactCandlestickTimeRangeError({
+        message: `Candlestick row ${projection.row} has time ${projection.time} Unix seconds, exceeding the supported date maximum ${projection.maxTime}. Preserve the original timestamp in the source.`,
+        time: projection.time,
+        row: projection.row,
+        maxTime: projection.maxTime,
+      })
+    }
     if (projection.kind === "duplicate-time") {
       throw new InteractiveArtifactCandlestickTimeConflictError({
         message: `Candlestick rows ${projection.rows.join(" and ")} share time ${projection.time}. Each time can represent only one interval; use a table to preserve separate same-time observations without merging or changing timestamps.`,

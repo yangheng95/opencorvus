@@ -2,6 +2,7 @@ import z from "zod"
 import { isoDateTimeSchema } from "@opencorvus-ai/util/iso-date-time"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH } from "@opencorvus-ai/util/interactive-artifact-limits"
+import { CANDLESTICK_MAX_TIME } from "@opencorvus-ai/util/candlestick-series"
 
 export const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
 export const INTERACTIVE_ARTIFACT_MIN_HEIGHT = 180
@@ -139,7 +140,7 @@ export const InteractiveArtifactCandlestickPoint = z
 export const InteractiveArtifactCandlestick = InteractiveArtifactBase.extend({
   renderer: z.literal("candlestick@1"),
   series: InteractiveArtifactCandlestickPoint.array().min(1).max(20_000).describe(
-    "Intervals may arrive in any order, but each time must be distinct. The chart renders chronologically; copying and CSV export preserve source order.",
+    `Intervals may arrive in any order, but each time must be distinct. Publication requires positive integer Unix-second timestamps no greater than ${CANDLESTICK_MAX_TIME}. The chart renders chronologically; copying and CSV export preserve source order.`,
   ),
 }).strict()
 

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { Identifier } from "../src/id/id"
 import { findInteractiveArtifact, publishInteractiveArtifact } from "../src/interactive-artifact/persist"
+import { InteractiveArtifactPayload } from "../src/interactive-artifact/schema"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -58,4 +59,39 @@ test("publishing two independent observations at one time returns the exact sour
       },
     })
   } })
+})
+
+test("publishes and reads the inclusive date boundary in complete original order", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const owner = await publicationOwner()
+    const payload = { schemaVersion: "1", renderer: "candlestick@1", title: "Supported date boundary",
+      series: [{ ...intervals[0], time: 8_640_000_000_000 }, { ...intervals[1], time: 8_639_999_999_100 }] }
+    const published = await publishInteractiveArtifact({ ...owner, payload })
+    expect(findInteractiveArtifact({ sessionID: owner.sessionID, artifactID: published.id, projectID: Instance.project.id }))
+      .toStrictEqual({ ...published, payload })
+  } })
+})
+
+test("publishing an unsupported date returns its exact original row and supported maximum", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const owner = await publicationOwner()
+    await expect(publishInteractiveArtifact({ ...owner, payload: {
+      schemaVersion: "1", renderer: "candlestick@1", title: "Original unsupported timestamp",
+      series: [intervals[0], { ...intervals[1], time: 9_000_000_000_000 }],
+    } })).rejects.toMatchObject({
+      name: "InteractiveArtifactCandlestickTimeRangeError",
+      data: {
+        time: 9_000_000_000_000, row: 2, maxTime: 8_640_000_000_000,
+        message: "Candlestick row 2 has time 9000000000000 Unix seconds, exceeding the supported date maximum 8640000000000. Preserve the original timestamp in the source.",
+      },
+    })
+  } })
+})
+
+test("canonical historical parsing preserves a complete source beyond the publication date range", () => {
+  const payload = { schemaVersion: "1", renderer: "candlestick@1", title: "Original date record",
+    series: [intervals[0], { ...intervals[1], time: 9_000_000_000_000 }] }
+  expect(InteractiveArtifactPayload.parse(payload)).toStrictEqual(payload)
 })

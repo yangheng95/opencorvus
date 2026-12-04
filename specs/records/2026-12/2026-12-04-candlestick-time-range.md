@@ -1,0 +1,73 @@
+# 区间图日期表示范围调查
+
+## Recall
+
+用户要求持续迭代至明确停止，本人独立工作，不用子agent、额外分支或工作树。现有Provider凭据及完整模型目录成对授权精确openai/gpt-6.1-sol，全部流式且不限制请求。先完整根因/影响spec再实现，真实开发/ui原生交互和截图本人复核，聚焦正向非UI测试、范围提交/fresh fetch普通上游merge/完整pending审查/正常hook push原实际0及独立远端后下一批。禁止UI自动化、伪/隐藏消息、host流程门、凭据入prompt/记录/提交、Release/tag/PR。
+
+上批区间图阅读返回9c905939d05f2c3f5f47b844ee13798fd1f171c0已普通push：原55757→9581f0 actual0，49fe34独立本地/上游/实际远端一致0/0/index空、原171删除/五用户索引bytes保持/178状态。新增原生logical range退休至现200项authority+canonical reader内存记录，首次正尺寸恢复一次。本人三次真实跨Work返回分别保留10:00–21:30、最新07:00–18:30及显式Fit全范围，中英及完整inline截图通过；5209B/174B原CSV/summary保持。24纯数据测试65asserts/types/Node/i18n/renderer/docs0，11文件49ZIP成员。两viewer原24135→808454和6364→35475c actual0、0请求；完整保护63841→ab546c actual0递归Notebook及全部更早源。最新保护入口candlestick-reading-return/verify-originals.py，不重开、重封存或重跑旧任务。
+
+继续已读computer-use、benchmark-debug-template技能。已读当前util/candlestick-series全部、schema点/series、persist单一发布完整前155行、publish-interactive-artifact两个真实工具入口、CandlestickArtifact及artifact-candlestick全部、InteractiveArtifactPart唯一分派与CardParts/Conversation ErrorBoundary调用线索。已读上批完整Recall/根因及现07-panel7256起合同。初步全仓搜索projectCandlestickSeries/TimeConflict覆盖生产工具/后端持久化/前端同投影和现数据测试；当前projection仅处理重复/排序，不验证Date可表示范围。错误边界目前可能把单一作品错误扩大为一张assistant card渲染失败，真实UI影响未知，不能先称已复现。
+
+2f2dd3仓外只读纯数值probe实际调用当前公开InteractiveArtifactCandlestickPoint.parse和真实createArtifactCandlestickPresentation.formatTime：time=9000000000000被接受，日期格式化抛RangeError“date value is not finite in DateTimeFormat format()”。native Date数值实际NaN，JSON打印成null，不能误称Date本身返回null。此局部合同证据不冒充真实发布/持久化/UI。当前time为positive safe integer，不改正整数及源数据政策作为预设；不能把毫秒误输入或模型误用当既定根因。
+
+官方ECMAScript TimeClip：https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-timeclip 明确绝对毫秒值超过8.64×10^15成为NaN，正整数秒边界8,640,000,000,000。官方Lightweight Charts5.2 UTCTimestamp：https://tradingview.github.io/lightweight-charts/docs/5.2/api/type-aliases/UTCTimestamp 明确单位秒；当前库仍使用Date转换。边界本身是否在实际原生图上可读，及超界影响是局部作品还是整card，需真实证据后定案；不得猜上界附近库行为或随意设小日期范围。
+
+## 新真实任务及调查计划（产品修改前）
+
+新business独占项目三个合成CSV：normal三行当前日期、near_limit两行边界8640000000000与前900秒且原行序倒置、outside_date三行含9000000000000/9000000000900。温度区间及可选量真实数值，原time不裁剪、不改单位/替代/删行。本人通过真实/ui自然Send一次，精确Sol自己实现标准库CLI/三份完整正向子进程测试、实际运行与回读六份series/summary文件、自然发布三图和原汇总Code；root不代写程序/结果或合成publication。不允许模型创建UI测试、负向stderr空值断言或委派；如真实工具失败则自然如实反馈，不能改源掩盖。
+
+成熟business-runtime已全文读取：成对复制既有auth/models到独占runtime，分别检查credential可用、目标模型投影以及真实preflight/request完全一致，全部streaming无上限；先preflight资格后启动观察者、本人从专用Chrome自然提交。180秒仅无活动观察，不固定总请求数；保持普通通用工具真实提供，无LLM工具路由或发现门。原生页面读三图/真实错误/汇总，逐处截图本人复核；实际下载可用的原件，不能把AX/静态字符串/模型自述当视觉通过。若整card无法读，保留原状态与消息、通过当前真实checker资格确认，而不是改模型产物绕过。
+
+完成后先观察者正常退出且health200，再源drain/原句柄退出、所有物理读流及逻辑终态、paired副本退休/原bytes保持；完整DB表行/MessageStore/文件目录/Git/四trace一次冻结。当前不预设任何产品修复。真实完整数据/调用与原页面之后补齐直接触发、根因、旧修复边界、所有定义/调用/同语义/发布与历史读取公共合同/数据/测试/文档/交付/风险，再实施。若新发布范围约束需要收紧，必须保留已有原件可读/可下载，不修改共享历史读schema、不要求清库或写迁移兼容层；数据完整性校验可在现单一publish owner，不能变成教模型选工具的host门。具体限值/错误/前端行为待真实边界资格后定案。
+
+任何调度/队列/唤醒/恢复/并发或终态异常立即横审全部入口、Task/Mission/Session执行轮次、正常终态/重试重启、串并行/多项目，不能降级为模型偶发。当前只有纯日期格式化范围线索，无该类异常。所有旧原件与用户改动保持，候选用完整冻结源副本0新权限/请求，必要的精确Sol真实错误反馈验收须另立新服务和自然消息，不重开旧源。文档检查/白名单无秘密证据/范围commit/普通merge与正常push独立核对后继续。
+
+## 真实任务、根因及完整实施定案（产品修改前）
+
+本批跨越北京时间12月4日/5日午夜，保留初始调查记录文件名，实际任务发生12月5日。新源原73622/PID41812/53989，root n6DsJr/runner-41812-7k7wl8、h/p完整隔离。4db69a预检分别证实成对凭据usable、完整目录projected、API及实际精确gpt-6.1-sol、2物理200EOF/1逻辑done、全部streaming无请求上限。原生Chrome241808414经侧边栏实际选p、显式精确Sol，单次native Send自然工作ses_habXaR4z8kWZYJROEYnC/prj_h5c9IUPVP0aez9Pa2n8U；预检ses_heMPUaacfLfxDrrqltab。第一次CUA inactivity reset明确未执行，getState恢复后才创建此页，未重启服务。初构造无session directory链接显示workspace error，选实际p后收敛，不能当产品缺陷；实际请求/执行截图已看。
+
+Sol自然实现50行标准库audit_intervals.py与104行test_audit_intervals.py、四项纯CLI正向测试（原三组及另一个带引号/重排列/精确Decimal输入），本人已全文审阅，没有UI断言或stderr空值等负向核心断言。b0a26f真实Tool bash.metadata.exit0与实际Ran4/OK相符；8b8e6b在独占私有副本实际重跑四项0，另运行三个原输入及中文空格路径四行独立数据，完整stdout六整数、全部数值/顺序/可选量与原输入bytes相等。三原CSV分别156/120/162B保持，near_limit原顺序倒置保留；未重跑或改写源程序/正式输出。
+
+自然出版四份：普通art_g0VcqmmJA00RCmQ641jA、边界art_g0Vcqmo2p00rSZwSdpwQ、超界art_g0Vcqmpbo00s77rX3rKr、汇总Code art_g0Vcqms8I00L7CxqewGM。966320真实生产checker actual0，完整2源32消息、tool输入/schema/canonical/find/消息ownership相等，三组实际全部series与六字段summary、合成原输入全bytes、组合Code全部字段一致。普通/边界/Code原生下载193/147/522B完整等于唯一canonical导出。超界因坏页面没有可用native下载入口：仅独立标注canonical-exports/超长时标合成区间.csv199B，绝不把生成的canonical文件冒充原生下载或补写已失败证据。
+
+本人实际页面确认任务空闲后整张assistant card只有“卡片渲染失败 / Invalid time value”，原四个作品和自然最终说明均被同card边界遮蔽；business-baseline-card-render-failure.png已看。右侧项目交付物真实列表4份；独立打开普通图正常三点/原值/量，边界图正常两点并显示275760年9月13日UTC00:00:00，Code独立可读并原生下载。business-baseline-normal/upper-limit/summary-project-preview三图已看，证明正上界本身可绘制，不能擅自缩小到常见年份。独立打开超界图只剩标题和关闭，内容/Frame/下载未呈现，business-baseline-outside-project-preview已看；不是整应用停机或数据丢失。没有DOM/源码/几何/像素自动断言。
+
+原页面close后独立tabs/windows清单保持原五窗口/Gmail。观察者原48219→6b2003 actual0后391029健康200，再原73622→7bd43b actual0；bb7e7e全部32物理精确Sol streaming/200/EOF、30逻辑done、0失败/终止/重试，paired副本退休且原auth/models bytes保持。32次是自然结果而非额度限制。f1b802完整MessageStore一次冻结32消息，01d14f随后一次冻结92表/117文件32,600,775B/全部目录/2Git/4trace；不重开或重新冻结源。由原始数据→本地Date调用→前端错误边界的代码和全部正常物理/逻辑出口证实为日期渲染数据契约缺口，不涉及调度/队列/恢复/并发或终态异常，不将其归因为模型或偶发。
+
+直接触发与数据流：当前schema接受正safe integer秒，单一persist发布只通过共享projection检查重复/排序，所以两超Date值被真实发布持久化；renderer同projection返回series，进入CandlestickChart。排序后的最新一条为9000000000900，readout同步new Date(time*1000).toISOString抛Invalid time value；其它日期格式化也会在同类输入抛RangeError。Conversation的ErrorBoundary包住整个card，ProjectDeliveries直接复用同InteractiveArtifactPart，故分别整card失败/空预览。最后一条错误不是根因，根因是公共发布支持数值范围与实际日期表示前置条件不一致且缺少同一投影内的明确域结果。旧重复/顺序、UTC/精度、两pane、Fit和退休窗口均处理各自正确合同，未验证时间值能否表示为日期，不能覆盖此次超界，也不能用重建图、当前日期替代、毫秒猜测或局部try/catch静默fallback根治。
+
+定义/调用/影响全仓核对：projectCandlestickSeries只有util实现、persist和Candlestick父renderer生产调用。publishInteractiveArtifact为唯一持久化发布owner，两通用Tool入口均调用它；work_artifact_deliver只发布既有PDF/Presentation、MCP来源只发布mcp-app，均非额外Candlestick入口，不新增旁路。真实GET、find历史读取和fork快照仍用同canonical读schema，copy只分配快照身份，不经新发布重写数据。InteractiveArtifactPart同时被对话及ProjectDeliveries读取，局部projection诊断可覆盖两入口；不去扩大或绕过外层ErrorBoundary。唯一artifact-export CSV只序列化原数值/源序，完全不需Date，保持它及所有原字节。当前前端API类型来自真实SDK生成物；当前series描述投影到packages/sdk/openapi.json及js/src/gen/types.gen.ts，需走现SDK generator同步，不能手工双源。NamedError现机制把具体data诊断送真实Tool错误及canonical_error_metadata，无需新的错误提取、路由或隐藏消息。
+
+唯一方案：util新增明确ECMAScript日期正秒上界CANDLESTICK_MAX_TIME=8640000000000，作为这一域的唯一数值来源。原source单次扫描时在当前行重复检查前识别超上界并返回time-out-of-range（原time、原一基row、maxTime），保留既有排序/冲突原行序、不改任何源值。先遇到的具体源问题决定诊断；返回duplicate的time已通过该值域，因此旧重复诊断不会再把超界time送Date。后端同一publish owner将该域结果映射InteractiveArtifactCandlestickTimeRangeError，包含message/time/row/maxTime；保留现TimeConflictError。该校验只维护图表数据完整性，不教LLM选工具或自动纠正源。用现series描述明确可发布日期范围，读schema的positive integer结构保持原样，旧超界原件仍被同schema读回，不改已交付数据/表或要求清空数据库；无新格式/迁移/兼容层。
+
+前端唯一父projection在构造图/日期读取前处理域结果：沿现Frame内role=alert区域以当前语言显示具体源行/原秒值/上界及完整下载说明；同一函数继续既有重复诊断，删除旧只按冲突命名的局部命名。数字使用当前locale，技术标识Unix秒保留意义；不使用错误原文英文作为产品正文、不调用超界Date、不创建第二图。普通与正上界仍走原native图、精度/UTC/量pane/Fit及上批bounded退休窗口；原payload/消息/计数/文件/CSV均不变。只新增两个locale的一个当前key，不加控件、主题、配置、依赖或版本/发布变化。
+
+聚焦正向合同：util明确普通/边界全序列、首个超界的原row/time/max及源保持、混合duplicate与range的精确结果；真实后端publish/读取合法边界及超界NamedError完整data、原canonical parser仍完整接受历史超界shape。既有完整两语言价格/UTC/量投影及retention纯数据测试维持。没有UI/DOM/组件/源码文案或像素测试。SDK生成后审查完整差异与当前docs/routes，类型和Node构建仅辅助；本人用完整冻结源候选0权限/请求读完整恢复card、普通和日期正上界、超界局部提示/展开/ProjectDeliveries/真实CSV与Code下载及英文/恢复中文截图。必要时原始HTTP GET逐完整payload核对，不能以局部字符串冒充端到端。
+
+另起独占精确Sol自然发布验收，完整成对材料/preflight投影/实际模型一致；输入复制现冻结真实三个series文件，要求真实提交原值、保留具体返回，不本地猜错误或改时间绕过。应取得普通/边界真实成功和超界真实NamedError及row/time/maxTime、自然最终如实区分；不代填tool消息或重开原Work，观察者/源正常退休、完整数据一次冻结后纳入保护。请求不限、全部流式。若模型未实际触发目标错误或数据被改，不宣称该项通过。
+
+风险边界：上界包含性已有真实图证据；首次超界定位/重复诊断顺序靠正向域合同；旧记录丢失或schema收紧靠完整32消息/canonical/所有原件和候选恢复证明；新发布错误供模型使用靠真实工具输入/错误metadata与自然回复；全card影响靠同一历史页面恢复截图，不新增通用catch掩盖。图形最大规模、其它OS、所有极端价格/原生日期tick细节、屏幕阅读器仍未实测；本批不扩大成无关清理。根本要求仍为实际修复/全部必要验收/清晰commit/最新上游普通merge/正常push原actual0及独立远端，未达成不得包装交付。
+
+## 实施及当前辅助验证
+
+共享projection新增唯一上界常量与time-out-of-range结果；唯一publish owner返回完整NamedError；前端父组件使用同一结果在现Frame解释，不构造超界日期或另加catch。现重复私有函数改名projectionMessage，旧名字删除；两locale各一个当前key。读shape/DB/复制/所有原值与下载均保持。39纯数据正向测试80断言通过：util最终59a806为10/10、真实后端原61225→5d3299为5/5、overlay8de252为24/65。初次util类型01c510 exit2（TS2345/TS2769）是新增参数化测试的readonly字面量联合推断，不是产品日期逻辑失败；显式声明callback只读数值输入类型后同一类型检查be2e34 actual0并重跑原10测试，完整期望及源保持断言未降低，首次日志保留。
+
+SDK现生成器原99626→2e7d38 actual0，仅packages/sdk/openapi.json与js/src/gen/types.gen.ts各一行描述变化，完整diff已审查，wire shape未变。overlay类型原4447→c05b92、backend类型原20225→426323、Node构建原62057→10934a、i18n10c96f、renderer59b2bc、当前docs484391与routes7d0ae3均actual0。9a8ef8修改后真实生产checker在新qualified-current目录重验完整原32消息、四canonical/自然归属/三组series与六字段summaries、所有原输入及三份真实原下载，且全部当前导出等于修改前一次捕获对象；旧超界原件仍正常通过canonical历史读取。没有重开、重冻或重跑原任务，也未用这些辅助结果冒充候选视觉。
+
+当前Node UI已冻结到独占历史候选与另一个独占acceptance源。后者仅复制原冻结CLI的三个真实series文件，任务要求实际提交三组原值取得工具返回（包括超界），不能自推错误或改数据绕过；当前还未宣称验收完成。主源完整业务与32条流已退休，新Sol验收另计并成对绑定auth/models、重新预检精确模型，0权限/0新请求的历史viewer与新Provider源严格分开。候选原58729和验收源原28388已启动，真实UI/模型错误合同与正常退出/保护/提交仍待完成。
+
+## 真实候选与新 Sol 验收
+
+候选241808423真实读取完整冻结旧Work。本人已看原回复卡片恢复的全部自然最终说明、局部超界提示完整行内截图、超界展开框与项目交付物独立预览；原time/row/max以中文本地数字显示，复制/下载/展开控件可用。普通三点展开后实际选择缺失量和零量，分别显示“未提供”和0；正上界图显示275760年9月13日UTC00:00:00。切English后独立项目预览完整显示相同数值及英文解释，随后恢复简体中文并截图。candidate-local-range-explanation-inline.png为不完整早期视野，完整资格用inline-settled及两份project-preview截图，不把部分图冒充完成。candidate-chinese-restored截图是中文设置页的仍在退场帧，只证明语言值，未将其当完整卡片证据。
+
+ba589b actual0核对四份真实native下载193/147/199/522B，所有字节分别等于修改前捕获的四份唯一canonical导出；超界199B保留全部9000000000000与9000000000900及源行序。基线只有三个native文件，超界旧导出始终单独标注computed；未把其当旧界面下载。候选原58729→1d0781 actual0、0权限/0请求；f3db54生产公开catalog资格88项2004073B，完整目录原字节保存且无凭据，不误报为模型凭据失败。
+
+新acceptance源精确Sol预检cf8223 actual0、241808420实际单次Send至ses_hUvnbb1JiFbi439MqbE0/prj_h0Jbb2UqRdAK30xWecSs。本人查看任务空闲后的自然结果，展开真实失败工具和详情，明确tool-execution/InteractiveArtifactCandlestickTimeRangeError及canonical_error_metadata原三字段；另逐个展开两份成功图并看截图。普通art_g0Vcqv9LJ00AVmEFl7Cx与上界art_g0VcqvAhh00jW7XyB7Br实际发布成功；超界真实完整三行数组提交后第2行返回错误，未改数值、裁剪、改单位或省略第3行。
+
+观察者原91214→ba99f9 actual0，7a9fe2 health200后正常停源；原28388→64ba75 actual0，6a68e8记录10物理精确Sol streaming/200/EOF、8逻辑done、0失败/终止/重试、全部reader settled和paired副本退休/原auth+models全bytes相等。工具领域失败与Provider逻辑失败不同，不把一个超界工具错误说成调度或Provider失败。cb9ad6一次完整MessageStore冻结两session10消息；89c643一次冻结92表/84文件266668B/全部目录/2Git/4trace。原源与验收源均不重开、不重冻、不重跑。
+
+92c2e8真实当前生产checker actual0：完整10消息相等、三个seed/源输入/原冻结CLI输出全bytes相等、三次真实tool input经canonical全数组及原行序相等；两次成功的完整持久化payload与自然tool/message归属相等，失败精确Name/kind/originSite/toolCallId/toolName和row/time/maxTime相等，最终真实assistant stop。最终自然说明只区分两成功/一拒绝，并明确自己未做UI渲染验收；页面由本人完成，不借模型自述充数。
+
+第一次关闭紧接保存的candidate/acceptance标签清单仍含已close标签，完整保护0262bf在此明确失败；另一次独立原生清单已稳定只余原Gmail，守卫采用稳定清单，未再次关闭或重启。保护第二次d6cd46发现本批之外processor-llm-activity-retry.test.ts继续被其它工作修改；这是活跃共享工作区，不是冻结业务原件被改。删除将无关可变文件永久绑定为本批验收的错误条件，保留首次私有捕获与失败事实，交付以精确暂存范围排除它和release-0.1.60记录，不改写它们。工具尝试读取不存在的pack-evidence.py随后发现实际package-evidence.py；未因此省略打包。最终完整保护/文档/提交/普通同步与push记录见后续交付段。
+
+最终完整保护原8286→2f4905 actual0，两新源分别92表117文件32600775B/32消息/32物理30逻辑及92表84文件266668B/10消息/10物理8逻辑，全表行/全部文件目录/完整MessageStore/Git及4trace相等，并递归通过区间阅读返回及全部前序保护链。四native完整导出、原三native、原五窗口/Gmail保持，两个临时页实际关闭，候选仍0权限0请求。b695ea当前文档actual0。共享工作区另出现4135a4e07测试修复提交，本批未编辑其五文件；已全文审查本地源差异和独立资格，54后端正向测试165断言及类型/docs通过，发布和生产代码未变，其三平台完整CI仍由该交付独立记录。本批普通同步时按完整待推送集合核对，不能把它混成本批17文件。

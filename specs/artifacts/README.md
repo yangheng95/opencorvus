@@ -2514,3 +2514,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [笔记本图像交接真实证据](2026-12-04-notebook-image-handoff/README.md)
 
 - [区间图阅读范围返回真实证据](2026-12-04-candlestick-reading-return/README.md)
+
+- [区间图日期范围真实证据](2026-12-04-candlestick-time-range/README.md)
