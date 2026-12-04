@@ -40,7 +40,7 @@ function previewTokens(markdown: string): readonly Token[] {
   return new Lexer({ gfm: true }).lex(markdown)
 }
 
-/** Readable text projection; the original transcript owns full rendering. */
+/** Readable text from complete Markdown; apply presentation bounds afterwards. */
 export function markdownPreviewText(text: string, options?: { linkDestinations?: boolean }): string {
   return tokenText(previewTokens(text), " ", options?.linkDestinations)
 }

@@ -5,7 +5,7 @@ import { matchesSearchParts, matchesSearchTerms, splitSearchTerms } from "../../
 import { appStore } from "../../store/app"
 import { t, tc } from "../../utils/i18n"
 import { inlineMarkdown, renderMarkdown } from "../../utils/markdown"
-import { markdownListPreviewItems } from "../../utils/markdown-preview"
+import { markdownListPreviewItems } from "@opencorvus-ai/util/markdown-preview"
 import { PROJECT_URL, PROJECT_WEBSITE_URL } from "../../utils/project-links"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Badge } from "../ui/Badge"

@@ -3,7 +3,7 @@ import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import type { ConversationSearchSnapshot } from "./conversation-snapshot"
 import { conversationSourceLocation, isConversationSourcePart } from "../utils/conversation-source"
-import { markdownPreviewText } from "../utils/markdown-preview"
+import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
 import { LOCAL_FILE_CONTEXT_METADATA_KEY, LocalFileContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
 
 export type ConversationSearchHit = Pick<

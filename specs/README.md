@@ -5541,3 +5541,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [多附件账单对账与完整交接](records/2026-12/2026-12-05-attachment-invoice-handoff.md)
 
 - [账单对话整包交接](records/2026-12/2026-12-05-invoice-conversation-bundle.md)
+
+- [排班容量计算任务的真实交付](records/2026-12/2026-12-05-capacity-task-handoff.md)

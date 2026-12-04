@@ -8,6 +8,7 @@ export * from "./stream-socket"
 export * from "./attachment-resource"
 export * from "./mcp-tool-result"
 import { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
+import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
 export { decodeProviderStreamError } from "./provider-stream-error"
 
 export { ProductPillarSchema }
@@ -994,10 +995,9 @@ export function projectConversationAgentActivityPart(value: unknown): Conversati
   if (!id || !messageID || !orderKey) return null
   const base = { id, messageID, orderKey }
   if (part.type === "text") {
-    // Preserve block boundaries until the consumer interprets the Markdown.
-    // Flattening here turns headings, lists and tables into unrelated syntax.
-    const source = String(part.text ?? "").trim()
-    const text = source.length <= 360 ? source : `${source.slice(0, 357).trimEnd()}...`
+    // Interpret the complete original before bounding: a Markdown destination
+    // cut in half cannot be recovered by a later presentation reader.
+    const text = compactConversationAgentActivityText(markdownPreviewText(String(part.text ?? "")), 360)
     return text ? { ...base, type: "text", text } : null
   }
   if (part.type === "tool") {

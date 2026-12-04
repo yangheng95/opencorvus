@@ -4861,6 +4861,17 @@ updates to an existing child. Native wheel movement over a card belongs to the
 outer transcript. Manual history navigation keeps the existing follow/pause
 contract, and full child history remains in the selected Agent transcript.
 
+Compact text activity interprets the complete original Part with the shared
+Marked text projector before applying its 360-character transport bound. The
+card applies only its existing 180-character presentation bound to that readable
+text. A long Markdown destination therefore cannot become a cut raw link in a
+completed activity summary, and code symbols are not parsed a second time.
+Persisted MessageStore reads, complete history, live Parts and complete-value
+text deltas use this same projector. Original Messages, Parts, export text and
+resource identities remain unchanged. Conversation search and release-note list
+previews import the same utility; they retain their own existing options and
+rendering owners. Truly incomplete streaming Markdown retains its actual syntax.
+
 Compact child activity and full Source Parts preserve the same canonical
 sourceId, URL, native file path and document media/filename descriptors without
 text truncation or whitespace rewriting. Only presentation titles remain bounded

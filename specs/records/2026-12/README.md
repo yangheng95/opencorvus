@@ -195,3 +195,5 @@
 - [多附件账单对账与完整交接](2026-12-05-attachment-invoice-handoff.md)
 
 - [账单对话整包交接](2026-12-05-invoice-conversation-bundle.md)
+
+- [排班容量计算任务的真实交付](2026-12-05-capacity-task-handoff.md)
