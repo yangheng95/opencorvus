@@ -5539,3 +5539,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [网络图跨工作探索状态调查](records/2026-12/2026-12-05-network-reading-return.md)
 
 - [多附件账单对账与完整交接](records/2026-12/2026-12-05-attachment-invoice-handoff.md)
+
+- [账单对话整包交接](records/2026-12/2026-12-05-invoice-conversation-bundle.md)
