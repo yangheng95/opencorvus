@@ -6583,6 +6583,15 @@ The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and
 JSON export.
+Network's native node select/unselect events project the complete current
+selected ID set into its detail region. Details resolve those IDs against the
+original published nodes in authored order, including every selected node, its
+ID, optional group and declared metadata. JSON scalar text preserves original
+types and values; product labels and selection counts follow the current locale.
+The bounded, keyboard-focusable detail region scrolls independently under the
+canvas, with a third expanded workspace row. Cytoscape retains sole ownership
+of selection, camera and layout; the host projection does not select nodes or
+export library theme annotations, and retires with the mounted graph.
 
 Terminal transcript search uses one native SearchAddon: Enter and the next-match
 button invoke the same forward navigation, while input edits retain incremental

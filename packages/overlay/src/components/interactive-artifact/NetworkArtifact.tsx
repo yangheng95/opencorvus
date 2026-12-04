@@ -1,5 +1,5 @@
 import cytoscape, { type Core } from "cytoscape"
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
 import { observeAppliedTheme } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
@@ -14,6 +14,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
   let stopThemeObserver: (() => void) | undefined
   let fittingScope: "all" | "search" | undefined = "all"
   const [filter, setFilter] = createSignal("")
+  const [selectedIDs, setSelectedIDs] = createSignal<string[]>([])
+  const selectedNodes = createMemo(() => {
+    const ids = new Set(selectedIDs())
+    return props.payload.nodes.filter((node) => ids.has(node.id))
+  })
+  const selectionLabel = () => t("artifact.network.selected", {
+    count: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
+  })
   const query = createMemo(() => filter().trim().toLowerCase())
   const matchingIDs = createMemo(() => new Set(
     props.payload.nodes.filter((node) => node.label.toLowerCase().includes(query())).map((node) => node.id),
@@ -115,6 +123,9 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
       boxSelectionEnabled: true,
     })
     applyTheme()
+    graph.on("select unselect", "node", () => {
+      setSelectedIDs(graph?.nodes(":selected").map((node) => node.id()) ?? [])
+    })
     graph.on("resize", () => {
       if (fittingScope) fitGraph(fittingScope)
     })
@@ -186,6 +197,35 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload }) {
           host = element
         }}
       />
+      <Show when={selectedNodes().length}>
+        <section class="msg-artifact-network__details" aria-label={selectionLabel()} tabIndex={0}>
+          <div role="status">{selectionLabel()}</div>
+          <For each={selectedNodes()}>
+            {(node) => {
+              const entries = Object.entries(node.metadata ?? {})
+              return (
+                <article>
+                  <h4>{node.label}</h4>
+                  <dl>
+                    <div><dt>{t("artifact.network.node_id")}</dt><dd>{node.id}</dd></div>
+                    <Show when={node.group}>
+                      <div><dt>{t("artifact.network.group")}</dt><dd>{node.group}</dd></div>
+                    </Show>
+                  </dl>
+                  <h5>{t("artifact.network.properties")}</h5>
+                  <Show when={entries.length} fallback={<p>{t("artifact.network.no_properties")}</p>}>
+                    <dl>
+                      <For each={entries}>
+                        {([name, value]) => <div><dt>{name}</dt><dd>{JSON.stringify(value)}</dd></div>}
+                      </For>
+                    </dl>
+                  </Show>
+                </article>
+              )
+            }}
+          </For>
+        </section>
+      </Show>
     </ArtifactFrame>
   )
 }

@@ -143,3 +143,5 @@
 - [时间线缩放与收起后的堆叠布局](2026-12-04-timeline-resize-stack.md)
 
 - [受限高度时间线的分组滚动](2026-12-04-timeline-group-scroll.md)
+
+- [重名依赖节点的实际检查](2026-12-04-network-node-inspection.md)

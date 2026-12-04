@@ -2482,3 +2482,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [时间线堆叠布局证据](2026-12-04-timeline-resize-stack/README.md)
 
 - [时间线分组滚动证据](2026-12-04-timeline-group-scroll/README.md)
+
+- [依赖节点检查证据](2026-12-04-network-node-inspection/README.md)
