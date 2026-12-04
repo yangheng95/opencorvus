@@ -60,14 +60,24 @@ function DashboardFilterControl(props: {
   selected: DashboardRow[string] | undefined
   onChange: (value: DashboardRow[string] | undefined) => void
 }) {
-  const options = createMemo<DashboardFilterOption[]>(() => [
-    { id: "all", label: t("artifact.dashboard.all"), value: undefined },
-    ...props.filter.values.map((value, index) => ({
-      id: String(index),
-      label: value === "" ? t("artifact.dashboard.empty_text") : String(value),
-      value,
-    })),
-  ])
+  const options = createMemo<DashboardFilterOption[]>(() => {
+    const numbers = new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 })
+    return [
+      { id: "all", label: t("artifact.dashboard.all"), value: undefined },
+      ...props.filter.values.map((value, index) => ({
+        id: String(index),
+        label: t("artifact.dashboard.typed_value", {
+          type: value === null ? t("artifact.dashboard.type_null")
+            : typeof value === "string" ? t("artifact.dashboard.type_text")
+              : typeof value === "number" ? t("artifact.dashboard.type_number")
+                : t("artifact.dashboard.type_boolean"),
+          value: value === "" ? t("artifact.dashboard.empty_text")
+            : typeof value === "number" ? numbers.format(value) : JSON.stringify(value),
+        }),
+        value,
+      })),
+    ]
+  })
   const selectedOption = createMemo(
     () => options().find((option) => Object.is(option.value, props.selected)) ?? options()[0]!,
   )
@@ -84,6 +94,7 @@ function DashboardFilterControl(props: {
         optionTextValue="label"
         renderValue={(option) => option?.label ?? t("artifact.dashboard.all")}
         renderOptionLabel={(option) => option.label}
+        triggerTitle={selectedOption().label}
         ariaLabel={props.filter.label}
         disallowEmptySelection
       />

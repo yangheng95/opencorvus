@@ -7217,10 +7217,15 @@ Session/artifact share the original scalar choices and Clear filters action;
 returning to that source restores them within the retained memory bounds.
 Only presentation intent is retained, with undefined meaning All and null,
 false, zero and empty strings retaining their declared scalar identity.
-An empty string filter option uses a localized Empty text label in the native
-menu and selected value, including the option's accessible text. This label
-does not replace the original scalar or infer its business meaning; All remains
-undefined, and other scalar values retain their existing labels.
+Every source filter option prefixes its displayed value with a localized scalar
+type. Nonempty strings use native JSON string quoting and escaping; empty strings
+use the localized Empty text label. Numbers retain locale-aware significant
+digits, and booleans/null retain their JSON literals. This single label supplies
+the native menu, selected value, accessible text, text navigation and full-value
+trigger title. Numeric or boolean values, their string counterparts, empty text
+and authored strings matching product labels remain distinguishable. These labels
+do not replace source scalars or infer business meaning; All remains undefined
+with its own product label, and filtering still compares original scalar values.
 The published rows, metric literals and View specifications keep their original
 contracts; this does not add reload persistence or another data cache.
 Floating controls, option tooltips and artifact-download portals use their
