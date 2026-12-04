@@ -155,3 +155,5 @@
 - [区间图的数据范围恢复](2026-12-04-candlestick-fit-content.md)
 
 - [关系图多选与明确清除操作](2026-12-04-network-selection-clear.md)
+
+- [关系图节点与边的身份隔离](2026-12-04-network-element-identity.md)

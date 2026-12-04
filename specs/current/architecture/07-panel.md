@@ -6587,8 +6587,14 @@ The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and
 JSON export.
+Network's private element projection scopes node and edge IDs separately within
+the native graph's shared identity space and maps edge endpoints through that
+same node projection. Published nodes and edges may share an ID across their
+collections; all authored identities, endpoints and JSON exports remain original.
+The native copies retain their source `originalID` for search and selection;
+internal graph IDs do not become published or displayed business identities.
 Network's native node select/unselect events project the complete current
-selected ID set into its detail region. Details resolve those IDs against the
+source-node ID set into its detail region. Details resolve those IDs against the
 original published nodes in authored order, including every selected node, its
 ID, optional group and declared metadata. JSON scalar text preserves original
 types and values; product labels and selection counts follow the current locale.

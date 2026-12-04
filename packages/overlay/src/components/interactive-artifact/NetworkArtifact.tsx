@@ -29,7 +29,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     props.payload.nodes.filter((node) => node.label.toLowerCase().includes(query())).map((node) => node.id),
   ))
   const searchContext = () => {
-    const matches = graph?.nodes().filter((node) => matchingIDs().has(node.id()))
+    const matches = graph?.nodes().filter((node) => matchingIDs().has(node.data("originalID")))
     return matches?.union(matches.connectedEdges()).union(matches.neighborhood("node"))
   }
   const fitGraph = (scope: "all" | "search", animated = false) => {
@@ -126,7 +126,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     })
     applyTheme()
     graph.on("select unselect", "node", () => {
-      setSelectedIDs(graph?.nodes(":selected").map((node) => node.id()) ?? [])
+      setSelectedIDs(graph?.nodes(":selected").map((node) => node.data("originalID")) ?? [])
     })
     graph.on("resize", () => {
       if (fittingScope) fitGraph(fittingScope)
