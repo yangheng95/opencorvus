@@ -33,3 +33,18 @@ export function resetModelViewerCamera(element, cameraOrbit) {
   element.fieldOfView = "auto"
   element.jumpCameraToGoal()
 }
+
+export function captureModelViewerCamera(element) {
+  return {
+    cameraOrbit: element.getCameraOrbit().toString(),
+    cameraTarget: element.getCameraTarget().toString(),
+    fieldOfView: `${element.getFieldOfView()}deg`,
+  }
+}
+
+export function restoreModelViewerCamera(element, position) {
+  element.cameraOrbit = position.cameraOrbit
+  element.cameraTarget = position.cameraTarget
+  element.fieldOfView = position.fieldOfView
+  element.jumpCameraToGoal()
+}

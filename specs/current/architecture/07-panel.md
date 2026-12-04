@@ -7401,6 +7401,14 @@ The native announcement region takes its localized accessible name from the
 same a11y map; its existing status node retains the viewer-generated messages.
 Reset restores the authored orbit together with the native automatic target and
 field of view, then jumps to those goals, so user zoom is reset with direction.
+On retirement, a ready model with valid resources captures its native orbit,
+target and field of view into the existing memory-only, 200-entry reader store,
+isolated by captured authority revision and canonical Session/artifact identity.
+The next actual load restores those native camera properties and jumps to their
+goals. First visits retain authored framing; explicit Reset remains authoritative
+and its latest view replaces the retired record when leaving. Loading or failed
+viewers do not replace a previous ready record. The mounted native viewer owns
+all navigation; resize and locale updates do not introduce another camera owner.
 The shared Chat, Work, and publication-tool authoring guidance describes these
 native rotation, zoom, reset, and original-download controls. It recommends
 automatic framing by omitting the orbit or retaining an automatic radius for

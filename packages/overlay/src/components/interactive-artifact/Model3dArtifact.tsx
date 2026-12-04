@@ -1,20 +1,23 @@
 import { Show, createEffect, createResource, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { captureApiAuthority, fetchResourceAsObjectUrl, peekResourceObjectUrl } from "../../services/api"
+import { artifactModel3dPosition, setArtifactModel3dPosition } from "../../store/conversation-ui"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import {
   clearModelViewerSource,
+  captureModelViewerCamera,
   configureModelViewer,
   createModelViewer,
   resetModelViewerCamera,
+  restoreModelViewerCamera,
   setModelViewerAccessibility,
 } from "./model-viewer-adapter"
 
 type Model3dPayload = Extract<InteractiveArtifactPayload, { renderer: "model-3d@1" }>
 
-export function Model3dArtifact(props: { payload: Model3dPayload }) {
+export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   const [viewer, setViewer] = createSignal<HTMLElement>()
   const [viewerState, setViewerState] = createSignal<"loading" | "ready" | "loadfailure" | "webglcontextlost">(
@@ -54,9 +57,15 @@ export function Model3dArtifact(props: { payload: Model3dPayload }) {
 
   onMount(() => {
     if (!host) return
+    const owner = { id: props.stateKey, authority: captureApiAuthority() }
+    let position = artifactModel3dPosition(owner.id, owner.authority)
     const element = createModelViewer()
     element.className = "msg-artifact-model3d"
     const markReady = () => {
+      if (position) {
+        restoreModelViewerCamera(element, position)
+        position = undefined
+      }
       element.dataset.ready = "true"
       setViewerState("ready")
     }
@@ -71,10 +80,16 @@ export function Model3dArtifact(props: { payload: Model3dPayload }) {
     host.append(element)
     setViewer(element)
     onCleanup(() => {
-      element.removeEventListener("load", markReady)
-      element.removeEventListener("error", markFailed)
-      element.remove()
-      setViewer(undefined)
+      try {
+        if (viewerState() === "ready" && !failure()) {
+          setArtifactModel3dPosition(owner.id, captureModelViewerCamera(element), owner.authority)
+        }
+      } finally {
+        element.removeEventListener("load", markReady)
+        element.removeEventListener("error", markFailed)
+        element.remove()
+        setViewer(undefined)
+      }
     })
   })
 

@@ -2524,3 +2524,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [地图跨工作阅读视角证据](2026-12-05-map-reading-return/README.md)
 
 - [合成工单去重交接真实证据](2026-12-05-ticket-handoff/README.md)
+
+- [三维交付物跨工作阅读视角证据](2026-12-05-model3d-reading-return/README.md)

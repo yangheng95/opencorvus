@@ -199,7 +199,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <TerminalArtifact stateKey={readingStateKey()} payload={record().payload as TerminalPayload} />
               </Match>
               <Match when={record().payload.renderer === "model-3d@1"}>
-                <Model3dArtifact payload={record().payload as Model3dPayload} />
+                <Model3dArtifact stateKey={readingStateKey()} payload={record().payload as Model3dPayload} />
               </Match>
               <Match when={record().payload.renderer === "mcp-app@1"}>
                 <McpAppArtifact

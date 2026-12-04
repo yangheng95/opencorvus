@@ -28,6 +28,7 @@ export type TimelineReadingPosition = {
   selection: string[]
 }
 export type CandlestickReadingPosition = { from: number; to: number }
+export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type MapReadingPosition = {
   center: [number, number]
   zoom: number
@@ -72,6 +73,7 @@ const [store, setStore] = createStore({
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
+  artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -162,6 +164,16 @@ export function artifactMapPosition(id: string, authority: ApiAuthority): MapRea
 export function setArtifactMapPosition(id: string, position: MapReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactMapPositions", remember(key, position))
+}
+
+/** Retired models retain their native camera; mounted viewers own all navigation. */
+export function artifactModel3dPosition(id: string, authority: ApiAuthority): Model3dReadingPosition | undefined {
+  return store.artifactModel3dPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactModel3dPosition(id: string, position: Model3dReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactModel3dPositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {
