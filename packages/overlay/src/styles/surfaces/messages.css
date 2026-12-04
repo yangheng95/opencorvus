@@ -2868,11 +2868,13 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-dashboard__metric > strong {
+  min-width: 0;
   color: var(--text-strong);
   font-size: var(--ui-font-emphasis);
   font-weight: 650;
   letter-spacing: -0.025em;
   line-height: var(--ui-line-height-flat);
+  overflow-wrap: anywhere;
 }
 
 .msg-artifact-dashboard__metric > small[data-direction="up"] {

@@ -92,7 +92,7 @@ function DashboardFilterControl(props: {
 }
 
 export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: string }) {
-  const numbers = createMemo(() => new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 20 }))
+  const numbers = createMemo(() => new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 }))
   const percentages = createMemo(() => new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1 }))
   const filters = createMemo(() => ({ ...conversationArtifactDisplayState(props.stateKey)?.dashboardFilters }))
   const selectedFilter = (id: string) => Object.hasOwn(filters(), id) ? filters()[id] : undefined

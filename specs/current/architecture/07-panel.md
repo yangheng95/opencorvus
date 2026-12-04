@@ -7188,6 +7188,10 @@ retains Vega-Lite's native precedence. There is no separate export styling or
 image postprocessing. Dashboard's default filter
 label and numeric metrics follow that language; authored labels, strings, units,
 and published metric values retain their payload identity.
+Numeric Dashboard metrics use locale-aware significant-digit formatting so
+finite small values retain their nonzero magnitude and sign. Complete numeric
+text wraps within the existing metric card rather than clipping its final digits;
+authored string metrics retain their exact text, including leading zeros.
 Dashboard's filter bar reports the current matching and total row counts in
 the product language and owns one persistent Clear filters action. An empty
 intersection retains those controls and published metrics while showing explicit

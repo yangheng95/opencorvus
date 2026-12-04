@@ -5505,3 +5505,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [关系图节点与边的身份隔离](records/2026-12/2026-12-04-network-element-identity.md)
 
 - [关系图连线详情](records/2026-12/2026-12-04-network-edge-inspection.md)
+
+- [仪表盘极小数值的显示精度](records/2026-12/2026-12-04-dashboard-metric-precision.md)
