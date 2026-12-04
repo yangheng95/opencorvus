@@ -1,0 +1,102 @@
+{
+  "kind": "actual production store data probe; no DOM or UI automation",
+  "results": [
+    {
+      "name": "code",
+      "bound": 200,
+      "refreshed": "edited-999",
+      "afterNextInsert": "published",
+      "retained": false
+    },
+    {
+      "name": "workbook",
+      "bound": 200,
+      "refreshed": "{\"id\":\"workbook-0\",\"revision\":999}",
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "card",
+      "bound": 200,
+      "refreshed": true,
+      "afterNextInsert": false,
+      "retained": false
+    },
+    {
+      "name": "disclosure",
+      "bound": 200,
+      "refreshed": true,
+      "afterNextInsert": false,
+      "retained": false
+    },
+    {
+      "name": "sourceExcerpt",
+      "bound": 200,
+      "refreshed": {
+        "top": 999
+      },
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "toolPayload",
+      "bound": 200,
+      "refreshed": {
+        "limit": 999
+      },
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "artifactDisplay",
+      "bound": 200,
+      "refreshed": {
+        "query": "query-999"
+      },
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "sideChat",
+      "bound": 200,
+      "refreshed": {
+        "top": 999,
+        "following": false
+      },
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "mainReader",
+      "bound": 50,
+      "refreshed": {
+        "top": 999,
+        "following": false,
+        "viewportWidth": 1280
+      },
+      "afterNextInsert": null,
+      "retained": false
+    },
+    {
+      "name": "presentationControl",
+      "bound": 200,
+      "refreshed": {
+        "indices": {
+          "h": 1,
+          "v": 0
+        },
+        "notesVisible": true,
+        "notesScrollTop": 999
+      },
+      "afterNextInsert": {
+        "indices": {
+          "h": 1,
+          "v": 0
+        },
+        "notesVisible": true,
+        "notesScrollTop": 999
+      },
+      "retained": true
+    }
+  ]
+}

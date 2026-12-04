@@ -2464,3 +2464,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [现有工作簿日期与交接保真证据](2026-12-04-workbook-source-dates/README.md)
 
 - [演示文稿阅读位置返回验收](2026-12-04-presentation-reading-return/README.md)
+
+- [阅读缓存更新次序与有界保留](2026-12-04-cache-update-retention/README.md)

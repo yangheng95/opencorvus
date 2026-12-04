@@ -6443,6 +6443,16 @@ overview and external preview panels are not reading return state. Normal slide
 changes still start that slide's notes at the top. Other renderer-local choices
 retain their existing lifetimes.
 
+Bounded reading records share one atomic store modifier: refreshing a canonical
+reader key moves that actual key to the newest position before applying its
+existing entry bound. Reconciliation of a reordered copy is not an eviction
+policy, because it preserves existing object key order. Refreshing even an
+unchanged value renews its retention order; other retained entries keep their
+values and identities. This applies to local Code/Spreadsheet/Presentation
+retirement and conversation card/disclosure/source/tool/artifact/side-chat
+records at 200 entries, and main reading positions at 50. Conversation selection
+and persisted-card storage-index eviction keep their existing separate bounds.
+
 Native Tree query uses the existing artifact presentation record, and each
 branch uses the existing bounded disclosure record under its artifact/node
 identity. The shared content owner derives the same required artifact-reader

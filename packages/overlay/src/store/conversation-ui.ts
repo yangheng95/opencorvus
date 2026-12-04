@@ -1,5 +1,5 @@
 import { batch } from "solid-js"
-import { createStore, produce, reconcile } from "solid-js/store"
+import { createStore, produce } from "solid-js/store"
 import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
@@ -69,10 +69,13 @@ let recentConversations: string[] = []
 
 const currentState = () => store.conversations[store.activeKey]
 
-function remember<T>(record: Record<string, T>, id: string, value: T): Record<string, T> {
-  const entries = Object.entries(record).filter(([key]) => key !== id)
-  entries.push([id, value])
-  return Object.fromEntries(entries.slice(-MAX_UI_ENTRIES))
+function remember<T>(id: string, value: T, limit = MAX_UI_ENTRIES) {
+  return produce((record: Record<string, T>) => {
+    // Move the actual store key: reconciling a reordered copy preserves its old order.
+    delete record[id]
+    record[id] = value
+    for (const retired of Object.keys(record).slice(0, -limit)) delete record[retired]
+  })
 }
 
 /** Editable code follows its canonical reader across virtualized mounts.
@@ -83,10 +86,11 @@ export function artifactCodeSource(id: string, original: string, authority: ApiA
 
 export function setArtifactCodeSource(id: string, original: string, value: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
-  const next = value === original
-    ? Object.fromEntries(Object.entries(store.artifactCodeDrafts).filter(([entry]) => entry !== key))
-    : remember(store.artifactCodeDrafts, key, value)
-  setStore("artifactCodeDrafts", reconcile(next, { merge: false }))
+  if (value === original) {
+    setStore("artifactCodeDrafts", key, undefined)
+    return
+  }
+  setStore("artifactCodeDrafts", remember(key, value))
 }
 
 /** A retired spreadsheet retains its complete workbook until its reader returns. */
@@ -96,7 +100,7 @@ export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority)
 
 export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
-  setStore("artifactSpreadsheetDrafts", reconcile(remember(store.artifactSpreadsheetDrafts, key, snapshot), { merge: false }))
+  setStore("artifactSpreadsheetDrafts", remember(key, snapshot))
 }
 
 /** Only retired decks are retained; the mounted Reveal instance owns navigation. */
@@ -106,9 +110,7 @@ export function artifactPresentationPosition(id: string, authority: ApiAuthority
 
 export function setArtifactPresentationPosition(id: string, position: PresentationReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
-  setStore(produce((state) => {
-    state.artifactPresentationPositions = remember(state.artifactPresentationPositions, key, position)
-  }))
+  setStore("artifactPresentationPositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {
@@ -231,7 +233,7 @@ export function toggleCard(id: string, defaultVal = true): void {
 export function setCardExpanded(id: string, value: boolean): void {
   const current = currentState()
   if (!id || !current) return
-  setStore("conversations", store.activeKey, "expandedCards", reconcile(remember(current.expandedCards, id, value), { merge: false }))
+  setStore("conversations", store.activeKey, "expandedCards", remember(id, value))
   saveActiveConversation()
 }
 
@@ -246,7 +248,7 @@ export function conversationDisclosureExpanded(id: string, defaultVal = false): 
 export function setConversationDisclosureExpanded(id: string, value: boolean): void {
   const current = currentState()
   if (!id || !current) return
-  setStore("conversations", store.activeKey, "expandedDisclosures", reconcile(remember(current.expandedDisclosures, id, value), { merge: false }))
+  setStore("conversations", store.activeKey, "expandedDisclosures", remember(id, value))
 }
 
 /** Source reading intent belongs to the same retained conversation record. */
@@ -257,7 +259,7 @@ export function sourceExcerptReadingPosition(id: string): { top: number; anchor?
 export function setSourceExcerptReadingPosition(id: string, position: { top: number; anchor?: TextReadingAnchor }): void {
   const current = currentState()
   if (!id || !current || !Number.isFinite(position.top)) return
-  setStore("conversations", store.activeKey, "sourceExcerptPositions", reconcile(remember(current.sourceExcerptPositions, id, { ...position, top: Math.max(0, position.top) }), { merge: false }))
+  setStore("conversations", store.activeKey, "sourceExcerptPositions", remember(id, { ...position, top: Math.max(0, position.top) }))
 }
 
 export function sideChatReadingPosition(id: string): ConversationReadingPosition | undefined {
@@ -272,7 +274,7 @@ export function setToolPayloadDisplayState(id: string, value: ToolPayloadDisplay
   const current = currentState()
   if (!id || !current) return
   const next = { ...current.toolPayloadDisplays[id], ...value }
-  setStore("conversations", store.activeKey, "toolPayloadDisplays", reconcile(remember(current.toolPayloadDisplays, id, next), { merge: false }))
+  setStore("conversations", store.activeKey, "toolPayloadDisplays", remember(id, next))
 }
 
 /** Delivery browsing follows the same API/source lifetime as other disclosures.
@@ -285,13 +287,13 @@ export function setConversationArtifactDisplayState(id: string, value: Conversat
   const current = currentState()
   if (!id || !current) return
   const next = { ...current.artifactDisplays[id], ...value }
-  setStore("conversations", store.activeKey, "artifactDisplays", reconcile(remember(current.artifactDisplays, id, next), { merge: false }))
+  setStore("conversations", store.activeKey, "artifactDisplays", remember(id, next))
 }
 
 export function setSideChatReadingPosition(id: string, position: ConversationReadingPosition): void {
   const current = currentState()
   if (!id || !current || !Number.isFinite(position.top)) return
-  setStore("conversations", store.activeKey, "sideChatReadingPositions", reconcile(remember(current.sideChatReadingPositions, id, { ...position, top: Math.max(0, position.top) }), { merge: false }))
+  setStore("conversations", store.activeKey, "sideChatReadingPositions", remember(id, { ...position, top: Math.max(0, position.top) }))
 }
 
 /** One visible main reader supplies its actual intent before projection retirement. */
@@ -313,7 +315,5 @@ export function mainReadingPosition(key: string): MainConversationReadingPositio
 /** Main view memory crosses primary selection, but not its captured API authority. */
 export function setMainReadingPosition(key: string, position: MainConversationReadingPosition): void {
   if (!key || !Number.isFinite(position.top)) return
-  const entries = Object.entries(store.mainReadingPositions).filter(([id]) => id !== key)
-  entries.push([key, { ...position, top: Math.max(0, position.top) }])
-  setStore("mainReadingPositions", reconcile(Object.fromEntries(entries.slice(-MAX_MAIN_READERS)), { merge: false }))
+  setStore("mainReadingPositions", remember(key, { ...position, top: Math.max(0, position.top) }, MAX_MAIN_READERS))
 }

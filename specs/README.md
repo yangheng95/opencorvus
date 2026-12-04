@@ -5471,3 +5471,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [上传工作簿后的日期与数据保真调查](records/2026-12/2026-12-04-workbook-source-dates.md)
 
 - [演示文稿切换对话后的阅读进度调查](records/2026-12/2026-12-04-presentation-reading-return.md)
+
+- [阅读缓存更新次序与有界保留](records/2026-12/2026-12-04-cache-update-retention.md)

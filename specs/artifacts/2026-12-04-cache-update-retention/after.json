@@ -1,0 +1,115 @@
+{
+  "kind": "actual production store data probe; no DOM or UI automation",
+  "results": [
+    {
+      "name": "code",
+      "bound": 200,
+      "refreshed": "edited-999",
+      "afterNextInsert": "edited-999",
+      "retained": true
+    },
+    {
+      "name": "workbook",
+      "bound": 200,
+      "refreshed": "{\"id\":\"workbook-0\",\"revision\":999}",
+      "afterNextInsert": "{\"id\":\"workbook-0\",\"revision\":999}",
+      "retained": true
+    },
+    {
+      "name": "card",
+      "bound": 200,
+      "refreshed": true,
+      "afterNextInsert": true,
+      "retained": true
+    },
+    {
+      "name": "disclosure",
+      "bound": 200,
+      "refreshed": true,
+      "afterNextInsert": true,
+      "retained": true
+    },
+    {
+      "name": "sourceExcerpt",
+      "bound": 200,
+      "refreshed": {
+        "top": 999
+      },
+      "afterNextInsert": {
+        "top": 999
+      },
+      "retained": true
+    },
+    {
+      "name": "toolPayload",
+      "bound": 200,
+      "refreshed": {
+        "limit": 999
+      },
+      "afterNextInsert": {
+        "limit": 999
+      },
+      "retained": true
+    },
+    {
+      "name": "artifactDisplay",
+      "bound": 200,
+      "refreshed": {
+        "query": "query-999"
+      },
+      "afterNextInsert": {
+        "query": "query-999"
+      },
+      "retained": true
+    },
+    {
+      "name": "sideChat",
+      "bound": 200,
+      "refreshed": {
+        "top": 999,
+        "following": false
+      },
+      "afterNextInsert": {
+        "top": 999,
+        "following": false
+      },
+      "retained": true
+    },
+    {
+      "name": "mainReader",
+      "bound": 50,
+      "refreshed": {
+        "top": 999,
+        "following": false,
+        "viewportWidth": 1280
+      },
+      "afterNextInsert": {
+        "top": 999,
+        "following": false,
+        "viewportWidth": 1280
+      },
+      "retained": true
+    },
+    {
+      "name": "presentationControl",
+      "bound": 200,
+      "refreshed": {
+        "indices": {
+          "h": 1,
+          "v": 0
+        },
+        "notesVisible": true,
+        "notesScrollTop": 999
+      },
+      "afterNextInsert": {
+        "indices": {
+          "h": 1,
+          "v": 0
+        },
+        "notesVisible": true,
+        "notesScrollTop": 999
+      },
+      "retained": true
+    }
+  ]
+}
