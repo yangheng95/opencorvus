@@ -4090,6 +4090,12 @@ path. Layout-driven scroll events retain the prior reading record until that
 restore settles; new operator scroll input may take over normally. The controller
 measures the actual viewport width and height and asks its current reader for the saved
 anchor, without keeping another anchor store or creating a second observer.
+Position restoration settles the same available scroll limit that its single
+writer applies, after the current layout stabilizes. A precise member-message
+target near the end can therefore complete at the reachable edge even when its
+requested block-start exceeds the scroll range. Resolved targets continue the
+existing frame scheduler until that settlement; missing targets, hidden readers,
+source changes and user takeover retain their existing owners.
 Tool-payload and delivery-name copying share one mounted copy-action owner over
 the canonical host clipboard writer. Only a fulfilled host write shows the brief
 checkmark and contextual copied label. The busy action retains keyboard focus;

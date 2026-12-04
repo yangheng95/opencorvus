@@ -1,0 +1,63 @@
+# 成员会话末尾的搜索定位收敛
+
+## Recall
+
+用户要求持续独立批次调查、先根因和影响规格、修真实问题、真实桌面交互和本人截图、聚焦正向检查、范围提交、新fetch普通merge/待推集合复核/正常push后下一批；明确不用Codex子agent，现有凭据与完整模型目录成对、精确openai/gpt-6.1-sol全部流式且不限次数已授权。不创建源仓branch/worktree，不操作用户窗口，不发布，不增加或运行UI（User Interface，用户界面）自动化、负向核心测试或无意义源码摘要门槛。
+
+起点9fc56c4fb3515cb884d82840652307d9cd25f62c，上一批完成Markdown完整原文先Marked词法解析再原360/180预算，唯一共用解析器移util，三真实Task与146物理流、两阶段全部原件保护及手动实时/历史/完整链接通过。正常push98348→ca1599 actual0、独立95031d确认HEAD/upstream/actualRemote相同0/0、index空、178原状态/171用户删除/五脏索引完整保持。原源全部退休，一次封存后只读，不能重开、重签Task不可变绑定或用Chat历史helper伪装Task。上一批verify-originals.py是新的完整保护入口，使用新独占目录；其原native-data.log由wrapper同名覆盖问题已另存qualified-native-data.json，不重跑旧下载。
+
+已读上批capacity-task-handoff Recall、真实candidate-search-locate-pending截图和原Task/board/transcript/Tool/Provider终态；已读ConversationSearchDialog、Conversation.tsx主虚拟列表及全部scroll调用、SubagentConversationPanel两层Promise、conversation-scroll、conversation-source-navigation、setupAutoScroll和top-layer、SideChatPanel、main.openSubagentConversation、当前07-panel搜索/归属/阅读恢复合同。全仓实际setupAutoScroll三处：主会话、成员会话、侧聊；requestConversationCardScroll生产调用覆盖搜索、执行栏、主→成员转发及主阅读恢复，surface有明确main/subagent，未发现第二导航实现。已读11-24-conversation-search-measured-message-landing和12-04-conversation-search-handoff；前者修主Virtua相对索引与留白，实际未验子会话；后者真实单Work搜索通过，明确未验Task/多项目或延迟竞态。本批不能用旧单会话通过排除共享根因。没有委托。
+
+## 现象、根因线索与影响（改动前）
+
+真实tsk_g00VcsLc2I00A2ySu5SO已同epoch1 completed、全部Provider正常终态。查找capacity_report.py可显示六真实命中；选中dynamic-builder的原最终msg_g0VcsMLCK00WBeYsMxnA后，右成员面板显示完整真实消息，但搜索对话框持续“正在定位原消息…”超过60秒；Escape可关闭。搜索投影命中与原消息身份正确，非模型/附件故障；这是UI导航Promise终态，不能误报Task运行队列失败。
+
+已立即按共享机制审计主/成员/侧聊与全部生产调用、owner/selection epoch/authority、正常及清理路径。控制流为locate等待主列表挂载并转发，成员父组件建立pending导航、确认原消息后交内层setupAutoScroll，通过onRestoreSettled回传完成。该滚动器写Math.min(restoreTop,availableTop)，却仅在availableTop>=restoreTop（或fullscreen返回）才结算、且仅可达时继续稳定帧；当精确消息接近末尾、所求块首超过max scroll时，实际已被浏览器裁切到末端，Promise可能永远等不到未裁切目标。该推断仍须新真实基线复现，不仅凭最后状态或代码标题下结论。
+
+旧主Virtua定位修复未触及成员这条可测量恢复；setLocating直到真实found后关闭搜索的顺序本身未证实有错。top-layer只暂停外部fullscreen/作品popover，普通搜索dialog没有覆盖判断，当前没有证据支持“对话框inert导致全局死锁”。读取错误、target切换、pending替换、component cleanup均有当前owner清理，需核对内层导航被接纳后的实际结算，不添加超时假成功、fallback、双状态或宿主流程门。Task/Mission/Session执行occurrence/重试/恢复不修改；上批两个Task、94流/91逻辑done，已用持久终态事实排除该现象来自执行队列，不能据此排除共享UI滚动根因。
+
+## 基线和候选计划
+
+先保留原178状态/五用户索引。新隔离服务使用当前正式开发/ui及上一批已验446文件Node.js构建；成对复制现有auth/models，分别验证Provider可用、目标投影、实际gpt-6.1-sol/stream。新项目输入是前一真实任务五交付原件及两原JSON的完整字节副本，身份说明明确是待只读复核的真实既有交付，不冒充本批新编程序。通过正式dynamic Task做实际ZIP解包程序执行/完整字节复核，不改项目文件，模型自然最终交接保留100–120字结果段和两真实长链接。该格式既让原成员最终消息处于短会话末尾，也补充长链接预算边界；不合成消息、不写答案或预制模型输出。
+
+本人Chrome真实搜索并选中成员最终“尾部复核完成”命中，查看全部成员短消息、末尾与可达视区截图，记录是否关闭/目标高亮。若确认上述不可达边界，先补全定稿：同一setupAutoScroll按当前真实可达位置和稳定几何收敛，保留resolveTop的真实目标、隐藏/切换/清理、内容变化和fullscreen返回owner；不得用任意延迟、超时、假found或提前close掩盖。不新增平行配置/持久状态、schema/API、依赖、prompt、工具门或发布版本。纯UI滚动更改只做真实页面和截图验收，不增加DOM/组件/截图测试或镜像算法测试。
+
+修后新Node构建、另一个配对隔离服务、同一真实只读Task再验：成员末尾目标和较早消息、已开/新开面板、主消息与搜索关闭、重复/重载、语言往返及必要的项目切换归属；实际未测路径逐项限定，不冒称全Task/Mission/Session和多项目并发覆盖。正式Task checker覆盖原始请求、真实Tool执行/附件全bytes/完成决策/原成员终态，不能冒充UI。并检查实际CLI和两源输入/原交付保持、读取错误合同和当前types/build/render/docs等需要检查。非UI改动若发生另有聚焦正向合同，禁止全量bun test。
+
+最后两新源observer join→health200→服务正常stop原join，配对副本退役，所有实际Session完整MessageStore/92或实际表数/文件目录/Git/trace各一次封存、旧源链只读保护。同步规格/三索引/白名单证据、当前docs:check、范围提交/上游普通merge完整pending复核/正常push/独立三端0/0与原用户bytes后自主继续。当前只有调查和运行前规格，没有产品修改或新Task，根因尚待真实新基线确认。
+
+## 新基线确认与实施定稿（改动前）
+
+ba7c04运行前Recall已落盘。原80660/P9844/63846配对权限和精确Sol两预检通过，observer15682/P7776 HTTP200；cdc4d7实际202接受tsk_g00VcsQaGk00xwhii1ZJ、prj_hjRfojA15P1ocKVx6FBG。Task4分5秒同epoch1正常completed，4ef600 checker actual0核对29完整公开消息、唯一builder ses_humQxlV1uPu4HBikR5J5真实原final msg_g0VcsRKvv007moPuvWB1、真实terminal_success及完成决策、实际Python解包/执行退出0和两canonical/named附件全bytes。9bcce3本人仅从实际原ZIP提取程序到私有目录再运行原输入，完整JSON/CSV与既有原件全bytes及事前完整预期相等（9000员工秒/峰2），没有改源项目。
+
+本人在专用Chrome241808522实际Ctrl+F、atomic paste“尾部复核完成”、选中真实builder最终命中。右面板整段短会话及最终段落在约700px以内完整呈现、下方大片空白，没有可向上的有效滚动余量，但71秒后仍“正在定位原消息…”，Task此时正常completed。稳定截图和Escape后完整阅读图已本人复核，原消息身份明确，排除长文尚未加载/错误目标、Task未终态或普通modal阻塞所有布局的解释。这与内层messageTop为正文偏移、可达max为0的代码路径一致：写入被裁切，而稳定判断及下一帧仍要求原未裁切坐标可达，既不结算也不继续；父Promise自然悬置。
+
+共享根因审计：setupAutoScroll的三个调用覆盖主Session/Task/Mission、成员与侧聊，主位置恢复也会遇到缩短内容/放大viewport导致旧top越界；成员精确搜索则直接await同一结算。可达恢复与fullscreen返回当前已有单一write=Math.min，必须让正常阅读也按此同一真实范围收敛，不针对某profile/语言/关键词旁路。全部scroll生产入口、source authority/selectEpoch、目标切换/替换、读取失败、cleanup、用户输入takeover、现有fullscreen返回均已读。执行数据仍42物理流200EOF，正常逻辑终态；无Task/Mission执行调度共享根因证据，UI共用恢复问题范围不能降为此Task特例。重启后的UI内存本来不承诺持久恢复，不增新持久协议。
+
+历史d63f937cc引入“等足够内容”的未裁切可达判据，11-24修主Virtua索引并未更改成员恢复，普通内容足够时不暴露该条件。已查CSSOM View官方[元素滚动算法](https://drafts.csswg.org/cssom-view/#scroll-an-element)中纵向坐标限制到真实scrolling area与padding edge差值，以及[scrollTop](https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollTop)的Chrome最大位置语义。不存在继续等待一个合法但不可达的块首坐标的浏览器契约。
+
+定稿仅修改现有dom-utils.ts：保留真实resolveTop和单一Math.min写入；只要当前layout宽度为正且真实几何连续稳定两帧，就结算当前可达位置；已解析目标但尚未稳定时继续原rAF（requestAnimationFrame，浏览器动画帧回调）调度，不再以未裁切目标是否可达阻止帧和回执。目标还未挂载(resolveTop=null)依旧由原content/ResizeObserver唤醒；隐藏/作品fullscreen、用户接管和原cleanup继续同一owner。没有抽象新函数、mirror算法测试、任意deadline、假found、提前close或第二scroll writer。纯UI变更以实际页面/本人截图验收，未发现直接服务setupAutoScroll的现存UI自动化；不新建DOM/组件/geometry断言。更新当前面板单一契约并新Node构建真实候选。
+
+原observer15682→f58389 actual0（1519事件/114工具观察），31f11c仍health200后正常stop，source80660→a3136d actual0，42精确Sol流全部200EOF，配对副本正常退役且原权威bytes保持；只关自有522，原窗口保持。随后各一次封存，旧源不重启。当前dom-utils/面板架构原diff为空，保存before-product-diff；产品修复将严格按本段实施。
+
+候选准备fdbe08因本人误用packages/overlay/dist而未找到预期浏览器文件，随后ae2e08实际启动在index.html前检查失败、0模型请求/未创建Task；配对副本已正常退役且原auth/models全bytes保持。已读vite.config.ts及正式overlay-ui默认源，正确Node产物为dist-vite。保留原失败目录/真实exit1/0请求收据，全部失败源文件和数据库一次封存；仅在已验证临时批次目录内移动自有failed准备目录，再新建候选并复制实际446文件，逐文件全bytes等正式产物。修工具链后重跑原候选验收，不改产品去兼容错误目录。overlay types8eb687、Node构建87198→b1559c、renderer1f48f1、docs603808均actual0。
+
+## 候选真实运行、共享路径与人工复核
+
+正确候选14746/P11788/52613已成对预检usable/projected/精确Sol流式，49788/P28344原observer HTTP200，0d96e5正式接受tsk_g00VcsTIlx00RNfnc6Fm。产品自然先做同一dynamic-builder的路径定位，再在原ses_hU9hsmx4VuJDJ7gWkSFx追加真实交接继续完整复核；两个dispatch lineage/terminal_success、一个成员Session，不能凭两行执行记录误称两个会话、执行失败或Codex委派。已读两实际工具输入、原接受/终态与完整消息；27f248 checker actual0核对32完整公开消息、原始用户输入、两个真实occurrence分别完成、最终原msg_g0VcsUQ7f00tyxq3u5W4、同Task epoch1完成决策、原Python真实退出0、两canonical/named附件全bytes和五交付保持。私有checker在执行前按实际两个dispatch/同一Session对齐，不改产品去满足旧“只一lineage”的假设。
+
+本人Chrome241808526查看：先查“本轮仅执行只读路径定位”，选择原msg_g0VcsTWVZ00Lms6NxbQ4后新开成员面板、搜索正常关闭且完整短消息可读；模型随后在同一成员会话自然继续，当前读者没有被新的内容强迫覆盖。完成5分15秒后，搜索“尾部复核完成”得到五真实命中，选原builder最终消息，已开面板中的实际最终段落及两链接完整可见，搜索正常结算关闭。第一次截图保留了关闭过渡帧，另取settled图确认真实结果；不是隐藏失败或靠未结算中间帧报通过。重复同一目标、真实reload后新开面板再定位均正常。
+
+随后实际切换另一个匿名项目的真实preflight Session ses_hKWn55vqgwVzQNGuprRh：搜索只加载其两条原消息，OK匹配2条，选择原助手msg_g0VcsTC3U00obO7hbTiX后搜索关闭，原OK可读；返回原Task仍保持真实项目/消息归属。切换English后，Find conversation/5 matching messages/日期当前语言，中文作者原文保持；同一builder最终消息再次正常定位。已实际恢复简体中文并返回；仅关自有526，原Gmail与五用户窗口保持。没有在页面执行脚本、DOM/geometry断言、UI测试或像素检查。瞬时成员高亮未在保留帧可靠捕获，不将其截图覆盖夸大；本批已实际验证目标完整可读和真实close/结算。
+
+cc916c本人再次只从候选实际ZIP解出程序于私有目录运行，原JSON/CSV全bytes及事前完整业务预期相等，退出0。c6f675真实原生ZIP capacity-handoff (2).zip为4667B，与实际源和唯一保存副本全bytes相等。它仍是原件，未因UI改动重打包。基线真实100多字引言后两个下载链接的原380字符前缀落在第二地址内，当前进展摘要均显示两真实标签与随后结论，也补充前一批未覆盖的真正预算截断位置；不新增自动化文本断言。
+
+候选49788→2b94a5 actual0（1831事件/120工具观察）、fb59bf仍health200后正常stop，源14746→2f1df2 actual0；45精确Sol物理流全部200EOF、43逻辑done/attempt1，配对副本退役、原auth/models完整bytes保持。a8e11c/85e073各只封存一次全部实际原消息与表/文件/目录/Git/四trace；完整保护96034原exec仍在运行，不提前称完成。失败准备源已独立封存47文件/92表，实际exit1/0模型记录保留。
+
+未做原生Mission、读取失败Retry/取消竞态、并发项目写入、操作系统重启、任意长历史性能或其它平台；架构与调用审计覆盖共享入口，但不能以本批两真实Task/一个独立Chat的桌面结果冒称这些未测场景通过。本次仅dom-utils同一UI滚动writer与当前面板合同，没有非UI生产改动，不增加镜像算法或UI自动化测试。
+
+## 交付前收束
+
+完整保护96034→4c8067 actual0通过：baseline92表/141文件740062B/四Session31原消息、candidate92表/150文件886768B/四Session34原消息，全部目录/各两Git/各四trace与MessageStore全保持；初次错误准备源47文件及92表全保持、actual exit1/0模型如实保留。候选原生ZIP与唯一保存副本/实际源全bytes保持；原用户五窗口与Gmail保留、仅关两自有页，全部旧源链通过。不存在未退出模型流或Task，42+45精确Sol物理流/40+43逻辑活动正常终态。
+
+证据归档105成员、2173831原bytes、1670074压缩bytes，包含真实Bash原Tool输入输出/两个dispatch轮次原事实、完整只读CLI与原件、原生截图及保护摘要，当前真实凭据递归扫描0命中；原数据库和完整Provider流未入包。类型、Node构建、renderer及docs均已actual0；纯UI修复未新增运行自动化测试，真实功能由Task公开checker、原解包程序和原生下载核对。随后进行当前新文档检查与八文件范围提交，fresh fetch/普通merge/完整待推集合复核、必要验证、正常hooks push及独立三端0/0/index空/原178状态和五索引bytes。未提前称push完成，未验路径维持上述限制。

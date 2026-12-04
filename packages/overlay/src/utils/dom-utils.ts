@@ -340,7 +340,9 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     const geometry = `${layout.width}:${layout.height}:${el.clientHeight}:${el.scrollHeight}:${restoreTop}`
     stableRestoreFrames = geometry === restoreGeometry ? stableRestoreFrames + 1 : 0
     restoreGeometry = geometry
-    if ((availableTop >= restoreTop || fullscreenReturnPending) && layout.width > 0 && stableRestoreFrames >= 2)
+    // A message near the end can only land at the available scroll limit.
+    // Settle that same clamped position once its real layout is stable.
+    if (layout.width > 0 && stableRestoreFrames >= 2)
       retirePositionRestore(true)
     return true
   }
@@ -380,7 +382,7 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
       syncFollowLockAttribute()
       if (restoreTop !== null) {
         const resolved = restoreReadingPosition()
-        if (resolved && restoreTop !== null && (fullscreenReturnPending || el.scrollHeight - el.clientHeight >= restoreTop)) scheduleFollowScroll()
+        if (resolved && restoreTop !== null) scheduleFollowScroll()
         return
       }
       if (!opts.isTracking()) return

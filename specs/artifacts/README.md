@@ -2536,3 +2536,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [账单对话整包交接证据](2026-12-05-invoice-conversation-bundle/README.md)
 
 - [排班容量任务与摘要链接修复证据](2026-12-05-capacity-task-handoff/README.md)
+
+- [成员会话末尾定位证据](2026-12-05-conversation-tail-landing/README.md)
