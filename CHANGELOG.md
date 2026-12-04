@@ -39,6 +39,7 @@
 - 重复精确加载已可直接使用的通用工具时复用同一永久定义，避免误报扩展预算超限。
 - 工作簿检查提供原始 1900/1904 日期系统，避免将日期序号误读后写入新报表；保留原数值、编号和空白。
 - 切换对话后返回演示文稿时，恢复页码、分步显示、备注开关及备注阅读位置，并按发布内容与服务身份隔离。
+- 有界阅读缓存优先保留刚更新的代码、工作簿、卡片和阅读位置，避免新增条目时误淘汰最近修改的状态。
 
 #### 升级影响与已知限制
 
@@ -82,6 +83,7 @@
 - Reuse the same permanent definition when an already available routine tool is revealed again, avoiding an incorrect extension-budget error.
 - Expose the original 1900/1904 workbook date system during inspection so date serials are interpreted correctly in new reports, preserving source values, identifiers and empty cells.
 - Restore slide and fragment positions, speaker-note visibility and note-reading position when returning from another conversation, scoped to the published artifact and service identity.
+- Retain recently refreshed code, workbook, card and reading-position entries within the existing cache bounds, so adding another entry does not evict the most recently updated state.
 
 #### Upgrade impact and known limitations
 
