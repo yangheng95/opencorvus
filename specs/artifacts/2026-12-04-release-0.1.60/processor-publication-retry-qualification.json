@@ -1,0 +1,380 @@
+{
+  "verifiedAt": "2026-12-04T16:56:48.577451+00:00",
+  "priorFullRunID": 47339773731,
+  "priorSource": "2edd4b8a03bad2640fc12902565a5eaf0ad7b952",
+  "platforms": [
+    {
+      "jobID": 145067722016,
+      "name": "unit (linux)",
+      "conclusion": "success",
+      "completedBackendFiles": 868,
+      "declaredBackendFiles": 868,
+      "completeBackend": true,
+      "completeBackendPassed": true,
+      "failedFiles": [],
+      "failedCases": [],
+      "utilityConclusion": "success"
+    },
+    {
+      "jobID": 145067722021,
+      "name": "unit (macos)",
+      "conclusion": "success",
+      "completedBackendFiles": 868,
+      "declaredBackendFiles": 868,
+      "completeBackend": true,
+      "completeBackendPassed": true,
+      "failedFiles": [],
+      "failedCases": [],
+      "utilityConclusion": "success"
+    },
+    {
+      "jobID": 145067722301,
+      "name": "unit (windows)",
+      "conclusion": "failure",
+      "completedBackendFiles": 868,
+      "declaredBackendFiles": 868,
+      "completeBackend": true,
+      "completeBackendPassed": false,
+      "failedFiles": [
+        {
+          "index": 596,
+          "file": "test/session/processor-llm-activity-retry.test.ts",
+          "exitCode": 1,
+          "seconds": 20.47
+        }
+      ],
+      "failedCases": [
+        "SessionProcessor semantic LLM activity retry > retries a reasoning start whose committed publication outlives its physical owner [5214.03ms]"
+      ],
+      "utilityConclusion": "success"
+    }
+  ],
+  "originalNativeObservation": "Reasoning case expected one successor-started but observed two after the initial committed publication settled. Its second-attempt exact blocked phase and duration were not captured and remain unknown. All other backend files finished successfully on all platforms.",
+  "separateSchedulerQualification": {
+    "selectedRunID": 47339784370,
+    "source": "2edd4b8a03bad2640fc12902565a5eaf0ad7b952",
+    "conclusion": "success",
+    "scope": "The existing selected scheduler checker passed all three hosts; full-run scheduler and MCP files also passed. This does not qualify the new final source."
+  },
+  "originalLocal": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "test",
+      "test/session/processor-llm-activity-retry.test.ts"
+    ],
+    "cwd": "packages\\opencorvus",
+    "exitCode": 0,
+    "elapsedSeconds": 29.402,
+    "log": "processor-retry-original.log",
+    "passed": 6,
+    "failed": 0,
+    "assertions": 18
+  },
+  "startupInjection": {
+    "kind": "Explicit 350ms subscriber delay at recovery text-start; not a natural CI replay",
+    "checker": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/session/processor-llm-activity-retry.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 23.406,
+      "log": "processor-retry-injected-before.log",
+      "passed": 4,
+      "failed": 2,
+      "assertions": 18
+    },
+    "observations": [
+      {
+        "partType": "text",
+        "attempts": 2,
+        "order": [
+          "committed",
+          "publication-settled",
+          "successor-started"
+        ],
+        "classified": [
+          {
+            "cls": "idle",
+            "attempt": 1,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          },
+          {
+            "cls": "idle",
+            "attempt": 2,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          }
+        ],
+        "terminalFacts": [
+          {
+            "outcome": "failed",
+            "attempt_count": 2,
+            "error_class": "idle",
+            "error": {
+              "name": "AbortError",
+              "message": "stream idle > 250ms (act:act_g0VcqxzUb003cMglKYEI)"
+            }
+          }
+        ],
+        "finish": "error",
+        "parts": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "partType": "reasoning",
+        "attempts": 2,
+        "order": [
+          "committed",
+          "publication-settled",
+          "successor-started"
+        ],
+        "classified": [
+          {
+            "cls": "idle",
+            "attempt": 1,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          },
+          {
+            "cls": "idle",
+            "attempt": 2,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          }
+        ],
+        "terminalFacts": [
+          {
+            "outcome": "failed",
+            "attempt_count": 2,
+            "error_class": "idle",
+            "error": {
+              "name": "AbortError",
+              "message": "stream idle > 250ms (act:act_g0Vcqy0T500rxXmEZl6N)"
+            }
+          }
+        ],
+        "finish": "error",
+        "parts": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      }
+    ],
+    "meaning": "The unaccepted startup frame retains the existing one-retry first-byte cap; both true idle attempts terminalized failed at attempt_count=2. This was not the original extra-successor sequence."
+  },
+  "semanticPublicationInjection": {
+    "kind": "Explicit 350ms finite full-text publication subscriber delay after actual semantic progress; not a natural CI replay",
+    "checker": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/session/processor-llm-activity-retry.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 25.715,
+      "log": "processor-retry-semantic-injected-before.log",
+      "passed": 4,
+      "failed": 2,
+      "assertions": 16
+    },
+    "observations": [
+      {
+        "partType": "text",
+        "attempts": 3,
+        "order": [
+          "committed",
+          "publication-settled",
+          "successor-started",
+          "successor-started"
+        ],
+        "classified": [
+          {
+            "cls": "idle",
+            "attempt": 1,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          },
+          {
+            "cls": "idle",
+            "attempt": 2,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          }
+        ],
+        "terminalFacts": [
+          {
+            "outcome": "done",
+            "attempt_count": 3
+          }
+        ],
+        "finish": "stop",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Recovered complete answer."
+          },
+          {
+            "type": "step-finish"
+          }
+        ]
+      },
+      {
+        "partType": "reasoning",
+        "attempts": 3,
+        "order": [
+          "committed",
+          "publication-settled",
+          "successor-started",
+          "successor-started"
+        ],
+        "classified": [
+          {
+            "cls": "idle",
+            "attempt": 1,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          },
+          {
+            "cls": "idle",
+            "attempt": 2,
+            "abortReason": {
+              "_activity_cause": "idle"
+            }
+          }
+        ],
+        "terminalFacts": [
+          {
+            "outcome": "done",
+            "attempt_count": 3
+          }
+        ],
+        "finish": "stop",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Recovered complete answer."
+          },
+          {
+            "type": "step-finish"
+          }
+        ]
+      }
+    ],
+    "meaning": "The unchanged 250ms policy also covered recovery. Both typed idle classifications led to a third real stream and one done terminal, exactly reproducing the original extra-successor sequence."
+  },
+  "fix": "Scope the real shared monitor short deadline to explicitly parked fixture attempts only (1, or 1 and 3 for the mixed sequence). Normal network/recovery attempts retain the actual EngineConfig policy. Keep the finite 350ms recovered publication, exact two-call handoff, typed first idle, full answer and usage, and one durable done receipt. No production runtime, policy, migration, interface, model request or release artifact changed.",
+  "handoffs": [
+    {
+      "partType": "text",
+      "attempts": 2,
+      "idleWindows": [
+        250,
+        180000
+      ],
+      "order": [
+        "committed",
+        "publication-settled",
+        "successor-started",
+        "recovery-publication-settled"
+      ],
+      "providerActivity": [
+        {
+          "data": {
+            "outcome": "done",
+            "attempt_count": 2
+          }
+        }
+      ]
+    },
+    {
+      "partType": "reasoning",
+      "attempts": 2,
+      "idleWindows": [
+        250,
+        180000
+      ],
+      "order": [
+        "committed",
+        "publication-settled",
+        "successor-started",
+        "recovery-publication-settled"
+      ],
+      "providerActivity": [
+        {
+          "data": {
+            "outcome": "done",
+            "attempt_count": 2
+          }
+        }
+      ]
+    }
+  ],
+  "sharedChecker": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "test",
+      "test/session/processor-llm-activity-retry.test.ts",
+      "test/session/processor-producer-boundary.test.ts",
+      "test/session/processor-retry-diagnostics.test.ts",
+      "test/provider-activity-fact-storage.test.ts",
+      "test/llm/activity.test.ts",
+      "test/session/execution-occurrence-lifecycle.test.ts",
+      "test/stream-activity-abort.test.ts"
+    ],
+    "cwd": "packages\\opencorvus",
+    "exitCode": 0,
+    "elapsedSeconds": 93.472,
+    "log": "processor-retry-shared-final.log",
+    "passed": 54,
+    "failed": 0,
+    "assertions": 165
+  },
+  "checks": [
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 58.803,
+      "log": "processor-retry-types-final.log"
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.695,
+      "log": "processor-retry-docs-final.log"
+    }
+  ],
+  "scope": "Actual backend checker through SQLite and real Bus subscribers plus local streamed provider contracts; this is not external-provider end-to-end or UI automation.",
+  "finalQualification": "New exact pushed source still requires independent complete Linux/macOS/Windows CI; targeted success remains separate."
+}

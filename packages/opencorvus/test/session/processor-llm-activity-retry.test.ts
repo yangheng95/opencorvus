@@ -17,6 +17,7 @@ import { SessionProcessor } from "../../src/session/processor"
 import { ProviderActivityOutcomeTable, ProviderActivityRequestTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
 import { abortableIterable } from "../../src/util/stream-activity"
+import * as StreamActivity from "../../src/util/stream-activity"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 function providerModel(): Provider.Model {
@@ -37,6 +38,18 @@ function providerModel(): Provider.Model {
     api: { id: "processor-activity", npm: "@ai-sdk/anthropic" },
     options: {},
   } as Provider.Model
+}
+
+function shortIdleForAttempts(currentAttempt: () => number, shortAttempts: number[]) {
+  const createMonitor = StreamActivity.withStreamActivity
+  const idleWindows: number[] = []
+  // Parked fixture owners time out quickly; ordinary recovery keeps its policy.
+  const spy = spyOn(StreamActivity, "withStreamActivity").mockImplementation((options) => {
+    const idleMs = shortAttempts.includes(currentAttempt()) ? 250 : options.idleMs
+    idleWindows.push(idleMs)
+    return createMonitor({ ...options, idleMs })
+  })
+  return { spy, idleWindows }
 }
 
 afterEach(async () => {
@@ -68,14 +81,18 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         })
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const idleSpy = spyOn(EngineConfig, "get").mockResolvedValue({
-          ...EngineConfig.defaults,
-          activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 250 },
-        })
+        const configuredIdleMs = (await EngineConfig.get()).activity.session_llm_idle_ms
         let attempts = 0
+        const { spy: idleSpy, idleWindows } = shortIdleForAttempts(() => attempts, [1])
         const order: string[] = []
+        let ownerAbortReason: unknown
         let committedPart: Message.Part | undefined
         const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, async (event) => {
+          if (attempts === 2 && event.properties.part.type === "text" && event.properties.part.time?.end !== undefined) {
+            await new Promise((resolve) => setTimeout(resolve, 350))
+            order.push("recovery-publication-settled")
+            return
+          }
           if (attempts !== 1 || event.properties.part.type !== partType) return
           committedPart = (await MessageStore.parts(assistant.id)).find((part) => part.id === event.properties.part.id)
           order.push("committed")
@@ -83,6 +100,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             if (event.signal!.aborted) return resolve()
             event.signal!.addEventListener("abort", () => resolve(), { once: true })
           })
+          ownerAbortReason = event.signal!.reason
           await new Promise((resolve) => setTimeout(resolve, 25))
           order.push("publication-settled")
         })
@@ -109,8 +127,18 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         try {
           await processor.process({ user, agentID: "coding", agent, abort, sessionID: session.id, system: [], messages: [], tools: {}, model })
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          const providerActivity = Database.use((db) => db
+            .select({ data: ProviderActivityOutcomeTable.data })
+            .from(ProviderActivityRequestTable)
+            .innerJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
+            .where(eq(ProviderActivityRequestTable.assistant_message_id, assistant.id))
+            .all())
+          console.log("controlled-publication-owner-handoff", JSON.stringify({ partType, attempts, idleWindows, order, providerActivity }))
           expect(committedPart).toMatchObject({ type: partType, text: "" })
-          expect(order).toEqual(["committed", "publication-settled", "successor-started"])
+          expect(ownerAbortReason).toMatchObject({ name: "AbortError", _activity_cause: "idle" })
+          expect(idleWindows).toEqual([250, configuredIdleMs])
+          expect(order).toEqual(["committed", "publication-settled", "successor-started", "recovery-publication-settled"])
+          expect(providerActivity).toEqual([{ data: { outcome: "done", attempt_count: 2 } }])
           expect({ attempts, info: persisted.info, parts: persisted.parts }).toMatchObject({
             attempts: 2,
             info: { finish: "stop", tokens: { total: 3, input: 1, output: 2 } },
@@ -163,12 +191,9 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         })
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const idleSpy = spyOn(EngineConfig, "get").mockResolvedValue({
-          ...EngineConfig.defaults,
-          activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 250 },
-        })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let attempts = 0
+        const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1, 3])
         const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
@@ -316,11 +341,8 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         })
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const idleSpy = spyOn(EngineConfig, "get").mockResolvedValue({
-          ...EngineConfig.defaults,
-          activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 250 },
-        })
         let attempts = 0
+        const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1])
         const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
@@ -443,11 +465,8 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         })
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const idleSpy = spyOn(EngineConfig, "get").mockResolvedValue({
-          ...EngineConfig.defaults,
-          activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 250 },
-        })
         let attempts = 0
+        const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1])
         let firstAttemptSignal: AbortSignal | undefined
         let resolveSecondAttemptStarted!: (observedAt: number) => void
         const secondAttemptStarted = new Promise<number>((resolve) => (resolveSecondAttemptStarted = resolve))
