@@ -5467,3 +5467,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [上传Word后的英文修订与完整交接](records/2026-12/2026-12-04-docx-english-revision.md)
 
 - [地图路线与区域的原始属性查看](records/2026-12/2026-12-04-map-feature-inspection.md)
+
+- [上传工作簿后的日期与数据保真调查](records/2026-12/2026-12-04-workbook-source-dates.md)

@@ -14,6 +14,18 @@ in the derived previews; do not replace whitespace with escape sequences.
 Macros, external links, templates and editing existing workbooks are outside
 this profile.
 
+For an existing XLSX, inspect returns `content.data.dateSystem` as `"1900"` or
+`"1904"`, alongside original cell values, types and number formats. Interpret
+numeric date cells using that workbook's date system: the same calendar date
+has a serial 1,462 greater in the 1900 system than in the 1904 system. Preserve
+the actual calendar date when creating a new report; a raw serial alone is not
+a calendar date. The current native preview/validation supports the 1900 system.
+A 1904 source remains inspectable, but preview validation returns the explicit
+`unsupported_preview_date_system` error because its native renderer shifts dates.
+This is a preview limitation, not corrupt source data: inspected original cells
+and their date system remain usable when creating a new report.
+New workbooks created by this profile use the 1900 system.
+
 Each sheet can optionally declare up to four native editable `charts` with
 `chart_type: "column"`, `"line"` or `"scatter"`. Supply a plain-text `title`, distinct
 one-based `category_column` and `value_column`, `end_row`, and a cell rectangle

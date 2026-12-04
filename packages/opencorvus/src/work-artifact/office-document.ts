@@ -573,6 +573,21 @@ const NativeSpreadsheetChart = z.object({
   }).passthrough()),
 }).passthrough()
 
+async function readOfficeSpreadsheetDateSystem(native: ReturnType<typeof runner>, filename: string) {
+  const result = await native.json(["get", filename, "/", "--json"])
+  const workbook = z
+    .object({
+      results: z.array(z.object({
+        path: z.literal("/"),
+        type: z.literal("workbook"),
+        format: z.object({ "workbook.date1904": z.boolean().optional() }),
+      })).length(1),
+    })
+    .parse(result.data).results[0]!
+  // OfficeCLI omits the flag for Excel's default 1900 date system.
+  return workbook.format["workbook.date1904"] === true ? "1904" : "1900"
+}
+
 async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, filename: string, sheetName: string) {
   const result = await native.json(["get", filename, `/${sheetName}`, "--depth", "1", "--json"])
   const sheet = z
@@ -1172,13 +1187,14 @@ export async function inspectOfficeArtifact(input: Operation) {
         const paragraphs = await readOfficeDocumentParagraphs(native, sourcePath)
         return { ...content, data: { ...(content.data as Record<string, unknown>), tables, paragraphs } }
       }
+      const dateSystem = await readOfficeSpreadsheetDateSystem(native, sourcePath)
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
       const sheets: Array<{
         name: string
       } & Awaited<ReturnType<typeof readOfficeSpreadsheetSheet>>> = []
       for (const sheet of data.sheets)
         sheets.push({ ...sheet, ...await readOfficeSpreadsheetSheet(native, sourcePath, sheet.name) })
-      return { ...content, data: { ...(content.data as Record<string, unknown>), sheets } }
+      return { ...content, data: { ...(content.data as Record<string, unknown>), dateSystem, sheets } }
     },
   )
   return {
@@ -1214,6 +1230,15 @@ export async function validateOfficeArtifact(input: Operation) {
       const native = runner(input, directory, deadline, limits.outputBytes, limits.wallClockMs),
         sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
+      if (parsed.profile === "office.spreadsheet@1") {
+        const dateSystem = await readOfficeSpreadsheetDateSystem(native, sourcePath)
+        if (dateSystem === "1904") {
+          throw new WorkArtifactRuntimeError(
+            "Office XLSX previews require the 1900 date system; inspection preserves original cells and dateSystem",
+            { code: "unsupported_preview_date_system", dateSystem, supportedDateSystem: "1900" },
+          )
+        }
+      }
       const validation = await native.json(["validate", sourcePath, "--json"])
       assertZeroWorkArtifactRuntimeIssueCount(validation, "OfficeCLI validation")
       const issues = await native.json(["view", sourcePath, "issues", "--json"])

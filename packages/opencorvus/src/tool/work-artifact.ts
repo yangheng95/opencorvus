@@ -36,7 +36,7 @@ export function createWorkArtifactTools(
 ) {
   const inspect = Tool.define<typeof InspectWorkArtifactInput, Record<string, unknown>>("work_artifact_inspect", {
     description:
-      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package safety facts plus actual native content. PPTX content includes the presentation, slides and elements with native paths, text and format (including geometry and typography); use these paths to locate validation findings in the actual source. PPTX notes is a plain-text array in slide order, read from the actual source; a page without notes has an empty string. DOCX includes paragraphs and tables; XLSX includes sheet cells and actual native charts with geometry, series values and source-cell references. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
+      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package safety facts plus actual native content. PPTX content includes the presentation, slides and elements with native paths, text and format (including geometry and typography); use these paths to locate validation findings in the actual source. PPTX notes is a plain-text array in slide order, read from the actual source; a page without notes has an empty string. DOCX includes paragraphs and tables; XLSX content.data.dateSystem is 1900 or 1904; interpret numeric date cells using that original workbook date system alongside cell values, types and number formats. XLSX also includes actual native charts with geometry, series values and source-cell references. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
     parameters: InspectWorkArtifactInput,
     async execute(args, ctx) {
       if (args.profile !== "office.presentation@1") {
@@ -143,7 +143,7 @@ export function createWorkArtifactTools(
 
   const validate = Tool.define<typeof ValidateWorkArtifactInput, Record<string, unknown>>("work_artifact_validate", {
     description:
-      "Validate one canonical Work Artifact and return a digest-bound receipt. Inspects the Office package, runs OfficeCLI validation and issue inspection, and freshly renders every slide, document page or worksheet to PNG. DOCX/XLSX also return a derived PDF preview. Inspect every render; command success is not visual acceptance.",
+      "Validate one canonical Work Artifact and return a digest-bound receipt. Inspects the Office package, runs OfficeCLI validation and issue inspection, and freshly renders every slide, document page or worksheet to PNG. DOCX/XLSX also return a derived PDF preview. XLSX preview validation supports the 1900 date system; a 1904 source returns unsupported_preview_date_system while inspect retains its original cells and dateSystem. Inspect every render; command success is not visual acceptance.",
     parameters: ValidateWorkArtifactInput,
     async execute(args, ctx) {
       if (args.profile !== "office.presentation@1") {

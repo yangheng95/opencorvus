@@ -2460,3 +2460,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [英文Word表头与真实修订交付](2026-12-04-docx-english-revision/README.md)
 
 - [地图路线与区域属性查看](2026-12-04-map-feature-inspection/README.md)
+
+- [现有工作簿日期与交接保真证据](2026-12-04-workbook-source-dates/README.md)

@@ -1,0 +1,92 @@
+import { afterAll, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
+import { AttachmentStore } from "../../src/storage/attachment-store"
+import { authorOfficeArtifact, inspectOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
+import { WorkArtifactRuntimeError } from "../../src/work-artifact/presentation"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterAll(resetMemoryDatabase)
+
+async function authority() {
+  const session = await Session.create({ kind: "assistant", title: "Native workbook date system" })
+  return {
+    kind: "conversation" as const,
+    sessionID: session.id,
+    projectID: Instance.project.id,
+    directory: Instance.directory,
+  }
+}
+
+test("native 1904 inspection preserves the workbook epoch, numeric dates and literal source cells", async () => {
+  await using project = await memoryProject("office-date-source")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    // A genuine two-sheet XLSX with workbookPr.date1904=1, generated with
+    // openpyxl 3.1.5 and independently read back before native qualification.
+    const bytes = await fs.readFile(new URL("../fixture/work-artifact/source-dates-1904.xlsx", import.meta.url))
+    const source = await AttachmentStore.write(
+      Instance.project.id, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "source-dates-1904.xlsx",
+    )
+    const operation = {
+      raw: { profile: "office.spreadsheet@1", source_url: source.url },
+      executionAuthority: await authority(),
+      abort: new AbortController().signal,
+      extra: { projectID: Instance.project.id },
+    }
+    const inspected = await inspectOfficeArtifact(operation)
+    const data = inspected.content.data as {
+      dateSystem: string
+      sheets: Array<{ name: string; cells: unknown[]; rows: Array<{ row: number; cells: Record<string, string> }> }>
+    }
+    expect(data.dateSystem).toBe("1904")
+    expect(data.sheets.map(sheet => sheet.name)).toEqual(["原始明细", "交接说明"])
+    expect(data.sheets[0]!.rows.find(row => row.row === 5)!.cells).toEqual({
+      A5: "000089", B5: "44897", C5: "南仓", D5: "2", E5: "", F5: "CNY", G5: "金额待补，保持真正空白",
+    })
+    expect(data.sheets[0]!.cells).toEqual(expect.arrayContaining([
+      { address: "A2", value: "000123", type: "InlineString", numberFormat: "General" },
+      { address: "A4", value: "=A1+1", type: "InlineString", numberFormat: "General" },
+      { address: "B2", value: "44895", type: "Number", numberFormat: "yyyy-mm-dd" },
+      { address: "B7", value: "44898", type: "Number", numberFormat: "yyyy-mm-dd" },
+      { address: "E3", value: "-9.5", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+      { address: "E4", value: "0", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+    ]))
+    const failure = await validateOfficeArtifact(operation).catch(error => error)
+    expect(failure).toBeInstanceOf(WorkArtifactRuntimeError)
+    expect(failure.data.evidence).toEqual({
+      code: "unsupported_preview_date_system", dateSystem: "1904", supportedDateSystem: "1900",
+    })
+    expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url })).bytes).toEqual(bytes)
+  } })
+}, 120_000)
+
+test("new native reports expose the default 1900 system and validate every worksheet", async () => {
+  await using project = await memoryProject("office-date-report")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const operation = {
+      executionAuthority: await authority(),
+      abort: new AbortController().signal,
+      extra: { projectID: Instance.project.id },
+    }
+    const authored = await authorOfficeArtifact({ ...operation, raw: {
+      profile: "office.spreadsheet@1", filename: "date-report.xlsx", locale: "zh-CN",
+      sheets: [{ name: "明细", columns: ["编号", "公历日期", "金额"], rows: [
+        ["000123", "2026-12-01", 129.5], ["=A1+1", "2026-12-02", 0], ["000089", "2026-12-03", null],
+      ] }],
+    } })
+    const input = { ...operation, raw: { profile: "office.spreadsheet@1", source_url: authored.reference.url } }
+    const inspected = await inspectOfficeArtifact(input)
+    const data = inspected.content.data as { dateSystem: string; sheets: Array<{ cells: unknown[] }> }
+    expect(data.dateSystem).toBe("1900")
+    expect(data.sheets[0]!.cells).toEqual(expect.arrayContaining([
+      { address: "A3", value: "=A1+1", type: "String", numberFormat: "General" },
+      { address: "B2", value: "2026-12-01", type: "String", numberFormat: "General" },
+    ]))
+    const validated = await validateOfficeArtifact(input)
+    expect(validated.renders.map(render => render.page)).toEqual([1])
+    expect(validated.preview).toMatchObject({ mime: "application/pdf" })
+    expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: validated.renders[0]!.url })).bytes.subarray(0, 8))
+      .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  } })
+}, 120_000)

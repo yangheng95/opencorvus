@@ -730,6 +730,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   原生写出真实带宿主表名的引用，title.lang保留locale；不接受第二份图表数值或任意引用。
   anchor为当前列/行限额内正向格矩形，源列/行/分类字面文本或scatter字面数值X/数字或汇总Y值均在严格计划校验。
   单一readOfficeSpreadsheetSheet按原生row/chart节点读取，返回原cells及逐图get的完整charts，
+  XLSX inspect另从同一原生get根的workbook.date1904投影content.data.dateSystem为1900/1904字符串，
+  省略原生标志按Excel默认1900；原序列、type及numberFormat保持，不在宿主复制日历转换器。
+  固定原生HTML渲染尚未正确消费1904基准，故唯一validate在渲染前以同一根事实返回
+  WorkArtifactRuntimeError/evidence.code=unsupported_preview_date_system（dateSystem=1904、supportedDateSystem=1900）；
+  1904源仍可完整inspect，但不给错误预览发放校验/交付回执。新作者默认1900，DOCX/PPTX不受此限制。
   同一累计预算/取消下限定每表4图；作者核对实际类型/标题/语言/锚点/源引用及原生数值后才保存附件；scatter同时核对实际marker和series.x。
   共享部件表仅增加实际drawing编号.xml、其关系和drawings/charts/chart编号.xml，
   全部原XML/解压/关系/可执行边界保持，不引入自定义OOXML或备用绘图库。
@@ -788,7 +793,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@20；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@21；paragraphs 的文字条目可选page_break_before；
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，
