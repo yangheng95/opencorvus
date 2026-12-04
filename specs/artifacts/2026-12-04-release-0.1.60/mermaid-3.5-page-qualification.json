@@ -1,0 +1,44 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "startedAt": 1796350226017,
+  "deadlineAt": 1796350526017,
+  "finishedAt": 1796350349465,
+  "credentialsTransferred": false,
+  "modelBudget": 0,
+  "modelRequests": 0,
+  "providerBudgetExceeded": false,
+  "ownedRootRetired": true,
+  "exitCode": 0,
+  "originalProjectFilesEqual": true,
+  "originalProjectFileCount": 16,
+  "dependency": "dompurify@3.5.0",
+  "actualRenderer": "Current Node production build, served through the real development /ui entry",
+  "originalAcceptance": "Previously completed diagram-source-limit acceptance; actual database copied to a new owned runtime; no original server restarted",
+  "manualObservation": [
+    "Expanded the existing 55,612-code-unit valid Mermaid diagram: three Chinese labels, two arrows and the authored pale-blue fill/dark-blue border visible",
+    "Switched to Original size, observed all three nodes/two arrows at natural scale, then returned to Fit to view",
+    "Opened the existing short diagram and visually verified the same three Chinese labels/two arrows in the dark theme with English controls"
+  ],
+  "screenshots": [
+    {
+      "file": "mermaid-3.5-fit.jpg",
+      "bytes": 36728
+    },
+    {
+      "file": "mermaid-3.5-natural.jpg",
+      "bytes": 27947
+    },
+    {
+      "file": "mermaid-3.5-short.jpg",
+      "bytes": 35299
+    }
+  ],
+  "resources": {
+    "ownedTabClosed": true,
+    "ownedBrowserTabInventoryAfter": [],
+    "ownedBackendPID": 1964,
+    "ownedPort": 62546,
+    "independentProcessPortAndTemporaryRootRetirementObserved": true
+  },
+  "limits": "Manual page qualification of Mermaid dependency behavior, not an exploit proof, all diagram types, model generation, or final published-package qualification. This local build predates the sixteenth changelog bullet; the final downloaded package must separately verify the complete bilingual release notes. No UI automated assertions or tests were used."
+}

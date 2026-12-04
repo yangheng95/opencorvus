@@ -1,0 +1,20 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "scope": "mermaid",
+  "executable": ".scratch/release-0.1.60/published-cli/extracted/opencorvus.exe",
+  "root": "opencorvus-release60-2JDbw4",
+  "startedAt": "2026-12-04T05:46:57.974Z",
+  "deadlineAt": "2026-12-04T05:51:57.974Z",
+  "credentialsTransferred": false,
+  "manualReview": "Actual settled historical participants and Mermaid card, copied database; no message sent or goal started; original resources read only; request transport not instrumented",
+  "version": "0.1.60",
+  "url": "http://127.0.0.1:62121",
+  "publicShutdown": {
+    "status": 200
+  },
+  "originalProjectFilesEqual": true,
+  "originalProjectFileCount": 16,
+  "closedAt": "2026-12-04T05:48:02.549Z",
+  "processAndPipesSettled": true,
+  "ownedTemporaryRootRetired": true
+}

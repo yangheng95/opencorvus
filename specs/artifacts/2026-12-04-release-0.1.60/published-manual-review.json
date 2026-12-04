@@ -1,0 +1,70 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "version": "0.1.60",
+  "reviewedAt": "2026-12-04T05:50:46.680688+00:00",
+  "method": "Human review of live pages and screenshots through the isolated in-app browser; no UI test/assertion or generated message",
+  "package": "Actual public Windows x64 baseline CLI archive; object identity and downloaded bytes qualified separately in published-cli-asset.json",
+  "settings": {
+    "languages": [
+      "en-US",
+      "zh-CN"
+    ],
+    "displayedDate": "2026-12-04",
+    "categories": {
+      "added": 3,
+      "changed": 5,
+      "fixed": 16,
+      "upgradeImpactAndLimits": 6
+    },
+    "review": "Read top, fixes and all upgrade limits in both languages; latest cache fix and DOMPurify 3.5.0 visible",
+    "screenshots": [
+      "published-settings-en-end.jpg",
+      "published-settings-en-fixes.jpg",
+      "published-settings-en-middle.jpg",
+      "published-settings-en-top.jpg",
+      "published-settings-zh-end.jpg",
+      "published-settings-zh-middle.jpg",
+      "published-settings-zh-top.jpg"
+    ]
+  },
+  "mermaid": {
+    "historicalConversation": "ses_ht1yQeCTB4WMYj88tqo2",
+    "validLongSourceUTF16Units": 55612,
+    "validLongSourceBytes": 55636,
+    "authoredClassDefinitions": 560,
+    "review": "Long authored diagram showed all three Chinese nodes, two arrows, pale-blue fill and dark-blue borders. Original size reduced it to its natural dimensions; Fit restored the expanded view. Original shorter diagram rendered all three nodes and two arrows. The separately preserved malformed single-% source showed the exact line-4 parse error. No source was regenerated or edited.",
+    "screenshots": [
+      "published-mermaid-fit.jpg",
+      "published-mermaid-natural.jpg",
+      "published-mermaid-original-error.jpg",
+      "published-mermaid-short.jpg"
+    ],
+    "originalProjectFilesEqual": 16
+  },
+  "website": {
+    "english": "https://opencorvus.com/changelog/0.1.60/",
+    "chinese": "https://opencorvus.com/zh-cn/changelog/0.1.60/",
+    "review": "Opened the public English page and followed its visible Chinese language link; manually inspected both full-page screenshots, all four categories and Dec 4 localized dates. Content agrees with the authored frozen-source notes.",
+    "screenshots": [
+      "published-website-en-top.jpg",
+      "published-website-en-full.jpg",
+      "published-website-zh-top.jpg",
+      "published-website-zh-full.jpg"
+    ]
+  },
+  "isolation": {
+    "credentialOrModelCatalogTransfer": false,
+    "submittedMessagesOrGoals": 0,
+    "modelRequestBudget": 0,
+    "compiledChildRequestTransportInstrumented": false,
+    "ownedBrowserTabsClosed": true,
+    "ownedBrowserFinalTabInventory": [],
+    "runtimeReceipts": [
+      "published-ui-runtime.json",
+      "published-ui-settlement.json",
+      "published-mermaid-ui-runtime.json",
+      "published-mermaid-ui-settlement.json"
+    ]
+  },
+  "limits": "Windows downloaded CLI/UI manually reviewed locally; all five GUI installer/native first-run contracts are canonical CI evidence. No additional real-provider, full client, mobile or macOS notarization claims."
+}

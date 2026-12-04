@@ -1,0 +1,110 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "runID": 47249080893,
+  "runAttempt": 1,
+  "conclusion": "success",
+  "platforms": [
+    {
+      "platform": "linux",
+      "jobID": 144762704567,
+      "artifactID": 15799680095,
+      "artifactName": "ci-evidence-archive-linux-1",
+      "artifactBytes": 1001,
+      "observations": [
+        {
+          "case": "complete",
+          "status": "complete",
+          "archiveBytes": 330,
+          "roots": [
+            "opencorvus-first-run-cedar",
+            "work-artifact-cedar"
+          ],
+          "members": [
+            "opencorvus-first-run-cedar",
+            "opencorvus-first-run-cedar/.retained.txt",
+            "opencorvus-first-run-cedar/home",
+            "opencorvus-first-run-cedar/home/linked",
+            "work-artifact-cedar",
+            "work-artifact-cedar/effect.bin"
+          ],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "platform": "macos",
+      "jobID": 144762704609,
+      "artifactID": 15800530357,
+      "artifactName": "ci-evidence-archive-macos-1",
+      "artifactBytes": 1157,
+      "observations": [
+        {
+          "case": "complete",
+          "status": "complete",
+          "archiveBytes": 434,
+          "roots": [
+            "opencorvus-first-run-cedar",
+            "work-artifact-cedar"
+          ],
+          "members": [
+            "opencorvus-first-run-cedar",
+            "opencorvus-first-run-cedar/.retained.txt",
+            "opencorvus-first-run-cedar/home",
+            "opencorvus-first-run-cedar/home/linked",
+            "work-artifact-cedar",
+            "work-artifact-cedar/effect.bin"
+          ],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "platform": "windows",
+      "jobID": 144762704639,
+      "artifactID": 15799680401,
+      "artifactName": "ci-evidence-archive-windows-1",
+      "artifactBytes": 2320,
+      "observations": [
+        {
+          "case": "complete",
+          "status": "complete",
+          "archiveBytes": 406,
+          "roots": [
+            "opencorvus-first-run-cedar",
+            "work-artifact-cedar"
+          ],
+          "members": [
+            "opencorvus-first-run-cedar",
+            "opencorvus-first-run-cedar/.retained.txt",
+            "opencorvus-first-run-cedar/home",
+            "opencorvus-first-run-cedar/home/linked",
+            "work-artifact-cedar",
+            "work-artifact-cedar/effect.bin"
+          ],
+          "errors": []
+        },
+        {
+          "case": "directory-permissions",
+          "status": "complete",
+          "archiveBytes": 246,
+          "roots": [
+            "opencorvus-test-run-cedar"
+          ],
+          "members": [
+            "opencorvus-test-run-cedar",
+            "opencorvus-test-run-cedar/effect.bin",
+            "opencorvus-test-run-cedar/home",
+            "opencorvus-test-run-cedar/home/protected-directory",
+            "opencorvus-test-run-cedar/home/protected-directory/fixture-only.txt"
+          ],
+          "errors": [],
+          "directoryReadObservation": {
+            "status": "readable",
+            "baseline": "complete"
+          }
+        }
+      ]
+    }
+  ],
+  "scope": "Actual three-host filesystem/ACL archive checkers, real GitHub upload/download and exact original-byte/link readback with the observed Windows directory-read outcome. This proves the CI evidence pipeline, not application UI or a complete backend suite."
+}

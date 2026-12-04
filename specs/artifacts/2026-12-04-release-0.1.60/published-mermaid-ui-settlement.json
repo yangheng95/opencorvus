@@ -1,0 +1,21 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "version": "0.1.60",
+  "review": "Mermaid",
+  "observedAt": "2026-12-04T05:48:03.1540012Z",
+  "localPort": 62121,
+  "backendPID": 25536,
+  "supervisorPID": 39820,
+  "exactPublishedProcessTreeVerified": true,
+  "publicShutdownHTTPStatus": 200,
+  "processTreeSettled": true,
+  "portReleased": true,
+  "temporaryRootRemoved": true,
+  "screenshots": [
+    "published-mermaid-fit.jpg",
+    "published-mermaid-natural.jpg",
+    "published-mermaid-original-error.jpg",
+    "published-mermaid-short.jpg"
+  ],
+  "runtimeScope": "Actual settled historical participants and Mermaid card, copied database; no message sent or goal started; original resources read only; request transport not instrumented; zero model-request budget, no credential transfer. Request transport was not instrumented."
+}

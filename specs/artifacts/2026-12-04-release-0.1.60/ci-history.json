@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-04T01:53:30.012751+00:00",
+  "verifiedAt": "2026-12-04T05:50:46.680688+00:00",
   "scope": "Earlier owned sources, including natural completed failures and obsolete cancelled candidates. Completed and partial facts remain separate; no failed/cancelled/partial platform is final qualification. These are CI attempts, not published Release objects.",
   "runs": [
     {
@@ -625,11 +625,59 @@
           "utilityConclusion": "skipped"
         }
       ]
+    },
+    {
+      "runID": 47246789682,
+      "source": "e58ea46204d9b147a4eed21814e4a49e9053e49f",
+      "event": "workflow_dispatch",
+      "createdAt": "2026-12-04T01:49:55Z",
+      "conclusion": "cancelled",
+      "url": "https://github.com/yangheng95/opencorvus/actions/runs/47246789682",
+      "platforms": [
+        {
+          "jobID": 144754639863,
+          "name": "unit (windows)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 48,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": null
+        },
+        {
+          "jobID": 144754639886,
+          "name": "unit (linux)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 120,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": null
+        },
+        {
+          "jobID": 144754639967,
+          "name": "unit (macos)",
+          "conclusion": "cancelled",
+          "completedBackendFiles": 33,
+          "declaredBackendFiles": 868,
+          "completeBackend": false,
+          "completeBackendPassed": false,
+          "failedFiles": [],
+          "failedCases": [],
+          "utilityConclusion": null
+        }
+      ]
     }
   ],
   "replacementSourceCI": {
-    "source": "e58ea46204d9b147a4eed21814e4a49e9053e49f",
-    "runID": 47246789682,
-    "status": "Frozen-source complete 868-file CI running independently; not yet qualified"
+    "source": "a79884269eb5d3f552967349524764b411cca8ca",
+    "runID": 47249049751,
+    "status": "success",
+    "completeBackendFilesPerPlatform": 868,
+    "qualification": "final-ci-qualification.json"
   }
 }

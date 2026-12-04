@@ -1,0 +1,13 @@
+{
+  "runID": 47272135109,
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "jobID": 144837724825,
+  "evidence": [
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-04T05:14:35.5040020Z Cache hit for: macOS-bun-23d16577edab4694a66c3b4f227b2a6aabfffe1b9d394ecceac4535218054522",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-04T05:18:01.8893330Z Cache hit for: v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-04T05:24:25.8839930Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 1m 07s",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-04T05:24:57.7624680Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-04T05:31:26.6031550Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 5m 51s"
+  ],
+  "scope": "Real native frozen-source build and first-run/restart; actual cache observations retained"
+}

@@ -1,0 +1,24 @@
+{
+  "source": "a79884269eb5d3f552967349524764b411cca8ca",
+  "version": "0.1.60",
+  "review": "Settings",
+  "observedAt": "2026-12-04T05:46:54.9192907Z",
+  "localPort": 54376,
+  "backendPID": 3604,
+  "supervisorPID": 10848,
+  "exactPublishedProcessTreeVerified": true,
+  "publicShutdownHTTPStatus": 200,
+  "processTreeSettled": true,
+  "portReleased": true,
+  "temporaryRootRemoved": true,
+  "screenshots": [
+    "published-settings-en-end.jpg",
+    "published-settings-en-fixes.jpg",
+    "published-settings-en-middle.jpg",
+    "published-settings-en-top.jpg",
+    "published-settings-zh-end.jpg",
+    "published-settings-zh-middle.jpg",
+    "published-settings-zh-top.jpg"
+  ],
+  "runtimeScope": "Bundled settings changelog; empty database; no message sent or goal started; request transport not instrumented; zero model-request budget, no credential transfer. Request transport was not instrumented."
+}
