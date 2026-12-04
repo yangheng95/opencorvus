@@ -2486,3 +2486,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [依赖节点检查证据](2026-12-04-network-node-inspection/README.md)
 
 - [树形长内容阅读证据](2026-12-04-tree-long-content/README.md)
+
+- [终端检索上下文证据](2026-12-04-terminal-query-return/README.md)

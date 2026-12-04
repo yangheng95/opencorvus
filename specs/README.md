@@ -5493,3 +5493,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [重名依赖节点的实际检查](records/2026-12/2026-12-04-network-node-inspection.md)
 
 - [树形交付物完整长名称的实际阅读](records/2026-12/2026-12-04-tree-long-content.md)
+
+- [终端交付物的检索上下文](records/2026-12/2026-12-04-terminal-query-return.md)

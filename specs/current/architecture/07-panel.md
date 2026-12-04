@@ -7342,6 +7342,11 @@ the active highlighted position, highlighted count and zero-match status into
 localized visible feedback; highlighted counts are not claimed as uncapped
 full-transcript totals. Clearing retains native selection/decorations cleanup,
 and disposal releases the result subscription with the terminal.
+Its query uses the same bounded, API/source-owned artifact display record as
+other readers, keyed by the real Session and artifact identity. Returning to a
+retired reader restores that query and refreshes the native search after the
+immutable write completes. Clearing retains an explicit empty query; query
+continuity does not retain a parallel native selection or match ordinal.
 When fitting changes terminal dimensions, the same native query is refreshed
 after fit returns, once native resize selection cleanup has finished. An
 existing native selection anchors that refresh; a cleared selection starts at

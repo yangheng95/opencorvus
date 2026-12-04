@@ -196,7 +196,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <TreeArtifact stateKey={readingStateKey()} payload={record().payload as TreePayload} />
               </Match>
               <Match when={record().payload.renderer === "terminal@1"}>
-                <TerminalArtifact payload={record().payload as TerminalPayload} />
+                <TerminalArtifact stateKey={readingStateKey()} payload={record().payload as TerminalPayload} />
               </Match>
               <Match when={record().payload.renderer === "model-3d@1"}>
                 <Model3dArtifact payload={record().payload as Model3dPayload} />

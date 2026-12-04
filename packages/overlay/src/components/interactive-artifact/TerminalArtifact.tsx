@@ -6,6 +6,7 @@ import "@xterm/xterm/css/xterm.css"
 import { Show, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
+import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
@@ -27,7 +28,7 @@ function opaqueHexColor(host: HTMLElement, value: string, fallback: string): str
   return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`
 }
 
-export function TerminalArtifact(props: { payload: TerminalPayload }) {
+export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let terminal: Terminal | undefined
   let fit: FitAddon | undefined
@@ -35,7 +36,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
   let searchResultsSubscription: IDisposable | undefined
   let resizeObserver: ResizeObserver | undefined
   let stopThemeObserver: (() => void) | undefined
-  const [query, setQuery] = createSignal("")
+  const query = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
   const plain = stripAnsi(props.payload.output)
 
@@ -171,7 +172,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload }) {
             findPrevious()
           }}
           onValueChange={(value) => {
-            setQuery(value)
+            setConversationArtifactDisplayState(props.stateKey, { query: value })
             search?.findNext(value, searchOptions(true))
           }}
         />

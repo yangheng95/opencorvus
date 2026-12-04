@@ -147,3 +147,5 @@
 - [重名依赖节点的实际检查](2026-12-04-network-node-inspection.md)
 
 - [树形交付物完整长名称的实际阅读](2026-12-04-tree-long-content.md)
+
+- [终端交付物的检索上下文](2026-12-04-terminal-query-return.md)
