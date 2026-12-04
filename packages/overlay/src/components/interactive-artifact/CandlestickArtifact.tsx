@@ -17,12 +17,14 @@ import { observeAppliedTheme, themeColor } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { captureApiAuthority } from "../../services/api"
+import { artifactCandlestickPosition, setArtifactCandlestickPosition } from "../../store/conversation-ui"
 
 type CandlestickPayload = Extract<InteractiveArtifactPayload, { renderer: "candlestick@1" }>
 
 const MAX_CANDLE_BAR_SPACING = 32
 
-export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
+export function CandlestickArtifact(props: { payload: CandlestickPayload; stateKey: string }) {
   const projection = createMemo(() => projectCandlestickSeries(props.payload.series))
   const series = () => {
     const current = projection()
@@ -42,13 +44,13 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload }) {
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Candlestick">
       <Show when={series()} fallback={<div class="msg-artifact-state msg-tool-error" role="alert">{conflictMessage()}</div>}>
-        {(points) => <CandlestickChart series={points()} height={props.payload.presentation?.height ?? 320} />}
+        {(points) => <CandlestickChart stateKey={props.stateKey} series={points()} height={props.payload.presentation?.height ?? 320} />}
       </Show>
     </ArtifactFrame>
   )
 }
 
-function CandlestickChart(props: { series: CandlestickPayload["series"]; height: number }) {
+function CandlestickChart(props: { series: CandlestickPayload["series"]; height: number; stateKey: string }) {
   let container!: HTMLDivElement
   let currentChart: IChartApi | undefined
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
@@ -71,6 +73,8 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   })
 
   onMount(() => {
+    const owner = { id: props.stateKey, authority: captureApiAuthority() }
+    const position = artifactCandlestickPosition(owner.id, owner.authority)
     const theme = () => {
       // CSS means Cascading Style Sheets. The active theme is the only chart palette owner.
       const color = (token: `--${string}`) => themeColor(container, token)
@@ -176,7 +180,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         artifactCandlestickVolumeData(props.series, { up: next.upVolumeColor, down: next.downVolumeColor }),
       )
     })
-    let fitPending = true
+    let initialViewPending = true
     const resizeObserver = new ResizeObserver(([entry]) => {
       const width = Math.floor(entry.contentRect.width)
       const height = Math.floor(entry.contentRect.height)
@@ -185,9 +189,10 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         width,
         height,
       })
-      if (fitPending) {
-        fitData()
-        fitPending = false
+      if (initialViewPending) {
+        if (position) chart.timeScale().setVisibleLogicalRange(position)
+        else fitData()
+        initialViewPending = false
         container.dataset.ready = "true"
       }
     })
@@ -199,7 +204,12 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       stopThemeObserver()
       resizeObserver.disconnect()
       chart.unsubscribeCrosshairMove(readCrosshair)
-      chart.remove()
+      try {
+        const range = initialViewPending ? null : chart.timeScale().getVisibleLogicalRange()
+        if (range) setArtifactCandlestickPosition(owner.id, { from: range.from, to: range.to }, owner.authority)
+      } finally {
+        chart.remove()
+      }
     })
   })
 

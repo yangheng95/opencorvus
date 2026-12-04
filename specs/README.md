@@ -5519,3 +5519,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [代码原件的查找返回调查](records/2026-12/2026-12-04-code-search-return.md)
 
 - [笔记本图像交接调查](records/2026-12/2026-12-04-notebook-image-handoff.md)
+
+- [区间图切换工作后的阅读范围调查](records/2026-12/2026-12-04-candlestick-reading-return.md)

@@ -159,7 +159,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <DiffArtifact stateKey={readingStateKey()} payload={record().payload as DiffPayload} />
               </Match>
               <Match when={record().payload.renderer === "candlestick@1"}>
-                <CandlestickArtifact payload={record().payload as CandlestickPayload} />
+                <CandlestickArtifact stateKey={readingStateKey()} payload={record().payload as CandlestickPayload} />
               </Match>
               <Match when={record().payload.renderer === "media@1"}>
                 <MediaArtifact payload={record().payload as MediaPayload} />

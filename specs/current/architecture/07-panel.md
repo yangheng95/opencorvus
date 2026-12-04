@@ -7293,6 +7293,11 @@ The localized Fit data button uses that same native chart's time-scale
 `fitContent` operation to fit all source intervals after zooming or panning.
 Initial construction fits once after a positive measured size; later resizing
 preserves the user's native view until they explicitly request another fit.
+Retiring a measured interval chart records its native logical time range in the
+existing bounded, memory-only reader store, keyed by API authority and canonical
+artifact identity. Returning restores that range once at the first positive
+measured size; a first visit fits the data. The mounted chart continues to own
+zooming and panning, and explicit Fit data becomes the next retired range.
 
 Maps carry inline GeoJSON and never accept model-selected styles, tiles, scripts,
 or network data. Their single point projection creates native MapLibre markers

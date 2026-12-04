@@ -29,6 +29,12 @@ const owners = [
     record: () => ui.conversationUiStore.artifactTimelinePositions,
   },
   {
+    name: "candlestick", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactCandlestickPosition(id, { from: n - 0.25, to: n + 48.75 }, authority),
+    read: (id: string) => ui.artifactCandlestickPosition(id, authority),
+    record: () => ui.conversationUiStore.artifactCandlestickPositions,
+  },
+  {
     name: "card", bound: 200,
     write: (id: string, n: number) => ui.setCardExpanded(id, n === 999),
     read: (id: string) => ui.cardExpanded(id, false),
@@ -106,6 +112,27 @@ test("retired timeline windows and selections retain their complete canonical re
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 801 })).toEqual(first)
   expect(ui.artifactTimelinePosition("timeline-canonical-two", { revision: 801 })).toEqual(second)
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 802 })).toEqual(other)
+})
+
+test("retired interval windows preserve fractional extrapolation, reader and authority identity, and the latest explicit fit", () => {
+  const first = { from: -4.25, to: 43.75 }
+  const second = { from: 35.125, to: 82.625 }
+  const other = { from: 12.5, to: 27.5 }
+  const fitted = { from: -0.5, to: 95.5 }
+  ui.setArtifactCandlestickPosition("interval-one", first, { revision: 901 })
+  ui.setArtifactCandlestickPosition("interval-two", second, { revision: 901 })
+  ui.setArtifactCandlestickPosition("interval-one", other, { revision: 902 })
+  expect([
+    ui.artifactCandlestickPosition("interval-one", { revision: 901 }),
+    ui.artifactCandlestickPosition("interval-two", { revision: 901 }),
+    ui.artifactCandlestickPosition("interval-one", { revision: 902 }),
+  ]).toEqual([first, second, other])
+  ui.setArtifactCandlestickPosition("interval-one", fitted, { revision: 901 })
+  expect([
+    ui.artifactCandlestickPosition("interval-one", { revision: 901 }),
+    ui.artifactCandlestickPosition("interval-two", { revision: 901 }),
+    ui.artifactCandlestickPosition("interval-one", { revision: 902 }),
+  ]).toEqual([fitted, second, other])
 })
 
 test("refreshing a reading entry preserves its complete merged fields and other entry identities", () => {

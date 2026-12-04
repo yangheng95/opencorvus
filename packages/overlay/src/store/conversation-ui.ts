@@ -26,6 +26,7 @@ export type TimelineReadingPosition = {
   window: { start: number; end: number }
   selection: string[]
 }
+export type CandlestickReadingPosition = { from: number; to: number }
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -59,6 +60,7 @@ const [store, setStore] = createStore({
   artifactSpreadsheetDrafts: {} as Record<string, string>,
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
+  artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
 })
 
 export { store as conversationUiStore }
@@ -129,6 +131,16 @@ export function artifactTimelinePosition(id: string, authority: ApiAuthority): T
 export function setArtifactTimelinePosition(id: string, position: TimelineReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactTimelinePositions", remember(key, position))
+}
+
+/** Retired interval charts retain their native logical time window. */
+export function artifactCandlestickPosition(id: string, authority: ApiAuthority): CandlestickReadingPosition | undefined {
+  return store.artifactCandlestickPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactCandlestickPosition(id: string, position: CandlestickReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactCandlestickPositions", remember(key, position))
 }
 
 function isStorageAvailable(): boolean {

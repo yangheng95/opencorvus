@@ -2512,3 +2512,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [代码原件查找返回真实证据](2026-12-04-code-search-return/README.md)
 
 - [笔记本图像交接真实证据](2026-12-04-notebook-image-handoff/README.md)
+
+- [区间图阅读范围返回真实证据](2026-12-04-candlestick-reading-return/README.md)
