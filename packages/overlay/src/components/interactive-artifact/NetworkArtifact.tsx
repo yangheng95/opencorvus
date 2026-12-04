@@ -47,6 +47,20 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     if (animated) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
     else graph.fit(elements, padding)
   }
+  const navigateNode = (direction: 1 | -1) => {
+    if (!graph) return
+    const matches = graph.nodes().filter((node) => matchingIDs().has(node.data("originalID"))).toArray()
+    if (!matches.length) return
+    const current = matches.findIndex((node) => node.selected())
+    const next = current < 0
+      ? direction === 1 ? 0 : matches.length - 1
+      : (current + direction + matches.length) % matches.length
+    graph.batch(() => {
+      graph!.elements(":selected").unselect()
+      matches[next]!.select()
+    })
+    fitGraph("search")
+  }
   const layoutOptions = () => ({
     name: props.payload.layout,
     animate: false,
@@ -183,8 +197,34 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           value={filter()}
           placeholder={t("artifact.network.search")}
           size="sm"
+          ariaKeyShortcuts="Enter Shift+Enter"
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+            event.preventDefault()
+            navigateNode(event.shiftKey ? -1 : 1)
+          }}
           onValueChange={setFilter}
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          disabled={!matchingIDs().size}
+          title={`${t("artifact.network.previous_node")} (Shift+Enter)`}
+          onClick={() => navigateNode(-1)}
+        >
+          {t("artifact.network.previous_node")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          disabled={!matchingIDs().size}
+          title={`${t("artifact.network.next_node")} (Enter)`}
+          onClick={() => navigateNode(1)}
+        >
+          {t("artifact.network.next_node")}
+        </Button>
         <Button
           variant="ghost"
           size="sm"

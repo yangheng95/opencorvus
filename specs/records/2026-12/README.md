@@ -161,3 +161,5 @@
 - [关系图连线详情](2026-12-04-network-edge-inspection.md)
 
 - [仪表盘极小数值的显示精度](2026-12-04-dashboard-metric-precision.md)
+
+- [关系图匹配节点的键盘阅读](2026-12-04-network-search-navigation.md)

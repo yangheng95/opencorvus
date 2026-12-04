@@ -3311,6 +3311,8 @@
   "artifact.timeline.keyboard_hint": "Scroll to browse rows; hold Ctrl while scrolling to zoom. Focus the timeline and use Left/Right to select events in time order, or Home/End for the first/last event.",
   "artifact.timeline.time_zone": "Display time zone: {{zone}}",
   "artifact.network.search": "Search nodes",
+  "artifact.network.previous_node": "Previous node",
+  "artifact.network.next_node": "Next node",
   "artifact.network.fit": "Fit graph",
   "artifact.network.clear_selection": "Clear selection",
   "artifact.network.matches": "Matching {{count}} / {{total}} nodes",

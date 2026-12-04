@@ -6605,13 +6605,21 @@ selection counts follow the current locale. Native selected edges have distinct
 theme-aware line, arrow and label contrast.
 The bounded, keyboard-focusable detail region scrolls independently under the
 canvas, with a third expanded workspace row. Cytoscape retains sole ownership
-of selection, camera and layout; the host projection does not select nodes or
-export library theme annotations, and retires with the mounted graph.
+of selection, camera and layout; the read-only detail projection does not own
+selection or export library theme annotations, and retires with the mounted graph.
 The Network query uses the existing bounded API/source-owned artifact display
 record and the actual Session/artifact reader key. Returning to the reader
 reapplies that query through its same matching, native neighborhood styling and
 fit effect. An explicit clear stays empty; native selection, layout coordinates
 and manual camera remain owned by the mounted graph.
+Explicit Previous/Next node actions cycle through the matching native nodes in
+authored order. Enter and Shift+Enter in the search field invoke those same
+actions without moving focus or consuming input-method composition. The first
+selected matching node anchors navigation; without one, forward starts at the
+first match and reverse at the last. Each action delegates replacement selection
+to Cytoscape and reapplies the existing search-context fit. Zero matches disable
+navigation; an empty query matches all nodes. There is no parallel active-result
+index, node data or selection owner.
 The stable, localized Clear selection toolbar button delegates to Cytoscape's
 current selected collection and native `unselect` operation. Its existing events
 update the same node/edge detail projection; clearing an empty selection is idempotent,
