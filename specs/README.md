@@ -5513,3 +5513,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [地图恢复全部数据范围](records/2026-12/2026-12-04-map-fit-content.md)
 
 - [仪表盘原始筛选值的可辨识身份](records/2026-12/2026-12-04-dashboard-filter-identity.md)
+
+- [代码对比的查找返回调查](records/2026-12/2026-12-04-diff-search-return.md)

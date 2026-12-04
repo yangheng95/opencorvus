@@ -2506,3 +2506,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [地图恢复取景证据](2026-12-04-map-fit-content/README.md)
 
 - [仪表盘筛选身份真实证据](2026-12-04-dashboard-filter-identity/README.md)
+
+- [代码对比查找返回真实证据](2026-12-04-diff-search-return/README.md)

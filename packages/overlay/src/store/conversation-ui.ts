@@ -25,6 +25,13 @@ export type TimelineReadingPosition = {
   window: { start: number; end: number }
   selection: string[]
 }
+export type DiffSearchQuery = {
+  search: string
+  caseSensitive: boolean
+  literal: boolean
+  regexp: boolean
+  wholeWord: boolean
+}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -36,6 +43,7 @@ export type ConversationArtifactDisplayState = {
   tableSorting?: { id: string; desc: boolean }[]
   tablePageIndex?: number
   dashboardFilters?: Record<string, string | number | boolean | null | undefined>
+  diffSearch?: Partial<Record<"original" | "modified", DiffSearchQuery>>
 }
 
 type ConversationUiState = {

@@ -1917,6 +1917,13 @@ It opens that live side's existing CodeMirror search panel. The two panels keep
 their native query, focus and keyboard ownership; the header adds no query state
 or document copies. Side labels can truncate within their own column while the
 Find action remains visible, in both inline and expanded reading layouts.
+Across Diff remounts, the existing bounded conversation artifact-display record
+retains each side's search text, case sensitivity, literal, regular-expression
+and whole-word options under the canonical reader identity. Native query changes
+refresh that memory-only intent; a new MergeView restores it once through the
+public search effect. Active queries and matching remain owned by CodeMirror.
+Restoration leaves panel opening, focus, selection and scrolling to native
+commands and stores neither document copies nor editor instances.
 CodeEditor and each Diff side share one search-feedback extension. Native query
 validity supplies invalid-regex feedback, and the native directional no-match
 callback supplies the next/previous outcome. Query, document or selection changes

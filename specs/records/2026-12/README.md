@@ -167,3 +167,5 @@
 - [地图恢复全部数据范围](2026-12-04-map-fit-content.md)
 
 - [仪表盘原始筛选值的可辨识身份](2026-12-04-dashboard-filter-identity.md)
+
+- [代码对比的查找返回调查](2026-12-04-diff-search-return.md)
