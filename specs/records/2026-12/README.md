@@ -171,3 +171,5 @@
 - [代码对比的查找返回调查](2026-12-04-diff-search-return.md)
 
 - [代码原件的查找返回调查](2026-12-04-code-search-return.md)
+
+- [笔记本图像交接调查](2026-12-04-notebook-image-handoff.md)

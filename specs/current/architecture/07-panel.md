@@ -4233,7 +4233,11 @@ stream outputs with their original name and text. Unnamed text remains a
 `display_data` output with `text/plain`; Markdown and media retain their rich
 display projections. Cell order, source, IDs and execution counts preserve the
 authored notebook record; exporting does not execute a kernel.
-Notebook media links and Presentation image references preserve plain-text
+Notebook image outputs use CommonMark image references to their allocated
+companion files, selected by the declared case-insensitive image MIME type;
+other Notebook media outputs use file links. Exporting keeps the original
+media bytes and does not embed or execute them.
+Notebook media references and Presentation image references preserve plain-text
 labels through CommonMark escaping. Their companion filenames use one URI
 component encoding inside angle-bracket destinations, including literal `%`,
 fragment delimiters and unpaired parentheses. Authored Markdown, code and notes

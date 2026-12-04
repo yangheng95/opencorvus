@@ -248,7 +248,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
                                     : output.kind === "markdown"
                                       ? { "text/markdown": output.markdown }
                                       : {
-                                          "text/markdown": markdownResourceReference(output.alt, encodeURIComponent(artifactFilename(filename(output.source.url)))),
+                                          "text/markdown": `${output.source.mime.trim().toLowerCase().startsWith("image/") ? "!" : ""}${markdownResourceReference(output.alt, encodeURIComponent(artifactFilename(filename(output.source.url))))}`,
                                         },
                               },
                         ),

@@ -144,9 +144,9 @@ test.each([
     files: files.slice(1),
   }).toEqual({
     references: [
-      `[Alpha](<${encodeURIComponent(names[0]!)}>)`,
-      `[Bravo](<${encodeURIComponent(names[1]!)}>)`,
-      `[Repeat](<${encodeURIComponent(names[0]!)}>)`,
+      `![Alpha](<${encodeURIComponent(names[0]!)}>)`,
+      `![Bravo](<${encodeURIComponent(names[1]!)}>)`,
+      `![Repeat](<${encodeURIComponent(names[0]!)}>)`,
     ],
     files: [
       { filename: names[0], mime: mediaSource.mime, url: mediaSource.url },
@@ -215,7 +215,7 @@ test("Media references retain the first canonical download name for a repeated U
   }).toEqual({
     original: { filename: "original.png", mime: mediaSource.mime, url: mediaSource.url },
     count: 2,
-    reference: "[Original](<original.png>)",
+    reference: "![Original](<original.png>)",
   })
 })
 
@@ -286,7 +286,7 @@ test("Spreadsheet value exports preserve literal blanks and cached formula resul
 })
 
 test.each(mediaReferences)(
-  "Notebook media export preserves $filename and its plain label",
+  "Notebook image export preserves $filename and its plain label",
   ({ filename, alt, reference }) => {
     const files = artifactExports({
       ...base,
@@ -303,11 +303,34 @@ test.each(mediaReferences)(
     const file = files[0]!
     const notebook = JSON.parse("text" in file ? file.text : "")
     expect({ media: notebook.cells[0].outputs, downloads: files.slice(1) }).toEqual({
-      media: [{ output_type: "display_data", metadata: {}, data: { "text/markdown": reference } }],
+      media: [{ output_type: "display_data", metadata: {}, data: { "text/markdown": `!${reference}` } }],
       downloads: [{ filename, mime: mediaSource.mime, url: mediaSource.url }],
     })
   },
 )
+
+test.each([
+  ["image/png", "plot.png", "![Plot](<plot.png>)"],
+  ["IMAGE/SVG+XML; charset=utf-8", "plot.svg", "![Plot](<plot.svg>)"],
+  [" image/jpeg ", "plot.jpg", "![Plot](<plot.jpg>)"],
+  ["audio/wav", "recording.wav", "[Plot](<recording.wav>)"],
+  ["video/mp4", "recording.mp4", "[Plot](<recording.mp4>)"],
+  ["application/pdf", "report.pdf", "[Plot](<report.pdf>)"],
+  ["application/octet-stream", "original.bin", "[Plot](<original.bin>)"],
+])("Notebook %s outputs use their declared media presentation and original companion", (mime, filename, reference) => {
+  const files = artifactExports({
+    ...base,
+    renderer: "notebook@1",
+    cells: [{ kind: "code", language: "python", source: "actual_source()", executionCount: 0,
+      outputs: [{ kind: "media", source: { ...mediaSource, mime, filename }, alt: "Plot" }] }],
+  })
+  const notebook = JSON.parse("text" in files[0]! ? files[0].text : "")
+  expect({ cell: notebook.cells[0], companions: files.slice(1) }).toEqual({
+    cell: { id: "cell-0", cell_type: "code", metadata: { language: "python" }, source: "actual_source()", execution_count: 0,
+      outputs: [{ output_type: "display_data", metadata: {}, data: { "text/markdown": reference } }] },
+    companions: [{ filename, mime, url: mediaSource.url }],
+  })
+})
 
 test.each(mediaReferences)(
   "Presentation media export preserves $filename and its plain label",
