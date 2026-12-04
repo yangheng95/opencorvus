@@ -430,6 +430,9 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // A child editor can consume an Alt chord. Its keydown still means this
+      // is no longer a bare Alt press when the modifier is released.
+      if (event.key !== "Alt") altPressedOnly = false
       if (event.defaultPrevented || event.isComposing) return
       const shortcutID = fileShortcutIDForEvent(event)
       const searchRequested =

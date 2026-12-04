@@ -6435,7 +6435,15 @@ canonical reader identity and API authority revision. Before disposing the
 mounted Univer instance, the reader retains its complete public `save()` data
 as JSON; its next mount creates a workbook from those values, formulas, formats
 and sheet definitions. Active editing remains in Univer; this is memory-only
-retirement state, released on eviction or page reload. Presentation readers use
+retirement state, released on eviction or page reload.
+Mounted workbook CSV serialization reads
+the native `save()` snapshot through one `artifact-spreadsheet-export` service.
+Univer's public `getOriginCellValue` decodes rich text, removing its document
+terminator while preserving user spaces, tabs and final paragraphs. Scalar
+types and current formula results feed the same CSV escaping, range limit and
+filename allocation used by other artifact exports. This service stays within
+the lazy workbook dependency graph; ordinary artifact exports do not load Univer.
+Presentation readers use
 a separate 200-entry memory-only retirement record under the same canonical
 publication identity and captured API authority revision. Before destroying a
 successfully initialized Reveal instance, they retain its public native h/v/f
@@ -8378,6 +8386,10 @@ click. Ordinary shared dialogs own foreground keyboard input: global File/Alt
 shortcuts and native menu actions cannot navigate away from their unsaved forms.
 The command palette itself retains global navigation ownership. Chrome search
 requests obey the same foreground-dialog boundary as its K shortcut.
+The Windows/Linux menubar clears its bare-Alt intent on every non-Alt keydown,
+including events already consumed by a child editor. Releasing Alt after an
+editor's Alt chord therefore retains that editor's focus; a bare Alt press and
+the declared menu access keys keep their existing menu behavior.
 
 Theme and language commands describe the current matching appearance preference
 using the same setting values as Appearance. The System theme stays identifiable

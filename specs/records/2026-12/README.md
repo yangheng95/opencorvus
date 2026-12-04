@@ -131,3 +131,5 @@
 - [Work交付入口与任务成果面板调查](2026-12-04-work-deliveries-entry.md)
 
 - [表格排序呈现与分页反馈循环调查](2026-12-04-table-pagination-feedback.md)
+
+- [可编辑工作簿真实交接与导出调查](2026-12-04-spreadsheet-cell-export.md)

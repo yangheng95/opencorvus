@@ -2470,3 +2470,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Work交付物独立入口与任务验收区分证据](2026-12-04-work-deliveries-entry/README.md)
 
 - [表格分页与工具阅读反馈修复证据](2026-12-04-table-pagination-feedback/README.md)
+
+- [可编辑工作簿导出证据](2026-12-04-spreadsheet-cell-export/README.md)
