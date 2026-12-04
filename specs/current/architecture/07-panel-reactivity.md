@@ -1339,3 +1339,18 @@ accepted and not-accepted rows alongside independent activity and review
 associations. Browser Preview acceptance covers inactive target discovery,
 automatic reveal when a target becomes ready, active evidence hydration, and
 the native WebView mount without persisting UI automation artifacts.
+
+
+Retained artifact table readers select query, sorting-array identity and page
+index through individual Solid memos before constructing immutable TanStack
+inputs. A cache-entry refresh caused by paging therefore preserves unchanged
+filter/sort inputs and the pre-pagination model. The existing native effect
+restores the retained page on mount and resets it for actual source-model changes;
+it does not interpret an unrelated display-field refresh as a new table model.
+Sorting element copies still observe actual nested field changes.
+
+Tool payload readers likewise memoize raw/expanded scalar selections before
+subscribing their reading-restoration effect. Saving a scroll position updates
+the single retained presentation record without retiring and recreating the
+unchanged reader. Shared recent-entry retention and existing API/source ownership
+remain the only authorities; no separate reading-state registry is introduced.

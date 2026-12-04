@@ -37,12 +37,15 @@ type TableArtifactProps = {
 
 export function TableArtifact(props: TableArtifactProps) {
   const display = () => conversationArtifactDisplayState(props.stateKey)
-  const filter = () => display()?.query ?? ""
+  const filter = createMemo(() => display()?.query ?? "")
   const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
-  // Copy the retained store values into immutable library inputs. Reconcile can
-  // update a proxy in place, while TanStack memoizes by array/object identity.
-  const sorting = createMemo<SortingState>(() => (display()?.tableSorting ?? []).map(({ id, desc }) => ({ id, desc })))
-  const pagination = createMemo<PaginationState>(() => ({ pageIndex: display()?.tablePageIndex ?? 0, pageSize: 50 }))
+  // Select retained fields before projecting immutable library inputs. Updating
+  // the page also refreshes this cache entry; it must preserve the identities of
+  // unchanged sorting and filtering inputs consumed by the pre-pagination model.
+  const retainedSorting = createMemo(() => display()?.tableSorting)
+  const pageIndex = createMemo(() => display()?.tablePageIndex ?? 0)
+  const sorting = createMemo<SortingState>(() => (retainedSorting() ?? []).map(({ id, desc }) => ({ id, desc })))
+  const pagination = createMemo<PaginationState>(() => ({ pageIndex: pageIndex(), pageSize: 50 }))
   const presentation = createMemo(() =>
     createArtifactTablePresentation(localeTag(), {
       yes: t("artifact.table.yes"),

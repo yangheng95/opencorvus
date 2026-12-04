@@ -2468,3 +2468,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [阅读缓存更新次序与有界保留](2026-12-04-cache-update-retention/README.md)
 
 - [Work交付物独立入口与任务验收区分证据](2026-12-04-work-deliveries-entry/README.md)
+
+- [表格分页与工具阅读反馈修复证据](2026-12-04-table-pagination-feedback/README.md)

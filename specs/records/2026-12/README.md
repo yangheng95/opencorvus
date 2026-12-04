@@ -129,3 +129,5 @@
 - [阅读缓存更新次序与有界保留](2026-12-04-cache-update-retention.md)
 
 - [Work交付入口与任务成果面板调查](2026-12-04-work-deliveries-entry.md)
+
+- [表格排序呈现与分页反馈循环调查](2026-12-04-table-pagination-feedback.md)

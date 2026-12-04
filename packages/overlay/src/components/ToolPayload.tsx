@@ -71,8 +71,8 @@ export function ToolPayload(props: {
   collapsed?: boolean
 }) {
   const id = createUniqueId()
-  const raw = () => toolPayloadDisplayState(props.stateKey)?.raw ?? false
-  const expanded = () => toolPayloadDisplayState(props.stateKey)?.expanded ?? false
+  const raw = createMemo(() => toolPayloadDisplayState(props.stateKey)?.raw ?? false)
+  const expanded = createMemo(() => toolPayloadDisplayState(props.stateKey)?.expanded ?? false)
   const contentVisible = () => !props.collapsed || expanded()
   const [content, setContent] = createSignal<HTMLDivElement>()
   createEffect(on([content, () => props.stateKey, raw, expanded, () => props.live], ([element, stateKey, raw, expanded, live]) => {
