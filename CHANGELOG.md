@@ -38,11 +38,12 @@
 - 更新浏览器自动化运行时与原生 Office 验收浏览器，纳入 macOS 系统字体打印修复，保留工作簿 PDF 的中文书签和对应页面。
 - 重复精确加载已可直接使用的通用工具时复用同一永久定义，避免误报扩展预算超限。
 - 工作簿检查提供原始 1900/1904 日期系统，避免将日期序号误读后写入新报表；保留原数值、编号和空白。
+- 切换对话后返回演示文稿时，恢复页码、分步显示、备注开关及备注阅读位置，并按发布内容与服务身份隔离。
 
 #### 升级影响与已知限制
 
 - 数据库保持版本 15，既有自动迁移继续保留用户数据；本版不要求清库。升级后刷新旧页面，混用旧版与新版编辑未单独验收。
-- 代码和工作簿草稿属于有界内存阅读状态，不保证跨应用重启恢复；不可变历史发布内容保持不变。
+- 代码与工作簿草稿、演示文稿阅读位置属于有界内存状态，不保证刷新或跨应用重启恢复；不可变历史发布内容保持不变。
 - 蜡烛图每个时间只能表示一个区间；同时间的独立观测应使用表格，不自动合并或改写时间。
 - 原件解码不猜测字符集；ZIP 仍受 64 MiB、2000 成员及单成员 4 MiB 预算约束。
 - Office 仍限于声明的新建与检查范围，不保证完整客户端或像素一致；1904 日期系统原件可检查，预览验证返回明确的不支持错误，新建报表使用 1900 系统。预览取决于实际浏览器，旧版 Chromium 可能需要升级以包含 macOS 字体修复。部分 Linux 系统字体生成的 PDF 文本提取仍可能缺字，不保证全部内容可完整复制或搜索。macOS 安装包继续临时签名，尚未经过 Apple 公证。
@@ -80,11 +81,12 @@
 - Update the browser automation runtime and native Office qualification browser with the macOS system-font printing fix, preserving workbook PDF bookmark text and target pages.
 - Reuse the same permanent definition when an already available routine tool is revealed again, avoiding an incorrect extension-budget error.
 - Expose the original 1900/1904 workbook date system during inspection so date serials are interpreted correctly in new reports, preserving source values, identifiers and empty cells.
+- Restore slide and fragment positions, speaker-note visibility and note-reading position when returning from another conversation, scoped to the published artifact and service identity.
 
 #### Upgrade impact and known limitations
 
 - Database version remains 15, with existing automatic migrations preserving user data. No database reset is required. Refresh old pages after upgrading; editing with mixed versions has not been separately qualified.
-- Code and workbook drafts use bounded in-memory reading state and do not promise recovery across application restarts. Immutable historical publications remain unchanged.
+- Code and workbook drafts and presentation reading positions use bounded in-memory state, without recovery guarantees across refreshes or application restarts. Immutable historical publications remain unchanged.
 - Each candlestick time represents one interval. Use a table for distinct observations sharing a time; timestamps and intervals are not silently merged or rewritten.
 - Original decoding does not guess charsets. ZIP limits remain 64 MiB, 2,000 entries and 4 MiB per member.
 - Office remains limited to its declared authoring and inspection profiles, without full client or pixel-compatibility guarantees. Sources using the 1904 date system remain inspectable; preview validation returns an explicit unsupported error, and newly authored reports use the 1900 system. Previews use the actual browser; older Chromium versions may need an update for the macOS font fix. PDF text extraction with some Linux system fonts can still lose characters; complete copying and search are not guaranteed. macOS installers remain ad-hoc signed and have not been notarized by Apple.

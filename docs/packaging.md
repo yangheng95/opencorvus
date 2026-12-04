@@ -215,8 +215,10 @@ and per-entry errors in an archive report. The uploader reads only these regular
 or archive failure remains a failed step; its report and any partial archive
 are still uploaded, without changing the original runtime tree or claiming
 complete evidence. The archive writer has one shared five-minute limit.
-Each platform's unit job also uploads the real archive-checker output, including
-the Windows permission-error contract, as `ci-evidence-archive-<platform>-<attempt>`.
+Each platform's unit job also uploads the real archive-checker output as
+`ci-evidence-archive-<platform>-<attempt>`. Windows records its actual directory
+read result alongside either the complete retained files or the explicit read
+error and readable sibling evidence; an ACL command alone does not prove denial.
 
 Intel macOS preflight uses the same native producer and can save its normal Rust
 dependency cache from the default branch. Canonical Intel publication restores

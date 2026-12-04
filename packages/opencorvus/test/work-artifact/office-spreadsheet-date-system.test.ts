@@ -6,6 +6,11 @@ import { AttachmentStore } from "../../src/storage/attachment-store"
 import { authorOfficeArtifact, inspectOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
 import { WorkArtifactRuntimeError } from "../../src/work-artifact/presentation"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-runtime"
+import { prepareNativeOfficeBrowser } from "../fixture/office-native-browser"
+
+await prepareWorkArtifactRuntime()
+await prepareNativeOfficeBrowser(process.env.OPENCORVUS_TEST_PROCESS_ROOT!)
 
 afterAll(resetMemoryDatabase)
 

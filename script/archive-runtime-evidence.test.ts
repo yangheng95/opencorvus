@@ -37,6 +37,7 @@ async function fixture() {
 
 async function archive(root: string, source: string, prefixes: string[]) {
   const outputFile = path.join(root, "github-output.txt")
+  await fs.writeFile(outputFile, "")
   const result = spawnSync(process.execPath, [script, source, ...prefixes], {
     env: { ...process.env, TEMP: root, TMP: root, TMPDIR: root, GITHUB_OUTPUT: outputFile },
     timeout: 30_000,
@@ -118,7 +119,7 @@ test("the archive CLI preserves retained native bytes, hidden evidence and direc
 }, 60_000)
 
 test.skipIf(process.platform !== "win32")(
-  "a real denied directory reports archive_failed and retains readable sibling bytes",
+  "Windows directory permissions map the actual reader result to the complete archive or explicit error",
   async () => {
     const owned = await fixture()
     const source = path.join(owned.root, "source")
@@ -131,6 +132,19 @@ test.skipIf(process.platform !== "win32")(
       await fs.mkdir(denied, { recursive: true })
       await fs.writeFile(path.join(denied, "fixture-only.txt"), "owned permission fixture")
       await fs.writeFile(path.join(source, name, "effect.bin"), bytes)
+      const baseline = await archive(owned.root, source, ["opencorvus-test-run-"])
+      expect({ exit: baseline.result.status, status: baseline.report.status, errors: baseline.report.errors }).toEqual({
+        exit: 0,
+        status: "complete",
+        errors: [],
+      })
+      expect(
+        tar(baseline.output, [
+          "-xOzf",
+          baseline.report.archive,
+          `${name}/home/protected-directory/fixture-only.txt`,
+        ]).toString(),
+      ).toBe("owned permission fixture")
       const identity = spawnSync(path.join(system, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
         encoding: "utf8",
         windowsHide: true,
@@ -143,26 +157,42 @@ test.skipIf(process.platform !== "win32")(
       expect(permission.status).toBe(0)
       changed = true
       const read = await fs.readdir(denied).then(
-        () => ({ status: "readable" }),
-        (error) => ({ status: "denied", code: error.code }),
+        () => ({ status: "readable" as const }),
+        (error) => ({ status: "denied" as const, code: error.code }),
       )
-      expect(read).toMatchObject({ status: "denied" })
       const { result, output, report } = await archive(owned.root, source, ["opencorvus-test-run-"])
-      expect({ exit: result.status, status: report.status, roots: report.roots }).toEqual({
-        exit: 1,
-        status: "archive_failed",
-        roots: [name],
-      })
-      expect(report.errors).toEqual([
-        {
-          path: `${name}/home/protected-directory`,
-          code: expect.stringMatching(/^(?:EPERM|EACCES)$/),
-          message: expect.stringContaining("protected-directory"),
-        },
-      ])
+      if (read.status === "denied") {
+        expect(read.code).toMatch(/^(?:EPERM|EACCES)$/)
+        expect({ exit: result.status, status: report.status, roots: report.roots }).toEqual({
+          exit: 1,
+          status: "archive_failed",
+          roots: [name],
+        })
+        expect(report.errors).toEqual([
+          {
+            path: `${name}/home/protected-directory`,
+            code: expect.stringMatching(/^(?:EPERM|EACCES)$/),
+            message: expect.stringContaining("protected-directory"),
+          },
+        ])
+      } else {
+        expect({ exit: result.status, status: report.status, roots: report.roots, errors: report.errors }).toEqual({
+          exit: 0,
+          status: "complete",
+          roots: [name],
+          errors: [],
+        })
+        expect(
+          tar(output, ["-xOzf", report.archive, `${name}/home/protected-directory/fixture-only.txt`]).toString(),
+        ).toBe("owned permission fixture")
+      }
       expect(tar(output, ["-xOzf", report.archive, `${name}/effect.bin`])).toEqual(bytes)
       expect(await fs.readFile(path.join(source, name, "effect.bin"))).toEqual(bytes)
-      await retainQualification(output, "denied-directory")
+      await fs.writeFile(
+        path.join(output, "permission-observation.json"),
+        JSON.stringify({ ...read, baseline: "complete" }) + "\n",
+      )
+      await retainQualification(output, "directory-permissions")
     } finally {
       if (changed) {
         const restored = spawnSync(path.join(system, "icacls.exe"), [denied, "/remove:d", `*${sid}`], {

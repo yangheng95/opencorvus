@@ -25,3 +25,4 @@
 - [永久工具真实重复加载修复](permanent-reveal-qualification.json)：真实Owner原32291/8058超限复现、两个Provider格式各39工具的持久收据与重建通过，七文件78项240断言及后端类型检查通过；新来源完整三平台仍待结算。
 - [永久工具修复三平台原生定向资格](permanent-reveal-native-qualification.json)：e451同源47229652334三宿主原七文件全0，实际两个Provider格式的39工具初始投影、精确重复加载和持久重建通过；不替代完整867套件。
 - [Windows诊断归档与真实权限合同修复](archive-retention-qualification.json)：旧原生EPERM上传失败、被真实Windows工具否定的首方案、唯一流式writer、46项289断言及系统PATH下实际ACL/step输出交付；GitHub三平台实际上传仍待新来源CI。
+- [原生CI夹具的当前实际资格](ci-native-fixtures-qualification.json)：修正Windows权限命令与实际读取事实混同，并补齐日期checker自己的固定Office/Chromium前置；本机46项292断言、原生三文件5项987断言及类型检查通过，新准确来源冷主机资格仍待三平台CI。

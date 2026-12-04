@@ -1,0 +1,195 @@
+{
+  "before": {
+    "source": "6805f6f86caa5d7832aef5d477eb1a4058e43873",
+    "windows": {
+      "runID": 47239300244,
+      "jobID": 144728492741,
+      "passed": 1,
+      "failed": 1,
+      "assertions": 15,
+      "failure": "New checker assumed successful ICACLS RD configuration guaranteed readdir denial; actual CI reader returned readable before archive invocation. Underlying token/DACL cause is unknown. Backend suite had not started."
+    },
+    "office": {
+      "runID": 47239323521,
+      "linuxJobID": 144729791304,
+      "macosJobID": 144729791328,
+      "failedFile": "test/work-artifact/office-spreadsheet-date-system.test.ts",
+      "failedCasesPerHost": 2,
+      "error": "OfficeCLI source runtime unavailable",
+      "originalOfficeAssertionsPassedPerHost": 967,
+      "cause": "The new checker used default source dependencies without preparing its own pinned source runtime; the original isolated native wrapper only prepared its own package and process environment."
+    }
+  },
+  "repairs": {
+    "windows": "Qualify explicit archive outputs against independently observed real directory readability. Keep strict typed errors when denied and exact complete source contents when readable; retain the observation with its archive. Production writer unchanged.",
+    "office": "Always call the existing source runtime producer before native date checks. Extract the existing pinned Chromium preparation into one shared backend document fixture; the original native wrapper uses that same fixture. Product runtime resolver, adapter, dates and limits unchanged."
+  },
+  "checks": [
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "test",
+        "./script/ci-scope.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/install-ubuntu-packages.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./script/archive-runtime-evidence.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 7.945,
+      "log": "archive-reader-contracts-final.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--moduleResolution",
+        "bundler",
+        "--module",
+        "ESNext",
+        "--target",
+        "ES2022",
+        "--esModuleInterop",
+        "--skipLibCheck",
+        "--typeRoots",
+        "./packages/opencorvus/node_modules/@types,./node_modules/@types",
+        "--types",
+        "bun",
+        "script/archive-runtime-evidence.ts",
+        "script/archive-runtime-evidence.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.781,
+      "log": "archive-reader-types-final.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 5.486,
+      "log": "archive-reader-docs.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "test",
+        "--",
+        "test/work-artifact/office-spreadsheet-date-system.test.ts",
+        "test/work-artifact/source-runtime.test.ts",
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 397.331,
+      "log": "office-source-preparation.log"
+    },
+    {
+      "command": [
+        "bun (pinned 1.4.0)",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 60.44,
+      "log": "office-source-types.log"
+    }
+  ],
+  "results": {
+    "archiveContracts": {
+      "passed": 46,
+      "platformSkips": 1,
+      "assertions": 292
+    },
+    "actualWindowsStepOutput": {
+      "exitCode": 0,
+      "elapsedSeconds": 5.027,
+      "actualArchiveReader": "Windows System32 tar.exe",
+      "PATHModified": false,
+      "stepOutputLines": 2,
+      "actualDirectoryRead": {
+        "status": "denied",
+        "code": "EPERM",
+        "baseline": "complete"
+      },
+      "retainedReports": [
+        {
+          "status": "complete",
+          "roots": [
+            "opencorvus-first-run-cedar",
+            "work-artifact-cedar"
+          ],
+          "archiveBytes": 406,
+          "writer": "archiver",
+          "errors": []
+        },
+        {
+          "status": "archive_failed",
+          "roots": [
+            "opencorvus-test-run-cedar"
+          ],
+          "archiveBytes": 200,
+          "writer": "archiver",
+          "errors": [
+            {
+              "path": "opencorvus-test-run-cedar/home/protected-directory",
+              "code": "EPERM"
+            }
+          ]
+        }
+      ]
+    },
+    "officeFiles": [
+      {
+        "file": "test/work-artifact/office-spreadsheet-date-system.test.ts",
+        "exitCode": 0,
+        "seconds": 123.14
+      },
+      {
+        "file": "test/work-artifact/source-runtime.test.ts",
+        "exitCode": 0,
+        "seconds": 4.4
+      },
+      {
+        "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+        "exitCode": 0,
+        "seconds": 268.75
+      }
+    ],
+    "officePassed": 5,
+    "officeProfileSkips": 1,
+    "officeAssertions": 987,
+    "actualRenderer": [
+      {
+        "platform": "win32",
+        "arch": "x64",
+        "renderer": {
+          "id": "officecli-html-browser@1",
+          "version": "159.0.8154.6; xlsx-layout@5",
+          "playwright_version": "1.65.2",
+          "node_version": "25.7.0"
+        },
+        "outlineTitles": [
+          "跨表汇总",
+          "工时汇总",
+          "类型",
+          "金额",
+          "原生汇总",
+          "分类汇总",
+          "原文匹配",
+          "类型 状'态"
+        ]
+      }
+    ],
+    "backendTypecheckExitCode": 0
+  },
+  "scope": "Local real filesystem/ACL and document/native runtime contracts with exact byte, error and PDF-outline checks. Local source cache may already be prepared; the newer exact-source complete and selected three-host CI must still prove clean-host readiness and uploaded observation artifacts. No application UI automation, user-window operation, external model call or production data migration."
+}
