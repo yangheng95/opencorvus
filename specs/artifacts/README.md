@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [0.1.61 发布证据](2026-12-05-release-0.1.61/README.md)
+
 - [0.1.60 完整 CI 与发布证据](2026-12-04-release-0.1.60/README.md)
 
 - [0.1.59 发布证据](2026-12-03-release-0.1.59/README.md)

@@ -4,6 +4,102 @@
 
 ## 未发布
 
+## 0.1.61 - 2026-12-05
+
+### zh-CN
+
+#### 新增
+
+- 工具面板提供独立的「交付物」入口，集中打开当前会话和 Task 已发布的文件与交互作品，并区分任务验收内容。
+- 网络图可查看所选节点与边的完整身份、属性、方向和权重，支持上一个/下一个匹配节点、Enter/Shift+Enter 导航及清除选择。
+- 目录树支持方向键、Home/End、Enter/空格导航和展开；长名称、说明及属性在原节点内完整换行阅读。
+- 文档作品提供章节目录，复用文件编辑器的真实标题导航；缺失章节保留明确提示。
+- 地图与蜡烛图提供显式的完整数据取景按钮，调整原生视图后可恢复全范围。
+- 独立表格可一键清除搜索与排序并回到第一页，恢复完整原始视图。
+
+#### 调整
+
+- 切换工作后返回时间线、蜡烛图、地图、3D 模型和网络图时恢复其当前阅读视图；状态按服务身份和发布内容隔离。
+- 代码与差异两侧保留各自的搜索选项，终端与网络图保留查询内容；目录树和网络图使用统一 Unicode 搜索折叠，原数据保持原文。
+- ZIP 成员搜索支持空格分隔的多个词，成员路径需同时匹配全部词；英文文件/文件夹计数和只读原文预览标识更清楚。
+- Windows 进程依赖遵循明确的单程序名或路径加独立参数合同；把程序和参数合成一个 command 字符串会返回 ENOENT，应拆为程序与参数列表。
+
+#### 修复
+
+- Task 稀疏历史按连续已覆盖尾部推进分页游标，保留受保护主消息时仍能读取中间历史；补载消息后同步恢复对应交付物。
+- 输入获得持久接纳回执后及时释放输入框，工作继续执行时可发送后续消息，并保留较新草稿与原有作用域隔离。
+- 接近对话底部的历史定位在真实可达滚动边界完成，避免等待超出页面高度的位置而阻塞后续滚动。
+- Agent 活动摘要先解析完整 Markdown 再限制显示长度，避免在截断的链接或标记中产生误导内容。
+- Write、Edit 和 ApplyPatch 的真实工具结果返回格式化前后差异，说明实际提交到磁盘的内容；已记录的文件修改显示来源与不完整原因。
+- 延迟加载的工具证据完整读取后才合并文件修改；长来源说明旁仍保留文件身份，并提示较早未加载消息可能包含更多修改。
+- 仪表盘保留极小数值的有效数字，筛选项明确区分数字、文本、布尔值、空值与空文本。
+- 工作簿导出按真实单元格类型保留布尔值，读取原生富文本值时保留有效换行；子编辑器消费 Alt 组合键后不再误激活菜单。
+- 表格翻页保持未变的筛选与排序输入身份，工具正文展开状态随真实更新刷新，避免错误复位或显示过期内容。
+- 时间线隐藏时保留原生测量，溢出的分组可滚动浏览，Ctrl 加滚轮继续控制时间缩放。
+- 网络图在原生投影中隔离节点与边的内部身份，保留原始 ID 和端点；修复同名节点/边相互混淆。
+- 新发布的蜡烛图对超出可表示日期范围的时间返回原始行号、时间与上限；历史原件在作品内解释错误并继续提供完整下载，其它作品保持可读。
+- 修复 Vega-Lite 图例选择带显式 clear 设置时的编译和清除行为；嵌套作品展开时，Escape 先关闭作品工作区再关闭所属对话框。
+- CSV/TSV 文本排序按符号、数量级和有效数字精确比较，支持超出有限十进制库指数范围的科学计数法，保留原字符串、零和等值项的稳定次序。
+- Notebook 导出的图片输出使用可显示的 Markdown 图片引用，并保留同目录原件资源。
+- cross-spawn 更新至 7.1.1，修复 Windows 命令参数解释漏洞；minimatch 更新至 11.0.10，修复共享匹配缓存的选项原型处理漏洞。
+- 完整 Windows 测试采用独立的四小时预算；MCP 测试回执原子发布，调度测试使用真实已保存到期时间，流式重试测试只缩短故意停顿尝试的期限。
+
+#### 升级影响与已知限制
+
+- 数据库仍为版本 15，既有自动迁移保留用户数据；升级后刷新旧页面，旧版与新版混合编辑未单独验收。
+- 阅读视图、搜索选项和编辑草稿属于有界内存状态，不保证页面刷新或跨应用重启恢复。
+- 蜡烛图仍要求每个时间一个区间，时间为正整数 Unix 秒且不超过 8640000000000；历史超界数据保留原件，不猜测单位或替换数值。
+- 原件解码按声明字符集处理；ZIP 保持 64 MiB、2000 成员和单成员 4 MiB 预算。
+- Office 保持声明的新建与检查范围；1904 日期系统可检查但预览不支持，新建报表使用 1900 系统。部分 Linux 字体生成 PDF 后仍可能丢失可提取文字；macOS 安装包为临时签名，尚未经过 Apple 公证。
+- 旧剪贴板值异常和桌面健康探测超时的具体根因仍未确定；本版工作簿复制修复不代表这些历史问题已全部解决。
+
+### en-US
+
+#### Added
+
+- Open published files and interactive artifacts from a dedicated Deliverables entry in the tools panel, separate from Task acceptance criteria.
+- Inspect selected network nodes and edges with their complete identities, properties, direction and weight. Navigate matching nodes with previous/next controls or Enter/Shift+Enter, and clear selections explicitly.
+- Navigate and expand trees with arrow keys, Home/End and Enter/Space. Read complete long labels, descriptions and properties within their original nodes.
+- Document artifacts offer a section outline using the same real heading navigation as the file editor, with explicit feedback for missing sections.
+- Maps and candlestick charts provide explicit controls to fit all authored data after native view changes.
+- Reset a standalone table's search, sorting and page in one action to restore its original view.
+
+#### Changed
+
+- Restore the current reading view when returning to timelines, candlesticks, maps, 3D models and networks, scoped to the service authority and published content.
+- Retain independent code and diff-side search options, plus terminal and network queries. Trees and networks share Unicode search folding while preserving the original data.
+- Search ZIP member paths using space-separated terms that must all match. Clarify English file/folder counts and identify read-only original-text previews.
+- Windows process dependencies require a single program name or path with separate arguments. A combined command string returns ENOENT; split it into the program and argument list.
+
+#### Fixed
+
+- Advance sparse Task-history cursors from the continuously covered suffix, keeping gaps reachable alongside protected primary messages. Restore associated deliverables after loading older messages.
+- Release the composer after durable input acceptance so follow-up messages remain available while work continues, preserving newer drafts and their original scope.
+- Settle history navigation at the page's actual reachable scroll limit instead of waiting for a position beyond its height.
+- Parse complete Markdown before bounding Agent activity previews, avoiding misleading fragments of links or formatting.
+- Return formatter changes in actual Write, Edit and ApplyPatch results so the committed disk content is visible. Recorded file changes show their source and incomplete-evidence reason.
+- Compose file changes after deferred tool evidence has fully loaded. Keep filenames readable beside long details and explain that unloaded older messages may contain more changes.
+- Preserve significant digits for tiny dashboard values and distinguish numeric, text, Boolean, null and empty-text filter choices.
+- Export workbook Booleans using their real cell type and preserve meaningful line breaks from native rich text. An Alt chord consumed by a child editor no longer activates the menu accidentally.
+- Keep unchanged table-filter and sorting inputs stable during pagination, and update expanded tool content from the current state.
+- Preserve timeline measurements while hidden, allow browsing overflowing groups, and retain Ctrl-wheel time zoom.
+- Give network nodes and edges separate native identities while retaining original IDs and endpoints, correcting collisions between equally named elements.
+- Report unsupported candlestick dates with the original row, timestamp and supported maximum during publication. Historical originals display a local explanation and retain complete downloads without obscuring other artifacts.
+- Correct Vega-Lite legend compilation and clearing with explicit clear settings. Escape dismisses an expanded artifact workspace before its enclosing dialog.
+- Compare CSV/TSV numeric text by sign, magnitude and significant digits, including exponents beyond finite decimal-library ranges, while retaining original strings, zero and stable equal-value order.
+- Export Notebook image outputs as visible Markdown image references with their original companion resources.
+- Update cross-spawn to 7.1.1 for the Windows command-argument vulnerability and minimatch to 11.0.10 for shared matcher-cache option prototype handling.
+- Give complete Windows tests a separate four-hour budget. Publish MCP test receipts atomically, drive scheduler checks from persisted due times, and shorten stream-retry deadlines only for deliberately stalled attempts.
+
+#### Upgrade impact and known limitations
+
+- The database remains at version 15 with data-preserving automatic migrations. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- Reading views, search options and editing drafts use bounded in-memory state; restoration after a page refresh or application restart is not guaranteed.
+- Candlesticks still require one interval per positive integer Unix-second timestamp, up to 8640000000000. Historical out-of-range data retains its original source without guessing units or replacing values.
+- Decode originals using their declared charset. ZIP limits remain 64 MiB, 2000 members and 4 MiB per member.
+- Office support remains within its declared authoring and inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Some Linux font output may still lose extractable PDF text. macOS installers use ad-hoc signatures and are not Apple-notarized.
+- The causes of older clipboard-value anomalies and desktop health-probe timeouts remain undetermined; workbook-copy fixes do not establish that all such historical issues are resolved.
+
 ## 0.1.60 - 2026-12-04
 
 ### zh-CN

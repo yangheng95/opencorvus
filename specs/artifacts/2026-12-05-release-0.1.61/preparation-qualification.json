@@ -1,0 +1,345 @@
+{
+  "verifiedAt": "2026-12-05T14:03:55.601983+00:00",
+  "version": "0.1.61",
+  "reviewedBase": "379cb98ebe06f55b4128ecb3d2890da66a84d321",
+  "scope": "Local preparation contract and original CI audit evidence. Final exact-source full CI and native publication are still pending.",
+  "originalCIAudit": {
+    "runID": 47526057288,
+    "source": "379cb98ebe06f55b4128ecb3d2890da66a84d321",
+    "jobID": 145693155753,
+    "conclusion": "failure",
+    "advisories": [
+      "GHSA-w3gc-668g-rf8f",
+      "GHSA-3924-r96c-gp9w"
+    ]
+  },
+  "originalLocalAudit": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "audit"
+    ],
+    "cwd": ".",
+    "exitCode": 1,
+    "elapsedSeconds": 0.76,
+    "log": "audit-before.log",
+    "passed": 0,
+    "failed": 0,
+    "assertions": 0
+  },
+  "dependencyFix": {
+    "cross-spawn": "7.1.0 -> 7.1.1",
+    "minimatch": "11.0.8 -> 11.0.10",
+    "references": [
+      "https://github.com/advisories/GHSA-w3gc-668g-rf8f",
+      "https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.1",
+      "https://github.com/advisories/GHSA-3924-r96c-gp9w"
+    ],
+    "positiveContracts": "The actual installed SDK cross-spawn executes a real Node argument vector and returns typed ENOENT for a compound program name. The actual shared minimatch cache selects exact default and explicitly case-folded filename sets after an untrusted option object. Existing real MCP, archive, glob and transport contracts passed.",
+    "authority": "Existing root overrides, backend direct dependency and official Bun lock; only these two resolved package records changed."
+  },
+  "authoredNotesAndGraph": {
+    "verifiedAt": "2026-12-05T13:59:05.007Z",
+    "version": "0.1.61",
+    "date": "2026-12-05",
+    "historicalVersionsPreserved": 96,
+    "totalVersions": 97,
+    "categories": {
+      "zh-CN": [
+        6,
+        4,
+        17,
+        6
+      ],
+      "en-US": [
+        6,
+        4,
+        17,
+        6
+      ]
+    },
+    "resolvedPackageCount": 2121,
+    "changedPackages": [
+      "cross-spawn",
+      "minimatch"
+    ],
+    "actualResolved": [
+      "cross-spawn@7.1.1",
+      "minimatch@11.0.10"
+    ],
+    "scope": "Exact authored history preservation and locked installed graph; no mutable-source digest gate."
+  },
+  "checks": [
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "install",
+        "--ignore-scripts",
+        "--no-progress"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 2.937,
+      "log": "dependency-install.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--no-progress"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.6,
+      "log": "dependency-frozen.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.541,
+      "log": "audit-fixed.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/dependency-pattern-socket.test.ts",
+        "test/dependency-patch-contract.test.ts",
+        "test/mcp/tool-cancellation-projection.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 19.406,
+      "log": "dependency-contracts-final.log",
+      "passed": 18,
+      "failed": 0,
+      "assertions": 44
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/conversation-history-window.test.ts",
+        "test/file-formatting.test.ts",
+        "test/interactive-artifact-candlestick-time.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 71.26,
+      "log": "backend-feature-contracts.log",
+      "passed": 21,
+      "failed": 0,
+      "assertions": 61
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "test/contract.test.ts"
+      ],
+      "cwd": "packages\\transport-protocol",
+      "exitCode": 0,
+      "elapsedSeconds": 0.21,
+      "log": "transport-contracts.log",
+      "passed": 34,
+      "failed": 0,
+      "assertions": 1179
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "test/candlestick-series.test.ts"
+      ],
+      "cwd": "packages\\util",
+      "exitCode": 0,
+      "elapsedSeconds": 0.043,
+      "log": "util-candlestick-contract.log",
+      "passed": 10,
+      "failed": 0,
+      "assertions": 10
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test:unit",
+        "test/artifact-export.test.ts",
+        "test/artifact-network.test.ts",
+        "test/artifact-spreadsheet-export.test.ts",
+        "test/artifact-tree.test.ts",
+        "test/code-search-retention.test.ts",
+        "test/conversation-ui-retention.test.ts",
+        "test/delimited-text-table.test.ts",
+        "test/diff-search-retention.test.ts",
+        "test/recorded-tool-comparison.test.ts",
+        "test/tool-update-composition.test.ts",
+        "test/vega-legend-compiler.test.ts",
+        "test/zip-archive.test.ts"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 10.08,
+      "log": "overlay-data-contracts.log",
+      "passed": 182,
+      "failed": 0,
+      "assertions": 410
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 52.314,
+      "log": "backend-types.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 16.537,
+      "log": "overlay-types.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:i18n"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 0.111,
+      "log": "overlay-i18n.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.062,
+      "log": "version-check.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/check-release-notes.ts",
+        "0.1.61"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.052,
+      "log": "notes-check.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.606,
+      "log": "docs-check.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.116,
+      "log": "architecture-check.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:package-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.19,
+      "log": "topology-check.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    },
+    {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.61/check-preparation.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.122,
+      "log": "preparation-contract.log",
+      "passed": 0,
+      "failed": 0,
+      "assertions": 0
+    }
+  ],
+  "summary": {
+    "passed": 265,
+    "failed": 0,
+    "assertions": 1704
+  },
+  "sourceReview": {
+    "baseRelease": "v0.1.60",
+    "schemaVersion": 15,
+    "changes": "History pagination/hydration, durable composer acceptance, file-format result evidence, Markdown projection, source-aware file summaries, reader memory and native controls, typed and extreme-number exports, graph identity/search, legend compiler and timeline patches, packaged notes/localization.",
+    "history": "All 96 earlier authored entries preserve their complete parsed values; new bilingual categories each contain 6 added, 4 changed, 17 fixed and 6 upgrade/limitation entries.",
+    "visualBoundary": "Prior authors supplied real desktop tasks/screenshots with scoped evidence; these local pure-data/type checks do not establish new UI visual or external-provider end-to-end acceptance. No UI automation or real model request was introduced by this release preparation.",
+    "parallelWork": "Uncommitted timeline UI/service/test/localization and architecture changes are excluded from the release commit; original user deletions and unrelated index edits remain intact."
+  },
+  "probeCorrection": "An initial root-level minimatch resolve was outside that package authority and returned MODULE_NOT_FOUND. Consumer checks resolve through the actual backend or SDK package; no production dependency was added to satisfy the probe.",
+  "publication": "No v0.1.61 tag/draft exists in the complete GraphQL inventory; all 36 existing releases are retained. Canonical native workflow and exact paired website must still finish within its original 60-minute deadline."
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "version": "0.1.60",
+  "version": "0.1.61",
   "name": "opencorvus",
   "type": "module",
   "license": "MIT",
@@ -133,7 +133,7 @@
     "koffi": "3.3.2",
     "luxon": "catalog:",
     "mime-types": "3.0.2",
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.10",
     "node-screenshots": "0.2.8",
     "open": "10.1.2",
     "opencode-poe-auth": "0.0.1",

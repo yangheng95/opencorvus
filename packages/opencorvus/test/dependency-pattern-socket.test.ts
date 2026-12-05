@@ -6,6 +6,14 @@ import { fileURLToPath } from "node:url"
 
 const { escape, minimatch } = createRequire(new URL("../package.json", import.meta.url))("minimatch")
 
+test("shared matcher options retain each caller's exact case-sensitive and explicit case-folded selections", () => {
+  const pattern = "release-cache-options.txt"
+  const candidates = [pattern, pattern.toUpperCase()]
+  minimatch(candidates[1], pattern, JSON.parse('{"__proto__":{"nocase":true}}'))
+  expect(candidates.filter((candidate) => minimatch(candidate, pattern))).toEqual([pattern])
+  expect(candidates.filter((candidate) => minimatch(candidate, pattern, { nocase: true }))).toEqual(candidates)
+})
+
 for (const windowsPathsNoEscape of [false, true]) {
   test(`escaped patterns select their exact literal filenames (Windows escaping: ${windowsPathsNoEscape})`, () => {
     const names = ["!secret.txt", "#notes.md", "x{a,b}"]

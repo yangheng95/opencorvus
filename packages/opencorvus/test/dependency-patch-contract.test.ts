@@ -10,6 +10,15 @@ import { Glob } from "../src/util/glob"
 
 const require = createRequire(import.meta.url)
 
+test("the installed SDK process dependency preserves program arguments and reports compound names as ENOENT", () => {
+  const spawn = createRequire(require.resolve("@modelcontextprotocol/sdk/client/stdio.js"))("cross-spawn")
+  const args = ["中文 path with spaces", "& literal data", '"quoted text"', "%PATH%"]
+  const options = { encoding: "utf8", windowsHide: true, timeout: 10_000 }
+  const result = spawn.sync("node", ["-e", "process.stdout.write(JSON.stringify(process.argv.slice(1)))", ...args], options)
+  expect({ status: result.status, args: JSON.parse(result.stdout) }).toEqual({ status: 0, args })
+  expect(spawn.sync("node --version", [], options).error).toMatchObject({ code: "ENOENT", path: "node --version" })
+})
+
 test("installed archive, retirement and redirect parents preserve their actual outputs", async () => {
   const result = await promisify(execFile)("node", [fileURLToPath(new URL("./fixture/dependency-glob-redirect-contract.mjs", import.meta.url))], { timeout: 15_000 })
   expect(JSON.parse(result.stdout)).toEqual({
