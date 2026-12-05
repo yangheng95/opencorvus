@@ -4194,6 +4194,14 @@ rendering changes and owner disposal retire that navigation; callbacks verify
 their current text and connected owner before revealing. The workbench also checks
 its accepted file and API authority. Source reading positions, external links and
 other static or streamed Markdown owners keep their existing entry points.
+Native Document publications and full Markdown resource Documents expose the
+same localized Contents action in their existing frame header. They consume
+their own accepted Markdown navigation object and share the project Preview's
+bounded outline list, original heading levels and reveal behavior. The outline
+scrolls separately from the remaining document body in inline and expanded views;
+Escape within it returns focus to its own Contents control. Retired navigation
+closes that owner's outline. Existing source fragment reveals and original
+exports retain their current contracts.
 An explicit local Markdown file link with a section fragment opens the file through
 the same workbench admission as other file links. The current file reveal consumes
 the fragment once its Preview owner has rendered, using the same heading sequence

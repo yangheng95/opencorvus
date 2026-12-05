@@ -1,0 +1,95 @@
+# 原生长文档章节阅读与盘点交接
+
+## Recall
+
+用户要求持续独立迭代直到明确停止，不使用子agent或新branch/worktree；现有auth和完整models成对、精确openai/gpt-6.1-sol全流式不限请求已授权。先完整根因/影响及方案spec再改产品，真实桌面交互/截图本人查看、正向非UI测试/真实checker、范围commit、fresh上游普通merge/fullpendingreview/正常push后继续。禁止UI自动化、负向核心测试、无效源码摘要、双源fallback/gate/隐藏消息。保护用户171删除/五dirty索引/两个untracked目录共178状态；索引只stage HEAD加本批append。
+
+上批8846f9100d48d8d07867f67553470771129f4d90已交付Table一键恢复原始视图。正常原push32392→82100d实际0/fullhooks，独立4b9c87确认HEAD/upstream/实际remote一致0/0/index空/用户178保持。116成员5178471原bytes/3729979B证据包已封存；两真实任务43物理Sol流全部200EOF/38逻辑done，各21完整消息。当前原服务/observer/owned616与620页均正常退役、配对副本清除。本批实际复用源是其候选17319/P25556/63757、ses_hJ3y7MvlfYqVtkw6FKzq，唯一冻结92表101文件32612302B/21完整消息/2Git4trace及六原生下载，只读保护，不重开/追加/重冻。
+
+当前完成项：唯一目录组件及原生入口已实现，首候选两行目录的真实视觉失败已修复并全新重验；最终中英阅读、重复/深层/末章、键盘/focus与四下载通过。额外Task在创建前取消，完整资源Document仅代码审计。全部真实服务已自然完成、正常退役与唯一冻结，当前待范围提交/上游同步/正常推送。验证入口及具体证据见末节。
+
+## 调查起点、原要求与资料
+
+本批真实任务是12笔库存盘点记录→Python标准库实际CLI→全量与按仓汇总JSON及中文长交接手册→实际原生Document发布、四原件下载。普通准备输入2321B/12条含前导零与9007199254745999长SKU字符串、中文/CAFÉ-Ω/引号/换行，非私有客户数据。输入预期expected306/actual310/variance4，行差异逐笔和分仓独立计算，未预置模型程序/答案/消息/发表。手册要求主标题、12实际二级章节、两个同名三级“核对 CAFÉ-Ω”、四级SKU原文、Setext补充说明和代码块伪标题；原文和完整下载不得因导航改变。
+
+已读当前DocumentArtifact/ArtifactFrame/TextPart/FileEditorPane及styles messages/workspace、InteractiveArtifactPart/ConversationArtifactInspector/ResourceTextPreview、markdown-section和纯数据9测试、publish-interactive-artifact/schema/guidance、07-panel现Markdown/Artifact合同，以及2026-12-01-markdown-outline-navigation/2026-12-02-document-preview-outline历史。已全仓搜索DocumentArtifact实际两生产调用、所有onNavigationReady/MarkdownNavigation/markdownSectionIndex/markdownSections、目录样式与现双花括号i18n；项目Markdown先前已有真实heading/ordered github-slugger的可选navigation接口和目录，不应另解析Markdown或复制slug状态。原生Document目前只传onRendered用于来源fragment，未申请navigation或提供目录。不能只因代码缺控件直接判用户缺陷，先真实长报告确认可观察摩擦。
+
+本次若证据成立，范围候选为DocumentArtifact唯一共用owner（原生publication及canonical Markdown资源）、现导航primitive及其目录布局。不是普通聊天/Notebook/Presentation全局扩展，不改变项目workbench语义。产品尚未改动，不预先承诺抽公共component；只有两个重复实现确实需要共用时才抽取，且同步删除替代旧路径。无公共后端API/Provider/Tool/prompt/调度/持久格式/schema/迁移变化。若发现调度/恢复/并发/终态异常立即横审全部生产入口和Task/Mission/Session occurrence，不以单任务通过排除。
+
+## 事前验收与根因调查方案
+
+新隔离生产开发/ui，不单启Vite，不复制旧DB。使用上批最终Node构建当前446文件完整UI副本（完成copy join后才启动），分别验证成对Provider可用、目标模型已投影、实际请求精确Sol流式；runtime无活动180秒超时、无总长假超时；本人新Chrome专用页实际一次Send原business-request，保留所有真实participants/Tool/自然终态。
+
+本人baseline展开真实nativeDocument，查看完整长文、末章发现/滚动成本及已有作者fragment行为，四下载实际点击。确认唯一control/data根因及旧路径未根治原因，补充所有调用/公共合同/语言/生命周期/布局/风险和最终方案后才修改。候选必须新独立原任务，不用baseline程序/答案注入；中英原始标题/重复分段/深层/Setext/代码伪标题、鼠标/键盘/Escape/focus、inline/expanded及canonical Markdown资源、原作者fragment/下载都以真实页面截图人工复核；不新增/运行DOM/组件/快照/Playwright等UI测试。
+
+独立非UI checker读原输入真实分组/逐笔差异与JSON明确字段，再次运行实际Python CLI，完整公开Document markdown与实际MD文件全bytes一致；正式read资源HTTP200与四原件对应；原源完整bytes保留。UI验收只靠本人实际交互，不把DOM文本、lint/types/build分数当视觉。只跑聚焦现纯数据slug/文件引用/导出正向契约，按实际改动执行types、Node构建、i18n/CSS/renderer/docs/architecture检查。真实服务原observer正常stop/join→health200→runtime自然drain/join/成对副本退役→唯一全消息/全表/文件/Git/trace冻结→实际源保护→证据白名单扫描→范围提交/普通同步/正常推送/独立复核后下一批。
+
+未知：原生Document在本次长报告中的实际正文可见性、来源身份切换行为与最合适目录区域，需要baseline页面；本批尚无新产品缺陷结论或通过主张。
+
+
+## 基线实测后的根因与完整影响分析（产品修改前）
+
+7537e4原runtime66750/P19008/50771为全新生产开发/ui，本人专用Chrome241808649一次Send；Work ses_hw2vfEKyOXVKi0jwewaO/project prj_hX4KxnZQySr9M0Xzda1N自然6分58秒完成，一个user/一个stop msg_g0VcuSq5S0090HCXBKET，原生Document art_g0VcuSkXd00EM3HVarMl。精确Sol23物理流全部200EOF/21逻辑done，无失败/中断/重试。模型一次apply_patch因期望行上下文与实际文本不符返回真实tool-execution错误，随后实际Read后修正；这是原验证器保护，不据错误标题推定产品故障，也不伪称全部工具成功。三个真实Bash均completed/0。
+
+本人先打开项目当前文件预览，稳定目录显示18真实标题和原h1..h4层次，第二同名“核对 CAFÉ-Ω”实际定位到复核上下文。首次点击后的截图仍为过渡旧正文，保留但只用business-project-contents-stable-baseline-zh.png作成功证据；第二重复项截图business-project-second-duplicate-baseline-zh.png已查看。随后展开实际发表Document，business-native-document-no-contents-baseline-zh.png的固定工具区只有复制/下载/关闭，正文正确但没有章节发现控件。实际向下3屏才到第二重复/最终签收/Setext补充，business-native-document-after-three-scrolls-baseline-zh.png已查看。模型末答声称“可在阅读界面使用章节导航”不构成验收，当前原生界面证据与其自述明确区分。
+
+直接触发：负责人要在长手册的全量核对、第二重复的复核上下文和最终签收之间往返。控制根因：DocumentArtifact唯一StaticTextPart只订阅onRendered来响应已知来源fragment，没有订阅现onNavigationReady或可发现的目录；原唯一实际heading收集器/ordered github-slugger/reveal和生命周期都已成熟，完全不缺渲染数据。旧路径12月1日明确只给项目Markdown Preview目录，普通聊天/Notebook/Presentation/其它静态owner保持既有入口；因此原生Document能力没有随项目预览交付。本批是补齐真实阅读能力，不称内容丢失或当前fragment算法错误。
+
+全仓影响：DocumentArtifact仅InteractiveArtifactPart真实publication和ConversationArtifactInspector的完整text/markdown资源两个生产调用；后者保留sourceRange排除、task_artifact_resource真实来源及原location/revealRevision。普通Work最终Tool原件链接本批实际打开的是ResourceTextPreview只读代码reader，不能将其截图冒称Task canonical Markdown Document目录验收；输入/程序/JSON/MD四原件下载和身份仍分别验证。候选另通过真实Task文件交付触发该第二调用，不伪造task_artifact_resource或复制旧数据库，Task为被测应用生产入口而非Codex委派。
+
+TextPart现navigation在pending/error/文本/回调/owner变化和卸载时发布undefined并使closure失效，完成后收集本owner实际heading/原label/depth，真实reveal重新核对connected/current文本且只解码一次。新入口只消费此唯一现对象，不再解析Markdown、不建slug缓存/全局heading ID/第二状态库。FileEditorPane已有独立accepted file/API authority/preview/reserved保护，提取目录UI必须保持这些调用前检查、源码/预览位置和draft；原fragment一次消费/缺section Feedback保持。source/locale渲染导致navigation退役时关闭本地目录；无远端状态、持久格式/数据库schema/配置/模型工具提示词/权限变化，迁移不适用。
+
+共享UI重复现已被两个明确产品消费者证明：将原FileEditor目录nav/button-list和对应现样式移入一个MarkdownOutline组件及现markdown.css，原FileEditor调用该组件并删除被替代的同一段markup/styles，不保留平行目录实现；各owner继续拥有自己的toggle和有效来源检查，公共组件只展示原sections、深度、原label/空标题现译文、encoded fragment及region Escape事件。不是无关死代码清理或通用controller抽象。两现语言的file_editor.contents/contents_named与artifact.file.outline_untitled已经提供完全相同语义的目录/Contents和名称双花括号插值，不新建翻译源。
+
+## 唯一实施方案与风险（产品修改前）
+
+1. 先保存审查DocumentArtifact、FileEditorPane、workspace.css、markdown.css、messages.css及07-panel六现路径原diff/全bytes，确认新MarkdownOutline.tsx不存在；本批不改TextPart/markdown-section/publication/数据导出。提取原nav为唯一MarkdownOutline，以当前id/name/navigation/onSelect/onClose接入；FileEditor保持原trigger/disabled/aria及accepted source guard，在现onClose恢复自己的trigger焦点。
+2. DocumentArtifact在现ArtifactFrame.headerActions接入当前语言Contents稳定Button与aria-expanded/controls；同组件内局部navigation/open signals和unique id，onNavigationReady只接唯一当前Markdown owner，navigation退役时收起。目录项需当前navigation对象一致才调用现reveal，region Escape停止传播、收起并回本trigger；选中则保持目录供往返且真实heading获得焦点。现props.location/revealRevision的onRendered仍原样。
+3. 原生Document正文外增加flex纵向布局，inline最大高度沿用现520px，目录继续独立最大25vh滚动，正文min-height0/独立overflow保持剩余可读空间；expanded现高度合同转到该layout，不能让目录挤出正文或形成外层双滚动。原段落/表格/下载/作者文字完全保持。只先实现最少样式，再据真实截图修正。
+4. 候选新独立相同12笔任务、一真实Send和自然终态；正向真实checker重复全量/仓库/八差异/完整原字段、实际CLI、18业务Markdown章节与原生Document/落盘全文一致、四原件canonicalHTTP200与本人浏览器下载全bytes。marked章节解析只验用户所要实际生成文档结构，不执行页面DOM或组件测试。
+5. 本人中英native inline/expanded实际目录完整层次、两个同名分别正文、四级SKU/Setext、keyboard Return与region Escape/own焦点、跨来源当前目录；实际项目Preview回归同组件且源码/预览阅读位置原合同保持。再创建本隔离项目的真实Task读取并交付现完整MD文件，实际在Task资源阅读验证第二Document调用与章节fragment及原件下载；不在仓库建立额外branch/worktree，不用子agent。所有视觉结论逐张截图亲自查看，无UI自动化、快照或文字测试。
+6. 现9个纯slug正向/19断言d0b1bd已通过；变更不触碰该数据算法。候选按范围types/Node build/i18n/CSS tokens/renderer/docs/architecture检查。新checker首次096352因Node Windows absolute import不是file URL失败20adde，已用标准pathToFileURL修正并保留原目录qualified-business-initial-checker-failure/原日志；f9b6c1重跑原全链数据checker实际0，JSON12/306/310/+4、三仓98/98/0、102/96/-6、106/116/+10和八完整差异、再次CLI0、18章节及21191B nativeMarkdown全文相等，四下载21191/2321/19813/2261B全bytes准确，不用工具故障掩盖业务未验。
+
+布局/焦点/源退役的风险由上述真实桌面交互验证；不扩展手机/平板、普通聊天或其它renderer。无调度/唤醒/队列异常，本批不改host控制；真实Task如出现相关异常须先横审共享机制，不以Work通过降级。基线649第一次close后的即时inventory仍有过渡条目，第二次真实inventory已无649，二次回执保留；其它用户tab不动。原observer11430/P41552→ad2ce1实际0/2214事件51Tool状态，d3c92c observer join后health200，runtime66750→24a24b实际0/成对副本清除/原auth及models全bytes保持。e4fec2唯一冻结23完整消息/92全表102文件32675323B/2Git4trace，禁止重开/追加/重冻。
+
+
+## 候选启动与Task第二入口的具体执行澄清
+
+候选产品类型19326→f93bf5实际0、Node构建97990→b38be2实际0/1分5秒；i18n/CSS/docs7ea5d5、renderer/architecture ff17e4均0。首次候选copy错误选中了packages/overlay/dist的三个二进制输出，Get-Item已经显示index不存在；该605440000B目录在启动任何runtime前移为owned scratch non-ui-dist-copy-not-used，原错误收据保留，没有作为UI、候选或冻结源使用。读取实际vite.config root=src/outDir=../dist-vite后复制正确目录，原69660→ac10b0实际0/446文件32241795B全bytes一致，完成join后才启动625630 runtime41186/P42700/53420；907481再读取实际服务全部446资源200/完整bytes一致。不能把首次错误copy称为通过。
+
+Task创建当前是正式HTTP/CLI生产入口，Web UI的任务页用于观察与交互，未找到独立手动新建Task表单；不为验收伪造UI控件。已读cli/cmd/task的task create、engine/model CreateTaskInput、task-api creator actor=user和实际/task?init-git=false入口，以及task-runtime-directory/17-code-work-agent-platform的目录合同。已有真实Task交付批次同入口选择dynamic并直接绑定当前project directory。第二入口采用本人授权验收调用该正式API、明确actor用户来源的requestID/productPillar=work/promptProfile=dynamic/source=api/model精确Sol和手册交付原请求；创建前inspect实际已安装dynamic，真实服务生成用户输入/Task occurrence/消息，不写数据库、伪造模型/Tool结果或绕过host流程。
+
+先待本次Work自然结束并读取其真实手册，再创建该Task，不并发读半成品。只让Task读取/正式交付既有MD，不重做盘点程序或修改原件，明确不用子agent。其正式API202接受只是开始，必须等真实持久终态和自然message/Tool/正式Artifact，再在本人候选桌面实际打开Task文件资源、目录及作者fragment；完整原件bytes须与原Work输出一致。该Task为被测产品真实根入口，非Codex子agent委派，不在用户仓库建额外交付分支。候选原source只能在全部Work/Task完成和本人页面复核后正常退役/唯一冻结。
+
+
+## 验收范围收敛：不启动额外Task
+
+49541d真实inspect仅只读，ab3ccc/e48e35确认已安装dynamic定义dynamic-builder与dynamic-generalist（base_role为delegated-worker，描述明确independent Session），不是只用当前单一Work助手的阅读入口。用户明确“不用子agent”优先；本批取消我额外加入的Task验收计划，不创建Task或期望模型通过特殊prompt绕过既有职责，也不修改host流程限制工具以满足测试。create-reader-task.py和task-reader-request.md只是未执行scratch准备文件，尚未写/task或产生Task消息。这不是Task产品故障结论，agent定义数量也不等于实际派生执行证据。
+
+最终本批真实UI交付范围为原生Document publication（inline/expanded）与共享目录原有项目Markdown Preview，两者均本人同一助手操作；完整Markdown资源Document的第二调用仅代码影响审计，不宣称其Task来源/fragment已实际验收。普通Work四Tool原件链接的只读源码身份与下载全bytes仍完整验收。候选Work当前独立自然执行，不追加消息；完成后按这一范围复核、退役、封存和提交推送。前文要求额外Task的扩展计划在创建前由本节明确撤销，不伪称通过。
+
+
+## 首候选真实视觉返修（CSS修改前）
+
+首候选Work已自然5分47秒完成，本人原653页在项目Preview实际目录26项（8笔差异有额外真实三级子节）、第二重复跳转、Return四级SKU标题、目录内Tab/Escape收起回自己873trigger、源码→预览原四级阅读位置均实测和截图查看。末答链接刚进入idle时出现未完成Markdown尾部，下一次真实观察已完整四链接及复跑命令，属于现异步worker逐帧完成的过渡；不把先行AX当终态渲染故障。
+
+原生publication同一shared目录已真实出现，但business-native-inline-contents-zh.png本人看到目录只有两行，虽可独立滚动且正文有余高，却无法有效扫读章节列表。触发为长正文、inline总高520px；控制根因是新Document纵向flex容器中目录继承现flex:0 1 auto，与正文flex:1 1 auto的长内容intrinsic base共同参与收缩，目录被按比例压缩到两行。项目Preview原有父布局下实际25vh目录正常，提取共享nav并未改变其markup、guard或样式数值；新增Native layout未为有界目录保留自身尺寸，造成上下文组合问题。原类型/构建/i18n均过不能证明这一可读性；本次实际截图才揭露，首候选UI明确未通过。
+
+修复只在现messages.css文档布局owner给直接MarkdownOutline子项flex-shrink:0，保留共享列表原25vh最大高度与各级间距；正文现min-height0/flex1/overflow消费剩余空间。不是另一个目录实现、硬编码新高度、JS测量或旁路scroll；不改TextPart/导航/下载/模型行为/API/schema。风险为正文在inline目录展开后减少高度，须本人实际确认至少可连续阅读正文、独立目录滚动及expanded各标题跳转、English/Chinese布局。当前首候选frozen UI/source不覆盖，新最终UI使用candidate-final全新生产服务和同原任务，自然模型结果及本人视觉重验后交付；旧首候选保留原失败截图/文件/消息和正常退役事实，不冒称已通过。
+
+候选生成手册真实主标题为“库存盘点交接手册”，每条差异使用8个额外三级标题，均属于原请求允许的原文（只规定publication标题“12笔库存盘点交接手册”、12二级顺序及两个特定三级/四级/Setext）。先前checker假设所有主标题与publication同名、总标题恰18过度限定。首候选checker执行前修为一个真实非空h1、规定13个二级原序、规定两个同名三级及操作三级/四级的明确序列，保留所有实际解析标题证据，不剥除额外真标题；计数/金额/八差异完整原字段、sourcebytes、native正文全文件一致及四下载要求不变。不是产品fallback或UI源码文案测试。
+
+
+## 最终交付与真实验收
+
+最终Node构建86619→bb6662实际0；原66653→e352dc完整复制446文件32241857B并join后，才启动20001/P16624/64389。117769读取实际服务所有446资源HTTP200且完整bytes一致，再打开本人独立659页一次Send同原business-request，不注入旧程序、答案或数据库。精确openai/gpt-6.1-sol27物理流全部200EOF/25逻辑done，无Provider失败、中断或重试；25公开消息加2条preflight，共27完整消息。自然stop msg_g0VcubJ3t00PRMJsyqg2，Document art_g0VcubAyj003L9sP7QQu。模型一次apply_patch上下文不匹配，实际Read后修正；四Bash均completed/0。模型发布后发现一处连接词与落盘文本不同，实际修改生成程序、重跑并Read，最终全文一致由独立checker证明，不仅采信自述。
+
+本人逐张查看最终business-native-inline-contents-en.png、expanded-contents-en、first-duplicate-en、second-duplicate-en、deep-heading-return-en、region-escape-focus-en、setext-en与inline-contents-zh截图：inline目录保留约13可见项、正文仍可连续阅读，expanded目录与正文独立有界；同名CAFÉ-Ω分别落到全量表和复核段落；Return四级SKU标题获得真实focus，目录按钮Tab进入“风险与边界”后Escape只收起目录并回Contents，expanded窗口仍开着；Space重新打开，Setext补充说明位于末尾。恢复简体中文后目录、下载、展开和区域名称均中文，作者原文保持。首候选同一shared目录项目Preview的26标题、重复、Return/H4、Escape/focus和源码→预览位置已实际通过；最后CSS只作用于原生Document直接子目录，未改该项目路径，不冒称最后重新跑过全部项目交互。
+
+cf6f0d最终业务checker实际0：12/306/310/+4、三仓4/98/98/0、4/102/96/-6、4/106/116/+10，八差异完整原字段、前导零/长SKU/多行备注准确；真实Python CLI再执行0，独立解析26原章节保留8额外差异小节；15581B原生Document全文与实际MD完全一致。四正式Read资源HTTP200/全bytes以及本人四次原件reader下载分别2321/16539/2261/15581B，全bytes相符；只读窗口截图均本人查看。没有UI自动化测试，纯数据9测试/19断言d0b1bd、类型f93bf5、i18n/CSS/docs7ea5d5、renderer/architecture ff17e4及最终CSS/renderer65c507均实际0。静态检查未替代截图。
+
+全部三阶段保持最初失败证据。基线f9b6c1、首候选8c7ea5、最终cf6f0d三次真实数据验收通过，但首候选目录两行的视觉验收明确失败；最后候选才满足布局要求。错误copy的605MB二进制目录未启动、未作为UI或归档，原收据保留；初次Windows Node absolute import错误已以pathToFileURL修复并重跑原检查。额外Task未创建、未请求模型，不计canonical Task Markdown资源与作者fragment为实际UI通过。
+
+本人659页关闭后再次真实inventory已无该页，四用户窗口保持。95099 observer→4af654实际0/2138事件63Tool状态；7978e9确认join后health200才正常stop；原20001→09f009实际0、配对副本退役/原auth及完整models全bytes保持。3dfe9e/e81226唯一冻结27完整消息/92表106文件32689339B/2Git4trace，不重冻。8a9f8c只读源保护实际0，逐行全表/完整消息/全文件bytes与目录/Git状态/四trace及原生下载复核：上批实际复用源21、基线23、首候选23、最终27共94完整消息均保持。
+
+变更范围为两个现owner共享一个MarkdownOutline、Document现header action及有界布局、三样式与架构合同；无后端、Provider、工具、prompt、数据库或版本变化。证据索引见[原生文档目录证据](../../artifacts/2026-12-05-native-document-contents/README.md)。提交前仅stage七产品/架构路径、当前spec/证据README/ZIP与三共享索引本批append，保护用户171删除/五dirty索引/两个untracked目录共178原状态。提交后fresh fetch/普通merge，审查完整upstream..HEAD，正常push并独立核对实际remote。

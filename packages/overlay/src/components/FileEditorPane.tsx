@@ -47,6 +47,7 @@ import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { restoreFileDocumentPosition } from "../utils/file-reference"
 import { extToLang } from "../utils/markdown"
 import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler } from "./TextPart"
+import { MarkdownOutline } from "./MarkdownOutline"
 import type { CodeEditorNavigation } from "./ui/CodeEditor"
 import { Icon } from "./ui/Icon"
 // CodeMirror and its Lezer grammars are only needed once a file is actually
@@ -1239,24 +1240,16 @@ export function FileEditorPane(props: {
           </div>
         </Show>
         <Show when={previewVisible() && markdownOutlineOpen() && markdownNavigation()}>
-          {(navigation) => <nav id={markdownOutlineID} class="file-editor-markdown-outline"
-            aria-label={t("file_editor.contents_named", { name: fileTitleLabel() })}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.isComposing) return
-              event.preventDefault()
-              event.stopPropagation()
+          {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileTitleLabel()} navigation={navigation()}
+            onClose={() => {
               setMarkdownOutlineOpen(false)
               markdownOutlineTrigger?.focus({ preventScroll: true })
-            }}>
-            <ol><For each={navigation().sections}>{(section) => <li data-depth={section.depth}>
-              <Button type="button" variant="ghost" size="sm" tone="neutral" class="file-editor-markdown-outline-link"
-                onClick={() => {
-                  const preview = markdownPreview()
-                  if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation())
-                    navigation().revealSection(encodeURIComponent(section.fragment))
-                }}>{section.label.trim() ? section.label : t("artifact.file.outline_untitled")}</Button>
-            </li>}</For></ol>
-          </nav>}
+            }}
+            onSelect={(fragment) => {
+              const preview = markdownPreview()
+              if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation())
+                navigation().revealSection(fragment)
+            }} />}
         </Show>
         <Show when={pendingDiskUpdate() && content() && resourceReady() && !needsDiskComparison()}>
           <Feedback

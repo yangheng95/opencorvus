@@ -1931,8 +1931,20 @@ button.msg-source-chip .msg-source-chip__filename {
   background: var(--surface-inset);
 }
 
-.msg-artifact-document {
+.msg-artifact-document-layout {
+  display: flex;
+  flex-direction: column;
   max-height: calc(520px * var(--ui-scale));
+  min-height: 0;
+}
+
+.msg-artifact-document-layout > .markdown-outline {
+  flex-shrink: 0;
+}
+
+.msg-artifact-document {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: var(--ui-gap-sm) var(--ui-gap-xl) var(--ui-gap-xl);
 }
@@ -2709,7 +2721,7 @@ button.msg-source-chip .msg-source-chip__filename {
   color: var(--bad);
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Document"] .msg-artifact-document,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Document"] .msg-artifact-document-layout,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Notebook"] .msg-artifact-notebook,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Tree"] .msg-artifact-tree {
   height: 100%;

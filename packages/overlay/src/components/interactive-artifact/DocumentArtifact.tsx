@@ -1,10 +1,12 @@
-import { createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { Feedback } from "../ui/Feedback"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
-import { StaticTextPart, type MarkdownFileLinkHandler, type MarkdownRenderedHandler } from "../TextPart"
+import { StaticTextPart, type MarkdownFileLinkHandler, type MarkdownNavigation, type MarkdownRenderedHandler } from "../TextPart"
 import type { MarkdownImageReader } from "../MarkdownDocumentImages"
+import { MarkdownOutline } from "../MarkdownOutline"
+import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import type { FileRevealLocation } from "../../utils/file-reference"
 
@@ -19,6 +21,17 @@ export function DocumentArtifact(props: {
   revealRevision?: number
 }) {
   const [missingSection, setMissingSection] = createSignal(false)
+  const [navigation, setNavigation] = createSignal<MarkdownNavigation>()
+  const [outlineOpen, setOutlineOpen] = createSignal(false)
+  const outlineID = createUniqueId()
+  let outlineTrigger: HTMLButtonElement | undefined
+  createEffect(() => {
+    if (!navigation()) setOutlineOpen(false)
+  })
+  const closeOutline = () => {
+    setOutlineOpen(false)
+    outlineTrigger?.focus({ preventScroll: true })
+  }
   const revealSection = createMemo<MarkdownRenderedHandler>(() => {
     const location = props.location
     const fragment = location && "markdownSection" in location ? location.markdownSection : undefined
@@ -33,13 +46,25 @@ export function DocumentArtifact(props: {
     }
   })
   return (
-    <ArtifactFrame payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Document">
-      <div class="msg-artifact-document">
-        <Show when={missingSection()}>
-          <Feedback tone="info">{t("file_editor.linked_section_missing")}</Feedback>
+    <ArtifactFrame payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Document"
+      headerActions={<Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
+        disabled={!navigation()?.sections.length} aria-expanded={outlineOpen()} aria-controls={outlineID}
+        onClick={() => setOutlineOpen(!outlineOpen())}>{t("file_editor.contents")}</Button>}>
+      <div class="msg-artifact-document-layout">
+        <Show when={outlineOpen() && navigation()}>
+          {(current) => <MarkdownOutline id={outlineID} name={props.payload.title} navigation={current()}
+            onClose={closeOutline}
+            onSelect={(fragment) => {
+              if (navigation() === current()) current().revealSection(fragment)
+            }} />}
         </Show>
-        <StaticTextPart text={props.payload.markdown} images={props.images} onFileLink={props.onFileLink}
-          onRendered={revealSection()} />
+        <div class="msg-artifact-document">
+          <Show when={missingSection()}>
+            <Feedback tone="info">{t("file_editor.linked_section_missing")}</Feedback>
+          </Show>
+          <StaticTextPart text={props.payload.markdown} images={props.images} onFileLink={props.onFileLink}
+            onRendered={revealSection()} onNavigationReady={setNavigation} />
+        </div>
       </div>
     </ArtifactFrame>
   )

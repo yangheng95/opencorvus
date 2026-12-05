@@ -2556,3 +2556,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [运行中追加要求修复证据](2026-12-05-active-work-followup/README.md)
 
 - [表格恢复原始视图证据](2026-12-05-refund-table-handoff/README.md)
+
+- [原生文档目录证据](2026-12-05-native-document-contents/README.md)

@@ -5563,3 +5563,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [运行中追加要求的交付连续性](records/2026-12/2026-12-05-active-work-followup.md)
 
 - [退款表格分析交付与原始修改阅读](records/2026-12/2026-12-05-refund-table-handoff.md)
+
+- [原生长文档章节阅读与盘点交接](records/2026-12/2026-12-05-native-document-contents.md)
