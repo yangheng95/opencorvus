@@ -1125,6 +1125,7 @@
   "automations.timestamp_with_zone": "{{value}}（{{timeZone}}）",
   "automations.next": "下次运行",
   "automations.last": "上次运行",
+  "automations.no_upcoming_runs": "无后续运行计划",
   "automations.never": "从未",
   "automations.last_run_unconfirmed": "尚未确认",
   "automations.failures": "连续失败",

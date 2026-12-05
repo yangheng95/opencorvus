@@ -2833,6 +2833,12 @@ Scheduled timestamp presentation uses the current application locale while
 retaining the original instant and existing browser time-zone semantics.
 List, detail and run-history timestamps name the same formatter's resolved time
 zone, distinguishing displayed instants from the recurrence's wall-clock zone.
+The shared list/detail next-run presentation identifies an enabled definition
+with a null next run as having no upcoming runs scheduled. A finite rule can
+reach this state after a successful run while retaining its enabled status
+and manual action. Paused runs retain their own pause wording; last-run null
+retains its never-run meaning. These labels project the existing definition
+and history without introducing a scheduler state or changing recurrence.
 List, detail and search share one localized recurrence summary built from the existing
 calendar parser. Basic frequency, weekday names and wall-clock times use the
 current interface locale and keep the rule's time zone. An advanced recurrence

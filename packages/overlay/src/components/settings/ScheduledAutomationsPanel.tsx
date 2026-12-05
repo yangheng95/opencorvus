@@ -213,7 +213,8 @@ function formatTimestamp(value: number | null, timeStyle: "short" | "medium" = "
 function nextRunValue(automation: AutomationView): string {
   if (automation.status === "paused") return t("automations.automatic_paused")
   const { nextRun } = automation
-  return formatTimestamp(nextRun, nextRun !== null && nextRun % 60_000 !== 0 ? "medium" : "short")
+  if (nextRun === null) return t("automations.no_upcoming_runs")
+  return formatTimestamp(nextRun, nextRun % 60_000 !== 0 ? "medium" : "short")
 }
 
 function recurrenceTiming(preset: BasicAutomationRecurrence, clock: string, weekday?: AutomationWeekday): string {

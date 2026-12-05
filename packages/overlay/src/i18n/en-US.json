@@ -1125,6 +1125,7 @@
   "automations.timestamp_with_zone": "{{value}} ({{timeZone}})",
   "automations.next": "Next run",
   "automations.last": "Last run",
+  "automations.no_upcoming_runs": "No upcoming runs scheduled",
   "automations.never": "Never",
   "automations.last_run_unconfirmed": "Not confirmed",
   "automations.failures": "Consecutive failures",
