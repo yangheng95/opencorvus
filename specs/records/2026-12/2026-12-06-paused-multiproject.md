@@ -1,0 +1,64 @@
+# 暂停计划的多项目手动执行
+
+## Recall
+
+用户要求本人持续按批次迭代直到明确停止，不用子agent/委托，不建额外branch/worktree；模型请求不限，授权现有auth与完整models配对，精确openai/gpt-6.1-sol全部流式。先读代码/测试/架构和全仓定义调用，完成可观察现象/触发/根因/旧路径原因及公共接口/数据/测试/文档/交付风险分析落spec后才修改产品。真实桌面原生键鼠/截图本人目视，非UI聚焦正向契约和真实模型任务；禁止UI自动测试（DOM、组件、源码文案、快照、像素）。不合成消息、不host教模型选择工具/流程、不留双源或fallback，不用无效源码摘要门槛。凭据内容不入prompt/log/spec/提交；不动用户进程，不发布Release/tag/PR。
+
+前批8e75214fee99e39c6b30138948e9d255bebdb489修复有限定时规则耗尽后的nextRun=null被显示为从未/Never，唯一共享nextRunValue及中英词条/07-panel。10文件85新增1删除，210 ZIP成员2400271raw/1410778zip/0真实凭据值命中，中文8/候选10截图本人已看。原push74608→74ffda实际0/完整hooks，b29546独立本地/上游/实际远端一致0/0/index空/178状态/171原用户删除/五共享索引原字节保持。两新项目实际自然到期，原Fire/attempt/grant/Run/terminal及自然orchestrator输入接受关系、全CSV/报告/Read/publish/source/canonical/export/原生原件均正确。基线10物理（9 EOF+1 fetch_failed保留）8逻辑done一次attempt2，候选9 EOF/8逻辑done；各10全消息/92表85文件/2Git4trace，原runtime及观察器均实际join后正常退役/paired副本退休，仅一次冻结后严格只读。最新完整保护53496→aecfb1实际0，577全消息和全部原表行/文件/目录/Git/trace保持。close即刻inventory滞后导致第一次保护5599→32a181实际1，原快照保留，fresh原生inventory确认本批924/928确已关闭再完整重跑；不得重开/重冻历史源。更早离线自有905 debugger绑定限制仍在prior-chain，用户Gmail未动，不再要求置顶。
+
+本批继续computer-use及benchmark-debug-template，scratch opencorvus-iteration-20261206-paused-multiproject。开始时178状态（171删除、五索引、两untracked目录），只保存新普通两项目CSV与当前446个UI资源全文，不复制任何旧DB、消息、automation或结果。所有本批修改结束前必须范围提交，fresh普通上游merge/完整pending审查后自动普通push原实际join与独立远端，再下一批。
+
+## 已读资料、全仓检索和现合同
+
+已读前批Recall、task-control-plane Automation合同与02-data/07-panel相关合同、ScheduledAutomationsPanel performRun/唯一mutationOwner及due刷新、services/automations全文件、automation-service runNow/manualApiRunReceipt/claim/execute及项目target相关定义。检索全部automation/scheduler相关生产定义和测试。当前检索到的overlay scheduled-automations、automation-run-http-settlement、automation-project-targets均为纯数据/网络服务契约，不含UI源码/DOM/渲染/快照断言，未运行作桌面验收。既有automation-project-target-real使用真实服务但不是原生桌面，两项目marker retarget及32请求预算不等同本批真实业务，多项目手动工作使用本批自然页面路径，不运行它替代本批。
+
+公开合同允许paused时手动运行，状态保持paused。一个author requestID绑定一个manual_api Fire，当时精确definition revision/单attempt及原lease grant，按目标项目集合创建各自真实Work/Run并自然orchestrator wake；真实Run结果及人工操作历史公开可见。终态恢复原pristine scheduled sibling（若有），frontier只代表物理投递权不代表结果/第二计划事实。正式API请求等服务完成，不以本地短HTTP timeout制造重发；未确认请求持久在当前sessionStorage的原server+definition键，重试沿原requestID查同Fire回执。这些均需实际证据，不能预先假定并行或故障。
+
+本批尚无实际失败，不预先报bug。将观察paused定义/同一manualFire的两个独立project Run、执行中的展示、成功收敛、顺序/并行的实际行为和每项目完整产物隔离。只有出现可重复事实，才补具体RCA和影响面、保存原diff/bytes并产品修改；共享队列/唤醒/重试/并发/终态任何异常立即全生产入口、Task/Mission/Session occurrence、正常/终态、重启恢复、串并行/多项目横审，不以偶发/模型自述/单个通过降级。不能为凑修复改动正确实现。
+
+## 真实业务输入、环境与验收
+
+新隔离runtime/DB，普通p/q各自独立Git项目、同相对名资料 #6 [乙]+%20/成本.csv但完整数据不同。p四记录，Decimal（十进制定点计算）独立预期22.20，顺序Café Ω/CAFÉ Ω/第二组金额2.50/9.30/10.40；q四记录预期24.30，顺序CAFÉ Ω/Café Ω/第三组9.20/4.50/10.60。真实模型只读取当前自身项目、实际Python标准库逐条核验完整输入/所有字段、写交付/成本汇总.json、实际asAttachment Read发布完整file-preview@1；不让模型或宿主读取另一项目预期/测试文件，避免相互污染。所有消息自然完整，禁止独立agent、Task/Mission或外部操作。
+
+沿既有真实runner唯一标准启动/恢复/publication，完整授权auth/models成对复制，分别usable/projected/所有请求精确Sol流式。仅扩展scratch runner初始化第二普通项目和记录其真实身份/初始化生成文件，不更改产品调度或注入TestHook。标准开发/ui由隔离服务承载，Node构建不单独Vite服务。实际HTTP资源逐全文核对当前构建资源。真实preflight/请求审计无模型数量上限，使用已有180秒无活动超时，不把有活动任务判固定总时长失败。长任务定时唤醒、单次等待<=60秒，不持续监听日志。
+
+本人原生创建项目范围/local、选择且仅选择两个隔离目标，明确Sol、高级未来至少一天的单次规则；保存后原生Pause，截图paused/未来规则/尚未运行。实际点击一次Run now，不用API或poll替代桌面操作，记录动作时间和正式model/targets/原始规则。观察运行中真实两个target Run、每个工作自然产物、成功历史与paused保留，中文/英文列表/详情、原生下载两份实际JSON并本人目视完整数据。若service本来顺序执行，按实际合同记录顺序，不把未要求的并行推断为bug。
+
+正式checker经公开只读API/SQLite/生产MessageStore与artifact读取器核对精确definition/revision/membership、manual_api Fire/各Run/自然input reason/accepted stop、所有attempt/原grant/terminal、完整两CSV所有记录字节/所有金额字符串/顺序、真实Read/publish/source/HTTP/原生原件/规范持久和export身份。保留原future scheduled sibling和frontier的真实投影，不能把其零run历史当作重复执行。产品改动若有，纯UI用原生页面及截图复核；非UI必须聚焦正向测试，无UI自动测试；当前没有产品修复计划、schema/接口/配置/模型prompt变更或无关清理。
+
+完成后页面关闭后另次fresh inventory观察再记实际retirement，原观察器join/健康200/全部physical+logical收敛、原runtime正常退出且paired副本退休；只一次冻结完整所有Session消息/92表全部行、所有目录文件/Git/trace。之后只读保护577历史与本批；若发现调度异常，保留源不冻结成假成功、不重开旧源为新端到端。当前实际验收与交付待执行。
+
+## 实际基线、根因与实施前影响分析
+
+准备78bdce实际0：两新普通项目/446资源32255739B全文核对，不含历史DB。原runtime93023/P24020/rootTv0P0a/runner-24020-rBYqAR/59631，精确Sol预检ses_hmNNjcqcURKTgk6HaZXj分别usable/projected/实际流式；观察器63109/P11480/07371a正式200、249407全部HTTP UI资源全文一致。自有原生932实际选择仅p/prj_hpob4bElnNsrpHZ6RGJC和q/prj_h1f2Elhr7bEcexgXjONd、Sol/local、未来一天COUNT1，保存atm_hTbau4tzENwdPnlUmMEN首版，再Pause生成精确修订atm_hScAz8u553thc7O2jSRy。01/02本人看见两个目标及paused/上次从未；实际一次Run now后03/04本人仍看见按钮正在运行、上次从未、历史此自动化尚未运行。
+
+直接对照时间：原生03文件写时1796507953205、正式只读f7f05d capturedAt=1796507980210有同manual_api Fire atm_hheRLQN42tuBH1f3xQEY、单attempt、两个正式running Run及各自真实Work，lastRun=1796507942747；原生04文件写时1796508016432仍显示空历史，正式两个Run于1796508016637 succeeded（晚205毫秒）。后续3cd3c9全读证明仍paused、same Fire/same两个Run成功、future sibling cal_automation_34a03a95b9d6acd98248e058d96ce638保持scheduled/0 attempts。不是只由标题、终态或模型自述猜根因。
+
+08c469正式业务checker实际0：两个真实Work ses_automation_f0e47fdb9ad330c19dee97730bad1d78/p、ses_automation_4f6eb52cffa21fb5724547130d7250fa/q的自然orchestrator输入reason/完整prompt、接受stop、各精确项目cwd/model、所有CSV原字节/记录、Decimal报告22.20和24.30及全部组序/金额、实际命令exit0、Read/publish/source/HTTP原件/自然artifact身份均正确。19物理流当时全HTTP200 EOF、18持久逻辑done/0重试，完整终态与原进程join仍待退役后核对。这是执行正常而显示滞后的证据，未发现调度、队列、唤醒、恢复或终态异常；不将UI读暂停说成执行未入队或模型故障。
+
+数据/控制流根因：performRun先设置唯一mutationOwner(action/run)，await runAutomationNow的正式长请求直到服务terminal，随后才load/loadRuns。既有work-ledger通知被requestedRefresh保存，但自动读effect一律在busyAction期间暂停；已有唯一dueRefreshTimer也一律因busyAction返回，仅覆盖active nextRun的到期刷新。paused手动执行因此整个约74秒只显示本地按钮busy、正式定义lastRun和两个Run一次都未被读取。旧实现把写互斥扩大到了读刷新；修复过短HTTP超时后长请求正常完成，仍没有解除这个读暂停。后端AutomationExecutionChanged在终态等事实提交处发通知是原合同，当前UI已有到期读timer，不需要把后台状态/模型流程另写一份或改变服务端执行事件。
+
+全仓定义/调用搜索与相关横向核对：runningAutomationID唯一源已从mutationOwner正确派生，仅代表这一个未返回的Run now请求；dueRefreshTimer唯一声明/effect/cleanup，refreshScheduledAutomations唯一既有读入口，load背景读保留导航、现listRequest abort/API authority、loadRuns保留原items且skipPending防重叠。全部公开Automation入口（时钟poll、HTTP runNow、Schedule Tool手动/延迟、重试恢复）最终经现claim/execute；Session/Project/global经executePublicWake/wakeSession按自然SessionWake/精确occurrence，Task/Mission保留原生成代/闭合约束。execute的settledWork按现公共execution permit限制执行，各Run同事务保留，终态/重试/frontier同原事务；本例单manualFire两Run与future sibling、项目generation隔离和全部logical terminal正确。不能据本例声称Task/Mission/restart/重试实际矩阵通过，这些未执行项保持未知；本次修改不进入这些机制，只修共享面板的正式读取条件，因此排除修改它们。
+
+唯一实施方案：沿用现runningAutomationID，不新增signal/影子状态；唯一dueRefreshTimer在存在未返回的手动run时也用现DUE_REFRESH_RETRY_MS安排原refreshScheduledAutomations背景读，即使该定义paused或下次时间在未来。保存/状态/删除仍保持原写互斥、原定时到期逻辑；manual等待结束/面板隐藏/cleanup仍由原effect清理。仍从正式API读取真实definition/history，不合成running行、伪造lastRun或新增宿主路由/后备路径，不重发Run now、不碰原requestID的确认语义。最小修改仅ScheduledAutomationsPanel与07-panel读刷新合同，不改接口/路由/Schema/数据/模型prompt/配置/后端event；无版本发布或无关清理。历史链接在写等待期间的既有disabled行为不扩大修改，本批交付目标为可见的正式进展。
+
+影响面是此共享面板中所有scope的手动run等待显示；Task/Mission/session底层执行行为不变。风险：一秒背景读取和已有前台读/终态load并发，沿原abort owner/ApiAuthority/skipPending收敛；未返回的人工请求才触发此读，不作为LLM工具/工作流gate。实现前保存两文件干净diff/原bytes，类型/Node生产构建、双语/renderer/architecture/docs检查，另一全新两项目候选真实paused→native一次Run now，运行中本人截图应实际显示两个running/真实上次时间，并有正式数据快照证实原身份；完成后仍paused/两结果/两真实原件与规范持久正确。纯UI不新增或运行UI自动测试，不能用静态文案/DOM/分数代替本人目视。当前产品修改尚未开始，基线原生原件复核、候选与交付未完成。
+
+
+## 候选实施、真实复核与交付
+
+唯一现有timer增加manualRunPending条件，由既有runningAutomationID派生；未新增poll owner、signal、timer、API、模型流程或后端event。原未来due/grace/上限与mutual write owner保持，后台summary/history沿原authority/abort/skipPending。07-panel补当前只读刷新合同。原类型90127→15af45实际0，原Node Vite8861→635b63实际0；双语3c019b、renderer706d94、architecture6bd830、文档eb3c61实际0。候选全文复制95120→5c8895实际0、446资源32255756B后才启动，b968d0逐正式HTTP资源全文核对通过。
+
+候选独立rootUVTw0g/runner-8696-UOIJ3P，原runtime24305/P8696/63618，预检ses_hYQXqG62LDQI64ltVRuR分别usable/projected/精确Sol流式；原观察器24728/P38212/ac11ba正式200。自有原生936，实际选择仅p/prj_hOdkgclFBKbO17QuJGYr与q/prj_hGwI4CzzG4buBPZdTnt8、Sol/local，未来单次规则保存atm_hTqLYScI7u8Mui63XHW3后真实Pause，再仅一次Run now。03本人在请求尚未返回时亲眼看见上次06:12和两个正式运行中行，不再显示从未/尚未运行；没有点击刷新或伪造Run。原图实际写时1796508764984，正式该轮startedAt=1796508755665、terminal=1796508813634，确认画面在真实执行期间，观察时间约9.3秒不冒称测得一秒渲染延迟。设计复用原一秒重试cadence。
+
+切换语言使settings面板重新打开列表，04本人看见英文paused列表；05英文详情时两个工作已经Succeeded，不能因原临时文件名live-progress冒称英文运行中截图，已仅更名为真实scope（图像字节未修改）。06恢复中文/System列表，07/08分别从原Run历史打开q/p完整JSON，原始报告和所有金额/顺序均本人目视复核；四个原生下载各288B。当前UI明确暂停且两成功，上次时间与实际原identity一致，英文布局和真实模型原文保持各自事实。
+
+156eb3候选正式业务checker实际0：一个manual_api Fire atm_hJ6Rl5HBuxuCUvKTEwyA、单attempt/精确lease grant、各真实Work ses_automation_856eedf2ba3aa2d61c123d7c79aef5af/p与ses_automation_2faad29c91b092d0fdc9790f59823e7d/q；未来原scheduled sibling cal_automation_dff380e5aedead4ac33637325890767d保留scheduled/0attempt，current status paused/nextRun为原future时间。完整prompt/wake_reason、自然orchestrator输入和接受stop、所有四行CSV原字节、Decimal所有输出字段、实际Read/publish/HTTP/source/自然artifact所有权均通过。44ee3b候选两原生下载全文正确，a1e153生产canonical/持久/原export与项目隔离全文通过；基线08c469/820c63/70c969相同真实路径分别通过。基线及候选两个项目分别22.20/24.30，不能用同名同字节长度288推断同来源。
+
+基线原观察器63109→cc954e实际0（1380事件45工具观察）、3fe3ea终态/健康200，原runtime93023→a2fcc1实际0/paired副本退休，2a8c75记录真实join。19物理全HTTP200 EOF、18逻辑done/0重试，7e1afa一次生产21全消息冻结、1e6d5c一次全92表131文件394570B/3Git/4trace。候选原观察器24728→188e32实际0（1194事件42工具观察）、f05f42终态/健康200，原runtime24305→495eae实际0/paired副本退休，7d273b记录原join；18物理全200 EOF、17逻辑done/0重试，82a7e5一次20全消息冻结、456cc1一次92表131文件394569B/3Git/4trace。自然模型命令的失败和自修正原样保留在各actual-shell-results，候选p首个命令退出1可见，后来实际核验成功；不把该模型命令边界抹掉或说成产品调度失败。
+
+原生导航有两次在异步列表尚未稳定时按过窄名称匹配未找到元素；fresh原生状态后从实际行继续，没有再次点击Run now。Cua闲置重置后重新按getState/getBrowser3/nameSession/new恢复，只用新页面，未触碰旧905或用户Gmail。一次只读Python展示忘记-X utf8导致cp1252打印失败736bcd，正确5ee91f后重跑获得完整时间证据；无业务数据修改。基线observer join记录曾误抄未观察到的chunk，原错误文件保留，365ac1在任何freeze前立即改为原63109→cc954e实际0；以原工具实际返回为准，不能把误抄编号作为证据。两个自有页932/936关闭后单独fresh inventory只剩先前离线905，最终inventory另存。
+
+当前候选仅验证项目scope手动双目标运行中的正式数据可见，既有页面隐藏/清理与终态停止读刷新边界沿原owner；没有真实执行Task/Mission、重启恢复或provider重试矩阵，不扩写为这些通过，也未发现它们异常。UI纯改动没有新增/修改/运行UI自动测试。范围8文件；保留171用户删除、五索引原工作bytes，只暂存本批链接；fresh普通upstream merge/完整pending归属复核、正常push原实际join与独立远端后继续。没有Release/tag/PR、版本更新或发布。
+
+完整只读保护消息数：618；当前两自有页关闭：True。

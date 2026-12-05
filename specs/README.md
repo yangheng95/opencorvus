@@ -5605,3 +5605,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [文件自动更新后的阅读位置](records/2026-12/2026-12-06-file-refresh-reading.md)
 
 - [定时工作到期执行与有限规则状态](records/2026-12/2026-12-06-scheduled-work-delivery.md)
+
+- [暂停计划的多项目手动执行](records/2026-12/2026-12-06-paused-multiproject.md)

@@ -2878,6 +2878,12 @@ resume. Manual Run now uses the existing server-settled request policy because
 its response contains completed execution receipts. The panel's single mutation
 owner also supplies its localized Running state until that response and the
 canonical definition/run refresh settle; it does not retry the execution.
+While that manual request is pending, the existing single scheduled refresh
+timer also reads the canonical definition and current target history at its
+existing retry cadence, including paused definitions and future rules. The
+read retains its current API authority, navigation and pending-history owner.
+The original request remains the sole manual execution receipt; these reads
+project actual Run rows and do not create an execution or a synthetic state.
 An unconfirmed manual action keeps its author request identity in the current
 workbench tab and offers an explicit Retry same run. The server projects the
 same accepted Fire; the generic run-history refresh does not select the last

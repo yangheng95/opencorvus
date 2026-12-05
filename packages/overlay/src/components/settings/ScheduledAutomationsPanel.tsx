@@ -1341,10 +1341,13 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
       .filter((automation) => automation.status === "active")
       .map((automation) => automation.nextRun)
       .filter((instant): instant is number => instant !== null)
-    if (dueTimes.length === 0 || loading() || saving() || busyAction() || showForm()) return
+    const manualRunPending = Boolean(runningAutomationID())
+    if ((!dueTimes.length && !manualRunPending) || loading() || saving() ||
+      (busyAction() && !manualRunPending) || showForm()) return
     const nextRun = Math.min(...dueTimes)
     const now = Date.now()
-    const delay = nextRun > now ? nextRun - now + DUE_REFRESH_GRACE_MS : DUE_REFRESH_RETRY_MS
+    const delay = !manualRunPending && nextRun > now
+      ? nextRun - now + DUE_REFRESH_GRACE_MS : DUE_REFRESH_RETRY_MS
     dueRefreshTimer = setTimeout(
       () => {
         dueRefreshTimer = undefined
