@@ -39,6 +39,46 @@ test("tree literal phrase can span the same node label and description", () => {
   expect(search("Part.tsx index: 53")).toEqual(new Set(["inline", "components", "packages"]))
 })
 
+const unicodeNodes = [
+  { id: "root", label: "模拟检验名录" },
+  { id: "line", parentID: "root", label: "检验线路 A" },
+  { id: "final", parentID: "line", label: "检验点 ος" },
+  { id: "capital", parentID: "line", label: "检验点 ΟΣ" },
+  { id: "normal", parentID: "line", label: "检验点 οσ" },
+  { id: "micro", parentID: "line", label: "微米传感器", description: "量程 10 µm" },
+  { id: "serial", parentID: "line", label: "历史登记设备", metadata: { "ſerial": "SYN-SENSOR-07" } },
+]
+const unicodeSearch = createArtifactTreeSearch(unicodeNodes)
+
+for (const query of ["οσ", "ΟΣ", "ος"]) {
+  test(`tree literal ${query} discovers all case-equivalent source labels and real ancestors`, () => {
+    expect([...unicodeSearch(query)]).toEqual(["final", "line", "root", "capital", "normal"])
+  })
+}
+
+test("tree searches equivalent micro signs in original descriptions", () => {
+  expect([...unicodeSearch("μm")]).toEqual(["micro", "line", "root"])
+  expect([...unicodeSearch("µm")]).toEqual(["micro", "line", "root"])
+})
+
+test("tree searches original metadata keys through the shared simple case fold", () => {
+  expect([...unicodeSearch("serial")]).toEqual(["serial", "line", "root"])
+  expect([...unicodeSearch("ſerial")]).toEqual(["serial", "line", "root"])
+})
+
+test("tree query identity uses canonical simple folding with original literal symbols", () => {
+  expect([" οσ ", "ΟΣ", "ος", "µm", "ſerial", "İ-🙂-[A+B].*?"].map(normalizeArtifactTreeQuery))
+    .toEqual(["οσ", "οσ", "οσ", "μm", "serial", "İ-🙂-[a+b].*?"])
+})
+
+test("canonical JSON tree uses the same literal fold and actual source parent paths", () => {
+  const payload = jsonArtifactTree("原始.json", '{"ος":{"µm":0,"ſerial":false}}')
+  const find = createArtifactTreeSearch(payload.nodes)
+  expect([...find("οσ")]).toEqual(["json-1", "json-0"])
+  expect([...find("μm")]).toEqual(["json-2", "json-1", "json-0"])
+  expect([...find("serial")]).toEqual(["json-3", "json-1", "json-0"])
+})
+
 test("tree shared matches preserve one real ancestor path and independent roots", () => {
   expect(search("index:")).toEqual(new Set(["app", "inline", "components", "packages", "other"]))
   expect(search("components")).toEqual(new Set(["components", "packages"]))

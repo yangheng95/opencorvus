@@ -1,8 +1,9 @@
 import type { InteractiveArtifactPayload } from "./interactive-artifact"
+import { normalizeSearchText } from "./text-search"
 
 type TreeNode = Extract<InteractiveArtifactPayload, { renderer: "tree@1" }>["nodes"][number]
 
-export const normalizeArtifactTreeQuery = (query: string): string => query.trim().toLowerCase()
+export const normalizeArtifactTreeQuery: (query: string) => string = normalizeSearchText
 
 /** Keep original scalar content readable, including an explicit empty string. */
 export const artifactTreeMetadataText = (value: NonNullable<TreeNode["metadata"]>[string]): string =>
@@ -33,13 +34,13 @@ export function createArtifactTreeSearch(nodes: readonly TreeNode[]) {
   const byID = new Map(nodes.map((node) => [node.id, node]))
   const searchable = nodes.map((node) => ({
     node,
-    text: [
-      node.label,
-      node.description ?? "",
-      ...Object.entries(node.metadata ?? {}).flatMap(([key, value]) => [key, artifactTreeMetadataText(value)]),
-    ]
-      .join(" ")
-      .toLowerCase(),
+    text: normalizeSearchText(
+      [
+        node.label,
+        node.description ?? "",
+        ...Object.entries(node.metadata ?? {}).flatMap(([key, value]) => [key, artifactTreeMetadataText(value)]),
+      ].join(" "),
+    ),
   }))
   return (query: string): Set<string> => {
     const value = normalizeArtifactTreeQuery(query)

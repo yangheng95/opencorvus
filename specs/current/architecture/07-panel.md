@@ -6557,7 +6557,10 @@ Only a changed normalized nonempty input expands its actual matching ancestor
 branches. Mounting the same query preserves a deliberate collapse; clearing
 shows the complete collection with its current branch state. Branch activation
 uses the native disclosure toggle and its existing bounded record. The pure tree search supplies the
-same declared-node/ancestor set to filtering and query navigation. It also serves
+same declared-node/ancestor set to filtering and query navigation. Query identity
+and indexed labels, descriptions and scalar metadata reuse the shared text-search
+service's pinned Unicode simple case fold. Matching remains a complete literal
+substring across that node's original joined fields. It also serves
 the JSON artifact inspector; published nodes, original JSON text and their
 existing complete exports retain their own data contracts.
 Each published Tree node also exposes its original scalar metadata in a compact

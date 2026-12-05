@@ -231,3 +231,5 @@
 - [按需读取前的修改原因误判](2026-12-05-deferred-change-reason.md)
 
 - [科学计数原文本的排序范围损失](2026-12-05-extreme-exponent-order.md)
+
+- [树状图的 Unicode 搜索漏项](2026-12-05-unicode-hierarchy-search.md)
