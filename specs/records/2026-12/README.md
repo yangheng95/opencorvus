@@ -209,3 +209,5 @@
 - [中文报告文件交付与预览](2026-12-05-chinese-report-preview.md)
 
 - [中文报告 ZIP 离线交接与成员阅读](2026-12-05-chinese-archive-handoff.md)
+
+- [英文归档数量文案](2026-12-05-archive-count-labels.md)
