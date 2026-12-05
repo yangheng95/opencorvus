@@ -2890,6 +2890,12 @@ Opening a running Work is read navigation; it closes settings without cancelling
 the original execution request. Directory selection retains the same connection
 authority, and the original request identity still owns its eventual receipt.
 Other pending writes retain their existing Session-navigation restriction.
+The settings host retains this same scheduled author while its manual request
+is pending, as it already does for an authored form. Hidden settings keep the
+original mutation owner and selected definition until the original response and
+canonical refresh settle. Returning during that request resumes its Running
+presentation and write exclusion. Connection authority still bounds retention;
+settling a hidden request releases its author when no form remains.
 An unconfirmed manual action keeps its author request identity in the current
 workbench tab and offers an explicit Retry same run. The server projects the
 same accepted Fire; the generic run-history refresh does not select the last

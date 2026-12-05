@@ -391,21 +391,21 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     return rows
   })
   const activeConfigTab = createMemo(() => dialogStore.config.activeTab)
-  const [scheduledAuthor, setScheduledAuthor] = createSignal<{ revision: number; hasDraft: Accessor<boolean> }>()
+  const [scheduledAuthor, setScheduledAuthor] = createSignal<{ revision: number; retain: Accessor<boolean> }>()
   const scheduledVisible = () => dialogStore.config.open && activeConfigTab() === "scheduled"
-  const retainedScheduledDraft = () => {
+  const retainedScheduledAuthor = () => {
     const author = scheduledAuthor()
-    return author?.revision === captureApiAuthority().revision && author.hasDraft()
+    return author?.revision === captureApiAuthority().revision && author.retain()
   }
-  const scheduledMount = () => scheduledVisible() || retainedScheduledDraft()
+  const scheduledMount = () => scheduledVisible() || retainedScheduledAuthor()
     ? String(captureApiAuthority().revision)
     : undefined
   const otherVisibleTab = () => {
     const tab = activeConfigTab()
     return dialogStore.config.open && tab !== "scheduled" ? tab : undefined
   }
-  function registerScheduledAuthor(hasDraft: Accessor<boolean>): () => void {
-    const author = { revision: captureApiAuthority().revision, hasDraft }
+  function registerScheduledAuthor(retain: Accessor<boolean>): () => void {
+    const author = { revision: captureApiAuthority().revision, retain }
     setScheduledAuthor(author)
     return () => setScheduledAuthor((current) => current === author ? undefined : current)
   }
@@ -756,7 +756,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   }
 
   return (
-    <Show when={dialogStore.config.open || retainedScheduledDraft()}>
+    <Show when={dialogStore.config.open || retainedScheduledAuthor()}>
       <section
         ref={page}
         id="configDialog"

@@ -2602,3 +2602,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [暂停计划的多项目手动执行证据](2026-12-06-paused-multiproject/README.md)
 
 - [手动执行中的工作导航证据](2026-12-06-manual-work-navigation/README.md)
+
+- [运行中返回计划页的原请求生命周期证据](2026-12-06-manual-run-return/README.md)

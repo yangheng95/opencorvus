@@ -153,7 +153,7 @@ function automationSuggestions(): AutomationSuggestion[] {
 
 export interface ScheduledAutomationsPanelProps {
   active: boolean
-  registerAuthor: (hasDraft: Accessor<boolean>) => () => void
+  registerAuthor: (retain: Accessor<boolean>) => () => void
   onOpenSession: (session: AutomationRunSession) => void | Promise<void>
 }
 
@@ -616,7 +616,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
   })
   const selectedTimeZoneOption = createMemo(() => timeZoneOptions().find((option) => option.value === timeZone()) ?? null)
   const showForm = createMemo(() => editing() || creating())
-  onCleanup(props.registerAuthor(showForm))
+  onCleanup(props.registerAuthor(() => showForm() || Boolean(runningAutomationID())))
   const displayedError = createMemo((): AutomationError | null => {
     const reported = error()
     if (reported) return reported

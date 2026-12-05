@@ -1,0 +1,55 @@
+# 运行中返回计划页的原请求生命周期
+
+## Recall
+
+用户要求本人持续迭代直到明确停止，不用子agent/委托、不建branch/worktree。现有auth和完整models成对授权，精确openai/gpt-6.1-sol全部流式，请求不限。先读当前代码/测试/配置/架构/历史和全仓定义调用，根因影响分析完成落盘后才改产品；真实桌面原生交互/本人截图目视、非UI聚焦正向测试、真实任务/完整产物及规范来源、范围提交/fresh普通upstream merge/完整pending归属审查/正常push原actual join与独立远端，然后自主下一批。不增改跑UI自动测试/源码文案/DOM/组件/快照/像素断言，不伪消息、host教模型流程gate、fallback/双源或无效源码摘要验收。凭据不入prompt/log/spec/提交，不动用户应用/窗口/进程，不发布。
+
+前批14a3f8392bb933a6871023c8c0a9497881647bdf已正式推送，原1584→e6459d实际0/完整hooks，efe9a6独立HEAD/upstream/实际远端一致0/0/index空、178状态/171用户删除/五共享索引原bytes保持。8文件76新增1删除、174 ZIP成员1782003raw/996082zip/0真实凭据命中。真实一次paused/manual双项目运行时从原busy详情进入q工作，实际Work仍Running，随后自然两成功/完整Decimal报告22.20和24.30/原件269B/canonical/export通过；18物理全HTTP200 EOF/17逻辑done/0重试、原观察器10220→b6370a/原runtime4563→d7c680实际0且成对副本退休。只一次20全消息/92表131文件394492B/3Git4trace冻结；guard63529→218dbb保护638全消息及全部源。940已关闭，旧离线905限制在prior-chain，用户Gmail未动。本批只复制普通p/q CSV与成熟runner/checker，不复制旧DB/Session/automation/结果。
+
+## 已读和检索
+
+已读07-panel当前manual请求/读刷新/Session导航/未确认重试合同，ScheduledAutomationsPanel唯一mutationOwner/runningAutomationID、manualRunRevision/hasUnconfirmedRun/displayedError、performRun/load/loadRuns、active/scheduled事件/唯一timer/onCleanup；ConfigDialogHost scheduledAuthor/hasDraft/registerScheduledAuthor、retainedScheduledDraft/scheduledMount及outer Show/hidden与Tabs；api-state authority及目录选择、services/automations sessionStorage原requestID与serverSettledRequest、apiJson超时和实际长响应。全仓搜索这些定义/调用/同义保留路径。已读automation-run-http-settlement纯网络/service两端17秒回执正向合同，不包含UI自动断言；不以它冒充真实页面。
+
+## 调查问题、事实与未知
+
+前批只实际验证进入Work后等自然完成才返回原计划，未覆盖执行仍在进行时立即返回。当前代码中原手动owner为面板本地唯一signal；registerAuthor仅注册showForm，Host只在实际草稿或可见时保留该面板。打开Work关闭设置后，无表单草稿时面板可卸载；原serverSettledRequest仍运行并最终确认原sessionStorage requestID。若运行中回到计划，新面板具有新local owner，storage存在原请求ID使displayedError派生“回执尚未确认”及Retry same run。代码事实指向生命周期割裂而非实际服务失败，但是否出现可见误报、是否在原回执完成后自然清除仍未知，必须全新真实基线确认，不能凭命名直接认定根因。
+
+若原生基线确认，再补完整根因/影响面和当前单一保留机制方案，才实施。候选方向为保留同一原作者/原manual owner直到正式请求与canonical刷新结束，复用现有Host按API authority保留能力；不另建global/inflight map、不用history最新条目替代receipt、不发第二次Run、不改后端/Schema/数据/模型流程。草稿和进行中的真实请求是不同保留理由，需让现有内部参数/命名契合这一公开契约。关闭页仍hidden/active=false、只读timer按原active停止，原长请求自然settle；API authority变更照原revision撤销，不保留旧连接写权限。状态/保存/删除未真实触及则不扩大。
+
+这不是已观测的调度/队列/恢复/终态异常；若事实出现任何此类异常，立即横审所有生产入口、Task/Mission/Session occurrence、正常/终态/重试重启/串并行/多项目隔离。当前不预先声称它们通过。产品仅UI若实施则不新增UI测试；架构/本地化/Node类型构建/真实截图复核，若改非UI契约须聚焦正向测试。
+
+## 基线与候选验收计划
+
+基线使用前批已验证14a3f839对应446资源32255781B不可变完整UI，仅复制静态构建和普通p/q种子，原业务库不打开；新标准开发/ui服务、全新DB/三个实际Session、成对auth/models分别usable/projected/精确Sol流式。新未来一天COUNT1规则/仅p和q/local/Sol，Save→Pause→仅一次Run now，出现两running后从原入口开q工作，再在仍运行时立即返回定时页；截图本人目视原详情或列表、忙碌/未确认提示和历史。保持该页面直到自然完成，截图实际终态和原操作状态；不点Retry same run/Run now/刷新补造结果。若不复现则保持事实，继续独立调查，不做无证据改动。
+
+同一真实完整任务只读各自CSV、Python Decimal所有记录/全部报告字段、真实Read/publish/source/canonical/export、原生两个独立下载。基线和候选分别完整新来源。按原观察器实际join→健康200/物理逻辑全收敛→原runtime正常退出/成对副本退休→一次全消息/全表行/文件目录/Git/trace冻结，再只读保护638历史及两阶段。自有新页面关闭后另次fresh inventory，不操作旧905/Gmail。全部完成后范围提交/普通上游merge/正常push原实际join/独立远端并继续。
+
+
+## 已完成根因与影响分析（产品修改前）
+
+真实基线14a3f839静态446资源32255781B逐资源HTTP全文0652dc通过，普通种子之外未复制旧业务数据。原67466/P10180/53712，root7yI2nf/runner-10180-ehCLwq，preflight ses_hUY0MumMHfAeT7ZKpNNv分别usable/projected/精确Sol流式。原生944保存atm_hHNx1oPIdEbe2NXzOt6M、真实Pause/单次manual Fire atm_hwhcvJaSlLyeketKfULD，两个原Project prj_hQVlfS6SzXfIIRBX4Tq9/p与prj_hWzaO1f1NnEIvntQRFoe/q。本人03看见请求busy与两running入口，开q原Work04后立即返回，05看见原详情丢回列表需重开、已运行的同请求被标记“回执尚未确认”，Retry same run/Edit/Resume/Delete均可用。正式fce483在1796511927383仍两Run running，05实际观察1796511919219在started1796511872986与terminal1796511945211之间；不是服务拒绝/执行未启动，也不是用模型自述定位。
+
+直接触发为无表单草稿时打开Work关闭Settings，ConfigDialogHost仅保留showForm的作者，scheduledMount及outer Show把当前面板卸载。控制流根因为真实mutationOwner及其派生runningAutomationID属于该组件，存活请求却由服务Promise继续执行；返回创建新面板后该owner缺失，但同sessionStorage原requestID仍在，displayedError把它当未知回执并恢复所有写按钮。这一原ID存储本来正确承担刷新/丢响应后的显式同轮重试，不能删除或拿history最后一条替换。前批只开放读导航并验证进入后等完成再返回，未根治执行中往返生命周期。更早3eb225fa192c8863011e278e893e74be3860f863为真实表单草稿建立保留机制，当前仅hasDraft，遗漏已有手动请求这一保留理由。
+
+实际06已自然两Succeeded/Run now恢复，原warning自行清除；因此最初怀疑的永久残留未复现，明确排除，不能包装成已修永久回执错误。e0ad30完整业务checker/b770e0两个269B原件/e2def0生产canonical、自然消息所有权及原export均通过：p22.20/q24.30、全部CSV/Decimal字段与各自来源正确。两Work为ses_automation_3223596583d54ed19da539588467af55/p和ses_automation_236feb09a34bc6118de60cbf13d020d6/q，一个manual_api Fire/attempt1/原admission，future sibling保留scheduled/0attempt。观察器47068→7a7ea9实际0/1101事件42工具，117c90健康200/18物理全EOF/17逻辑done/0重试；runtime67466→f72b54实际0/成对副本退休。22da3f记录join，85ba31一次生产20全消息（q8/p10/pre2）、94ca3a一次92表131文件394494B/3Git4trace。原始944已关闭后fresh inventory确认，旧905/Gmail未动。完整原始业务事实排除共享调度/终态根因；未实际执行Task/Mission/重启/重试矩阵仍未知。
+
+方案为扩展唯一现作者保留predicate至“showForm 或 Boolean(runningAutomationID())”，原mutationOwner仍唯一，不创建第二状态或global inflight map。Host现有author.revision=ApiAuthorityRevision校验原样，现hasDraft内部参数/字段与retainedScheduledDraft统一改为retain/retainedScheduledAuthor，以准确表达同一保留合同；注册接口名和调用保持唯一。只有manual run拥有者新增保留理由，status/save/delete不扩大。未确认回执错误、存储原requestID/显式重试语义不改。
+
+可见页面仍沿现section hidden与TabPanel hidden、active=false；隐藏时现timer按active停止，原serverSettledRequest自然settle和现canonical load/loadRuns仍在同owner执行，finally释放owner。返回时同一组件/原selectedID/原busyAction可见，保留Running与写互斥；已关闭时settle后predicate释放并按现生命周期卸载。API authority改变仍由revision使原作者失效/卸载，旧响应只能落旧组件、不能进入新连接。目录选择不改变authority，跨p/q导航保持原request。表单draft保留原效果，控制台错误/未知回执保留原来源，不伪运行状态。
+
+影响定义/调用为Panel props.registerAuthor参数、唯一onCleanup注册和Host信号/注册函数/两个挂载条件，07-panel补hidden期间原owner生命周期；已全仓rg，仅这些当前生产调用，无第二实现。纯UI变更无API/Schema/模型工具prompt/配置/版本/数据迁移；无通用宿主绑定、兼容/fallback、死代码或无关清理。搜索现overlay test引用Panel/Host无结果，既有长请求测试为纯服务网络，不运行任何UI自动化。类型/Node构建/i18n/renderer/architecture/docs检查为辅助，候选须新标准开发/ui全新业务库，复现相同原生开Work→执行中返回、截图实际Running和写互斥、原自然终态及全部两份报告/原件/canonical；不得点击Retry/Run/Refresh补造结果。英文/中文控件按实际状态复核；Task/Mission/API旋转实测范围不外推。
+
+
+## 候选实施和实际验收
+
+e09d31按已落盘根因方案实施：唯一现有registerAuthor predicate扩展showForm或runningAutomationID；Host同revision的retain predicate取代仅draft命名，原Show/hidden/active/cleanup保持唯一机制，无新service状态/请求/计时器。三个产品/架构文件15新增9删除；修改后类型8108→d6330a、Node Vite47437→9c2142实际0，双语ac4d4f、renderer7fe1e9、architectured59bbb、实施文档4c6496均0。完整446资源32255790B复制2786→c7e03a实际0后才启动候选，9633ba正式HTTP全文通过；基线只用14a3f839已真实验证的静态446资源，不复制业务库。
+
+候选原runtime67616/P39564/51633，独立root KLlvDW/runner-39564-cgCOMJ、预检ses_h0kbdvxTsmlwuiPXEOY1分别usable/projected/精确Sol流式；原观察器43537/P492/c0c669正式200。原生948选择本批p/prj_hs8L7IgLXiMBsPwHbBnM、q/prj_hxYLZq0K4dyZRY80cEwL/current checkout/Sol，未来单COUNT1保存atm_h9Idb0FnozXYmYPEK0OO、真实Pause后切英文，单次Run now。03本人看见原Running/两running可用入口，04本人看见q实际Work仍Running/真实Read及命令活动，执行中返回直接恢复原定义详情；05本人看见原Running、Edit/Resume/Delete与新建/刷新仍禁用、工作链接可用，与基线05错误不确定警告/写按钮启用/丢回列表明确区分。原return观察1796512520865，f0a2d6正式1796512530643仍两Run running，位于原started1796512486130与completed1796512555487之间。实际观察约34.7秒，不能声称测得即时延迟或用截图自动比较通过。
+
+自然原请求结束后06本人看英文同定义两Succeeded/Run now及写控件恢复，07恢复中文/System看同原终态，再08/09亲眼核对q/p完整报告。一次combined AX/screenshot捕获到上一个Loading画面而AX已终态，随后单独06实际原图为完整终态；不把过渡frame当最终视觉证据。没有点Retry/Run/Refresh补造结果，未创建第二Fire或新消息。当前实际验证英文执行中往返、英文/中文终态；未把中文终态说成中文执行中截图。
+
+b7b81a正式业务checker、2f3a8f两原生原件、755cd7生产canonical/全持久消息/原export通过。仅manual_api Fire atm_haB2ZLHvSbaGzpXNLvnp/attempt1/精确admission，两个自然Work分别ses_automation_1c7c4aeb37856ebd3dcca866e649bf20/p及ses_automation_ceff728581fbbebaa26476295f7d3941/q，future sibling cal_automation_12ba23f5fea82b1cbdf22db7805e4112保留scheduled/0attempt；paused/future nextRun保持真实原计划。完整自然prompt/wake_reason/接受stop、各自CSV全行原字节、Decimal所有字段/精确名称/首次顺序/两位小数均正确p22.20/q24.30；p实际「成本汇总 (9).json」、q「成本汇总 (8).json」各288B全文相同各自模型原件。三条p和三条q实际shell退出均0，完整输入输出保留，不以模型自述代替检查。
+
+候选原观察器43537→49232b实际0（1285事件51工具观察），52db79健康200、21物理HTTP200全EOF/20逻辑done/0重试，原runtime67616→385a37实际0/成对副本退休、原auth/models全文保持；e25e28记录join，fb304d仅一次生产23全消息（p11/q10/pre2）、90a399仅一次92表131文件394569B/3Git4trace冻结。基线原始结果与失败画面如上完整保留，不重新跑旧源；两个本批944/948关闭后各自fresh inventory确认。只读guard54945→e3cd1a实际0，638历史+本批20与23共681完整消息、所有原表行/文件目录/Git/trace/原生下载全文保持。公开inventory只发opaque tab IDs，用户页地址/标题留私有，不操作旧905或Gmail。
+
+本批没有工具实施失败，路径探查中个别不存在的日志/文件只读查询退出1后按真实rg定位修正，不充当验证。候选仅复用原作者直到真实manual请求结束，没有改变调度/队列/后端终态收敛/LLM工具流程；Task/Mission/API旋转/重启恢复/Provider重试矩阵未实际执行，保持未知。UI改动无新增/修改/运行UI自动测试；编译/静态检查只作辅助。最终9文件范围，171用户删除与五共享索引原工作bytes保持，只暂存本批追加链接；按fresh普通upstream merge/完整pending归属审查/正常push原actual join和独立远端后继续。没有版本更新、发布、Release/tag/PR。

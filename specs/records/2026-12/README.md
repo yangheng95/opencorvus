@@ -263,3 +263,5 @@
 - [暂停计划的多项目手动执行](2026-12-06-paused-multiproject.md)
 
 - [手动执行中的工作导航](2026-12-06-manual-work-navigation.md)
+
+- [运行中返回计划页的原请求生命周期](2026-12-06-manual-run-return.md)
