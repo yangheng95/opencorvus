@@ -9,6 +9,7 @@ import {
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
+import { artifactCodeReadingPosition, setArtifactCodeReadingPosition } from "../store/conversation-ui"
 import { CodeEditor, type CodeEditorNavigation } from "./ui/CodeEditor"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -161,8 +162,9 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
           </div>
         }
       >
-        {(content) => (
-          <>
+        {(content) => {
+          const owner = { id: JSON.stringify(["resource-text-code", content.readingKey]), authority: captureApiAuthority() }
+          return <>
             <Show when={table()}>
               <SegmentedControl
                 size="sm"
@@ -223,6 +225,8 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                     }}
                     onValueChange={() => undefined}
                     onNavigationReady={setNavigation}
+                    initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
+                    onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
                   />
                 </>
               }
@@ -240,7 +244,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
               )}
             </Show>
           </>
-        )}
+        }}
       </Show>
     </Show>
   )

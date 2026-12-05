@@ -5593,3 +5593,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [长流程图切换工作后的阅读连续性](records/2026-12/2026-12-05-diagram-reading-return.md)
 
 - [长代码审阅的选区、换行与返回位置](records/2026-12/2026-12-06-code-reading-return.md)
+
+- [CSV 原文与表格切换的阅读连续性](records/2026-12/2026-12-06-source-code-table-return.md)

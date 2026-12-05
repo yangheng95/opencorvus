@@ -1918,8 +1918,9 @@ CodeEditor's optional initial/retirement interface restores native selection and
 `scrollTo` only when creating the view, and captures before destruction. Its
 wrapping compartment uses that initial mode; mounted editing and navigation stay
 native. Explicit source-range reveals still run through the existing measured
-navigation path. Other editor hosts retain their default behavior. This adds no
-reload persistence, undo-history retention, document copy or active scroll owner.
+navigation path. Hosts without explicit reading retirement keep their defaults.
+This adds no reload persistence, undo-history retention, document copy or active
+scroll owner.
 The shared editor reveals a focused native navigation-panel control through
 its scrolling ancestors, so Find and Go to line remain visible inside source
 snapshot dialogs as well as expanded readers. The library retains panel creation,
@@ -4409,6 +4410,16 @@ types; opening or replacing the accepted source starts in Source view, preservin
 raw-text navigation and retry focus. Their Table exports use the accepted original
 Blob URL and filename, retaining original bytes/encoding and the complete source
 while filtering or sorting. Extensions and content do not infer the delimiter.
+Each accepted text content also retires its Source editor's native selection,
+scroll snapshot and wrapping mode under its existing readingKey and captured API
+authority, sharing the existing 200-code-reader memory bound with CodeArtifact.
+Source/Table changes retire and recreate that view with the same decoded document;
+native initial state therefore returns the reader to the current original lines.
+This keeps one bounded reader owner without retaining a second document or undo
+history. A newly accepted content still starts in Source and its own identity;
+Table filtering, ordering and pagination retain their separate existing contract.
+Attachment dialogs, inline text and archive members use this same text preview,
+including archive identity plus member index where supplied as the readingKey.
 In an expanded File workspace, the Source body uses a vertical flex container:
 the optional Source/Table control and navigation toolbar take their natural
 height, and the existing CodeEditor flex owner receives the remaining space.

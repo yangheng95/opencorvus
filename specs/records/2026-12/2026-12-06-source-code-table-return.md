@@ -1,0 +1,79 @@
+# CSV 原文与表格切换的阅读连续性
+
+## Recall
+
+用户要求持续分批迭代直到明确停止，主agent自己做、不用子agent/委托、新branch/worktree；精确openai/gpt-6.1-sol、现有auth和完整models成对授权、全部流式且请求不限。先读代码/历史/完整根因影响/spec，再真实页面/本人截图复核、聚焦正向非UI（User Interface，用户界面）检查、真实checker、范围提交、新fetch普通merge/pending归属审查/正常push原actual join/独立远端检查后下一批。禁止UI自动化、DOM（Document Object Model，文档对象模型）/组件/快照/源码文案断言、负向核心测试、伪消息、双源/fallback（备用实现）、无效可变摘要门槛、Release/tag/PR。
+
+前批2393bdc41e3b86111a7e9b44d25b88ed481247d0已真正交付：原push37418→a81dc8实际0，完整hooks通过；769f95/9787aa独立本地/上游/实际远端同值、pending0/0/index空，十五范围文件/226 ZIP（压缩归档）成员全文回读，171用户删除/五脏索引/其它发布spec保留。769f95瞬时180行含随后才创建的另一拓扑检查临时目录；e1c922确认其晚于本批push退出且已自行消失，未操作它或其它进程，9787aa最终179原状态。前批三新Work共32物理精确Sol流（30个HTTP200 EOF、一个read ECONNRESET及一个fetch_failed如实保留）/24逻辑done/26本人截图/六原生下载。第一运行器误拒已恢复reader实际退出1保留，修复运行器后全新任务正常0并重做两次桌面往返；432完整消息和全部原表/文件/Git/trace只读保护通过。最新保护入口code-reading-return/verify-originals.py；所有原源一次冻结后只读，不重开/重冻/克隆旧消息冒充新验收。
+
+当前scratch C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261206-source-code-table-return，起点main=2393bdc4、179原状态、index空。继续已读computer-use与benchmark-debug-template；上下文恢复先重读Recall及下方进展。持久化/schema/API（Application Programming Interface，应用程序接口）/版本/依赖/模型prompt及无关清理不预先扩大。
+
+## 修改前调查与未知
+
+已读完整ResourceTextPreview、共享CodeEditor及前批新退休合同、CodeArtifact/code reader唯一200项authority+canonical map、FilePreviewArtifact、AttachmentPreview、FilePart TextAttachment、ZipPreview真实Blob成员入口、API blob cache身份与生命周期、当前07-panel的Source/Table布局/源bytes/模式起点契约。全仓查createResourceTextRead/ResourceTextPreview/readingKey所有生产入口；前批explicit optional接口只给CodeArtifact，ResourceTextPreview仍仅value/readOnly/导航/focus，没有初始/退休阅读接口。Source/Table的Show销毁/重建Source CodeEditor，可能同一次资源读取中丢选区/内层两轴/换行；尚未页面复现，禁止凭字段缺失判缺陷。
+
+历史12-03 source-csv-reading-review已修复三子项Source布局并真实验证正文、精确排序/筛选、原件导出，但没有宣称Source选区/滚动/换行连续性。12-04 code-search-return仅Code/Diff查询，排除未证实其它宿主；前批仅CodeArtifact阅读恢复，明确其它宿主未验收。本批不重算旧根因或撤回其已交付证据。
+
+ResourceTextPreview的content是当前成功解码文档，URL输入用authority隔离的现256项Blob缓存href作为readingKey；替换/重新取到新Blob则新identity。ZIP（压缩归档）输入使用既有archive.readingID+实际member.index显式readingKey；同名不同成员有不同身份。只在同一已接受content的Source/Table往返中承诺连续性，不把filename当身份、不自行新增缓存/稳定ID/数据副本；不同来源、重新读取和authority切换必须隔离。是否跨整个Work复用相同缓存属于待实际验证，不能预先宣称。
+
+检索出现browser-preview-service/native与image-preview-geometry的现存测试，已只读看其入口分别为HostTransport/服务数据合同和纯几何，无页面/组件渲染；不运行这些无关测试、不根据文件名误判UI自动化。目标路径若发现真实UI自动化则按全仓硬约束删除其专用测试/资源，当前未发现。当前无调度/队列/唤醒/恢复/并发/终态异常；真实传输重试需按已修正运行器核对全部物理边界及持久逻辑事实，不误报为未收敛。
+
+## 真实基线与候选方案（实施前）
+
+全新普通合成入库登记CSV（Comma-Separated Values，逗号分隔值）240行+表头，含两个批次/精确文本数量/长说明行，另独立简短只读说明TXT。真实新Sol任务只用Read asAttachment读取两原件并依次publish file-preview@1 kind=text，全部附件身份来自真实工具，不复制旧DB/消息，不执行示例代码、命令、修改源、建Task/Mission/agent或Git。完整auth/models分别验证usable/projected/actual exactSol流；同一已实际完成Node构建446资源逐全文HTTP200。本人plain /ui打开p一次Send；独立完整payload/source HTTP bytes/filename/mime/自然producer与实际canonical一致。
+
+本人基线展开CSV Source，关闭换行、GoTo深处选中原文两行并原生Ctrl+C，独立纵横滚动截图。实际点击Table确认真实240行模型及控件，再回Source，看是否保留选区/两轴/换行/原文；用稳定截图和复制事实判定，不把异步未settled截图/AX文本替代视觉。普通TXT独立身份和原生完整下载核对。若问题成立先补可观察现象、数据/控制流根因、旧路径未根治原因、全部定义/调用/合同/数据/测试/文档/交付/风险定案再实施。
+
+候选是让同一已接受ResourceTextPreview content选择性接入前批CodeEditor原生只在创建时消费initial selection/scroll/wrapping、销毁前退休合同。沿同一个code reader200项authority+readingKey记录，只读源无draft；与CodeArtifact共享现上限，不增平行状态/像素计时器/完整EditorState/源码副本/undo历史。owner须在keyed content捕获，Source换Table时退休给旧content，返回以同一doc消费；接受新content仍按现合同回Source，不让旧位置误导新文件。保持既有Source默认/原文查询/导航/重试focus/原导出/Table筛选排序分页/CSV编码、ZIP身份和API缓存；不替换这些数据合同。
+
+候选全新业务任务重复checker，本人两次Source→Table→Source，第二次主动更新选区/换行/位置、实际过滤后回Table保持原筛选；同一CSV与独立TXT，中英文/主题/恢复偏好及两文件原生完整bytes。除与改动直接相关正向纯数据合同外不新增UI测试；types/Node build/国际化/renderer/当前架构/docs只补充、不替代视觉。只承诺桌面已接受content内的阅读退休；reload/undo/移动端/全读屏器/所有宿主/ZIP重开与跨Work若未实测则明确排除。
+
+全部自有页关→observer原join→源health200/完整物理边界与逻辑done→runtime原实际退出/paired副本退休→一次完整MessageStore/全表/文件/目录/Git/trace冻结及旧432完整消息递归只读保护。白名单证据/真实凭据零命中/成员全文回读，三共享索引只stage HEAD+本批append、五原用户索引/171删除/其它发布改动保留；范围提交/fresh普通upstream merge/pending审查/正常push实际join/独立远端核对后继续。
+
+## 首次预检过期与原authority刷新调查
+
+272979备份179状态/五索引/两拟触及原文件后追加三链接，初文档0；合成CSV67389B/241物理行、TXT196B、基线446资源已准备。首运行2ee75e原工具直接actual1（未yield，非虚构进程handle），P21464/rootlVnUHD/runner21464-QaFUVF，在assertCopiedOAuthAccess即CopiedOAuthCredentialExpiredError：已有OAuth（Open Authorization，开放授权协议）access过期，0模型请求，未启动服务或创建任务；paired副本已退休，原auth/models全文保持。c34ea4只打印redacted错误/状态，不输出凭据。该失败保留，不把过期说成未配置，也不放宽副本禁止refresh的隔离契约。
+
+已完整查生产Auth/credential-exchange、OpenAI Codex的resolveOpenAICodexOAuthCredential与原生refreshAccessToken、ProviderOAuthFlowStore及runtime-paths。原provider的成熟refresh由ProviderCredentialExchange.refresh唯一接管跨进程lease/精确generation、官方issuer的refresh_token交换、条件commit和不确定结果；原flow文件是data/provider-oauth-flows.json，不写业务DB。拟在原authority root调用这些现有函数完成已授权现有凭据的例行续期，只允许原auth/原OAuth flow按生产合同变动；不从副本刷新、不手工exchange/绕开generation、不恢复旧token/删除uncertain flow、不修改其它provider/model目录/权限或触碰用户窗口。只保存过期/新到期时刻、fresh/复用状态与其它条目/模型全文保持布尔，不记录token/响应body。若原refresh确实要求重新登录再报告真实阻塞，不能假造可用性；成功后必须重新从完整auth/models成对准备全新源并分别核对实际exactSol请求。
+
+## 修改前真实根因、全影响与最终方案
+
+c05102通过上述生产resolve+ProviderCredentialExchange在原authority完成例行续期，usable true、其它provider条目全文与完整models bytes保持；没有新授权/权限变化/手工token覆盖。86e8f9一次保存首失败root的33文件99583B/完整目录/一Git、0表/0请求、原actual1及调用路径；无业务DB/会话，不伪造MessageStore空消息。随后全新源原19564/P2848/63893/rootiTWKq4/runner2848-0PlwyN，preflight ses_h7L7TVzOlYy28VMge11j分别usable/projected/actual exactSol streaming；9b0c25逐全文446HTTP200和实际新Work ses_h2S1hyu0sy8VTWQncJEm/prj_h6qc3Ewd5Nqs4sF98gAt。
+
+本人Chrome241808879打开p一次Send，user msg_328ca47e-faf4-4b77-8733-004086d62721，自然stop msg_g0Vcww0dm00ihuqcgoZf/1796491214408；实际producer prt_g0VcwvyBT00dcxAS3TzC/art_g0Vcwvz4M0090CdtXLmg与prt_g0VcwvzoI00nuMX9mAv4/art_g0Vcww0cQ005GjJHQ1ZJ。f9f5e4实际Read metadata与两publisher输入确认source唯一实际附件对象，renderer在artifact.content；checker按该现有公共封装编写，无第二协议。
+
+本人六张原生截图逐张查看：Source初始正文正常；关闭换行/GoTo141选中原141–142行R140乙和R141甲，原生Ctrl+C保存两整行（原生复制用LF，原文件CRLF另以完整原生下载核对）；独立纵向167–202和非零横向尾段；Table真实240/240、五字段及完整数量文本；回同一accepted CSV Source后变第1行/横向起点/换行true，原生Ctrl+C仅表头；独立TXT六行正文/身份正常。不是12-03已修复的Source空白，不是解码/读取/CSV模型数据丢失，也未修改任何原源。df2ea8完整实际checker0：两自然publisher归属/所有声明字段/原始Read附件身份/完整源HTTP200、两项目原件和两原生下载67389/196B全文相同；022d4c真实canonical/完整MessageStore及生产delimitedArtifactTable所有240×5原始字段正向核对0。
+
+所有自有页已关，fresh inventory只原Gmail；observer31544→5562a2实际0/473events/6states，e08106实际全物理8个200 EOF、逻辑6done、源health200。runtime19564→c8bdf3实际0/paired副本退休/更新后的原auth与完整models保持。022d4c随后一次冻8完整消息（Work6/预检2）、92表/85文件403453B/完整目录/2Git/4trace。以后只读，不重新冻结/重启原件。
+
+数据与控制流根因确认：外层keyed decoded content仍是同一个已接受不可变文档，Source/Table切换只改变内层Show；Table分支使Source CodeEditor销毁，新的Source没有提供optional初始/退休接口，因此new EditorView selection/scroll及Wrapping局部signal都默认初始化。已读CodeEditor当前只在创建消费selection/scrollTo/wrapping并在销毁前回调；内存200 reader本来能存原生不可变值，此宿主尚未opt-in。旧CSV布局修复解决正文空间，旧Code/Diff查找合同和前批CodeArtifact退休均明确未覆盖此宿主，故不能说旧路径本应根治或再加布局timer。
+
+完整影响：定义与全部生产调用在FilePreviewArtifact（独立File框）、AttachmentPreview（正式附件Dialog）、FilePart TextAttachment和ZipMemberPreview；它们都经过同一ResourceTextPreview，Task资源Inspector的CodeArtifact独立路径不改。URL来源既有authority隔离Blob缓存href代表实际已解码bytes；同一content切换不替换href，缓存淘汰/新读取会新href，旧位置不会投向新doc。ZIP既有archive.readingID+member.index代表同一不可变成员，新Blob href即使变化也不会按同名混淆；跨重开未实测仍不宣称通过。捕获owner的作用域放在keyed accepted content内，读取id为独立namespace加既有readingKey、authority为当时captureApiAuthority；退休闭包只写该owner，不从cleanup时active Work/新props推断身份。新文件仍原Source默认/原有重试focus处理，Table筛选/排序/分页仍各原owner，不共享原文位置。
+
+最终实施只在ResourceTextPreview该keyed回调内捕获owner并给现CodeEditor两个optional原生接口；沿唯一artifactCodeReaders/200项全局记忆，不加新map、持续scroll owner、源码/EditorState/undo副本、像素校验/重试/timeout/fallback或身份摘要。只读源不存draft；它与已交付CodeArtifact reader共享同一现上限，增加的只读条目参与同一淘汰，影响与限制在07-panel写清。原生scrollSnapshot要求相同doc，此accepted content身份和两个分支的同content.value满足；CRLF源码各次创建通过同一已有编辑器行尾处理。活动editor仍原唯一所有者，用户主动新GoTo继续生效；不自动开Find、保焦点或新建查询记忆，不扩大未证实的其它宿主。公开组件入参、schema/API/DB/迁移/模型prompt/配置依赖/版本均不变；无死代码替代清理。
+
+同步07-panel两处：CodeArtifact旧合同的其它宿主默认措辞改为未opt-in宿主默认，Source/Table段新增同accepted source退休合同。产品只有ResourceTextPreview及07架构；UI-only接入不新建UI测试，实际checker的生产CSV全字段检查及现共享纯reader/CSV正向合同与types/Node/国际化/renderer/架构/docs补充。最终必须全新source/task真实两次Source/Table往返并更新选区/换行，独立TXT/保留Table筛选/两原件原生bytes及两语言主题，才可宣称修复。新旧432消息链加本批新8及最终实际消息只读保护；首过期预检33文件/一Git也要完整保护。以上根因影响与方案完整落盘先于产品修改。
+
+## 实施与真实候选验收
+
+产品按上述方案接入现有两项原生接口，未增加组件公共入参或第二个状态来源。7eb885聚焦现共享reader与CSV纯数据合同17通过/37断言/两文件；64786→48d3f9类型检查实际0，Node构建53236→adb0c6实际0、b63c47只复制446个dist-vite资源32255044B，未复制整包dist。国际化665a6d、renderer22910a、架构/实施docs5ff3e7均实际0；这些只补充，不能代替以下本人桌面结果。构建后只调整了同AST（Abstract Syntax Tree，抽象语法树）的return括号排版及架构换行，未改变行为。
+
+全新候选原58091/P22992/52487/rootgCzXKq/runner22992-prezdv，预检ses_h3GhHAWkq9ybHCirHWk4分别凭据usable/模型projected/实际exactSol streaming；e5b908逐全文446HTTP200。Work ses_hP3gGbF9oTQKwmBKPKGk/prj_hdn51JjCEFHQgR6FTtBO，本人Chrome241808889明确选p后一次Send。浏览器现有侧栏pin memory-handoff-north不是旧业务DB复制，未操作其内容。实际user msg_23811e1d-6074-420d-a731-36bf842c777c，自然stop msg_g0Vcwz4vs00AEAcX4hfY/1796491942652，发布art_g0Vcwz2ua00rL6Mm9RYS/prt_g0Vcwz22R00LJ6RnEnB7与art_g0Vcwz4uR00WRnnVlm9C/prt_g0Vcwz45Z00FlPyZPPI0。
+
+候选归档十二张本人实际查看的原生截图：01原141–142行R140/R141整行选区及真实复制；02独立167–202/非零横向尾段/换行false；03真实Table过滤R200（1/240），五字段和200.000000000000000001完整；04回Source维持02位置/换行及01整行选区，真实复制前后相同；05主动GoTo198并改换行true、选择R197第一段视觉行（不是完整CSV记录），实际189–206；06回Table仍R200/1of240；07再次回Source维持05的新位置/换行及选区，第二对真实复制相同。两个往返明确使用用户更新后的阅读状态，不是重复初始值或截图像素断言。
+
+08本人确认英文深色Source全部正文工具栏及只读/换行本地化；09b本人确认英文Table仍R200/1of240；10第三次Source返回保持08的111–128/换行true，原生Ctrl+C仍05的部分R197选区；11独立TXT六内容行、只读、自己的文本；12恢复中文+System并主动GoTo2到R001，当前导航正常。09原截图最初工具输出截断，当时不当作本人已看；后以09b当场复核，且7b007f再从本地真实09文件人工看过，其内容一致，归档只保留09b避免重复。一次菜单收起后旧索引点入Table，立即新AX（Accessibility，辅助功能）确认并有意切回Source，未将该点击冒充目标操作成功。最终归档只列准确观察，不以AX文本替代截图。
+
+已发现独立未解决现象：关闭展开阅读区、切换语言/主题、再展开同mounted Source后，纵向从189–206变111–128，选区与换行仍保留。该组合没有隔离resize/父布局/语言主题触发点，根因未知；不能宣称本批修复该现象。08与10只证明第三轮Source/Table在111–128这个新起点保持，不证明跨收起/展开保持189。下一批从真实隔离复现与共享CodeEditor布局审计开始，先补根因影响spec后再决定修复；不把未证实问题归因模型、调度或前批合同。
+
+f08cb6实际业务checker0：两Read asAttachment真实完整metadata.source、自然publisher归属、全部声明字段、完整HTTP200原件及项目文件、真实下载review_register (1).csv67389B和review_note (1).txt196B全文一致。d7af8b真实生产checker0：全部MessageStore原消息、canonicalPublishable/find、原导出身份、两原生完整bytes，以及真实delimitedArtifactTable所有240×5字段正向相等。无UI自动化/DOM/组件/快照/像素或源码文案断言。
+
+全部自有页已关，fresh inventory只原Gmail且未操作它。observer14966→7b55c6实际0/350events/6states；03dfde完整边界8个精确Sol流200 EOF、6逻辑done/0retry、源health200后正常stop；runtime58091→c7de7f实际0/paired副本退休/源auth及完整models保持，269c7d原join。6792da一次冻结8完整MessageStore（Work6/预检2），f4a330一次冻结92表/85文件403452B/完整目录/2Git/4trace。源以后只读。两次全新任务合计16精确Sol流/12逻辑done/16完整消息/18归档本人截图/四原生完整下载，首过期预检实际1/0请求独立保留。
+
+32547→ed5cc1只读保护实际0：递归旧432完整消息加本批16共448完整消息，以及全部原表行、文件全文、目录、Git、trace和原生下载保持；首失败33文件99583B/一Git/0表/实际1事实保持。运行器失败不包装为业务完成；例行续期只在原authority按现生产合同完成，凭据/模型全文未写spec/日志/提交。
+
+## 交付范围与限制
+
+范围八文件：ResourceTextPreview、07-panel合同、本记录、证据README/ZIP与三索引的本批新增链接。五原脏索引只在HEAD上stage本批append，原工作区字节及171用户删除、其它发布spec和其它未跟踪项保留。提交后执行fresh fetch/普通upstream merge、完整pending归属审查、必要检查、正常push原进程actual join和独立实际远端/0/0/index/归档全文核对；不创建Release/tag/PR或更新版本。
+
+本批已验收同accepted CSV的Source/Table退休与重建。收起/展开布局位置现象仍开放；跨Work、reload、undo、所有附件宿主/ZIP重开、移动端和全读屏器未验收。不能将纯数据/类型/build/console或截图数量当作这些未满足范围的替代证据。新增后续根因调查应另落spec，不反写本批已有实际记录。
