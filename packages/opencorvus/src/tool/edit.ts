@@ -18,6 +18,7 @@ import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-d
 import { Patch } from "../patch"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
+import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 function normalizeLineEndings(text: string): string {
@@ -59,6 +60,7 @@ export const EditTool = Tool.define("edit", {
     let diff = ""
     let contentOld = ""
     let contentNew = ""
+    let formatting = ""
     await FileTime.withLock(filePath, async () => {
       if (params.oldString === "") {
         const existing = await files.lstat(filePath).catch((error: NodeJS.ErrnoException) => {
@@ -71,6 +73,7 @@ export const EditTool = Tool.define("edit", {
         await Format.file(filePath, processAuthority)
         const afterBytes = await files.readFile(filePath)
         contentNew = afterBytes.toString("utf8")
+        formatting = formattingFeedback(filePath, params.newString, contentNew)
         diff = trimDiff(createTwoFilesPatch(filePath, filePath, contentOld, contentNew))
         await Bus.publish(File.Event.Edited, {
           file: filePath,
@@ -94,11 +97,13 @@ export const EditTool = Tool.define("edit", {
       const old = convertToLineEnding(normalizeLineEndings(params.oldString), ending)
       const next = convertToLineEnding(normalizeLineEndings(params.newString), ending)
       contentNew = replace(contentOld, old, next, params.replaceAll)
+      const submitted = contentNew
 
       await files.writeFile(filePath, contentNew)
       await Format.file(filePath, processAuthority)
       const afterBytes = await files.readFile(filePath)
       contentNew = afterBytes.toString("utf8")
+      formatting = formattingFeedback(filePath, submitted, contentNew)
       diff = trimDiff(
         createTwoFilesPatch(filePath, filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)),
       )
@@ -138,7 +143,7 @@ export const EditTool = Tool.define("edit", {
         filediff,
       },
       title: `${path.relative(Instance.worktree, filePath)}`,
-      output: "Edit applied successfully.",
+      output: ["Edit applied successfully.", formatting].filter(Boolean).join("\n\n"),
     }
   },
 })

@@ -12,6 +12,7 @@ import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
+import { formattingFeedback } from "./formatting-feedback"
 import { FileTime } from "../file/time"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
@@ -149,6 +150,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       }
     }
     let metadata = { files: [] as ReturnType<typeof comparison>[], diff: "" }
+    const formatting: string[] = []
 
     // Publish only sections whose mutation, formatting and readback completed.
     for (const change of fileChanges) {
@@ -194,7 +196,9 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         if (edited) {
           await Format.file(edited, processAuthority)
           const afterBytes = await taskFileHost.readFile(edited)
-          change.newContent = afterBytes.toString("utf-8")
+          const committed = afterBytes.toString("utf-8")
+          formatting.push(formattingFeedback(edited, change.newContent, committed))
+          change.newContent = committed
           FileTime.read(ctx.sessionID, edited, afterBytes)
         }
       })
@@ -229,7 +233,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     return {
       title: output,
       metadata,
-      output,
+      output: [output, ...formatting].filter(Boolean).join("\n\n"),
     }
   },
 })

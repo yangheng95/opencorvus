@@ -906,6 +906,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   文本write、edit（含新建）和apply_patch的新增/更新/移动在同一执行权属内显式await
   唯一Format.file，再实际读回正文并生成after、diff及行数。格式化沿用当前配置和
   Process执行器的host/Task身份、失败与超时策略，不再由file.edited通知执行。
+  三工具成功output同时报告提交正文到实际读回正文的标准unified diff，保留真实缩进、
+  换行和目标路径；正文相同则沿用原成功摘要。即时模型请求和持久replay都消费同一
+  真实tool/result，界面title保持简短，metadata仍是实际before/after比较事实。
+  差异沿现Tool统一截断/完整输出资源路径处理，不建额外消息、配置或模型上下文。
   原始附件write只传输verified快照字节；编辑事件描述已完成的实际变更。
   apply_patch的Add File与Move to共用新目标条目预检，已存在文件、目录、链接及源文件的
   大小写别名返回EEXIST，预检发生在整份patch写入前。实际目标写入使用同执行域的wx

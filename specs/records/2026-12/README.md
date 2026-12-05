@@ -221,3 +221,5 @@
 - [原生长文档章节阅读与盘点交接](2026-12-05-native-document-contents.md)
 
 - [温度记录图表交付与原件导出](2026-12-05-cold-chain-chart-handoff.md)
+
+- [文件格式化后的真实工具回执](2026-12-05-formatting-feedback.md)

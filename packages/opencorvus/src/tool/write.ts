@@ -14,6 +14,7 @@ import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import type { FileDiff } from "../snapshot/types"
 import { Format } from "../format"
+import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 
 export const WriteTool = Tool.define("write", {
@@ -50,6 +51,7 @@ export const WriteTool = Tool.define("write", {
       const exists = Boolean(stat)
       let attachment: AttachmentStore.Reference | undefined
       let textChange: { diff: string; filediff: FileDiff } | undefined
+      let formatting = ""
       let committedBytes: Uint8Array
       if ("attachmentUrl" in params) {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
@@ -79,6 +81,7 @@ export const WriteTool = Tool.define("write", {
         const afterBytes = await files.readFile(filepath)
         committedBytes = afterBytes
         const contentNew = afterBytes.toString("utf8")
+        formatting = formattingFeedback(filepath, params.content, contentNew)
         const filediff: FileDiff = {
           file: filepath,
           before: contentOld,
@@ -111,7 +114,9 @@ export const WriteTool = Tool.define("write", {
           ...(attachment ? { source: attachment, bytes: attachment.size } : {}),
           ...textChange,
         },
-        output: attachment ? "Wrote attachment file successfully." : "Wrote file successfully.",
+        output: [attachment ? "Wrote attachment file successfully." : "Wrote file successfully.", formatting]
+          .filter(Boolean)
+          .join("\n\n"),
       }
     })
   },
