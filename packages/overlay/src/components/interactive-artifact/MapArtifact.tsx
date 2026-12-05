@@ -22,7 +22,7 @@ maplibregl.setWorkerUrl(maplibreWorker)
 const LINE_GEOMETRIES = new Set(["LineString", "MultiLineString", "Polygon", "MultiPolygon"])
 
 function featureLabel(feature: MapFeature): string | undefined {
-  return Object.values(feature.properties).find((value): value is string => typeof value === "string")
+  return Object.values(feature.properties).find((value): value is string => typeof value === "string" && value.trim().length > 0)
 }
 
 function featureDetails(feature: MapFeature, coordinates?: [number, number]): HTMLDListElement {

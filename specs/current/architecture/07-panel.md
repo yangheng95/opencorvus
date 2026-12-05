@@ -7458,6 +7458,11 @@ The map's native controls, canvas name and unnamed point/series labels use the
 current product locale. Locale changes update existing labels through the
 public canvas/container elements, retaining native controls and the current map
 view; authored labels, basemap names and source attribution keep their content.
+Point names, line/region legends and their detail popup names share one source
+property selector: the first string containing non-whitespace text, in authored
+property order. It returns the original string without trimming or rewriting
+source properties. Features without such text use the existing localized point
+or numbered series name; empty and whitespace values remain in details/exports.
 The Overlay's single basemap configuration supplies the
 OpenFreeMap MapLibre style; that style and its TileJSON metadata are the sole
 visible OpenFreeMap, OpenMapTiles, and OpenStreetMap attribution source. The

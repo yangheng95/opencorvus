@@ -2578,3 +2578,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [网络图 Unicode 搜索的验收证据](2026-12-05-unicode-network-search/README.md)
 
 - [混合分组时间线的验收证据](2026-12-05-timeline-ungrouped-events/README.md)
+
+- [地图空备注与名称的验收证据](2026-12-05-map-blank-property-labels/README.md)

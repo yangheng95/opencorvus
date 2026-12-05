@@ -239,3 +239,5 @@
 - [网络图的 Unicode 搜索漏项](2026-12-05-unicode-network-search.md)
 
 - [混合分组时间线的独立事件](2026-12-05-timeline-ungrouped-events.md)
+
+- [地图空备注后的地点名称](2026-12-05-map-blank-property-labels.md)
