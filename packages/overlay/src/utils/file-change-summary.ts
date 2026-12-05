@@ -9,12 +9,14 @@ import { projectedConversationMessageFacts, type ProjectedMessageFacts } from ".
 import { conversationDeferredToolState, conversationToolFileChanges } from "@opencorvus-ai/transport-protocol"
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
 import { readToolPart, retainedToolPart } from "../services/tool-part"
+import { t } from "./i18n"
 
 export interface AgentFileChange extends ToolFileChange {
   agentID: string
   sources: number
 }
 export interface ArtifactFileRow {
+  group: ChangeGroup
   groupID: string
   targetPath: string
   file: string
@@ -515,10 +517,17 @@ export async function resolveConversationFileChangeSource(
   assertApiAuthorityCurrent(authority)
   return reduceToolFileChangeGroups(inputs, source.facts, source.directory)
 }
+export function changeGroupLabel(group: ChangeGroup): string {
+  const owner = group.agentID || group.sessionID || group.artifactID
+  const source = t(`diff.source.${group.observationKind}`)
+  return owner ? `${source} · ${owner}` : source
+}
+
 export function conversationArtifactFileRows(groups: readonly ChangeGroup[]): ArtifactFileRow[] {
   return groups
     .flatMap((group) =>
       group.changes.map((change) => ({
+        group,
         groupID: group.id,
         targetPath: change.file,
         file: change.file.replaceAll("\\", "/").replace(/^\.\//, ""),

@@ -1296,6 +1296,12 @@ Review also names a single record. When aggregate line counts are unavailable,
 both surfaces explain inspecting individual records and avoiding duplicate sums
 of repeated edits. Original comparisons, path identities and nullable total
 derivation remain unchanged; labels and numbers follow the selected UI language.
+Conversation file rows also identify their comparison source and original owner
+with the same localized group label used by Review. Each row retains its original
+group reference, group ID and target path, so identical file paths in Tool and
+Build comparisons remain separate, readable records with their exact comparison
+destinations. The shared file-row detail provides this context; its title keeps
+the complete path and source label available when the row is truncated.
 The general unresolved notice describes availability of a combined comparison
 and directs the reader to individual records and their explanations. The summary
 boolean includes composition restrictions as well as missing evidence, so this

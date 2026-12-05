@@ -10,6 +10,7 @@ import {
 import { changeGroupIdentity, summarizeChangeGroups, type ChangeGroup, type DiffTarget } from "../services/diff"
 import { matchesSearchTerms } from "../services/text-search"
 import { localeTag, t, tc } from "../utils/i18n"
+import { changeGroupLabel } from "../utils/file-change-summary"
 import { renderedListPageIndex } from "../utils/rendered-list-navigation"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { shortRelativePath } from "../utils/tool"
@@ -103,14 +104,8 @@ function shortCommit(ref: string | undefined): string {
   return value.length > 12 ? value.slice(0, 12) : value
 }
 
-function groupLabel(group: ChangeGroup): string {
-  const owner = group.agentID || group.sessionID || group.artifactID
-  const source = t(`diff.source.${group.observationKind}`)
-  return owner ? `${source} · ${owner}` : source
-}
-
 function groupTitle(group: ChangeGroup): string {
-  return [group.agentID, group.sessionID].filter(Boolean).join(" - ") || groupLabel(group)
+  return [group.agentID, group.sessionID].filter(Boolean).join(" - ") || changeGroupLabel(group)
 }
 
 function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
@@ -273,7 +268,7 @@ export function FileChangesView(props: FileChangesViewProps) {
   const allRows = createMemo<ChangeRowModel[]>(() => {
     let index = 0
     return groups().flatMap((group) => {
-      const label = groupLabel(group)
+      const label = changeGroupLabel(group)
       const title = groupTitle(group)
       const groupKey = scopedGroupKey(group)
       return group.changes.map((item) => {
@@ -330,7 +325,7 @@ export function FileChangesView(props: FileChangesViewProps) {
       const key = scopedGroupKey(group)
       const rows = byGroup.get(key) ?? []
       if (rows.length === 0) return []
-      return [{ key, group, label: groupLabel(group), title: groupTitle(group), rows }]
+      return [{ key, group, label: changeGroupLabel(group), title: groupTitle(group), rows }]
     })
   })
   const statusCounts = createMemo<Record<ChangeStatusFilter, number>>(() => {

@@ -5545,3 +5545,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [排班容量计算任务的真实交付](records/2026-12/2026-12-05-capacity-task-handoff.md)
 
 - [成员会话末尾的搜索定位收敛](records/2026-12/2026-12-05-conversation-tail-landing.md)
+
+- [会话文件修改的来源与归属](records/2026-12/2026-12-05-file-change-source-labels.md)

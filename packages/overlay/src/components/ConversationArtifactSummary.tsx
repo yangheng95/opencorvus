@@ -10,6 +10,7 @@ import {
 import { requestReviewFocus, requestReviewPanel } from "../services/review-focus"
 import {
   conversationArtifactFileRows,
+  changeGroupLabel,
   currentConversationAgentChangeGroups,
   mergeChangeGroups,
 } from "../utils/file-change-summary"
@@ -129,7 +130,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   size="sm"
                   tone="neutral"
                   class="conversation-artifact-summary__file oc-file-row"
-                  title={filePathLabel(row.file)}
+                  title={`${filePathLabel(row.file)}\n${changeGroupLabel(row.group)}`}
                   onClick={() => {
                     requestReviewFocus({
                       taskID: activeTaskID(),
@@ -141,6 +142,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   <FileRowContent
                     name={filePathLabel(row.file)}
                     icon="file-document"
+                    detail={changeGroupLabel(row.group)}
                     trailing={
                       <span class="conversation-artifact-summary__file-stats">
                         <span class="change-status" data-status={row.status}>
