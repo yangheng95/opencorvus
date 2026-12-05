@@ -2558,3 +2558,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [表格恢复原始视图证据](2026-12-05-refund-table-handoff/README.md)
 
 - [原生文档目录证据](2026-12-05-native-document-contents/README.md)
+
+- [图例清除修复证据](2026-12-05-cold-chain-chart-handoff/README.md)

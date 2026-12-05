@@ -7201,6 +7201,12 @@ expressions under the native `script-src 'self'` Content Security Policy (CSP)
 without dynamic JavaScript evaluation or an `unsafe-eval` exception. The same
 policy loads the mature Vega Embed and Vega Tooltip styles as one build-time
 local stylesheet and disables both libraries' runtime style injection.
+The locked Vega-Lite compiler retains independent legend selection and clear
+streams. A legend-bound point selection with an explicit clear event can omit
+direct mark selection: only retained direct events receive legend filters, and
+the clear stream resets the same native legend source signal. Unit and layered
+Chart and Dashboard specifications share this compiler contract; the host keeps
+authored event definitions and exported specifications intact.
 Each native View preowns a uniquely identified Vega Tooltip element. The shared
 top-layer portal resolver mounts it in the nearest dialog/artifact popover, or
 the document body for ordinary inline content, escaping virtual-list layout

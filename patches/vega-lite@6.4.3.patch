@@ -1,0 +1,48 @@
+diff --git a/build/index.js b/build/index.js
+index 63c67b842d169f3cb1c98ea4e5be5ffcdc9cb4f3..3f3470ed9d0974e573daecc107daff7773984407 100644
+--- a/build/index.js
++++ b/build/index.js
+@@ -10399,7 +10399,7 @@ const legendBindings = {
+             ? { type: selDef_.select, toggle: selCmpt.toggle }
+             : { ...selDef_.select, toggle: selCmpt.toggle };
+         disableDirectManipulation(selCmpt, selDef_);
+-        if (isObject$1(selDef.select) && (selDef.select.on || selDef.select.clear)) {
++        if (selCmpt.events) {
+             const legendFilter = 'event.item && indexof(event.item.mark.role, "legend") < 0';
+             for (const evt of selCmpt.events) {
+                 evt.filter = array(evt.filter ?? []);
+@@ -10442,6 +10442,7 @@ const legendBindings = {
+                             force: true,
+                         },
+                         { events: stream.merge, update: `!event.item || !datum ? null : ${sgName}`, force: true },
++                    ...(!selCmpt.events && selCmpt.clear ? [{ events: selCmpt.clear, update: 'null' }] : []),
+                     ],
+                 });
+             }
+diff --git a/src/compile/selection/legends.ts b/src/compile/selection/legends.ts
+index 918b4a72e26c5bfb695822204794170cb1b7ca77..e58d7fa8fa794f6399ea83d9de753662a8877f00 100644
+--- a/src/compile/selection/legends.ts
++++ b/src/compile/selection/legends.ts
+@@ -1,4 +1,4 @@
+-import {isObject, MergedStream, NewSignal, Stream} from 'vega';
++import {MergedStream, NewSignal, Stream} from 'vega';
+ import {parseSelector} from 'vega-event-selector';
+ import {array, isString} from 'vega-util';
+ import {disableDirectManipulation, TUPLE} from './index.js';
+@@ -31,7 +31,7 @@ const legendBindings: SelectionCompiler<'point'> = {
+       : {...selDef_.select, toggle: selCmpt.toggle};
+     disableDirectManipulation(selCmpt, selDef_);
+ 
+-    if (isObject(selDef.select) && (selDef.select.on || selDef.select.clear)) {
++    if (selCmpt.events) {
+       const legendFilter = 'event.item && indexof(event.item.mark.role, "legend") < 0';
+       for (const evt of selCmpt.events) {
+         evt.filter = array(evt.filter ?? []);
+@@ -78,6 +78,7 @@ const legendBindings: SelectionCompiler<'point'> = {
+               force: true,
+             },
+             {events: stream.merge, update: `!event.item || !datum ? null : ${sgName}`, force: true},
++            ...(!selCmpt.events && selCmpt.clear ? [{events: selCmpt.clear, update: 'null'}] : []),
+           ],
+         });
+       }

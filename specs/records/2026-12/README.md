@@ -219,3 +219,5 @@
 - [退款表格分析交付与原始修改阅读](2026-12-05-refund-table-handoff.md)
 
 - [原生长文档章节阅读与盘点交接](2026-12-05-native-document-contents.md)
+
+- [温度记录图表交付与原件导出](2026-12-05-cold-chain-chart-handoff.md)
