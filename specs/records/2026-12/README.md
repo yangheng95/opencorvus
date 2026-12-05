@@ -253,3 +253,5 @@
 - [原文阅读区焦点与深色选区](2026-12-06-source-workspace-reading.md)
 
 - [真实多文件修改、执行与交付的一致性](2026-12-06-work-multifile-delivery.md)
+
+- [文件保存与模型更新后的草稿合并](2026-12-06-file-save-merge.md)

@@ -2129,6 +2129,15 @@ Explorer. Its existing directory request activates that tool, reads and focuses
 the exact parent, and directs root entries to the project root and search field.
 Switching tools retains the open file and its current draft.
 
+When the current Work Ledger selection moves from its shared active presentation
+to inactive, the same open-file disk check runs for that selection's project.
+The accepted selection key, epoch and API authority bind this transition; an
+initial read or another selection cannot supply its preceding activity. This
+also observes command-written files without enabling a directory watcher.
+Clean content accepts the current read; edits retain their existing draft and
+base with the ordinary disk-update actions. This uses the existing file reader
+and operation admission rather than deriving changed paths from commands.
+
 A branch notification for the same Git checkout invalidates the Explorer listing
 and an open project file. Clean content is read again from the existing file
 endpoint. The editor keeps unsaved text and its editing base, and offers the

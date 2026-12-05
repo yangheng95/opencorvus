@@ -51,6 +51,7 @@ import {
   type WorkLedgerSelectionRead,
   workLedgerActiveItem,
   workLedgerProjectDirectories,
+  workLedgerPresentationStatus,
   workLedgerRefreshScope,
   workLedgerSessionExecution,
   workLedgerSessionInterruptible,
@@ -2508,6 +2509,25 @@ function OverlayRoot() {
     const read = selectionRead()
     return read?.kind === "current" ? read.row : null
   }
+  createEffect(on(() => {
+    const request = selectionRequest()
+    const item = selectedItem()
+    return request && item ? {
+      key: request.key,
+      epoch: boardStore.selectEpoch,
+      authority: request.authority,
+      directory: item.directory,
+      active: workLedgerPresentationStatus(item) === "active",
+    } : undefined
+  }, (current, previous) => {
+    if (
+      !current || !previous || current.key !== previous.key || current.epoch !== previous.epoch ||
+      !previous.active || current.active || !isApiAuthorityCurrent(current.authority)
+    ) return
+    const file = selectedFileTarget()
+    if (file && !file.sourceAbsolutePath &&
+      projectDirectoryKey(file.directory) === projectDirectoryKey(current.directory)) requestOpenFileDiskCheck()
+  }, { defer: true }))
   const selectionReadError = () => {
     const read = selectionRead()
     return read?.kind === "unavailable" ? read.cause : undefined
