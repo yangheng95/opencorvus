@@ -584,6 +584,17 @@ tails use the same window primitive. File-change surfaces identify partial
 history in the current language while older conversation pages remain available;
 the existing intentional upward scroll loads them and preserves its anchor.
 
+Partial history hydration reads the complete canonical turn-artifact manifest
+before committing messages, under the same project directory, authority and
+abort ownership as the history page. After message replacement and card
+regrouping, it reapplies that manifest in the same batch: overlapping completion
+messages can recreate their cards, and both earlier and current deliveries must
+remain attached to their real message owners. Task member-history hydration
+uses the same reader. Mission connection snapshots refresh through the existing
+selection-guarded manifest reader after their synchronous commit. Initial and
+tail replacement already apply their returned manifest after resetting the
+writer. No pending manifest cache or artifact state on Message/Part is retained.
+
 Message lifecycle events have one live bridge. The bridge publishes to the
 Task aggregate when durable Engine Task lineage exists and otherwise to the
 Session aggregate; the older Session mirror does not independently reproduce

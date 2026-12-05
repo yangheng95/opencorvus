@@ -1,0 +1,78 @@
+# 同一任务完成后的功能续改与交付
+
+## Recall
+
+当前进度：历史分页丢旧轮交付卡片的真实根因已修复，候选两轮实际Task及本人桌面复核通过，尚待本批范围提交/fresh fetch普通merge/全pending审查/正常push和独立远端核验。候选Task tsk_g00VctEoEg00D2CiZVfo同一epoch1→2，独立6/9 CLI与8/8正式资源引用均通过；真实原生发送第二轮。原生reload/older分页后第一轮13文件与第二轮23文件卡片均保留、旧1782字节/新2023字节预览与下载、英文控件/中文恢复、跨独立项目再分页通过。正式tail14/page118/full126消息确认重放旧completion且全消息保持，40条修改记录可达。候选原4185→ace303实际0，observer92521→7b0f3e实际0，159精确Sol流全200 EOF/156逻辑done；基线93861→e33432实际0、123流/120逻辑done。305e49候选唯一冻结92表/284文件35740913字节/4Session128消息，基线9a2049冻结92表/248文件34668447字节/98消息；0628fa完整保护实际复用源+基线+候选共268原消息、三源全表/文件/Git/trace及原生下载通过。无第三轮、无Codex子agent/分支/发布。最终原生554正常关闭、用户五窗口与Gmail保留；闲置后原549与此前538关闭报Debugger unattached，两对应服务均已停止，记录为清理限制而非产品验收成功。临时证据位于C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261205-task-revision-handoff。
+
+用户要求持续独立迭代直到明确停止：每批真实调查UI/UX、功能完成度与缺陷，先根因/影响/spec，再有证据修复、本人真实桌面交互截图、聚焦正向功能测试及必要GPT-6.1 Sol流式端到端，范围提交、fresh fetch普通merge、完整待推审查和正常push后下一批。禁止Codex子agent和额外branch/worktree。现有凭据与完整模型目录成对使用获授权，最新不限模型请求；精确openai/gpt-6.1-sol、全流式、不可泄露凭据。不操作用户窗口/进程，不发布Release/tag/PR，不新增/运行UI自动化，不用源摘要、负向核心断言、fallback或影子事实。
+
+起点main/upstream/actualRemote均4c16709d363e61ff1ef57939f8a7f639b39cdd9a，51b292独立验证0/0、index空、178原状态（171用户删除、五脏索引及两untracked目录）保持。上批Task稀疏历史分页已修复共享连续后缀边界；9正向测试44断言、前后端类型/Node446资源构建/正式路由/本人中英及跨项目恢复5→8均通过。原push1041→1de4c1实际0，正常完整hook通过。110成员证据包、两新Task108精确Sol流/104逻辑done、原件保护115完整原消息及三源全表/文件/Git/trace通过；旧源均退役只读，不重开或改签。
+
+直接输入来源为上批final真实原交付inspect_zip.py1604字节/46行，以及两原ZIP4667/2778字节；这些作为已有程序/数据交接给新任务消费，不声称本批从零生成，不复制本批待实现的新功能答案。上批Task tsk_g00VcsxKme00Xi821p8y、ses_hAMmR2WWZVYKKTjAhqob、runtime86871已在6511d7实际退出0并清退配对副本；原件4efbd9/899f38只冻结一次。最终页241808541已关闭；旧失败候选241808538关闭接口Debugger unattached仍是准确清理限制，其服务已停，用户Gmail及五原窗口保持。更早全链在2a4df327/d30f6c核对，本批只保护实际复用来源。
+
+已读computer-use与benchmark-debug-template技能，根AGENTS、task-control-plane的operator request/immutable Message+ingress/Task execution epoch和terminal continuation、03-control、07-panel-reactivity的历史/原消息/交付合同；全仓搜索TaskMessageInput、/task/:taskID/message、handleTaskMessage、reopenTerminalTaskForOperatorMessage、panelMessage/submitMessage与先前work-followup-handoff规格。后者只验证同Session普通Work，不是Task终态重开，不能冒充本轮验收。已读task-api/index.ts的接受身份、model overlay、attachment materialization与同一事务reopen路径，以及正式server路由、前端chat.ts原消息接入/board刷新；阅读现task-message-atomic-acceptance和task-operator-message-resumes数据测试。当前未发现真实故障，不预设根因、不改产品或运行UI测试。此前只读搜索误写不存在engine/task-api.ts已改查真实task-api/index.ts，无此平行模块。
+
+## 本批场景与当前契约
+
+给已completed的Task普通发一条新要求，应保留同一Task/项目/对话，自然接收真实用户Message，原轮次终态不变，新execution epoch递增并完成实际工作。author requestID绑定不可变Message/ingress，精确重放是既有回执而非新reopen；普通新输入在配置/附件/Message/ingress同一事务中重开。新的模型轮次与实际工具产生可见消息；一次no_action不承担新epoch终态关闭。只以canonical Protocol与持久消息/Tool/资源判定，不凭模型自述、标题或最后状态归因。
+
+第一轮新隔离Code Task消费已有清单程序，增加标准库CLI `--summary-only`：输出精确对象archive_name+summary，原完整输出模式保持原目录顺序/全部字段，自动创建输出父目录。真实运行两个原ZIP，交付两个summary JSON、更新程序与中文README及下载原件，扩展正向检查。完成后从本人原生桌面输入第二轮新要求，在同一Task增加 `--sort-by-name`：完整模式成员按名称排序并交付两份新JSON，原默认模式与summary模式分别正向验证；新版说明和程序可交接，旧发布原bytes仍可独立读取。第二轮才发送该要求，不预先塞入第一轮上下文。
+
+每轮保留正式Task/board/transcript、真实成功CLI Tool、dispatch settlement/final Message/Completion Decision、不可变资源和原程序输出。第一轮是可增长Task的只读checkpoint，不将整个活Task数据库冻结后再要求它合法变化；第二轮完成后核对第一轮精确终态与旧publication payload/bytes，接受当前契约允许的canonical Message Session迁移，不用新旧可变源码摘要替代正确性。最后正常stop/原exec真实join、配对副本退役、唯一最终数据库/全消息/文件/Git/trace冻结与完整保护。
+
+## 影响分析与实施边界
+
+当前可观察问题未知；直接触发/数据与控制流根因/旧修复未根治原因均待真实复现，不能拿未运行的推测当缺陷。调查范围包括Task新消息接受、终态重开、root FIFO调度/worker occurrence、可见用户消息、状态与交付/原版本读取、刷新tail及正常older paging、当前source/authority隔离。若发生调度/并发/唤醒/恢复或终态异常，立即按共享机制横审全部Task/Mission/Session生产入口、各occurrence、正常终态、重试重启、串并行与多项目，不按单模型或偶发降级。
+
+计划阶段只有规格及隔离验收脚本，无API/函数/配置/数据库/schema/持久格式或公共合同修改，不需迁移。发现问题后必须补充实际输入输出、定义/调用/同语义历史决策、根因深度/影响/测试/文档/风险与具体唯一实现方案，落盘后才能实施。相关模型/Host行为优先修真实prompt/context/tool/data流，不用流程gate或路由旁路教模型；不得新增隐藏/伪消息或双源。发现局部可修工具链故障先修并重跑原checker。
+
+原生页面验收使用正式开发模式`/ui`，不独立启动Vite；本人操作新专用Chrome，查看具体目标截图，再据实修改和重截图。完整ui分发直接复用上批已验、与当前root构建全bytes一致的446资源；若产品修改则重新Node构建、类型、完整复制完成后另起后态。两轮实际发送、执行状态、完成交付预览/下载、新旧版本和刷新/历史恢复均须真实截图，不加DOM/组件/源码文案/快照/像素测试。非UI改动有聚焦正向契约；检索触及现UI自动化时删除而不运行。现两个resume-only测试以旧epoch保持为核心，若实际触及该测试文件须改为当前明确正向状态/错误合同，不能沿用负向核心断言来交付。
+
+批次不会以只有模型完成自述或只写验收记录交差；继续体验与排查，真实问题有证据后再修。未跑Mission/并行/重启等场景须明确标记未知。所有own文件最后范围提交，三个索引仅暂存own追加，保留全部用户原改；文档检查、fresh fetch普通merge、完整待推集合、必要验证、正常push实际完成与独立远端/178状态核对，然后自主继续。
+
+## 第一轮与原生续改现场
+
+ab3e0f完整复制446资源/原程序1604字节/两ZIP4667和2778字节完成后，a1313b启动93861，成对预检完成。16563e观察器实际HTTP200、1b5292真实202接受。846257在规格与两索引落盘后docs:check实际0。本人专用Chrome241808545两次实际截图可见第一轮原请求/精确模型/动态成员进展和最终交付，未运行UI自动化。
+
+434416使用真实Task/board/transcript和持久lifecycle原表验证第一轮completed epoch1，原40公开消息，4次成功真实CLI Tool、四原资源canonical/named完整bytes；独立重跑两个原ZIP及非零大小中文目录/空文件样本的默认和摘要模式共6个positive CLI，输出完整对象一致、自动父目录正确、原输入和references说明原bytes保持。第一轮程序与说明/摘要原件单独保存为只读checkpoint，整个运行仍允许按正常续改追加事实。
+
+原生点击第一轮capacity-summary下载，再在同Task输入框粘贴此前未发送的--sort-by-name要求，点击真实发送一次。后续实页同Task header执行中9秒、真实完整用户气泡、composer清空和orchestrator接续可见；不是通过API伪造UI或新增Task。round-two-native-submit.json保留原作者文本和本人截图。第二轮尚未完成，不宣称其终态、业务或版本恢复通过。
+
+只读发现chat.ts可选meta.promptProfile在Task body存在而严格TaskMessageInput不接受该字段，但全仓三个内部caller及ChatComposer实际metadata只提供expertSquadIDs/missionSkillNames与source；正常续改真实202/新Message已接收，没有该字段的触发证据，因此不能以代码片段判定当前UI故障或据此加后备协议/放宽schema。暂不修改，继续以实际Task输入数据为准。
+
+## 历史交付入口的进一步调查（尚未复现，不实施）
+
+ab3ba0真实持久状态确认同Task重开epoch2，previousTerminal精确引用epoch1原终态，既有4 Session正常接续；没有队列、唤醒或收敛异常证据。接续过程中审计到：loadOlderConversationHistoryPage仅prepare/commit消息和tree-writer拥有的历史事件；后端history page合同只有transcript/events/view/history。交付卡片manifest在initial hydrate及独立live task终态/Session Mission终态入口读取，applyConversationTurnArtifacts只在当时已拥有Message/card时附着，未加载消息不会保留平行待定manifest。历史事件重放不走live events.ts的turn-artifact refresh。因此较老完成消息若首次由分页加载，其交付入口可能没有随之恢复；必须实际长历史页面复现后才能认定，不以代码片段代替UI。
+
+两轮完成后先正常reload/向上加载并核对两个完成消息及其原交付。若初始受保护primary尾窗仍保留两个完成消息，继续同Task第三轮独立实际工作：写一份参数使用说明、实际运行组合参数正向样本并发布说明，不改原程序/JSON/说明原文件；这是正常多次续改体验，不手改UI tail、不伪造数据或重开旧封存任务。第三轮请求只能在第二轮完成、独立业务check通过后由本人原生发送，先保存前两轮不可变终态/资源checkpoint。原生reload/older分页及旧卡片预览/下载才是判定依据。若证实则补齐所有Task/Mission/Session/恢复/authority的根因和唯一reader设计，再实施；现不做产品更改。
+
+## 已复现根因与实施方案
+
+上述条件第三轮计划已撤销：两轮已经充分复现，不增加模型工作来扩大样本。原生证据older-page-first-completion-without-delivery-zh.png明确显示第一轮完成正文、表格及完成Tool后直接进入第二轮真实请求，原7文件卡片缺失；round-one-program-after-round-two-zh.png、round-two-current-program-zh.png及two-round-reload-zh.png分别确认旧51行/新56行程序和reload时两卡片真实可见。capacity-summary.json原生下载173字节与第一轮资源逐字节一致。第二轮使用正常artifact_snapshot/artifact_publish，正式TaskArtifact类型资源读取与八个声明引用通过，不能错误要求模型必须选第一轮的附件生产工具。
+
+直接触发是history page与已加载primary消息重叠。tree-writer.commitPreparedConversationView为保证唯一完整Message/Part事实，先retireIncomingFullMessage；handleMessageRemoved移除最后owner时删除CardNode，随后regroupTimelineSegments按原消息重新建卡。turnArtifacts属于独立canonical交付投影，不在Message/Part中。loadOlderConversationHistoryPage和loadConversationSessionHistory仅恢复消息/events，不重新apply该投影；首次历史消息或重叠重建均可能缺交付。完整turn-artifacts接口仍含两个真实completion owner，排除后端资源删除、模型漏交付、虚拟滚动与Task终态丢失。上批4c167修的是稀疏分页连续后缀cursor及已加载变更提示，未修此独立交付目录恢复路径。
+
+横向检查所有commitPreparedConversationView调用：initial load与mergeLatestConversationTail均resetWriter后apply当前窗口的turnArtifacts，现有完整替换合同正确，保持原样；Task/Mission older page及Task member history是部分合并，必须在完成重组后恢复完整当前目录。普通Session没有Task交付目录。Mission session.connected同步快照同样部分替换消息，在提交后用既有refresh读取完整目录；不把同步HostTransport回调改成async。Task实时终态/Mission终态已有同一个refresh入口，复用即可。ingestPersistedConversationMessage的Task调用只接新用户Message，普通Work结果不使用Task目录；message.moved的独立迁移及Mission真实恢复场景本批未实测，不宣称覆盖。没有调度、唤醒、并发或终态收敛异常：两epoch与原终态、原成果保留均已验证，故不改控制面。
+
+唯一实现：从现refreshConversationTurnArtifacts抽取私有readConversationTurnArtifacts，保留相同严格parser、目录/authority与普通Session合同。两历史入口在prepare成功后、任何writer mutation之前，携原AbortSignal读取完整canonical目录，再检查原history epoch/source/authority，既有batch内先commit消息/events并完成deferred projection，随后apply完整目录。apply会清空当前所有卡片的旧投影，所以必须读取完整目录，不能只传分页owner；不新增cache、Message字段、后备manifest或平行接口。目录错误/abort在mutation前传播，原cursor保持，由既有日志与重试路径处理。member history显式使用该Task与原目录；Mission reconnect沿用refresh现有selection epoch/source/authority守卫并记录异步错误。新增一次完整目录请求是必要的数据依赖；初始/尾窗读取无额外请求。
+
+接口/持久格式/数据库/工具/模型prompt/配置/语言文案均不改，无迁移或新localization需求。影响文件限定conversation.ts及07-panel-reactivity架构合同；复用现有函数签名和Task/session路由。查阅定义、所有commit/refresh调用、独立目录projector与正式history/API路由，见58640c/206fbb/1aadf2/1bac68；没有死实现清理。目录全量成本随完成轮数增长，但目录原本即为该唯一完整来源，不引入局部双源。Mission连接刷新为既有异步目录模型，短暂加载窗口与实时终态一致；本批真实任务只证明Task分页，不把Mission代码审阅冒充桌面验收。
+
+验证：类型与Node正式build、renderer公开面、文档检查；只运行已审查的纯API/路径/authority正向合同，不新增/运行UI测试。fresh候选从原1604字节程序及两原ZIP开始，精确Sol流式完成同Task两轮，第一轮独立6样本、第二轮9样本和旧终态/原资源保持，真实原生发送第二轮、查看旧/新程序、reload/上翻后两卡片并存、点击旧/新交付读取；中英与必要跨source检查用本人截图复核。失败则追根因再修，不只存记录。最终正常stop/join/freeze、实际复用原件保护、脱敏证据包及索引、范围提交、fresh fetch普通merge/全pending审查/正常push和独立远端复核。
+
+候选独立标准库样本同时包含同名且大小不同的两ZIP成员，以完整对象验证排序稳定性；仍为三个档案×第一轮两模式/第二轮三模式，不增加UI测试。f2a4bf类型原exec78571在2919a0实际0；Node原69951在59aa4e实际0，ddd251完整446资源32239961字节复制且原bytes相同后才启动4185/P38352/50772。renderer3b4ce8、docs e523a5、纯API/path a2eb1b七测试16断言通过。6b2897观察器92521/P3640实际HTTP200；27866c正式创建Task tsk_g00VctEoEg00D2CiZVfo/project prj_hzhbamGSXwVAOFaYkgPh。新原生549已查看运行截图，精确Sol流式，仍在第一轮，未提前发送第二轮要求。
+
+
+## 实施与真实验收结果
+
+产品仅conversation.ts：私有canonical reader抽取、两个部分history入口预读并在同batch完成Card重组后apply完整目录、Mission同步connection snapshot后复用既有refresh。架构07-panel-reactivity同步该唯一数据依赖。initial/tail reset路径、Message/Part归属及后端目录/资源/Task epoch均保持既有合同，无新cache、fallback、API、schema、配置、工具、prompt或翻译文案。
+
+89f14b首轮独立6正向CLI/8声明资源引用、8真实成功CLI Tool、62公开Message和终态pev_g0VctH7IF00tUjKqWK61通过；本人原生549查看13文件与--summary-only原程序、点击下载后粘贴并单次Send新排序要求。157fac正式确认epoch2/previousTerminal精确引用原终态。e6998e第二轮独立9正向CLI/8资源引用、3真实成功CLI Tool、126公开Message、新终态pev_g0VctKazK00X2wxKAETP以及第一轮不可变决策/dispatch/Build和全部旧资源原bytes通过。标准库中文样本包含非零大小目录项、空文件和两同名不同大小成员，实际完整JSON比较证明默认原顺序、摘要和稳定排序，未使用可变源码摘要验收。
+
+长等待后CUA kernel重置，549的get/claim后重绑与owned close均报Debugger unattached；没有再次请求用户前台或操作Gmail窗口。新专用554打开同一已完成Task并实际reload，原任务/消息/原成果未重建。本人向上真实滚轮加载，第一轮13文件卡片仍在完整第一轮完成正文/Tool与第二轮真实用户消息之间；打开旧1782字节程序的--summary-only预览并再下载，回底部打开新2023字节--sort-by-name预览并下载。英文Agent delivery/Preview/Download/Inspect delivery records及日期数字显示符合当前语言，用户/模型中文原文保持。恢复中文、切换到独立预检项目看到原Reply with OK/OK，再返回原Task并向上分页，两交付及40条修改记录仍在。只用原生交互、AX操作导航、实际截图与人工复核，没有UI自动化断言。
+
+759114正式HTTP tail8为14消息、older page为118消息，包含并重放旧completion msg_hEyp20jvpyxYpGJTXKYe；当前completion msg_hSTScTSad5Xxg6DIRS9R，两者仍在canonical manifest。原126公开transcript完整对象等于第二轮验收checkpoint，terminal history.hasMore=false。该数据检查用于确认真实历史输入与持久原消息，不代替视觉验收。f78037/f9f2b8核对Downloads/inspect_zip.py、inspect_zip (1).py、inspect_zip (2).py原下载时间及1782/1782/2023完整bytes分别等于当轮原交付。
+
+observer92521→7b0f3e实际0，8086事件/459工具观察；b4e3a7在observer退出后health200，159实际精确Sol流全部200 EOF，再正常stop，原runtime4185→ace303实际0，配对凭据/模型副本退役且用户原件相同。305e49原生产消息读取一次冻结4Session（orchestrator10、builder116、preflight2、root0），92表/284文件/35740913字节/2Git/4trace。0628fa/125b3c最终三源原件保护通过：复用源42+基线98+候选128=268完整原消息、全部表行/文件/目录/索引/ref/trace及下载原bytes；旧封存来源不重启、不重签。最终554关闭、五用户原窗口与Gmail保持；549/538关闭限制如上。未实际运行Mission reconnect/live message.moved，不能宣称其桌面端到端通过；本批证明Task两轮交付、历史恢复与跨项目切换，不声明未运行的并行/重启场景。
+
+交付约束：原工作区171删除、五脏索引及两untracked目录保持；三个索引仅暂存本批新增行，最终范围8文件。证据ZIP只包含明确业务/工具/终态/截图/检查输出，排除凭据/原数据库与provider请求私有trace；递归扫描现有凭据的真实值后才能暂存。无版本更新、tag、Release或PR。提交/同步/push尚待实际执行，不预写成功结论。

@@ -203,3 +203,5 @@
 - [会话文件修改的来源与归属](2026-12-05-file-change-source-labels.md)
 
 - [历史文件修改记录的完整性](2026-12-05-conversation-change-history.md)
+
+- [同一任务完成后的功能续改与交付](2026-12-05-task-revision-handoff.md)

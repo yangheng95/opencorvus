@@ -305,6 +305,22 @@ function parseConversationTurnArtifacts(
   })
 }
 
+async function readConversationTurnArtifacts(
+  source: BoardSource,
+  directory: string,
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+) {
+  if (source.kind === "session" && source.sessionKind !== "mission") return []
+  const path =
+    source.kind === "task"
+      ? `task/${encodeURIComponent(source.id)}/turn-artifacts`
+      : `session/${encodeURIComponent(source.id)}/turn-artifacts`
+  return parseConversationTurnArtifacts(
+    await apiJson(directoryScopedPath(path, directory, "refresh conversation turn artifacts"), { authority, signal }),
+  )
+}
+
 export async function refreshConversationTurnArtifacts(): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
@@ -312,13 +328,7 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   const directory = String(source?.directory || (boardStore.board as any)?.directory || "").trim()
   if (!source || !directory) return
   if (source.kind === "session" && source.sessionKind !== "mission") return
-  const path =
-    source.kind === "task"
-      ? `task/${encodeURIComponent(source.id)}/turn-artifacts`
-      : `session/${encodeURIComponent(source.id)}/turn-artifacts`
-  const summaries = parseConversationTurnArtifacts(
-    await apiJson(directoryScopedPath(path, directory, "refresh conversation turn artifacts"), { authority }),
-  )
+  const summaries = await readConversationTurnArtifacts(source, directory, authority)
   if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch || !activeSourceMatches(source)) return
   batch(() => applyConversationTurnArtifacts(summaries))
 }
@@ -502,6 +512,11 @@ export function mergeSessionConnectionSnapshot(
   historySource = source
   historyState = history
   publishSubagentConversationUpdate({ kind: "snapshot", source })
+  if (source.sessionKind === "mission") {
+    void refreshConversationTurnArtifacts().catch((error) => {
+      logConversationAsyncError("session snapshot turn artifacts refresh failed", error, { sessionID: source.id })
+    })
+  }
 }
 
 function activeSourceMatches(source: BoardSource): boolean {
@@ -1001,6 +1016,8 @@ async function loadOlderConversationHistoryPage(
       return false
     }
     const preparedConversation = prepareConversationView(view, transcript)
+    const turnArtifacts = await readConversationTurnArtifacts(source, directory, authority, controller.signal)
+    assertActiveHistory(source, epoch, controller.signal, authority)
     batch(() => {
       try {
         deferConversationTreeProjection(() => {
@@ -1012,6 +1029,7 @@ async function loadOlderConversationHistoryPage(
             assertActive: () => assertActiveHistory(source, epoch, controller.signal, authority),
           })
         })
+        applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)
           rollbackConversationProjection("older-conversation-history-rollback")
@@ -1067,6 +1085,13 @@ export async function loadConversationSessionHistory(
     const view = requireObject(page?.view, "view")
     if (transcript.length === 0 && events.length === 0) return false
     const preparedConversation = prepareConversationView(view, transcript)
+    const turnArtifacts = await readConversationTurnArtifacts(
+      { kind: "task", id: selectedTaskID },
+      directory,
+      authority,
+      signal,
+    )
+    assertActiveSessionHistory(selectedTaskID, epoch, signal, authority)
     batch(() => {
       try {
         deferConversationTreeProjection(() => {
@@ -1078,6 +1103,7 @@ export async function loadConversationSessionHistory(
             assertActive: () => assertActiveSessionHistory(selectedTaskID, epoch, signal, authority),
           })
         })
+        applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)
           rollbackConversationProjection("conversation-session-history-rollback")
