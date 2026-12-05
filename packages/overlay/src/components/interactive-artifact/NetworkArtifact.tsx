@@ -2,6 +2,7 @@ import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../../services/api"
 import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
+import { normalizeSearchText } from "../../services/text-search"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactNetworkPosition, conversationArtifactDisplayState, setArtifactNetworkPosition, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
@@ -33,9 +34,9 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     nodes: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
     edges: new Intl.NumberFormat(localeTag()).format(selectedEdges().length),
   })
-  const query = createMemo(() => filter().trim().toLowerCase())
+  const query = createMemo(() => normalizeSearchText(filter()))
   const matchingIDs = createMemo(() => new Set(
-    props.payload.nodes.filter((node) => node.label.toLowerCase().includes(query())).map((node) => node.id),
+    props.payload.nodes.filter((node) => normalizeSearchText(node.label).includes(query())).map((node) => node.id),
   ))
   const searchContext = () => {
     const matches = graph?.nodes().filter((node) => matchingIDs().has(node.data("originalID")))

@@ -2572,3 +2572,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [科学计数排序修复的验收证据](2026-12-05-extreme-exponent-order/README.md)
 
 - [树状图 Unicode 搜索的验收证据](2026-12-05-unicode-hierarchy-search/README.md)
+
+- [网络图 Unicode 搜索的验收证据](2026-12-05-unicode-network-search/README.md)

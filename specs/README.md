@@ -5579,3 +5579,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [科学计数原文本的排序范围损失](records/2026-12/2026-12-05-extreme-exponent-order.md)
 
 - [树状图的 Unicode 搜索漏项](records/2026-12/2026-12-05-unicode-hierarchy-search.md)
+
+- [网络图的 Unicode 搜索漏项](records/2026-12/2026-12-05-unicode-network-search.md)

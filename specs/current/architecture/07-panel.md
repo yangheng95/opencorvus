@@ -6663,7 +6663,9 @@ the renderer does not rewrite labels, invent positions or select another layout
 to hide overlaps. Search context, theme, camera controls and complete node/edge
 exports retain their current ownership.
 Network search derives one matching node-ID set from the published labels and
-current normalized query. That set drives native graph highlighting and the
+current normalized query. Query and labels reuse the shared text-search service's
+pinned Unicode simple case fold, retaining complete literal substring matching
+and the authored label text. That set drives native graph highlighting and the
 localized status count; adjacent context nodes do not inflate the match count.
 Zero matches report an explicit localized status while preserving the graph's
 dimmed context, search controls and complete published-data export.
