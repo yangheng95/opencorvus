@@ -14,6 +14,7 @@ import {
   changeGroupLabel,
   currentConversationAgentChangeGroups,
   mergeChangeGroups,
+  type ArtifactFileRow,
 } from "../utils/file-change-summary"
 import { localeTag, t, tc } from "../utils/i18n"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -24,6 +25,13 @@ import { Tooltip } from "./ui/Tooltip"
 import { ChangeLineStats, changeStatusLabel } from "./DiffView"
 
 const DEFAULT_VISIBLE_FILE_COUNT = 5
+
+function fileRowDetail(row: ArtifactFileRow): string {
+  const source = changeGroupLabel(row.group)
+  return row.evidence.kind === "incomplete"
+    ? `${source} · ${t(`diff.incomplete.${row.evidence.reason}`)}`
+    : source
+}
 
 function persistedSourceGroups(): ChangeGroup[] {
   const board = boardStore.board as any
@@ -134,7 +142,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   size="sm"
                   tone="neutral"
                   class="conversation-artifact-summary__file oc-file-row"
-                  title={`${filePathLabel(row.file)}\n${changeGroupLabel(row.group)}`}
+                  title={`${filePathLabel(row.file)}\n${fileRowDetail(row)}`}
                   onClick={() => {
                     requestReviewFocus({
                       taskID: activeTaskID(),
@@ -146,7 +154,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   <FileRowContent
                     name={filePathLabel(row.file)}
                     icon="file-document"
-                    detail={changeGroupLabel(row.group)}
+                    detail={fileRowDetail(row)}
                     trailing={
                       <span class="conversation-artifact-summary__file-stats">
                         <span class="change-status" data-status={row.status}>

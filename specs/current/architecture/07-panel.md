@@ -1390,6 +1390,9 @@ lifecycle evidence remains explicitly incomplete; a single actual completed Tool
 comparison remains separately inspectable. The individual-edit view presents the
 aggregate's original localized incomplete reason before its reading guidance;
 opening complete individual comparisons does not erase that aggregate reason.
+The conversation file summary carries that same evidence into each file row,
+showing its localized incomplete reason alongside its source and in the full row
+description. Unknown line counts alone do not imply incomplete evidence.
 Incomplete message facts retain the
 received receipt order, rather than inventing a proved chronology. Patch updates retain their producer's
 actual update operation and file index. A complete, explicit Write or Apply Patch

@@ -25,6 +25,7 @@ export interface ArtifactFileRow {
   additions: number | null
   deletions: number | null
   isText?: boolean
+  evidence: FileChange["evidence"]
 }
 export interface FileChangeInput {
   part: unknown
@@ -536,6 +537,7 @@ export function conversationArtifactFileRows(groups: readonly ChangeGroup[]): Ar
         additions: change.additions,
         deletions: change.deletions,
         isText: change.isText,
+        evidence: change.evidence,
       })),
     )
     .sort((a, b) => a.file.localeCompare(b.file) || a.groupID.localeCompare(b.groupID))
