@@ -1,0 +1,198 @@
+{
+  "version": "0.1.61",
+  "source": "cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+  "verifiedAt": "2026-12-05T17:56:20.170Z",
+  "sourceCIRunID": 47528922840,
+  "nativeRunID": 47546516799,
+  "websiteRunID": 47549701482,
+  "createdAt": "2026-12-05T17:12:54Z",
+  "completedAt": "2026-12-05T17:53:18Z",
+  "originalDeadline": "2026-12-05T18:12:54.000Z",
+  "elapsedSeconds": 2424,
+  "budgetMinutes": 60,
+  "nativeRunAttempts": 1,
+  "websiteRunAttempts": 1,
+  "publicationOccurrences": 1,
+  "publication": [
+    "publish release\tSettle monotonic desktop update channel\t2026-12-05T17:45:37.2182847Z Desktop stable channel promoted at 0.1.61",
+    "publish release\tDispatch public download page deployment\t2026-12-05T17:45:38.8552943Z Website workflow: https://github.com/yangheng95/opencorvus/actions/runs/47549701482",
+    "publish release\tAwait exact website deployment result\t2026-12-05T17:52:58.6654436Z Website run 47549701482 completed successfully within the release budget"
+  ],
+  "pairedWebsiteWorkflowSource": "2393bdc41e3b86111a7e9b44d25b88ed481247d0",
+  "pairedWebsiteProductSource": "cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+  "pairedWebsiteSource": [
+    "resolve immutable website source\tResolve and verify website source\t2026-12-05T17:46:18.9504168Z   SOURCE_SHA: cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+    "resolve immutable website source\tResolve and verify website source\t2026-12-05T17:46:18.9504446Z   RELEASE_RUN_ID: 47546516799",
+    "resolve immutable website source\tResolve and verify website source\t2026-12-05T17:46:20.3902731Z Resolved immutable website source cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3"
+  ],
+  "nativeJobs": [
+    {
+      "id": 145756235424,
+      "name": "prepare",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756235734,
+      "name": "release deadline",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729733,
+      "name": "cli (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729750,
+      "name": "cli (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729759,
+      "name": "cli (darwin-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729768,
+      "name": "cli (windows-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729775,
+      "name": "cli (darwin-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729865,
+      "name": "overlay (darwin-arm64) / compile (darwin-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729877,
+      "name": "overlay (linux-arm64) / compile (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729888,
+      "name": "overlay (linux-x64) / compile (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729898,
+      "name": "overlay (darwin-x64) / compile (darwin-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145756729917,
+      "name": "overlay (windows-x64) / compile (windows-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145758665351,
+      "name": "overlay (linux-arm64) / appimage (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145758665373,
+      "name": "overlay (linux-arm64) / deb (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145758665382,
+      "name": "overlay (linux-arm64) / rpm (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145759380702,
+      "name": "overlay (linux-x64) / appimage (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145759380746,
+      "name": "overlay (linux-x64) / deb (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145759380779,
+      "name": "overlay (linux-x64) / rpm (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145760477684,
+      "name": "overlay (linux-arm64) / validate installers (linux-arm64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145761061858,
+      "name": "overlay (linux-x64) / validate installers (linux-x64)",
+      "conclusion": "success"
+    },
+    {
+      "id": 145761390825,
+      "name": "overlay (windows-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145761391793,
+      "name": "overlay (windows-x64) / validate installers (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145761836771,
+      "name": "overlay (darwin-x64) / validate installers (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145761837021,
+      "name": "overlay (darwin-x64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145761839037,
+      "name": "overlay (darwin-arm64) / validate installers (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145761839126,
+      "name": "overlay (darwin-arm64) / ${{ matrix.kind }} (${{ inputs.platform }})",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 145765542055,
+      "name": "publish release assets",
+      "conclusion": "success"
+    },
+    {
+      "id": 145766111773,
+      "name": "publish release",
+      "conclusion": "success"
+    },
+    {
+      "id": 145768542793,
+      "name": "release result",
+      "conclusion": "success"
+    }
+  ],
+  "firstRunQualification": [
+    "cli (linux-x64)\traw job log\t2026-12-05T17:17:39.3357313Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (linux-x64)\traw job log\t2026-12-05T17:17:45.7708457Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (linux-arm64)\traw job log\t2026-12-05T17:17:39.9026799Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (darwin-arm64)\traw job log\t2026-12-05T17:21:41.7956640Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (windows-x64)\traw job log\t2026-12-05T17:22:04.6220992Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (windows-x64)\traw job log\t2026-12-05T17:22:13.6881495Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (darwin-x64)\traw job log\t2026-12-05T17:24:51.8360860Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "cli (darwin-x64)\traw job log\t2026-12-05T17:25:25.9276700Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (darwin-arm64) / compile (darwin-arm64)\traw job log\t2026-12-05T17:21:40.0330010Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (linux-arm64) / compile (linux-arm64)\traw job log\t2026-12-05T17:17:16.6202386Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (linux-x64) / compile (linux-x64)\traw job log\t2026-12-05T17:18:24.9312158Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-05T17:24:02.6912430Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (windows-x64) / compile (windows-x64)\traw job log\t2026-12-05T17:20:29.3568925Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}"
+  ],
+  "installerValidation": [
+    "overlay (darwin-arm64) / compile (darwin-arm64)\traw job log\t2026-12-05T17:29:52.6752870Z Overlay assets validated for darwin-arm64",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-05T17:30:43.5732500Z Overlay assets validated for darwin-x64",
+    "overlay (windows-x64) / compile (windows-x64)\traw job log\t2026-12-05T17:28:20.1871064Z Overlay assets validated for windows-x64",
+    "overlay (linux-arm64) / validate installers (linux-arm64)\traw job log\t2026-12-05T17:27:22.9178202Z Overlay assets validated for linux-arm64",
+    "overlay (linux-x64) / validate installers (linux-x64)\traw job log\t2026-12-05T17:29:29.4138787Z Overlay assets validated for linux-x64"
+  ],
+  "scope": "Complete exact-source native matrix, paired website and public readback; first-run/restart used realProvider=false, not a claim about every product workflow, model or UI."
+}

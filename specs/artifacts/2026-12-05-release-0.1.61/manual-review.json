@@ -1,0 +1,48 @@
+{
+  "version": "0.1.61",
+  "source": "cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+  "verifiedAt": "2026-12-05T17:58:49.810695+00:00",
+  "method": "Human-directed CUA browser interactions and direct visual review of each returned screenshot; no UI automation tests, DOM text assertions, snapshots or pixel baselines",
+  "packagedUI": {
+    "asset": "opencorvus-windows-x64-baseline.tar.gz",
+    "versionOutput": "0.1.61",
+    "runtimeURL": "http://127.0.0.1:50986",
+    "observations": [
+      "Opened Settings > Release notes in the actual downloaded executable’s bundled Web UI; current-version badge and Dec 5, 2026 date were visible.",
+      "Read the English Added/Changed content, representative fixes and complete upgrade limitations; text was readable within the scrollable settings content.",
+      "Changed only the isolated page language to Simplified Chinese; titles, navigation, version date, categories, fixes, limitations and website link switched to Chinese.",
+      "Closed the owned review tab after six screenshots; no conversation, Task, Mission or goal was submitted."
+    ],
+    "isolation": "Empty owned temporary database/home, no credentials or models transferred, no user process/window taken over.",
+    "modelScope": "Real-model request budget 0; compiled transport was not instrumented, so this is not an observed request-count measurement.",
+    "cleanup": "Plain-pipe stdin did not accept close; the existing original five-minute budget timer performed HTTP shutdown 200 and awaited the SDK-owned process/pipe close. Actual helper exit 0 and owned temporary root retired."
+  },
+  "website": {
+    "urls": [
+      "https://opencorvus.com/changelog/0.1.61/",
+      "https://opencorvus.com/zh-cn/changelog/0.1.61/"
+    ],
+    "observations": [
+      "Viewed version/date, representative fixed items and upgrade limitations in English.",
+      "Used the visible Chinese language link; it retained version 0.1.61 and showed Chinese heading, date, body, navigation and footer.",
+      "Viewed Chinese fixes and all six upgrade-impact limitations; the first bottom capture omitted the heading, then scrolled upward and captured website-notes-zh-upgrade.png.",
+      "Closed the owned website tab after seven screenshots."
+    ]
+  },
+  "screenshots": [
+    "bundled-notes-en-fixed.png",
+    "bundled-notes-en-limits.png",
+    "bundled-notes-en-top.png",
+    "bundled-notes-zh-fixed.png",
+    "bundled-notes-zh-limits.png",
+    "bundled-notes-zh-top.png",
+    "website-notes-en-fixed.png",
+    "website-notes-en-limits.png",
+    "website-notes-en-top.png",
+    "website-notes-zh-fixed.png",
+    "website-notes-zh-limits.png",
+    "website-notes-zh-top.png",
+    "website-notes-zh-upgrade.png"
+  ],
+  "scope": "Desktop publication-note review only. Native GUI installers were qualified by the canonical workflow; this local review did not install MSI/NSIS, exercise every product feature or call a real Provider."
+}

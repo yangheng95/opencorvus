@@ -1,0 +1,27 @@
+{
+  "version": "0.1.61",
+  "source": "cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+  "facts": [
+    {
+      "phase": "tag admission",
+      "outcome": "Stopped before tag creation because the peer’s one pending commit was still in its own normal push hook; waited for its actual remote publication, then fresh fetch/normal merge and empty-pending review."
+    },
+    {
+      "phase": "first tag push",
+      "outcome": "Normal secret-scan hook failed to read remote inventory with SSL_ERROR_SYSCALL. Read-only reconciliation proved the remote tag absent and the exact local tag intact; the next normal-hook push succeeded with secret scan 0 hits."
+    },
+    {
+      "phase": "live Intel CLI log lookup",
+      "outcome": "An unsupported gh api --output flag was corrected; the subsequent in-progress job-log API returned 404. Neither observation was treated as a native test failure. Complete terminal native logs were later collected."
+    },
+    {
+      "phase": "public readback",
+      "outcome": "First read failed with a Windows Schannel TLS handshake error. The exact unchanged read-only checker passed on retry without changing TLS policy."
+    },
+    {
+      "phase": "owned settings cleanup",
+      "outcome": "Plain-pipe stdin was closed; the original bounded timer completed normal HTTP shutdown 200, SDK join and temporary-root retirement, helper exit 0."
+    }
+  ],
+  "publication": "One native occurrence, attempt 1, no failed owned Release/tag/installers to retire. Existing 36 Release objects and historical authored notes retained."
+}

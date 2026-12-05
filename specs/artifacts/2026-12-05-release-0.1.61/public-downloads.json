@@ -1,0 +1,98 @@
+{
+  "version": "0.1.61",
+  "source": "cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3",
+  "verifiedAt": "2026-12-05T17:56:26.007860+00:00",
+  "method": "HEAD with public redirects; initial URLs match exact owned release assets",
+  "results": [
+    {
+      "fileName": "OpenCorvus_0.1.61_x64_en-US.msi",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_x64_en-US.msi",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_x64-setup.exe",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_x64-setup.exe",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_x64.dmg",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_x64.dmg",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_aarch64.dmg",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_aarch64.dmg",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_amd64.AppImage",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_amd64.AppImage",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_amd64.deb",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_amd64.deb",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus-0.1.61-1.x86_64.rpm",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus-0.1.61-1.x86_64.rpm",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_aarch64.AppImage",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_aarch64.AppImage",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus_0.1.61_arm64.deb",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus_0.1.61_arm64.deb",
+      "status": 200
+    },
+    {
+      "fileName": "OpenCorvus-0.1.61-1.aarch64.rpm",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/OpenCorvus-0.1.61-1.aarch64.rpm",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-windows-x64.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-windows-x64.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-windows-x64-baseline.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-windows-x64-baseline.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-darwin-x64.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-darwin-x64.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-darwin-x64-baseline.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-darwin-x64-baseline.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-darwin-arm64.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-darwin-arm64.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-linux-x64.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-linux-x64.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-linux-x64-baseline.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-linux-x64-baseline.tar.gz",
+      "status": 200
+    },
+    {
+      "fileName": "opencorvus-linux-arm64.tar.gz",
+      "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.61/opencorvus-linux-arm64.tar.gz",
+      "status": 200
+    }
+  ]
+}
