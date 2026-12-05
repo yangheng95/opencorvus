@@ -2884,6 +2884,12 @@ existing retry cadence, including paused definitions and future rules. The
 read retains its current API authority, navigation and pending-history owner.
 The original request remains the sole manual execution receipt; these reads
 project actual Run rows and do not create an execution or a synthetic state.
+The selected definition's Session controls remain available during its manual
+request, using the same stored Session identity and existing workspace selector.
+Opening a running Work is read navigation; it closes settings without cancelling
+the original execution request. Directory selection retains the same connection
+authority, and the original request identity still owns its eventual receipt.
+Other pending writes retain their existing Session-navigation restriction.
 An unconfirmed manual action keeps its author request identity in the current
 workbench tab and offers an explicit Retry same run. The server projects the
 same accepted Fire; the generic run-history refresh does not select the last

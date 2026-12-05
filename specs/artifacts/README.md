@@ -2600,3 +2600,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [定时工作到期执行的实际证据](2026-12-06-scheduled-work-delivery/README.md)
 
 - [暂停计划的多项目手动执行证据](2026-12-06-paused-multiproject/README.md)
+
+- [手动执行中的工作导航证据](2026-12-06-manual-work-navigation/README.md)

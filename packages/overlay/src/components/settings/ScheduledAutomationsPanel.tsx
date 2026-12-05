@@ -1842,7 +1842,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                               size="mini"
                                               tone="neutral"
                                               data-ui="automation-open-session"
-                                              disabled={Boolean(busyAction())}
+                                              disabled={Boolean(busyAction()) && runningAutomationID() !== automation().id}
                                               onClick={() => void openRunSession(session())}
                                             >
                                               <Icon name="message" />
