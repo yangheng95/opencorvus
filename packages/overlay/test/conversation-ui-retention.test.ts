@@ -8,7 +8,7 @@ const owners = [
     name: "code", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactCodeSource(id, "published", `edited-${n}`, authority),
     read: (id: string) => ui.artifactCodeSource(id, "published", authority),
-    record: () => ui.conversationUiStore.artifactCodeDrafts,
+    record: () => ui.conversationUiStore.artifactCodeReaders,
   },
   {
     name: "workbook", bound: 200, scoped: true,

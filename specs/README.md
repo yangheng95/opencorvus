@@ -5591,3 +5591,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [日期列中的数字占位](records/2026-12/2026-12-05-date-scalar-preservation.md)
 
 - [长流程图切换工作后的阅读连续性](records/2026-12/2026-12-05-diagram-reading-return.md)
+
+- [长代码审阅的选区、换行与返回位置](records/2026-12/2026-12-06-code-reading-return.md)

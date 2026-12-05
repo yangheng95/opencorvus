@@ -51,7 +51,7 @@ test("the global code source owner retains the most recent two hundred edited re
   for (let index = 0; index < 205; index++) {
     setArtifactCodeSource(`code-${index}`, original, `edited source ${index}\n`, authority)
   }
-  expect(Object.keys(conversationUiStore.artifactCodeDrafts)).toEqual(
+  expect(Object.keys(conversationUiStore.artifactCodeReaders)).toEqual(
     Array.from({ length: 200 }, (_, index) => JSON.stringify([305, `code-${index + 5}`])),
   )
   expect(artifactCodeSource("code-204", original, authority)).toBe("edited source 204\n")

@@ -1,0 +1,73 @@
+# 长代码审阅的选区、换行与返回位置
+
+## Recall
+
+用户要求本人持续分批迭代直到明确停止，不用子agent、委托或新branch/worktree。现有auth与完整models目录成对授权，精确openai/gpt-6.1-sol全部流式、请求不限。先完整根因/影响/spec，再真实证据修复、聚焦正向非UI（User Interface，用户界面）检查、本人真实Windows开发/ui交互和截图复核、范围提交、新fetch普通上游merge、完整pending归属审查、正常push原exec实际退出/独立实际远端核对后下一批。禁止UI自动化/DOM（Document Object Model，文档对象模型）/组件/源码文案/快照/像素测试、负向核心断言、伪消息、双源/fallback（备用实现）、可变摘要门槛、Release/tag/PR或接管其它发布。
+
+前批长流程图跨Work退休恢复bf24c003257539d233f2a5ee865f0c6c3f10b539已交付：原push89772→3c1a08实际0、完整正常hooks通过，10d350独立本地/上游/实际远端同值0/0/index空，十一范围文件/156已提交ZIP（压缩归档）成员全文回读、171用户删除/五索引/其它发布spec/179状态保持。两个新Sol任务20精确流/16逻辑done、十五本人截图/四MMD下载、四正向状态测试五断言及类型/Node/国际化/公开面/架构/文档通过；旧382加新20=402完整消息与所有原源全表/文件/Git/trace只读保护通过。最新保护入口diagram-reading-return/verify-originals.py，所有自有页/服务正常退役，不重开/重冻/重跑旧业务。
+
+之后只读调查时间轴字面标签，完整组件已有safeTextTemplate同时供item/group，故排除该线索；未改产品或伪造缺陷。当前本批scratch C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261206-code-reading-return，起点main=bf24c003，先保存179状态、五脏索引和五拟触及产品/架构原bytes。继续已读computer-use与benchmark-debug-template，恢复先读Recall及后续真实进展，不凭编译/发布成功称视觉验收。
+
+## 修改前调查、根因线索和影响
+
+已读共享CodeEditor全实现、CodeArtifact、CodeEditorWrapping、conversation-ui、当前07-panel和12-04 code-search-return全记录。全仓查scrollSnapshot/scrollTo/CodeEditor生产调用、所有退休类型；CodeArtifact由InteractiveArtifactPart和Task资源Inspector的canonical key读取，普通FileEditorPane/ResourceTextPreview/Notebook/ComparisonCodeEditor复用共享编辑器，但没有它们共用退休位置的已证实合同。shared editor新props必须optional并splitProps，不能落到DOM或自动影响其它宿主。
+
+当前CodeArtifact已用现owner保留editable本地draft和五字段codeSearch；CodeEditor onCleanup销毁原生EditorView，新建只有value/default selection，Wrapping局部true初始化，未看到selection/scroll/换行退休来源。深处选区/不折行横向阅读在切换Work后可能回首行和默认换行，真实页面尚未确认，不能仅因缺少字段宣称复现。12-04查找返回明示范围不含面板/焦点/selection/scroll/换行；其已通过的查询、草稿、替换/CRLF（Carriage Return Line Feed，回车换行）/行引用定位各有独立合同，不将新能力误称当时回归。
+
+候选影响是当前代码作品跨挂载的原生选区、内部横纵scroll和影响布局的line wrapping，既有本地draft/搜索仍各原单一owner。可能需要在现bounded200 authority+canonical退休面新增原生阅读记录，只有CodeArtifact opt-in；活动EditorView仍拥有选择/原生scroll/换行，不复制完整EditorState、历史、文档或旧extension回调。原源/schema/API（Application Programming Interface，应用程序接口）/数据库/工具/模型提示/依赖/配置/版本不变，无迁移。明确file引用的lineRange/revealRevision继续优先导航，不能让旧退休位置盖掉用户新引用。尚无调度/队列/唤醒/恢复/并发/终态异常，若发现立即横审共享机制；无须扩大无关死代码清理。
+
+## 实施前任务、指标和候选方案
+
+新普通合成长Python源，32个独立审阅步骤/长说明行及独立只读JSON说明。真实新Sol Work只读并发布editable长code和readonly短code，不执行示例程序，不预先改原件/建Task/Mission/agent/Git。本地ast.parse仅确认作者输入语法，不称业务CLI（Command Line Interface，命令行界面）执行或产品验收。配对凭据/完整模型目录分别验证usable/projected/actual exactSol streaming，当前真正Node构建446资源逐全文HTTP（Hypertext Transfer Protocol，超文本传输协议）200。本人打开p一次Send，无活动180秒预算而非总运行时长；独立核对真实Read原bytes、全部source/filename/language/editable/自然producer和canonical持久消息。
+
+本人基线真实展开长Code，在界面仅把原第2行审阅标记original改为locally-reviewed；验证local modified及下载完整预期draft、源文件保持。用原生Go to line到深处，关自动换行、建立非空选区并原生滚动，截图具体行号/文本/横向位置。仅关闭重开作对照，再真实切到已完成OK对话并返回，展开核对选区/内部位置/换行/draft。短只读代码验证各自身份。若问题成立，先补真实现象和数据/控制流定案，再实施。
+
+技术候选已先读锁定@codemirror/view6.43.14实际声明及实现：scrollSnapshot返回原生一次scroll effect，EditorViewConfig.scrollTo接受该effect作初始scroll，要求相同doc；snapshot包含文档锚点与内部横纵偏移，不含父滚动。原生EditorSelection为不可变多范围值。官方ref网页本次无法访问，不伪称已读网页；另查[官方view源码](https://github.com/codemirror/view/blob/main/src/editorview.ts)和[官方原生scroll实现](https://github.com/codemirror/view/blob/main/src/docview.ts)，同本地声明合同一致，只用primary资料。
+
+拟在现有bounded authority/canonical内存面退休selection、原生scroll effect和lineWrapping，不保存完整EditorState/DOM/extension/文档副本或undo历史。共享CodeEditor两个可选初始/退休接口只在mount消费和destroy前捕获；新view使用现保留draft同一doc，原引用reveal按既有测量/帧在初始定位之后处理。Wrapping原唯一compartment接受可选初始布尔，默认true合同保持，其mounted signal/native extension继续唯一活动owner。CodeArtifact捕获实际owner来读取和退休，不依赖cleanup时的新active source，不抢焦点/自动打开Find或持续回灌。此仍是候选方案，真实基线确认前不修改产品。
+
+聚焦正向纯状态/原生不可变selection/effect输出测试验证完整退休值、captured owner更新、不同publication/authority、200项实际保留次序；无DOM/组件/事件模拟/UI自动化。候选新普通输入/新真实Sol任务重复完整checker，本人实际本地draft修改、深处选区/关闭换行/横纵阅读和至少两次真实跨Work返回、继续移动/主动新定位、独立只读代码、中英/主题及原生完整下载。与原源/实际canonical完整bytes核对，截图本人逐张查看。types/Node build/国际化/renderer/架构/当前docs:check仅补充。只承诺桌面进程内退休，不扩移动/全读屏器/undo历史/reload或所有宿主。
+
+所有自有页关闭→observer原实际join/源健康200→runtime正常stop原实际join/物理流和逻辑终态结清/配对副本退休后，一次冻全消息/92表/文件目录/Git/trace。旧402完整消息及原源只读保护，五用户索引/171删除/其它发布改动保留，三共享索引只stage HEAD加本批链接。白名单证据/凭据零命中/成员全文回读，清晰提交与fresh上游普通merge/pending审查/正常push原实际退出/独立远端核对后继续，不只写验收记录。
+
+## 修改前真实定案与完整状态影响
+
+4b7a85备份起点179状态/五索引/五源，实际作者long15128B/228行/32函数、readonly158B/7行；a6e56c只追加三索引链接、d03d95文档0。原runtime98537/P25404/65177/rootr6IA5g/runner-25404-3Dv73T，preflight ses_h7aZ2Bf4mUq5Vd7LYGlm分别usable/projected/actual exactSol streaming。f2fd69全部446正式资源32254163B逐全文HTTP200，独立Chrome241808857从打开p一次Send，886170实际Work ses_hwQ6j6gqJVHoVL5eH1gk/prj_hP84TxaHGDKiMNtX6qhR。自然用户msg_5cc836e3-ca0e-4f52-84f4-50d8ce6bb6d7，115秒stop msg_g0Vcwfhw300KKHTSYG9g/1796487330619；两producer prt_g0VcwfMma00EGcdhtEP3/art_g0VcwfgZF00NMa0kXwjZ、prt_g0VcwfhGu00HvTjdyEWc/art_g0VcwfhuN00cvU9gJ14K。
+
+本人七原生截图逐张查看：派发；界面仅原第2行变locally-reviewed、本地已修改、关闭换行，原Go to line141选中141–142；原生Ctrl+C复制完整两行quantity/threshold20到baseline-selection-before.txt，本人读取；独立纵向滚至167–202后横向阅读长note后半段；仅关闭/重开仍相同167–202/非零横向/换行false。真正切已完成OK对话、等实际OK加载、回同Work并展开后变第1行/横向起点/换行true，原生复制变第一行作者注释（baseline-selection-after.txt），本地注记仍在；独立只读JSON原七行完整。一次返回点击沿旧索引无效果，重新观察正确工作42再真正切回，没有把无效动作当成功。
+
+2fcf48真实checker0：两完整工具输入source/filename/language/editable/原缩进首尾LF（Line Feed，换行符）与原件一致，正式Read资源HTTP200逐全文相等，真实一次用户/stop和producer归属正确；原生完整handover_review.py15136B只含明确本地注记替换，其余全部相同；review_overview.json158B全文原文，项目原文件仍15128/158B。并非模型改写源码、源文件丢失或编辑draft丢失。没有执行示例程序/命令/Task/Mission/agent/Git。所有自有页已关/fresh inventory只原Gmail，observer95267→00fba3实际0（831events/6状态），50095d源健康200/十精确Sol200 EOF后正常stop；runtime98537→ab4746实际0、paired副本退休/原auth与完整models bytes保持。随后只读登记/一次全消息事实冻结和真实生产checker，不重开该源。
+
+根因确认：原生EditorView和Wrapping在卸载时销毁，CodeArtifact当前只给新view文档/五字段query；selection、native内部scroll effect和换行布尔没有退休契约，重新初始化默认0/true。仅同挂载Popover没有销毁所以对照保留；旧查询返回明确排除本次三能力，主题locale当前已用原生scrollSnapshot保护同一view，不应再写一套像素计时器。75842d完整阅读该现有locale实现，沿用同一个CodeMirror公开primitive。
+
+进一步影响分析：scrollSnapshot明确只适用于相同doc。若为阅读位置另建独立200项缓存，而原draft仍单独200项，可能一个被淘汰而另一个保留，导致选区/effect应用到不同文本，甚至范围越界。故在实施前修订候选为同一个现有code owner：将唯一内部artifactCodeDrafts字符串表替换为artifactCodeReaders条目（可选本地source和可选退休position），沿原authority.revision+canonical key与remember200。原artifactCodeSource/setArtifactCodeSource公开行为保持、直接消费这一唯一表；source更改以当前source新条目取代旧退休位置，回到原文仍释放该条目，unmount再写同当前doc的position并保留已有draft。同一条目一起退休/淘汰，避免另一份文档identity/源码副本、额外校验fallback或双缓存。新边界为最近200个代码reader/草稿共享，readonly退休也消费该同一上限；不是新增持久数据，内存无迁移。删除被替代旧map及所有触及测试的旧字段引用，不留双源/兼容层。
+
+全仓artifactCodeDrafts/Source调用只有store、CodeArtifact及两个纯数据测试（4fecb1/c25444），其它CodeEditor宿主不写code owner。c25444已完整读两测试，均为当前值/次序/身份正向合同，没有UI自动化；实施前另存其原bytes/空diff。CodeArtifact两个生产入口canonical身份已审；Task Inspector的ready/keyed资源确保不同源释放旧实例，明确lineRange/revealRevision仍通过现测量后reveal覆盖初始退休读位置。只让CodeArtifact opt-in共享editor的新optional初始/退休接口，其它文件/Notebook/Comparison宿主默认保持。原共享Wrapping默认true保持，可选初始布尔只用于本次新原生实例，不受控回灌。CodeArtifact捕获实际reader/authority来统一source与position所有权，cleanup不能写到新active source。
+
+最终实施：一个共享type-only CodeEditorReadingPosition合同包含不可变EditorSelection、公开EditorViewConfig.scrollTo effect与lineWrapping，不存EditorState/DOM/历史/文档副本/extension。CodeEditor在mount给原new EditorView selection/scrollTo和原Wrapping初值，仅在destroy前捕获state.selection/scrollSnapshot/wrapping.enabled并回调；callbacks/props进splitProps。mounted editor始终唯一活动所有者；原显式引用reveal在现布局阶段执行，原搜索、locale、CRLF、语言、编辑与导出合同保持。纯状态测试用真实EditorSelection和公开静态scroll effect验证数据保存，不构造DOM/EditorView，不冒称实际scrollSnapshot视觉；候选必须真实复做上述两个轴和复制选区。以上定案先于产品修改。
+
+## 第一候选的真实验收与运行器问题定案
+
+已按方案完成唯一reader替换及optional原生退休。5aec87的23纯数据测试73正向断言通过；types原18072的实际join输出在一次工具输出截断中未保留chunk，overlay-types结果与日志0可查，不补造编号。Node原8731→b103a9实际0，复制446资源32254846B；国际化/renderer/当前architecture/docs均0。
+
+第一候选原91580/P16820/53978/rootSVeOpZ/runner16820-pjhHxl，exactSol preflight ses_he1Qonrjis60EflsFxbd；新Work ses_hETEi6Fj9XiuNYwGARMq/prj_hSxamVKyl3FHNNj1oEjv，从plain /ui打开p一次Send。11ae33先全字段全文核对两个实际发布payload为15128/158B且完全相同，再本人12截图、两次跨Work卸载/重建：初始两行141–142选区quantity/threshold20，独立横纵167–202/非零横向尾段/nowrap，返回保持且原生复制全文相同；新GoTo198/选中threshold28/开启换行，第二次返回183–213及新选区/换行均保留，复制相同。English dark/独立readonly七行/恢复中文system/新GoTo2优先并显示原local注记通过。03在wheel完成前拍到旧位置、05在扩展完成前拍到inline，均照实保留且不作settled目标截图；04/06/09分别是对应稳定截图。4a9e45完整业务checker0，实际handover_review (1).py15136B仅显式本地修改、review_overview (1).json158B原文，所有项目源仍原件。关闭自有865后fresh inventory仅用户Gmail。observer40462→c905df实际0/888events/10states。
+
+退役工具f670a0在assert EOF处失败，尚未发源stop。817a3e完整实际物理reader显示共12次exactSol流式：index7在1173886响应bytes后TypeError/read/ECONNRESET终止；index8在response前fetch_failed；index9在同一act_g0Vcwm3cf00oxWcM5jSq的attempt2成功200 EOF，其余完成流均200 EOF。完整自然消息显示只一个完成发布引用/每作品；最终自然stop msg_g0VcwmiT5001CUEI3kL7/1796488998035及实际持久化各逻辑outcome需在正常退役前再次核对。只凭模型总结或最终空闲不能判成功，原始完整请求/活动事实保留private。
+
+直接根因是复用验收运行器仅允许fetch_failed/http_error作为已终止物理失败，错误地排除原生reader已settled的read error；这不是本次共享编辑器变更产生的调度问题。原运行器停止后会实际失败1，不能热改其执行中闭包/伪称退出0。先保留该失败及完整清理/冻结，再修正新运行器为：物理边界明确终结（eof或有记录的transport failure），有response的read error必须实际关联同activity的done与后续attempt，所有逻辑活动自然收敛，保留失败及真实重试次数；不放行绑定/未知/未完成reader。用全新隔离输入任务重做同一真实页面验收，不克隆或重开第一候选DB，不仅重写记录。此方案先落盘再修改运行器。
+
+## 运行器修复、全新复验和实际边界
+
+3ec903对第一候选完整实际请求和持久化活动重新判定：12物理、10个200 EOF、一个已settled/read ECONNRESET、一个response前fetch_failed；相同activity的后续attempt2真实EOF，逻辑8全done、该活动attempt_count3。随后原91580→4ae53b实际退出1，paired副本正常退休；不改其原runtime/exit事实。e80a98登记实际join1并一次冻结10完整生产消息、92表/85files298322B/2Git/4trace；该登记脚本console曾硬编码打印0，但实际JSON明确1，已修正脚本console为actual变量，不能用打印代替真实退出。e7a2c2生产canonical/完整MessageStore/原生export0。同阶段的退休EOF断言失败f670a0、PowerShell内联引号9335e1/864f62及一次未通过上下文验证的patch都保留工具事实；解析失败未执行文件修改，后改文件脚本/精确patch，不使用失败掩盖验收。
+
+新运行器只接纳实际已终结物理边界；对settled/error按实际activity身份核对持久done、attempt_count>1及后续相同activity更高attempt的真实EOF。response前fetch失败缺少逻辑绑定，明确记录该未知，不猜造其activity；物理失败与逻辑活动分别记录。运行器/独立qualify-terminal/最终只读guard三处分别核对真实原事实，包含实际失败，不把重试读回当所有物理都成功。现有产品的provider、调度、队列与消息契约未修改，也未发现终态收敛异常，因此没有以单场景通过掩盖共享调度故障。
+
+最终全新candidate-final未复制任何旧DB/消息，仅同一合成输入和同一已完成Node的446资源。原runtime30943/P21672/63961/rootN5xypJ/runner21672-eQ3qye，preflight ses_haBZ6BI9pMbBeJUODjRm，42c4b5逐全文HTTP200/新Work ses_h4aVmqYB4DeXqcLWR6KO/prj_hhPT2kPFqXUnihNE7jBW。独立Chrome241808869打开p一次Send，user msg_ff8338aa-9794-42c9-a96d-4d4b6292ffa0，113秒自然stop msg_g0VcwpwaL00hpV5X52uQ/1796489767858，实际producer prt_g0VcwpbNn00hRHgIwL7z/art_g0VcwpvCI002vvJUg3oh及prt_g0Vcwpvvt00QmSDdIvP5/art_g0VcwpwYp00ETxOtFeB8。
+
+本人再逐张查看七张原生截图，重新做第2行local编辑、141–142两行selection原生复制、深处167–202独立横向尾段/nowrap→真实切OK后返回同位置/同两行复制；新GoTo198/threshold28选区/开启换行→再次真实切OK后返回183–213/同新选区/同换行并复制。独立readonly七行原件正常，两次下载handover_review (2).py15136B与review_overview (2).json158B。9bfe4f完整checker0、两个原payload15128/158B及全字段完全相同、formal Read全文200、自然producer唯一/完整原源保持、本地导出只含明确注记变更。英文深色和新GoTo2在同一产品构建的第一候选已亲自验收，最终补充源未重复这些附加项。全部自有页关、fresh inventory只用户Gmail；observer55568→0fb03f实际0/670events/9states，92f507逻辑8done/物理10全部200 EOF/无重试，源health200，runtime30943→68fb49实际0/paired副本退休。e7db38一次冻完整10消息/92表/85files297094B/2Git/4trace并跑真实生产canonical+MessageStore+export0。
+
+本批总计三个全新真实Work输入、32物理精确Sol流式（30个200 EOF及上述两个保留失败）、24逻辑done，26本人原生截图、六份实际下载。每次失败均保留，第一候选运行器1与最终0分别陈述。旧源从未重开/重冻/写入；基线10消息、第一候选10、最终10一次冻结。最终只读保护原92418→715760实际0，8f63c3汇总旧402加新30=432完整消息；当前每源92表/85文件/完整目录/2Git/4trace与一次快照全文逐值相同，原下载完整bytes保持；精确保留第一运行器实际1及两个失败，不伪称全物理成功。91bfb5最终文档检查0。
+
+交付范围八个产品/纯数据测试文件、当前07架构、三索引本批append、此记录及artifact README/ZIP共十五文件；五用户原索引bytes/171删除/其它发布spec/两未跟踪目录全部保留。23纯数据正向测试73断言及types/Node build/国际化/renderer/当前architecture/docs均通过；纯状态scroll effect测试只证明不可变数据保存，真实native scrollSnapshot、选区和换行由本人页面行为确认。
+
+明确限制：本次是桌面进程内CodeArtifact退休记忆；不承诺reload、undo历史、移动端、全读屏器或其它CodeEditor宿主。原Task资源lineRange/revealRevision路径保留且代码审查确认其测量后显式导航顺序，本批没有新建Task做该资源引用视觉场景，不能称该场景端到端通过。程序只作为模拟交接审阅源，未执行其业务逻辑。未改语言正文/控件或配置依赖/API/schema/DB/工具prompt/版本，不发布Release/tag/PR。

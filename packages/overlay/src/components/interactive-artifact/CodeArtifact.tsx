@@ -7,7 +7,7 @@ import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { captureApiAuthority } from "../../services/api"
-import { artifactCodeSource, setArtifactCodeSource, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { artifactCodeSource, setArtifactCodeSource, artifactCodeReadingPosition, setArtifactCodeReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 
 type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
 export type ArtifactCodeLanguage = CodePayload["language"]
@@ -23,11 +23,12 @@ export function CodeArtifact(props: {
   lineRange?: SourceFileRange
   revealRevision?: number
 }) {
+  const owner = { id: props.stateKey, authority: captureApiAuthority() }
   const source = () => props.payload.editable
-    ? artifactCodeSource(props.stateKey, props.payload.source, captureApiAuthority())
+    ? artifactCodeSource(owner.id, props.payload.source, owner.authority)
     : props.payload.source
   const setSource = (value: string) => {
-    if (props.payload.editable) setArtifactCodeSource(props.stateKey, props.payload.source, value, captureApiAuthority())
+    if (props.payload.editable) setArtifactCodeSource(owner.id, props.payload.source, value, owner.authority)
   }
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
@@ -75,6 +76,8 @@ export function CodeArtifact(props: {
         revealRevision={props.revealRevision}
         onValueChange={setSource}
         onNavigationReady={setNavigation}
+        initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
+        onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
         initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
         onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
       />

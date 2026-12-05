@@ -1908,6 +1908,18 @@ Code frames. Actions become available with that handle and retire with its
 cleanup; no separate query or navigation state is introduced. Local editable
 copies continue exporting their current source without changing the original
 publication or project file.
+Retiring a CodeArtifact retains its immutable native selection, scroll snapshot
+and line-wrapping mode with its optional local draft in one canonical-reader/API
+authority record. The existing 200-reader memory bound expires them together, so
+an initial native scroll effect always belongs to the same retained document.
+A source edit supersedes the retired position; a subsequent retirement captures
+the current document's native position. The former draft-only map is replaced.
+CodeEditor's optional initial/retirement interface restores native selection and
+`scrollTo` only when creating the view, and captures before destruction. Its
+wrapping compartment uses that initial mode; mounted editing and navigation stay
+native. Explicit source-range reveals still run through the existing measured
+navigation path. Other editor hosts retain their default behavior. This adds no
+reload persistence, undo-history retention, document copy or active scroll owner.
 The shared editor reveals a focused native navigation-panel control through
 its scrolling ancestors, so Find and Go to line remain visible inside source
 snapshot dialogs as well as expanded readers. The library retains panel creation,

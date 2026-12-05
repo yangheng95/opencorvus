@@ -6,6 +6,7 @@ import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
 import { codeEditorSearchMemory, type CodeEditorSearchQuery } from "../../services/code-editor-search"
+import type { CodeEditorReadingPosition } from "../../services/code-editor-reading"
 import { Button } from "./Button"
 import { editorLanguage } from "./code-editor-language"
 import { createCodeEditorLocale } from "./code-editor-locale"
@@ -54,6 +55,8 @@ export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>
   onNavigationReady?: (navigation: CodeEditorNavigation | undefined) => void
   initialSearchQuery?: CodeEditorSearchQuery
   onSearchQueryChange?: (query: CodeEditorSearchQuery) => void
+  initialReadingPosition?: CodeEditorReadingPosition
+  onRetireReadingPosition?: (position: CodeEditorReadingPosition) => void
   onGoToLineShortcut?: () => void
   shouldFocusOnMount?: () => boolean
   lineRange?: SourceFileRange
@@ -72,6 +75,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     "onNavigationReady",
     "initialSearchQuery",
     "onSearchQueryChange",
+    "initialReadingPosition",
+    "onRetireReadingPosition",
     "onGoToLineShortcut",
     "shouldFocusOnMount",
     "lineRange",
@@ -82,7 +87,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   ])
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
-  const wrapping = createCodeEditorWrapping(() => view ? [view] : [])
+  const initialReadingPosition = local.initialReadingPosition
+  const wrapping = createCodeEditorWrapping(() => view ? [view] : [], initialReadingPosition?.lineWrapping)
   let applyingExternalValue = false
   let revealedIdentity = ""
   let revealObserver: ResizeObserver | undefined
@@ -193,6 +199,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     const onSearchQueryChange = local.onSearchQueryChange
     view = new EditorView({
       doc: local.value,
+      selection: initialReadingPosition?.selection,
+      scrollTo: initialReadingPosition?.scroll,
       parent: host,
       extensions: [
         basicSetup,
@@ -308,6 +316,11 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   })
 
   onCleanup(() => {
+    if (view) local.onRetireReadingPosition?.({
+      selection: view.state.selection,
+      scroll: view.scrollSnapshot(),
+      lineWrapping: wrapping.enabled(),
+    })
     local.onNavigationReady?.(undefined)
     revealOnLayout.cancel()
     revealAfterMeasure.cancel()

@@ -5,6 +5,7 @@ import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
 import type { FileRevealLocation } from "../utils/file-reference"
 import type { CodeEditorSearchQuery } from "../services/code-editor-search"
+import type { CodeEditorReadingPosition } from "../services/code-editor-reading"
 import type { PaddingOptions } from "maplibre-gl"
 import type { Position } from "cytoscape"
 
@@ -62,6 +63,8 @@ export type ConversationArtifactDisplayState = {
   codeSearch?: CodeEditorSearchQuery
 }
 
+type ArtifactCodeReader = { source?: string; position?: CodeEditorReadingPosition }
+
 type ConversationUiState = {
   storageKey: string
   expandedCards: Record<string, boolean>
@@ -76,7 +79,7 @@ const [store, setStore] = createStore({
   activeKey: "",
   conversations: {} as Record<string, ConversationUiState | undefined>,
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
-  artifactCodeDrafts: {} as Record<string, string>,
+  artifactCodeReaders: {} as Record<string, ArtifactCodeReader>,
   artifactSpreadsheetDrafts: {} as Record<string, string>,
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
@@ -112,19 +115,28 @@ function remember<T>(id: string, value: T, limit = MAX_UI_ENTRIES) {
   })
 }
 
-/** Editable code follows its canonical reader across virtualized mounts.
- * Drafts share the existing global entry bound and remain memory-only. */
+/** Code drafts and their native reading positions retire and expire together. */
 export function artifactCodeSource(id: string, original: string, authority: ApiAuthority): string {
-  return store.artifactCodeDrafts[JSON.stringify([authority.revision, id])] ?? original
+  return store.artifactCodeReaders[JSON.stringify([authority.revision, id])]?.source ?? original
 }
 
 export function setArtifactCodeSource(id: string, original: string, value: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   if (value === original) {
-    setStore("artifactCodeDrafts", key, undefined)
+    setStore("artifactCodeReaders", key, undefined)
     return
   }
-  setStore("artifactCodeDrafts", remember(key, value))
+  // A new document supersedes a retired selection and scroll snapshot.
+  setStore("artifactCodeReaders", remember(key, { source: value }))
+}
+
+export function artifactCodeReadingPosition(id: string, authority: ApiAuthority): CodeEditorReadingPosition | undefined {
+  return store.artifactCodeReaders[JSON.stringify([authority.revision, id])]?.position
+}
+
+export function setArtifactCodeReadingPosition(id: string, position: CodeEditorReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactCodeReaders", remember(key, { ...store.artifactCodeReaders[key], position }))
 }
 
 /** A retired spreadsheet retains its complete workbook until its reader returns. */

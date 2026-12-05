@@ -4,12 +4,12 @@ import { createSignal } from "solid-js"
 import { t } from "../../utils/i18n"
 import { Button } from "./Button"
 
-export function createCodeEditorWrapping(views: () => readonly EditorView[]) {
+export function createCodeEditorWrapping(views: () => readonly EditorView[], initialEnabled = true) {
   const compartment = new Compartment()
-  const [enabled, setEnabled] = createSignal(true)
+  const [enabled, setEnabled] = createSignal(initialEnabled)
   return {
     enabled,
-    extension: compartment.of(EditorView.lineWrapping),
+    extension: compartment.of(initialEnabled ? EditorView.lineWrapping : []),
     toggle() {
       const next = !enabled()
       for (const editor of views()) {
