@@ -2540,3 +2540,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [成员会话末尾定位证据](2026-12-05-conversation-tail-landing/README.md)
 
 - [文件修改来源证据](2026-12-05-file-change-source-labels/README.md)
+
+- [历史文件修改记录证据](2026-12-05-conversation-change-history/README.md)

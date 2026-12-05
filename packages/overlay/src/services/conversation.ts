@@ -906,6 +906,7 @@ export async function mergeLatestConversationTail(
 }
 
 export function canLoadOlderConversationHistory(source: BoardSource | null = boardStore.selectedSource): boolean {
+  publishedCardTreeVersion()
   return (
     !!source &&
     !!historyAuthority &&

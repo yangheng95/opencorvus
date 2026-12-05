@@ -5547,3 +5547,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [成员会话末尾的搜索定位收敛](records/2026-12/2026-12-05-conversation-tail-landing.md)
 
 - [会话文件修改的来源与归属](records/2026-12/2026-12-05-file-change-source-labels.md)
+
+- [历史文件修改记录的完整性](records/2026-12/2026-12-05-conversation-change-history.md)

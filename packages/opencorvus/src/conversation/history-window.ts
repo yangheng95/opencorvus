@@ -49,12 +49,19 @@ export function compareConversationItems(left: any, right: any): number {
 }
 
 export function conversationHistoryState(allTranscript: any[], visibleTranscript: any[], limit: number) {
-  const oldestItem = visibleTranscript[0] ?? null
+  const visibleKeys = new Set(visibleTranscript.map(conversationItemOrderKey))
+  let oldestItem: any = null
+  // Protected primary messages can precede gaps in the returned tail. Page from
+  // the continuous covered suffix so those gaps remain reachable.
+  let start = allTranscript.length
+  while (start > 0 && visibleKeys.has(conversationItemOrderKey(allTranscript[start - 1]))) {
+    oldestItem = allTranscript[--start]
+  }
   return {
     oldestTimestamp: oldestItem ? conversationItemTimestamp(oldestItem) : null,
     oldestOrderKey: oldestItem ? conversationItemOrderKey(oldestItem) : null,
     oldestMessageID: oldestItem ? conversationItemID(oldestItem) || null : null,
-    hasMore: oldestItem != null && allTranscript.some((item) => compareConversationItems(item, oldestItem) < 0),
+    hasMore: oldestItem != null && start > 0,
     limit,
   }
 }

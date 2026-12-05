@@ -14,6 +14,18 @@ import {
 } from "@/conversation/view"
 import { projectTaskTurnArtifacts } from "@/conversation/turn-artifacts"
 import {
+  CONVERSATION_TAIL_MESSAGE_LIMIT,
+  ConversationHydrationQuery,
+  ConversationHistoryQuery,
+  compareConversationItems,
+  conversationItemID,
+  conversationItemSessionID,
+  conversationItemTimestamp,
+  conversationHistoryState,
+  conversationHistoryWindow,
+  conversationHistoryBefore,
+} from "@/conversation/history-window"
+import {
   AgentSessionCancelResult,
   AgentSessionOperatorSteerInput,
   AgentSessionOperatorSteerResult,
@@ -146,20 +158,6 @@ const ConversationEventPageQuery = z.object({
   until: z.coerce.number().int().nonnegative().optional(),
   limit: z.coerce.number().int().min(1).max(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
   since: z.coerce.number().positive().optional(),
-})
-
-const CONVERSATION_TAIL_MESSAGE_LIMIT = 80
-const CONVERSATION_HISTORY_PAGE_LIMIT = 160
-
-const ConversationHydrationQuery = z.object({
-  tail_limit: z.coerce.number().int().min(1).max(2000).optional(),
-})
-
-const ConversationHistoryQuery = z.object({
-  before: z.coerce.number().positive(),
-  before_order_key: z.string().min(1),
-  before_id: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(1000).default(CONVERSATION_HISTORY_PAGE_LIMIT),
 })
 
 const TaskBindingList = z.array(
@@ -958,11 +956,11 @@ export const EngineRoutes = lazy(() =>
           })
         }
         const filteredTranscript = filterByCursor(transcript)
-        const globalHistoryWindow = __conversationHistoryWindowForTest(filteredTranscript, {
+        const globalHistoryWindow = conversationHistoryWindow(filteredTranscript, {
           tailLimit,
         })
         const primarySessionIDSet = new Set(primarySessionIDs)
-        const primaryHistoryWindow = __conversationHistoryWindowForTest(
+        const primaryHistoryWindow = conversationHistoryWindow(
           filteredTranscript.filter((message) => primarySessionIDSet.has(conversationItemSessionID(message))),
           { tailLimit },
         )
@@ -1214,7 +1212,7 @@ export const EngineRoutes = lazy(() =>
             return created == null || created <= rewindCursor
           })
         }
-        const page = __conversationHistoryBeforeForTest(filterByCursor(transcript), {
+        const page = conversationHistoryBefore(filterByCursor(transcript), {
           before: query.before,
           beforeOrderKey: query.before_order_key,
           beforeID: query.before_id,
@@ -1983,91 +1981,6 @@ function isPersistedMessageTaskEvent(type: string): boolean {
     type === "message.removed" ||
     type === "message.part.removed"
   )
-}
-
-function conversationItemTimestamp(item: any): number {
-  const value =
-    typeof item?.timestamp === "number"
-      ? item.timestamp
-      : typeof item?.info?.time?.created === "number"
-        ? item.info.time.created
-        : 0
-  return Number.isFinite(value) ? value : 0
-}
-
-function conversationItemSessionID(item: any): string {
-  return String(item?.info?.sessionID || "")
-}
-
-function conversationItemID(item: any): string {
-  return String(item?.info?.id || item?.id || "")
-}
-
-function compareConversationItems(left: any, right: any): number {
-  return compareTimelineOrderKeys(conversationItemOrderKey(left), conversationItemOrderKey(right))
-}
-
-function conversationItemOrderKey(item: any): string {
-  const key =
-    typeof item?.orderKey === "string"
-      ? item.orderKey
-      : typeof item?.info?.orderKey === "string"
-        ? item.info.orderKey
-        : ""
-  if (!key) {
-    throw new Error(`conversation item ${conversationItemID(item) || "<unknown>"} missing orderKey`)
-  }
-  return key
-}
-
-function isBeforeConversationCursor(item: any, cursor: { beforeOrderKey: string }): boolean {
-  return compareTimelineOrderKeys(conversationItemOrderKey(item), cursor.beforeOrderKey) < 0
-}
-
-function expandWindowStartToSessionBoundary(items: any[], start: number): number {
-  return Math.max(0, Math.min(start, items.length))
-}
-
-function conversationHistoryState(allTranscript: any[], visibleTranscript: any[], limit: number) {
-  const oldestItem = visibleTranscript[0] ?? null
-  const oldest = oldestItem ? conversationItemTimestamp(oldestItem) : null
-  const oldestOrderKey = oldestItem ? conversationItemOrderKey(oldestItem) : null
-  const oldestMessageID = oldestItem ? conversationItemID(oldestItem) || null : null
-  return {
-    oldestTimestamp: oldest,
-    oldestOrderKey,
-    oldestMessageID,
-    hasMore: oldestItem != null && allTranscript.some((item) => compareConversationItems(item, oldestItem) < 0),
-    limit,
-  }
-}
-
-export function __conversationHistoryWindowForTest(transcript: any[], input: { tailLimit: number }) {
-  const orderedTranscript = [...transcript].sort(compareConversationItems)
-  const start = expandWindowStartToSessionBoundary(
-    orderedTranscript,
-    Math.max(0, orderedTranscript.length - input.tailLimit),
-  )
-  const visibleTranscript = orderedTranscript.slice(start)
-  return {
-    transcript: visibleTranscript,
-    history: conversationHistoryState(orderedTranscript, visibleTranscript, input.tailLimit),
-  }
-}
-
-export function __conversationHistoryBeforeForTest(
-  transcript: any[],
-  input: { before: number; beforeOrderKey: string; beforeID?: string; limit: number },
-) {
-  const olderTranscript = [...transcript]
-    .filter((item) => isBeforeConversationCursor(item, { beforeOrderKey: input.beforeOrderKey }))
-    .sort(compareConversationItems)
-  const start = expandWindowStartToSessionBoundary(olderTranscript, Math.max(0, olderTranscript.length - input.limit))
-  const visibleTranscript = olderTranscript.slice(start)
-  return {
-    transcript: visibleTranscript,
-    history: conversationHistoryState(olderTranscript, visibleTranscript, input.limit),
-  }
 }
 
 type TaskTranscriptScope = "current-project" | "task"

@@ -8,6 +8,7 @@ import {
   type ChangeGroup,
 } from "../services/diff"
 import { requestReviewFocus, requestReviewPanel } from "../services/review-focus"
+import { canLoadOlderConversationHistory } from "../services/conversation"
 import {
   conversationArtifactFileRows,
   changeGroupLabel,
@@ -115,6 +116,9 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
           </Button>
         </header>
         <div class="conversation-artifact-summary__section">
+          <Show when={canLoadOlderConversationHistory()}>
+            <p class="conversation-artifact-summary__context">{t("files.loaded_changes_hint")}</p>
+          </Show>
           <Show when={fileRows().length > 0}>
             <p class="conversation-artifact-summary__context">{t("files.recorded_changes_hint")}</p>
             <Show when={totals().additions === null || totals().deletions === null}>

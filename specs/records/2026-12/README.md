@@ -201,3 +201,5 @@
 - [成员会话末尾的搜索定位收敛](2026-12-05-conversation-tail-landing.md)
 
 - [会话文件修改的来源与归属](2026-12-05-file-change-source-labels.md)
+
+- [历史文件修改记录的完整性](2026-12-05-conversation-change-history.md)

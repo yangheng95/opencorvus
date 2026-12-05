@@ -575,6 +575,15 @@ missed before stream attachment or during disconnection and supplies the
 history cursor for the returned tail. It is not a deletion manifest and does
 not claim to refresh mutations older than that tail.
 
+Task hydration can retain protected primary messages before its global tail.
+The shared history window reports the beginning of the continuously covered
+suffix as its `oldestTimestamp`, `oldestOrderKey` and `oldestMessageID` cursor;
+earlier protected messages do not close gaps in member history. Older pages
+advance this canonical boundary and merge by original message identity. Session
+tails use the same window primitive. File-change surfaces identify partial
+history in the current language while older conversation pages remain available;
+the existing intentional upward scroll loads them and preserves its anchor.
+
 Message lifecycle events have one live bridge. The bridge publishes to the
 Task aggregate when durable Engine Task lineage exists and otherwise to the
 Session aggregate; the older Session mirror does not independently reproduce

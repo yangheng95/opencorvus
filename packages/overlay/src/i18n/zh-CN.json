@@ -1665,6 +1665,7 @@
   },
   "files.total_counts_unavailable": "无法计算总行数，请查看各条修改记录；同一文件的多次修改不能直接相加。",
   "files.recorded_changes_hint": "点击记录查看当时的修改详情。",
+  "files.loaded_changes_hint": "当前显示已加载的修改记录。较早消息中可能还有修改，可向上滚动对话继续加载。",
   "files.recorded_comparison_hint": "这里显示已记录的修改；“{{action}}”打开磁盘上的当前内容。",
   "files.hide_record_list": "收起记录列表",
   "files.show_record_list": "显示记录列表",

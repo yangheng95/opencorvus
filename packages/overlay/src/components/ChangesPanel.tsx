@@ -19,6 +19,7 @@ import {
 } from "../utils/file-change-summary"
 import { FileChangesView } from "./FileChangesView"
 import { captureApiAuthority } from "../services/api"
+import { canLoadOlderConversationHistory } from "../services/conversation"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { t } from "../utils/i18n"
@@ -77,6 +78,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   return (
     <>
+      <Show when={panelActive() && canLoadOlderConversationHistory()}>
+        <p class="empty-hint">{t("files.loaded_changes_hint")}</p>
+      </Show>
       <Show when={panelActive() && resolvedGroups.loading}>
         <p class="empty-hint" role="status">
           {t("diff.loading")}
