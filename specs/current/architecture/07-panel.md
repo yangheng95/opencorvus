@@ -521,7 +521,9 @@ member disclosure. Task delivery previews and their source-snapshot browser use
 the same inspector: its already verified complete binary bytes provide the owned
 Blob on explicit disclosure, retaining file information and original download.
 Member filtering derives an ordered view from that accepted directory through
-the existing literal Unicode search policy. It retains original names and member
+the existing Unicode term matcher: each whitespace-separated query term must
+match the same member's original path literally, in any term order. The localized
+search field describes that term separation. It retains original names and member
 objects, keeps archive totals separate from matching member counts, and uses the
 shared SearchField for input and clearing. A zero-match query has its own
 localized result, distinct from a genuinely empty archive. Resource retirement

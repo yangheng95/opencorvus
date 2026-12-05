@@ -5553,3 +5553,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [同一任务完成后的功能续改与交付](records/2026-12/2026-12-05-task-revision-handoff.md)
 
 - [中文报告文件交付与预览](records/2026-12/2026-12-05-chinese-report-preview.md)
+
+- [中文报告 ZIP 离线交接与成员阅读](records/2026-12/2026-12-05-chinese-archive-handoff.md)

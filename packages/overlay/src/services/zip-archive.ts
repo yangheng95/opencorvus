@@ -1,4 +1,4 @@
-import { matchesSearchParts, normalizeSearchText } from "./text-search"
+import { matchesSearchTerms, normalizeSearchText } from "./text-search"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import type { Entry, ZipReader as ArchiveReader } from "@zip.js/zip.js"
 
@@ -30,7 +30,7 @@ export interface ZipDirectory {
 /** Select from the accepted directory while retaining original member identities and order. */
 export function filterZipMembers(entries: readonly ZipMember[], query: string): readonly ZipMember[] {
   if (!normalizeSearchText(query)) return entries
-  return entries.filter(entry => matchesSearchParts(query, [entry.path]))
+  return entries.filter(entry => matchesSearchTerms(query, [entry.path]))
 }
 
 export function isZipArchive(mime: string | undefined, filename: string): boolean {

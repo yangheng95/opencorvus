@@ -23,7 +23,7 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 
 describe("ZIP central-directory reader", () => {
   test("selects complete original members from a real directory using the shared literal Unicode search contract", async () => {
-    const paths = ["研发 #1/最终 [核对]+%20.txt", "支持 组/最终 [核对]+%20.txt", "尾部/CAFÉ-Ω.txt", "尾部/CAFE\u0301-Ω.txt", ".隐藏/空 原件.txt", "literal/*?[]+.txt"]
+    const paths = ["研发 #1/最终 [核对]+%20.txt", "支持 组/最终 [核对]+%20.txt", "尾部/CAFÉ-Ω.txt", "尾部/CAFE\u0301-Ω.txt", ".隐藏/空 原件.txt", "literal/*?[]+.txt", "交付报告/档案 清单.csv", "交付报告/统计 汇总.json"]
     const directory = await readZipDirectory(await archive(paths.map((path, index) => ({ path, bytes: new Uint8Array(index) }))), signal())
     const original = structuredClone(directory)
     expect(filterZipMembers(directory.entries, "")).toBe(directory.entries)
@@ -34,6 +34,12 @@ describe("ZIP central-directory reader", () => {
     expect(filterZipMembers(directory.entries, "cafe\u0301-ω")).toEqual([directory.entries[3]])
     expect(filterZipMembers(directory.entries, ".隐藏")).toEqual([directory.entries[4]])
     expect(filterZipMembers(directory.entries, "*?[]+")).toEqual([directory.entries[5]])
+    expect(filterZipMembers(directory.entries, "交付报告 清单")).toEqual([directory.entries[6]])
+    expect(filterZipMembers(directory.entries, "清单 交付报告")).toEqual([directory.entries[6]])
+    expect(filterZipMembers(directory.entries, " 交付报告\t\n汇总 ")).toEqual([directory.entries[7]])
+    expect(filterZipMembers(directory.entries, "最终 [核对]+%20.txt 研发")).toEqual([directory.entries[0]])
+    expect(filterZipMembers(directory.entries, "Ω CAFÉ")).toEqual([directory.entries[2]])
+    expect(filterZipMembers(directory.entries, "清单 清单")[0]).toBe(directory.entries[6])
     expect(filterZipMembers(directory.entries, "明确零匹配")).toEqual([])
     expect(filterZipMembers(directory.entries, "%20")[0]).toBe(directory.entries[0])
     expect(directory).toEqual(original)
