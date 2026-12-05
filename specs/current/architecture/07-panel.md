@@ -6767,6 +6767,13 @@ restores the remembered index within its actual page count; subsequent pre-pagin
 data, filtering, sorting or locale-aware matching start on page one. Page size
 remains 50 and ordinary page navigation does not change that model. These reading
 choices remain in memory, following the existing 50-conversation/200-entry bounds.
+The shared Table toolbar offers a localized Reset view action. It clears the
+current source's retained query and sorting and returns to page one through the
+same presentation record. The action is enabled for a changed query, sorting or
+page, including page-only navigation; at the original view its stable button is
+disabled. Publications, resource previews and embedded tables share this action.
+Original rows, source bytes, other presentation fields and other source scopes
+retain their existing owners.
 When a Table query or sorting is active, its toolbar explains in the current
 product language the original and current-results download scopes. Its existing
 download menu keeps the original export first and appends a localized Current

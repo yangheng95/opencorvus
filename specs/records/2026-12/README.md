@@ -215,3 +215,5 @@
 - [项目保存版本到模型交付的交接](2026-12-05-project-edit-handoff.md)
 
 - [运行中追加要求的交付连续性](2026-12-05-active-work-followup.md)
+
+- [退款表格分析交付与原始修改阅读](2026-12-05-refund-table-handoff.md)

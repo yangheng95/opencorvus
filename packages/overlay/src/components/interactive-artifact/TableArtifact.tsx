@@ -148,6 +148,18 @@ export function TableArtifact(props: TableArtifactProps) {
             total: props.payload.rows.length,
           })}
         </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          disabled={!filter() && sorting().length === 0 && pageIndex() === 0}
+          title={t("artifact.table.reset_view_hint")}
+          onClick={() => setConversationArtifactDisplayState(props.stateKey, {
+            query: "", tableSorting: [], tablePageIndex: 0,
+          })}
+        >
+          {t("artifact.table.reset_view")}
+        </Button>
         <Show when={hasView()}>
           <p class="msg-artifact-table__download-note">
             {t(props.embedded ? "artifact.table.download_scope" : "artifact.table.view_download_scope")}
