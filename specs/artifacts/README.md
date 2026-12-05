@@ -2594,3 +2594,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实多文件工作与交付的验收证据](2026-12-06-work-multifile-delivery/README.md)
 
 - [文件保存与草稿合并的实际证据](2026-12-06-file-save-merge/README.md)
+
+- [文件自动更新后的阅读位置证据](2026-12-06-file-refresh-reading/README.md)

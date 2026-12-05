@@ -2138,6 +2138,13 @@ Clean content accepts the current read; edits retain their existing draft and
 base with the ordinary disk-update actions. This uses the existing file reader
 and operation admission rather than deriving changed paths from commands.
 
+The shared CodeEditor synchronizes accepted external text through the raw changed
+ranges from the existing CodeMirror diff implementation. Native selection,
+scroll anchors and history therefore map through the actual edits, including
+unchanged text between multiple edits. Diff positions use the editor's normalized
+document; the existing line-ending effects retain the accepted original format.
+Explicit citation navigation keeps its existing reveal identity and ownership.
+
 A branch notification for the same Git checkout invalidates the Explorer listing
 and an open project file. Clean content is read again from the existing file
 endpoint. The editor keeps unsaved text and its editing base, and offers the

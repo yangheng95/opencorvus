@@ -1,4 +1,5 @@
 import { Compartment, EditorSelection, Prec } from "@codemirror/state"
+import { diff } from "@codemirror/merge"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
@@ -293,11 +294,12 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     const nextText = editor.state.toText(next)
     applyingExternalValue = true
     editor.dispatch({
-      changes: editor.state.doc.eq(nextText) ? undefined : {
-        from: 0,
-        to: editor.state.doc.length,
-        insert: nextText,
-      },
+      // Preserve native positions in unchanged text, including between edits.
+      changes: diff(editor.state.doc.toString(), nextText.toString()).map((change) => ({
+        from: change.fromA,
+        to: change.toA,
+        insert: nextText.slice(change.fromB, change.toB),
+      })),
       effects: codeEditorLineEndingEffects(next),
     })
     applyingExternalValue = false
