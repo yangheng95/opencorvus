@@ -7,6 +7,7 @@ import {
 } from "@kobalte/core/dialog"
 import { createEffect, createSignal, mergeProps, onCleanup, Show, splitProps, type JSX } from "solid-js"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
+import { closeArtifactWorkspace } from "../../utils/top-layer"
 import type { DialogProps } from "./Dialog.types"
 
 export type { DialogProps } from "./Dialog.types"
@@ -216,6 +217,16 @@ export function Dialog(rawProps: DialogProps) {
     if (dialogRef) local.onClose?.(dialogRef)
   }
 
+  function handleEscapeKeyDown(event: KeyboardEvent) {
+    if (event.defaultPrevented) return
+    const workspace = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
+      : undefined
+    if (!workspace || !dialogRef?.contains(workspace)) return
+    event.preventDefault()
+    closeArtifactWorkspace(workspace)
+  }
+
   function handleOpenAutoFocus(event: Event) {
     const active = local.returnFocusTarget ? undefined : document.activeElement
     const opener = active instanceof HTMLElement ? dialogOpeningFocusTarget(active) : undefined
@@ -328,6 +339,7 @@ export function Dialog(rawProps: DialogProps) {
           }}
           onOpenAutoFocus={handleOpenAutoFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
+          onEscapeKeyDown={handleEscapeKeyDown}
           onInteractOutside={handleInteractOutside}
           onFocusOutside={(event) => event.preventDefault()}
           onPointerDown={handleBackdropPointerDown}

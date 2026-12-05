@@ -205,3 +205,5 @@
 - [历史文件修改记录的完整性](2026-12-05-conversation-change-history.md)
 
 - [同一任务完成后的功能续改与交付](2026-12-05-task-revision-handoff.md)
+
+- [中文报告文件交付与预览](2026-12-05-chinese-report-preview.md)

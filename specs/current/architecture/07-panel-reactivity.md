@@ -29,6 +29,14 @@ event retains that caller's policy. Empty queries leave Escape to the surroundin
 popup or page. Settings therefore clears the current search before its later
 Escape can close the page, without introducing a page-specific keyboard path.
 
+An artifact workspace expanded inside a shared Dialog owns the next unconsumed
+Escape before its parent Dialog can dismiss. The Dialog's existing Kobalte
+cancellation hook identifies the open native workspace from the event's real
+target and closes it through the shared workspace owner, preserving the mounted
+reader, filter, sort and focus context. Consumed search/menu events retain their
+existing owners; without an owned expanded workspace the Dialog keeps its normal
+Escape dismissal. There is no second layer stack or renderer instance.
+
 Provider catalog and online-model refresh timestamps retain their accepted
 producer `fetchedAt` and existing scope lifetime. Their common focusable Tooltip
 presentation uses the current interface locale for the complete date and time

@@ -2544,3 +2544,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [历史文件修改记录证据](2026-12-05-conversation-change-history/README.md)
 
 - [任务续改交付证据](2026-12-05-task-revision-handoff/README.md)
+
+- [中文报告预览证据](2026-12-05-chinese-report-preview/README.md)
