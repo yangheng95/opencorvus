@@ -29,6 +29,7 @@ export type TimelineReadingPosition = {
   selection: string[]
 }
 export type CandlestickReadingPosition = { from: number; to: number }
+export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {
   positions: Record<string, Position>
@@ -80,6 +81,7 @@ const [store, setStore] = createStore({
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
+  artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
@@ -163,6 +165,16 @@ export function artifactCandlestickPosition(id: string, authority: ApiAuthority)
 export function setArtifactCandlestickPosition(id: string, position: CandlestickReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactCandlestickPositions", remember(key, position))
+}
+
+/** Retired diagrams retain their size mode and native scroll; mounted hosts own navigation. */
+export function artifactDiagramPosition(id: string, authority: ApiAuthority): DiagramReadingPosition | undefined {
+  return store.artifactDiagramPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactDiagramPosition(id: string, position: DiagramReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactDiagramPositions", remember(key, position))
 }
 
 /** Retired maps retain their native camera; mounted maps own all navigation. */

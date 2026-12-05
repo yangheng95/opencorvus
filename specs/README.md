@@ -5589,3 +5589,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [地图空备注后的地点名称](records/2026-12/2026-12-05-map-blank-property-labels.md)
 
 - [日期列中的数字占位](records/2026-12/2026-12-05-date-scalar-preservation.md)
+
+- [长流程图切换工作后的阅读连续性](records/2026-12/2026-12-05-diagram-reading-return.md)

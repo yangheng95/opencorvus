@@ -10,24 +10,47 @@ import { artifactExports, artifactFilename, type ArtifactExport } from "../../se
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
+import { captureApiAuthority } from "../../services/api"
+import { artifactDiagramPosition, setArtifactDiagramPosition } from "../../store/conversation-ui"
 
 type DiagramPayload = Extract<InteractiveArtifactPayload, { renderer: "diagram@1" }>
 
-export function DiagramArtifact(props: { payload: DiagramPayload }) {
+export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let stopThemeObserver: (() => void) | undefined
   let renderGeneration = 0
   let viewportFrame: number | undefined
+  let restoreObserver: ResizeObserver | undefined
+  const owner = { id: props.stateKey, authority: captureApiAuthority() }
+  let position = artifactDiagramPosition(owner.id, owner.authority)
   const [error, setError] = createSignal("")
   const [renderedSVG, setRenderedSVG] = createSignal<SVGSVGElement>()
-  const [naturalSize, setNaturalSize] = createSignal(false)
+  const [naturalSize, setNaturalSize] = createSignal(position?.naturalSize ?? false)
   const dimensions = () => {
     const box = renderedSVG()?.viewBox.baseVal
     if (box && box.width > 0 && box.height > 0) return { width: box.width, height: box.height }
   }
 
-  const toggleSize = () => {
+  const restoreViewport = () => {
+    if (!position || !host || !renderedSVG()) return
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+    const target = host
+    const generation = renderGeneration
+    viewportFrame = requestAnimationFrame(() => {
+      viewportFrame = undefined
+      if (!position || target !== host || !target.isConnected || generation !== renderGeneration) return
+      if (target.clientWidth <= 0 || target.clientHeight <= 0) return
+      target.scrollTo({ left: position.left, top: position.top })
+      position = undefined
+      restoreObserver?.disconnect()
+    })
+  }
+
+  const toggleSize = () => {
+    position = undefined
+    restoreObserver?.disconnect()
+    if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+    viewportFrame = undefined
     const natural = !naturalSize()
     setNaturalSize(natural)
     if (!natural || !host) return
@@ -93,6 +116,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
         host.innerHTML = svg
         bindFunctions?.(host)
         setRenderedSVG(host.querySelector("svg") ?? undefined)
+        restoreViewport()
       })
       .catch((reason: unknown) => {
         if (generation !== renderGeneration) return
@@ -102,13 +126,23 @@ export function DiagramArtifact(props: { payload: DiagramPayload }) {
   }
 
   onMount(() => {
+    if (position && host) {
+      restoreObserver = new ResizeObserver(restoreViewport)
+      restoreObserver.observe(host)
+    }
     stopThemeObserver = observeAppliedTheme(render)
   })
 
   onCleanup(() => {
+    if (host && renderedSVG()) {
+      setArtifactDiagramPosition(owner.id, position ?? {
+        naturalSize: naturalSize(), left: host.scrollLeft, top: host.scrollTop,
+      }, owner.authority)
+    }
     renderGeneration += 1
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
     stopThemeObserver?.()
+    restoreObserver?.disconnect()
   })
 
   return (

@@ -7118,8 +7118,14 @@ Entering it centers the current horizontal extent at the top on the next drawing
 frame; the current host, rendering generation and mode own that one callback,
 which retires on another toggle or disposal. The named region exposes native Tab
 focus and browser keyboard scrolling without an additional key handler.
-The local mode survives that Frame's open/close and theme rendering; it adds no
-publication change or persisted viewport. The original fit view remains the default.
+The local mode survives that Frame's open/close and theme rendering. Retiring a
+successful diagram captures its mode and native horizontal/vertical scroll in the
+existing bounded, memory-only authority/canonical-reader record. Remounting uses
+that mode and restores scroll once the current SVG and a positive viewport are
+ready, then retires the size observer. Mounted hosts own subsequent navigation;
+theme/resize does not replay the retired position. A user size toggle supersedes
+any pending restoration. No publication or reload-persistent viewport changes;
+the original fit view remains the default for a new reader.
 Diagram uses Mermaid's root-level `htmlLabels: false` policy for native SVG
 labels; the deprecated per-flowchart setting is not a second configuration.
 Diagram downloads retain the original MMD and add the current ready SVG with a
