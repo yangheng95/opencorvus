@@ -2580,3 +2580,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [混合分组时间线的验收证据](2026-12-05-timeline-ungrouped-events/README.md)
 
 - [地图空备注与名称的验收证据](2026-12-05-map-blank-property-labels/README.md)
+
+- [日期列数字占位的验收证据](2026-12-05-date-scalar-preservation/README.md)

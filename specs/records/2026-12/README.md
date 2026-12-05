@@ -241,3 +241,5 @@
 - [混合分组时间线的独立事件](2026-12-05-timeline-ungrouped-events.md)
 
 - [地图空备注后的地点名称](2026-12-05-map-blank-property-labels.md)
+
+- [日期列中的数字占位](2026-12-05-date-scalar-preservation.md)

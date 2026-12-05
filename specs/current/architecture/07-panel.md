@@ -6762,6 +6762,9 @@ comparison share the same scalar date parser. Equal instants retain source order
 null, missing and unparseable values form a stable group after valid dates in
 ascending order, with group order reversed for descending. An explicit source
 cell comparator takes precedence, including canonical CSV text/decimal ordering.
+Only source strings enter date parsing. Numeric and boolean cells retain their
+original scalar display and join the stable unparsed group; a declared date
+column does not assign a time unit or calendar identity to numeric placeholders.
 Declared string columns compare their displayed text through the current-locale
 numeric `Intl.Collator`, retaining complete long digit sequences and natural
 numbered-label order. The comparator belongs to the same presentation as cell

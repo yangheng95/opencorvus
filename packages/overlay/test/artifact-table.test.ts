@@ -177,3 +177,30 @@ test("table dates retain source order within the unparsed scalar group", () => {
   expect(source.map((row) => zh.formatCell(row.date, "date")))
     .toEqual(["—", "2026年11月29日", "", "—", "待核对", "2026年11月28日", "true"])
 })
+
+test("date columns preserve numeric and boolean source scalars in either presentation locale", () => {
+  const source = [0, 7, 12, -1, 1700000000000, false, true, null, undefined]
+  const displayed = ["0", "7", "12", "-1", "1700000000000", "false", "true", "—", "—"]
+  expect(source.map((value) => zh.formatCell(value, "date"))).toEqual(displayed)
+  expect(source.map((value) => en.formatCell(value, "date"))).toEqual(displayed)
+})
+
+test("date strings order by their instant beside one stable group of original mixed scalars", () => {
+  const source = [
+    { id: "R01", date: "2026-12-05" }, { id: "R02", date: 0 },
+    { id: "R03", date: "2026-12-04T23:30:00+08:00" }, { id: "R04", date: 7 },
+    { id: "R05", date: false }, { id: "R06", date: 12 },
+    { id: "R07", date: null }, { id: "R08", date: -1 },
+    { id: "R09", date: "待核对" }, { id: "R10", date: "2026-12-06T00:00:00Z" },
+  ]
+  expect(source.toSorted((a, b) => compareArtifactTableDates(a.date, b.date)).map((row) => row.id))
+    .toEqual(["R03", "R01", "R10", "R02", "R04", "R05", "R06", "R07", "R08", "R09"])
+  expect(source.toSorted((a, b) => compareArtifactTableDates(b.date, a.date)).map((row) => row.id))
+    .toEqual(["R02", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R01", "R03"])
+})
+
+test("date-column search returns the original row for literal numeric placeholders", () => {
+  const source = [{ id: "R02", date: 0 }, { id: "R04", date: 7 }, { id: "R08", date: -1 }]
+  expect(source.filter((row) => zh.matchesRow("R02 0", row, columns))).toEqual([source[0]])
+  expect(source.filter((row) => en.matchesRow("R08 -1", row, columns))).toEqual([source[2]])
+})

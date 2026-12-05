@@ -27,8 +27,8 @@ export function compareArtifactTableBooleans(left: ArtifactTableCell, right: Art
 }
 
 function artifactTableDate(value: ArtifactTableCell): Date | undefined {
-  if (value === null || value === undefined) return undefined
-  const date = new Date(String(value))
+  if (typeof value !== "string") return undefined
+  const date = new Date(value)
   return Number.isNaN(date.getTime()) ? undefined : date
 }
 
