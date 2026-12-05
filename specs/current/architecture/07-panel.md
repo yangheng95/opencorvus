@@ -967,8 +967,10 @@ separate from content truthiness; no replacement characters, alternate attachmen
 contract or parallel loading state is introduced.
 The shared ResourceTextPreview places visible Find and Go to line actions beside
 each accepted text reader, including draft previews, historical attachments and
-file-preview artifacts. The actions consume the current CodeEditor's navigation
-handle and retire with it. They retain the same source, editor, query and readonly
+file-preview artifacts. Its source toolbar also presents the existing localized
+read-only Badge, matching the accepted editor's actual input contract. The actions
+consume the current CodeEditor's navigation handle and retire with it. They retain
+the same source, editor, query and readonly
 contract; loading or failed reads do not create a second navigation owner.
 An expanded text File frame allocates the toolbar's natural height and the
 reader's remaining height in one grid, retaining the editor's status and native

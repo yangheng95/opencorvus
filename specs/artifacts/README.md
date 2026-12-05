@@ -2550,3 +2550,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [中文归档交接证据](2026-12-05-chinese-archive-handoff/README.md)
 
 - [英文归档计数证据](2026-12-05-archive-count-labels/README.md)
+
+- [项目保存交接证据](2026-12-05-project-edit-handoff/README.md)

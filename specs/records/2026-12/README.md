@@ -211,3 +211,5 @@
 - [中文报告 ZIP 离线交接与成员阅读](2026-12-05-chinese-archive-handoff.md)
 
 - [英文归档数量文案](2026-12-05-archive-count-labels.md)
+
+- [项目保存版本到模型交付的交接](2026-12-05-project-edit-handoff.md)

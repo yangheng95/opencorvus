@@ -12,6 +12,7 @@ import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } 
 import { CodeEditor, type CodeEditorNavigation } from "./ui/CodeEditor"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
+import { Badge } from "./ui/Badge"
 import { DownloadLink } from "./OriginalFileDownload"
 import { SegmentedControl } from "./ui/SegmentedControl"
 
@@ -204,6 +205,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                     >
                       {t("code_editor.go_to_line")}
                     </Button>
+                    <Badge tone="neutral" size="sm">{t("file_editor.read_only")}</Badge>
                   </div>
                   <CodeEditor
                     class="msg-artifact-code resource-text-preview"
