@@ -1,0 +1,78 @@
+# 运行中追加要求的交付连续性
+
+## Recall
+
+用户持续迭代直到明确停止，本人独立、不用子agent或额外branch/worktree。现有凭据/完整模型目录成对授权，精确openai/gpt-6.1-sol全流式、不限制请求。先读现有代码/当前架构/历史与全仓调用、完成根因影响/spec后改产品；只用真实页面/截图人工UI验收，不添加或运行UI自动化；聚焦正向非UI功能，真实checker/实际原字节。范围提交/fresh fetch普通merge/完整pending审查/正常hook push，原用户修改保持，不发布tag/Release/PR。
+
+当前进度：本批产品修复及真实候选验收完成，待最终文档检查/范围提交/fresh上游普通合并/正常push。基线运行中textarea disabled证据保留，没有强行第二输入；候选本人在首次Work仍运行时实际Send第二条，两个原用户输入各一次，自然分两次完成。默认JSON/显式CSV独立实际运行、全部ZIP原字段/八行/BOM/总计/四项正式资源HTTP与原生下载全bytes通过；原项目未发送草稿跨项目返回恢复。observer/runtime均原进程正常join，55本批精确Sol流全部200 EOF/50逻辑done；8a4715保护复用前源11+基线22+候选33完整消息及全部表/原bytes/目录/Git/四trace/downloads。不得重启、追加或重冻旧源。
+
+起点793116ef1a51d0e5f48567bca3cacd08a60d9ff4已正常push原43016→3ec403实际0/fullhooks，e91131独立HEAD/upstream/实际remote一致0/0、index空、178用户状态/171删除/五索引bytes保持。前批本人两轮真实项目Save→Sol制作归档→再Save版本隔离通过，22精确流/18逻辑done，35完整原消息及全部表/文件目录/Git/trace/downloads保护通过。共享ResourceTextPreview新增现只读Badge已中文附件/ZIP成员和英文截图复核；两个新页596/600正常关闭、原runtime/observer正常join、配对凭据副本退役。禁止重启、追加或重冻旧源。
+
+本批先核对前批残留线索：英文Find命中后Esc两次，随后AX激活设置导致仍打开的附件弹窗覆盖设置页，明确Close后语言控件正常。此前没有用坐标或真正快捷键确认生产触发，不能把AX背景激活直接判为导航缺陷。已读TitlebarMenubar hasForegroundDialog/runTitlebarMenuAction及keydown：有前台.dialog时阻止Ctrl+Comma/Alt菜单；原生菜单也走同一检查。当前CodeMirror basicSetup原Escape simplifySelection会消费非空选择；searchKeymap Escape先关闭搜索。此序列可能完全符合已有层次，须真输入确认，不能凭截图猜根因。
+
+## 调查与影响边界（产品修改前）
+
+尚无已证实新缺陷。主要验收从“当前普通Work仍流式执行时本人发第二条真实要求”进入，检查原作者输入持久化、接受反馈、两个要求连续处理、最终输出与旧输入完整性，不凭模型自述认定接续或队列正确。已读ChatComposer handleSubmit/onScope/onDispatch/onAccepted及draft revision清除、primaryAction activeWork+draft切send/stop；main现普通会话onSubmit→panelMessage→promptSessionMessage；Session公共route的Message身份/Busy收敛、prompt/run短暂message-write claim与既有Session owner附着、SessionLoop owner/callback及reply_to_message_id。当前公开07-panel的durable acceptance/不确定提交保留草稿/重试身份/Stop合同为事实源；17平台能力直接提供、全流式与真实消息合同适用。
+
+数据流：本人输入通过同一composer序列化和真实Session Message提交；相同模型和源目录传给既有执行者。消息写入claim只保护原子提交，不持有整个物理模型轮次；继续执行由现Session loop/owner及回调拥有。本批不在host添加排队、自动重试、状态机、隐藏补发或模型工具gate。若发现第二条未接受、接受后未唤醒/终态错收敛、并发/恢复异常，立刻横审全部生产入口、Task/Mission/Session occurrence、正常/终态/重试重启/串并行多项目，以代码/持久数据和真运行证据排共享根因后才判局部。此时补具体RCA、定义调用/历史、公共数据/测试/文档/交付风险，再改唯一owner。
+
+相关面为Composer草稿与提交、chat/session实际route、SessionPromptState/Owner/Loop、Provider物理流与持久outcome、实际CLI输出/下载。观察阶段无产品API/schema/config/持久格式/Provider/调度改动，无迁移；非适用项明确排除。若仅发现UI清晰度或本地工具故障，也先根因/影响落盘后修，不制造缺陷。
+
+## 真实任务与验收
+
+新隔离生产开发/ui，完整当前446文件bundle原bytes冻结，不单起Vite，不复制旧DB/messages。复制既有真实 inspect_zip.py 和capacity/invoice两个原ZIP，只作为真实原输入，不预置批量程序或答案。成对auth/models分别验证凭据可用、精确Sol投影及实际请求一致，内容不入prompt/日志/spec/提交。180秒无活动才超时，按有界间隔观察，不连续尾随日志。
+
+先在同新项目由真实AttachmentStore准备前批已接受2923字节报告的一个原始输入，以及普通项目Markdown阅读入口；仅输入准备，不伪造模型/用户/Tool/publication消息，不能当新Sol端到端。本人打开文件/链接→报告弹窗，用真实Ctrl+Comma、物理设置区域点击和Escape/明确Close确认实际层次，截图人工核对；如果上述路径正确则明确排除线索，不加修复。
+
+随后普通Work一次真实发送business-request.md：让Sol实际编写 batch_inventory.py，多ZIP输入、--output、默认JSON，逐档原序archive_name/summary/members及totals，实际运行两个原ZIP生成outputs/批量清单.json。当前仍执行时本人从同输入框发送business-followup.md：同程序增加--format json|csv，CSV带BOM/五列中文表头/八行原序，实际生成outputs/批量清单.csv，并更新README及实际下载。禁止子agent/Task/Mission、网络/安装/Git写，保留三输入全部原bytes。不是人工Sleep或伪任务；实际工作是实现/运行/验证新CLI能力。
+
+第二次发送必须有真实时序证据：本人点击前读取自有审计的当前物理reader状态/更新时间，原生输入和Send记录，实际两个用户Message时间与首轮仍运行的原Tool/模型事实；不以最后标题或临时busy图标独断。两条原始完整请求各只出现一次，无合成/补发/隐藏消息；自然终态可以按实际输入归属合并或分轮，不预设必须两个stop。
+
+独立checker用标准库读取两原ZIP获得原序/字段真值，再实际调用生成CLI验证json/csv各明确正向输出、CSV BOM/表头/8行、两summary与totals8/0/17007/6567，模型实际CLI Tool及正式捕获资源/原下载全bytes分别核对。本人实际桌面查看两消息和最终交付、程序/JSON/CSV/说明阅读与下载，截图人工复核。正向CLI测试不能替代UI验收，不做DOM/文案/快照/像素断言。
+
+发现问题按上述横审/RCA/spec→修复→fresh候选同任务/同发送时序复验；无问题明确排除并继续实际体验其他缺口，不只写验收记录。关闭自有新页，原observer stop/join→health200→原runtime stop/reader drain/join与配对副本退役，唯一冻结原完整消息/全表/文件目录/Git/四trace。三原输入和实际复用前候选11完整消息/已封全部事实保护。scope提交、fresh上游同步正常push后自主下一批。当前用户应用/窗口不操作。
+
+## 已证实的根因、横向影响与修复方案（产品修改前）
+
+真实问题为首条普通Work已持久化并流式执行时，Composer仍保持“正在处理你的消息”且textarea disabled。business-running-composer-disabled-zh.png可见已展示用户原文/运行44秒/真实读取与写文件Tool，business-running-input-observation.json绑定精确Sol HTTP200 reading。实际首用户创建时间早于该观察，正式自然stop晚于观察；真实输入框只在整轮结束后恢复settable。没有第二个userMessage、待执行队列或丢失唤醒：第二条在UI入口即无法提交，因此不能将它归因于Provider/Session调度或模型漏读。基线user=1的原失败前提完整保留。
+
+直接控制链有两层。main的assistantLauncherSubmitting在conversationSubmitActive分支中从Session准备前置true，直到await panelMessage整个HTTP模型回复结束的finally才false；availability因此持续submitting，ChatComposer composerEnabled只接受ready，导致真实textarea禁用。独立地，ChatComposer的submitting从handleSubmit开始，虽然onAccepted已通过真实userMessage清除原draft，仍只在await props.onSubmit最终结束才false，Send也持续禁用。只修其中一层仍无法运行中追加。
+
+旧接受路径本身正确：promptSessionMessage在dispatch前保存确切Session/Message/authority/composerDraftKey/onAccepted；tree-writer ingest真实message.updated时通过acknowledgeChatRequestMessage只接受同Session、同ID、role=user的事实，成功HTTP也可确认。onAccepted闭包的dispatched/accepted令确认幂等，ownsScope含submissionGeneration、authority、draft key、selectEpoch；clearComposerDraftRevision仅消费原revision，后续异步清除再次检查当前text/quotation/attachment集合。因此旧实现缺少的是“已接受后释放发送准备状态”，而非需要新ACK协议、队列、缓存或重试。原HTTP仍需独立等待模型真实结果和诊断，不能提前abort或伪造成功回复。
+
+全仓横向审计覆盖当前生产UI入口与正常/终态路径：ChatComposer唯一本地提交owner服务普通Session、Task panelMessage和Mission wake。既有普通Session追加走同promptSessionMessage；Task任何active/blocked/cancelled/completed/failed状态都同/message ingress、成功接受响应后onAccepted；Mission通过wakeMission的原requestID/持久接受响应，再openMissionSession选择/加载其真实Session。新Mission的expertSquadLauncherSubmitting和独立导入Mission的missionLauncherSubmitting覆盖该view handoff，必须保留，不能跟随本次普通Session删除。普通Conversation Session则在panelMessage前已完成createConversationSession/createGlobalConversationSession和onSessionCreated的draft scope转移；assistantLauncherSubmitting只重复当前handleSubmit的整个生命周期，唯一消费者仅同Composer availability，另有连接revision重置。删除该重复长期标志不会删除任何生产操作或Mission切换保护。
+
+后端共享并发/occurrence审计：prompt/run明示message-write runtime claim只保护原子输入提交，不持有物理模型轮次；continueUserMessage把持久输入交到既有Session loop。SessionLoop按sessionID/directory和确切reply_to_message_id进入现owner/peer等待，终态判断包括hasCallbacksBeyondResult、pending SessionControl和runtime-contract wake，保留附着输入后才终止。公共Session route在Busy/重试时核对同Message occurrence并收敛既有回复；resume_existing恢复与新用户输入各有原authority规则。Task/Mission生产入口使用自身持久request/ingress和原Session owner，不读取前端assistantLauncherSubmitting。每个Session/Task/Mission身份和原项目目录仍独立，连接/selection/draft owner阻止跨项目陈旧投影。本批原首任务所有22实际物理流/20逻辑活动自然收敛，无第二输入进入这些机制，代码和持久事实均将根因限定在共享UI准备状态，禁止新增host调度旁路。
+
+唯一实施：在ChatComposer现onAccepted的current ownsScope分支释放同一submitting信号，然后保留现onAcceptedSubmit及draft消费。尚未接受时继续由同submitting挡住重复Send；允许保留/编辑新draft，实际下一次发送推进原submissionGeneration，旧请求的catch/finally据现generation退休，不能解除新提交状态。先前onAccepted accepted=true可防止旧HTTP重复确认污染新输入，原chatRequest finally的requestID判定保留后继请求。异步clearComposerDraftRevision继续保持原数据身份；没有改原消息内容、身份、Stop、网络请求寿命或LLM流程。
+
+main删除仅普通Conversation重复的assistantLauncherSubmitting定义、连接重置、availability来源及该分支set/finally，保留其所有创建/选择/模型/draft/发送/回读/ledger语义；该分支去除无剩余清理的try并正常缩进，不保留空finally或兼容路径。Expert/Mission两个实际视图切换标志保留。07-panel更新接受后释放准备状态、真实模型仍运行和原scope/generation所有权。产品改动仅UI生命周期/现文档，无后端API/schema/配置/持久格式/Provider/LLM/工具声明变化、无迁移。删除的是被同现Composer owner替代的重复标志，属于本根因范围，不扩大清理。
+
+风险与验收：提前释放必须以真实持久接受为准，不能以首个assistant token、最后错误文本或busy图标推断；保留未确认/未接受的原稿和Send限制。原请求晚返回、第二次提交、跨项目切换/连接变化及Stop都使用现generation/authority/selection/draft/requestID，不增加新owner。纯前端交互改动禁止UI自动化；类型/Node构建/当前docs与必要本地化/renderer检查，真实fresh候选重跑第一任务并在当前reading状态和首任务自然stop前发送第二条要求，验证各一次真实user、最终同程序JSON+CSV及原输入bytes。独立实际生成CLI正向测试核对两格式原字段，真实页面与原下载核对；初始准备/new draft/旧模型仍运行、必要中英文和跨项目UI复核。若暴露后端收敛问题，立即扩展共享横审，不能只因一个Work通过就交付。
+
+前批导航线索已实际排除：本批Ctrl+Comma在真实附件弹窗前景时保留报告；基于刚截图的坐标点击设置区域只关闭backdrop并回原链接。Find输入+Enter后，Escape依次关闭search、收起非空selection、第三次关闭报告回原链接；之后Ctrl+Comma正常进入通用设置。已查看现CodeMirror closeSearchPanel/simplifySelection真实实现，与Titlebar hasForegroundDialog契约相符，旧AX背景激活不能当作物理可达导航缺陷。保留四张原生截图和navigation-native-review.json，不改产品导航或历史原观察。
+
+
+## 实施与真实验收结果
+
+按已落盘方案完成唯一现有owner修复：ChatComposer真实onAccepted且ownsScope时释放submitting；main删除普通Conversation重复长寿命assistantLauncherSubmitting及无剩余清理的try/finally，保留全部创建/选择/模型/草稿/ledger流程和Mission两种视图切换owner。main差异主要是去掉try后的缩进，git diff -w已复核实际控制变更。未更改后端/消息身份/调度/Provider/LLM prompt或工具/配置/schema，无迁移或新UI文案。当前07-panel明确真实接受和模型完成的不同生命周期。
+
+真实候选87165/P35260/59639使用新原项目prj_hUdUjjT4JyQjRjPTNhij及普通Work ses_hFjShCrBqNbilclr8MEh，当前446文件32240276字节bundle；成对模型目录/凭据分别preflight通过，模型精确openai/gpt-6.1-sol全流式。本人专用610页只各点击一次首Send和followup Send；活动截图business-active-followup-ready-zh.png可见第一Work仍36秒、真实写程序Tool、输入框新CSV要求、Send和独立Stop。
+
+持久时序：首用户1796449958370 < 实际物理reading观察1796449997349 < 第二用户1796450010091 < 首自然stop1796450118711；第二输入在首任务完成约108.620秒前已接受。末自然stop1796450257636，两个stop分别acceptedInputMessageIDs精确对应各真实user ID，31公开消息，包含preflight共33完整原消息；未发送第三条输入。只以两真实用户+阅读中Provider+正式接受/自然终态与实际结果判通过，不以模型自述、标题或busy图标判断。
+
+d24aa8 actual0的独立checker以标准库实际读取两ZIP中央目录生成真值，再执行模型生成batch_inventory.py默认JSON与显式CSV各一次exit0。真实outputs/批量清单.json精确archives/summary/members原序全部字段/totals；CSV真实UTF-8 BOM、五列中文表头及全部8行原字段/顺序；两档各4文件0目录，总计8/0/17007/6567。模型7个真实CLI Tool均completed/exit0。三原输入完整bytes与最初business-seed逐项一致。该checker验证CLI/数据，不是UI自动化，不把它当视觉验收。
+
+正式最终ReadTool资源HTTP200与实际文件/原下载全bytes：程序2947B、JSON1797B、CSV464B、README5382B；原来源part分别prt_g0VcuA0VD00srGv5u4Ud、prt_g0VcuA3dN008v5M87Vm4、prt_g0VcuA1zX001crvytlnM、prt_g0VcuA4WM00TiQgfhpwf。本人逐项点击最终Markdown链接，实际查看程序、JSON、CSV、README只读弹窗并下载；下载文件batch_inventory.py、批量清单 (1).json、批量清单.csv、README (7).md均按各原生点击时间窗口选中并全bytes核对。未将首次旧版程序2096B/README4091B冒充最终版。所有原消息与旧正式来源仍保留。
+
+本人截图人工复核最终交付、四个只读阅读器，原文件名、中文正文和控件、查找/行跳转/自动换行/下载/关闭均可见。README包含两个真实命令；CSV原文可见完整五列与八行。输入一段未发送草稿，切换独立preflight项目输入空，返回原Work恢复原草稿且Send可用，截图business-cross-project-separate-draft-zh.png、business-original-draft-restored-zh.png。未伪称在此次自然终态后才输入的草稿验证了“运行中第三稿晚回包”；该项依赖现revision/generation代码和聚焦数据测试。此变更无本地化文案/新接口，因此未额外制造英文同任务轮次；上批中英只读Badge验收保留，本批只声明中文桌面实测。
+
+候选专用610页自然完成后正常关闭，四个初始原窗口保持。原observer96343/P19332→97af9e实际0，2477事件81真实Tool状态观察；1059a8确认其join后服务health200再发正常owned stop；原runtime87165→ed945c实际0、33精确Sol HTTP200 EOF、30逻辑done、0失败/中断/重试，配对凭据副本退役/原auth与models全bytes保持。324d41唯一冻结两Session33完整消息/92表117文件32630345字节/2Git/4trace。基线observer69122→479e34/runtime99270→affa43亦正常，22流/20逻辑done，唯一冻结92表108文件32611869字节。
+
+8a4715实际0保护前批复用候选11完整消息/92表91文件283728字节、基线22、候选33，共66完整原消息，各全表全部行/原文件完整bytes/目录/Git HEAD index status refs/四trace和原下载都保持。首次4e196b来源保护工具失败：复用前批下载目录实际由qualified-native-data.json.nativeDirectory声明，旧helper硬写native-download-originals；修复helper读取唯一真实receipt后用新独立目录重跑原验收通过，保留首次失败日志，未改旧源或保护标准。
+
+聚焦检查：Node构建15150→af26bc、overlay类型31722→13f08e、renderer0a655c、初始docs e23256均实际0。composer-draft.test.ts是无DOM/组件/浏览器的现有纯数据测试，本批只选7个正向契约、9断言通过，覆盖独立快照/接受回执/保留较新正文或quotation/新Session草稿作用域转移，未新增/修改/运行UI自动化。UI结论仅来自本人真实页面与已复核截图。UI代码未改后无需重复构建；最终文档检查另留回执。
+
+交付范围限ChatComposer.tsx、main.tsx、07-panel、该记录及根/月/artifact三个索引本人append、证据README/ZIP；五个原用户索引bytes和171删除保持，禁止将其余用户修改带入。版本未更新、不创建Release/tag/PR。范围commit、fresh fetch普通merge和全pending集合审查后正常hooks push；独立实际remote验证另留本地post-push回执，不将待执行状态写成已完成。
+
+[本批真实证据](../../artifacts/2026-12-05-active-work-followup/README.md)

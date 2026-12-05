@@ -587,7 +587,6 @@ function refreshWorkLedgerViews(change?: WorkLedgerChangeIdentity): void {
 }
 const [missionLauncherSubmitting, setMissionLauncherSubmitting] = createSignal(false)
 const [expertSquadLauncherSubmitting, setExpertSquadLauncherSubmitting] = createSignal(false)
-const [assistantLauncherSubmitting, setAssistantLauncherSubmitting] = createSignal(false)
 const [acceptedComposerSubmissionRevision, setAcceptedComposerSubmissionRevision] = createSignal(0)
 disposers.push(subscribeWorkLedgerChanges(handleWorkLedgerStreamEvent))
 const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(DEFAULT_COMPOSER_INTENT)
@@ -2829,7 +2828,6 @@ function OverlayRoot() {
         setSideChatRequest(undefined)
         setMissionLauncherSubmitting(false)
         setExpertSquadLauncherSubmitting(false)
-        setAssistantLauncherSubmitting(false)
         setComposerStopping(false)
       },
     ),
@@ -3184,7 +3182,7 @@ function OverlayRoot() {
           availability={
             !canComposeChat() || selectionUnavailable() || selectedArchived()
               ? "unavailable"
-              : missionLauncherSubmitting() || expertSquadLauncherSubmitting() || assistantLauncherSubmitting()
+              : missionLauncherSubmitting() || expertSquadLauncherSubmitting()
                 ? "submitting"
                 : "ready"
           }
@@ -3324,64 +3322,59 @@ function OverlayRoot() {
               }
             }
             if (conversationSubmitActive()) {
-              setAssistantLauncherSubmitting(true)
-              try {
-                const admission = await requestWorkspaceSelection()
-                assertApiAuthorityCurrent(authority)
-                if (admission.kind === "unchanged") throw new DOMException("Conversation submission cancelled", "AbortError")
-                const selectionEpoch = admission.epoch
-                submission.onScope(sourceDraftKey, selectionEpoch)
-                resetCenterWorkbenchToPrimaryPanel("chat")
-                const directory = activeDirectory().trim()
-                const experience = intentRoute.kind === "conversation" ? intentRoute.experience : undefined
-                if (!experience) throw new Error("Conversation submit resolved without a conversation experience")
-                if (directory) {
-                  await createConversationSession({
-                    authority,
-                    selectionEpoch,
-                    directory,
-                    experience,
-                    model: appStore.composerModel || undefined,
-                    composerDraftKey: sourceDraftKey,
-                    onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
-                  })
-                } else
-                  await createGlobalConversationSession({
-                    authority,
-                    selectionEpoch,
-                    experience,
-                    model: appStore.composerModel || undefined,
-                    composerDraftKey: sourceDraftKey,
-                    onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
-                  })
-                assertApiAuthorityCurrent(authority)
-                if (!ownsWorkspaceSelection(selectionEpoch))
-                  throw new DOMException("Conversation submission superseded", "AbortError")
-                if (submittedWithoutProject) {
-                  const createdDirectory = activeDirectory().trim()
-                  runMainAsync("composer.remember-created-project", () =>
-                    rememberProjectComposerIntent(createdDirectory, submittedIntent),
-                  )
-                }
-                const result = await panelMessage(text, attachments, metadata, submission.onDispatch, {
+              const admission = await requestWorkspaceSelection()
+              assertApiAuthorityCurrent(authority)
+              if (admission.kind === "unchanged") throw new DOMException("Conversation submission cancelled", "AbortError")
+              const selectionEpoch = admission.epoch
+              submission.onScope(sourceDraftKey, selectionEpoch)
+              resetCenterWorkbenchToPrimaryPanel("chat")
+              const directory = activeDirectory().trim()
+              const experience = intentRoute.kind === "conversation" ? intentRoute.experience : undefined
+              if (!experience) throw new Error("Conversation submit resolved without a conversation experience")
+              if (directory) {
+                await createConversationSession({
                   authority,
-                  composerDraftKey: panelComposerDraftKey(),
-                  onAccepted: submission.onAccepted,
+                  selectionEpoch,
+                  directory,
+                  experience,
+                  model: appStore.composerModel || undefined,
+                  composerDraftKey: sourceDraftKey,
+                  onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
                 })
-                if (!isApiAuthorityCurrent(authority)) return result
-                const source = boardStore.selectedSource
-                if (
-                  source?.kind === "session" &&
-                  boardStore.board?.kind === "session" &&
-                  boardStore.board.sessionID === source.id
-                ) {
-                  setBoardStore("board", "composerReferences", visibleComposerReferences(text))
-                }
-                refreshWorkLedgerViews()
-                return result
-              } finally {
-                if (isApiAuthorityCurrent(authority)) setAssistantLauncherSubmitting(false)
+              } else
+                await createGlobalConversationSession({
+                  authority,
+                  selectionEpoch,
+                  experience,
+                  model: appStore.composerModel || undefined,
+                  composerDraftKey: sourceDraftKey,
+                  onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
+                })
+              assertApiAuthorityCurrent(authority)
+              if (!ownsWorkspaceSelection(selectionEpoch))
+                throw new DOMException("Conversation submission superseded", "AbortError")
+              if (submittedWithoutProject) {
+                const createdDirectory = activeDirectory().trim()
+                runMainAsync("composer.remember-created-project", () =>
+                  rememberProjectComposerIntent(createdDirectory, submittedIntent),
+                )
               }
+              const result = await panelMessage(text, attachments, metadata, submission.onDispatch, {
+                authority,
+                composerDraftKey: panelComposerDraftKey(),
+                onAccepted: submission.onAccepted,
+              })
+              if (!isApiAuthorityCurrent(authority)) return result
+              const source = boardStore.selectedSource
+              if (
+                source?.kind === "session" &&
+                boardStore.board?.kind === "session" &&
+                boardStore.board.sessionID === source.id
+              ) {
+                setBoardStore("board", "composerReferences", visibleComposerReferences(text))
+              }
+              refreshWorkLedgerViews()
+              return result
             }
             const refreshMissionLedger = isMissionSessionSource()
             const result = await panelMessage(text, attachments, metadata, submission.onDispatch, {

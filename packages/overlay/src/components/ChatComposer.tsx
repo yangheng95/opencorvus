@@ -1209,7 +1209,10 @@ export function ChatComposer(props: ChatComposerProps) {
           if (!dispatched || accepted) return
           accepted = true
           const current = ownsScope()
-          if (current) props.onAcceptedSubmit()
+          if (current) {
+            setSubmitting(false)
+            props.onAcceptedSubmit()
+          }
           if (!isApiAuthorityCurrent(authority) || !revision || revision.entry.text !== authoredText) return
           if (current && !sameAttachmentReferences(attachments(), sentAttachments)) return
           void clearComposerDraftRevision(revision).then((cleared) => {

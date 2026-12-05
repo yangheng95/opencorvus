@@ -2024,6 +2024,13 @@ and retains the draft. After confirmed acceptance it says the message was
 received even if the response is incomplete. All three retain the original
 diagnostic when available; neither the error status nor its text establishes
 acceptance.
+The current Composer releases its existing submission busy state after the exact
+real acceptance receipt. The accepted request continues waiting for its original
+model result independently, while a new authored input can use the same Session.
+Ordinary Conversation launch shares this one submission owner after Session scope
+handoff; Mission creation retains its separate view-handoff lifetime. Existing
+draft revision, submission generation, selection and API authority checks keep
+late responses from consuming new input or clearing a newer submission.
 Session, Mission and Task follow-up retries retain the existing draft submission identity for
 the exact serialized request content, including files and model. The existing
 submission.text stores that content identity; draft.text remains author prose.

@@ -2552,3 +2552,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [英文归档计数证据](2026-12-05-archive-count-labels/README.md)
 
 - [项目保存交接证据](2026-12-05-project-edit-handoff/README.md)
+
+- [运行中追加要求修复证据](2026-12-05-active-work-followup/README.md)
