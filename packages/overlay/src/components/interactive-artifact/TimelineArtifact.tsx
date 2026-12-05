@@ -1,7 +1,7 @@
-import { Timeline, type DataGroup } from "vis-timeline"
+import { Timeline } from "vis-timeline"
 import "vis-timeline/styles/vis-timeline-graph2d.css"
 import { Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
-import { artifactTimelineItems, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
+import { artifactTimelineData, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -37,9 +37,12 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       .sort((left, right) => Date.parse(left.start) - Date.parse(right.start)),
   )
   const presentation = createMemo(() => createArtifactTimelinePresentation(localeTag()))
+  const data = createMemo(() => artifactTimelineData(props.payload, t("artifact.timeline.ungrouped")))
   createEffect(() => {
     const { moment } = presentation()
+    const { groups } = data()
     timeline?.setOptions({ moment })
+    if (groups.length) timeline?.setGroups(groups)
   })
   const fitAll = (animation: boolean) => {
     timeline?.fit({ animation })
@@ -75,11 +78,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactTimelinePosition(owner.id, owner.authority)
     const viewport = position?.window ?? props.payload.viewport
-    const items = artifactTimelineItems(props.payload.items)
-    const groups: DataGroup[] = (props.payload.groups ?? []).map((group) => ({
-      id: group.id,
-      content: group.label,
-    }))
+    const { items, groups } = data()
     const options = {
       moment: presentation().moment,
       autoResize: false,

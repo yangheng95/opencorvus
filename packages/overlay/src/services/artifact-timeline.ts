@@ -1,19 +1,30 @@
 import moment from "moment/dist/moment.js"
-import type { DataItem, MomentConstructor1 } from "vis-timeline"
+import type { DataGroup, DataItem, MomentConstructor1 } from "vis-timeline"
 import type { InteractiveArtifactPayload } from "./interactive-artifact"
 
-type TimelineItems = Extract<InteractiveArtifactPayload, { renderer: "timeline@1" }>["items"]
+type TimelinePayload = Extract<InteractiveArtifactPayload, { renderer: "timeline@1" }>
 
-export function artifactTimelineItems(items: TimelineItems): DataItem[] {
-  return items.map((item) => ({
+export function artifactTimelineData(
+  payload: Pick<TimelinePayload, "items" | "groups">,
+  ungroupedLabel: string,
+): { items: DataItem[]; groups: DataGroup[] } {
+  const groupID = (id: string) => `group:${id}`
+  const ungroupedID = "ungrouped"
+  const hasUngrouped = payload.groups.length > 0 && payload.items.some((item) =>
+    item.group === undefined && item.kind !== "background",
+  )
+  const groups: DataGroup[] = payload.groups.map((group) => ({ id: groupID(group.id), content: group.label }))
+  if (hasUngrouped) groups.push({ id: ungroupedID, content: ungroupedLabel })
+  const items: DataItem[] = payload.items.map((item) => ({
     id: item.id,
     content: item.content,
-    group: item.group,
+    group: item.group !== undefined ? groupID(item.group) : hasUngrouped && item.kind !== "background" ? ungroupedID : undefined,
     start: item.start,
     ...("end" in item ? { end: item.end } : {}),
     type: item.kind,
     style: item.color ? `background-color:${item.color};border-color:${item.color}` : undefined,
   }))
+  return { items, groups }
 }
 
 // Moment locale modules register globally; keep the existing default while

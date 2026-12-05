@@ -5583,3 +5583,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [树状图的 Unicode 搜索漏项](records/2026-12/2026-12-05-unicode-hierarchy-search.md)
 
 - [网络图的 Unicode 搜索漏项](records/2026-12/2026-12-05-unicode-network-search.md)
+
+- [混合分组时间线的独立事件](records/2026-12/2026-12-05-timeline-ungrouped-events.md)

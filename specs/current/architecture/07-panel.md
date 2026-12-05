@@ -7096,6 +7096,13 @@ its bottom-anchored height compensation can move a focused group during redraw.
 The explicit top alignment keeps native focus and visible group position together.
 Background spans remain non-selectable context. Background-only timelines are
 read-only regions. Navigation leaves original items, dates and exports intact.
+The sole timeline data projection supplies both native items and groups. Authored
+group identities use a private native namespace. In mixed grouped timelines,
+points and ranges without an authored group share one localized Ungrouped row;
+ungrouped backgrounds retain their native cross-group scope. Fully ungrouped
+timelines retain the library's default row. Language changes update the mounted
+native groups while retaining its selection and time window. The presentation
+grouping leaves authored group fields, original item IDs and full exports intact.
 The sole library data projection preserves temporal item shapes: points carry
 their start, while ranges and backgrounds carry both actual boundaries. Library
 focus can therefore consume the same typed data used for drawing and selection.

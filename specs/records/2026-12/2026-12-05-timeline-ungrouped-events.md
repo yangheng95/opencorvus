@@ -1,0 +1,90 @@
+# 混合分组时间线的独立事件
+
+## Recall
+
+用户要求本人持续分批迭代直到明确停止，不用子agent、额外分支或工作树。已授权现有凭据与完整模型目录成对使用，精确openai/gpt-6.1-sol全部流式且请求不限。每批先根因/影响/spec，再真实修复、聚焦正向非UI（User Interface，用户界面）检查、Windows真实页面交互和本人截图复核、范围提交、fresh上游普通合并、完整待推集合审查、正常push实际退出及独立远端核对，然后继续。不得新增/修改/运行UI自动化、伪消息、负向核心测试、并行事实源或可变源码摘要门槛，不发布版本。
+
+起点main/origin/main/实际远端379cb98ebe06f55b4128ecb3d2890da66a84d321。前批网络图复用共享Unicode简单折叠：真实基线οσ仅1/7、μm/serial无匹配，候选三希腊标签3/7、微米和历史字形定位正确，字面查询/中英导航/重开选择/完整原值和下载通过。15精确Sol流200 EOF（End Of File，流正常读取终止）/11逻辑done，22本人截图、四完整原件/图下载，真实MessageStore/payload/artifactExports全文一致；335完整消息/各源92表/所有文件目录/Git/trace只读保护通过。八文件75新增3删除、135成员1946031B凭据零命中归档，9e7936提交、3c2abc fresh合并只本批、push原17209→cf169b实际0且全部钩子通过；adc01c独立三端一致0/0/index空，原178状态/171删除/五共享索引全文保持。各旧源保持封存。
+
+本批scratch：C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261205-timeline-ungrouped-events。沿用已读computer-use与benchmark-debug-template，单人原生AX（Accessibility，辅助功能树）、鼠标/键盘与截图复核。2f38c5先保存原状态、五索引、六拟触及源及完整差异，复制已完成Node UI446资源，普通合成JSON（JavaScript Object Notation，JavaScript对象表示法）1555B含两组八项：四分组事件、三独立事件、一全局背景。基线和候选使用分别全新真实任务；不复制旧数据库/消息、不重开或重冻旧源。恢复先读Recall及末尾实测。
+
+## 修改前调查、影响和未知
+
+已读TimelineArtifact全生命周期/唯一构造/键盘选择/组详情/原生相机退休、artifact-timeline唯一数据投影和本地化日期、artifact-export唯一CSV（Comma Separated Values，逗号分隔值）输出、生产timeline schema（数据结构）、conversation-ui原阅读状态、07-panel完整Timeline合同及12-02分组导航/point边界和12-04阅读恢复记录。全仓检索artifactTimelineItems仅一个服务定义、一个真实组件调用和一个纯数据测试；没有第二分组适配。artifact-timeline.test只有数据投影与真实子进程时区格式，没有DOM（Document Object Model，文档对象模型）/组件/源码文案断言；timeline-order夹具服务真实消息排序，不是UI自动化，均不删除或误报视觉验收。
+
+可验证契约是groups可声明且每项group可省略；schema只检查有group时引用存在，未分组point/range与全局background均有效。现组件在有groups时把声明组原ID/label传给原生Timeline，数据投影把缺省group原样交给原生；navigableItems却同时包含全部point/range。锁定vis-timeline8.5.4 getGroupId明确在groupsData存在时返回itemData.group，_updateUngrouped在groups存在时移除原生隐式未分组行；无组background另走原生全局背景。这提示混合排期的独立事件可能丢失画布行，而键盘列表/导出仍含它们，当前还未以真实新页面确认，不能先当作已复现。
+
+官方原生文档 https://visjs.github.io/vis-timeline/docs/timeline/ 声明groups按对应item.group筛选，group和setGroups公开接口与锁定源码相符；不依赖猜测的原生自动混合分组能力。源StableID仅trim非空且最多80字符，原生__ungrouped__/__background__为保留组名；若新增展示组，必须用明确私有、与作者组隔离的投影身份，避免造成原作者组碰撞。该保留名风险目前是代码证据，尚未真实页面复现，不把它冒称已验收。
+
+直接触发候选为同一真实发布中有声明部门组又有不属部门的全体里程碑/跨部门区间。数据/控制流候选根因是公开可选group契约与原生“有groups只显示对应组”契约之间缺少完整投影；旧修复覆盖全分组排期、原生focus/时区/长标签/滚动/阅读恢复，没有混合未分组事件。影响所有共享Timeline生产入口、inline和expanded、原生选点/键盘Home/End/方向与真实详情是否对应可见事件；背景必须仍跨行而不能错入独立事件行。数据完整性、作者顺序/字符串/ID/组有无、原始时间/颜色、完整CSV与原JSON须保持。
+
+尚无调度/队列/唤醒/并发/重试或终态异常线索；这是客户端读者数据适配候选，不预设Task/Mission/Session执行轮次审计。无schema/API（Application Programming Interface，应用程序接口）/数据库/配置/权限/模型/prompt/版本变化需求，无持久数据迁移。现mounted native是唯一选择/视窗owner，retired状态仍仅存真实窗口与原itemID，不能新增影子状态、host重试或修改源payload遮蔽问题。未发现需要扩大清理的无关死代码。
+
+## 真实任务与实施前方案
+
+先隔离开发recovered服务/ui，成对复制授权auth与完整models，分别验证凭据usable、目标模型projected与实际精确Sol流式请求。正式446资源逐全文HTTP200后，本人在自有Chrome从“打开项目p”一次Send让Sol只读模拟原JSON并真实发布timeline@1，全部两组八项原值原序/三独立事件缺省group/全局背景保持，提供原件链接。不创建或执行程序、命令、Task/Mission/子任务，不构造隐藏消息或host预生成模型答复。
+
+先核真实producer输入/自然消息归属/持久payload/正式Read原件，原生展开看两部门与独立事件是否全部可读；Home→Right和End实际选中独立首末项，截图同时复核可见高亮和详情，不能只凭详情或文案宣称画布通过。中间独立range、部门point/range、全局背景、缩放/Fit all、inline与expanded、中英及重开保留按实际进入范围记录。原生完整CSV和原件本人点击下载，正式artifactExports全文与真实下载相同；不写自动UI/几何/截图断言。
+
+只有真实确认现象并补齐定案后才改产品。拟在唯一artifact-timeline纯数据投影同时产出native items与groups，把声明组放入明确私有ID命名空间，仅在有声明组且确有缺省group的point/range时提供一个本地化“未分组”展示行；全局background继续原生全局通路，全部无组时仍原生默认行。作者payload及导出不改，group label保持作者原文，展示行标题随现语言。替换原单items helper和组件内组映射，删除被替代实现，不保留双源；不增加另一状态/配置/协议。此具体设计仍须根据真实现象调整并落盘，当前尚未实施。
+
+纯数据正向测试覆盖混合point/range/全局背景/原组标签与原值、纯未分组及纯分组、原生保留组名映射身份和本地化行label输入；沿用现子进程时区合同，不写以“不存在/不调用”为核心断言。候选新真实任务验证实际展示/原生选择/语言/退休恢复，类型、真正Node构建、i18n/renderer/docs/架构为辅助。真实无活动180秒才超时，不按总时长机械终止。
+
+完成后自有页关闭，observer原实际join→health200→runtime正常stop原实际join、Provider流终态/配对副本退役再一次冻结完整生产消息、92全表、所有文件目录/Git/trace。递归只读保护前335条原消息。三索引只stage HEAD加本批追加、白名单凭据扫描/逐成员全文回读、范围提交/fresh普通merge/正常push实际0/独立三端一致后继续。未完成或未进入的场景必须明确，不以仅验收记录替代修复。
+
+## 首次真实发布诊断（未修改产品）
+
+b17357三个索引仅本批追加、7f39df初始文档实际0。runtime原78780/P34472/60523，独立根yVx2u6/runner-34472-Igzb05，精确模型预检ses_hZmHxv3JwB79LqjxU9a9凭据usable/完整目录projected/实际Sol流式；0d433b正式446资源32242070B逐全文200。observer原97623/P4612/6efe42 HTTP200。本人原生241808815经真实打开p一次Send，7f730c确认Work ses_hjsbO6TyGoZoZi4UwDiJ/prj_hAI4r214gzhToLYg1Ml6。首次25秒自然结束只read/read，没有publication；模型声称timeline.items.kind只接受point/range而拒绝background，本人截图完整保留，不能把这句模型自述当根因或声称已发布。
+
+源schema、canonical和Provider共用投影均包含三个kind。a1096a在原实例尚未冻结时用实际Provider.getModel(openai,gpt-6.1-sol)与生产SessionLoop.prepareProviderTool/asSchema读出真实准备投影，timeline items.oneOf确实有point、range、background及range/background原end；仅本机保存schema，不新增模型调用或编造结果。第一次7c00ed工具脚本误猜ai根路径，在输出前失败；改用Bun.resolveSync从真实package解析后原checker通过，未修改产品。原audit只记实际声明的身份/形状，不含完整历史出站schema，因此此处明确是当前生产准备投影证据，不能冒称首次出站全文已捕获，也尚不能排除SDK后续处理。
+
+本人经真实composer追加一条包含上述准备投影证据的普通用户消息，要求重新按当前真实参数核对并实际调用；保留首个原请求、首次自然拒绝、后续原文本与实际Send回执。不强制host分流、不合成模型/tool消息、不改源数据来绕过background；本轮未给工具schema或prompt加未经定案补丁。下一步观察真实调用结果并据实际产物继续视觉，不能从拒绝直接推导底层不支持或宣称图形缺陷已修。
+
+## 真实缺陷与实施前定案
+
+42ee2a确认原服务十精确Sol流均200 EOF/七逻辑done、三read和一次真实publish。后续自然完成msg_g0Vcw4EhQ00pm6bxBb17/1796478398866，实际art_g0Vcw4Efp00HuvP7GbKn由prt_g0Vcw4CKa00xZbGMt6v8产生。97f313业务checker实际0：原1555B正式Read HTTP200全文相等、两个真实用户/两个自然stop与各自acceptedInput绑定、完整两组八项原kind/content/时间/group有无/颜色/原序正确；本人下载673B完整CSV八项所有原group和时间正确、1555B原JSON全文相同。ce2441正式生产checker实际0：完整MessageStore、canonical和真实持久payload一致，现artifactExports与本人673B下载逐bytes相等。因此首次“background不受支持”自述已被真实成功调用排除，不能据它修改工具schema或声称共享声明缺陷；本批保留一次真实纠正及限制，不扩大为模型策略补丁。
+
+本人七张原生截图包含首次拒绝、完整发布、Home独立首点、End独立末点、中间独立range和原件。发布展开稳定只看到出库组/检验组四个事件及跨行背景，三个独立事件完全缺行。Home详情为全体启动/08:30，End为全体收尾/17:30，Home加三次Right为跨部门联审/12–13；后续单独稳定截图均对应正确时间窗但只有全局背景空画布，没有所选事件或高亮。不是首次动画截图、不是作者漏数据/工具拒绝/持久丢失/时间窗错误，也不是全局background失败。可见事件与真实选择详情割裂，影响普通混合部门与全体排期。
+
+直接根因已定为schema公开可选group→现原样传递缺省group→native groupsData存在时只按声明group绘制、并移除隐式未分组行；原navigableItems仍完整选择七个point/range，导致可选不可见。旧分组详情/顶部锚定/point宽度/隐藏测量/滚动/阅读恢复均保留，但没有补齐混合分组的数据投影，不能根治。全局background的缺省group是原生全局语义，必须保持；不能把所有缺省项都强塞同一行。共享生产入口均由唯一TimelineArtifact和投影处理，不涉及执行轮次/调度/队列/终态恢复；十真实流及七逻辑全部done、观察者和服务正常退出，调度横审不适用。
+
+原生页已关闭并清点只余用户Gmail。observer97623→5b173e实际0/947事件12状态，45e378 health200后正常stop，runtime78780→f7e823实际0，配对权威退役且源auth/models全文保持。1acee9记录原join，c84c7d唯一冻结2+8完整消息，f01bfd唯一92全表/81文件268393B/两Git四trace。基线现在封存，不再重开或重冻。
+
+最终方案：唯一artifact-timeline改为一次artifactTimelineData({items,groups},localizedUngroupedLabel)同时投影native items/groups；作者组ID统一加group:命名空间，独立展示行使用与之互斥的私有ungrouped ID，仅在真实有声明组并存在未分组point/range时添加。全局background仍group undefined，全无组仍原生默认行；声明组label、itemID/全部内容和时间/颜色不变，源payload/CSV保持原有group有无与原ID。原单items helper和组件内组映射同步替换，不保留平行实现。保留原itemID使native选择与已有retired状态合同不变，source group IDs只用于真实组详情。私有namespace也避免新展示行与作者原生保留组ID碰撞；只以纯数据输出验证此边界，不冒称已有专门保留名业务视觉。
+
+组件用同一派生memo，native构造消费其items/groups；界面语言更新沿用原moment setOptions并以公开setGroups更新同一组投影的本地化行label，不改native窗口或选择，不增加当前影子状态/DOM后处理/依赖。中英各新增一个现有i18n key。主要新增风险是setGroups可能改变当前native选择/视窗，因此候选必须在已选独立项的秒级视窗切语言、检查高亮/详情/时区和跨项目返回；失败则追源码和当前公开primitive，不加timer/重试掩盖。六个产品/测试/架构文件加规格和索引预计十二文件范围；分析在产品修改前完成。
+
+## 实施和辅助检查
+
+按唯一方案替换artifactTimelineItems和组件内组映射，新增一次items/groups投影及两语言key，07-panel同步。没有增加依赖、其它状态/配置/协议、源数据或持久格式迁移，没有改原键盘导航/布局/时间窗/retired owner。十项纯数据/真实时区子进程正向测试、十五断言d2038a实际0，覆盖三种shape、混合独立point/range/跨行背景、本地化行、纯未分组、已声明组背景、原生保留名身份及native可变数据不改变原CSV。
+
+首两次b8cb09和144e37各9pass/1fail是本人新增CSV期望先误写MIME为text/csv、再误写未引号/BOM格式，与现artifactCSV的text/csv;charset=utf-8、全部字段双引号/CRLF无BOM合同不符；82a979读取真实实现后只纠正新测试期望，未改导出或为了测试保留旧路径。两失败日志保留，不冒称产品先红后绿。类型原24289→885b89实际0，真正Node构建原17634→3bb01b实际0；i18n6a2309、rendererf43dd1、docs60ff55、architecture427982、961372 diff check均实际0。这些不代替候选视觉。
+
+f3989e复制完成候选446资源32242476B及同一普通原JSON，不复制历史消息/DB。dbe81a仅在候选验收运行器增加被动实际出站publish工具声明采集，保存schema而不保存prompt/headers/credentials，不更改请求/工具/流程；用于核对首轮模型拒绝线索。原47640/P29576的新隔离根xT5X4Z/runner-29576-monYBT，8e4902预检ses_hkg0cteuIVMAESULbjKZ凭据usable/目录projected/精确Sol流式；394a65正式446资源逐全文200。observer原54814/P17816/15b829 HTTP200。本人新自有页241808819从真实项目p一次Send原始请求，仍需实际产物和截图复核。
+
+
+## 候选真实结果和交付核验
+
+e86894捕获新Work ses_hRNglO77CdIPLGh2ij0O/prj_hGW88AUjmoKFRovwMjY9，原用户msg_ab97017f-c399-482d-9513-b7b091beae8d，一次原始请求后32秒自然stop msg_g0Vcw74Zh00Eu3CMylap/1796479074771；read/read/publish真实完成，无需原基线的后续纠正。实际art_g0Vcw74Xj001WAvESP3q由prt_g0Vcw72BD00xuK8ttqqJ产生。5b5916最终被动出站声明检查实际0：五份实际publish声明（含预检及业务请求）均精确Sol且stream=true，timeline.items.kind完整point/range/background；仅保存公开工具定义，未记录prompt、header或credential。e99ce6首次检查相同五份是中途观察，最终以退役后的5b5916为准。不能据首次模型自述误改原本正确的共享工具契约。
+
+本人逐张查看16张候选原生截图：展开时两个原部门组加中文未分组行完整呈现七事件，全局背景跨三行；Home首点08:30、End末点17:30、Home加三Right的12–13区间均真正显示所选原事件高亮，详情和时间对应，解决基线只见详情空画布。Fit all保持选择且全排期可读，鼠标点出库准备仍显示真实出库组和09–10详情。End建立17:30附近秒级窗，切英语后行名Ungrouped、原作者content不变、同一选择和视窗保持；实际切至自有预检会话并看到OK，再返回展开，仍同一选点和秒级窗口。原生缩小/放大改变秒刻度/宽度并保持选择，Fit all重新显示全部七事件与全局背景。最后恢复简体中文/跟随系统，在正文内Fit all复核七事件形状和本地化行。
+
+8a7b24业务checker实际0：两个原声明组/八项原字段、group有无、原kind/content/时间/颜色/原序、正式Read1555B HTTP200全文、真实Tool/Part自然归属和本人原生“模拟协作排期｜分组与全体事件 (1).csv”673B八行以及“模拟协作排期 (1).json”1555B完整原件正确。7d2c46正式生产checker实际0：完整MessageStore原消息、现canonical函数与真实持久两组八项payload一致，现artifactExports全文与本人673B CSV逐bytes相等。两实际CSV相同原组字段，未把native私有group:或未分组展示行写入作者数据。
+
+自有页关闭后清点只剩用户Gmail。observer54814→a0c612实际0/552事件9状态，e319d0 health200后正常stop，runtime47640→81a83b实际0/七精确Sol流200 EOF/五逻辑done；配对副本退役且源auth/models全文保持。4226cf记录原join，ae112d唯一冻结5+2完整消息，048d77唯一92全表/81文件268393B/两Git四trace。本批合计17精确Sol流/12逻辑完成、三个真实用户输入和自然stop、23张本人截图、四完整原生文件；原首次拒绝与纠正、工具/测试检查失败均如实保留，不冒称全部首次成功。
+
+source-protection原98961→255d0c实际0：此前335条加本批10+7共352条完整生产消息及各源92表全部行/所有文件目录/两Git/四trace、实际Downloads原字节保持；各旧源仅只读验证，没有重开、重冻或复制旧消息作为新任务。三索引仅暂存HEAD加本批行，原五共享索引全文和171删除由范围脚本逐bytes保护。白名单归档逐成员完整回读并扫描实际凭据，私有完整消息/数据库/Provider原传输/配对权威不入提交。范围为十二文件，包含唯一产品适配、纯数据合同、两本地化key、架构及规格证据；不创建版本、tag、PR或Release。
+
+限制明确：本真实业务是混合普通组，纯未分组/纯分组/保留组ID边界由正向数据测试验证，没有专门真实视觉声明；没有移动端、最大规模或完整语音读屏验收。短区间标题在正文窄条仍沿用原生裁切，背景文字可能被前景条覆盖；完整选中详情与展开原题已查看，本批不宣称所有inline标签都无需选读。不增加宿主排版算法或扩大清理原生布局。当前修复解决独立事件根本不可见及不可对应高亮的问题。
+
+## 已在上游的并发提交与合流复核
+
+538ea9原证据归档149成员/3577418B原始/1964261B ZIP已完整回读、实际凭据零命中，保留不覆盖。第一次497527暂存因specs/artifacts/README.md原bytes保护失败而在写index前退出1；bf85b4/c9579f确认index空。随后顺序调用没有检查前一步退出码，2e149d验证同样失败、39884c commit实际1/no changes added，没有创建本批提交；这不是hook拒绝或可绕过问题，后续改为逐步核验实际0再执行依赖动作。原失败日志/结果保存到补充证据，未覆盖或清空用户改动。
+
+4221cd发现期间已由其它工作提交cf8aa720e5c8dccbe1a1e0cfcdc0c2d882819af3（0.1.61发布准备），333b09本地/上游0/0、43c65b实际远端同cf8；它不在本批待推集合。已读其真实规格及preparation-qualification：另一用户授权发布任务明确排除了本批timeline WIP；此处不接手它的CI/版本发布/tag。实际依赖差异只有cross-spawn7.1.0→7.1.1、minimatch11.0.8→11.0.10和版本族元数据，相关真实消费者已由该任务验证，Timeline/原生图依赖未变。
+
+d10b2a保存五份当前共享索引和status/HEAD/pending。与本批原备份加唯一追加比较，实际只有三个索引标题下各两行0.1.61链接插入，其余全文保持；17f8ae证实恰为已提交cf8的相同插入。fa9a91独立逐行证明这五份差异与379→cf8实际提交差异完全一致、六个本批产品/测试/架构文件在并发提交中均未改动，暂存仍空。提交器现在保护这五份已经核实的当前incoming bytes，stage仍从当前HEAD仅追加本批行，不把用户旧重排纳入。原备份不改写；不是通过重算源码摘要或放宽任意差异来绕过保护。
+
+并发依赖变化确需在当前HEAD重跑聚焦十数据/时区合同、类型和真正Node构建，以及只读消息/原件链；原生页面证据对应相同六个源文件和相同UI依赖的已审实现，不把它伪称为另一轮0.1.61模型验收。新增integration-evidence.zip记录当前合流复核与正确范围脚本，原evidence.zip保留为原业务事实，最终范围十三文件。尚待这些实际检查结束，不能用已在远端的cf8代替本批提交/正常push的实际退出。
+
+当前合流实测9d25b7十项/十五断言实际0，类型原61707→499d2a实际0，真正Node构建原46848→d4ee2e实际0；只读保护原20129→1fbb3e实际0，352条完整消息和全部源数据仍保持。没有改本批产品代码或重新开始原业务。当前补充文档检查、白名单证据完整回读与实际凭据扫描后，逐步检查范围暂存/commit/fresh上游普通合并/pending归属，只有前步实际0才继续正常push和独立远端核验。并发发布准备/CI保持其原owner，本批不声明版本发布完成。

@@ -3319,6 +3319,7 @@
   "artifact.timeline.zoom_out": "缩小",
   "artifact.timeline.keyboard_hint": "滚轮浏览各行，按住 Ctrl 滚轮缩放。聚焦时间线后，用 ←/→ 按时间顺序选择事件，Home/End 到首末事件。",
   "artifact.timeline.time_zone": "显示时区：{{zone}}",
+  "artifact.timeline.ungrouped": "未分组",
   "artifact.network.search": "搜索节点",
   "artifact.network.previous_node": "上一个节点",
   "artifact.network.next_node": "下一个节点",

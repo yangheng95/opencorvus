@@ -2576,3 +2576,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [树状图 Unicode 搜索的验收证据](2026-12-05-unicode-hierarchy-search/README.md)
 
 - [网络图 Unicode 搜索的验收证据](2026-12-05-unicode-network-search/README.md)
+
+- [混合分组时间线的验收证据](2026-12-05-timeline-ungrouped-events/README.md)
