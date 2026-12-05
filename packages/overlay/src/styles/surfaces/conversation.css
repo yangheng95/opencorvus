@@ -1010,6 +1010,11 @@
   border-radius: 0;
 }
 
+.conversation-artifact-summary__file .oc-file-row__name {
+  flex-shrink: 0;
+  max-inline-size: 60%;
+}
+
 .conversation-artifact-summary__notice {
   display: inline-flex;
   align-items: center;

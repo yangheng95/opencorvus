@@ -2564,3 +2564,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [格式化工具回执修复证据](2026-12-05-formatting-feedback/README.md)
 
 - [文件修改摘要原因的验收证据](2026-12-05-change-reason-summary/README.md)
+
+- [修改摘要文件名的验收证据](2026-12-05-summary-file-identity/README.md)

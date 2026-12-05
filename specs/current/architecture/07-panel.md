@@ -1306,6 +1306,11 @@ group reference, group ID and target path, so identical file paths in Tool and
 Build comparisons remain separate, readable records with their exact comparison
 destinations. The shared file-row detail provides this context; its title keeps
 the complete path and source label available when the row is truncated.
+The summary gives the original file name its natural width before shrinking the
+secondary detail, capped at sixty percent of the text area for unusually long
+names. This preserves the single-row density while keeping source and reason
+in the remaining space; the complete identity and explanation remain available
+in the row description.
 The general unresolved notice describes availability of a combined comparison
 and directs the reader to individual records and their explanations. The summary
 boolean includes composition restrictions as well as missing evidence, so this
