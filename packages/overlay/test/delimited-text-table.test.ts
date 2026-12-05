@@ -86,6 +86,43 @@ test("mixed CSV values form ordered empty, decimal and localized text groups", (
   ])
 })
 
+for (const locale of ["en-US", "zh-CN"]) {
+  test(`${locale} decimal text orders signed values beyond exponent limits and keeps equal values stable`, () => {
+    const values = [
+      "2e9000000000000001", "1e9000000000000001", "2e-9000000000000001", "1e-9000000000000001",
+      "-1e9000000000000001", "-2e9000000000000001", "-1e-9000000000000001", "-2e-9000000000000001",
+      "-0e999999999999999999999", "+0e-999999999999999999999", "1e2", "-2.50",
+      "10e9000000000000000", "+.10e-9000000000000000", "0.00",
+    ]
+    const records = values.map((value, index) => ({ id: index + 1, value }))
+    const compare = delimitedCellComparator(locale)
+    expect(records.toSorted((a, b) => compare(a.value, b.value)).map(({ id }) => id)).toEqual([
+      6, 5, 12, 8, 7, 9, 10, 15, 4, 14, 3, 11, 2, 13, 1,
+    ])
+    expect(records.toSorted((a, b) => compare(b.value, a.value)).map(({ id }) => id)).toEqual([
+      1, 2, 13, 11, 3, 4, 14, 9, 10, 15, 7, 8, 12, 5, 6,
+    ])
+  })
+}
+
+test("decimal text normalizes coefficients and arbitrary exponent offsets into exact stable order", () => {
+  const values = [
+    "9e900000000000000000000", "001.2300e900000000000000000000", "123e899999999999999999998",
+    ".1234e900000000000000000001", "+12.300e899999999999999999999", "0e999999999999999999999",
+  ]
+  expect(values.toSorted(delimitedCellComparator("en-US"))).toEqual([
+    values[5], values[1], values[2], values[4], values[3], values[0],
+  ])
+})
+
+test("decimal text preserves exact signs, zero, decimal points and significant fractional digits", () => {
+  const compare = delimitedCellComparator("en-US")
+  expect(compare(".10E+2", "10.")).toBe(0)
+  expect(compare("-000.0e+99999", "+0.0e-999999999999999999999")).toBe(0)
+  expect(compare("1.0000000000000000000000000000000000000001", "1")).toBe(1)
+  expect(compare("-1.0000000000000000000000000000000000000001", "-1")).toBe(-1)
+})
+
 test("canonical order delivery keeps its headers, region order and decimal strings", () => {
   expect(table("region,paid_count,paid_amount\n华东,2,150.00\n华北,2,50.00\n华南,2,100.00\n")).toEqual({
     schemaVersion: "1",

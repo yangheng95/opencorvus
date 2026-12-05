@@ -2568,3 +2568,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [修改摘要文件名的验收证据](2026-12-05-summary-file-identity/README.md)
 
 - [按需读取原因修复的验收证据](2026-12-05-deferred-change-reason/README.md)
+
+- [科学计数排序修复的验收证据](2026-12-05-extreme-exponent-order/README.md)

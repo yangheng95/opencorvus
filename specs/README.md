@@ -5575,3 +5575,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [修改摘要中的文件名可辨识度](records/2026-12/2026-12-05-summary-file-identity.md)
 
 - [按需读取前的修改原因误判](records/2026-12/2026-12-05-deferred-change-reason.md)
+
+- [科学计数原文本的排序范围损失](records/2026-12/2026-12-05-extreme-exponent-order.md)

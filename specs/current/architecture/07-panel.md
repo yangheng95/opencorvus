@@ -4362,9 +4362,12 @@ UTF-8 decoder for the complete logical read, including its final flush. Explicit
 and pagination. The first record supplies column labels; positional identities
 preserve duplicate labels and fields beyond the header. The D3 row parser keeps
 cell values as strings, with current-language labels for unnamed columns.
-Decimal-aware sorting is presentation-only; the decimal comparator keeps
-large integers and fractional amounts precise without converting displayed cells
-to JavaScript numbers. Other text sorts through the current-language collator.
+Exact decimal text sorting is presentation-only; the comparator orders signs,
+normalized significant digits and arbitrary-size integer exponent offsets
+without expanding powers or overflowing a decimal library's numeric range.
+Equal numeric values retain source order, including signed zero and equivalent
+scientific notation. Displayed cells keep their original strings. Other text
+sorts through the current-language collator.
 Copy and download use the original decoded delimited text and filename rather than regenerating
 data from the table. This is a view of canonical resource bytes, not a new
 interactive-artifact publication or an extension-based renderer inference. Literal
