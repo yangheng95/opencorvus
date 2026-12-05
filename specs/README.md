@@ -5595,3 +5595,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [长代码审阅的选区、换行与返回位置](records/2026-12/2026-12-06-code-reading-return.md)
 
 - [CSV 原文与表格切换的阅读连续性](records/2026-12/2026-12-06-source-code-table-return.md)
+
+- [原文阅读区焦点与深色选区](records/2026-12/2026-12-06-source-workspace-reading.md)

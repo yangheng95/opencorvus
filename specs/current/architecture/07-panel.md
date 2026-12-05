@@ -1901,6 +1901,10 @@ Short saved code uses its natural height; long code uses the same bounded
 CodeMirror scroller. The notebook body owns scrolling across cells and outputs,
 while each mounted editor retains its native query, cursor and code scrolling.
 No per-cell fixed minimum or parallel height measurement is retained.
+The shared CodeMirror theme uses the same token-based selection background while
+focused and unfocused. Its focused rule follows the native direct scroller and
+selection-layer hierarchy, retaining nested-editor focus isolation and syntax
+colors across application themes instead of inheriting a fixed base palette.
 CodeArtifact exposes explicit Find and Go to line actions through the existing
 CodeEditor's navigation-ready handle. The same mounted editor owns the native
 query, line prompt, focus and cursor in both published and resource-inspector

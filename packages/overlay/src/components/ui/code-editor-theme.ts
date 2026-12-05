@@ -121,14 +121,13 @@ export const overlayHighlightStyle = HighlightStyle.define([
   { tag: tags.strikethrough, textDecoration: "line-through" },
 ])
 
-// Theme rules (unlike base-theme rules) win regardless of the `&light`/`&dark`
-// marker CodeMirror would otherwise pick, which is what lets a single extension
-// serve all three overlay themes.
+// Token colors serve every overlay theme. Match native focused selection-layer
+// specificity so CodeMirror's light/dark base colors cannot override those tokens.
 const overlayEditorTheme = EditorView.theme({
   "&": { color: "var(--text)" },
   ".cm-content": { caretColor: "var(--accent)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--accent)" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": {
+  ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-content ::selection": {
     backgroundColor: "color-mix(in srgb, var(--accent) 24%, transparent)",
   },
   ".cm-activeLine": { backgroundColor: "var(--ui-highlight-tone)" },

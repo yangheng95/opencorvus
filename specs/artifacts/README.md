@@ -2588,3 +2588,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [长代码审阅返回的验收证据](2026-12-06-code-reading-return/README.md)
 
 - [CSV 原文与表格切换的验收证据](2026-12-06-source-code-table-return/README.md)
+
+- [原文阅读区焦点与选区验收证据](2026-12-06-source-workspace-reading/README.md)
