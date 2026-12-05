@@ -1427,7 +1427,13 @@ A complete observation that cannot fit remains explicitly unknown. It is
 a projection of the canonical Tool receipt, never a second persisted change store.
 Single-receipt comparisons show those known counts and lazily read the exact
 immutable Part only when Review opens. Inline disclosure and Review share one
-authority-scoped Part reader/cache and verify canonical identity, state integrity
+authority-scoped Part reader/cache. Combining multiple recorded edits reports
+deferred evidence while an original outcome still awaits that read; omitted
+endpoints or operation metadata do not establish an unsupported lifecycle.
+Single observations keep their known counts, and verified full outcomes then
+run the existing lifecycle, causal interval and endpoint checks. Both surfaces
+use the same localized reason and original receipts. They
+verify canonical identity, state integrity
 and observed comparison identity. Deferred errors keep their error status, failure
 classification and bounded kind/name/origin/message; their full failure data and
 comparisons remain in the same canonical immutable Part. Error outputBytes is zero.

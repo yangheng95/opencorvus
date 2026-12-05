@@ -288,88 +288,117 @@ test("a second recorded creation retains its explicit lifecycle reason", () => {
     .toMatchObject({ kind: "incomplete", reason: "unsupported_lifecycle" })
 })
 
-test("bounded update observations resolve their verified complete outcomes through the shared reader", async () => {
-  const originalFetch = globalThis.fetch
-  renewApiAuthority()
-  configure({ serverUrl: "http://127.0.0.1:7878", directory })
-  __setHostTransportForTest(createTauriTransport("browser"))
-  try {
-    const first = step(1, "apply_patch", "a\nkeep\n", "temporary\nkeep\n")
-    const last = step(2, "apply_patch", "temporary\nkeep\n", "a\nfinal\n")
-    const records = []
-    for (const [index, source] of [first, last].entries()) {
-      const state = { ...source.input.part.state, output: "Original immutable result\n".repeat(200) }
-      const serialized = JSON.stringify(state)
-      const integrity = {
-        kind: "deferred" as const,
-        stateBytes: new TextEncoder().encode(serialized).byteLength,
-        outputBytes: new TextEncoder().encode(state.output).byteLength,
-        stateSha256: Array.from(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized))),
-          (byte) => byte.toString(16).padStart(2, "0"),
-        ).join(""),
-      }
-      expect(integrity.stateBytes).toBeGreaterThan(4096)
-      const full = { ...source.input.part, state }
-      const bounded = {
-        ...source.input,
-        part: {
-          ...source.input.part,
-          state: {
-            status: "completed",
-            time: state.time,
-            metadata: {
-              [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity,
-              [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: [
-                {
-                  fileIndex: 0,
-                  filePath: pathname,
-                  status: "modified",
-                  isText: true,
-                  additions: index + 1,
-                  deletions: index + 1,
+for (const creation of [false, true]) {
+  for (const separateBatch of [false, true]) {
+    test(`bounded ${creation ? "creation" : "update"} observations resolve their ${separateBatch ? "separate" : "same"}-request outcomes through the shared reader`, async () => {
+      const originalFetch = globalThis.fetch
+      renewApiAuthority()
+      configure({ serverUrl: "http://127.0.0.1:7878", directory })
+      __setHostTransportForTest(createTauriTransport("browser"))
+      try {
+        const first = step(1, "apply_patch", creation ? "" : "a\nkeep\n", "temporary\nkeep\n", { creation })
+        const last = step(2, "apply_patch", "temporary\nkeep\n", "a\nfinal\n", {
+          batch: separateBatch ? "actual-user-two" : "actual-user-one",
+        })
+        const records = []
+        for (const [index, source] of [first, last].entries()) {
+          const state = { ...source.input.part.state, output: "Original immutable result\n".repeat(200) }
+          const serialized = JSON.stringify(state)
+          const integrity = {
+            kind: "deferred" as const,
+            stateBytes: new TextEncoder().encode(serialized).byteLength,
+            outputBytes: new TextEncoder().encode(state.output).byteLength,
+            stateSha256: Array.from(
+              new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized))),
+              (byte) => byte.toString(16).padStart(2, "0"),
+            ).join(""),
+          }
+          expect(integrity.stateBytes).toBeGreaterThan(4096)
+          const full = { ...source.input.part, state }
+          const bounded = {
+            ...source.input,
+            part: {
+              ...source.input.part,
+              state: {
+                status: "completed",
+                time: state.time,
+                metadata: {
+                  [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity,
+                  [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: [
+                    {
+                      fileIndex: 0,
+                      filePath: pathname,
+                      status: creation && index === 0 ? "added" : "modified",
+                      isText: true,
+                      additions: creation && index === 0 ? 2 : 1,
+                      deletions: creation && index === 0 ? 0 : 1,
+                    },
+                  ],
                 },
-              ],
+              },
             },
+          }
+          records.push({ full, bounded, integrity })
+        }
+        const source = { directory, inputs: records.map((x) => x.bounded), facts: [first.fact, last.fact] }
+        expect(reduceToolFileChangeGroups([records[0].bounded], [first.fact], directory)[0].changes[0]).toMatchObject({
+          status: creation ? "added" : "modified",
+          additions: creation ? 2 : 1,
+          deletions: creation ? 0 : 1,
+          evidence: { kind: "complete" },
+        })
+        expect(reduceToolFileChangeGroups(source.inputs, source.facts, directory)[0].changes[0].evidence).toMatchObject(
+          {
+            kind: "incomplete",
+            reason: "deferred",
           },
-        },
+        )
+        const requests: string[] = []
+        globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
+          const url = new URL(String(input))
+          requests.push(url.pathname + "?" + url.searchParams.get("directory"))
+          const record = records.find((x) => url.pathname.endsWith("/" + x.full.id))!
+          return Response.json(record.full)
+        }, originalFetch)
+        const authority = captureApiAuthority()
+        const [group] = await resolveConversationFileChangeSource(source, authority)
+        if (separateBatch) {
+          expect(group.changes[0].evidence).toMatchObject({ kind: "incomplete", reason: "changed_input_batch" })
+        } else {
+          expect({ additions: group.additions, deletions: group.deletions }).toEqual({
+            additions: creation ? 2 : 1,
+            deletions: creation ? 0 : 1,
+          })
+          expect(group.changes[0]).toMatchObject({
+            before: creation ? "" : "a\nkeep\n",
+            after: "a\nfinal\n",
+            status: creation ? "added" : "modified",
+            evidence: { kind: "complete" },
+          })
+        }
+        expect(
+          group.changes[0].evidence.receipts.map((receipt) => ("partID" in receipt ? receipt.partID : undefined)),
+        ).toEqual([first.partID, last.partID])
+        expect(requests).toEqual(
+          records.map((x) => `/session/${x.full.sessionID}/message/${x.full.messageID}/part/${x.full.id}?${directory}`),
+        )
+        expect(
+          records.map((x) =>
+            retainedToolPart({
+              authority,
+              sessionID: x.full.sessionID,
+              messageID: x.full.messageID,
+              partID: x.full.id,
+              directory,
+              integrity: x.integrity,
+            }),
+          ),
+        ).toEqual(records.map((x) => x.full))
+      } finally {
+        globalThis.fetch = originalFetch
+        __setHostTransportForTest(undefined)
+        configure({ directory: "" })
       }
-      records.push({ full, bounded, integrity })
-    }
-    const source = { directory, inputs: records.map((x) => x.bounded), facts: [first.fact, last.fact] }
-    expect(reduceToolFileChangeGroups(source.inputs, source.facts, directory)[0].changes[0].evidence).toMatchObject({
-      kind: "incomplete",
-      reason: "missing_endpoints",
     })
-    const requests: string[] = []
-    globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
-      const url = new URL(String(input))
-      requests.push(url.pathname + "?" + url.searchParams.get("directory"))
-      const record = records.find((x) => url.pathname.endsWith("/" + x.full.id))!
-      return Response.json(record.full)
-    }, originalFetch)
-    const authority = captureApiAuthority()
-    const [group] = await resolveConversationFileChangeSource(source, authority)
-    expect({ additions: group.additions, deletions: group.deletions }).toEqual({ additions: 1, deletions: 1 })
-    expect(group.changes[0]).toMatchObject({ before: "a\nkeep\n", after: "a\nfinal\n", evidence: { kind: "complete" } })
-    expect(requests).toEqual(
-      records.map((x) => `/session/${x.full.sessionID}/message/${x.full.messageID}/part/${x.full.id}?${directory}`),
-    )
-    expect(
-      records.map((x) =>
-        retainedToolPart({
-          authority,
-          sessionID: x.full.sessionID,
-          messageID: x.full.messageID,
-          partID: x.full.id,
-          directory,
-          integrity: x.integrity,
-        }),
-      ),
-    ).toEqual(records.map((x) => x.full))
-  } finally {
-    globalThis.fetch = originalFetch
-    __setHostTransportForTest(undefined)
-    configure({ directory: "" })
   }
-})
+}

@@ -297,7 +297,6 @@ export function reduceToolFileChangeGroups(
       for (let index = 1; index < deduplicated.length; index++) {
         const previous = deduplicated[index - 1],
           next = deduplicated[index]
-        const initialCreation = index === 1 && isFileCreation(previous.part, previous.change)
         if (previous.change.evidence.kind === "incomplete" || next.change.evidence.kind === "incomplete") {
           reason =
             previous.change.evidence.kind === "incomplete"
@@ -307,6 +306,14 @@ export function reduceToolFileChangeGroups(
                 : "missing_endpoints"
           break
         }
+        if (
+          conversationDeferredToolState(previous.part.state?.metadata) ||
+          conversationDeferredToolState(next.part.state?.metadata)
+        ) {
+          reason = "deferred"
+          break
+        }
+        const initialCreation = index === 1 && isFileCreation(previous.part, previous.change)
         if (
           previous.change.previousPath !== undefined || next.change.previousPath !== undefined ||
           (!initialCreation && previous.change.status !== undefined && previous.change.status !== "modified") ||

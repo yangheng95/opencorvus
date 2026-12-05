@@ -5573,3 +5573,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [文件修改摘要的具体原因](records/2026-12/2026-12-05-change-reason-summary.md)
 
 - [修改摘要中的文件名可辨识度](records/2026-12/2026-12-05-summary-file-identity.md)
+
+- [按需读取前的修改原因误判](records/2026-12/2026-12-05-deferred-change-reason.md)

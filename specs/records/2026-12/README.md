@@ -227,3 +227,5 @@
 - [文件修改摘要的具体原因](2026-12-05-change-reason-summary.md)
 
 - [修改摘要中的文件名可辨识度](2026-12-05-summary-file-identity.md)
+
+- [按需读取前的修改原因误判](2026-12-05-deferred-change-reason.md)
