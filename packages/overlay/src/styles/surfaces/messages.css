@@ -1037,6 +1037,15 @@
   color: var(--text);
 }
 
+.file-editor-empty.file-editor-empty--archive > .oc-button {
+  align-self: flex-start;
+}
+
+.zip-preview > .oc-disclosure__trigger {
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+}
+
 .zip-preview__note,
 .zip-preview__flag {
   color: var(--text-muted);
@@ -1051,7 +1060,8 @@
   max-height: 45vh;
   overflow: auto;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
 }
 
 .zip-preview__search {
@@ -1069,9 +1079,13 @@
 
 .zip-preview__members :is(th, td) {
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   text-align: start;
   vertical-align: top;
+}
+
+.zip-preview__members tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .zip-preview__members th {
@@ -1083,9 +1097,16 @@
 
 .zip-preview__members :is(th, td):last-child {
   width: 8em;
+  font-variant-numeric: tabular-nums;
+}
+
+.zip-preview__members td:last-child {
+  color: var(--text-muted);
+  font-family: var(--mono);
 }
 
 .zip-preview__path {
+  font-family: var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2284,10 +2305,16 @@ button.msg-source-chip .msg-source-chip__filename {
 .resource-text-preview__toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   flex-shrink: 0;
-  gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
+}
+
+.resource-text-preview__toolbar > .oc-badge {
+  margin-inline-start: auto;
 }
 
 .resource-text-preview {
@@ -3677,6 +3704,7 @@ button.msg-source-chip .msg-source-chip__filename {
   padding: 0;
   justify-content: flex-start;
   text-align: start;
+  font-family: var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -4,8 +4,9 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
 }
 
 .markdown-outline ol {

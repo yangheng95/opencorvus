@@ -185,7 +185,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                   <div class="resource-text-preview__toolbar">
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       tone="neutral"
                       disabled={!navigation()}
@@ -197,7 +197,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       tone="neutral"
                       disabled={!navigation()}

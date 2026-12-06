@@ -1308,6 +1308,33 @@
 3. **P1 —— `Archive / 归档`、`Memory & Context / 记忆与上下文` 与 `Mailbox / 收件箱` 非空填充态走查**：创建真实归档项、项目记忆与收件箱通知，复核高密度列表项的筛选、展开详情、恢复与永久删除二次确认弹窗。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十三、Phase 37 压缩包预览器、通用文本预览栏与文档大纲精修记录
+
+### 43.1 本轮 Phase 37 实屏巡检与落地内容
+
+1. **图片灯箱实屏确认与通用文本预览栏（`ResourceTextPreview`）重塑**（`ResourceTextPreview.tsx`、`messages.css`）：
+   - 在隔离测试仓库准备真实 `.png` 图片、`.zip` 压缩包与多级标题 Markdown 文档并实屏复核；确认 `ImagePreviewHost` 放大灯箱视觉已达标。
+   - 针对 `ZipPreview`、`AttachmentPreview`、`FilePart` 与 `FilePreviewArtifact` 共用的 `ResourceTextPreview`，将顶栏 `Find / 查找` 与 `Go to line / 跳转到行` 由无框 `ghost` 升级为 `outline` 线框按钮，为 `.resource-text-preview__toolbar` 补充 `--surface-inset` 柔底与 `--divider-soft` 细底线，并将 `Read only / 只读` 徽标右置对齐。
+2. **压缩包预览器（`ZipPreview`）表格与操作区精修**（`ZipPreview.tsx`、`messages.css`）：
+   - 将 `.file-editor-empty--archive > .oc-button` 设为左对齐（`align-self: flex-start`），消除 `Download / 下载` 按钮被异常拉满整行宽度的缺陷。
+   - 为披露触发条补充圆角与内边距，将 `.zip-preview__members` 表格容器圆角升级至 `--oc-radius-large`、柔化行间分割线并消除末行多余底线，为成员路径（`.zip-preview__member` / `.zip-preview__path`）与未压缩大小列统一启用等宽代码字体与表格数字（`--mono` + `tabular-nums`），并将成员阅读弹窗底栏 `Close / 关闭` 对齐为标准 `md` 尺寸。
+3. **Markdown 文档大纲抽屉（`MarkdownOutline`）对齐**（`FileEditorPane.tsx`、`markdown.css`）：
+   - 为 `FileEditorPane` 的 `Contents / 目录` 开关接入钴蓝展开激活态（`tone={markdownOutlineOpen() ? "accent" : "neutral"}`），与 `PdfPreview` 大纲按钮一致；为 `.markdown-outline` 补充 `--surface-inset` 柔底与舒适内边距，清晰区分大纲导航与下方正文。
+
+### 43.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,859 条引用、277 个全局 Token）、`check:i18n`（3,628 个顶层 key 对齐）、`typecheck`、`build`（`main-Dsbyimo8.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14915/ui/`（确认加载最新产物 `main-Dsbyimo8.js`）逐张人工审阅 `demo-guide.md` 文档大纲（Light / Dark）、`demo-bundle.zip` 展开成员列表（Light / 简体中文 `zh-CN`）与 `Read member 1: src/badge.css` 成员预览弹窗（Light / Dark / 简体中文 `zh-CN`），全部视觉达标且隔离进程已清理。
+
+### 43.3 下一步优化建议（Phase 38 真实流式运行态与非空数据面收口路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的终验闭环。
+2. **P1 —— `Archive / 归档` 非空列表与永久删除二次确认流实屏走查**：归档真实临时会话与多步任务草稿，实屏核验归档行元数据密度、恢复/删除图标按钮层级、加载更多分页及永久删除确认弹窗，并在验证后恢复干净状态。
+3. **P1 —— `Memory & Context / 记忆与上下文` 非空条目搜索与展开阅读走查**：核验带真实 `MEMORY.MD` 正文与多条保存笔记时的卡片排版、搜索高亮与折叠展开细节。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

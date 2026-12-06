@@ -1230,7 +1230,7 @@ export function FileEditorPane(props: {
               onChange={switchTextView}
             />
             <Show when={previewVisible()}>
-              <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone="neutral"
+              <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone={markdownOutlineOpen() ? "accent" : "neutral"}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
                 aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
                 onClick={() => setMarkdownOutlineOpen(!markdownOutlineOpen())}>
