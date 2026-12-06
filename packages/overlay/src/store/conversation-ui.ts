@@ -31,6 +31,7 @@ export type TimelineReadingPosition = {
 }
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
+export type ArtifactPdfView = { page: number; zoomIntent: number | "page"; rotation: number }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {
   positions: Record<string, Position>
@@ -85,6 +86,7 @@ const [store, setStore] = createStore({
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
+  artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
@@ -187,6 +189,16 @@ export function artifactDiagramPosition(id: string, authority: ApiAuthority): Di
 export function setArtifactDiagramPosition(id: string, position: DiagramReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactDiagramPositions", remember(key, position))
+}
+
+/** The latest explicit PDF navigation seeds the next canonical artifact reader. */
+export function artifactPdfView(id: string, authority: ApiAuthority): ArtifactPdfView | undefined {
+  return store.artifactPdfViews[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactPdfView(id: string, view: ArtifactPdfView, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactPdfViews", remember(key, view))
 }
 
 /** Retired maps retain their native camera; mounted maps own all navigation. */

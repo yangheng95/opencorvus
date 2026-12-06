@@ -469,6 +469,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.mediaType === "application/pdf" && props.content.bytes}>
           <FilePreviewArtifact
+            stateKey={readingStateKey()}
             payload={
               {
                 schemaVersion: "1",

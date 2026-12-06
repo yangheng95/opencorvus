@@ -1,8 +1,9 @@
 import * as pdfjs from "pdfjs-dist"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
-import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup } from "solid-js"
-import { captureApiAuthority, fetchResourceAsObjectUrl } from "../services/api"
+import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
+import { captureApiAuthority, fetchResourceAsObjectUrl, type ApiAuthority } from "../services/api"
+import { artifactPdfView, setArtifactPdfView } from "../store/conversation-ui"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../utils/animation-frame"
@@ -43,6 +44,7 @@ export function PdfPreview(props: {
   url: string
   label: string
   filename?: string
+  stateKey?: string
   class?: string
   onNavigationReady?: (element: HTMLDivElement) => void
 }) {
@@ -146,6 +148,7 @@ export function PdfPreview(props: {
   const canZoomOut = () => zoom() > PDF_MIN_ZOOM
   const canZoomIn = () => zoom() < PDF_MAX_ZOOM
   let sourceGeneration = 0
+  let readingOwner: { id: string; authority: ApiAuthority } | undefined
   let navigationSequence = 0
   let pendingNavigation: {
     document: pdfjs.PDFDocumentProxy
@@ -198,6 +201,15 @@ export function PdfPreview(props: {
     (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
   )
 
+  function rememberView() {
+    untrack(() => {
+      if (!readingOwner || !currentDocument() || !pageCount()) return
+      setArtifactPdfView(readingOwner.id, {
+        page: page(), zoomIntent: zoomIntent(), rotation: rotation(),
+      }, readingOwner.authority)
+    })
+  }
+
   function changePage(value: number) {
     navigationSequence += 1
     pendingNavigation = undefined
@@ -206,6 +218,7 @@ export function PdfPreview(props: {
       setPage(value)
       setNavigationRender(navigationSequence)
     })
+    rememberView()
   }
 
   function viewportFor(pdfPage: pdfjs.PDFPageProxy, scale: number) {
@@ -224,6 +237,7 @@ export function PdfPreview(props: {
       setRotation((value) => (value + 90) % 360)
       setNavigationRender(navigationSequence)
     })
+    rememberView()
   }
 
   function openFind() {
@@ -416,6 +430,7 @@ export function PdfPreview(props: {
       setZoomIntent(value)
       setNavigationRender(navigationSequence)
     })
+    rememberView()
   }
 
   function pageOffset() {
@@ -507,6 +522,13 @@ export function PdfPreview(props: {
 
   createEffect(() => {
     const url = source.loading || source.error ? undefined : source()
+    const stateKey = props.stateKey
+    const owner = stateKey ? { id: stateKey, authority: captureApiAuthority() } : undefined
+    const savedView = owner && untrack(() => {
+      const view = artifactPdfView(owner.id, owner.authority)
+      return view && { ...view }
+    })
+    readingOwner = owner
     const generation = ++sourceGeneration
     navigationSequence += 1
     pendingNavigation = undefined
@@ -521,7 +543,8 @@ export function PdfPreview(props: {
     setPage(1)
     setPageCount(0)
     setPageDraft(undefined)
-    setRotation(0)
+    setRotation(savedView?.rotation ?? 0)
+    if (owner) setZoomIntent(savedView?.zoomIntent ?? 1)
     setError(undefined)
     if (passwordInput) passwordInput.value = ""
     setPasswordChallenge(undefined)
@@ -554,8 +577,11 @@ export function PdfPreview(props: {
         }
         loadedDocument = loaded
         setPasswordChallenge(undefined)
-        setCurrentDocument(loaded)
-        setPageCount(loaded.numPages)
+        batch(() => {
+          setPageCount(loaded.numPages)
+          setPage(Math.min(savedView?.page ?? 1, loaded.numPages))
+          setCurrentDocument(loaded)
+        })
       })
       .catch((reason: unknown) => {
         if (generation !== sourceGeneration || (reason instanceof Error && reason.name === "AbortException")) return
@@ -679,6 +705,7 @@ export function PdfPreview(props: {
         } : { kind: "scroll", top: 0, left: 0 }
         restorePending = true
         pendingNavigation = undefined
+        rememberView()
       }
       restoreReading.schedule()
     })()

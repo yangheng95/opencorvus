@@ -165,7 +165,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <MediaArtifact payload={record().payload as MediaPayload} />
               </Match>
               <Match when={record().payload.renderer === "file-preview@1"}>
-                <FilePreviewArtifact payload={record().payload as FilePreviewPayload} downloads={record().downloads} />
+                <FilePreviewArtifact stateKey={readingStateKey()} payload={record().payload as FilePreviewPayload} downloads={record().downloads} />
               </Match>
               <Match when={record().payload.renderer === "map@1"}>
                 <MapArtifact stateKey={readingStateKey()} payload={record().payload as MapPayload} />

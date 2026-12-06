@@ -8,6 +8,7 @@ type FilePreviewPayload = Extract<InteractiveArtifactPayload, { renderer: "file-
 
 export function FilePreviewArtifact(props: {
   payload: FilePreviewPayload
+  stateKey: string
   downloads?: InteractiveArtifact["downloads"]
 }) {
   const textRead = createResourceTextRead(() => props.payload.kind === "text"
@@ -17,7 +18,7 @@ export function FilePreviewArtifact(props: {
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="File" downloads={props.downloads}>
       <Switch>
         <Match when={props.payload.kind === "pdf"}>
-          <PdfPreview url={props.payload.source.url} label={props.payload.title} filename={props.payload.source.filename} />
+          <PdfPreview stateKey={props.stateKey} url={props.payload.source.url} label={props.payload.title} filename={props.payload.source.filename} />
         </Match>
         <Match when={props.payload.kind === "text"}>
           <ResourceTextPreview

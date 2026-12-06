@@ -921,6 +921,20 @@ restores them after the current-width page paint and layout animation settle.
 Changing the document or page resets that local position. PDF and CodeEditor
 share the existing finite ancestor-animation decision through the animation
 utility; no global PDF history or conversation-follow controller is introduced.
+
+Delivered and inspected PDF artifacts additionally retain their last explicitly
+selected page, zoom intent and rotation under the existing canonical artifact
+reader key and API authority revision. The one conversation UI store bounds
+these in-memory views to two hundred entries. A new reader seeds its view after
+the actual document loads; Fit page retains its intent and derives a fresh scale
+from that reader's allocated region. Page, zoom and rotation controls, search
+page changes and completed owned document destinations record the current view.
+Initial paints, resizing and retirement do not write this record, so an untouched
+inline reader cannot supersede a later Dock choice when it unmounts. Mounted
+readers keep their own live navigation; this is return-reading state, not live
+view synchronization. Within-page scrolling and find queries keep their current
+component lifetimes, and reload releases these artifact views. Message attachments,
+project files and ZIP member readers retain their existing local lifecycles.
 The shared reader's localized Rotate control adds a document-local clockwise
 90-degree reading offset to each page's original rotation. Canvas, TextLayer,
 AnnotationLayer, fit geometry and internal-link coordinates use one PDF.js

@@ -273,3 +273,5 @@
 - [交互式库存流水的交付、分页与导出](2026-12-06-work-table-delivery.md)
 
 - [可编辑中文盘点交接单与完整同源预览](2026-12-06-work-docx-handoff.md)
+
+- [交付 PDF 返回阅读的页码、缩放与旋转](2026-12-06-pdf-reading-return.md)

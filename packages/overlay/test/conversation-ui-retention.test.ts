@@ -5,6 +5,12 @@ const authority = { revision: 701 }
 const conversation = () => ui.conversationUiStore.conversations[ui.conversationUiStore.activeKey]!
 const owners = [
   {
+    name: "pdf", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactPdfView(id, { page: n + 1, zoomIntent: "page", rotation: 90 }, authority),
+    read: (id: string) => ui.artifactPdfView(id, authority),
+    record: () => ui.conversationUiStore.artifactPdfViews,
+  },
+  {
     name: "code", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactCodeSource(id, "published", `edited-${n}`, authority),
     read: (id: string) => ui.artifactCodeSource(id, "published", authority),
@@ -112,6 +118,31 @@ test("retired timeline windows and selections retain their complete canonical re
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 801 })).toEqual(first)
   expect(ui.artifactTimelinePosition("timeline-canonical-two", { revision: 801 })).toEqual(second)
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 802 })).toEqual(other)
+})
+
+test("PDF views retain page, zoom intent and rotation by canonical publication and API authority across conversation selection", () => {
+  const id = JSON.stringify(["artifact-reader", "interactive", "session-pdf", "publication-one"])
+  const otherID = JSON.stringify(["artifact-reader", "interactive", "session-pdf", "publication-two"])
+  const first = { page: 4, zoomIntent: "page" as const, rotation: 90 }
+  const second = { page: 3, zoomIntent: 1.25, rotation: 0 }
+  const otherAuthority = { page: 2, zoomIntent: 2.5, rotation: 270 }
+  ui.setArtifactPdfView(id, first, { revision: 1001 })
+  ui.setArtifactPdfView(otherID, second, { revision: 1001 })
+  ui.setArtifactPdfView(id, otherAuthority, { revision: 1002 })
+  ui.loadConversationUiStateForSource({ kind: "session", id: "pdf-another-conversation" }, { revision: 1001 })
+  ui.clearConversationUiState()
+  expect([
+    ui.artifactPdfView(id, { revision: 1001 }),
+    ui.artifactPdfView(otherID, { revision: 1001 }),
+    ui.artifactPdfView(id, { revision: 1002 }),
+  ]).toEqual([first, second, otherAuthority])
+  const updated = { page: 5, zoomIntent: 0.75, rotation: 180 }
+  ui.setArtifactPdfView(id, updated, { revision: 1001 })
+  expect([
+    ui.artifactPdfView(id, { revision: 1001 }),
+    ui.artifactPdfView(otherID, { revision: 1001 }),
+    ui.artifactPdfView(id, { revision: 1002 }),
+  ]).toEqual([updated, second, otherAuthority])
 })
 
 test("retired interval windows preserve fractional extrapolation, reader and authority identity, and the latest explicit fit", () => {

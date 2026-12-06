@@ -1,0 +1,77 @@
+# 交付 PDF 返回阅读的页码、缩放与旋转
+
+## Recall
+
+用户要求持续本人迭代直到明确停止，不用子 agent/委托，不新建分支/工作树；现有凭据与完整模型目录成对授权，精确 openai/gpt-6.1-sol 全流式且请求不限。每批先读取/全仓定义调用搜索、根因影响分析和规格落盘，再有证据改进、真实开发 /ui 原生交互截图本人目视、聚焦非UI正向检查、清晰提交、fresh 普通上游 merge/完整 pending 审查/正常 hooks push 原实际退出及独立远端，然后自主下一批。无UI自动化/DOM/组件/源码文案/快照/像素断言，无无效摘要门、负向核心测试、fallback/平行事实源/合成隐藏消息；不发布、扩权或操作用户在用窗口进程。保护178状态/171删除/五脏索引/两用户untracked目录与全部冻结旧源，自己只用新隔离页面和服务。
+
+前批42b317b28343790a6713f895d5c306cb83b8b2f8正常完成：两CSS与07-panel把唯一有界PDF余量布局扩展到交付物Dialog真实slot/section/body/Inspector wrappers，修复Fit page仍裁底部。9文件107新增7删除；原push4778→7e4715实际0全hooks，5367b4独立HEAD/upstream/实际remote一致0/0/index空、178原状态保持。25张本人原生截图复核，152ZIP成员5600900raw/3822571zip/0凭据命中。两真实Work均18x6原生Word/所有说明/Decimal金额/负零/列表/五页PDF和两原生下载全bytes通过。基线36594→074cbb/observer22101→5453dd，候选70454→e4df84/observer62605→5482fa均实际0并配对退休；候选21物理19HTTP200 EOF/两pre-response fetch_failed保留、17逻辑全部done/一次attempt3，不误称全物理成功。两源一次冻结92表/458和470文件/17和19完整消息；原guard38768→341dfb实际0递归保护774+17+19=810完整消息、全表行/文件目录/Git/trace/所有下载。自有976关闭，fresh inventory仅旧离线905；不重开/重冻旧源，不操作旧905或用户页面。
+
+## 已读资料、检索与现阶段事实
+
+已读07-panel PDF Fit/目的地/本地滚动生命周期和现artifact reader/200条有界UI owner合同；PdfPreview全部source/render/zoom/page/rotate/find/outline生命周期，四消费者FilePreviewArtifact/FilePart/FileEditorPane/ZipPreview；FilePreviewArtifact两生产调用InteractiveArtifactPart和ConversationArtifactInspector，二者已有canonical readingStateKey但PDF未接入；读conversation-ui唯一store及Code/Spreadsheet/Presentation/Diagram现记忆、retention正向数据测试，Inspector实际资源key/locator与source snapshot。部分首次猜路径不存在，已用rg --files定位单数work-artifact和components/interactive-artifact，不把工具失误当产品证据。
+
+前批本人直接观察交付PDF在第4页/100%内部读末条，Close再开回第1页/default Fit width；这符合现组件本地生命周期限制，当前不称为既有承诺退化。用户在多页交接文档返回时需重新定位，可调查是否以现单一UI owner补充有界页码/zoom intent/rotation记忆。尚未完成本批当前HEAD的新源复现与全部影响/唯一方案，所以产品未改。页内scroll/查找query、跨reload持久历史、共享原件全局历史、源文件编辑和协同多窗口不预设扩大。
+
+PdfPreview setPage(1)/setRotation(0)在source代际加载重置，zoom/page/rotation仅createSignal；FilePreviewArtifact未传现canonical readingStateKey。当前有界store每authority revision+canonical artifact identity记录200读者，其他格式已有同类能力，不能另造localStorage/DB/API配置或混入source内容副本。须重点审计行内与Dock同时存在时的写入归属，禁止未被用户操作的默认行内页在退休时覆盖最近真实阅读状态。源替换/异步旧页/未完成渲染/目的地导航/缩放意图与派生实际倍率/旋转均待方案明确后才实施。
+
+目录点选后关目录时Fit标记变化已核对：PDF原目标XYZ零/null zoom按已声明协议保留点击时实际倍率，其余Fit/FitB才维持整页意图；这是明确文档目标语义，当前不当作错误改写或用关键字猜测流程。已读11-28-pdf-fit-page与12-01-pdf-outline-navigation的唯一目标解析/共享PdfDestinationView合同。
+
+## 本批真实验收计划（产品修改前）
+
+从当前已交付Node UI全446资源完整bytes复制，原copy actual0后才启动新独立开发/ui服务。仅复用前批普通18条JSON和自然原请求，绝不复制旧DB/消息/作者方案/金额答案/Office原件或预览。成对auth/models先分别验证Provider usable/完整目标projected/实际精确Sol streaming，三初始化政策限定commit clean。正式coding/work/session只创建空容器；本人新独立Chrome原生粘贴原文并只点一次Send，让模型自然发现工具/author/inspect/validate/交付。实际checker全原JSON逐Decimal、18x6XML原字符换行顺序、native列表/分页/重复表头、正式producer与GET同源原件/完整PDF逐页、原生下载全文一致。
+
+本人当前HEAD实际第4页/放大/旋转→Close重开、切换真实session返回，观察内容/页码/模式与焦点；补实际复现及根因/触发/旧路径原因/定义调用/公开契约/数据测试文档交付风险/唯一方案后才改。若实施页码/意图/旋转记忆，候选真实新源同任务并原生复验重开/跨session保持及再次翻页/缩放/旋转，以实际纸页变化证明可继续操作；保留当前Fit整页布局、目录/查找/展开Escape/原件身份与两个authority/发布隔离。未覆盖范围明确不称通过。
+
+非UI有界owner正向数据检查必须证明实际读取、替换、作用域和200上限，不运行UI自动化。辅助Node build、types、i18n/renderer/CSS/docs/architecture不能替代截图。若发现调度/队列/唤醒/恢复/并发/终态异常立即按全部生产入口/Task-Mission-Session occurrence/重试重启/串并行多项目横审；未发生不虚构共享调度问题。当前不改持久schema/格式/版本或Release。
+
+模型按最后真实流活动180秒调查，不按总时长杀。全reader和逻辑终态收敛→原observer actual join→health→自有runtime正常stop原actual0/配对退休/源auth+models全文保持→一次完整生产MessageStore/92表/全部文件目录/Git/四trace冻结；本人自有页关闭后fresh inventory，递归完整810+新源保护，不重开旧源。新增规格/产物同步三索引和当前docs:check。本批所有修改范围提交、fresh普通merge/完整pending必要检查/正常push原actual/独立remote后继续，不只留下验收记录或把未知说完成。
+
+## 当前源复现、根因、全范围与唯一方案（产品修改前）
+
+daa0f7复制446资源32256620B实际0且先于launch；initial docs94d4dd/0；原runtime56928/P36876/port54074/cG6fFj runner-36876-0jRf2Q，三政策commit9a7c0f457839bf807771dbb2f88eaa1f42b5d144后clean，预检ses_h8Rg63Nb5IXmh2YCw81h分别usable/projected/actual精确Sol streaming。fc3b2e正式HTTP全资源bytes相同，原observer51881/P24612真实200，232edf创建唯一空Work ses_hBRBf7NhSF1TpMpKDv7k/project prj_hirZgTSLZ9ooc97BWPZF。本人才新建Chrome985原生Send一次，547a78核对msg_5b20f43d-8fd0-4e82-9ca3-4e9eb84c8a05完整原文按composer trim一致；01是发送过渡帧不计已发送，01b本人已见实际用户消息和Skill。自然2分54秒，13条Work完整消息stop；真实read/Decimal/author/inspect/validate/读全PDF/deliver全tool completed，无委托或附加Task/Mission。
+
+405066实际独立checker0：真实producer prt_g0Vcz0WUt00rz6TXJhh8/call_BDHZHVZ2weFydqJwrCu9t1Gx，art_g0Vcz0bPU00W5a71Wn95/interactive prt_g0Vcz0bPY08q8LLiA3gY，message msg_g0Vcz0UEL008fEe3JiGx。正式GET同一file-preview@1，8338B DOCX/147589B五页PDF；原JSON18x6每格/原序/Unicode/全说明真实换行/Decimal金额和三个负零、两组原生列表/两个显式分页/cantSplit/重复表头、每条仅实际明细页一次及全PDF文本通过。原生菜单下载实际(2)两文件供全文比对；不以标题/模型自述/摘要当数据资格。
+
+本人口视02：Dock第4页/整页59%/旋转90°，同一源最后四条与完整纸边可见；正常Close焦点还交付物row，再开03稳定第1页/适宽100%/正向。04行内第3页/手动125%；点击现有Reply with OK，05实际OK会话，再点原Work，06稳定第1页/100%。无reload/新消息/模型改文件。触发就是当前读者卸载后重建；后台内容/正式immutable发布不变，排除源缺页或业务调度。新能力解决回查要重新定位的实际成本，旧合同明确local，所以不称旧行为回归。
+
+数据控制流：PdfPreview唯一page/zoomIntent/rotation信号，仅本实例；source加载代际显式setPage1/setRotation0，新实例zoomIntent1。原局部readingPosition只处理同实例尺寸/隐藏/leading-edge锚点，并在换page/doc归零；既有PDF Fit与outline/link修复尊重本地生命周期，前批两CSS只治真实可用高度，均没有声明跨关闭/会话记忆。相比之下唯一conversation-ui现为Code/Spreadsheet/Presentation等按authority revision+canonical reader identity和200条remember primitive保留临时状态；InteractiveArtifactPart和Inspector已各有完整readingStateKey，FilePreviewArtifact未接入，不应以全局URL/文件标题作为身份。
+
+全仓定义与调用已搜：PdfPreview四消费者FilePreviewArtifact/FilePart/FileEditorPane/ZipPreview；FilePreviewArtifact仅InteractiveArtifactPart与ConversationArtifactInspector两个生产调用。Interactive key含sessionID+immutable artifactID，Inspector key含taskID+完整canonical locator（包括snapshot身份），资源ready已keyed；Inspector的sharedSource可生成重建Blob URL，不能把瞬时Blob URL作为稳定reader身份。FilePart/Zip/project file具有不同accepted源生命周期且不在本批记忆能力，保持现本地行为。现测试目录检索上述组件引用为空，没有发现需删除的UI自动化；conversation-ui-retention是实际无DOM store函数与完整期望数据的正向测试，可聚焦扩展而不造组件测试。
+
+方案：现store新增唯一ArtifactPdfView {page, zoomIntent:number|"page", rotation}和一个200条同remember字段、get/set函数，作用域仍authority revision+canonical stateKey。FilePreviewArtifact新增required stateKey，两调用只传其已有readingStateKey；共享PdfPreview新增可选stateKey，以这个明确已提供的artifact身份启用同一个记忆入口，未提供的其他三消费者继续其现有组件局部生命周期，不推断或新增第二缓存。每次source代际捕获key与authority，不在构造期永久锁住可能变更的prop；untrack一次取实际旧view，在真实文档加载后batch初始化pageCount/合法page/currentDocument，并恢复rotation与zoom intent。数字保留数值，整页保留"page"而不是旧窗口派生百分比，故当前大小/方向继续用原算法计算实际Fit；页码按真实numPages上界约束。没有额外解析器或DOM测量。
+
+写入只来自明确阅读变化：现changePage（含用户查找触发的真实跳页）、changeZoom、rotatePage执行后及已归属且完成的原PDF destination导航提交。用untrack发布当前三个实际值，既不订阅store变动重载源也不把UI cache作为render effect循环依赖。挂载/默认绘制、普通尺寸变化和cleanup都不写。理由：行内与Dock可同时存在，未操作的默认行内实例之后退休不能覆盖最近真实Dock选择；候选必须在Dock选择后Close→跨session→返回的真实顺序证明这一点。已挂载的两个视图仍各自拥有其本地PDF解析与阅读操作；新mount取最近明确选择，不宣称两个活动实例实时同步。读取/缓存不复制PDF内容或原件，不保存password/find-query/页内scroll，也不跨reload持久化。
+
+Solid v1官方untrack原语说明只在这次读取不收集依赖：https://v1.solidjs.com/reference/reactive-utilities/untrack ；与当前安装1.9.13及现有untrack用法一致。当前源码getOutline/XYZ零null保留实际倍率/其余Fit语义不改，用户显式目标导航完成后只记录现已选的最终页/意图/方向，取消或旧源异步结果继续受原sourceGeneration/navigationSequence/ownsRender约束，不能把尚未完成目标写成已验状态。
+
+影响与边界：5个运行源码（PdfPreview、FilePreviewArtifact、两个caller、唯一store）、现正向retention测试、07-panel与规格证据；无需CSS新策略/i18n新文案/模型工具prompt/后端接口配置/数据库或持久格式迁移/版本/Release。不引入流程gate/host旁路、全局PDF history、文件URL第二身份、退役回写或localStorage。无废弃实现清理。主要风险为reactive反馈/异步旧owner写入、PDF不同页数恢复、两个挂载实例默认覆盖、Fit派生倍率错保留和源/authority串扰；用untrack和原代际、明确操作更新而非cleanup、实际页数初始化/原缩放公式、现canonical key+authority收敛。
+
+正向验收：纯store表加入PDF200上限/刷新最近值的完整预期key序列；独立case记真实两published key/两个authority的数字与整页意图/rotation，切换和clear当前conversation后读回完整对象、再更新其中一份后其他份仍各自正确。不写UI自动化/源码文案/DOM/负向核心测试。候选另全新Work同普通请求精确Sol流式真实交付，全数据checker与两原生下载继续资格；本人真实Dock第4页整页90° Close重开仍该页/意图/方向，Close跨session返回不被未操作行内覆盖，行内第3页125%跨会话仍可继续改页/缩放/旋转；目录与查找实际定位仍按原协议，展开Escape及完整纸边/焦点保持；未验资源/ZIP等明确不称通过。先正常退休并一次冻结本基线，再修改源与Node完整构建/类型/已有辅助检查/最终截图，范围提交和普通上游推送后继续。
+
+## 实施与辅助检查
+
+46ddd2在产品修改前完整保存七文件原bytes/空产品diff、六本人截图与根因/影响/唯一方案。基线8f87ed真实15物理精确Sol全部HTTP200 EOF、13逻辑done/0重试/两Session；原observer51881→455c8d实际0/760events33tool状态，39d72d终态资格及health200后原runtime56928→5e8e6d正常实际0、paired copies retired/源auth+models全文均相等。072e89一次两Session15完整MessageStore，fb83b5一次92表458文件9106403B/两Git/四trace。原源后续只读，不重开或重冻。b980da原生(2)DOCX8338/PDF147589全文bytes与各正式canonical一致。
+
+正式patch七文件93新增7删除：唯一store增加有界PDF view，五实际源码接线，现纯数据retention表及身份转换case、07-panel公开相同作用域/边界。明确操作写入而非cleanup，旧未操作行内不可用默认状态退休覆盖；解析/缩放/目的地沿现同一PdfPreview实现，无新UI文案或CSS。纯store真实函数17项62断言4f272d/0；Node原7457→723d73实际0（56.50s），types原42693→4d74c2实际0；CSS c314c5、i18n eabf94、renderer f3c398、architecture650481、implementation-docs f5fd38均0。2e312e差异检查通过。这些辅助检查不能替代候选截图。
+
+候选复制原84446→82143b实际0，全446当前资源32257285B逐bytes一致且先于启动；只复制同普通seed/自然请求，无旧DB/完整消息/作者答案。原runtime41327全新准备中，实际后续以独立ready/preflight/原生Send及最终证据为准，未提前称UI通过。
+
+浏览器清单资格补充：前批b.tabs.list只返回其当时暴露的条目，不能仅凭数量推断用户自行关闭了其他窗口；该数目变化的原因未知，不影响本人仅关闭指定自有tab的动作证据。本批985关闭后另调用cua.getState完整浏览器清单，观察到979/967/970/Gmail907/旧离线905都在；公开退休收据只保存ID，不归档无关用户页面标题/地址。没有操作这些用户页。
+
+## 候选真实运行、桌面复验与交付资格
+
+原 runtime41327/P20284/61480/tVQ44P runner-20284-p8Qtsg，三政策674759eb9b4f76b1daf1cee03b5ff8617c6b6040后clean，预检ses_hlWhzaFLSPZQPHkZLau1分别 usable/projected/实际精确Sol streaming。0b7fe6正式HTTP全446资源bytes一致；observer原41344/P7092，6d5a5a创建唯一空Work ses_hdeMIjXp7A4yA0agLJtq/project prj_hMAPKTPK4jf6EY7yltmP。Chrome扩展不可用且完整清单无Chrome进程后，按Computer Use文档启动已安装Chrome Guest，原生window7408296实际一次Send；93422e核对msg_ae08c3ce-0f5d-4de4-95e8-1029c3c85903完整自然原文trim相等。初始误用内存旧URL54074仅connection refused，重读201候选61480收据后才Send；没有重开旧源或发额外模型请求。自然3分3秒/13条Work消息stop、全部tool completed，无子agent或附加Task/Mission。
+
+ee7f2e真实checker0：producer prt_g0Vcz52L000GsoZSmuLR/call_FAFnmAoUr4NUxkKQQfBHAWF7，artifact art_g0Vcz57mM004P2nKPwZ5/interactive prt_g0Vcz57mP09uUs2Hnp8g/message msg_g0Vcz50Lq00ivoSltY32。8417B DOCX/154450B PDF；18×6原生XML每格全部字符/原始换行/NFD与大小写/原序/逐Decimal金额和三个负零、三条原生编号和两条项目符号/两个显式分页/重复表头/cantSplit、正式GET同源和全部PDF文本通过。实际6页分别cover/0001..0005/0006..0010/0011..0015/0016..0018/检查列表；与基线5页是自然分页差异，未硬编码五页通过。993bd3两实际菜单下载(3)DOCX8417/PDF154450全部bytes等于canonical；先注册download事件再真实键盘激活中文菜单，不用HTTP代替原生下载。
+
+本人候选17张资格截图与6张中间态保留在desktop/visual-review：04正常Close重开Dock第4页整页/90°，Fit59%按1280×900新区域推导；06关闭→实际另会话→返回，新行内仍第4页Fit/90°，证明未操作旧行内卸载没有覆盖最近Dock值。08实际行内第3页正向125%；09另一真实OK会话；10返回仍第3页正向125%；11b继续翻页/缩小为第4页100%；12新Dock第4页100%/Fit未选，保留数字意图。13第5页最后三条、14第6页原生两组列表、15展开整页42%/Escape回父29%；16实际目录明细跳第2页数字17%，17重开保持完成目的地；18查找记录18尾注唯一命中第5页，19重开保持查找跳页且query仍本地生命周期。23/24新隔离中文tab11实际第5页整页29%关闭重开与完整纸边，关闭焦点返回准确交付row。未声称全部6页均本人逐页目视，全部内容由真实源checker覆盖。
+
+工具证据边界：原生selected window的AX和截图后来不一致，停止原生验收，未操作混入的无关用户登录页；无关捕获立即移至private并完全排除。可见IAB tab10前述英文交互截图均实际本人看到；后中文阶段mouse/capture超时、opacity0，20/20b/21没有产生图片，不据AX称视觉通过。既有browser-troubleshooting先读，键盘实际下载可完成；同一IAB新tab11恢复正常渲染与鼠标，23/24补齐中文。03为780宽中间态不算桌面；05悬浮挡正文用09补；07多次旋转操作只观察270°，08按fresh索引单次改正；11旧索引未触发缩小，11b按fresh索引真正100%。没有把操作/验收工具错误包装成产品缺陷，也不删失败证据。设置返回时仍挂载行内第6页属于已声明活动视图独立，不称实时同步失败或跨tab历史。
+
+f3a134冻结本人审阅与恢复元数据后，50b604确认15物理/13逻辑全部结束，原observer41344→1cf74a实际0/960events33tool状态；bd0cae真实终态与health200后正常stop，原runtime41327→320084实际0、paired copies retired/源auth+models全文均相等。两IAB自有10/11已关且fresh清单空，桌面临时viewport reset；原生7408296已混用户页，104598006截图不能安全绑定，两自有页未关，明确unclosedRetiredOwnedTabs，不关闭用户窗口/进程、不伪称全部reader关闭。服务退休后只是离线页面。
+
+60937f一次完整MessageStore15消息/两Session；39f3b9一次冻结92表460文件9144302B/两Git/四trace；基线15消息/92表458文件9106403B。后续原源只读，递归保护原exec88789及实际join保存在source-protection-join；全链810+15+15=840完整消息、全部表行/文件目录/Git/trace和四实际下载全文相等。当前两原生自有页的未闭合情况独立保留，绝不以文件保护通过声称其关闭。
+
+本批13文件：五运行源码、一个纯store正向测试、07-panel、本记录/三索引/证据README与ZIP。无新增UI文案/CSS、API/schema/配置、模型工具prompt、依赖/版本/Release，无UI自动化。最终docs、scope提交、fresh普通上游merge/完整pending审查、正常hooks push原实际退出和独立remote按交付收据完成后继续下一批。
+
+暂存安全补充：首次stage59918c在任何暂存写入前，发现specs根索引与12月索引相较起始备份新增独立UI视觉改造方案条目，且用户design-language.css有新工作区修改。fc0f7d只读diff证明是并行新增，未覆盖或撤回。原始user-indices继续只读；另存当前五索引扣除本人末尾条目的完整bytes及当前用户CSS，交付脚本据新快照保护。暂存仍严格HEAD+本人append，未把并行方案或用户CSS混入本批；不把原178状态数当可覆盖新变化的门槛。
