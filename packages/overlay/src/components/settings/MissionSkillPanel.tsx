@@ -324,7 +324,7 @@ export default function MissionSkillPanel() {
           <p class="mission-skill-intro">{t("mission_skill.intro")}</p>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             tone="neutral"
             data-ui="mission-skill-refresh"
@@ -400,7 +400,7 @@ export default function MissionSkillPanel() {
         contentInset={!detailOpen()}
         actions={
           !detailOpen() && scopedCatalog() ? (
-            <Badge tone={filteredSkills().length > 0 ? "accent" : "muted"}>
+            <Badge tone={filteredSkills().length > 0 ? "accent" : "neutral"}>
               {t("mission_skill.count", { count: filteredSkills().length })}
             </Badge>
           ) : undefined
@@ -455,7 +455,7 @@ export default function MissionSkillPanel() {
               }
             >
               <Show when={!loading() || scopedCatalog()} fallback={
-                <Show when={!readFailure()}><Feedback>{t("common.loading")}</Feedback></Show>
+                <Show when={!readFailure()}><SettingsEmpty>{t("common.loading")}</SettingsEmpty></Show>
               }>
                 <Show
                   when={skills().length > 0}
@@ -485,7 +485,7 @@ export default function MissionSkillPanel() {
                               desc={missionSkillDescription(skill)}
                               meta={
                                 <>
-                                  <Badge tone="muted" size="sm">
+                                  <Badge tone="neutral" size="sm">
                                     {sourceLabel(skill.source)}
                                   </Badge>
                                 </>

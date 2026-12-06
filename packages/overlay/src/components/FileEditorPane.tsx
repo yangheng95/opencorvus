@@ -1511,7 +1511,7 @@ export function FileEditorPane(props: {
         }}
         footer={
           <>
-            <Button type="button" variant="ghost" size="md" tone="neutral"
+            <Button type="button" variant="outline" size="md" tone="neutral" class="file-comparison-refresh"
                 aria-disabled={comparisonUnavailable() || undefined}
                 aria-busy={comparisonReading() || undefined}
                 onClick={() => void compareWithDisk(false)}>
@@ -1532,10 +1532,12 @@ export function FileEditorPane(props: {
         <Show when={comparison()}>
           {(read) => (
             <div class="file-comparison-content">
-              <p class="file-editor-dialog-path">
-                <bdi>{projectFileLocation(read().target)}</bdi>
-              </p>
-              <p class="file-comparison-hint">{t("file_editor.compare_hint")}</p>
+              <div class="file-comparison-context">
+                <p class="file-editor-dialog-path" title={projectFileLocation(read().target)}>
+                  <bdi>{projectFileLocation(read().target)}</bdi>
+                </p>
+                <p class="file-comparison-hint">{t("file_editor.compare_hint")}</p>
+              </div>
               <Show when={comparisonOutdated()} fallback={
                 <Show when={comparedDiskForBase()}>
                   <Feedback tone="warning">{t("file_editor.compare_adopt_hint")}</Feedback>
@@ -1553,7 +1555,10 @@ export function FileEditorPane(props: {
               />
               <Switch>
                 <Match when={read().status === "loading"}>
-                  <Feedback tone="neutral">{t("common.loading")}</Feedback>
+                  <div class="file-comparison-loading" role="status">
+                    <Icon name="loading" size="compact" />
+                    <span>{t("common.loading")}</span>
+                  </div>
                 </Match>
                 <Match when={read().status === "failed"}>
                   <Feedback tone="error" details={read().status === "failed" ? formatErrorDetails((read() as Extract<FileComparison, { status: "failed" }>).cause) : undefined}>

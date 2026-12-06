@@ -986,6 +986,35 @@
 3. **P1 —— 右侧栏 `Changes` 真实差异对比与文件编辑器磁盘对比弹窗（`FileEditorPane`）联调巡检**：驱动一次带文件改动的真实任务，实屏核验行内差异增删高亮、文件筛选栏及磁盘对比弹窗。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十一、Phase 25 磁盘差异对比弹窗与多步任务技能页精修记录
+
+### 31.1 本轮 Phase 25 实屏巡检与落地内容
+
+1. **真实磁盘冲突差异对比弹窗（`Compare versions`）重塑**（`FileEditorPane.tsx`、`workspace.css`）：
+   - 在隔离测试 Git 仓库中触发真实未保存草稿与外部磁盘修改冲突，实屏核验 `Compare versions / 对比版本` 弹窗。
+   - 新增内嵌工作室路径上下文卡（`.file-comparison-context`），采用 `--surface-inset` 柔底、`--divider-soft` 细边框与 `--oc-radius-large` 圆角，单行截断展示等宽路径（`--mono`）并承接对比提示语，强化弹窗首屏上下文锚点。
+   - 将弹窗底栏左侧 `Read disk again / 重新读取磁盘` 由低对比 `ghost` 升级为 `outline` 线框按钮并通过 `.file-comparison-refresh`（`margin-inline-end: auto`）左置对齐，与右侧钴蓝主动作及线框 `Close` 形成清晰左右操作分区。
+   - 将对比加载态由裸文本 `<Feedback>` 替换为居中内嵌工作室加载卡（`.file-comparison-loading` + 旋转加载图标），并将 `.file-comparison-diff` 圆角对齐至 `--oc-radius-large`、`.file-comparison-labels` 提升至中等字重。
+2. **设置页 `Multi-step task skills / 多步任务技能` 精修**（`MissionSkillPanel.tsx`）：
+   - 将右上角 `Refresh / 刷新` 按钮由 `ghost` 升级为 `outline` 线框按钮，与全仓设置页刷新控件一致。
+   - 将技能数量徽标与卡片来源徽标（`Built-in / 内置`）从 `tone="muted"` 统一升级为清晰柔和的 `tone="neutral"` 胶囊，消除浅暗双主题下的低对比发灰感。
+   - 将技能目录加载态由 `<Feedback>` 统一替换为 `<SettingsEmpty>` 工作室标准占位容器。
+
+### 31.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,681 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-CkPx8SGj.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（6 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14890/ui/`（确认加载最新产物 `main-CkPx8SGj.js`）逐张人工审阅浅色英文、深色英文与简体中文浅色下的真实磁盘 vs 草稿差异对比弹窗（含真实增删 diff 行、分段切换栏、左置线框刷新按钮）及 `Multi-step task skills / 多步任务技能` 页（线框刷新按钮、清晰 `Built-in / 内置` 徽标与钴蓝计数胶囊），6 组实屏视觉全部达标。
+
+### 31.3 下一步优化建议（Phase 26 真实运行态与高密度交互收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实任务节点、权限/用户输入确认卡与子代理并行对话流，复核高密度运行态排布。
+3. **P1 —— 设置页 `Network`、`Scheduled tasks` 填充态与新建表单走查**：补齐带真实代理配置与定时任务条目时的卡片密度、表单验证提示与按钮层级实屏复核。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 
