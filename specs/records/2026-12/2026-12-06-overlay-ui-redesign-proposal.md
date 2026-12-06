@@ -1681,6 +1681,29 @@
 3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十七、Phase 51 专家团市场、已安装专家团与多步任务技能跨主题高对比度胶囊/图标精修记录
+
+### 57.1 本轮 Phase 51 深度巡检与落地内容
+
+1. **专家团与多步任务技能全流程实屏巡检**：在隔离实例 `http://127.0.0.1:14942/ui/` 打开 `demo-git-repo`，逐屏走查 `Squad Market / 专家团市场`、`Installed Expert Squads / 已安装专家团`（列表与 `Advanced` 详情页 4 个子标签）及 `Mission Skills / 多步任务技能`（列表与 `general` 详情卡）在浅色与 `vscode-dark` 下的渲染效果，精准定位全设置页的共性暗色对比度缺陷：
+2. **全设置页 12 处强调色柔底胶囊、标签与图标底块对比度及描边统一**（`settings.css`）：
+   - **根因定位**：`.mission-skill-filter[data-selected="true"]`、`.expert-squad-market-filter[data-selected="true"]`、`.expert-squad-filter-chip[data-selected="true"]`、`.expert-squad-detail-tablist > [role="tab"][aria-selected="true"]`、`.expert-squad-market-facts > span` 以及 `Mission Skills` / `Squad Market` / `Skill Library` / `Providers` / `Archive` 的图标底块共 12 处规则，均在暗色柔底上直接使用原始 `color: var(--accent)`，导致在 `vscode-dark`（`--accent: #007acc`）上对比度仅约 `2.9:1`，明显暗于同屏的 `.oc-badge[data-tone="accent"]`；且其中 3 处选中筛选胶囊/标签缺少细边线。
+   - **修复方案**：全量 12 处统一升级为与 `.oc-badge` 同源的 `color: color-mix(in srgb, var(--accent) 68%, var(--text-strong))`（在 `vscode-dark` 暗色表面提升至 `6.5:1+` 亮天蓝，浅色主题下保持饱满深钴蓝），并为专家团市场筛选、已安装专家团筛选与详情页选中标签补齐 `color-mix(in srgb, var(--accent) 26%, var(--border))` 统一细描边。
+
+### 57.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,988 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-d1vECqxq.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14943/ui/`（确认加载最新产物 `main-d1vECqxq.js`）打开 `demo-git-repo` 并逐张人工审阅 `vscode-dark`（专家团市场、已安装专家团列表、专家团详情、多步任务技能）、`light`（专家团市场、专家团详情）及简体中文 `vscode-dark`（专家团市场、多步任务技能）共 8 组截图，全部视觉达标且隔离进程已清理。
+
+### 57.3 下一步优化建议（Phase 52 真实流式运行态与深度子视图巡检路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流、右侧 `Review` 真实代理变更文件 Diff 与交付物预览，完成真实运行态体验闭环。
+2. **P1 —— 专家团详情子标签（`Agents & Capabilities`、`Configuration`、`Package Details`）与 `Generate Expert Squads` 向导实屏巡检**：深入检查专家团内多代理角色卡片、权限矩阵、模型覆写表单及系统生成器向导在 `light / dark / vscode-dark / zh-CN` 下的排版密度与控件对齐。
+3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 
