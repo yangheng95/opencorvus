@@ -1457,7 +1457,7 @@ export default function ExpertSquadPanel() {
                           <Show when={field.configured || clearing()}>
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               tone={clearing() ? "accent" : "neutral"}
                               disabled={configurationBusy()}
@@ -1488,7 +1488,7 @@ export default function ExpertSquadPanel() {
               </Show>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="md"
                 tone="neutral"
                 onClick={() => void openConfiguration()}
@@ -1550,7 +1550,7 @@ export default function ExpertSquadPanel() {
               actions={
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   tone="neutral"
                   disabled={loading()}
@@ -1605,7 +1605,7 @@ export default function ExpertSquadPanel() {
                   <Button
                     ref={diagnosticsMoreButton}
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     tone="neutral"
                     data-ui="expert-squad-diagnostics-more"
@@ -1624,7 +1624,7 @@ export default function ExpertSquadPanel() {
               tone="error"
               data-ui="expert-squad-action-error"
               actions={
-                <Button type="button" variant="ghost" size="md" tone="neutral" onClick={() => setActionError("")}>
+                <Button type="button" variant="outline" size="md" tone="neutral" onClick={() => setActionError("")}>
                   {t("common.dismiss")}
                 </Button>
               }
@@ -1807,7 +1807,7 @@ export default function ExpertSquadPanel() {
                     ref={installedBackButton}
                     class="s-detail-back"
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     tone="neutral"
                     onClick={returnToInstalledCatalog}

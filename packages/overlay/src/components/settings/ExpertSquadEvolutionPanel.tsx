@@ -539,7 +539,7 @@ export default function ExpertSquadEvolutionPanel(props: ExpertSquadEvolutionPan
         </div>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="icon"
           tone="neutral"
           title={t("common.refresh")}
@@ -715,7 +715,7 @@ export default function ExpertSquadEvolutionPanel(props: ExpertSquadEvolutionPan
                     {(restoration) => (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         tone="neutral"
                         disabled={!!mutationBusy()}
@@ -801,7 +801,7 @@ export default function ExpertSquadEvolutionPanel(props: ExpertSquadEvolutionPan
                       </Show>
                       <For each={comparison().restoration_intents}>
                         {(restoration) => (
-                          <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={refreshBusy()} title={restoration.request.restorePackageDigest} onClick={() => void runMutation(entry(), restoration.confirmation_text, restoration.request)}>
+                          <Button type="button" variant="outline" size="sm" tone="neutral" disabled={refreshBusy()} title={restoration.request.restorePackageDigest} onClick={() => void runMutation(entry(), restoration.confirmation_text, restoration.request)}>
                             <Show when={mutationBusy() === `restoration:${entry().key}`}><Icon name="loading" /></Show>
                             {t("expert_squad.evolution_restore")} {digest(restoration.request.restorePackageDigest)}
                           </Button>

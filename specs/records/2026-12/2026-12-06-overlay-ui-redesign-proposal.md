@@ -1360,6 +1360,32 @@
 3. **P1 —— 设置页高密度自定义表单（`ExpertSquadPanel` / `ExpertSquadEvolutionPanel` 专家团详情与演化记录）走查**：核验专家团角色成员列表、模型分配下拉与演化日志在浅暗双主题下的密度与对比度。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十五、Phase 39 专家团市场、已安装详情与演化面板动作层级统一记录
+
+### 45.1 本轮 Phase 39 实屏巡检与落地内容
+
+1. **专家团市场卡片与预览弹窗（`ExpertSquadMarketPanel`）重塑**（`ExpertSquadMarketPanel.tsx`）：
+   - 将 117 张随附专家团卡片上的 `Details / 详情` 按钮由无框 `ghost` 升级为 `outline` 线框按钮，与右侧实心钴蓝 `Install / 安装` 形成平衡清晰的操作对。
+   - 将专家团预览弹窗（`#expertSquadMarketPreviewDialog`）底栏左侧的 `Open public page / 打开公开页面` 与右侧的 `Close / 关闭`、以及托管安装卡片的 `Cancel / 取消` 全部升级为 `outline` 线框按钮，彻底消除底栏无框漂浮按钮问题。
+2. **已安装专家团详情与配置页（`ExpertSquadPanel`）统一**（`ExpertSquadPanel.tsx`）：
+   - 将详情顶栏 `← Back to list / 返回列表`、配置页 `Reload / 重新加载` 与字段 `Clear / Keep`、以及目录错误/诊断区域的 `Retry / Dismiss / Load more` 共 6 处次级按钮全部升级为 `outline` 线框按钮，与 `Release notes` 及全仓详情视图一致。
+3. **专家团演化记录面板（`ExpertSquadEvolutionPanel`）统一**（`ExpertSquadEvolutionPanel.tsx`）：
+   - 将顶栏刷新图标按钮与版本回滚（`Restore`）按钮共 3 处控件升级为 `outline` 线框按钮，与用量统计、多步任务看板及晋升动作按钮视觉层级一致。
+
+### 45.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,867 条引用、277 个全局 Token）、`check:i18n`（3,628 个顶层 key 对齐）、`typecheck`、`build`（`main-CWrcZtHt.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14919/ui/`（确认加载最新产物 `main-CWrcZtHt.js`）绑定真实项目 `demo-git-repo`，逐张人工审阅已安装专家团详情页（Light）、专家团市场 117 卡片（Light / Dark / 简体中文 `zh-CN`）及 `Academic Paper Review` 预览弹窗（Light / Dark / 简体中文 `zh-CN`）共 7 组截图，全部视觉达标且隔离进程已清理。
+
+### 45.3 下一步优化建议（Phase 40 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 侧边栏项目/会话管理弹窗（重命名、停止后台活动、Worktree 工作树管理）实屏走查**：逐一触发侧边栏与顶栏溢出菜单内的重命名、停止确认与工作树管理弹窗，核验输入框、路径上下文与按钮层级。
+3. **P1 —— 设置页 `Providers` 自定义模型编辑与 `Skill Library` 本地安装/详情展开走查**：复核模型目录搜索、自定义模型参数与技能内容展开区的浅暗双主题表现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

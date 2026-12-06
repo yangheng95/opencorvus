@@ -556,7 +556,7 @@ export default function ExpertSquadMarketPanel() {
                       <div class="expert-squad-market-card__actions">
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
                           tone="neutral"
                           data-ui="expert-squad-market-preview"
@@ -718,7 +718,7 @@ export default function ExpertSquadMarketPanel() {
                 </Button>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="md"
                   tone="neutral"
                   onClick={() => clearExpertSquadInstallHandoff(handoff)}
@@ -764,7 +764,7 @@ export default function ExpertSquadMarketPanel() {
               footer={
                 <div class="expert-squad-market-preview__footer">
                   <LinkButton
-                    variant="ghost"
+                    variant="outline"
                     size="md"
                     tone="neutral"
                     href={expertSquadPublicMarketURL({
@@ -779,7 +779,7 @@ export default function ExpertSquadMarketPanel() {
                     {t("expert_squad.market_preview_open_public")}
                   </LinkButton>
                   <div class="expert-squad-market-preview__footer-actions">
-                    <Button type="button" variant="ghost" size="md" tone="neutral" onClick={closeMarketPreview}>
+                    <Button type="button" variant="outline" size="md" tone="neutral" onClick={closeMarketPreview}>
                       {t("common.close")}
                     </Button>
                     <Button
