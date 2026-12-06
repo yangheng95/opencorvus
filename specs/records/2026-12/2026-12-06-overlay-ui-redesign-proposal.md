@@ -1414,6 +1414,33 @@
 3. **P1 —— `Worktree` 工作树管理与自定义命令面板（Command Palette）高密度键盘交互复核**：在多分支与多会话场景下逐一检查工作树创建/切换卡片及命令面板分组快捷键胶囊表现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十七、Phase 41 多步任务技能目录卡片、定时任务与记忆页操作层级收口记录
+
+### 47.1 本轮 Phase 41 实屏巡检与落地内容
+
+1. **全量设置子页与命令面板实屏巡检**：在隔离实例 `http://127.0.0.1:14922/ui/` 逐屏走查了 `Mission Skills`、`Memory & Context`、`Network`、`General`、`Appearance`、`Work`、设置侧栏搜索与全局命令面板（`Ctrl+K`），确认 `Network`、`General`、`Appearance`、`Work` 与命令面板均达标，并精准定位 `Mission Skills`、`Scheduled tasks` 与 `Memory & Context` 的最后一批裸折叠区与 `ghost` 按钮。
+2. **设置页 `Mission Skills / 多步任务技能` 卡片体系与动作层级收口**（`MissionSkillPanel.tsx`、`settings.css`）：
+   - **规范目录折叠卡片封装**：为底部 `Mission Skill directories / 多步任务技能目录` 折叠组件新增 `.mission-skill-directories-disclosure` 工作室卡片样式（`--border`、`--oc-radius-large`、`--surface`、`--shadow-canvas`）及行尾指示箭头（`indicatorPosition="end"`），并为项目/全局目录路径启用等宽代码字体（`--mono` + `--ui-font-caption`），同步将两个 `Copy path / Open folder` 按钮由 `ghost` 升级为 `outline`。
+   - **详情页返回、来源打开与图标徽标精修**：将详情页顶部 `← Back to list / 返回列表` 及 `Open source` 按钮由 `ghost` 升级为 `outline`；为 `@mission("general")` 等调用语法胶囊补齐 `--divider-soft` 边框；将列表项左侧图标容器 `.mission-skill-item .s-row-leading` 升级为钴蓝浅色方圆徽标，并为选中筛选胶囊 `.mission-skill-filter[data-selected="true"]` 补齐钴蓝细边线。
+3. **设置页 `Scheduled tasks / 定时任务` 返回与行内操作按钮统一**（`ScheduledAutomationsPanel.tsx`）：
+   - 将详情页与新建/编辑表单顶部的两处 `← Scheduled tasks` 返回按钮、左侧任务项危险删除图标按钮（`.automation-list-delete`）及运行历史打开会话按钮（`automation-open-session`）统一由 `ghost` 升级为 `outline`，实现全仓所有设置子页返回按钮 100% 视觉一致。
+4. **设置页 `Memory & Context / 记忆与上下文` 卡片呼吸感与删除确认按钮统一**（`MemoryPanel.tsx`、`settings.css`）：
+   - 将行内记忆条目删除确认按钮（`delete-memory` `ArmedConfirmButton`）由 `ghost` 升级为 `outline`，与归档页及定时任务删除按钮规范一致；为 `data-config-panel="memory"` 下各 `.s-group-body[data-content-inset="true"]` 卡片统一 `padding-block: var(--ui-gap-lg)` 与 `--shadow-canvas` 阴影。
+
+### 47.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,902 条引用、277 个全局 Token）、`check:i18n`（3,628 个顶层 key 对齐）、`typecheck`、`build`（`main-tYbGOiqx.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14923/ui/`（确认加载最新产物 `main-tYbGOiqx.js`）逐张人工审阅浅色英文（多步任务技能列表与展开目录卡、技能详情卡、记忆与上下文、定时任务新建表单返回按钮）、暗色英文（多步任务技能列表与展开目录卡、技能详情卡）及简体中文浅色（多步任务技能与展开目录卡、记忆与上下文）共 9 组截图，全部视觉达标且隔离进程已清理。
+
+### 47.3 下一步优化建议（Phase 42 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— `Worktree` 工作树管理与多分支 Git 工作流实屏走查**：在真实多分支 Git 仓库中触发 Worktree 创建、切换、分支清理与代码评审（Review）流，核验路径截断、分支徽标与空/错态反馈。
+3. **P1 —— 主聊天区底部输入框（Composer）高级交互态巡检**：逐一走查拖拽附件卡片、多文件上下文标签、语音/快捷命令浮层与高密度模型/思考深度切换条在浅暗双主题与窄视口下的表现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

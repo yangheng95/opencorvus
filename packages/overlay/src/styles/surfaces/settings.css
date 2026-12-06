@@ -485,6 +485,7 @@ button.s-row:focus-visible {
 
 .mission-skill-filter[data-selected="true"] {
   color: var(--accent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
 
@@ -523,12 +524,13 @@ button.mission-skill-item:focus-visible {
 }
 
 .mission-skill-item .s-row-leading {
-  width: calc(28px * var(--ui-scale));
-  height: calc(28px * var(--ui-scale));
+  width: calc(30px * var(--ui-scale));
+  height: calc(30px * var(--ui-scale));
   margin-top: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
   border-radius: var(--oc-radius-soft);
-  background: var(--subtle-2);
-  color: var(--text-soft);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
 }
 
 .mission-skill-item .s-row-desc {
@@ -617,7 +619,8 @@ button.mission-skill-item:focus-visible {
 .mission-skill-detail-section > code {
   box-sizing: border-box;
   max-width: 100%;
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-strong);
@@ -630,6 +633,38 @@ button.mission-skill-item:focus-visible {
 .mission-skill-detail-section .mission-skill-path {
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
+}
+
+.mission-skill-directories-disclosure {
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+
+.mission-skill-directories-disclosure > .oc-disclosure__trigger {
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.mission-skill-directories-disclosure > .oc-disclosure__content {
+  display: grid;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.mission-skill-directories-disclosure .s-row-desc {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.config-tab-panel[data-config-panel="memory"] .s-group-body[data-content-inset="true"] {
+  padding-block: var(--ui-gap-lg);
+  box-shadow: var(--shadow-canvas);
 }
 
 /* ── MemoryPanel.tsx (Knowledge tab) ─────────────────────── */

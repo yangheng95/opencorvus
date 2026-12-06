@@ -1532,7 +1532,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                               <Button
                                 type="button"
                                 class="automation-list-delete"
-                                variant="ghost"
+                                variant="outline"
                                 size="mini"
                                 tone="danger"
                                 title={deletionLabel(automation())}
@@ -1612,7 +1612,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           ref={detailBackButton}
                           type="button"
                           class="automation-back"
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
                           tone="neutral"
                           disabled={Boolean(busyAction()) || checkingStatus()}
@@ -1839,7 +1839,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                           {(session) => (
                                             <Button
                                               type="button"
-                                              variant="ghost"
+                                              variant="outline"
                                               size="mini"
                                               tone="neutral"
                                               data-ui="automation-open-session"
@@ -1877,7 +1877,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                 <Button
                   type="button"
                   class="automation-back"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   tone="neutral"
                   disabled={Boolean(busyAction())}

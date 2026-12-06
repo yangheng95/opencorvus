@@ -510,7 +510,7 @@ export default function MissionSkillPanel() {
                 <Button
                   class="s-detail-back"
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   tone="neutral"
                   onClick={returnToCatalog}
@@ -565,7 +565,7 @@ export default function MissionSkillPanel() {
                             <code class="mission-skill-path">{location()}</code>
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               tone="neutral"
                               data-ui="mission-skill-open-source"
@@ -589,8 +589,8 @@ export default function MissionSkillPanel() {
 
       <Show when={!detailOpen() ? scopedCatalog() : null}>
         {(current) => (
-          <Disclosure.Root>
-            <Disclosure.Trigger>{t("mission_skill.directories_title")}</Disclosure.Trigger>
+          <Disclosure.Root class="mission-skill-directories-disclosure">
+            <Disclosure.Trigger indicatorPosition="end">{t("mission_skill.directories_title")}</Disclosure.Trigger>
             <Disclosure.Content>
               <p class="mission-skill-boundary-copy">{t("mission_skill.directories_intro")}</p>
               <SettingsSurface>
@@ -600,7 +600,7 @@ export default function MissionSkillPanel() {
                   actions={
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-project-root"
@@ -618,7 +618,7 @@ export default function MissionSkillPanel() {
                   actions={
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-global-root"

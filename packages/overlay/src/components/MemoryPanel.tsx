@@ -587,7 +587,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                     </Button>
                     <ArmedConfirmButton
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="icon"
                       tone="danger"
                       data-chrome="icon-action"
