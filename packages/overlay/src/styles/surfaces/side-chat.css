@@ -86,12 +86,13 @@
 .side-chat-panel__empty-icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
   border-radius: var(--oc-radius-large);
-  color: var(--text-soft);
-  background: var(--surface-inset);
-  border: 1px solid var(--border);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  box-shadow: var(--shadow-canvas);
 }
 .side-chat-panel__empty strong {
   font-size: var(--ui-font-emphasis);
@@ -129,9 +130,13 @@
   position: relative;
   margin: var(--ui-gap-lg);
   padding: var(--ui-gap-lg);
-  border: 1px solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-composer);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-base) var(--ui-timing-spring);
 }
 .side-chat-scroll-bottom {
   position: absolute;
@@ -147,7 +152,10 @@
   min-height: 72px;
 }
 .side-chat-composer:focus-within {
-  border-color: var(--border-hover);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  box-shadow:
+    0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent) 14%, transparent),
+    var(--shadow-composer);
 }
 .side-chat-composer .quotation-chip {
   margin-bottom: var(--ui-gap-md);

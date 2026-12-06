@@ -1406,19 +1406,28 @@ export default function ProvidersPanel() {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <div class="provider-row-title-line">
-                            <strong class="provider-row-title">{row().name}</strong>
-                            <span class="provider-row-id">{providerID}</span>
-                          </div>
-                          <div class="provider-row-meta">
-                            <span>
-                              {t("provider.label.api")}: {row().provider.api}
-                            </span>
-                            <Show when={row().envText}>
+                          <span
+                            class="provider-row-mark"
+                            data-tone={providerStatusTone(row().status?.tone)}
+                            aria-hidden="true"
+                          >
+                            {(row().name || providerID).slice(0, 1).toUpperCase()}
+                          </span>
+                          <div class="provider-row-copy">
+                            <div class="provider-row-title-line">
+                              <strong class="provider-row-title">{row().name}</strong>
+                              <span class="provider-row-id">{providerID}</span>
+                            </div>
+                            <div class="provider-row-meta">
                               <span>
-                                {t("provider.label.env")}: {row().envText}
+                                {t("provider.label.api")}: {row().provider.api}
                               </span>
-                            </Show>
+                              <Show when={row().envText}>
+                                <span>
+                                  {t("provider.label.env")}: {row().envText}
+                                </span>
+                              </Show>
+                            </div>
                           </div>
                         </div>
                         <div class="provider-row-summary">
@@ -1658,7 +1667,7 @@ export default function ProvidersPanel() {
                 type="button"
                 variant="solid"
                 size="md"
-                tone="neutral"
+                tone="accent"
                 onClick={handleSave}
                 disabled={saving() || !formProviderId() || !formApiValidation().ok}
               >
@@ -1685,9 +1694,18 @@ export default function ProvidersPanel() {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <div class="provider-row-title-line">
-                            <strong class="provider-row-title">{provider().name}</strong>
-                            <span class="provider-row-id">{providerID}</span>
+                          <span
+                            class="provider-row-mark"
+                            data-tone={providerStatusTone(provider().status?.tone)}
+                            aria-hidden="true"
+                          >
+                            {(provider().name || providerID).slice(0, 1).toUpperCase()}
+                          </span>
+                          <div class="provider-row-copy">
+                            <div class="provider-row-title-line">
+                              <strong class="provider-row-title">{provider().name}</strong>
+                              <span class="provider-row-id">{providerID}</span>
+                            </div>
                           </div>
                         </div>
                         <div class="provider-row-summary">

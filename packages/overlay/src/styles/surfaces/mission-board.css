@@ -139,9 +139,46 @@ body {
   text-align: center;
 }
 
+.mission-board__empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  width: min(100%, calc(420px * var(--ui-scale)));
+  padding: var(--ui-gap-3xl) var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-composer);
+}
+
+.mission-board__empty-mark {
+  display: grid;
+  place-items: center;
+  width: calc(48px * var(--ui-scale));
+  height: calc(48px * var(--ui-scale));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  color: var(--accent);
+  box-shadow: var(--shadow-canvas);
+}
+
 .mission-board__state strong {
   color: var(--text-strong);
+  font-size: var(--ui-font-emphasis);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.mission-board__empty-card > span {
+  max-width: calc(320px * var(--ui-scale));
+  color: var(--text-soft);
   font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+}
+
+.mission-board__empty-card > .oc-button {
+  margin-top: var(--ui-gap-xs);
 }
 
 .mission-board__state .oc-icon-loading,
@@ -231,11 +268,12 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
-  gap: var(--ui-gap-lg);
+  gap: var(--ui-gap-md);
   overflow-y: auto;
   padding: var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
-  background: color-mix(in srgb, var(--surface-inset) 38%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--surface-inset) 56%, transparent);
 }
 
 .mission-board-lane__empty {
@@ -252,18 +290,26 @@ body {
   flex-direction: column;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
-  background: var(--surface-strong);
-  box-shadow: none;
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow:
+    inset 0 calc(2px * var(--ui-scale)) 0 0 color-mix(in srgb, var(--mission-board-lane-accent) 72%, transparent),
+    var(--shadow-canvas);
   transition:
-    border-color var(--ui-duration-fast) ease,
-    background var(--ui-duration-fast) ease;
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-base) var(--ui-timing-spring),
+    transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
 
 .mission-board-card:hover,
 .mission-board-card:focus-within {
-  border-color: var(--border-hover);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-hover));
   background: var(--surface-hover);
+  box-shadow:
+    inset 0 calc(2px * var(--ui-scale)) 0 0 var(--mission-board-lane-accent),
+    var(--shadow-composer);
+  transform: translateY(-1px);
 }
 
 .mission-board-card[data-deleting="true"] {

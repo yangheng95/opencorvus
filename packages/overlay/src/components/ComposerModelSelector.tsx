@@ -335,10 +335,15 @@ export function ComposerModelSelector() {
   const groups = createMemo(mirrorProviderGroups)
   const modelLabel = createMemo(() => {
     const selected = selectedModel()
-    if (!selected) return t(boardStore.selectedSource ? "model_selector.model_choose" : "model_selector.model_inherit")
-    const provider = splitModelID(selected).provider
-    const option = groups().find((group) => group.providerID === provider)?.models.find((option) => option.id === selected)
-    return option?.displayModelID ?? option?.label ?? selected
+    const configuredDefault =
+      !selected && !boardStore.selectedSource && typeof appStore.config?.model === "string"
+        ? appStore.config.model.trim()
+        : ""
+    const effective = selected || configuredDefault
+    if (!effective) return t(boardStore.selectedSource ? "model_selector.model_choose" : "model_selector.model_inherit")
+    const provider = splitModelID(effective).provider
+    const option = groups().find((group) => group.providerID === provider)?.models.find((option) => option.id === effective)
+    return option?.displayModelID ?? option?.label ?? effective
   })
   const accountUsage = createProviderAccountUsageState(selectedModel, taskID)
   const catalogIssue = createMemo(() => appStore.providerLoadIssues.find((issue) => issue.resource === "catalog"))

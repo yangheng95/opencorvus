@@ -21,10 +21,10 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-gap-sm) var(--ui-gap-md);
-  padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-soft);
-  background: color-mix(in srgb, var(--surface-inset) 90%, transparent);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-muted) 14%, transparent);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--surface-inset) 76%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 78%, transparent);
   box-shadow: none;
   font-size: var(--ui-font-body);
 }
@@ -149,9 +149,9 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-muted) 14%, transparent);
-  border-radius: var(--oc-radius-soft);
-  background: color-mix(in srgb, var(--surface-inset) 88%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--surface-inset) 82%, var(--surface));
   color: var(--text);
   font-family: var(--font);
   font-size: var(--ui-font-code);
@@ -3367,25 +3367,35 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"] {
   --oc-button-height: var(--transcript-activity-row-height);
-  --oc-button-padding-x: 0;
+  --oc-button-padding-x: var(--ui-gap-sm);
   --oc-button-padding-y: 0;
   --oc-button-gap: var(--ui-gap-sm);
+  --oc-button-bg: transparent;
   --oc-button-color: var(--transcript-tool-foreground);
 
   align-self: flex-start;
   width: auto;
   max-width: 100%;
   min-width: 0;
+  margin-inline-start: calc(-1 * var(--ui-gap-sm));
+  border-radius: var(--oc-radius-soft);
   justify-content: flex-start;
   text-align: left;
-  font-size: var(--ui-font-caption);
+  font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
-  transition: color var(--ui-duration-base) var(--ui-timing-standard);
+  transition:
+    color var(--ui-duration-base) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:hover,
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible {
-  --oc-button-color: var(--transcript-tool-foreground-hover);
+  --oc-button-bg: var(--subtle-1);
+  --oc-button-color: var(--text-strong);
+}
+
+.msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-icon {
+  color: var(--accent);
 }
 
 .msg-transcript-disclosure__marker {
@@ -3512,8 +3522,9 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-lg);
   min-width: 0;
   margin-block: var(--ui-gap-sm) var(--ui-gap-md);
+  margin-inline-start: var(--ui-gap-xs);
   padding-inline-start: var(--ui-gap-lg);
-  border-inline-start: var(--oc-border-width) solid var(--divider-soft);
+  border-inline-start: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 26%, var(--border));
 }
 
 .msg-work-details__event {

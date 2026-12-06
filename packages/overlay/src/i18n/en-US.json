@@ -1579,7 +1579,7 @@
   "model_selector.catalog_reading_retained": "Reading the model list. Showing the last loaded models.",
   "model_selector.catalog_retry": "Retry reading models",
   "model_selector.model_choose": "Choose model",
-  "model_selector.model_inherit": "Inherit configuration",
+  "model_selector.model_inherit": "Default model",
   "model_selector.search_placeholder": "Search model or provider names",
   "model_selector.search_keyboard_hint": "↑ ↓ Enter results · Enter Select model",
   "model_selector.no_matches": "No matching models",

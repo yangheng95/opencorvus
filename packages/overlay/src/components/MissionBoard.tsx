@@ -771,37 +771,41 @@ export function MissionBoard(props: MissionBoardProps) {
           when={visibleMissions().length > 0}
           fallback={
             <div class="mission-board__state">
-              <Icon name="tasks" size="large" />
-              <Show
-                when={missionBoardStore.records.length > 0 && filtersActive()}
-                fallback={
-                  <>
-                    <strong>{t("mission_board.empty_true")}</strong>
-                    <span>{t("mission_board.empty_true_description")}</span>
-                    <Button
-                      type="button"
-                      variant="solid"
-                      size="md"
-                      tone="accent"
-                      onClick={(event) => openCreateDialog(event.currentTarget)}
-                    >
-                      <Icon name="plus" size="compact" />
-                      {t("mission_board.create.action")}
-                    </Button>
-                  </>
-                }
-              >
-                <strong>{t("mission_board.empty_filtered")}</strong>
-                <span>
-                  {t("mission_board.empty_filtered_description", {
-                    search: search().trim() || t("mission_board.filter_none"),
-                    project: selectedProject()?.label ?? t("mission_board.all_projects"),
-                  })}
-                </span>
-                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={resetFilters}>
-                  {t("mission_board.reset_filters")}
-                </Button>
-              </Show>
+              <div class="mission-board__empty-card">
+                <div class="mission-board__empty-mark" aria-hidden="true">
+                  <Icon name="tasks" size="large" />
+                </div>
+                <Show
+                  when={missionBoardStore.records.length > 0 && filtersActive()}
+                  fallback={
+                    <>
+                      <strong>{t("mission_board.empty_true")}</strong>
+                      <span>{t("mission_board.empty_true_description")}</span>
+                      <Button
+                        type="button"
+                        variant="solid"
+                        size="md"
+                        tone="accent"
+                        onClick={(event) => openCreateDialog(event.currentTarget)}
+                      >
+                        <Icon name="plus" size="compact" />
+                        {t("mission_board.create.action")}
+                      </Button>
+                    </>
+                  }
+                >
+                  <strong>{t("mission_board.empty_filtered")}</strong>
+                  <span>
+                    {t("mission_board.empty_filtered_description", {
+                      search: search().trim() || t("mission_board.filter_none"),
+                      project: selectedProject()?.label ?? t("mission_board.all_projects"),
+                    })}
+                  </span>
+                  <Button type="button" variant="outline" size="sm" tone="neutral" onClick={resetFilters}>
+                    {t("mission_board.reset_filters")}
+                  </Button>
+                </Show>
+              </div>
             </div>
           }
         >

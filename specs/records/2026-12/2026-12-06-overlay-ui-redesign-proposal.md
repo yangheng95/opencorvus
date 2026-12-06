@@ -345,3 +345,38 @@
    - 为 Usage 增加多周期趋势柱状/折线微图与空状态插画/引导；
    - 将 Squad Market、Installed Squads、Scheduled Tasks 从 Settings 冗长列表中进一步解耦或分组折叠，使 Settings 左侧菜单回归精炼的 10–12 项核心配置。
 
+---
+
+## 八、Phase 2 持续优化实施记录与下一步建议
+
+### 8.1 本轮 Phase 2 落地内容
+
+1. **输入框默认模型展示去工程感**：
+   - `packages/overlay/src/components/ComposerModelSelector.tsx`：新建对话且未显式覆盖模型时，优先从 `appStore.config?.model` 解析真实默认模型名称展示；未配置全局默认模型时，在 `en-US.json` / `zh-CN.json` 将生硬的 `Inherit configuration / 继承配置` 优化为更自然的 `Default model / 默认模型`。
+2. **对话流气泡、Markdown 排印与工具调用微时间线精修**：
+   - `packages/overlay/src/styles/surfaces/chat-bubble.css`：用户消息气泡升级为 `18px` 大圆角（与 Hero Composer 呼应）、轻钴蓝浅层洗色与柔和微阴影，运行态头像环升级为 Cobalt 主色，拉宽轮次垂直呼吸节奏。
+   - `packages/overlay/src/styles/surfaces/markdown.css`：建立 `h1`（`22px`）/ `h2`（`15px`）/ `h3`（`14px`）清晰标题阶梯；代码块升级 `12px` 圆角、独立浅底工具栏与宽松内边距；表格正文从 `11px` 提升至 `13px` 并圆角收框；引用块增加轻钴蓝底色洗层。
+   - `packages/overlay/src/styles/surfaces/messages.css`：工具调用展开触发行改为轻胶囊悬停交互（运行态图标 Cobalt 高亮），展开主体左侧时间线升级为 `2px` 钴蓝柔和引导线，工具卡片与载荷框统一升级为 `12px` 轻柔圆角表面。
+3. **右侧 Dock、Side Chat、Mission Board、Squad Market 与 Providers 视觉统一**：
+   - `packages/overlay/src/styles/surfaces/{side-chat,inspector}.css`：Side Chat 输入框与空态图标对齐 Hero Composer 圆角与钴蓝聚焦环；右侧面板分割线与预览证据卡片统一柔和层级。
+   - `packages/overlay/src/components/MissionBoard.tsx` & `mission-board.css`：空状态重构为居中浮起工作室卡片 + 钴蓝图标方标；5 泳道增加柔和圆角表面分区，任务卡片升级 `12px` 圆角、顶部泳道状态色条与悬停微抬升。
+   - `packages/overlay/src/components/settings/ExpertSquadMarketPanel.tsx` & `settings.css`：将顶部 Squad Market 入口升级为带钴蓝渐变洗色、品牌图标方标与目录计数胶囊的旗舰发现横幅卡，明确主次层级。
+   - `packages/overlay/src/components/settings/ProvidersPanel.tsx` & `settings.css`：为已配置与 227 家目录服务商行统一加入 `30px` 圆角首字母徽标（已连接服务商自动呈现翡翠绿徽标，一眼区分在线状态），并将新建/编辑表单保存主按钮升级为 Cobalt 钴蓝。
+
+### 8.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（9,937 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（2 套语言、3,590 项完整对齐）
+- `bun run --cwd packages/overlay typecheck` 与 `bun run --cwd packages/overlay build`（含 `check:renderer-surface`）通过
+- 聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/`（最新构建 `main-CZ6TOM72.js`）完成中英双语（`en-US` / `zh-CN`）、浅深多主题实屏截图目视复核，控制台 0 报错。
+
+### 8.3 下一步高价值优化建议（Phase 3 路线）
+
+1. **P0 —— Windows / Web 顶栏去传统菜单栏化**：将 `File Edit View Help` 四个传统桌面菜单项收敛到左上角品牌图标下拉菜单（或 `Alt` 呼出），进一步释放顶部留白并对齐现代桌面 AI 客户端视觉。
+2. **P0 —— 真实长对话与多步任务动态实屏打磨**：在带真实多轮 Markdown、代码高亮、多步工具调用与 Mission Board 5 泳道卡片的运行态会话中继续精调信息密度、流式输出微动效与右侧交付产物预览外框。
+3. **P1 —— Squad Market 应用内卡片画廊与分类筛选**：直接在应用内渲染专家团精选卡片网格（2–3 列、分类胶囊筛选、一键安装状态），不必每次跳出浏览器才能浏览目录。
+4. **P1 —— Providers 已连接卡片网格与常用推荐区**：在搜索框上方把当前已连接的 5 家服务商与热门常用厂商（OpenAI / Anthropic / Google / DeepSeek / Moonshot）以 2–3 列状态卡置顶呈现，减少在 227 家列表中滚动查找。
+5. **P2 —— Usage 趋势图与 Settings 左侧菜单精简**：为 Usage 补充按日/周柱状趋势微图与费用构成条；将 Settings 左侧 18 项菜单进一步按高频/低频收拢分组，降低视觉负担。
+
+

@@ -5,7 +5,7 @@
 
   display: flex;
   width: 100%;
-  margin: var(--ui-gap-md) 0;
+  margin: var(--ui-gap-lg) 0;
   box-sizing: border-box;
   justify-content: flex-start;
 }
@@ -20,8 +20,8 @@
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) {
-  --conversation-card-background: color-mix(in srgb, var(--surface-inset) 78%, transparent);
-  --conversation-card-edge: color-mix(in srgb, var(--text-muted) 10%, transparent);
+  --conversation-card-background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  --conversation-card-edge: color-mix(in srgb, var(--accent) 18%, var(--border));
 }
 
 .chat-bubble-shell {
@@ -75,11 +75,11 @@
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .chat-bubble {
   overflow: hidden;
-  padding: var(--ui-gap-lg);
+  padding: var(--ui-gap-md) var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--conversation-card-edge);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-xl);
   background: var(--conversation-card-background);
-  box-shadow: none;
+  box-shadow: var(--shadow-canvas);
 }
 
 .chat-bubble__identity-row {
@@ -219,7 +219,7 @@
 }
 
 .chat-avatar[data-status="running"]::after {
-  border-color: var(--border-hover);
+  border-color: var(--accent);
 }
 
 .chat-avatar__icon {

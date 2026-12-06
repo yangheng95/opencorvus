@@ -253,33 +253,38 @@ export default function ExpertSquadMarketPanel() {
 
       <SettingsGroup>
         <SettingsSurface class="expert-squad-market-entry" data-ui="expert-squad-market-entry">
-          <div class="expert-squad-market-entry-copy">
-            <p>{t("expert_squad.market_intro")}</p>
-            <div class="expert-squad-market-facts">
-              <Show when={marketFailure()} fallback={<span role="status">{marketCountText()}</span>}>
-                {(failure) => (
-                  <Feedback
-                    ref={marketCountFeedback}
-                    tone="error"
-                    details={formatErrorDetails(failure().cause)}
-                    actions={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        tone="neutral"
-                        aria-disabled={marketRead.loading || undefined}
-                        aria-busy={marketRead.loading || undefined}
-                        onClick={() => { if (!marketRead.loading) void retryMarketRead() }}
-                      >
-                        {t(marketRead.loading ? "common.retrying" : "common.retry")}
-                      </Button>
-                    }
-                  >
-                    {t("expert_squad.market_count_failed")}
-                  </Feedback>
-                )}
-              </Show>
+          <div class="expert-squad-market-entry-header">
+            <div class="expert-squad-market-entry-mark" aria-hidden="true">
+              <Icon name="expert-squad" size="large" />
+            </div>
+            <div class="expert-squad-market-entry-copy">
+              <p>{t("expert_squad.market_intro")}</p>
+              <div class="expert-squad-market-facts">
+                <Show when={marketFailure()} fallback={<span role="status">{marketCountText()}</span>}>
+                  {(failure) => (
+                    <Feedback
+                      ref={marketCountFeedback}
+                      tone="error"
+                      details={formatErrorDetails(failure().cause)}
+                      actions={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          aria-disabled={marketRead.loading || undefined}
+                          aria-busy={marketRead.loading || undefined}
+                          onClick={() => { if (!marketRead.loading) void retryMarketRead() }}
+                        >
+                          {t(marketRead.loading ? "common.retrying" : "common.retry")}
+                        </Button>
+                      }
+                    >
+                      {t("expert_squad.market_count_failed")}
+                    </Feedback>
+                  )}
+                </Show>
+              </div>
             </div>
           </div>
           <div class="expert-squad-market-entry-actions">

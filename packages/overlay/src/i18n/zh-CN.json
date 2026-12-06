@@ -1579,7 +1579,7 @@
   "model_selector.catalog_reading_retained": "正在读取模型列表。当前显示上次读取的模型。",
   "model_selector.catalog_retry": "重试读取模型列表",
   "model_selector.model_choose": "选择模型",
-  "model_selector.model_inherit": "继承配置",
+  "model_selector.model_inherit": "默认模型",
   "model_selector.search_placeholder": "搜索模型或服务商名称",
   "model_selector.search_keyboard_hint": "↑ ↓ 进入结果 · 回车选择模型",
   "model_selector.no_matches": "没有匹配的模型",
