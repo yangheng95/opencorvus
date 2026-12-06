@@ -2612,3 +2612,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [可编辑中文盘点交接单与完整同源预览证据](2026-12-06-work-docx-handoff/README.md)
 
 - [交付 PDF 返回阅读的页码、缩放与旋转证据](2026-12-06-pdf-reading-return/README.md)
+
+- [真实 Excel 盘点汇总、原生公式与同源预览证据](2026-12-06-work-xlsx-delivery/README.md)

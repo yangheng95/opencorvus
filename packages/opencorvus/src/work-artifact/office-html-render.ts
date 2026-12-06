@@ -67,7 +67,10 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
         '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
         // Interactive sticky headers paint relative to the capture viewport.
         // Whole-sheet review and PDF pages retain their ordinary grid positions.
-        '.sheet-content .col-header, .sheet-content .row-header { position:static !important; }' });
+        '.sheet-content .col-header, .sheet-content .row-header { position:static !important; }' +
+        // Interactive worksheet navigation can cover a full-sheet capture after
+        // it scrolls into view. Static review keeps the real caption instead.
+        '.sheet-tabs { display:none !important; }' });
       // Visible captions and content-sized rows move the review grid. Bind each
       // native chart's origin to its actual source cell after that reflow while
       // retaining the source drawing dimensions and the native SVG itself.
@@ -220,7 +223,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@4' : input.format === 'xlsx' ? '; xlsx-layout@5' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@4' : input.format === 'xlsx' ? '; xlsx-layout@6' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

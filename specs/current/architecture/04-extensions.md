@@ -884,9 +884,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   可见caption/审阅行高重排后，XLSX原生图表按HTML已有data-from-row/col绑定实际源格起点，
   保留原生HTML绘图尺寸和原SVG；工作表外框覆盖表格及所有图表，不以旧绝对偏移后备。
   缺少原生锚点或实际格返回明确渲染错误。静态审阅与PDF的原生行列标题保持普通网格位置，
-  不沿用交互视口的sticky定位，避免截图滚动改变标题层/合并边框的绘制。每张表的真实caption
+  不沿用交互视口的sticky定位，避免截图滚动改变标题层/合并边框的绘制。XLSX静态审阅同时移除
+  HTML交互式工作表导航条，避免其底部sticky层在整表截图时遮住末行；表名仍由真实caption呈现。
+  每张表的真实caption
   保留原内容/样式并包含一级标题，同一浏览器PDF导出启用tagged和outline，产生按原工作表顺序
-  命名并定位到各表的原生目录；阅读器沿既有PDF目录/目标路径导航。XLSX收据追加xlsx-layout@5，
+  命名并定位到各表的原生目录；阅读器沿既有PDF目录/目标路径导航。XLSX收据追加xlsx-layout@6，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，
