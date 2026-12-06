@@ -2348,6 +2348,36 @@ button.msg-source-chip .msg-source-chip__filename {
   max-width: none;
 }
 
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-artifact-media:has(.md-video) {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--ui-gap-md);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-video-wrap {
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-video {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  object-fit: contain;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-video-wrap > .msg-file-download {
+  justify-self: start;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-artifact-media:has(.md-video) > .msg-artifact-media__caption {
+  margin: 0;
+}
+
 .msg-artifact-media__caption {
   margin: var(--ui-gap-md) 0 0;
   color: var(--text-soft);

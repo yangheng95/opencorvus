@@ -893,7 +893,10 @@ labels can be read at width, with the original header actions still visible.
 Inline media cards keep their compact overview. An expanded Media audio player
 uses the available body width to lengthen its native seeking track. The same
 audio element owns playback, pause and position through workspace open/close
-and resizing; video retains its current presentation contract.
+and resizing. Expanded Media video uses the available body height while keeping
+its original aspect ratio. Filename, native player controls, original download
+and caption share that body layout; the compact 420px video limit applies inline.
+Workspace open/close and resizing retain the same native video element and position.
 
 Image preview requests the canonical `image-display` representation through a
 shared URL helper, including when message MIME is absent. FilePart, the image
