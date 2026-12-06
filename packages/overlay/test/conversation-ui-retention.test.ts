@@ -1,9 +1,21 @@
 import { expect, test } from "bun:test"
+import { EditorSelection } from "@codemirror/state"
+import { EditorView } from "@codemirror/view"
 import * as ui from "../src/store/conversation-ui"
 
 const authority = { revision: 701 }
 const conversation = () => ui.conversationUiStore.conversations[ui.conversationUiStore.activeKey]!
 const owners = [
+  {
+    name: "diff", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactDiffPosition(id, {
+      original: { selection: EditorSelection.single(n), scroll: EditorView.scrollIntoView(n) },
+      modified: { selection: EditorSelection.single(n + 1), scroll: EditorView.scrollIntoView(n + 1) },
+      lineWrapping: true, scroll: { top: n, left: 0 }, expanded: { original: [n], modified: [n + 1] },
+    }, authority),
+    read: (id: string) => ui.artifactDiffPosition(id, authority),
+    record: () => ui.conversationUiStore.artifactDiffPositions,
+  },
   {
     name: "table", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactTableDisplayState(id, { query: `row-${n}`, tablePageIndex: n }, authority),

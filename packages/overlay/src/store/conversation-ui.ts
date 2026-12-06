@@ -33,6 +33,13 @@ export type TimelineReadingPosition = {
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type NotebookReadingPosition = { left: number; top: number }
+export type DiffReadingPosition = {
+  original: Pick<CodeEditorReadingPosition, "selection" | "scroll">
+  modified: Pick<CodeEditorReadingPosition, "selection" | "scroll">
+  lineWrapping: boolean
+  scroll: { left: number; top: number }
+  expanded: Record<"original" | "modified", number[]>
+}
 export type ArtifactPdfView = { page: number; zoomIntent: number | "page"; rotation: number }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {
@@ -92,6 +99,7 @@ const [store, setStore] = createStore({
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
   artifactNotebookPositions: {} as Record<string, NotebookReadingPosition>,
+  artifactDiffPositions: {} as Record<string, DiffReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactVegaPositions: {} as Record<string, VegaReadingPosition>,
@@ -157,6 +165,15 @@ export function artifactCodeReadingPosition(id: string, authority: ApiAuthority)
 export function setArtifactCodeReadingPosition(id: string, position: CodeEditorReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactCodeReaders", remember(key, { ...store.artifactCodeReaders[key], position }))
+}
+
+/** Merge's two native editors and their shared scroll owner retire together. */
+export function artifactDiffPosition(id: string, authority: ApiAuthority): DiffReadingPosition | undefined {
+  return store.artifactDiffPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactDiffPosition(id: string, position: DiffReadingPosition, authority: ApiAuthority): void {
+  setStore("artifactDiffPositions", remember(JSON.stringify([authority.revision, id]), position))
 }
 
 /** A retired spreadsheet retains its complete workbook until its reader returns. */

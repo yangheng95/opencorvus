@@ -1,11 +1,15 @@
-import { MergeView } from "@codemirror/merge"
+import { MergeView, uncollapseUnchanged } from "@codemirror/merge"
 import { openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
-import { Compartment } from "@codemirror/state"
+import { Compartment, type ChangeDesc } from "@codemirror/state"
+import { EditorView } from "@codemirror/view"
 import { basicSetup } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { codeEditorSearchMemory } from "../../services/code-editor-search"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { diffExpansionPositions, diffReadingChanges } from "../../services/diff-reading"
+import { artifactDiffPosition, setArtifactDiffPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { captureApiAuthority } from "../../services/api"
+import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 import { t } from "../../utils/i18n"
 import { editorLanguage } from "../ui/code-editor-language"
 import { overlayCodeEditorExtensions } from "../ui/code-editor-theme"
@@ -20,9 +24,26 @@ import { artifactCodeFilename } from "./CodeArtifact"
 type DiffPayload = Extract<InteractiveArtifactPayload, { renderer: "diff@1" }>
 
 export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) {
+  const owner = { id: props.stateKey, authority: captureApiAuthority() }
+  const initialPosition = artifactDiffPosition(owner.id, owner.authority)
   let host: HTMLDivElement | undefined
   let merge: MergeView | undefined
-  const wrapping = createCodeEditorWrapping(() => merge ? [merge.a, merge.b] : [])
+  let changes: ChangeDesc | undefined
+  let restoring = !!initialPosition
+  let rootPosition = initialPosition?.scroll ?? { left: 0, top: 0 }
+  let restore: ReturnType<typeof createAnimationFrameScheduler> | undefined
+  let observer: ResizeObserver | undefined
+  const expanded = {
+    original: new Set(initialPosition?.expanded.original),
+    modified: new Set(initialPosition?.expanded.modified),
+  }
+  const takeOver = () => {
+    restoring = false
+    observer?.disconnect()
+    restore?.cancel()
+  }
+  const nativeWrapping = createCodeEditorWrapping(() => merge ? [merge.a, merge.b] : [], initialPosition?.lineWrapping)
+  const wrapping = { ...nativeWrapping, toggle: () => { takeOver(); nativeWrapping.toggle() } }
   const localeExtension = createCodeEditorLocale(() => merge ? [merge.a, merge.b] : [])
   const languageCompartment = new Compartment()
   const originalContent = new Compartment()
@@ -37,12 +58,22 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       },
     })
   })
+  const retainExpansion = (side: "original" | "modified") => EditorView.updateListener.of((update) => {
+    for (const transaction of update.transactions)
+      for (const effect of transaction.effects)
+        if (effect.is(uncollapseUnchanged) && changes) {
+          const positions = diffExpansionPositions(changes, side, effect.value)
+          expanded.original.add(positions.original)
+          expanded.modified.add(positions.modified)
+        }
+  })
   const editorLabel = (side: "original" | "modified") => {
     const kind = t(`artifact.diff.${side}`)
     const authored = side === "original" ? props.payload.originalLabel : props.payload.modifiedLabel
     return authored ? `${kind}: ${authored}` : kind
   }
   const find = (side: "original" | "modified") => {
+    takeOver()
     const editor = side === "original" ? merge?.a : merge?.b
     if (editor) openSearchPanel(editor)
   }
@@ -79,18 +110,64 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       parent: host,
       a: {
         doc: props.payload.original,
-        extensions: [...extensions, originalSearch.extensions, retainSearch("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
+        selection: initialPosition?.original.selection,
+        extensions: [...extensions, originalSearch.extensions, retainSearch("original"), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
       },
       b: {
         doc: props.payload.modified,
-        extensions: [...extensions, modifiedSearch.extensions, retainSearch("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
+        selection: initialPosition?.modified.selection,
+        extensions: [...extensions, modifiedSearch.extensions, retainSearch("modified"), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
       },
       highlightChanges: true,
       gutter: true,
       collapseUnchanged: { margin: 3, minSize: 6 },
     })
+    changes = diffReadingChanges(merge.a.state.doc, merge.b.state.doc, merge.chunks)
     if (retained?.original) merge.a.dispatch({ effects: setSearchQuery.of(new SearchQuery(retained.original)) })
     if (retained?.modified) merge.b.dispatch({ effects: setSearchQuery.of(new SearchQuery(retained.modified)) })
+    const current = merge
+    if (initialPosition) {
+      for (const side of ["original", "modified"] as const) {
+        const editor = side === "original" ? current.a : current.b
+        editor.dispatch({
+          effects: [initialPosition[side].scroll, ...initialPosition.expanded[side].map((at) => uncollapseUnchanged.of(at))],
+        })
+      }
+    }
+    const lifetime = new AbortController()
+    const saveRootPosition = () => {
+      if (restoring || !current.dom.isConnected || !current.dom.clientWidth || !current.dom.clientHeight) return
+      rootPosition = { left: current.dom.scrollLeft, top: current.dom.scrollTop }
+    }
+    restore = createAnimationFrameScheduler(() => {
+      if (!restoring || !initialPosition || !current.dom.isConnected || !current.dom.clientWidth || !current.dom.clientHeight) return
+      current.dom.scrollLeft = initialPosition.scroll.left
+      current.dom.scrollTop = initialPosition.scroll.top
+    })
+    observer = new ResizeObserver(restore.schedule)
+    if (initialPosition) {
+      for (const element of [current.dom, current.a.dom, current.b.dom]) observer.observe(element)
+      restore.schedule()
+    }
+    current.dom.addEventListener("scroll", saveRootPosition, { signal: lifetime.signal })
+    for (const name of ["pointerdown", "wheel", "keydown"] as const)
+      current.dom.addEventListener(name, takeOver, { capture: true, passive: true, signal: lifetime.signal })
+    onCleanup(() => {
+      // Keep the last live root position when removing the reader collapses its layout.
+      saveRootPosition()
+      setArtifactDiffPosition(owner.id, {
+        original: { selection: current.a.state.selection, scroll: current.a.scrollSnapshot() },
+        modified: { selection: current.b.state.selection, scroll: current.b.scrollSnapshot() },
+        lineWrapping: wrapping.enabled(),
+        scroll: rootPosition,
+        expanded: { original: [...expanded.original], modified: [...expanded.modified] },
+      }, owner.authority)
+      lifetime.abort()
+      observer?.disconnect()
+      restore?.cancel()
+      current.destroy()
+      merge = undefined
+    })
     loadLanguage()
   })
 
@@ -100,11 +177,6 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     if (!merge) return
     merge.a.dispatch({ effects: originalContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: original })) })
     merge.b.dispatch({ effects: modifiedContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: modified })) })
-  })
-
-  onCleanup(() => {
-    merge?.destroy()
-    merge = undefined
   })
 
   return (

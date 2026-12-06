@@ -1,0 +1,155 @@
+# 双栏 Diff 跨 Work 阅读返回调查
+
+## Recall
+
+用户要求本人持续分批迭代直到明确停止，不用子agent、新聊天、分支或worktree；模型请求已不限，允许现有完整auth/models配对、精确openai/gpt-6.1-sol、全部流式。先读代码/历史，真实现象与根因影响分析落spec后才改产品；UI只本人真实CUA交互/原截图，禁止UI自动化/源码文案/DOM/组件/像素断言。非UI聚焦正向真实合同，无效源码摘要不作验收。凭据不进prompt/log/spec/提交，不合成消息/host流程gate。调度/队列/恢复/并发/终态异常立即横查全部共享生产入口/轮次/正常终态/重启重试/多项目，不能局部降级。
+
+前批ba03837fafa2972884a7f041147a7f8973b5c3bf已完整推送项目首页Table控件修复：无会话时旧conversation setter丢弃query/sort/page，真实首页同ZIP成员001仍2/2而Work为1/2。唯一Table owner移到既有同store的authority+真实reader identity/200项remember；旧Table状态专用字段和三过期合同删除，五现纯reader合同/retention接入，不改workspace/Provider/行模型。六产品/测试/架构文件，12提交文件217新增64删除；164成员ZIP3060409原字节/1857201ZIP字节，29原图本人看、九真实下载全bytes保持，104行实际三页/末页重开/筛选回第一页/全104降序导出、中英深浅和自然publication跨Work均过。29纯store项89断言、24真实ZIP数据项91断言、正式SDK/Node/完整overlay类型/最终docs与所有push hooks通过，无UI自动化。
+
+前批基线原36775/P6824/57039→06f19d正常0，observer9544/P33812→fa6919正常0，20精确Sol HTTP200/EOF、18 durable done，2+18完整消息只冻结一次；92表/106文件32622787字节/2Git/4trace。候选原97171/P6148/65173→cf7324正常0，observer77328/P33016→bf1886正常0，15精确物理=14HTTP200 EOF+1原response前fetch_failed index0（原audit未保留cause，精确传输根因未知），12 durable done，2+12完整消息及92表/97文件304174字节/2Git/4trace只冻结一次。两者health200后正常退休/真实原进程join、成对凭据副本退休/原auth/models完整保持。一个响应前失败如实保留，不能写35 EOF；本批实际35物理、34 EOF、1fetch_failed、30逻辑done。完整原48594→3de906保护旧1136+新增34=1170条唯一完整消息及全部旧新事实、九原生文件通过，不重开或重冻旧源。
+
+前批dbf6f1精确stage/2c242d审查，提交ec96e3实际0为ba03837；fresh fetch普通merge0a0aa9完整pending只有本批。正常push原68308→09368c实际0，5fa4a3独立HEAD/upstream/真实ls-remote同ba03837、0/0、index空、171用户删除/五份脏索引保持/179状态、Git ZIP164完整，delivery-joins.json已保存。自有93/94关、其他14/18/20/26/29/33/38/66/77九页不操作，实际English/System偏好已恢复，既有1280×720无视口覆盖。前批模型原源与candidate全部已停，不重复启动/重冻。
+
+本批scratch C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261207-diff-reading-return。保存开始git status及五原索引，保留171删除、.bun/、.module-topology-BruZob/、packages/opencorvus/bun/。恢复先读本Recall/原进程/已join/冻结/具体剩余命令；当前仅调查，尚无本批输入、服务、模型任务、页面或产品改动。沿用已读benchmark-debug-template和computer-use技能。所有本批修改须范围提交，新鲜fetch普通upstream merge/完整pending审查/正常push原join/独立远端后继续，不做Release/tag/PR/版本发布。
+
+## 实施前资料与真实调查计划
+
+已读唯一DiffArtifact完整构造/语言及包装effect/cleanup：原生MergeView两EditorView只构造原original/modified、原生collapseUnchanged；现diffSearch分别从conversationArtifactDisplayState恢复五字段Query，原生updateListener保存query，cleanup仅destroy。未见退休selection/scrollSnapshot/包装初始值路径，但这只能是线索，不能当已复现缺陷。已读07-panel相关Diff阅读/搜索/公共段折叠合同，以及12-03-diff-patch-handoff、12-04-diff-search-return、12-06-code-reading-return的非Recall相关根因/方案。
+
+历史边界：12-03已有成熟merge补丁使原生显式selection揭示公共折叠段；12-04已真实修复双查询/大小写正则等跨Work返回，明确未保留面板打开/焦点/selection/scroll/wrapping。本批不重复这两个已修问题，不把新阅读意图扩展伪称既有合同回归。12-06共享CodeEditor已用原生EditorSelection+EditorView.scrollSnapshot/EditorViewConfig.scrollTo+lineWrapping，现CodeEditorReadingPosition和同store200项captured authority/canonical code reader primitive可供调查；Wrapping唯一compartment支持initialEnabled，不另写滚动坐标解析器。能否直接用于MergeView及公共折叠范围仍须读锁定公共API/当前源码和真实验证，不先选补丁。
+
+拟制作适度长、可执行的纯标准库合成数量审阅程序，多个独立审阅段/长原行与公共说明，独立事前完整原字段/CLI输出。新真实Work由本人正常/ui Send要求模型读取原程序并在独立输出文件完成明确审阅调整、保留数量语义，真实运行正向核对，出版原文/修改全文的原生Diff并给出可下载补丁，不委派/创建Task或Mission/Git/联网/依赖安装。模型源码与独立期望不混同，不把作者自述当行为输出。输入与目标具体字节在模型前定案，先ast/真实原程序输出固定，再讨论修改。
+
+本人真实展开新Diff，原生Find分别定位中深处/公共折叠段，建立明确可见选择、纵向和横向阅读、关闭自动换行等；仅关重开对照，再真实切到已完成OK会话并返回，查看两侧当前内容/读位/查询/折叠/包装，截图实看。先判真实变化和影响，再补触发/控制与数据根因/旧路径不足/全部定义调用同语义/公开合同/数据/测试/文档交付风险。任何新能力须有唯一owner且不抢焦点，不保存整EditorState/DOM/undo或另一份文档，不做持续回灌或伪会话。
+
+原Diff producer输入经真实schema/生产record/tool结果/Message归属完整核对，original/modified全正文与真实文件一致；原生patch进入真实git apply --check/apply并核对结果全文和实际业务程序正向输出。UI只原生页面与原图，纯状态/原生不可变值合同仅补充；不新增UI测试。服务用正常recovered开发/ui，不另起Vite；现正式候选Node build原36139→2c1e15及当前ba03837前端源码若完整资格相符可复用，否则新正式Node/SDK构建后再服务。成对授权预检分别可用/投影/实际精确模型、所有stream、预算null。
+
+结束关自有页并还原实际偏好，观察/业务正常stop原join/health/drain与成对副本退役，新增全消息/全表全文件/Git/trace只各冻一次，旧1170及新增完整原事实保护；索引/安全证据、必要聚焦正向检查和当前docs，范围提交/同步/正常push后自主下一批。当前未宣称本批Diff问题成立或页面通过。
+
+## 已定案输入与构建资格
+
+18d063实际开始HEAD ba03837/179原状态，保存status与五原索引、只追加两自有索引链接。b44c4c实际0：事前合成before/handover_trace.py18976字节/217行、24独立review_step_XX函数、长原备注和35行公共归档注释；ast完整解析且真实Python原程序退出0，全部24记录step/status=received/quantity=-11..12/note顺序逐字段与独立固定对象相同，总12/received24。新期望reviewed24及全部原数量备注只在scratch oracle，不复制给模型。
+
+请求要求保留独立函数/原数量/备注/顺序，另存after/handover_trace.py，把24入口status与主status_counts改为reviewed；实际运行两程序、正向核对、原生Diff完整原文/改文与可下载补丁，两侧逻辑文件名为真实共有basename handover_trace.py。该合成业务输入不是产品代码改动，不让模型选择或修复UI，也不要求它代做桌面验收。
+
+构建复用资格同b44c4c：28fff253→当前ba03837在overlay/util/SDK/plugin/transport-protocol/patches/lock/package完整变化恰为前批已编译五代码/纯测试，逐文件当前实际字节与前批source-tree相符；其他所列scopes无变化。前批候选Node原36139→2c1e15实际0，使用其candidate-ui作本批baseline，不另起Vite。新正常后端/ui启动后仍需逐一验证全部真实HTTP资源完整bytes。尚未启动本批Provider或页面，当前无本批产品修改。
+
+## 真实复现、根因与实施范围（产品修改前）
+
+52231原业务运行P36104/56964正常就绪，成对凭据可用、完整catalog目标已投影、实际预检gpt-6.1-sol流式分别通过。eed624实际全部446 HTTP资源完整bytes通过；36fb9b创建真实Work ses_hPD6Z7NOzditDiR61doD/prj_h0TWdKnIJYcIHynGkZ9c；observer原28615/P13520实际200 listening。自有IAB95/1280×720、无视口override，本人真实Send，01输入/02 Running原图均已看。15实际精确流式HTTP200/EOF、13 durable done、最终stop，完整publication art_g0Vd3jGIs00YW9XE5ePG由生产schema、真实GET记录、tool输入/结果、真实Message归属核对，b9ef78输出原13消息。
+
+独立脚本首次d989c8因Windows Python管道默认编码无法输出原Unicode备注退出1，确认为验收脚本环境漏设PYTHONIOENCODING；修正UTF-8后be8615原/改实际CLI均0、完整24记录各字段/顺序/总12/received24→reviewed24、每版24函数和96组独立输入直接调用全过。非产品修复。首次完整业务检查对label误要求两个纯basename而未允许原请求明确可用“原/改”语义区分；原模型实为“原 · handover_trace.py”/“改 · handover_trace.py”，全original/modified已逐字相等。这是检查器过严，固定为真实两个明确label重跑50d0e1实际0，未修改模型输出或重算期望业务。原18976/改18976字节及217行保持，差异仅25状态替换。原生patch仍须真实下载/实际应用，未先宣称交接完成。
+
+真实可观察现象：03原图完整展开双栏，真实Line wrap pressed。本人取消换行，两侧原生Find分别review_step_20/STEP-20、Enter并Escape，各侧保留独立查询/选择。04真实不换行深处图显示166..218及STEP22..24/主统计；原生公共root scrollTop2337.5、height535/scrollHeight2885，两侧auto-height scroller top0。05仅Close/Expand保持不换行和深处，为实例内对照。06实际另一Reply with OK.页面稳定OK/Idle后返回；07展开回到第40行、root top0/height535/scrollHeight5220、换行pressed=true、DOM选择空。08原生搜索面板仍真实原query review_step_20/改query STEP-20，排除旧搜索条件修复回归。本批八张原图已本人实看，不以DOM读取替代视觉或写自动断言。
+
+直接触发是workspace切源销毁Diff的MergeView，返回创建新实例。控制流根因：DiffArtifact只以conversationArtifactDisplayState保存两侧SearchQuery，初始化createCodeEditorWrapping默认true、a/b只有doc/extensions，cleanup只destroy；没有跨实例选择、换行或公共滚动位置owner。旧12-04合同仅查询，未覆盖阅读状态；共享CodeEditor原生scrollSnapshot明确只恢复本编辑器scrollDOM而不处理parents，不能覆盖实际root .cm-mergeView。实际锁定overlay依赖6.12.2有已交付显式selection解公共折叠补丁；仓库根module的另一6.12.1不是overlay实际解析目标，调查后已纠正路径，以真实overlay import.meta.resolve为准，不改依赖。官方codemirror.net文档本次web无法访问；锁定官方包注释/实现分别DirectMergeConfig.a/b为EditorStateConfig（无scrollTo）、scrollSnapshot只自己、公开uncollapseUnchanged、既有补丁已完整读取。
+
+全仓搜索定义/调用/同语义：唯一DiffArtifact来自InteractiveArtifactPart真实session+artifact规范stateKey，真实original/modified只读；Diff查询两侧唯一现写读已定位，纯diff-search-retention验证真实SearchQuery/state非UI；Code/Notebook读位已用同store captured API authority+规范reader/200项remember；Notebook公共body实时scroll和ResizeObserver/RAF恢复、用户接管及cleanup先后问题已读。Table/PDF/图形及原文导出并非此MergeView实例，保留其合同。原生patch出口artifact-export.ts现createTwoFilesPatch按原作者两个label生成，未改文件命名/源码/导出，需单独完整真实交接。全仓同名diff-change-group是工作区文件证据身份，与本原生artifact阅读不适用。没有调度/队列/重试/终态/并发异常；15物理和13逻辑均正常，故不引入调度修改。无数据库schema/持久格式、Provider配置、协议、LLM提示/工具权限、版本或发布改动，迁移不适用。
+
+计划用既有conversation-ui store增加唯一captured authority+规范Diff reader的有界200项原生阅读记录：两侧原生EditorSelection/scrollSnapshot、一个共享wrapping意图、实际公共root原生left/top；记录公开uncollapseUnchanged真实effects以恢复手动展开公共段，当前两侧选择通过既有显式selection native补丁揭示其折叠。MergeView构造后显式dispatch原生选择/滚动effects（不向a/b虚构scrollTo），公共root实时scroll保存并由既有RAF/ResizeObserver模式在初始native布局稳定时恢复；真实滚轮/指针/按键、Find或wrap操作接管，退休取消observer/listener/RAF，不抢focus、不恢复打开面板、不保留整EditorState/DOM/undo或第二份source。搜索仍唯一现查询owner，阅读新owner不复制查询或publication原文。恢复不能被迟到measure反复覆盖用户输入，跨authority、两侧、不同artifact与200项刷新均用纯store/原生不可变值正向合同验证。
+
+风险/边界：共享root与每侧horizontal不同滚动owner，不以两侧scrollSnapshot代替root；inline/expanded高度和native merge spacers异步变化需要真实复核；通过当前选择展开的公共段依赖原生补丁，不复制折叠算法，也不承诺保存先前所有搜索造成且已离开的折叠历史。任意已手动显式展开段通过真实public effects保持；不额外许诺CodeMirror代码语法折叠、焦点/面板/undo和刷新后的持久化。本批要实际走不换行深处→Work返回、两侧原生继续导航、显式公共段、inline/expanded、当前语言/主题以及原生补丁下载应用；新正式Node build/完整types/docs后使用新隔离真实Work重新验收，不在旧服务热替换资源或重开冻结源。未达成项如实记录，不把工具/类型通过当页面验收。
+
+## 实施与原生业务交接进展
+
+唯一Diff读取记录已进入既有conversation-ui的captured authority+规范reader/200项remember，保留两侧native selection/scroll effects、单一换行、公共root last-live scroll和public uncollapse effects；Diff构造后原生dispatch、既有RAF/ResizeObserver初始恢复，真实Find/换行/reader输入接管、生命周期整体退休。原查询owner/原Merge折叠补丁/原native导出不变。四纯非UI测试覆盖完整native值、退休captured owner、真实artifact/Work/API隔离和200项刷新；既有retention接入，862bb4实际29项99断言全过。完整types原22102→50e391/0；own源码archive原44654→1ddbeb/0、只覆四自有产品/纯测试、六read-only依赖junction；SDK Node tsc2fdfbd/0，正式Node Vite原16711→1bda16/0、1分8秒。无UI自动化或静态renderer-surface检查。
+
+本人真实基线下载四件：原生Diff patch17102字节、原源码18976、修改源码18976、作者原文件patch16963；09..12原图已看，native-downloads.json分别保留浏览器实际下载路径与完整复制。e5466f生产artifactExports对真实canonical publication生成的唯一原生patch与浏览器完整bytes相等。首826159验收以旧label作git apply目标文件，Git真实要求+++新label而失败；修正明确目标后bf0c19 check/apply均0，但Windows全局core.autocrlf使实际217个换行扩成CRLF，完整bytes断言仍失败。保留两次真实失败记录，按原文件真实LF用git -c core.autocrlf=false apply，730ec4实际两份check/apply0，原生目标真实“改 · handover_trace.py”、作者patch目标after/handover_trace.py，分别将完整原源码放在其真实+++目标路径，结果全文与交付修改程序18976 bytes相等、实际Python运行完整24 records reviewed/总12。没有伪称不同basename可直接应用，没有修改下载patch/header或放宽全文期望。
+
+基线自有95已关闭、其他九页不动、English/System无更改/无override。observer原28615→67b791/0，2053事件33 tool状态，025d55实际health200/全部15精确Sol HTTP200 EOF、13 durable done后正常stop；原服务52231→f47198/0、成对副本退休、原auth/models完整保持。131f54真实MessageStore首次冻结pre2+main13，9cb09f首次冻结92表/93文件381024字节/2Git/4trace，不重新打开或重冻已退休源。
+
+修复候选9cb09f只复制四public合成原文件，全部bytes相等，不复制历史DB/Message；候选原59672/P42880/50941，成对三预检分别通过、预算null、全部Sol流式。522980实际全部446新正式构建HTTP资源完整bytes过、创建新Work ses_hM1lhtJGK3aTBItcGNta/prj_hgRsUZNSXfPIpNEvPr2E，observer原30824/P19312实际200。本人自有IAB96真实Send和candidate01输入/02 Running已看；自然请求实际读两程序、运行并核对、全源码Diff和原文件入口，明确共同basename只为此业务真实共有文件名，未给UI修复配方或host流程路由。当前仍在运行，尚不宣称候选页面读位通过。
+
+## 首候选真实复核发现展开配对遗漏（继续修改前）
+
+候选已自然完成，cd14c9真实生产schema/tool/result/GET/Message核对art_g0Vd3nPXq00LBt2faoHt、7条main消息/stop；同次独立全业务检查0，两侧源码逐字等于两完整文件，label均handover_trace.py。f7e451独立原/改各96组调用和24 records总12再过。此前原1170保护原92806→68dada实际0，无旧事实变化。
+
+候选03不换行深处，04用原生Shift+Right建立真实“STEP-20：”选择、root1611和改侧horizontal42.5；05真实OK/Idle后返回，06原图保留root1611/改侧42.5/nowrap，焦点仍实际Close按钮。07只继续两侧Shift+Right，真实selection分别“STEP-20：保”和“review_step_20(”，证明独立选择恢复。随后Find按原生语义由当前selection给query种子，不能把其值变化误称query丢失。08真实公共24行按钮首次pointer点击被CUA报告No node at location，重新读当前真实按钮和原图后改为原生按钮Enter成功，实际两侧main190..218全展开。09再次Work返回的截图实际显示STEP18..22，并未显示main，文件名public-expansion-retained不当作展开证据；随后11用原生CtrlEnd实际呈现完整main190..218，才证明24行显式展开保持。10原生CtrlHome实际展开顶部39行，用户导航可以接管；12自动换行开启并回到inline。
+
+然而Settings→中文/浅色→返回读器的13及稳定下载后14原图，两侧相同上下文出现真实约4行错位：原侧top145而改侧149，native shared root5743/height535，两侧scroller分别7770/7679，均wrap=true/own scrollTop0/left0、同width559。不能以先前不换行通过盖住此缺陷，首候选不作最终通过。已本人真实下载其原生patch，完整来源文件保留；96已关、实际English/System恢复、其他九页未操作。
+
+代码与控制流原因：首实现逐侧收集uncollapseUnchanged；旧native补丁在A显式selection触公共折叠时，A原生field自行展开而updateListener仅向B发公开uncollapse effect。只记录B事件会使之后A选择离开该公共段时，A复建再次折叠而B按历史事件展开，形成不对称；这是首实现对native数据流漏读，不是模型、语言或普通滚动异常。手动widget给双方发effects，所以单个24行场景通过无法排除此共享reader问题。全部真实Diff入口仍仅同一组件，不涉及Task/Mission调度；自然Provider/终态均正常。
+
+修正计划：使用当前MergeView唯一native chunks（其中每个Change相对chunk.fromA/fromB，锁定官方声明已读）及原生ChangeSet.of(...).desc建立两真实Text间的纯位置描述；只保留ChangeDesc，不保存第二份source或重新计算Diff。公开effect无论来自哪一侧，都通过原生ChangeDesc.mapPos/invertedDesc.mapPos保存同一真实公共段在双方的对应位置，保持同一owner的配对展开。仓库text-line-endings已有invertedDesc用法；不复制native内部mapPos函数，不暴露私有CollapsedRanges、不添加新的依赖patch、折叠算法、隐藏selection事务或特殊源文本规则。当前选中及历史公开展开都按实际两个坐标恢复，先前“搜索历史不保证”的边界不再用于接受不对称状态。
+
+新增纯非UI正向合同用真实Chunk.build和EditorState.Text，验证插入/删除/Unicode/EOF附近长度不同的共同锚点双向映射及文档长度；接入同一Diff retainExpansion，不新增UI自动化。重新完整types/正式Node构建，首次候选正常退休/原join/首次全事实冻结后，新隔离服务、新真实Work使用同四份public合成输入再自然出版并实际桌面复核，尤其原先13/14场景两侧对齐、顶部39行与main24行的搜索/显式展开、换行/两侧读位。没有热替换首候选资源或重开已冻结旧源，尚未提交或宣称本批完成。
+
+配对修正已实施：新增纯diff-reading.ts仅把mounted Merge实际每个Chunk.Change（相对chunk原/改起点）交给原生ChangeSet.of，取其不含inserted Text的desc；readonly原生两个Text仍唯一当前文档。公开effect不论来自原侧还是改侧，diffExpansionPositions通过native正/逆mapPos更新同一expanded record的双方位置。真实首次新增映射合同e7fe3c失败，是测试用两段完全相同32行材料却假定native diff会保留第一次与第二次的同序身份；实际算法合法对齐到另一重复段，不能以重复正文强加唯一身份。改为独立first/second真实锚点后d941f2实际31项125断言全过（插入、删除、Unicode、EOF等），没有更改native算法或以关键词做映射。
+
+首候选原生patch真实下载并与生产导出全bytes相等，5b273d实际原生git -c core.autocrlf=false check/apply0、exact handover_trace.py目标结果全18976 bytes等于真实改文、实际业务24 reviewed/总12，全部四原文件保持。首候选observer原30824→222ba5/0、1427事件15 tool状态；8a4644 health200/9精确Sol HTTP200 EOF、7 durable done后正常stop；原服务59672→9f8dea/0、成对副本退休/原auth/models保持。5dadac首次MessageStore pre2+main7及92表/89文件326331 bytes/2Git/4trace冻结。
+
+0064a8第二source-tree-v2独立archive+六本批代码/纯测试、六read-only依赖junction；SDK21a677/0，完整types原46517→a7a42c/0，正式Node原19801→ef816a/0、1分8秒。7f2d73已资格确认全部六当前代码与本次编译source-tree-v2完整bytes等，启动candidate-final原25573/P24424，fresh DB/Session，四public合成输入从已资格的首候选business-seed完整复制、同自然请求，预算null。当前还在预检/启动，未认定最终页面或全部最终要求通过。
+
+## 第二候选仍未通过：先排查真实出版正文差异
+
+181351全部446正式v2资源HTTP完整bytes过，新实际Work ses_h2uloKOBHvpdVflgy7rR/prj_hmpqtuJOjv5GSjq1PvjD；observer原44274/P10296实际200，IAB97真实Send，final01/02输入/Running原图已看。967cdd独立程序两版和各96直接调用仍过。最终自然publication art_g0Vd3s0Yp002WgrVLG0G、7 main消息stop由8dd834实际schema/tool/result/record/Message完整核对。
+
+final03..10再次人工验证root1611、改侧42.5、两侧Shift继续选择、显式24行展开返回、顶部39行由native selection揭示、用户接管/inline包装；但11中文浅色依然可见两侧约4行错位，未通过，97仅handoff保留。3516cb读取真实native spacer算法和update/scheduleMeasure，官方CodeMirror主库editorview源码及维护者2023/2025讨论说明virtualization测量/未改变段起点对齐，现不能据此直接改native调度。原生25chunks的真实打印0e1bf6显示20号含额外一个change，成为先核验全文的线索，而非以最后UI状态当根因。
+
+36cf21真实完整源码核对失败，随后ca1250对两期完整canonical payload与各自未修改public seed逐字比较：首候选original/modified各15148字符均完整相同；第二候选original15148相同，而modified15195，多47字符“review-context-identity-and-original-quantity; ”，在原应有12012位置又多了一次，实际after/handover_trace.py从未发生此插入。故第二候选模型复制到publication的正文有真实错误，不能把它当准确源码的最终UI验收。此事实也不证明原错位只是该47字符：首候选正文完全正确却也有错位，配对展开与native virtualization的影响仍待准确新publication分离验证。此前配对解释属于代码支持的风险机制，不再当已唯一证明的91像素现象根因；尚未宣称修正充分。
+
+下一步通过本人真实可见Work反馈明确指出额外47字符，要求核对两真实文件后重新出版完整准确Diff，原错误publication/消息/失败检查均保留。不得改源码原件或在host后台替换payload/合成消息；不重新启动或复制既有已冻结源。只有新的publication全部original/modified与真实完整源一致后才继续其布局和导出复核。当前服务/observer仍在，97保留，English/System尚待本次现场结束时恢复，尚无提交/推送或最终通过结论。
+
+订正已通过真实中文发送，final12输入/13 Running原图已看；未改原文件或旧消息。a4272f两个publication完整canonical/producer/Message均核对，旧art_g0Vd3s0Yp002WgrVLG0G和新art_g0Vd3v2Z4003IMrA5tOK（handover_trace.py 完整源码 Diff（订正版））均自然可见；3dfa9b用显式两记录检查保留旧原文及精确47字符插入，实际订正版两侧各15148字符/18976 bytes/217行全相同、原/改程序与各96调用再过。accepted-artifact-id.json只记录此实际通过的新ID，未后台改数据或隐藏失败。最终source仍未退休，不能提前以7消息或9请求封账。
+
+final14首次展开动作仅滚到控件、并未展开，重新检查真实控件后用原生Enter进入dialog，15才是订正版首次完整展开证据。16/17在全新订正版默认wrap=true、此前从未退役/恢复其读位的同一次mount，通过真实双侧Find定位20，稳定原侧155/改侧161错位。该reader的restoring从构造即false，Find也会takeOver，故不能把这个错位唯一归于本批恢复循环；正文也已完整准确。UI记录的native-measure-warnings.json含此前21:50:40两个“Measure loop restarted more than 5 times”，只作native测量线索，不能把日志无错当视觉验收。现尚未证明测量/样式的精确根因，禁止直接以推测改native调度或新建host重试循环。
+
+下一控制方式先在另一自有正常recovered服务/ui加载本批已资格的未修改HEAD ba03837 UI（前批正式candidate-ui），通过产品现有Settings→Network连接仍在线49770的真实API，再从真实Work读同一已核对订正版。已读default-server/init、api-state、connection-settings、ServerConnectionSettingsGroup及server/cors：产品支持显式Connection Save并退休/重新加载API authority，localhost origins原生产合同允许跨本地端口。不复制旧DB/Message、不重开冻结源、不伪造会话，不另起Vite；新UI宿主只有空隔离home/project、正常recovery/资源服务，不复制/使用凭据、不启动LLM，实际模型仍只有原source已授权/三预检通过的请求。这样在同一准确source上分离既有native/样式问题与本批产品代码，后续必要诊断/修正构建也可通过同正常Connection配置复核，而无需让模型反复抄写全文。开始前/结束后保存两服务真实health/请求计数、原Work/原文件保持；97现场仍保留，不操作用户前台或九其他页。
+
+## 未修改基线控制与原生测量候选方案（依赖修改前）
+
+ui-host原44317/P22044/64492按正常recovered启动，空独立home/project、不复制凭据/目录或DB、不发模型请求；9c1468全部446实际HTTP资源32361650 bytes与原未修改HEAD UI完整相同。本人98→Settings/Network实际填49770/点击Save/真实Saved，再返回app，真实侧栏出现同原Work与preflight，01原图本人看，连接诊断明确实际API端口49770。02基线同一准确订正版首次展开、03/04原生双侧Find深处+稳定第二张图确实错位约一行；既有baseline没有本批阅读恢复/配对代码，证明该问题早已存在。没有以副本会话或mock替代；98仅handoff保留，原97仍中文浅色，源尚在线未冻结。基线UI本身English/System原设置无需改变。
+
+全仓再次搜索实际Merge入口：只有DiffArtifact构造MergeView；CodeEditor仅使用同库纯diff函数，diff-reading只有Chunk类型及原生数据映射，均不涉及测量。既有@codemirror/merge6.12.2补丁仅native折叠按钮/显式selection展开、无measure改动；没有@codemirror/view补丁。messages与workspace的相关scroller/clip/主题已读，尚无证据支持用CSS固定行高/取消虚拟化/关闭换行遮蔽问题。
+
+3516cb真实锁定6.12.2显示Merge构造已提供自己的scheduleMeasure（单个requestAnimationFrame、destroy取消），而shared EditorView.updateListener在任一side heightChanged/viewportChanged且非spacer transaction时立即this.measure()；updateSpacers跨两个view读取lineBlockAt/viewport/contentHeight并dispatch双方spacers。另一方面官方EditorView.readMeasured/requestMeasure会在一个view的测量循环中读取和更新另一view；官方源码明确requestMeasure用于同步读取/写入。现场出现真实不收敛警告和offscreen cm-gap高度不同、对应行错位，准确全源码/无恢复/原HEAD均能复现。现候选根因是双方尚未完成同帧测量时即时交叉对齐，使spacer建立在不同时刻的height map上；这是需要真实候选验证的时序假设，不能在未看修正页面时升级为已证明结论。官方主要来源：https://github.com/codemirror/view/blob/main/src/editorview.ts 及 https://github.com/codemirror/merge/blob/main/src/mergeview.ts；维护者关于unchanged-range alignment的 https://discuss.codemirror.net/t/how-to-implement-a-line-across-two-editors-in-mergeview/9222 仅界定原契约，不作为本实现已正确的证据。
+
+拟将该唯一native listener的即时measure改为既有scheduleMeasure，让双方本帧的原生更新先完成，由原Merge已有rAF/取消生命周期统一对齐；ES Module（ECMAScript Module，ECMAScript模块）与CommonJS两真实分发同步，不增加host轮询/重试、私有API调用、第二套对齐算法或固定像素补丁。先保存tracked现patch/lock/package及差异，正常bun patch显式6.12.2、只编辑Bun实际给出的canonical目录，不写旧source-tree或借用只读dependency junction。正常patch commit/frozen install、真实安装两分发wholebytes/语法、SDK/完整types/正式Node构建后，以新正常/ui空宿主和现产品Connection连接同在线source，真实检查准确订正版首访换行/滚动/搜索、不同高度/中英主题、返回读位/成对展开和原生补丁。若候选不能修复，保留失败证据继续根因调查，不能以构建或静态检查通过为由接受。
+
+1b8547正常bun patch显式6.12.2/0，Bun明确canonical node_modules/@codemirror/merge；fd45e8确认该目录是独立非链接目录/版本6.12.2，262c72保存HEAD patch/lock/package及全部原差异空、原两runtime完整bytes，只改两分发唯一listener为scheduleMeasure。36f8bb正常patch commit0，4f9b09 frozen install0；审查40f8ed发现Bun额外收进空.bun-tag标记，已精确删除该非runtime三行，5ffd9f再正常frozen install0。资格脚本逐一比较overlay实际安装两分发与本批原runtime加唯一调度改动的全bytes完全相同、两次Node --check0，且旧slider/source-tree被借用的两个runtime仍与原完整bytes相同。bun.lock/package.json均未变化，未强制更新依赖版本或跳过hook。当前native patch只新增两真实runtime hunk（旧折叠补丁保持）。
+
+v3构建不用已冻结旧依赖写入：37aa33原61720→219995/0，新source-tree-v3取HEAD+本批六代码/纯测试和更新native patch；六依赖junction只读指向当前已正常安装且资格通过的D仓库node_modules，各workspace其它源码无本批变更。SDK79203a/0；完整types原85821、正式Node Vite原58286仍运行，0a979b聚焦31项正向native/store合同再过。候选UI宿主待真实构建join后再启动，尚未有native调度修正的页面通过结论。
+
+v3原58286→9d36d4正式Node0（1分17秒）及types原85821→d5f7e6/0均真实join。新ui-host-measure-candidate原31204/P6000/52774，cd1d5a正常recovery ready，edbb5f全部446资源32363828 bytes完整资格通过，不发新模型请求。本人99正常Settings/Network Save到49770、真实Saved/同原Work，measure01原图已看。02准确同ID订正版首次展开，03双侧Find同深处、04稳定截图均左右161/162/163及166..174逐行视觉对齐；05原生PageUp后左右139/142/145/148/151也一致。与未修改基线03/04的同源错位对照，支持即时跨view测量是根因，现native原已有帧调度让双方更新先完成后再对齐；仍须最终换行/主题/退休返回复核，不以31纯合同替代页面。
+
+收敛前另去除一个恢复副作用：v3首次可见原图02出现顶部公共39行已展开，而基线02仍折叠；在首次可见前具体mount变换尚未知，但现代码将任何退休默认selection0当显式selection transaction恢复，旧native补丁必然把含0公共段揭示，代码机制已明确。现在两侧所有真实展开effects已映射配对保存，不再依赖伪造一个显式selection来重新揭示范围。改用DirectMergeConfig.a/b公开EditorStateConfig.selection构造还原原生选择，随后只恢复原生scroll和真实expanded effects。这样默认0保持native初始折叠，真实CtrlHome/Find展开过的0范围仍由记录的公开effect保持；没有添加“用户行为”白名单、私有fold字段、不同文档或新状态源。变化是原唯一恢复路径的替换，移除后置selection事务，不保留并行办法。随后新正式构建/空正常UI宿主连接同在线source，实际复核初始折叠、显式原生选择及公共展开退休、两侧换行对齐、中英主题、原生patch与全部source事实后才交付。
+
+v4原16823→3b7093准备0，SDKb9ab0c/0，正式Node原69144→f69480/0（1分7秒）、types原98037→23565b/0；新ui-host-final原11425/P11864/65085正常recovery，a1541a全部446资源32363867 bytes完整相同。本人100通过真实Connection Save仍指49770、同真实Work/订正版。delivery01真实连接、02顶部39行保持折叠且起始40/46/52各行正确对齐，构造选择修正符合原native折叠语义。但03及AX观察后04稳定深处仍原侧162/改侧161、一行偏差，未通过。v3的顶部已展开场景通过不足以证明库调度改动解决所有情况；此前“支持时序为根因”应视为未充分验证的候选解释，native调度补丁仍暂定，不得直接交付。100已handoff保留，尚无业务导出或本批完成。
+
+57b99f检查实际Merge默认diffConfig.scanLimit=500，之前独立Chunk.build未带此值确实不等同默认。6d51dc已用准确新publication及真实native API分别重建500/2000/默认，三个均为相同25个changed行范围（43..44、49..50等至212..213），500仅precise标记false，其余true；updateSpacers只依赖实际from/to，不能以加大scanLimit当几何偏差修复。保存actual-diff-config-investigation.json，不修改产品配置。
+
+为结束猜测，下一步只在scratch中复制现实际native package，给updateSpacers已读取的局部数据加入短前缀结构化诊断（两侧viewport、unchanged range的位置/已算height与offset/既有spacer），不增加DOM或native几何读取，不新增调度和状态修改。私有Vite配置只给此诊断构建选定该库副本，现正式source-tree-v4及产品文件不加入临时日志；输出明确是诊断构建，不能当最终交付资格。仍用正式Node构建+正常recovered /ui空宿主+产品Connection连同一在线真实Work，人工原图和日志对应检查究竟是height map、spacer同位边界还是测量时序。没有UI自动化/DOM断言、私有app state探针、代码注入或固定source关键词规则。得到证据后只保留真正根因修复，删除无效候选改动，重新正规构建与完整桌面复核。
+
+## 原生诊断确认间隔事务导致高度重估后未再对齐（继续修改前）
+
+诊断构建最初两次因scratch依赖junction内相对symlink/缺少私有配置解析失败，未当产品失败。修为逐一真实绝对依赖目标和归档overlay旁私有配置，原88970→6409a6/0正式Node诊断构建1分8秒；正常宿主原24742/P464/62279，0575b1全部446资源32364421 bytes过。本人101正常Connection Save到49770/同准确订正版、diagnostic01折叠39/02深处原图已看，稳定原162/改161。原生console仅已读值，未加几何读取或状态修改；真实DOM只读辅助记录，未断言或代替原图。原高度表认为146/152/158/164等各自相同，而真实两side的gap和content高度相差18.1953125。
+
+增加的第二份诊断仅在既有spacer dispatch后记录公开viewportLineBlocks、contentHeight、stateSpacers和gap已有style字符串，无新增布局读取；原9141→418ce9/0构建1分10秒，正常宿主原16488/P25404/54508，114ade全446资源32364823 bytes过。本人102正常连接/同真实准确订正版，metadata01原图同一行错位，native-measure-metadata.json完整保存原日志。最后一次updateSpacers计算docDiff=0，各unchanged起点按旧spacer offset相等，但两次真实dispatch后的contentHeight分别5395.7904761904765与5413.9857886904765，正差18.1953125。之前原侧5416.309895833333移除line74 spacer2.4973958333332575、增加line86 spacer0.1732886904762836，按widget高度本应只降2.324107142856974，实际降20.51941964285652；新viewport首block3651.559895833333→3631.0404761904765。由已测区外state decoration变化触发HeightMap.applyChanges/NodeBuilder/HeightOracle重新估计，变化不限于widget自身高度；这解释为何旧算法的offset预测在应用自身spacer事务后失效。未据此宣称HeightMap本身错误。
+
+控制流根因定位到MergeView唯一shared updateListener：显式排除含adjustSpacers的所有事务，即使它们实际heightChanged；EditorView之后measure若真实DOM符合新的height map则无heightChanged通知，Merge不会再对已变化的两侧数据对齐。先前仅this.measure→scheduleMeasure未移除此排除，故只解决部分交错测量并不能收敛自身高度重估。原生compareSpacers已按实际位置/高度判断是否需要dispatch，现有rAF调度和destroy取消是唯一生命周期。拟让真实height/viewport更新（含原生spacer引起的更新）统一进入既有scheduleMeasure，取代原即时测量与事务排除；不新增timer/polling、重试次数、固定像素/文档规则、host路由或第二套高度算法。需在实际页面观察该原生比较是否收敛；若持续变化则保留失败继续根因，不能加次数上限遮蔽。
+
+影响搜索：全仓MergeView生产构造只有DiffArtifact；unifiedMergeView及独立CodeEditor/Notebook不使用该listener。当前已交付原生折叠按钮/显式selection补丁保持，ES Module/CommonJS两实际分发同改，锁文件/版本/接口/数据库/消息/Provider均不改；此为UI几何路径，仅真实页面截图人工验收，现纯native数据/store正向合同仍独立重跑。先正常Bun patch/安装完整字节/两分发语法，v5新正式Node/SDK/types后新空正常/ui宿主连接同在线真实source，复核folded首次深处、换行切换、公共展开/Work返回、主题语言与原生patch。当前两诊断不是最终交付页面，v4仍未通过。
+
+## 收敛本批阅读修复范围，原生对齐另批继续
+
+260e7b正常patch准备、cd77ae两分发修改与正常patch commit0；删除Bun附加的空tag hunk后8678c8 frozen install0，238f74内完整运行时/原只读借用运行时/两分发语法资格全过。v5准备原18837→2de605/0，SDK a4246d/0；typecheck第一次因overlay下不存在typescript入口而c5ce67/1，改为真实root入口后原83039→b15c2f/0。正式Node原30408→1fcf16/0（1分18秒），154d10聚焦31项125正向断言通过。原14635/P29768/53223正常空宿主，bb1a49全部446资源32363813 bytes通过。
+
+本人103正常Connection Save至同49770/准确订正版，convergent01原39折叠、02深处换行各行161/162/163/166/172同排；但03 PageUp截图有偏差，08再次原生PageUp后独立稳定原图仍两行偏差，不能作为整体通过。没有native warning不能替代该失败；实际两scroller均top0/content顶部相同，root3575而content两高度5821.109375/5857.5，排除独立纵向scroll根因。既有“间隔事务后的屏幕外高度重估未被重新对齐”是明确代码/数据现象，但去掉排除并进帧调度仍未完整解决，故不把它包装为最终根因修复；后续须进一步查实际重估/测量稳定性。
+
+另一方面04真实不换行/原root1610、改侧horizontal42.5；05另一真实OK/Idle后回，06原root1610/改侧42.5/不换行完整保留，Close仍焦点；07真实两侧Shift+Right独立继续原生选择并展开主程序公共区，截图已本人看。该阅读能力有独立可审查实现，与原版本本就存在的wrapped alignment分开。当前批缩为阅读返回、原生选择和真实公共展开配对，不发布任何未通过的Merge测量改动；精确恢复本批前已保存且原差异为空的native patch并正常安装确认，删除当前架构对暂定native调度的新增描述。换行对齐作为紧接的独立调查批次继续，不称本批已修或全产品无缺陷。
+
+接下来v6以精确原native patch+当前阅读实现正式构建，正常/UI对同真实来源复核阅读返回、两侧独立query/selection、手动公共展开、中文浅色与原生patch真实交接；截图明确仅确认这些合同，包中保留全部对齐失败证据和候选撤回事实。当前无UI自动化、无已退休源重开、无新模型任务、无用户窗口操作。
+
+## 最终阅读实现真实交接
+
+9106cc精确撤回仅本批native改动，保存完整候选diff，核对原patch与HEAD/本批前保存bytes相同、原用户diff为空；cd559b正常frozen install0，15eaf7核对overlay实际两分发全部bytes等于before-native-measure原文件。v6准备原25806→6da597/0、SDKc7af3e/0，正式Node原8939→99c90b/0、完整types原32011→3be6b3/0；新正常空宿主原92317/P21772/60274，beb346全部446真实HTTP资源32363859 bytes完整相同。
+
+本人104正常Connection Saved到49770及同准确订正版。reading01真实39行初始折叠；02设不换行，原Find def review_step_20/改Find note = 'STEP-20，真实Shift+Right，root1629.5/原horizontal0/改42.5。03已真实另一OK/Idle后回，04同root1629.5/改42.5/不换行，Close保持焦点；05两侧各原生Shift+Right，06/07各自Find直接以真实选择种子显示原def review_step_20(、改note = 'STEP-20 原，证明非伪造选择或复用一个side。08真实公共24行button Enter、CtrlEnd后主程序两侧全展开；再次真实OK/Idle退休回，09两侧实际主程序190..210等仍全显示；未用返回后再次CtrlEnd来掩盖公共折叠。10中文浅色控件/日期与源身份人工复核，语言English/System恢复后104关闭。十张最终reading原图均本人看；此前所有基线12/首候选14/来源调查17/原生对齐调查24也均已看，完整77张分开记录，失败图名不当作通过结论。
+
+真实订正版下载17113 bytes（浏览器实际路径与capture全保持）；e13221生产artifactExports全文与原生下载相同；2e3f3b实际Git LF check/apply皆0，结果全源码等于真实after程序且实际Python完整24 records/total12。源四个原文件全保持。当前没有native测量产品改动，既有wrapped对齐仍未修，交付范围仅阅读恢复/选择/公共展开配对。
+
+旧97实际中文浅色已还原English/System关闭，98..103诊断页均关，其他九页未动；七正常UI宿主全部stop原join0，providerRequests都0（baseline64eeca、measurec2c4fa、finaldfc272、diagnostic61d2c5、metadata8180e0、convergent88da11、readingc08332）。业务observer原44274→5ab029/0，3073事件27工具状态；92e99d真实health200且15精确Sol HTTP200/EOF、无传输失败后正常stop，源原25573→da1b35/0及成对副本退休/原auth/models全保持。5a3e80首次完整MessageStore冻结2+13=15，d6513a首次92表/89文件326329 bytes/2Git/4trace。真实该源逻辑done为12（有两条真实用户输入），不是早期推测13；本批三源15+9+15=39物理EOF、13+7+12=32逻辑done、15+9+15=39完整消息。
+
+058210七个正常空UI宿主退出后各全部表行与文件只冻一次。完整原事实保护第一次9b6a11因给链条传相对输出目录，最深既有checker要求绝对路径而失败；未改源或放宽事实比较，修为入口resolve真实绝对输出目录后在新目录重跑，原失败路径/日志保留。未宣称工具失败等于产品失败。后续完整保护和最终docs/范围提交/同步push证据继续记录。
+
+完整保护原11557→0f3af9/0：旧1170+新增39=1209条唯一完整消息、全部原数据库行/文件bytes/Git/trace、六个原生下载全部相同；另七个空UI宿主各92表/三文件/0Provider也全保持。39物理流式全部HTTP200 EOF、32逻辑done，无本批传输失败。3e377f准备范围为七代码/纯测试/当前合同文件及三自有索引append/规格/证据README/ZIP，共13文件；与已正式编译v6代码/测试全bytes相同，未混入用户171删除或五份脏索引正文。77421c最终原native依赖下31项125正向断言再过；8419c0当前package声明docs:check过。

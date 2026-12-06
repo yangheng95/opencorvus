@@ -6883,6 +6883,27 @@ while side wrappers clip content without becoming nested scroll containers.
 Both sides share the designed scroll owner, allowing native sticky search panels
 to stay with the visible reading area. Published text, read-only access and patch exports retain
 the same source.
+When that reader retires, its canonical artifact identity and captured API authority
+retain one bounded reading record: each side's native selection and own scroll
+snapshot, shared line wrapping, the actual Merge root scroll position, and the
+positions from public unchanged-section expansion effects. Returning supplies
+native selections through Merge's EditorState configurations and dispatches
+the saved native scroll and real expansion effects after construction. This
+preserves initial folding around the default cursor instead of introducing
+a synthetic explicit-selection transaction. It does not pass
+EditorView-only constructor options to Merge's EditorState configurations.
+The shared root restores while its native layout settles, then actual input,
+Find or wrapping changes take control. Cleanup retires listeners and measurements
+with the view. Both side queries retain their existing independent query owner.
+The existing explicit-selection Merge behavior reveals the current selection in
+unchanged text. A public expansion on either side records the corresponding
+positions on both sides through a native ChangeDesc built from that mounted
+Merge's actual individual changes. This also covers sibling effects from search
+and selection, keeping restored common sections paired as selections move.
+Focus, open panels, undo, syntax folding and
+reload persistence are outside the reading record; published source and patch
+exports keep their original producer. This owner uses the existing 200-entry
+retention bound and stores neither a second document nor a complete EditorState.
 
 Native Table cells format actual booleans, numbers and dates with the current
 product locale. Boolean columns do not apply truthiness to mixed scalar source

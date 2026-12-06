@@ -5667,3 +5667,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [Markdown 复杂文件身份与章节交接](records/2026-12/2026-12-07-markdown-file-handoff.md)
 
 - [项目首页 Table 控件修复与 ZIP 重名原件交接](records/2026-12/2026-12-07-zip-occurrence-handoff.md)
+
+- [双栏 Diff 阅读返回与成对展开修复](records/2026-12/2026-12-07-diff-reading-return.md)
