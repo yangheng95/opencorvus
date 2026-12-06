@@ -5635,3 +5635,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实三维命名动画制作与交互交接调查](records/2026-12/2026-12-06-work-animated-model.md)
 
 - [交互图表切换工作后的阅读连续性调查](records/2026-12/2026-12-06-chart-reading-return.md)
+
+- [原生PNG生成与浏览器下载边界调查](records/2026-12/2026-12-06-png-export-boundary.md)

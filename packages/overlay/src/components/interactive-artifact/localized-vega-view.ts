@@ -1,9 +1,21 @@
 import { vega } from "vega-embed"
 import { fillTemplate, localeTag, t, translationTemplate } from "../../utils/i18n"
 
-/** One native View owns its Accessible Rich Internet Applications (ARIA) language. */
+/** One native View owns its Accessible Rich Internet Applications (ARIA) language and image export. */
 export class LocalizedVegaView extends vega.View {
   readonly ariaLocale = snapshotAriaLocale()
+
+  override async toImageURL(type: string, scaleFactor?: number): Promise<string> {
+    if (type !== "png") return super.toImageURL(type, scaleFactor)
+    const canvas = await this.toCanvas(scaleFactor)
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => {
+        if (value) resolve(value)
+        else reject(new DOMException("Canvas image encoding failed", "EncodingError"))
+      }, "image/png")
+    })
+    return URL.createObjectURL(blob)
+  }
 
   override initialize(...args: Parameters<InstanceType<typeof vega.View>["initialize"]>) {
     super.initialize(...args)

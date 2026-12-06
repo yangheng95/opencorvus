@@ -7426,6 +7426,12 @@ for pointer, Enter and Space. That owner awaits the current View's image URL
 before triggering a download with the existing format, filename and scale;
 it releases the generated object URL after browser download initiation. Neither
 the host nor a cached placeholder link owns a second image export path.
+The same native View adapter returns PNG image URLs from its public toCanvas
+renderer and Canvas toBlob encoding as a Blob object URL. This preserves the
+current scenegraph, selection, scale and theme through the browser download
+boundary, without serializing the image into a data URL. SVG retains the native
+image URL implementation. A failed Canvas encoding rejects with EncodingError;
+the native save action owns the generated URL's download and release lifecycle.
 Dashboard publication guidance also gives categorical color encodings the same
 ordered explicit domain from the full inline data across views, so filtering
 keeps each category's palette identity. Long-text record verification uses a

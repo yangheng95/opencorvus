@@ -2626,3 +2626,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实三维动画暂停、相机与原件交接证据](2026-12-06-work-animated-model/README.md)
 
 - [图表跨工作选择恢复真实页面证据](2026-12-06-chart-reading-return/README.md)
+
+- [原生PNG下载边界修复真实页面证据](2026-12-06-png-export-boundary/README.md)
