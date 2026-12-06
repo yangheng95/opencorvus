@@ -5663,3 +5663,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [Notebook 原生整本滚动的阅读返回](records/2026-12/2026-12-07-notebook-body-reading.md)
 
 - [合成库存真实验收与正负柱数值标签指导](records/2026-12/2026-12-07-inventory-reconciliation.md)
+
+- [Markdown 复杂文件身份与章节交接](records/2026-12/2026-12-07-markdown-file-handoff.md)

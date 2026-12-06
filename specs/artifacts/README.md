@@ -2654,3 +2654,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-notebook-body-reading：Notebook 整本阅读、键盘和真实图像证据](2026-12-07-notebook-body-reading/README.md)
 
 - [2026-12-07-inventory-reconciliation：真实库存、公式与正负柱标签原始证据](2026-12-07-inventory-reconciliation/README.md)
+
+- [2026-12-07-markdown-file-handoff：复杂文件名、原始下载与重复章节真实证据](2026-12-07-markdown-file-handoff/README.md)
