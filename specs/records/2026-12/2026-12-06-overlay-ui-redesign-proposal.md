@@ -1653,6 +1653,34 @@
 3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十六、Phase 50 已打开项目内联表单、通道配置弹窗与定时任务表单精修记录
+
+### 56.1 本轮 Phase 50 实屏巡检与落地内容
+
+1. **已打开项目下的 4 类交互式表单与抽屉巡检**：在隔离实例 `http://127.0.0.1:14940/ui/` 打开 `demo-git-repo` 并逐屏展开 `MCP Connections`（`+ Add MCP` 内联表单）、`Skill Library`（`+ Install Skill` 内联表单）、`Channel`（`Slack Channel` 通道配置弹窗）与 `Scheduled tasks`（`Create scheduled automation` 新建表单），跨浅色与 `vscode-dark` 定位并修复以下 4 项细节缺陷：
+2. **`Scheduled tasks` 新建/编辑表单返回按钮对齐与冗余顶部分隔线清理**（`automations.css`）：
+   - 移除 Phase 41 将 `.automation-back` 由 `ghost` 升级为 `outline` 后遗留的 `.automation-form .automation-back.oc-button { margin-left: calc(-8px * var(--ui-scale)); }`，消除 `← Scheduled tasks / ← 定时任务` 向左突出 8px 的错位，使其与页面标题及表单卡片左缘像素级齐平。
+   - 拆离 `.automation-form-heading` 的旧式 `padding-bottom` 与 `border-bottom`，消除圆角 `.automation-form-grid` 表单卡片正上方叠加冗余横线的视觉杂讯（详情页 `.automation-detail-header` 仍保留原有底部分隔线）。
+3. **`Channel` 通道配置弹窗内文档卡质感与项目副标题层级精修**（`settings.css`）：
+   - 将弹窗内 `.channel-doc-card` 由白底重阴影（`--surface` + `--shadow-canvas`，在浅色白底弹窗内造成“白卡叠白底投影”的视觉冗余）重构为内嵌柔底卡片（`--surface-inset` + `box-shadow: none` + `var(--ui-gap-md) var(--ui-gap-lg)` 内边距），并强化 `.channel-doc-title` 字重与颜色、将 `.channel-doc-credit` 收敛为 `--ui-font-caption`。
+   - 为 `.channel-editor-project-scope` 增加 `margin-block-start: var(--ui-gap-sm)` 与 `font-weight: var(--ui-font-weight-body)`，避免其继承弹窗 `<h2>` 粗体并与主标题粘连。
+4. **`MCP / Skill` 内联表单底部动作区统一分隔线**（`settings.css`）：
+   - 为 `.config-inline-form .dialog-actions` 增加 `--divider-soft` 顶部细分隔线与 `padding-top: var(--ui-gap-lg)`，使 `+ Add MCP` 与 `+ Install Skill` 表单底栏与 `Network -> Connection / Proxy` 保持完全一致的工作室表单层级。
+
+### 56.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,966 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-lj01cIcq.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14941/ui/`（确认加载最新产物 `main-lj01cIcq.js`）打开 `demo-git-repo` 并逐张人工审阅浅色英文（`+ Add MCP`、`+ Install Skill`、`Slack Channel` 弹窗、新建定时任务表单）、`vscode-dark` 英文（`+ Add MCP`、`Slack Channel` 弹窗、新建定时任务表单）及简体中文（浅色新建定时任务表单、`vscode-dark` Slack 通道配置弹窗）共 9 组截图，全部视觉达标且隔离进程已清理。
+
+### 56.3 下一步优化建议（Phase 51 真实流式运行态与深度交互巡检路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流、右侧 `Review` 真实代理变更文件 Diff 与交付物预览，完成真实运行态体验闭环。
+2. **P1 —— `Squad Market`、`Installed Expert Squads` 与 `Mission Skills` 详情抽屉/新建表单实屏复核**：在已打开项目下深入走查专家团详情、创建/编辑专家团、本地安装专家团以及多步任务技能详情视图在 `light / dark / vscode-dark / zh-CN` 下的表单与卡片一致性。
+3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

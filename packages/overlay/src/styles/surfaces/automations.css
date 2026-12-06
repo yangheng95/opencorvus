@@ -306,10 +306,6 @@
   width: max-content;
 }
 
-.automation-form .automation-back.oc-button {
-  margin-left: calc(-8px * var(--ui-scale));
-}
-
 .automation-detail-toolbar {
   padding-inline: var(--ui-gap-xs);
 }
@@ -325,6 +321,9 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ui-gap-lg);
+}
+
+.automation-detail-header {
   padding-bottom: var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--border);
 }
