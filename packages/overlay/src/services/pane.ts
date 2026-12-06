@@ -57,7 +57,7 @@ export const PANEL_PANE_CONFIG: PaneConfig = {
   bodyId: "panelBody",
   leftHandleId: "leftPaneResizer",
   leftPaneId: "leftActivityShell",
-  leftFixedControlIds: ["workspaceNavigation"],
+  leftFixedControlIds: [],
   leftControls: ["sidebar", "workspaceMain"],
   remainingFixedControlIds: [],
   remainingMinWidth: defaultPanelRemainingMinWidth,

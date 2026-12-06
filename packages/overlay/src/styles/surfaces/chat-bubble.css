@@ -536,7 +536,7 @@
 
 .chat-bubble-row[data-kind="agent"] .msg-text,
 .chat-bubble-row[data-role="user"] .msg-text {
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-reading);
   line-height: var(--ui-line-height-reading);
 }
 

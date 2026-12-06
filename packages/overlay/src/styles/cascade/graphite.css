@@ -34,6 +34,7 @@
   --accent-start: #b7a1e6;
   --accent-end: #c8b4ee;
   --accent-ring: color-mix(in srgb, var(--accent) 24%, transparent);
+  --brand-ember: #f0653e;
   --info: #5b8def;
   --info-dim: rgba(91, 141, 239, 0.12);
   --good: #75bc98;
@@ -45,6 +46,9 @@
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-canvas: 0 0 0 1px rgba(232, 222, 250, 0.06), 0 8px 28px rgba(0, 0, 0, 0.34);
+  --shadow-composer: inset 0 1px 0 rgba(232, 222, 250, 0.07), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --surface-highlight-bevel: inset 0 1px 0 rgba(232, 222, 250, 0.07);
   --scrollbar-thumb: rgba(255, 255, 255, 0.12);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
   --session-scrollbar-track: rgba(255, 255, 255, 0.03);

@@ -3129,9 +3129,8 @@ function OverlayRoot() {
           <Icon name="project-add" size="medium" />
         </Button>
       }
-      workLedger={(navigationMount) => (
+      workLedger={
         <WorkLedger
-          navigationMount={navigationMount}
           primarySurface={primaryWorkspaceSurface()}
           onOpenConversations={() =>
             runMainAsync("work-ledger.open-conversations", async () => {
@@ -3174,7 +3173,7 @@ function OverlayRoot() {
           onRenameChat={renameWorkLedgerChat}
           onArchiveChat={archiveWorkLedgerChat}
         />
-      )}
+      }
       mailbox={<MailboxPanel onSelectTask={selectTaskWithUILifecycle} />}
       conversation={(container, onGoal, onFiles, filesAvailable) => (
         <QuotationSelection onQuote={quoteInMain} onSideChat={(quotation) => requestSideChat(quotation)}>

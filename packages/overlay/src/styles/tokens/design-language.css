@@ -8,9 +8,10 @@
    * deleted overlay flat redesign plan and the migration script
    * `packages/overlay/script/migrate-flat-redesign-step1.ts`. */
   --oc-radius-none: 0;
+  --oc-radius-xs: calc(6px * var(--ui-scale, 1));
   --oc-radius-soft: calc(8px * var(--ui-scale, 1));
   --oc-radius-large: calc(12px * var(--ui-scale, 1));
-  --oc-radius-xl: calc(24px * var(--ui-scale, 1));
+  --oc-radius-xl: calc(18px * var(--ui-scale, 1));
   --oc-radius-pill: 999px;
 
   /* Spacing ladder — 9 rungs, the single vocabulary for padding / gap /
@@ -60,12 +61,12 @@
   --ui-font-weight-medium: 500;
   --ui-font-weight-strong: 600;
 
-  /* Desktop controls share a compact rhythm while retaining pointer targets. */
-  --oc-density-button-height: calc(28px * var(--ui-scale, 1));
-  --oc-density-control-height: calc(30px * var(--ui-scale, 1));
+  /* Desktop controls share a calm studio rhythm with generous pointer targets. */
+  --oc-density-button-height: calc(30px * var(--ui-scale, 1));
+  --oc-density-control-height: calc(34px * var(--ui-scale, 1));
   --oc-density-icon-button: calc(28px * var(--ui-scale, 1));
-  --oc-density-chip-height: calc(24px * var(--ui-scale, 1));
-  --oc-density-navigation-row: calc(24px * var(--ui-scale, 1));
+  --oc-density-chip-height: calc(26px * var(--ui-scale, 1));
+  --oc-density-navigation-row: calc(30px * var(--ui-scale, 1));
   --oc-border-width: 1px;
 
   /* Motion scale — transition tokens plus named animation cycle tokens.
@@ -95,7 +96,8 @@
   --ui-duration-loop-skeleton-shimmer: 1.6s;
   --ui-duration-loop-tool-wave: 6.8s;
   --ui-duration-loop-terminal-wave: 5.6s;
-  --ui-timing-standard: ease;
+  --ui-timing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ui-timing-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Elevation scale — 9 z-index tokens. Step 8a (2026-05-04).
    * Named by stacking *role*, not numeric magnitude. Elements in the
@@ -178,17 +180,17 @@
    * Consumers now reference `--ui-font-weight-strong` and `0`/literal
    * tracking directly. */
 
-  /* Application typography has five proportional roles and one code role.
-   * A component chooses a role; it cannot mint a local size alias or derive
-   * an intermediate size. Hierarchy within one role comes from weight,
-   * colour, spacing, and containment rather than another one-pixel tier.
-   * Interactive Artifact content owns its internal typography separately;
-   * the surrounding OpenCorvus chrome still consumes this scale. */
-  --ui-font-page: calc(20px * var(--ui-scale));
-  --ui-font-emphasis: calc(14px * var(--ui-scale));
-  --ui-font-body: calc(12px * var(--ui-scale));
-  --ui-font-secondary: calc(11px * var(--ui-scale));
-  --ui-font-code: calc(12px * var(--ui-scale));
+  /* Application typography has seven proportional roles and one code role.
+   * Hero and page tiers establish clear focal anchors, reading separates
+   * sustained conversation/input prose (14px) from chrome controls (13px),
+   * and secondary/caption preserve subtle hierarchy without crowding CJK glyphs. */
+  --ui-font-hero: calc(28px * var(--ui-scale));
+  --ui-font-page: calc(22px * var(--ui-scale));
+  --ui-font-emphasis: calc(15px * var(--ui-scale));
+  --ui-font-reading: calc(14px * var(--ui-scale));
+  --ui-font-body: calc(13px * var(--ui-scale));
+  --ui-font-secondary: calc(12px * var(--ui-scale));
+  --ui-font-code: calc(13px * var(--ui-scale));
   --ui-font-caption: calc(11px * var(--ui-scale));
 
   /* Line-height is independent from size but equally bounded. `flat` is
@@ -199,7 +201,7 @@
   --ui-line-height-flat: 1;
   --ui-line-height-tight: 1.35;
   --ui-line-height-normal: 1.5;
-  --ui-line-height-reading: 1.6;
+  --ui-line-height-reading: 1.65;
 
   --ui-titlebar-height: calc(36px * var(--ui-scale));
   --ui-panel-header-height: calc(40px * var(--ui-scale));
@@ -237,8 +239,8 @@
   --oc-brand-gemini: #8e75b2;
 
   --ui-navigation-width: calc(64px * var(--ui-scale));
-  --ui-rail-width: calc(240px * var(--ui-scale));
-  --ui-rail-min-width: calc(208px * var(--ui-scale));
+  --ui-rail-width: calc(256px * var(--ui-scale));
+  --ui-rail-min-width: calc(220px * var(--ui-scale));
   --ui-sidebar-width: var(--ui-rail-width);
   --ui-chat-priority-width: calc(640px * var(--ui-scale));
   --ui-chat-min-width: calc(500px * var(--ui-scale));
@@ -258,10 +260,10 @@
      for each available theme. These previews are metadata about *other*
      themes, not the active one, so the gradients are deliberately fixed
      hex literals routed through tokens instead of palette tokens. */
-  --oc-theme-swatch-dark: linear-gradient(135deg, #1a1b1e 50%, #26282c 50%);
-  --oc-theme-swatch-light: linear-gradient(135deg, #f2f2f2 50%, #ffffff 50%);
-  --oc-theme-swatch-vscode-dark: linear-gradient(135deg, #1e1e1e 50%, #252526 50%);
-  --oc-theme-swatch-system: linear-gradient(135deg, #1a1b1e 50%, #f2f2f2 50%);
+  --oc-theme-swatch-dark: linear-gradient(135deg, #0f1116 50%, #5e82ff 50%);
+  --oc-theme-swatch-light: linear-gradient(135deg, #f4f3ef 50%, #2946d3 50%);
+  --oc-theme-swatch-vscode-dark: linear-gradient(135deg, #1e1e1e 50%, #007acc 50%);
+  --oc-theme-swatch-system: linear-gradient(135deg, #0f1116 50%, #f4f3ef 50%);
   --oc-theme-swatch-ivory: linear-gradient(135deg, #f5eee2 50%, #94602f 50%);
   --oc-theme-swatch-sage: linear-gradient(135deg, #edf3e9 50%, #356e52 50%);
   --oc-theme-swatch-mist: linear-gradient(135deg, #edf3f9 50%, #356ba1 50%);
@@ -292,11 +294,11 @@ body {
    * to sit on --surface (menus, option lists); anything resting on the
    * rail/bg must use the wash so hover never reads brighter than its own
    * background. */
-  --hover-wash: color-mix(in srgb, var(--text-strong) 6%, transparent);
-  --selected-wash: color-mix(in srgb, var(--text-strong) 9%, transparent);
-  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 7%, transparent);
-  --ui-list-selected-bg: var(--selected-wash);
-  --ui-list-selected-hover-bg: color-mix(in srgb, var(--text-strong) 12%, transparent);
+  --hover-wash: color-mix(in srgb, var(--text-strong) 5.5%, transparent);
+  --selected-wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 6%, transparent);
+  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);
+  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 16%, transparent);
   --ui-list-danger-hover-bg: color-mix(in srgb, var(--bad) 10%, transparent);
 
   --oc-control-bg: var(--surface-inset);
@@ -349,8 +351,8 @@ body {
 }
 
 :root:is([data-theme="dark"], [data-theme="vscode-dark"], [data-theme="graphite"]) body {
-  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 9%, transparent);
-  --ui-list-selected-bg: var(--selected-wash);
-  --ui-list-selected-hover-bg: color-mix(in srgb, var(--text-strong) 14%, transparent);
+  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 8%, transparent);
+  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 17%, transparent);
+  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 22%, transparent);
   --ui-list-danger-hover-bg: color-mix(in srgb, var(--bad) 16%, transparent);
 }

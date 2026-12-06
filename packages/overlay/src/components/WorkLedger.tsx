@@ -17,7 +17,6 @@ import {
   type JSX,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { Portal } from "solid-js/web"
 import type { WorkLedgerOrganization, WorkLedgerSort } from "@opencorvus-ai/transport-protocol"
 import {
   loadWorkLedger,
@@ -111,7 +110,6 @@ type RenderWorkLedgerTopLevelItemRow = RenderWorkLedgerMissionRow | RenderWorkLe
 type RenderWorkLedgerRow = RenderWorkLedgerProjectRow | RenderWorkLedgerTopLevelItemRow
 
 export interface WorkLedgerProps {
-  navigationMount: HTMLDivElement
   onOpenConversations: () => void
   primarySurface: "conversation" | "mission-board"
   selectedTaskID?: string
@@ -336,6 +334,7 @@ function WorkLedgerNavigationAction(props: {
   onClick: () => void
 }) {
   const [hintOpen, setHintOpen] = createSignal(false)
+  const [hintSuppressed, setHintSuppressed] = createSignal(false)
 
   createEffect(() => {
     if (!hintOpen()) return
@@ -348,12 +347,15 @@ function WorkLedgerNavigationAction(props: {
 
   return (
     <Tooltip.Root
-      open={hintOpen()}
-      onOpenChange={(open) => setHintOpen(open && !isSettingsSidebarControl(document.activeElement))}
-      openDelay={180}
-      closeDelay={80}
+      open={hintOpen() && !hintSuppressed()}
+      disabled={hintSuppressed()}
+      onOpenChange={(open) =>
+        setHintOpen(open && !hintSuppressed() && !isSettingsSidebarControl(document.activeElement))
+      }
+      openDelay={450}
+      closeDelay={60}
       placement="right"
-      gutter={8}
+      gutter={10}
       fitViewport
     >
       <Tooltip.Trigger
@@ -368,7 +370,18 @@ function WorkLedgerNavigationAction(props: {
         aria-current={props.active ? "page" : undefined}
         aria-label={props.label}
         disabled={props.disabled}
-        onClick={props.onClick}
+        onPointerDown={() => {
+          setHintSuppressed(true)
+          setHintOpen(false)
+        }}
+        onPointerLeave={() => {
+          setHintSuppressed(false)
+        }}
+        onClick={() => {
+          setHintSuppressed(true)
+          setHintOpen(false)
+          props.onClick()
+        }}
       >
         <Icon name={props.icon} size="medium" />
         <span class="sidebar-codex-action-label">{props.label}</span>
@@ -1577,6 +1590,109 @@ export function WorkLedger(props: WorkLedgerProps) {
           />
         </div>
       </div>
+      <nav class="sidebar-codex-static-nav sidebar-codex-shortcuts" aria-label={t("work_ledger.shortcuts")}>
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-home"
+          icon="home"
+          label={t("work_ledger.home")}
+          description={t("work_ledger.navigation")}
+          active={!dialogStore.config.open && props.primarySurface === "conversation"}
+          onClick={props.onOpenConversations}
+        />
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-mission-board"
+          icon="tasks"
+          label={t("mission_board.navigation")}
+          description={t("mission_board.navigation_description")}
+          active={!dialogStore.config.open && props.primarySurface === "mission-board"}
+          trailing={<Icon name="arrow-up-right" size="compact" class="mission-board-nav-arrow" />}
+          tooltipDetail={
+            busyMissionLanes().length > 0 ? (
+              <span class="mission-board-nav-summary">
+                <For each={busyMissionLanes()}>
+                  {(lane) => (
+                    <span class="mission-board-nav-summary__lane" data-lane={lane}>
+                      <i aria-hidden="true" />
+                      <strong>{missionCounts()[lane]}</strong>
+                      {t(`mission_board.lane.${lane}`)}
+                    </span>
+                  )}
+                </For>
+              </span>
+            ) : undefined
+          }
+          onClick={() => void props.onOpenMissionBoard()}
+        />
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-automations"
+          icon="scheduled"
+          label={t("automations.menu")}
+          description={t("work_ledger.tooltip.automations")}
+          active={dialogStore.config.open && dialogStore.config.activeTab === "scheduled"}
+          onClick={() => openConfigDialog("scheduled")}
+        />
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-expert-squads"
+          icon="expert-squad"
+          label={t("expert_squad.title")}
+          description={t("work_ledger.tooltip.expert_squads")}
+          active={
+            dialogStore.config.open && ["expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
+          }
+          onClick={() => openConfigDialog("expert-squad-install")}
+        />
+        <DropdownMenu.Root placement="bottom-start" fitViewport>
+          <DropdownMenu.Trigger
+            as={Button}
+            type="button"
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            class="sidebar-codex-action oc-navigation-row"
+            aria-label={t("common.more")}
+            title={t("common.more")}
+          >
+            <Icon name="more-horizontal" size="medium" />
+            <span class="sidebar-codex-action-label">{t("common.more")}</span>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("archive")}>
+                <Icon name="archive" />
+                {t("archive.title")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                as="button"
+                type="button"
+                disabled={!activeProjectDirectory()}
+                onSelect={startMulticaImportInCurrentDirectory}
+              >
+                <Icon name="download" />
+                {t("multica_import.sidebar_action")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("channel")}>
+                <Icon name="config-channel" />
+                {t("channel.title")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("about")}>
+                <Icon name="interaction-question" />
+                {t("about.title")}
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-settings"
+          icon="config-general"
+          label={t("config.title")}
+          description={t("work_ledger.tooltip.settings")}
+          active={
+            dialogStore.config.open &&
+            !["scheduled", "expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
+          }
+          onClick={() => openConfigDialog("general")}
+        />
+      </nav>
       <div
         ref={projectsScrollRef}
         class="work-ledger-projects-scroll"
@@ -1848,107 +1964,6 @@ export function WorkLedger(props: WorkLedgerProps) {
           </section>
         </Show>
       </div>
-      <Portal mount={props.navigationMount}>
-        <div class="sidebar-codex-static-nav sidebar-codex-shortcuts" aria-label={t("work_ledger.shortcuts")}>
-          <WorkLedgerNavigationAction
-            data-ui="work-ledger-home"
-            icon="home"
-            label={t("work_ledger.home")}
-            description={t("work_ledger.navigation")}
-            active={!dialogStore.config.open && props.primarySurface === "conversation"}
-            onClick={props.onOpenConversations}
-          />
-          <WorkLedgerNavigationAction
-            data-ui="work-ledger-mission-board"
-            icon="tasks"
-            label={t("mission_board.navigation")}
-            description={t("mission_board.navigation_description")}
-            active={!dialogStore.config.open && props.primarySurface === "mission-board"}
-            trailing={<Icon name="arrow-up-right" size="compact" class="mission-board-nav-arrow" />}
-            tooltipDetail={
-              busyMissionLanes().length > 0 ? (
-                <span class="mission-board-nav-summary">
-                  <For each={busyMissionLanes()}>
-                    {(lane) => (
-                      <span class="mission-board-nav-summary__lane" data-lane={lane}>
-                        <i aria-hidden="true" />
-                        <strong>{missionCounts()[lane]}</strong>
-                        {t(`mission_board.lane.${lane}`)}
-                      </span>
-                    )}
-                  </For>
-                </span>
-              ) : undefined
-            }
-            onClick={() => void props.onOpenMissionBoard()}
-          />
-          <WorkLedgerNavigationAction
-            data-ui="work-ledger-automations"
-            icon="scheduled"
-            label={t("automations.menu")}
-            description={t("work_ledger.tooltip.automations")}
-            active={dialogStore.config.open && dialogStore.config.activeTab === "scheduled"}
-            onClick={() => openConfigDialog("scheduled")}
-          />
-          <WorkLedgerNavigationAction
-            data-ui="work-ledger-expert-squads"
-            icon="expert-squad"
-            label={t("expert_squad.title")}
-            description={t("work_ledger.tooltip.expert_squads")}
-            active={
-              dialogStore.config.open && ["expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
-            }
-            onClick={() => openConfigDialog("expert-squad-install")}
-          />
-          <DropdownMenu.Root placement="top-start" fitViewport>
-            <DropdownMenu.Trigger
-              as={Button}
-              type="button"
-              variant="ghost"
-              size="sm"
-              tone="neutral"
-              class="sidebar-codex-action oc-navigation-row"
-              aria-label={t("common.more")}
-              title={t("common.more")}
-            >
-              <Icon name="more-horizontal" size="medium" />
-              <span class="sidebar-codex-action-label">{t("common.more")}</span>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content>
-                <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("archive")}>
-                  <Icon name="archive" />
-                  {t("archive.title")}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  as="button"
-                  type="button"
-                  disabled={!activeProjectDirectory()}
-                  onSelect={startMulticaImportInCurrentDirectory}
-                >
-                  <Icon name="download" />
-                  {t("multica_import.sidebar_action")}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("channel")}>
-                  <Icon name="config-channel" />
-                  {t("channel.title")}
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-          <WorkLedgerNavigationAction
-            data-ui="work-ledger-settings"
-            icon="config-general"
-            label={t("config.title")}
-            description={t("work_ledger.tooltip.settings")}
-            active={
-              dialogStore.config.open &&
-              !["scheduled", "expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
-            }
-            onClick={() => openConfigDialog("general")}
-          />
-        </div>
-      </Portal>
     </div>
   )
 }

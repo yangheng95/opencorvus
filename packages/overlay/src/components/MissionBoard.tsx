@@ -580,7 +580,7 @@ export function MissionBoard(props: MissionBoardProps) {
           type="button"
           variant="solid"
           size="md"
-          tone="neutral"
+          tone="accent"
           data-ui="mission-board-create"
           ref={createButton}
           disabled={Boolean(pendingAction())}
@@ -782,7 +782,7 @@ export function MissionBoard(props: MissionBoardProps) {
                       type="button"
                       variant="solid"
                       size="md"
-                      tone="neutral"
+                      tone="accent"
                       onClick={(event) => openCreateDialog(event.currentTarget)}
                     >
                       <Icon name="plus" size="compact" />

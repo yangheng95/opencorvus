@@ -119,16 +119,20 @@ code .file-link:focus-visible {
   min-height: 0;
   display: flex;
   gap: 0;
-  margin: 0;
+  margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
   padding: 0;
   position: relative;
   z-index: var(--ui-z-raised);
-  border-top: var(--ui-workspace-contour);
-  border-left: var(--ui-workspace-contour);
-  border-radius: 0;
-  background: var(--workspace-ambient-fill);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--chat-canvas);
+  box-shadow: var(--shadow-canvas);
   overflow: hidden;
   isolation: isolate;
+}
+
+.left-activity-shell[data-collapsed="true"] ~ .workspace-main {
+  margin-inline-start: var(--ui-gap-md);
 }
 
 .conversation-workspace {

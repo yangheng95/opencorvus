@@ -58,6 +58,7 @@
   --accent-start: var(--accent);
   --accent-end: var(--accent-hover);
   --accent-ring: color-mix(in srgb, var(--accent) 30%, transparent);
+  --brand-ember: #f0653e;
 
   --info: #3794ff;
   --info-dim: color-mix(in srgb, var(--info) 12%, transparent);
@@ -81,6 +82,9 @@
   --shadow: 0 calc(1px * var(--ui-scale)) calc(2px * var(--ui-scale)) color-mix(in srgb, black 24%, transparent);
   --shadow-md: 0 calc(4px * var(--ui-scale)) calc(12px * var(--ui-scale)) color-mix(in srgb, black 30%, transparent);
   --shadow-lg: 0 calc(12px * var(--ui-scale)) calc(32px * var(--ui-scale)) color-mix(in srgb, black 38%, transparent);
+  --shadow-canvas: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 6px 20px rgba(0, 0, 0, 0.28);
+  --shadow-composer: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 20px rgba(0, 0, 0, 0.28);
+  --surface-highlight-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 
   --scrollbar-thumb: color-mix(in srgb, #797979 40%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, #646464 70%, transparent);

@@ -50,6 +50,8 @@ import { ConversationCard } from "./ConversationCard"
 import { ConversationArtifactSummary } from "./ConversationArtifactSummary"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
+import brandLogoDarkUrl from "../opencorvus-logo-dark.svg"
+import brandLogoLightUrl from "../opencorvus-logo-light.svg"
 
 const ESTIMATED_CARD_HEIGHT = 320
 const VIRTUAL_BUFFER_PIXELS = ESTIMATED_CARD_HEIGHT * 4
@@ -1090,6 +1092,10 @@ export function Conversation(props: {
         {(mount) => (
           <Portal mount={mount}>
             <div class="chat-home-prompt">
+              <div class="chat-home-prompt__mark" aria-hidden="true">
+                <img class="brand-logo brand-logo--light" src={brandLogoLightUrl} alt="" />
+                <img class="brand-logo brand-logo--dark" src={brandLogoDarkUrl} alt="" />
+              </div>
               <h1 class="chat-home-prompt__title">
                 {homeProjectDirectory()
                   ? t("chat.home_prompt", { project: homeProjectLabel() })
@@ -1164,13 +1170,17 @@ export function Conversation(props: {
                       size="sm"
                       tone="neutral"
                       class="chat-home-suggestion"
+                      data-tone={item.tone}
                       data-suggestion-example={item.id}
                       onClick={() => fillHomeSuggestionPrompt(item.prompt)}
                     >
-                      <span class="chat-home-suggestion-icon">
+                      <span class="chat-home-suggestion-icon" data-tone={item.tone}>
                         <Icon name={item.icon} size="medium" />
                       </span>
-                      <span>{item.label}</span>
+                      <span class="chat-home-suggestion-copy">
+                        <strong class="chat-home-suggestion-title">{item.label}</strong>
+                        <span class="chat-home-suggestion-hint">{item.prompt}</span>
+                      </span>
                     </Button>
                   )}
                 </For>
@@ -1180,12 +1190,12 @@ export function Conversation(props: {
                     variant="ghost"
                     size="sm"
                     tone="neutral"
-                    class="chat-home-suggestion"
+                    class="chat-home-suggestion chat-home-suggestion--more"
                   >
                     <span class="chat-home-suggestion-icon">
                       <Icon name="more-horizontal" size="medium" />
                     </span>
-                    <span>{t("common.more")}</span>
+                    <span class="chat-home-suggestion-more-label">{t("common.more")}</span>
                     <Icon name="chevron-down" size="compact" />
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Portal>

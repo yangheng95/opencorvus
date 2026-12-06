@@ -41,14 +41,15 @@ export function ConnectionBadge(props: ConnectionBadgeProps) {
     return typeof value === "number" && value > 0 ? String(value) : ""
   })
 
-  const statusText = createMemo(() => {
+  const visibleStatusText = createMemo(() => statusLabel(status()))
+  const detailedStatusText = createMemo(() => {
     const current = status()
     const label = statusLabel(current)
     const activePort = current === "online" ? port() : ""
     return activePort ? `${label} · ${t("titlebar.connection.port")} ${activePort}` : label
   })
   const diagnosticsLabel = createMemo(() => {
-    const parts = [t("titlebar.connection_diagnostics"), statusText()]
+    const parts = [t("titlebar.connection_diagnostics"), detailedStatusText()]
     const activePid = status() === "online" ? pid() : ""
     if (activePid) parts.push(`${t("titlebar.connection.pid")} ${activePid}`)
     return parts.join(" · ")
@@ -64,7 +65,7 @@ export function ConnectionBadge(props: ConnectionBadgeProps) {
       aria-label={diagnosticsLabel()}
       aria-live="polite"
     >
-      <span class="conn-badge__label">{statusText()}</span>
+      <span class="conn-badge__label">{visibleStatusText()}</span>
     </span>
   )
 }

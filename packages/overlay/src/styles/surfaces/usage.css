@@ -33,12 +33,17 @@
   display: grid;
   place-items: center;
   grid-row: span 2;
-  width: calc(36px * var(--ui-scale));
-  height: calc(36px * var(--ui-scale));
-  border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
+  width: calc(38px * var(--ui-scale));
+  height: calc(38px * var(--ui-scale));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: var(--shadow);
+}
+
+.usage-profile-mark .brand-logo {
+  width: calc(22px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
 }
 
 .usage-hero__copy p,
@@ -58,8 +63,10 @@
 
 .usage-overview {
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .usage-period-meta {
@@ -117,7 +124,7 @@
   max-width: 100%;
   overflow: hidden;
   color: var(--text-strong);
-  font: var(--ui-font-weight-strong) var(--ui-font-emphasis) / var(--ui-line-height-tight) var(--font);
+  font: var(--ui-font-weight-strong) var(--ui-font-page) / var(--ui-line-height-tight) var(--font);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -126,7 +133,7 @@
 .usage-metric__label {
   margin-top: var(--ui-gap-sm);
   color: var(--text-muted);
-  font: var(--ui-font-weight-body) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
+  font: var(--ui-font-weight-body) var(--ui-font-secondary) / var(--ui-line-height-tight) var(--font);
   word-break: keep-all;
 }
 
@@ -137,7 +144,7 @@
 }
 
 .usage-metric--primary strong {
-  font-size: var(--ui-font-page);
+  font-size: var(--ui-font-hero);
 }
 
 .usage-official-grid {

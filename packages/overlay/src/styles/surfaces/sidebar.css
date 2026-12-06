@@ -71,7 +71,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .sidebar-codex-primary-nav {
-  padding-block: var(--ui-gap-sm) var(--ui-gap-md);
+  padding-block: var(--ui-gap-xs) var(--ui-gap-md);
 }
 
 .sidebar-codex-primary-row {
@@ -80,10 +80,30 @@ body .sidebar-header.oc-surface-header {
   gap: var(--ui-gap-xs);
 }
 
+.sidebar-codex-primary-row .sidebar-codex-action.oc-button {
+  --oc-button-height: calc(34px * var(--ui-scale));
+  --oc-button-bg: var(--surface-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-color: var(--text-strong);
+  --oc-button-shadow: var(--shadow);
+
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.sidebar-codex-primary-row .sidebar-codex-action.oc-button:hover,
+.sidebar-codex-primary-row .sidebar-codex-action.oc-button:focus-visible {
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-color: var(--text-strong);
+  --oc-button-shadow: var(--shadow-md);
+}
+
 .sidebar-codex-shortcuts {
   flex: 0 0 auto;
-  padding-block: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--border);
+  padding-block: 0 var(--ui-gap-md);
+  margin-bottom: var(--ui-gap-xs);
+  border-top: 0;
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .sidebar-codex-action.oc-button,
@@ -105,6 +125,19 @@ body .sidebar-header.oc-surface-header {
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
   text-align: left;
+}
+
+.sidebar-codex-action[data-active="true"].oc-button,
+.sidebar-codex-action[data-active="true"] {
+  --oc-button-bg: var(--ui-list-selected-bg);
+  --oc-button-color: var(--text-strong);
+
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.sidebar-codex-action[data-active="true"] svg {
+  color: var(--accent);
 }
 
 .sidebar-codex-action.oc-button:hover,
@@ -159,31 +192,44 @@ body .sidebar-header.oc-surface-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-gap-md);
-  padding: var(--ui-gap-lg) var(--ui-left-rail-nav-icon-inset);
-  border-top: 0;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) var(--ui-left-rail-nav-icon-inset) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   min-width: 0;
   overflow: hidden;
 }
 
+.sidebar-footer-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sidebar-footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
 .chat-version-copy {
   --oc-button-height: auto;
-  --oc-button-padding-x: 0;
-  --oc-button-padding-y: 0;
+  --oc-button-padding-x: var(--ui-gap-xs);
+  --oc-button-padding-y: var(--ui-gap-xs);
   --oc-button-bg: transparent;
   --oc-button-border: 0 solid transparent;
   --oc-button-color: inherit;
   --oc-button-shadow: none;
 
   display: grid;
-  width: 100%;
-  grid-template-columns: var(--ui-left-rail-row-icon-track) minmax(0, 1fr);
-  column-gap: var(--ui-left-rail-row-label-gap);
+  width: auto;
+  max-width: 100%;
+  grid-template-columns: calc(24px * var(--ui-scale)) minmax(0, 1fr);
+  column-gap: var(--ui-gap-sm);
   align-items: center;
   min-width: 0;
-  max-width: 100%;
   text-align: start;
   color: inherit;
 }
@@ -198,20 +244,18 @@ body .sidebar-header.oc-surface-header {
   grid-row: 1 / span 2;
   justify-self: center;
   display: inline-flex;
-  width: calc(28px * var(--ui-scale));
-  height: calc(28px * var(--ui-scale));
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
   align-items: center;
   justify-content: center;
-  border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--good) 62%, var(--surface-inset));
-  /* Fixed dark ink, not --text-on-strong. That token answers "what reads on
-   * --text-strong", so it flips to white on the light theme — and this fill is
-   * a mid-brightness green in every theme, which left the initials at 1.87
-   * there while dark and vscode-dark (whose --text-on-strong is black) sat at
-   * 7.23 and 6.96. Black holds 11.23 / 7.23 / 6.96 across all three. */
-  color: black;
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-strong);
+  border-radius: var(--oc-radius-xs);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.chat-version-avatar .brand-logo {
+  width: calc(15px * var(--ui-scale));
+  height: calc(15px * var(--ui-scale));
 }
 
 :is(.chat-version-name, .chat-version-plan) {

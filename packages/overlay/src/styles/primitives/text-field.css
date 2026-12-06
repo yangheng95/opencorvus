@@ -63,8 +63,8 @@
   border: 0;
   background: transparent;
   padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
-  font-size: var(--ui-font-body);
-  line-height: var(--ui-line-height-tight);
+  font-size: var(--ui-font-reading);
+  line-height: var(--ui-line-height-normal);
 }
 
 .oc-text-field__textarea[data-surface="composer"]:focus-visible {

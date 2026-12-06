@@ -460,7 +460,7 @@ function ChatViewTitle(props: {
 export interface AppProps {
   sidebarToggle: JSX.Element
   leftPanelActions: JSX.Element
-  workLedger: (navigationMount: HTMLDivElement) => JSX.Element
+  workLedger: JSX.Element
   mailbox: JSX.Element
   primarySurface: () => "conversation" | "mission-board"
   missionBoard: JSX.Element
@@ -529,7 +529,6 @@ export function App(props: AppProps) {
       setStartingGoal(false)
     }
   }
-  const [navigationMount, setNavigationMount] = createSignal<HTMLDivElement>()
   let chatScroll!: HTMLDivElement
   let mailboxHoverOpenTimer: number | undefined
   let mailboxHoverCloseTimer: number | undefined
@@ -605,23 +604,6 @@ export function App(props: AppProps) {
 
       <main class="panel">
         <div class="panel-body" id="panelBody">
-          <nav class="workspace-navigation" id="workspaceNavigation" aria-label={t("work_ledger.shortcuts")}>
-            <div ref={setNavigationMount} class="workspace-navigation-primary" />
-            <div class="workspace-navigation-bottom">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                title={t("about.title")}
-                aria-label={t("about.title")}
-                onClick={() => openConfigDialog("about")}
-              >
-                <Icon name="interaction-question" size="medium" />
-              </Button>
-              <SidebarVersionLabel />
-            </div>
-          </nav>
           <div class="workspace-page-stack" id="workspacePageStack">
             <div
               class="workspace-primary-page"
@@ -700,7 +682,7 @@ export function App(props: AppProps) {
                     >
                       <div class="sidebar-body">
                         <div class="sidebar-list session-list-panel work-ledger-panel" id="workLedgerPanel">
-                          <Show when={navigationMount()}>{(mount) => props.workLedger(mount())}</Show>
+                          {props.workLedger}
                         </div>
                       </div>
                     </div>
@@ -715,10 +697,15 @@ export function App(props: AppProps) {
                       </div>
                     </div>
                     <footer class="sidebar-footer" aria-label={t("titlebar.connection_diagnostics")}>
-                      <span class="sidebar-connection" id="solidConnBadge">
-                        <ConnectionBadge />
-                      </span>
-                      <SidebarUpdateButton />
+                      <div class="sidebar-footer-brand">
+                        <SidebarVersionLabel />
+                      </div>
+                      <div class="sidebar-footer-status">
+                        <span class="sidebar-connection" id="solidConnBadge">
+                          <ConnectionBadge />
+                        </span>
+                        <SidebarUpdateButton />
+                      </div>
                     </footer>
                   </div>
                 </aside>

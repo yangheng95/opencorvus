@@ -71,16 +71,18 @@ const RETIRED_TYPOGRAPHY_ALIASES = new Set([
   "--work-row-line-height",
 ])
 const TYPOGRAPHY_ROLE_VALUES = new Map([
-  ["--ui-font-page", "calc(20px * var(--ui-scale))"],
-  ["--ui-font-emphasis", "calc(14px * var(--ui-scale))"],
-  ["--ui-font-body", "calc(12px * var(--ui-scale))"],
-  ["--ui-font-secondary", "calc(11px * var(--ui-scale))"],
-  ["--ui-font-code", "calc(12px * var(--ui-scale))"],
+  ["--ui-font-hero", "calc(28px * var(--ui-scale))"],
+  ["--ui-font-page", "calc(22px * var(--ui-scale))"],
+  ["--ui-font-emphasis", "calc(15px * var(--ui-scale))"],
+  ["--ui-font-reading", "calc(14px * var(--ui-scale))"],
+  ["--ui-font-body", "calc(13px * var(--ui-scale))"],
+  ["--ui-font-secondary", "calc(12px * var(--ui-scale))"],
+  ["--ui-font-code", "calc(13px * var(--ui-scale))"],
   ["--ui-font-caption", "calc(11px * var(--ui-scale))"],
   ["--ui-line-height-flat", "1"],
   ["--ui-line-height-tight", "1.35"],
   ["--ui-line-height-normal", "1.5"],
-  ["--ui-line-height-reading", "1.6"],
+  ["--ui-line-height-reading", "1.65"],
 ])
 const TYPOGRAPHY_FAMILY_VALUES = new Map([
   ["--font", '"Geist Variable", "Noto Sans SC Variable"'],
@@ -427,8 +429,10 @@ function typographyDeclarations(source: string): TypographyDeclaration[] {
 }
 
 const FONT_SIZE_VALUES = new Set([
+  "var(--ui-font-hero)",
   "var(--ui-font-page)",
   "var(--ui-font-emphasis)",
+  "var(--ui-font-reading)",
   "var(--ui-font-body)",
   "var(--ui-font-secondary)",
   "var(--ui-font-code)",

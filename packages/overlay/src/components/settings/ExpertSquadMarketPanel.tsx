@@ -288,7 +288,7 @@ export default function ExpertSquadMarketPanel() {
               class="expert-squad-market-web-action"
               variant="solid"
               size="md"
-              tone="neutral"
+              tone="accent"
               data-ui="expert-squad-market-web"
               href={expertSquadPublicPageURL({ locale: localeTag(), page: "market" })}
               target="_blank"

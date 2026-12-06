@@ -1,9 +1,9 @@
 /* Composer stack: one geometry owner for the outside attachment strip and
    the rounded input shell. */
 .chat-composer-stack {
-  --chat-composer-min-height: calc(96px * var(--ui-scale));
-  --chat-textarea-height: calc(38px * var(--ui-scale));
-  --chat-composer-action-size: var(--oc-density-icon-button);
+  --chat-composer-min-height: calc(108px * var(--ui-scale));
+  --chat-textarea-height: calc(44px * var(--ui-scale));
+  --chat-composer-action-size: calc(32px * var(--ui-scale));
   --chat-compose-scale: 1;
 
   display: flex;
@@ -189,28 +189,31 @@
    The parent layout owns outer spacing, so this shell stays marginless
    while carrying its own radius token and inner padding. */
 .chat-input {
-  /* Compact density: the textarea floor keeps the Composer reading
-     as a command input rather than a card. */
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-md);
   width: 100%;
   max-width: 100%;
   min-height: var(--chat-composer-min-height);
   margin: 0;
-  padding: var(--ui-gap-lg) var(--ui-composer-content-inset);
+  padding: var(--ui-gap-xl) var(--ui-composer-content-inset) var(--ui-gap-lg);
   box-sizing: border-box;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 76%, transparent);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xl);
   background: var(--surface-strong);
-  box-shadow: none;
+  box-shadow: var(--shadow-composer);
   flex-shrink: 0;
+  transition:
+    border-color var(--ui-duration-base) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-base) var(--ui-timing-spring);
 }
 
 .chat-input:focus-within {
-  border-color: var(--border-hover);
-  box-shadow: 0 0 0 var(--oc-border-width) var(--oc-control-focus-ring);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hover));
+  box-shadow:
+    var(--shadow-composer),
+    0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .chat-resize-handle {
@@ -276,9 +279,9 @@
   border: 0;
   color: var(--text-strong);
   font: inherit;
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-reading);
   font-weight: var(--ui-font-weight-body);
-  line-height: var(--ui-line-height-tight);
+  line-height: var(--ui-line-height-normal);
   overflow-wrap: break-word;
   pointer-events: none;
   white-space: pre-wrap;
@@ -457,16 +460,23 @@
   --oc-button-height: var(--chat-composer-action-size);
   --oc-button-padding-x: 0;
   --oc-button-gap: calc(6px * var(--ui-scale) * var(--chat-compose-scale));
-  --oc-button-bg: var(--text-strong);
+  --oc-button-bg: var(--accent);
   --oc-button-border: 0 solid transparent;
-  --oc-button-color: var(--text-on-strong);
+  --oc-button-color: var(--text-on-accent);
 
   align-self: center;
   width: var(--chat-composer-action-size);
   min-width: var(--chat-composer-action-size);
   min-height: var(--chat-composer-action-size);
   flex-shrink: 0;
-  box-shadow: none;
+  box-shadow: var(--shadow);
+}
+
+.chat-compose-meta-right .oc-button[data-mode="send"]:hover:not(:disabled),
+.chat-compose-meta-right .oc-button[data-mode="send"]:focus-visible:not(:disabled) {
+  --oc-button-bg: var(--accent-hover);
+  --oc-button-color: var(--text-on-accent);
+  box-shadow: var(--shadow-md);
 }
 
 .chat-compose-meta-right .oc-button[data-mode="send"]:disabled {

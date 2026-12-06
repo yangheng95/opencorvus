@@ -1282,7 +1282,7 @@ export default function ProvidersPanel() {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <Button type="button" variant="solid" size="md" tone="neutral" data-ui="provider-add" onClick={(event) => startAdd(event.currentTarget)}>
+            <Button type="button" variant="solid" size="md" tone="accent" data-ui="provider-add" onClick={(event) => startAdd(event.currentTarget)}>
               <Icon name="plus" />
               {t("provider.action.add")}
             </Button>

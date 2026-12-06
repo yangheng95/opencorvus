@@ -2,6 +2,8 @@ import { createSignal } from "solid-js"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
+import brandLogoDarkUrl from "../opencorvus-logo-dark.svg"
+import brandLogoLightUrl from "../opencorvus-logo-light.svg"
 
 import { OPENCORVUS_VERSION_LABEL } from "../utils/version"
 import { openConfigDialog } from "../services/config-dialog-control"
@@ -45,7 +47,8 @@ export function SidebarVersionLabel() {
         title={PROJECT_URL}
       >
         <span class="chat-version-avatar" aria-hidden="true">
-          OC
+          <img class="brand-logo brand-logo--light" src={brandLogoLightUrl} alt="" />
+          <img class="brand-logo brand-logo--dark" src={brandLogoDarkUrl} alt="" />
         </span>
         <span class="chat-version-name">OpenCorvus</span>
         <span class="chat-version-plan">{OPENCORVUS_VERSION_LABEL}</span>

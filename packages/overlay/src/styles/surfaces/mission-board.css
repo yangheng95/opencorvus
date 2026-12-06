@@ -55,8 +55,9 @@ body {
 }
 
 .mission-board__heading h1 {
-  font-size: var(--ui-font-emphasis);
-  font-weight: var(--ui-font-weight-medium);
+  font-size: var(--ui-font-page);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-tight);
   line-height: var(--ui-line-height-tight);
 }
 

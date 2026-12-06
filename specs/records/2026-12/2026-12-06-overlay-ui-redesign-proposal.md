@@ -285,3 +285,63 @@
    - **选项 A（推荐）—— 收纳进左上角品牌图标下拉菜单**：桌面观感瞬间现代化，垂直空间归还主工作区（macOS 仍保留原生系统菜单）。
    - **选项 B —— 默认隐藏，按 `Alt` 键呼出**：兼顾极简视觉与 Windows 传统快捷键习惯。
    - **选项 C —— 保留常驻菜单栏但做低对比度轻量化处理**。
+
+---
+
+## 七、Phase 1 实施记录、实屏目视验证与后续优化建议
+
+### 7.1 已落地的 Phase 1 改造内容（兼及部分 Phase 3 提前落地）
+
+用户授权按推荐方案启动实施并“一边优化一边测试”。本轮已完成全部 Phase 1 核心改造，并提前落地了 Appearance 可视化 8 主题预览卡与 Usage 仪表盘核心排印与品牌徽标升级：
+
+1. **设计令牌、7 主题色板与架构权威同步**：
+   - `packages/overlay/src/styles/tokens/design-language.css`：升级排印体系（`--ui-font-hero: 28px`、`--ui-font-page: 22px`、`--ui-font-emphasis: 15px`、`--ui-font-reading: 14px`、`--ui-font-body: 13px`、`--ui-font-secondary: 12px`、`--ui-font-code: 13px`、`--ui-font-caption: 11px`、`--ui-line-height-reading: 1.65`）、圆角与空间密度（`--oc-radius-xs: 6px`、`--oc-radius-xl: 18px`、`--ui-rail-width: 256px`）、阻尼缓动（`--ui-timing-spring`）及钴蓝选态体系。
+   - `packages/overlay/src/styles/cascade/{light,dark,vscode-dark,ivory,sage,mist,graphite}.css`：落地 Warm Studio Paper（浅色暖纸）、Obsidian Indigo（深色靛墨）、OpenCorvus Cobalt（钴蓝主色）、`--brand-ember`、`--shadow-canvas`、`--shadow-composer`、`--surface-highlight-bevel` 全 7 套主题对称 Token。
+   - `packages/overlay/script/check-css-token-usage.ts` 与 `specs/current/architecture/overlay-typography.md` 同步更新为单一权威。
+2. **现代单轨工作室壳体与品牌识别恢复**：
+   - `packages/overlay/src/services/pane.ts`、`App.tsx`、`main.tsx`、`WorkLedger.tsx`：移除最左 64px 独立图标栏（`workspaceNavigation`），整合为单一可折叠 `256px` 侧栏；底部保留品牌版本、连接状态与更新入口，并将 `About` 入口同步收口进 `More` 菜单。
+   - `TitlebarBrand.tsx`、`SidebarVersionLabel.tsx`、`UsagePanel.tsx`：恢复并统一主题感知折纸乌鸦品牌 SVG，替换冷冰冰的 `OC` 纯字母圆点；`ConnectionBadge.tsx` 常态仅显示柔和的 `Online / 在线` 等状态，端口与 PID 收入 `title` / `aria-label`。
+   - `surfaces/{activity,titlebar,sidebar,workspace,settings}.css`：统一 `--chrome` 无缝壳体、四边圆角浮起主画布（`.workspace-main` 与 `.config-content`）、低噪菜单栏触发器、浮起 `+ New chat` 按钮与钴蓝选中胶囊。
+3. **首页、阅读排印、可视化主题画廊与关键按钮升级**：
+   - `Conversation.tsx`、`surfaces/{conversation,composer,chat-bubble,messages}.css`、`primitives/text-field.css`：打造居中折纸乌鸦圆角方标 + `28px` Hero 标题 + `18px` 浮起 Hero Composer（`14px` 输入字体、钴蓝聚焦光晕与激活发送按钮）+ 双行着色图标场景起步卡；对话正文升级为 `14px` 阅读字号。
+   - `AppearancePanel.tsx` & `surfaces/settings.css`：将主题下拉框升级为无障碍 8 卡迷你窗口预览网格（`role="radiogroup"` + 原生 `radio`）。
+   - `MissionBoard.tsx`、`ExpertSquadMarketPanel.tsx`、`ProvidersPanel.tsx`、`surfaces/{mission-board,usage}.css`：主 CTA 升级为 Cobalt 钴蓝，页面主标题升级 `22px`，Usage KPI 主指标升级 `22–28px` 与浮起概览卡。
+   - `packages/overlay/src/i18n/{en-US,zh-CN}.json`：将 `Anonymous` / `匿名项目` 软化为 `Quick Workspace` / `Workspace` 与 `临时工作区` / `工作区`。
+
+### 7.2 静态门禁、非 UI 契约测试与两轮真实截图目视验证
+
+- **静态门禁与构建（全部退出码 0）**：
+  - `bun run --cwd packages/overlay check:css-tokens`（9,801 条引用、277 个全局 Token、60 份样式表与 444 个 TS/TSX 文件全部通过）
+  - `bun run --cwd packages/overlay check:i18n`（2 套语言、3,590 个顶层 key 完整对齐）
+  - `bun run --cwd packages/overlay typecheck`（`tsc --noEmit` 通过）
+  - `bun run --cwd packages/overlay build`（Vite 生产构建 + `check:renderer-surface` 通过）
+  - `bun test packages/overlay/test/i18n-catalog-contract.test.ts packages/overlay/test/connection-projection-authority.test.ts packages/overlay/test/project-directory-hints.test.ts`（31 pass / 0 fail）
+  - `bun run check:architecture-index && bun run docs:check`（20 篇现行架构文档与 354 个 API 操作校验通过）
+- **实屏目视验证与边测边修闭环（`http://127.0.0.1:14877/ui/`，Node.js Playwright + Chrome，控制台 0 报错）**：
+  - **第一轮（18 张全场景桌面截图，1440×900 与 1120×720）**：确认 Light / Dark / Ivory / Graphite、首页激活态、侧栏折叠态、窄屏与各设置页整体质感显著跃升；同时人工目视发现 4 处细节瑕疵：
+    1. `System` 主题预览卡多层斜切渐变重叠产生锯齿边缘 → 改为清晰的左侧深色轨 + 右侧暖白画布垂直双拼；
+    2. Home 画布大面积径向渐变在深浅色下有轻微 8-bit 色带环 → 移除 `.chat-home-composition` 背景渐变，仅保留徽标方块的精致微光；
+    3. `Usage` 页头仍残留旧 `OC` 字母圆点 → 替换为主题感知折纸乌鸦徽标方框；
+    4. 点击侧栏 `Tasks` 后若指针停留在按钮上，焦点转移到 Mission Board 触发 `onBlur` 提前清除了抑制标记，导致 Kobalte 450ms 悬停计时器复开 Tooltip 并遮挡搜索栏 → 改用信号 `hintSuppressed` 并透传给 `<Tooltip.Root disabled={hintSuppressed()}>`，仅在 `onPointerLeave` 时解除抑制。
+  - **第二轮（重启隔离服务加载最新 `dist-vite` 后复抓中英双语 `en-US` / `zh-CN` 浅深色实屏截图，控制台 0 报错）**：逐张目视确认 4 项修复全部生效——Home 画布纯净无色带、System 预览卡切分利落、Usage 徽标与整体品牌统一、Mission Board 搜索栏零遮挡、中文界面排版节奏舒展均衡。
+
+### 7.3 后续优先级优化建议（Phase 2 & Phase 3）
+
+按“用户体感收益 / 改动成本”排序，建议接下来的迭代重点：
+
+1. **P0（最高体感收益）—— 会话内 14px 阅读节奏与工具调用微时间线化（Phase 2 核心）**：
+   - 将对话中的多步工具调用、命令执行与子代理活动从多层嵌套硬边框折叠盒重构为“左侧柔和竖向引导线 + 图标状态行 + 展开轻卡片”的微时间线；
+   - 优化 Markdown 标题间距、列表节奏、表格呼吸感与代码块顶部语言栏，使长对话与多智能体执行过程具备极高可读性与截图传播力。
+2. **P0 —— 首页与输入框微细节去工程感**：
+   - 将 Composer 右下角 `Inherit configuration / 继承配置` 改为展示真实生效的默认模型名称（如 `Claude Sonnet · Default`），仅在下拉菜单中标明继承来源，消除用户对“继承配置”的困惑；
+   - 评估将 Windows/Web 顶部 `File Edit View Help` 文本菜单收敛到左上角品牌图标下拉菜单（或按 `Alt` 呼出），进一步释放垂直空间，让窗口顶部更接近现代桌面工作室客户端。
+3. **P1 —— 右侧 Dock 面板与 Mission Board 深度打磨（Phase 2）**：
+   - 统一右侧交付产物/面板的外框圆角、背景层级与顶部标签切换器，消除多余分割线；
+   - 为 Mission Board 的 5 个状态泳道增加柔和表面分区与清晰的任务进度条，空状态补充 2–3 个一键体验的多步任务模板卡片，降低首次使用门槛。
+4. **P1 —— Squad Market 与 Providers 消费级画廊重构（Phase 3）**：
+   - 将 **Squad Market** 提升为主工作区一等发现画廊（2–3 列大卡片网格、分类胶囊筛选、精选角标），把“从本地文件夹 / ZIP 导入”等开发者操作收口至右上角 `Import / Develop` 入口；
+   - 为 **Providers** 顶部增加“已连接服务商”网格卡片（带在线绿点、可用模型计数与快捷入口）及常用厂商图标，减少在 227 家列表里翻找的摩擦。
+5. **P2 —— Usage 数据可视化升级与设置项瘦身（Phase 3）**：
+   - 为 Usage 增加多周期趋势柱状/折线微图与空状态插画/引导；
+   - 将 Squad Market、Installed Squads、Scheduled Tasks 从 Settings 冗长列表中进一步解耦或分组折叠，使 Settings 左侧菜单回归精炼的 10–12 项核心配置。
+

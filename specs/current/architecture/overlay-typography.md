@@ -2,30 +2,28 @@
 
 `packages/overlay/src/styles/tokens/design-language.css` is the only font-size
 and line-height scale owner for OpenCorvus application chrome. At
-`--ui-scale: 1`, application chrome has five proportional roles and one
+`--ui-scale: 1`, application chrome has seven proportional roles and one
 monospace role:
 
-- `--ui-font-page` is 20px for prominent settings page headings and the usage
-  identity heading. It is not a navigation, row, card or dialog-control role.
-- `--ui-font-emphasis` is 14px for surface/group/dialog and empty-state
-  headings, plus singular primary totals or product marks that carry the same
-  visual emphasis.
-- `--ui-font-body` is 12px for reading prose, section headings, item identities,
-  navigation, and controls.
-- `--ui-font-secondary` is 11px for subordinate settings navigation and
-  secondary control/group descriptions. It separates secondary interface text
-  from primary labels without shrinking transcript reading or using metadata
-  typography for product prose.
-- `--ui-font-code` is 12px for code blocks and trace bodies that need a
-  code-specific reading size. Short monospace identifiers still choose body or
-  caption by their semantic role.
+- `--ui-font-hero` is 28px for the homepage focal prompt heading and flagship
+  empty-state titles.
+- `--ui-font-page` is 22px for prominent settings page headings, Mission Board
+  titles, and primary usage totals.
+- `--ui-font-emphasis` is 15px for surface/group/dialog headings, brand
+  wordmark, and prominent cards.
+- `--ui-font-reading` is 14px for sustained reading prose in conversation
+  transcripts, Markdown documents, and the primary Composer input.
+- `--ui-font-body` is 13px for navigation rows, item identities, section labels,
+  and standard controls.
+- `--ui-font-secondary` is 12px for subordinate settings navigation and
+  secondary control/group descriptions.
+- `--ui-font-code` is 13px for code blocks and trace bodies that need a
+  code-specific reading size.
 - `--ui-font-caption` is 11px only for compact auxiliary information such as
-  timestamps, status, counts, and technical metadata; paragraphs, summaries,
-  empty-state copy, primary navigation, and primary controls stay body;
-  subordinate settings navigation and descriptions use the secondary role.
+  timestamps, status badges, shortcut chips, and technical metadata.
 
-Page headings are the sole 20px role; other application chrome stays between
-11px and 14px at the default scale. Interactive Artifact content may own an internal type system, but the
+Hero headings are the sole 28px role and page headings are the 22px role; other
+application chrome stays between 11px and 15px at the default scale. Interactive Artifact content may own an internal type system, but the
 surrounding OpenCorvus chrome remains on this scale.
 
 Surface styles may own layout, colour, spacing, and context-specific weight,
@@ -38,7 +36,7 @@ from the bounded 400/500/600 weight scale, colour, spacing, and containment.
 Line-height has one functional and three typographic roles:
 `--ui-line-height-flat` for single-line centring, `--ui-line-height-tight` for
 application chrome, `--ui-line-height-normal` for compact prose and code, and
-`--ui-line-height-reading` (1.6) for transcript and other sustained reading. The
+`--ui-line-height-reading` (1.65) for transcript and other sustained reading. The
 CSS token checker enforces both role vocabularies, their single declaration
 owner, and rejects retired size tiers, component-local or header-composite
 aliases, literal application-chrome font sizes, and size-bearing `font`
@@ -49,8 +47,8 @@ APIs, and preserves the theme-palette, motion, spacing, and VS Code Dark
 invariants in the same non-UI checker. Interactive Artifact internals remain
 outside the application design-language checks.
 
-Desktop density is also owned by `design-language.css`: 28px buttons/icon
-actions, 30px form controls, 24px navigation rows/chips and 40px panel headers.
+Desktop density is also owned by `design-language.css`: 30px buttons, 28px icon
+actions, 34px form controls, 30px navigation rows, 26px chips and 40px panel headers.
 The spacing ladder retains its literal meanings. Surface owners select smaller
 rungs rather than shrinking the entire application or adding density overrides.
 Settings use 16px section gaps, 24px page insets and a 760px content column.
@@ -58,10 +56,10 @@ The existing SettingsGroup places its title above one inset content surface
 with a quiet border, 12px radius and 12px inline inset. Untitled dataset groups
 remain transparent; complex lists retain their own section owners. Rows remain
 content-driven with a 40px floor and 8px vertical padding. Page/group/field titles
-use 20/14/12px with 600/600/500 weights. Group headings align with page and panel
-edges; field text is inset 12px. Sidebar category headings use 12px/600 at the
-child icon axis, while subordinate row labels use 11px/400 and indent 24px
-(500 when selected). Selection uses the theme's neutral highlight. Controls
+use 22/15/13px with 600/600/500 weights. Group headings align with page and panel
+edges; field text is inset 12px. Sidebar category headings use 13px/600 at the
+child icon axis, while subordinate row labels use 12px/400 and indent 24px
+(500 when selected). Selection uses the theme's accent-tinted wash. Controls
 retain natural wrapping and their existing focus/scroll owners.
 
 General settings group the original authorization rows into Permissions and
@@ -74,10 +72,13 @@ their original owners. Group labels do not introduce alternate routes.
 The sidebar owns scrolling; its tab list has content-driven height rather than
 occupying a full sidebar height in addition to the back/search controls.
 
-The primary navigation is 48px and the default project rail is 240px, with the
-existing pane resize/minimum-width contract. Shared segmented controls use one
-quiet track and a selected surface; switches retain a 24px input region around
-their 34px by 20px visual track. Their native input and focus owners remain.
+The unified left sidebar defaults to 256px (minimum 220px) and owns both
+primary workspace navigation and the project ledger inside one calm rail, with
+the existing pane resize/collapse contract. Main conversation, Mission Board,
+and Settings content sit inside a four-corner rounded floating inset canvas
+over the shared shell chrome. Shared segmented controls use one quiet track and
+a selected surface; switches retain a 24px input region around their 34px by
+20px visual track. Their native input and focus owners remain.
 
 The homepage centers its heading, input and equal-height shortcut cells as one
 group in the main content area, with symmetric 24px block padding and one shared

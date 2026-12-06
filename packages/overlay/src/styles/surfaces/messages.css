@@ -1,5 +1,5 @@
 .msg-text {
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-reading);
   line-height: var(--ui-line-height-reading);
   color: var(--text);
   word-break: break-word;
