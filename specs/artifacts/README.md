@@ -2644,3 +2644,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实活动排期与定位所选验收证据](2026-12-06-event-schedule-audit/README.md)
 
 - [作者标签文件名修复的真实下载证据](2026-12-06-authored-label-filenames/README.md)
+
+- [合成模块依赖任务的真实运行与桌面证据](2026-12-06-dependency-impact/README.md)
