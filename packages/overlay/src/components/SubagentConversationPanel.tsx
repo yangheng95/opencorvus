@@ -199,7 +199,15 @@ function SubagentConversationScroll(props: {
     >
       <Show
         when={card()}
-        fallback={<div class="subagent-conversation-panel__empty">{t("subagent.conversation.empty")}</div>}
+        fallback={
+          <div class="right-dock-panel-empty">
+            <span class="right-dock-panel-empty__icon" aria-hidden="true">
+              <Icon name="config-agent-models" size="medium" />
+            </span>
+            <strong>{t("right_dock.tool.subagent")}</strong>
+            <p>{t("subagent.conversation.empty")}</p>
+          </div>
+        }
       >
         {(node) => <ConversationCard node={node()} depth={0} collapsible={false} />}
       </Show>
@@ -445,7 +453,7 @@ export function SubagentConversationPanel(props: {
         <Button
           ref={backButton}
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           tone="neutral"
           onClick={(event) => {
@@ -478,7 +486,15 @@ export function SubagentConversationPanel(props: {
       <div class="subagent-conversation-panel__selected-agent" data-ui="subagent-selected-agent" hidden={showingList()}>
         <Show
           when={targetKey()}
-          fallback={<div class="subagent-conversation-panel__empty">{t("subagent.conversation.no_selection")}</div>}
+          fallback={
+            <div class="right-dock-panel-empty">
+              <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                <Icon name="config-agent-models" size="medium" />
+              </span>
+              <strong>{t("right_dock.tool.subagent")}</strong>
+              <p>{t("subagent.conversation.no_selection")}</p>
+            </div>
+          }
         >
           <Show when={conversation.state === "errored"}>
             <Feedback
@@ -496,7 +512,7 @@ export function SubagentConversationPanel(props: {
                 </div>
               }
               actions={
-                <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => void refetch()}>
+                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void refetch()}>
                   {t("common.retry")}
                 </Button>
               }
@@ -509,7 +525,12 @@ export function SubagentConversationPanel(props: {
             keyed
             fallback={
               <Show when={conversation.loading}>
-                <div class="subagent-conversation-panel__empty">{t("subagent.conversation.loading")}</div>
+                <div class="right-dock-panel-empty">
+                  <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                    <Icon name="config-agent-models" size="medium" />
+                  </span>
+                  <p>{t("subagent.conversation.loading")}</p>
+                </div>
               </Show>
             }
           >
@@ -564,7 +585,13 @@ export function SubagentConversationPanel(props: {
             }}
           </Key>
           <Show when={sessionRows().length === 0}>
-            <p>{t("subagent.conversation.no_selection")}</p>
+            <div class="right-dock-panel-empty">
+              <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                <Icon name="config-agent-models" size="medium" />
+              </span>
+              <strong>{t("right_dock.tool.subagent")}</strong>
+              <p>{t("subagent.conversation.no_selection")}</p>
+            </div>
           </Show>
         </div>
       </Show>

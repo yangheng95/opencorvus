@@ -2288,31 +2288,10 @@
   overflow-anchor: none;
 }
 
-.subagent-conversation-panel__empty {
-  flex: 1 1 0;
-  min-height: calc(160px * var(--ui-scale));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: var(--ui-gap-md);
-  padding: var(--ui-gap-2xl);
-  color: var(--text-muted);
-  font-size: var(--ui-font-body);
-  text-align: center;
-}
-
-.subagent-conversation-panel__empty :is(strong, p) {
-  margin: 0;
-}
-
-.subagent-conversation-panel__empty strong {
-  font-size: var(--ui-font-emphasis);
-}
-
-/* Shared Studio empty state for Right Dock inspector panels (Review,
-   Deliverables, Screenshots, Requirements, Task acceptance). Matches the
-   Cobalt icon-squircle rhythm established by Side chat and Mailbox. */
+/* Shared Studio empty state for all Right Dock inspector panels (Review,
+   Deliverables, Screenshots, Requirements, Task acceptance, Browser preview,
+   and Subagent conversation). Matches the Cobalt icon-squircle rhythm
+   established by Side chat and Mailbox. */
 .right-dock-panel-empty {
   display: flex;
   flex: 1 1 0;

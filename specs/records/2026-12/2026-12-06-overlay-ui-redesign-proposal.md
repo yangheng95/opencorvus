@@ -1172,6 +1172,35 @@
 3. **P1 —— 7 套主题全量收官回归巡检**：在 `light`、`ivory`、`mist`、`sage`、`dark`、`graphite`、`vscode-dark` 全部 7 套主题下复核近期精修的核心弹窗、侧边对话、任务看板与设置表单的对比度与细节一致性。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十八、Phase 32 七套主题全量回归与运行态审批/子代理卡片精修记录
+
+### 38.1 本轮 Phase 32 实屏巡检与落地内容
+
+1. **7 套主题全量实屏巡检（`light`、`ivory`、`mist`、`sage`、`dark`、`graphite`、`vscode-dark`）**：
+   - 在隔离服务上逐套切换全部 7 套主题并审阅工作区主界面（侧边栏 + 浮起主画布 + 输入区 + 侧边对话）及设置页 `Appearance / 外观` 实屏截图，确认全部 7 套主题的层级、主色自适应与可读性均无退化（`0` 页面报错）。
+2. **运行态权限/问答审批卡片（`InteractionCard`）精修**（`InteractionCard.tsx`、`card.css`）：
+   - 将 `.interaction-card` 圆角由 `--oc-radius-soft` 升级为 `--oc-radius-large`，并补齐工作室阴影 `--shadow-canvas` 与按 `--card-stage` 语义联动的边框色，使运行态权限（钴蓝）与提问（琥珀）卡片与对话时间线视觉语言一致。
+   - 将卡片内次要按钮（`Clear answer`、`Skip`、非首项权限策略）由无框 `ghost` 统一升级为 `outline` 线框按钮，并将权限拒绝按钮（`Reject / Deny`）由 `ghost neutral` 升级为 `outline danger`，显著强化主动作、次动作与危险拒绝动作的视觉区分度。
+3. **子代理对话面板（`SubagentConversationPanel`）收口与去重**（`SubagentConversationPanel.tsx`、`inspector.css`）：
+   - 将空对话、未选中代理、加载态与空列表 4 处占位状态全部统一收口至右栏共享 Studio 空态 `.right-dock-panel-empty`（配钴蓝 `44px` 方圆图标 `<Icon name="config-agent-models" size="medium" />`），至此右栏全部 8 个面板共享同一份空态视觉契约，并同步删除已无调用方的 `.subagent-conversation-panel__empty` 样式规则。
+   - 将面板顶部返回全部代理按钮（`All agents`）与加载失败重试按钮（`Retry`）由 `ghost` 升级为 `outline` 线框按钮，与相邻下拉选择器及错误反馈区保持一致。
+
+### 38.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,806 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-CrATzuCz.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（`0` 页面报错）**：
+  - 7 套主题全量巡检（`light`、`ivory`、`mist`、`sage`、`dark`、`graphite`、`vscode-dark` 9 组截图）与最新构建产物 `main-CrATzuCz.js` 实屏复核（`Light`、`Dark`、`Ivory`、`VS Code Dark + zh-CN` 4 组截图，端口 `14905`）均已人工审阅通过且隔离进程已清理。
+  - 诚实边界说明：在未接入真实外部大模型（LLM）服务商会话时，待审批的 `InteractionCard` 与存在活跃子代理记录时的 `SubagentConversationPanel`（无子代理记录时右栏 `Agents` 标签处于 `aria-disabled="true"`）尚未产生实时运行态截图；二者已通过 Token 图检查、i18n 校验、TypeScript 类型检查、生产构建加载与 DOM 契约核对，实时运行态截图留待 Phase 33 真实 Provider 流式会话一并闭环。
+
+### 38.3 下一步优化建议（Phase 33 真实运行态与原生桌面收口路线）
+
+1. **P0 —— 接入真实模型服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物（PDF / 表格 / 图表）预览，逐屏打磨真实数据密度与滚动体验。
+2. **P1 —— 多步任务运行态泳道与状态流转视觉巡检**：在真实运行中任务下复核 `MissionBoard` 多列卡片流转、阶段进度胶囊、`Task acceptance` / `Requirements` 非空内容区与验收结果展示。
+3. **P1 —— 侧边栏收件箱（`Mailbox`）与权限审计历史（`PermissionsPanel`）非空高密度走查**：在多条专家团通知消息与历史审批规则状态下检验未读徽标、筛选器、详情抽屉与撤销交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 桌面壳中实测顶部窗口拖拽区、原生最小化/最大化/关闭按钮、缩放倍率（`Display Scale`）与系统通知衔接细节。
+
 
 
 

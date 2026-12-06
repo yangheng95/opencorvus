@@ -1095,16 +1095,16 @@ body {
   display: block;
   min-width: var(--card-min-inline-size);
   max-width: 100%;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, var(--card-border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage, var(--accent)) 28%, var(--card-border));
   border-left: calc(3px * var(--ui-scale, 1)) solid var(--card-stage, var(--card-stage-info));
   padding: var(--ui-gap-lg) var(--card-pad-x);
   margin: var(--card-gap) 0;
   font-size: var(--ui-font-body);
   color: var(--text);
   box-sizing: border-box;
-  box-shadow: none;
+  box-shadow: var(--shadow-canvas);
 }
 .interaction-card__content {
   display: contents;

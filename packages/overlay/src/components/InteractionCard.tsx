@@ -399,7 +399,7 @@ export function InteractionCard(props: InteractionCardProps) {
                       <Button
                         type="button"
                         class="interaction-card__clear"
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         tone="neutral"
                         title={t("interaction.clear_answer_title")}
@@ -459,7 +459,7 @@ export function InteractionCard(props: InteractionCardProps) {
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="md"
                 tone="neutral"
                 data-action="skip"
@@ -476,7 +476,7 @@ export function InteractionCard(props: InteractionCardProps) {
             {(decision, index) => (
               <Button
                 type="button"
-                variant={index() === 0 ? "solid" : "ghost"}
+                variant={index() === 0 ? "solid" : "outline"}
                 size="md"
                 tone={index() === 0 ? "accent" : "neutral"}
                 data-action={decision}
@@ -490,9 +490,9 @@ export function InteractionCard(props: InteractionCardProps) {
           </For>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="md"
-            tone="neutral"
+            tone="danger"
             data-action="reject"
             disabled={busy()}
             title={t("interaction.reject_title")}
