@@ -2161,7 +2161,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               <span class="oc-section-heading">{t("project_runtime.local_environment_variables")}</span>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 data-ui="project-runtime-local-environment-add-variable"

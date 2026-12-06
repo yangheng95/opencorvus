@@ -3299,12 +3299,30 @@
   padding: var(--ui-gap-2xl);
 }
 
-.project-runtime-local-environment-description,
-.project-runtime-local-environment-empty {
+.project-runtime-local-environment-description {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);
+}
+
+.project-runtime-local-environment-empty {
+  margin: 0;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  color: var(--text-muted);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+  text-align: center;
+}
+
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-key"],
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-value"],
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-setup-script"] {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
 }
 
 .project-runtime-local-environment-variable-section,

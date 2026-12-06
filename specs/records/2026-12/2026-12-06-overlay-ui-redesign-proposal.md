@@ -957,6 +957,36 @@
 3. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）巡检**：结合真实任务节点、权限/用户输入确认卡与子代理并行对话流，复核高密度运行态排布。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十、Phase 24 代码编辑器查找面板重塑与本地环境弹窗精修记录
+
+### 30.1 本轮 Phase 24 实屏巡检与落地内容
+
+1. **代码编辑器、本地环境弹窗与顶栏菜单实屏巡检**：
+   - 实屏核验顶栏 `View` 菜单（7 套主题色点与语言切换）、Git 分支下拉菜单（`main` / `feature/studio-polish`）、`FileEditorPane` 代码编辑与查找替换栏以及 `Create local environment` 本地环境配置弹窗。
+   - 确认顶栏菜单与分支下拉清晰利落，同时定位到 CodeMirror 6 查找替换面板存在复选框与文字零间距粘连（`☐Regular expression`、`☐Whole word`）、按钮高度不一致与灰框重影问题，以及本地环境弹窗缺少内嵌空态和等宽脚本字体。
+2. **全局 CodeMirror 查找替换面板工作室重塑**（`code-editor-theme.ts`）：
+   - 在共享主题 `overlayEditorTheme` 中将 `.cm-panels` 统一为 `--surface-inset` 柔底 + 单一细分割线（消除双层外框），将 `.cm-textfield` 与 `.cm-button` 统一为 `28px` 高度、清晰圆角与钴蓝焦点环，覆盖全仓所有文件编辑器与代码/差异预览实例。
+   - 为 `.cm-panel.cm-search label` 补齐 `inline-flex` + `gap: var(--ui-gap-xs)` 与合理的组间留白，并为复选框启用 `accentColor: "var(--accent)"`，彻底消除 `☐Regular expression` / `☐Whole word` 零间距粘连问题。
+3. **`Create / Edit local environment` 本地环境弹窗精修**（`TaskDirBar.tsx`、`conversation.css`）：
+   - 将 `+ Add variable / 添加变量` 由无框 `ghost` 升级为 `outline` 线框按钮。
+   - 将 `.project-runtime-local-environment-empty` 封装为居中圆角内嵌工作室空态条（`--surface-inset` + 细边线）。
+   - 为环境变量键值（`key` / `value`）与初始化脚本（`setup-script`）输入框启用等宽代码字体（`--mono` + `--ui-font-code`）。
+
+### 30.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,663 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-COScVLed.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（6 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14889/ui/`（确认加载最新产物 `main-COScVLed.js`）逐张人工审阅浅色英文、深色英文与简体中文浅色下的 `tokens.ts` 编辑器 `Ctrl+F` 查找替换栏及 `Create local environment / 创建本地环境` 弹窗，三行齐整排布、复选框间距、线框按钮与内嵌空态全部达标。
+
+### 30.3 下一步优化建议（Phase 25 真实运行态最终收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实任务节点、权限/用户输入确认卡与子代理并行对话流，复核高密度运行态排布。
+3. **P1 —— 右侧栏 `Changes` 真实差异对比与文件编辑器磁盘对比弹窗（`FileEditorPane`）联调巡检**：驱动一次带文件改动的真实任务，实屏核验行内差异增删高亮、文件筛选栏及磁盘对比弹窗。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 
