@@ -3221,6 +3221,7 @@
   "artifact.code.local_edits": "请复制或下载，以保存本地修改。",
   "artifact.code.modified": "本地已修改",
   "artifact.notebook.read_only": "只读预览：展示已保存的代码和输出，不会在此执行代码。",
+  "artifact.notebook.reading_region": "{{title}}，笔记本阅读区域",
   "artifact.notebook.stdout": "标准输出 · stdout",
   "artifact.notebook.stderr": "标准错误 · stderr",
   "artifact.notebook.code_cell": "{{title}}，代码单元 {{index}}（只读）",

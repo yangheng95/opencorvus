@@ -3222,6 +3222,7 @@
   "artifact.code.local_edits": "Copy or download to save your local edits.",
   "artifact.code.modified": "Locally modified",
   "artifact.notebook.read_only": "Read-only preview of saved code and outputs. Code does not run here.",
+  "artifact.notebook.reading_region": "{{title}}, notebook reading area",
   "artifact.notebook.stdout": "Standard output · stdout",
   "artifact.notebook.stderr": "Standard error · stderr",
   "artifact.notebook.code_cell": "{{title}}, code cell {{index}} (read-only)",

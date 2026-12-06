@@ -1930,6 +1930,18 @@ conversation artifact presentation record under that same cell identity.
 Returning to the retained Work restores each cell independently; Markdown
 positions count toward cell identity. This adds no reload persistence, document
 copy, execution kernel, search-panel visibility or focus retention.
+The Notebook's existing outer scroll host separately retains visible native
+left/top positions under the canonical artifact-reader identity and captured API
+authority, in the same memory-only 200-entry bound. Returning restores that
+initial intent when the host and its actual cell boxes become measurable,
+including image-output layout changes. Native wheel, pointer or navigation-key
+input takes over; subsequent scroll events retain the new position. Retirement
+removes observers and listeners instead of capturing geometry after child editor
+destruction. This adds no content copy, reload persistence or second scroll host.
+That same host is a named, keyboard-focusable region with the existing accent
+focus outline and a thin native scrollbar using the current scrollbar tokens.
+Page and arrow navigation and scrollbar dragging remain browser-owned actions;
+the region's accessible name interpolates the authored title in the current language.
 The shared CodeMirror theme uses the same token-based selection background while
 focused and unfocused. Its focused rule follows the native direct scroller and
 selection-layer hierarchy, retaining nested-editor focus isolation and syntax

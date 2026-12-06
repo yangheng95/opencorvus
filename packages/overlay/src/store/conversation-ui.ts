@@ -32,6 +32,7 @@ export type TimelineReadingPosition = {
 }
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
+export type NotebookReadingPosition = { left: number; top: number }
 export type ArtifactPdfView = { page: number; zoomIntent: number | "page"; rotation: number }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {
@@ -87,6 +88,7 @@ const [store, setStore] = createStore({
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
+  artifactNotebookPositions: {} as Record<string, NotebookReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactVegaPositions: {} as Record<string, VegaReadingPosition>,
@@ -201,6 +203,16 @@ export function artifactDiagramPosition(id: string, authority: ApiAuthority): Di
 export function setArtifactDiagramPosition(id: string, position: DiagramReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactDiagramPositions", remember(key, position))
+}
+
+/** Visible notebook scroll seeds the next reader; mounted hosts own navigation. */
+export function artifactNotebookPosition(id: string, authority: ApiAuthority): NotebookReadingPosition | undefined {
+  return store.artifactNotebookPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactNotebookPosition(id: string, position: NotebookReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactNotebookPositions", remember(key, position))
 }
 
 /** The latest explicit PDF navigation seeds the next canonical artifact reader. */

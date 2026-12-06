@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch } from "solid-js"
+import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { FilePart } from "../FilePart"
 import { StaticTextPart } from "../TextPart"
@@ -7,14 +7,58 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
 import { localeTag, t } from "../../utils/i18n"
 import { captureApiAuthority } from "../../services/api"
-import { artifactCodeReadingPosition, setArtifactCodeReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { artifactCodeReadingPosition, setArtifactCodeReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState, artifactNotebookPosition, setArtifactNotebookPosition } from "../../store/conversation-ui"
+import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 
 type NotebookPayload = Extract<InteractiveArtifactPayload, { renderer: "notebook@1" }>
 
 export function NotebookArtifact(props: { payload: NotebookPayload; stateKey: string }) {
+  const owner = { id: props.stateKey, authority: captureApiAuthority() }
+  let host!: HTMLDivElement
+  let initialPosition = artifactNotebookPosition(owner.id, owner.authority)
+
+  onMount(() => {
+    const lifetime = new AbortController()
+    const savePosition = () => {
+      if (initialPosition || !host.isConnected || !host.clientWidth || !host.clientHeight) return
+      setArtifactNotebookPosition(owner.id, { left: host.scrollLeft, top: host.scrollTop }, owner.authority)
+    }
+    const restore = createAnimationFrameScheduler(() => {
+      if (!initialPosition || !host.isConnected || !host.clientWidth || !host.clientHeight) return
+      host.scrollLeft = initialPosition.left
+      host.scrollTop = initialPosition.top
+    })
+    const observer = new ResizeObserver(restore.schedule)
+    if (initialPosition) {
+      observer.observe(host)
+      for (const child of host.children) observer.observe(child)
+      restore.schedule()
+    }
+    const takeOver = () => {
+      initialPosition = undefined
+      observer.disconnect()
+      restore.cancel()
+      savePosition()
+    }
+    const options = { signal: lifetime.signal }
+    const inputOptions = { ...options, capture: true, passive: true }
+    host.addEventListener("scroll", savePosition, options)
+    host.addEventListener("wheel", takeOver, inputOptions)
+    host.addEventListener("pointerdown", takeOver, inputOptions)
+    host.addEventListener("keydown", (event) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) takeOver()
+    }, { ...options, capture: true })
+    // Child editors retire first; reading their shrunken parent here would lose the position.
+    onCleanup(() => {
+      lifetime.abort()
+      observer.disconnect()
+      restore.cancel()
+    })
+  })
+
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Notebook">
-      <div class="msg-artifact-notebook">
+      <div ref={host} class="msg-artifact-notebook" role="region" tabIndex={0} aria-label={t("artifact.notebook.reading_region", { title: props.payload.title })}>
         <p class="msg-artifact-notebook__note">{t("artifact.notebook.read_only")}</p>
         <For each={props.payload.cells}>
           {(cell, index) => {

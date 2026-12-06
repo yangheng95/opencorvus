@@ -2756,6 +2756,13 @@ button.msg-source-chip .msg-source-chip__filename {
   max-height: calc(680px * var(--ui-scale));
   overflow: auto;
   background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+.msg-artifact-notebook:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
 }
 
 .msg-artifact-notebook__cell {
