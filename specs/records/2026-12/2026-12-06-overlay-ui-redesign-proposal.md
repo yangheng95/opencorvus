@@ -1014,6 +1014,32 @@
 3. **P1 —— 设置页 `Network`、`Scheduled tasks` 填充态与新建表单走查**：补齐带真实代理配置与定时任务条目时的卡片密度、表单验证提示与按钮层级实屏复核。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十二、Phase 26 定时任务列表详情表单与网络页精修记录
+
+### 32.1 本轮 Phase 26 实屏巡检与落地内容
+
+1. **设置页 `Scheduled tasks / 定时任务` 填充态列表、详情页与表单重塑**（`ScheduledAutomationsPanel.tsx`、`automations.css`）：
+   - **已创建列表封装为工作室卡片**：将 `.automations-rows` 由无边框透明容器升级为与下方建议卡片一致的工作室圆角卡片（`--oc-radius-large`、`--surface`、`--shadow-canvas` 与行间 `--divider-soft` 分割线），彻底消除列表焦点/悬停态出现的直角灰框问题；为活跃任务图标启用钴蓝标识色（`data-status="active"`），并将行尾删除图标按钮垂直居中对齐。
+   - **详情页动作区与运行历史空态统一**：将详情顶栏 `Edit / 编辑`、`Pause / 暂停` 与 `Delete / 删除` 由无框 `ghost` 统一升级为 `outline` 线框按钮，与 `Run now / 立即运行` 组成视觉等重的四联操作区；将 `Run history / 运行历史` 的 `Refresh / 刷新` 升级为 `outline sm`，并将空态/加载态由裸文本升级为居中内嵌工作室占位卡（`.automation-history-empty`）；将已暂停状态徽标由发灰的 `muted` 升级为 `neutral`；为元数据卡片、提示词卡片与历史列表补齐 `--shadow-canvas` 与等宽数字对齐（`tabular-nums`）。
+   - **新建/编辑表单细节对齐**：将顶栏 `Cancel / 取消` 与筛选空态 `Clear filters` 升级为 `outline` 线框按钮；将时区输入框（`.automation-time-zone-input`）圆角与前景色对齐至标准输入规范（`--oc-radius-soft`、`--text-strong`），并为自定义 RRULE 文本域启用等宽代码字体（`.automation-advanced-rule-input`）。
+2. **设置页 `Network / 网络` 端点输入精修**（`settings.css`）：
+   - 为 `.network-panel input[type="url"]`（涵盖服务地址 `Server URL` 与代理地址 `Proxy URL`）启用等宽代码字体（`--mono` + `--ui-font-code`），提升技术端点地址在浅暗双主题下的可读性与专业质感。
+
+### 32.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,709 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-BJ0pRmzk.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（10 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14892/ui/`（确认加载最新产物 `main-BJ0pRmzk.js`）上真实创建并检查定时任务与代理配置，逐张人工审阅浅色英文（网络页、定时任务表单、详情页、已填充列表）、深色英文（已填充列表、详情页、网络页）与简体中文浅色（已填充列表、详情页、网络页）共 10 组实屏截图，全部达标并已在核验后通过界面删除全部临时测试定时任务、清理隔离进程。
+
+### 32.3 下一步优化建议（Phase 27 真实运行态与高密度交互收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实任务节点、权限/用户输入确认卡与子代理并行对话流，复核高密度运行态排布、边框层级与按钮一致性。
+3. **P1 —— 设置页 `Providers` 凭据配置抽屉与 `MCP Connections` 新增连接表单走查**：检查非空服务商密钥表单、自定义模型弹窗及 MCP 连接新增/编辑对话框的按钮层级、等宽端点字段与错误回显。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

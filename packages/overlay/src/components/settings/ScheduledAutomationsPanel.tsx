@@ -236,7 +236,7 @@ function recurrenceSummary(parsed: ParsedAutomationRecurrence): string {
 }
 
 function statusTone(status: AutomationView["status"]): BadgeTone {
-  return status === "active" ? "ok" : "muted"
+  return status === "active" ? "ok" : "neutral"
 }
 
 function outcomeTone(outcome: AutomationRunView["outcome"]): BadgeTone {
@@ -1477,7 +1477,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                     <Show when={filtersActive()}>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         tone="neutral"
                         disabled={Boolean(busyAction())}
@@ -1504,6 +1504,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                 interactive
                                 customContent
                                 data-automation-id={id}
+                                data-status={automation().status}
                                 data-selected={String(selectedID() === id)}
                                 aria-keyshortcuts={actionDisabled() ? undefined : "ArrowUp ArrowDown PageUp PageDown Escape"}
                                 disabled={actionDisabled()}
@@ -1649,7 +1650,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           </Button>
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             tone="neutral"
                             data-ui="automation-edit"
@@ -1661,7 +1662,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           </Button>
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             tone="neutral"
                             data-ui="automation-status"
@@ -1672,7 +1673,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           </Button>
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             tone="danger"
                             disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id)}
@@ -1783,8 +1784,8 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           <h4>{t("automations.history")}</h4>
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="mini"
+                            variant="outline"
+                            size="sm"
                             tone="neutral"
                             aria-disabled={Boolean(busyAction()) || selectedRunState()?.pending || undefined}
                             aria-busy={selectedRunState()?.pending || undefined}
@@ -1809,17 +1810,17 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           )}
                         </Show>
                         <Show when={selectedRunState()?.pending && !selectedRunState()?.error}>
-                          <p class="automations-muted" role="status">
+                          <p class="automation-history-empty" role="status">
                             {t(acceptedRunItems() ? "automations.history_refreshing" : "common.loading")}
                           </p>
                         </Show>
                         <Show when={!selectedRunState()}>
-                          <p class="automations-muted">{t("automations.history_not_loaded")}</p>
+                          <p class="automation-history-empty">{t("automations.history_not_loaded")}</p>
                         </Show>
                         <Show when={acceptedRunItems()}>
                           <Show
                             when={runIDs().length > 0}
-                            fallback={<p class="automations-muted">{t("automations.history_empty")}</p>}
+                            fallback={<p class="automation-history-empty">{t("automations.history_empty")}</p>}
                           >
                             <div class="automation-run-list">
                               <For each={runIDs()}>
@@ -1893,7 +1894,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                   <div>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="md"
                       tone="neutral"
                       disabled={Boolean(busyAction())}
@@ -2157,6 +2158,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                     <TextField.Root as="label" class="automation-field-wide">
                       <TextField.Label>{t("automations.advanced_rule")}</TextField.Label>
                       <AutoGrowTextarea
+                        class="automation-advanced-rule-input"
                         rows={4}
                         maxLines={8}
                         value={advancedRule().text}

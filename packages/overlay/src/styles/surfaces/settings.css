@@ -4502,6 +4502,11 @@ button.release-notes-row:focus-visible {
   margin-top: var(--ui-gap-sm);
 }
 
+.network-panel input[type="url"] {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+}
+
 .appearance-theme-section__head {
   display: flex;
   flex-direction: column;
