@@ -7612,6 +7612,13 @@ The native announcement region takes its localized accessible name from the
 same a11y map; its existing status node retains the viewer-generated messages.
 Reset restores the authored orbit together with the native automatic target and
 field of view, then jumps to those goals, so user zoom is reset with direction.
+An authored animation exposes Pause animation and Resume animation when the
+native model has loaded an available clip. These controls call the existing
+native pause/play methods; the native load/play/pause events supply the button's
+presentation state. A paused pose remains available for camera rotation, zoom
+and reset, and the same native element retains it through workspace open/close.
+Playback state belongs to that mounted viewer; a later new load follows the
+authored autoplay behavior. No animation timeline or pause state is persisted.
 On retirement, a ready model with valid resources captures its native orbit,
 target and field of view into the existing memory-only, 200-entry reader store,
 isolated by captured authority revision and canonical Session/artifact identity.

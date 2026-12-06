@@ -3391,6 +3391,8 @@
   "artifact.model3d.loading": "Loading 3D model…",
   "artifact.model3d.load_failed": "3D model failed to load",
   "artifact.model3d.reset_camera": "Reset camera",
+  "artifact.model3d.pause_animation": "Pause animation",
+  "artifact.model3d.resume_animation": "Resume animation",
   "artifact.model3d.context_lost": "3D rendering was interrupted",
   "artifact.model3d.interaction_prompt": "Use mouse, touch or arrow keys to move.",
   "artifact.model3d.live_announcements": "Viewpoint announcements",

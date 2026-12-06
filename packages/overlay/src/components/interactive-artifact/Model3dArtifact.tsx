@@ -10,9 +10,11 @@ import {
   captureModelViewerCamera,
   configureModelViewer,
   createModelViewer,
+  modelViewerAnimationState,
   resetModelViewerCamera,
   restoreModelViewerCamera,
   setModelViewerAccessibility,
+  toggleModelViewerAnimation,
 } from "./model-viewer-adapter"
 
 type Model3dPayload = Extract<InteractiveArtifactPayload, { renderer: "model-3d@1" }>
@@ -23,6 +25,7 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
   const [viewerState, setViewerState] = createSignal<"loading" | "ready" | "loadfailure" | "webglcontextlost">(
     "loading",
   )
+  const [animationState, setAnimationState] = createSignal({ available: false, paused: true })
   const [modelUrl] = createResource(
     () => ({
       url: props.payload.source.url,
@@ -55,18 +58,26 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
     resetModelViewerCamera(element, props.payload.cameraOrbit)
   }
 
+  const toggleAnimation = () => {
+    const element = viewer()
+    if (!element || viewerState() !== "ready" || failure() || !animationState().available) return
+    toggleModelViewerAnimation(element)
+  }
+
   onMount(() => {
     if (!host) return
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     let position = artifactModel3dPosition(owner.id, owner.authority)
     const element = createModelViewer()
     element.className = "msg-artifact-model3d"
+    const syncAnimation = () => setAnimationState(modelViewerAnimationState(element))
     const markReady = () => {
       if (position) {
         restoreModelViewerCamera(element, position)
         position = undefined
       }
       element.dataset.ready = "true"
+      syncAnimation()
       setViewerState("ready")
     }
     const markFailed = (event: Event) => {
@@ -77,6 +88,8 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
     }
     element.addEventListener("load", markReady)
     element.addEventListener("error", markFailed)
+    element.addEventListener("play", syncAnimation)
+    element.addEventListener("pause", syncAnimation)
     host.append(element)
     setViewer(element)
     onCleanup(() => {
@@ -87,6 +100,8 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
       } finally {
         element.removeEventListener("load", markReady)
         element.removeEventListener("error", markFailed)
+        element.removeEventListener("play", syncAnimation)
+        element.removeEventListener("pause", syncAnimation)
         element.remove()
         setViewer(undefined)
       }
@@ -144,15 +159,28 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
       title={props.payload.title}
       kind="3D model"
       headerActions={
-        <Button
-          variant="ghost"
-          size="sm"
-          tone="neutral"
-          onClick={resetCamera}
-          disabled={viewerState() !== "ready" || Boolean(failure())}
-        >
-          {t("artifact.model3d.reset_camera")}
-        </Button>
+        <>
+          <Show when={props.payload.animation}>
+            <Button
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              onClick={toggleAnimation}
+              disabled={viewerState() !== "ready" || Boolean(failure()) || !animationState().available}
+            >
+              {t(animationState().paused ? "artifact.model3d.resume_animation" : "artifact.model3d.pause_animation")}
+            </Button>
+          </Show>
+          <Button
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            onClick={resetCamera}
+            disabled={viewerState() !== "ready" || Boolean(failure())}
+          >
+            {t("artifact.model3d.reset_camera")}
+          </Button>
+        </>
       }
     >
       <div class="msg-artifact-model3d-host" role="application" aria-label={props.payload.alt}>

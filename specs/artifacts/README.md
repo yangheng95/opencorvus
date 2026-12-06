@@ -2622,3 +2622,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实音频原件、展开播放与下载证据](2026-12-06-work-audio-delivery/README.md)
 
 - [真实横竖视频、展开布局与原件下载证据](2026-12-06-work-video-delivery/README.md)
+
+- [真实三维动画暂停、相机与原件交接证据](2026-12-06-work-animated-model/README.md)

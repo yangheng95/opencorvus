@@ -34,6 +34,18 @@ export function resetModelViewerCamera(element, cameraOrbit) {
   element.jumpCameraToGoal()
 }
 
+export function modelViewerAnimationState(element) {
+  return {
+    available: element.availableAnimations.length > 0,
+    paused: element.paused,
+  }
+}
+
+export function toggleModelViewerAnimation(element) {
+  if (element.paused) element.play()
+  else element.pause()
+}
+
 export function captureModelViewerCamera(element) {
   return {
     cameraOrbit: element.getCameraOrbit().toString(),

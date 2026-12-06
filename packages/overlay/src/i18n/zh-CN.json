@@ -3390,6 +3390,8 @@
   "artifact.model3d.loading": "正在加载 3D 模型…",
   "artifact.model3d.load_failed": "3D 模型加载失败",
   "artifact.model3d.reset_camera": "重置相机",
+  "artifact.model3d.pause_animation": "暂停动画",
+  "artifact.model3d.resume_animation": "继续动画",
   "artifact.model3d.context_lost": "3D 显示已中断",
   "artifact.model3d.interaction_prompt": "使用鼠标、触摸或方向键调整视角。",
   "artifact.model3d.live_announcements": "视角播报",
