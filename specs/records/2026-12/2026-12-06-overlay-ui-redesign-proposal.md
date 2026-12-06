@@ -1626,6 +1626,33 @@
 3. **P1 —— 实时多项目切换态与重内容填充态设置页回归**：在已打开真实项目且存在已配置技能、MCP 连接、定时任务与项目记忆（`MEMORY.MD` + Notes）的运行态下，跨 `light / dark / vscode-dark / zh-CN` 复核 `Chat`、`Work`、`Memory & Context`、`General -> Permissions` 审批历史记录列表的密度与滚动体验。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十五、Phase 49 已打开项目设置页实屏巡检、VS Code Dark 控件边框校准与 MCP 卡片化记录
+
+### 55.1 本轮 Phase 49 实屏巡检与落地内容
+
+1. **已打开真实项目（`demo-git-repo`）状态下的设置页与右侧停靠栏巡检**：在隔离实例 `http://127.0.0.1:14937/ui/` 与 `14938/ui/` 打开真实已注册项目 `demo-git-repo`，逐屏走查右侧停靠栏 `Review` 面板以及已填充态的 `General -> Permissions`（展开 `Approvals & history`）、`Network -> Proxy`、`Chat`（已加载全部技能与内置工具列表）、`Work`、`Skill Library`、`MCP Connections`、`Channel`、`Memory & Context`，精准定位并收口 3 项视觉缺陷：
+2. **修复 `VS Code Dark` 未勾选复选框/单选框呈现误导性蓝框的全局缺陷**（`cascade/vscode-dark.css`）：
+   - **根因定位**：全仓 7 套主题中，`light` / `dark` / `ivory` / `mist` / `sage` / `graphite` 6 套主题均将 `--border-hover` 定义为中性高阶边框，唯独 `vscode-dark.css` 残留旧版 `--border-hover: rgba(0, 122, 204, 0.5)`（强调蓝）；由于 `selection-control.css` 中未勾选复选框（`.oc-checkbox-control`）与未选中单选框（`.oc-radio-control`）均以 `--border-hover` 作为静息边框，导致 `Chat` / `Work` 技能列表中全部未勾选的复选框都呈明亮蓝环。
+   - **修复方案**：将 `vscode-dark.css` 的 `--border-hover` 校准为中性半透明白 `rgba(255, 255, 255, 0.24)`，使 7 套主题的控件静息与悬停边框语义完全对称，勾选态继续由 `--accent` 清晰点亮。
+3. **`MCP Connections -> Server connections` 升级为统一工作室卡片**（`settings.css`）：
+   - 为 `.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-section-head` 去除旧式底部分隔横线，并为 `.s-surface` 补充 `--border`、`--oc-radius-large`、`--surface` 与 `--shadow`，使“尚未配置 MCP 服务”空态与服务连接列表与 `Archive`、`Channel`、`Memory & Context` 保持一致的现代卡片质感。
+4. **`General -> Permissions` 审批与操作记录折叠触发器像素级左对齐**（`settings.css`）：
+   - 将 `.permission-records > .permission-records-trigger` 调整为 `padding: var(--ui-gap-md) var(--ui-gap-sm); margin-inline: calc(-1 * var(--ui-gap-sm));`，消除原 `4px` 内缩错位，使 `Approvals & history` 与上方 `Default authorization` 及下方 `Operation history` 严格垂直左对齐。
+
+### 55.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,962 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-CoiQJFsN.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14939/ui/`（确认加载最新产物 `main-CoiQJFsN.js`）打开 `demo-git-repo` 并逐张人工审阅 `vscode-dark`（对话技能复选框、MCP 连接卡片、通用权限展开态）、`dark`（MCP 连接卡片）、`light`（MCP 连接卡片、通用权限展开态）及简体中文（浅色 MCP 连接、暗色 `vscode-dark` 对话技能复选框）共 8 组截图，全部视觉达标且隔离进程已清理。
+
+### 55.3 下一步优化建议（Phase 50 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流、右侧 `Review` 真实代理变更文件 Diff 与交付物预览，完成真实运行态体验闭环。
+2. **P1 —— 已配置 MCP 连接表单与已填充通道/记忆/定时任务列表的交互态精修**：在 `demo-git-repo` 中实测展开 `+ Add MCP` 内联表单、`Channel -> Edit` 凭据抽屉、`Memory & Context` 已填充 `MEMORY.MD` 与多条 Notes 卡片，以及 `Scheduled tasks` 新建/编辑表单在 `light / dark / vscode-dark / zh-CN` 下的表单密度与错误校验反馈。
+3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

@@ -24,7 +24,8 @@
 
 .permission-records > .permission-records-trigger,
 .permission-operation > .permission-operation-trigger {
-  padding: var(--ui-gap-lg) var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-sm);
+  margin-inline: calc(-1 * var(--ui-gap-sm));
   gap: var(--ui-gap-lg);
   border-radius: var(--oc-radius-soft);
 }
@@ -2040,6 +2041,19 @@ button.mission-skill-item:focus-visible {
 
 .conversation-capability-mcp .s-row {
   scroll-margin-block: var(--ui-gap-xs);
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-section-head {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface {
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .extension-list > .s-surface > #mcpList > .empty-hint {

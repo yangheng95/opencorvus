@@ -41,7 +41,7 @@
   --body-bg: var(--rail-surface);
   --chrome: rgb(60, 60, 60);
   --border: rgba(255, 255, 255, 0.12);
-  --border-hover: rgba(0, 122, 204, 0.5);
+  --border-hover: rgba(255, 255, 255, 0.24);
   --border-strong: rgba(255, 255, 255, 0.18);
   --ui-focused-popup-border: var(--oc-border-width) solid var(--border-strong);
   --ui-focused-popup-shadow: var(--shadow-lg);
