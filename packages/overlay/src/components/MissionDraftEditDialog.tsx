@@ -200,7 +200,7 @@ export function MissionDraftEditDialog(props: {
       }}
       footer={
         <>
-          <Button type="button" variant="ghost" size="md" tone="neutral" disabled={saving()} onClick={close}>
+          <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={close}>
             {leaving() ? t("mission_board.unsaved.keep") : t("common.cancel")}
           </Button>
           <Show when={leaving()}>

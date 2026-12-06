@@ -597,7 +597,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         <>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="md"
             tone="neutral"
             disabled={submitting()}
@@ -881,7 +881,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                       <Show when={
                         hasSquadSearch() && squadResultsReady() && !matchingExpertSquadIDs().has(squad.id)
                       }>
-                        <Badge class="mission-create-form__search-origin" tone="muted" size="sm">
+                        <Badge class="mission-create-form__search-origin" tone="neutral" size="sm">
                           {t("mission_board.create.outside_search")}
                         </Badge>
                       </Show>
@@ -896,7 +896,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 {(directory) => (
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     tone="accent"
                     data-ui="mission-create-install-more-squads"

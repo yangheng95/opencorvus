@@ -304,7 +304,7 @@ function MissionBoardCard(props: {
             <div class="mission-board-card__draft-controls">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 aria-labelledby={`${editLabelID} ${titleID}${projectLabelRefs()}`}
@@ -647,7 +647,7 @@ export function MissionBoard(props: MissionBoardProps) {
         />
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="icon"
           tone="neutral"
           title={t("mission_board.refresh")}

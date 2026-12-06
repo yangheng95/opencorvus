@@ -1095,6 +1095,34 @@
 3. **P1 —— 专家团创建/编辑弹窗（`MissionCreateDialog` / `MissionDraftEditDialog`）与权限审批历史页（`PermissionsPanel`）填充态走查**：补齐带多条历史审批记录与多专家团步骤编辑表单时的密集排布实屏复核。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十五、Phase 29 多步任务看板与新建/草稿编辑弹窗精修记录
+
+### 35.1 本轮 Phase 29 实屏巡检与落地内容
+
+1. **多步任务看板动作按钮层级统一**（`MissionBoard.tsx`）：
+   - 将待规划（Backlog）草稿卡片右侧动作栏中的 `Edit request / 编辑请求` 由无框 `ghost` 升级为 `outline` 线框按钮，与下方实心钴蓝 `Start / 开始执行` 组成等宽双层操作区。
+   - 将工具栏右上角刷新图标按钮（紧邻 `List | Board / 列表 | 看板` 分段控件）由 `ghost` 升级为 `outline` 线框图标按钮，与用量页工具栏一致。
+2. **`Create Mission / 创建多步任务` 弹窗精修**（`MissionCreateDialog.tsx`、`mission-board.css`）：
+   - **修复内嵌分段控件轨道隐身问题**：`Work type / 工作类型`（`Code | Work`）位于 `--surface-inset` 柔底的执行设置卡片中，原本的默认轨道色与卡片底色融为一体；为 `.mission-create-form__mission-type .oc-segmented` 补充 `--surface` 填充与 `--border` 细边线后，选项轨道在浅暗双主题下清晰可辨。
+   - **项目路径等宽化与动作按钮统一**：为 `.mission-create-form__project-directory` 启用等宽代码字体（`--mono`）与单行截断；将底栏 `Cancel / 取消` 与专家团区域 `Install more Expert Squads / 安装更多专家团` 升级为 `outline` 线框按钮并左对齐（`align-self: flex-start`），将搜索来源徽标由 `muted` 升级为 `neutral`。
+3. **`Edit Mission request / 编辑多步任务请求` 弹窗精修**（`MissionDraftEditDialog.tsx`、`mission-board.css`）：
+   - 将底栏 `Cancel / 取消` 升级为 `outline` 线框按钮，并将顶部上下文卡片圆角对齐至 `--oc-radius-large`，与新建弹窗和文件对比弹窗视觉统一。
+
+### 35.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,752 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-0HJb8UPt.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14899/ui/`（确认加载最新产物 `main-0HJb8UPt.js`）逐张人工审阅浅色英文、深色英文与简体中文三态下的多步任务列表页、新建多步任务弹窗与编辑草稿请求弹窗共 9 组截图，全部视觉达标且隔离进程已清理。
+
+### 35.3 下一步优化建议（Phase 30 真实运行态与剩余交互组件收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实运行中的权限确认、用户输入表单与并行子代理对话流，复核高密度运行态排布、边框层级与按钮一致性。
+3. **P1 —— 设置页 `General -> Approvals & history` 权限历史页与 `Sidebar` 快捷操作/收件箱非空态走查**：核验带真实权限规则、历史审计记录与专家团收件箱消息时的列表密度、状态徽标与操作按钮。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 
