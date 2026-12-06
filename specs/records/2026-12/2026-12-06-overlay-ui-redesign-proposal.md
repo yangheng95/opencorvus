@@ -1441,6 +1441,34 @@
 3. **P1 —— 主聊天区底部输入框（Composer）高级交互态巡检**：逐一走查拖拽附件卡片、多文件上下文标签、语音/快捷命令浮层与高密度模型/思考深度切换条在浅暗双主题与窄视口下的表现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十八、Phase 42 环境信息浮层、本地环境弹窗、浏览器地址栏与对话上下文胶囊精修记录
+
+### 48.1 本轮 Phase 42 实屏巡检与落地内容
+
+1. **主工作台与右侧停靠栏全量实屏巡检**：在隔离实例 `http://127.0.0.1:14924/ui/` 逐屏走查了欢迎页起始卡片与 `More` 展开菜单、底部输入框权限浮层与对话上下文浮层、侧栏 `More` 菜单、右侧停靠栏 7 项工具面板（`Browser`、`Review`、`Explorer`、`Screenshots`、`Deliverables`、`Requirements`、`Task acceptance`、`Side chat`）、顶栏 `Environment information` 环境与 Git 分支/工作树浮层以及 `Create local environment` 弹窗。
+2. **顶栏环境浮层菜单隔离分隔线缺陷修复与本地环境表单精修**（`TaskDirBar.tsx`、`conversation.css`）：
+   - **修复孤立底部分隔线缺陷**：将 `ActionsMenu` 中的 `<DropdownMenu.Separator />` 移入 `<Show when={vcs()?.initialized}>` 条件块内部，消除非 Git 目录或仓库元数据加载期间下拉菜单底部悬空横线的视觉 Bug。
+   - **本地环境变量删除按钮等高线框化**：将 `Create local environment` 弹窗内环境变量行尾的删除图标按钮（`project-runtime-local-environment-remove-variable`）由无框 `ghost` 升级为 `outline` 危险线框图标按钮，并通过 `--oc-button-height: var(--oc-density-control-height)` 与 `Variable` / `Value` 输入框底边与高度完全齐平。
+   - **Worktree 分支名与初始化按钮精修**：为 `.project-worktree-name` 启用等宽字体（`--mono` + `--ui-font-code`），与主分支触发器一致；将非 Git 目录下的 `git.init` 按钮由 `ghost` 升级为 `outline`。
+3. **右侧停靠栏浏览器预览地址栏精修**（`inspector.css`）：
+   - 为 `.browser-preview-address-input` 启用等宽字体（`--mono` + `--ui-font-caption`）并扩充右内边距至 `calc(38px * var(--ui-scale))`，与全仓所有 URL 输入框统一字体规范并避免地址文本逼近提交箭头。
+4. **底部输入框对话上下文浮层标签胶囊化**（`composer.css`）：
+   - 将只读 `Conversation context / 对话上下文` 浮层右上角模式标识 `.composer-reference-context`（如 `Code · Chat / 编程 · 对话`）封装为带细边线的圆角柔底胶囊，并与标题行居中对齐。
+
+### 48.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,913 条引用、277 个全局 Token）、`check:i18n`（3,628 个顶层 key 对齐）、`typecheck`、`build`（`main-DPLwwUzT.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14925/ui/`（确认加载最新产物 `main-DPLwwUzT.js`）逐张人工审阅浅色英文（对话上下文胶囊、浏览器等宽地址栏、环境菜单、本地环境弹窗变量行）、暗色英文（本地环境弹窗、对话上下文与浏览器停靠栏）及简体中文浅色（对话上下文与浏览器停靠栏、本地环境弹窗）共 8 组截图，全部视觉达标且隔离进程已清理。
+
+### 48.3 下一步优化建议（Phase 43 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实 Worktree 列表填充态与 Git `Commit / Push` 提交弹窗实屏复核**：在测试 Git 仓库中创建真实托管 Worktree 并走查环境浮层中的多工作树行、删除操作与带 AI 提交信息流式生成态的 `projectRuntimeGitDialog` 提交对话框。
+3. **P1 —— 窄视口（1024px–1280px）与多密度缩放倍率（`Compact / Comfortable`）全工作台压力走查**：检查侧栏展开、主画布对话与右侧停靠栏三栏并排在紧凑与宽松缩放下的截断、换行与滚动行为。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

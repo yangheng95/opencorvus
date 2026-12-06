@@ -925,14 +925,21 @@
 }
 
 .composer-reference-context {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
   color: var(--text-soft);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-body);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  white-space: nowrap;
 }
 
 .composer-reference-heading-line {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
 }

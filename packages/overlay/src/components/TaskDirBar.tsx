@@ -1560,8 +1560,8 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               <Icon name="plus" />
               {t("right_dock.add")}
             </DropdownMenu.Item>
-            <DropdownMenu.Separator />
             <Show when={vcs()?.initialized}>
+              <DropdownMenu.Separator />
               <DropdownMenu.Item
                 as="button"
                 type="button"
@@ -1645,7 +1645,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                     <Show when={vcs()?.initialized === false && canInitGit()}>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="mini"
                         tone="accent"
                         data-ui="project-init-git"
@@ -2208,7 +2208,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                       </TextField.Root>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="icon"
                         tone="danger"
                         data-ui="project-runtime-local-environment-remove-variable"

@@ -2523,7 +2523,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-strong);
-  font-size: var(--ui-font-body);
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
 }
@@ -3346,7 +3347,9 @@
 }
 
 .project-runtime-local-environment-variable-row > .oc-button {
-  margin-bottom: var(--ui-gap-3xs);
+  --oc-button-height: var(--oc-density-control-height);
+  width: var(--oc-density-control-height);
+  min-width: var(--oc-density-control-height);
 }
 
 .dialog-form.project-runtime-local-environment-dialog-form > .dialog-actions:not(.compact) {

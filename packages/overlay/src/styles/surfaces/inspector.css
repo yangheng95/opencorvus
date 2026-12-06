@@ -396,8 +396,10 @@
 }
 
 .browser-preview-address-input {
-  padding-right: calc(36px * var(--ui-scale));
+  padding-inline-end: calc(38px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .browser-preview-address-form .oc-button[data-size="icon"] {
