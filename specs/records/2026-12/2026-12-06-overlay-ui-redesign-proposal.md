@@ -1386,6 +1386,34 @@
 3. **P1 —— 设置页 `Providers` 自定义模型编辑与 `Skill Library` 本地安装/详情展开走查**：复核模型目录搜索、自定义模型参数与技能内容展开区的浅暗双主题表现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十六、Phase 40 技能库双层框修复、搜索卡片内边距与模型服务商顶栏/列表精修记录
+
+### 46.1 本轮 Phase 40 实屏巡检与落地内容
+
+1. **侧边栏项目/会话管理弹窗实屏复核**：在隔离实例 `http://127.0.0.1:14920/ui/` 逐一触发项目动作菜单（`Actions for demo-git-repo`）、重命名对话（`Rename conversation`）与停止后台活动（`Stop background activity?`）弹窗，确认输入框聚焦、按钮层级与危险操作语义均已达标。
+2. **设置页 `Skill Library / 技能库` 双层外框消除与动作层级统一**（`SkillMarketPanel.tsx`、`settings.css`）：
+   - **彻底移除已安装技能区双层嵌套外框**：将此前仅针对 `data-config-panel="mcp"` 的 `.s-group-body` 外框清除规则扩展覆盖至 `.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] > .s-group-body`，使拖入技能来源区（`.skill-drop-zone`）、内联安装表单卡片（`.config-inline-form`）、告警提示条、搜索框与 `.skill-installed-list` 卡片在工作室画布上平层排列，消除盒套盒视觉拥挤，并将 `.skill-installed-list` 阴影升级为 `--shadow-canvas`，调优 `.extension-settings-body`（`--ui-gap-lg`）与 `#skillList.extension-list`（`--ui-gap-md`）间距节奏。
+   - **技能市场卡片内边距补齐**：为 `Skill Market / 技能市场` 分组补齐 `contentInset`、`padding-block: var(--ui-gap-lg)` 与 `--shadow-canvas`，消除 `Find a Skill / 查找技能` 表单贴边感。
+   - **全量次要动作按钮升级为 `outline`**：将顶栏 `Reload / 重新加载` 由无框 `ghost md` 升级为与 `+ Install Skill / 安装技能` 等高的 `outline sm` 线框按钮；同步将通知关闭（`Dismiss`）、技能市场详情关闭（`Close`）、已安装技能行内 `Delete`（`danger`）与 `Open`、以及 MCP（Model Context Protocol，模型上下文协议）连接行动作按钮统一升级为 `outline` 线框样式。
+3. **设置页 `Providers / 模型服务商` 顶栏溢出菜单、目录配置按钮与项目路径等宽化**（`ProvidersPanel.tsx`、`settings.css`）：
+   - 将顶栏位于 `Refresh model catalog / 刷新模型目录` 与 `+ Add / + 添加` 之间的 `...` 更多操作图标按钮由无框 `ghost` 升级为 `outline` 线框图标按钮，使顶栏三按钮视觉均衡。
+   - 将 `Available providers / 可用模型服务商` 目录列表每行右侧 `Configure / 配置` 按钮由 `ghost md` 升级为 `outline sm` 线框按钮，与专家团市场（`Details`）和归档页（`Open`）保持一致的可点击层级。
+   - 为通用项目作用域路径段 `.settings-project-scope-parent` 应用等宽字体（`--mono`）与 `--ui-font-caption` 字号，使 `Channel`、`Skill Library`、`MCP Connections` 与 `Providers` 的当前项目路径保持单行紧凑且易于扫读。
+
+### 46.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,873 条引用、277 个全局 Token）、`check:i18n`（3,628 个顶层 key 对齐）、`typecheck`、`build`（`main-BU3DcmZx.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14921/ui/`（确认加载最新产物 `main-BU3DcmZx.js`）逐张人工审阅浅色英文（技能库默认态、技能库内联安装表单态、模型服务商顶栏与目录列表）、暗色英文（模型服务商目录列表、技能库）与简体中文浅色（技能库完整已安装列表、模型服务商）共 8 组截图，全部视觉达标且隔离进程已清理。
+
+### 46.3 下一步优化建议（Phase 41 真实流式运行态与剩余系统弹窗收口路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 设置页 `Mission Skills / 多步任务技能`、`Memory & Context / 记忆与上下文` 与 `Network / 网络` 深度填充态复核**：核验含实际工作区记忆条目、规则列表、代理/证书表单与多步任务技能绑定时的卡片层级与按钮一致性。
+3. **P1 —— `Worktree` 工作树管理与自定义命令面板（Command Palette）高密度键盘交互复核**：在多分支与多会话场景下逐一检查工作树创建/切换卡片及命令面板分组快捷键胶囊表现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

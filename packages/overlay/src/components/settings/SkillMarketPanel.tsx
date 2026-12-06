@@ -1285,8 +1285,8 @@ function SharedResourceManagementPanel(props: {
               actions={
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="md"
+                  variant="outline"
+                  size="sm"
                   tone="neutral"
                   title={t("common.dismiss")}
                   aria-label={t("common.dismiss")}
@@ -1315,9 +1315,10 @@ function SharedResourceManagementPanel(props: {
       {/* ── Skill Market ── */}
       <Show when={skillPanelActive()}>
         <SettingsGroup
-          class="extension-settings-group"
+          class="extension-settings-group skill-market-group"
           title={t("skill.market_title")}
           description={t("skill.market_intro")}
+          contentInset
           actions={<Badge tone="neutral">skills.sh</Badge>}
         >
           <div class="extension-settings-body">
@@ -1404,7 +1405,7 @@ function SharedResourceManagementPanel(props: {
                   <div class="dialog-actions compact skill-market-detail-actions">
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="md"
                       tone="neutral"
                       disabled={marketLoading()}
@@ -1542,8 +1543,8 @@ function SharedResourceManagementPanel(props: {
               </Button>
               <Button
                 type="button"
-                variant="ghost"
-                size="md"
+                variant="outline"
+                size="sm"
                 tone="neutral"
                 data-ui="tool-panel-action"
                 title={skillReloadLabel()}
@@ -1796,8 +1797,8 @@ function SharedResourceManagementPanel(props: {
                               <Show when={skillRemovable(item)}>
                                 <Button
                                   type="button"
-                                  variant="ghost"
-                                  size="md"
+                                  variant="outline"
+                                  size="sm"
                                   tone="danger"
                                   title={t("skill.delete_button_title")}
                                   aria-label={t("skill.delete_button_title")}
@@ -1815,8 +1816,8 @@ function SharedResourceManagementPanel(props: {
                               >
                                 <Button
                                   type="button"
-                                  variant="ghost"
-                                  size="md"
+                                  variant="outline"
+                                  size="sm"
                                   tone="neutral"
                                   title={skillOpenLabel(item.location!)}
                                   aria-label={skillOpenLabel(item.location!)}
@@ -2145,7 +2146,7 @@ function SharedResourceManagementPanel(props: {
                                 {(action) => (
                                   <Button
                                     type="button"
-                                    variant="ghost"
+                                    variant="outline"
                                     size="sm"
                                     tone="neutral"
                                     data-ui="mcp-connection-action"

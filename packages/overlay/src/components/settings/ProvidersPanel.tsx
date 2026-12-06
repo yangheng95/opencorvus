@@ -1321,7 +1321,7 @@ export default function ProvidersPanel() {
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon"
                 tone="neutral"
                 aria-label={t("common.more")}
@@ -1844,8 +1844,8 @@ export default function ProvidersPanel() {
                         <div class="provider-row-actions">
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="md"
+                            variant="outline"
+                            size="sm"
                             tone="neutral"
                             data-provider-search-action
                             data-ui="provider-catalog-configure"

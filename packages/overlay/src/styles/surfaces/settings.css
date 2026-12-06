@@ -1240,7 +1240,7 @@ button.mission-skill-item:focus-visible {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-canvas);
 }
 .skill-installed-item + .skill-installed-item {
   border-top: var(--oc-border-width) solid var(--divider-soft);
@@ -1921,13 +1921,27 @@ button.mission-skill-item:focus-visible {
   min-inline-size: calc(72px * var(--ui-scale));
 }
 
-.config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body {
+.config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body,
+.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] > .s-group-body {
   overflow: visible;
   padding-inline: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.config-tab-panel[data-config-panel="skill"] .skill-market-group > .s-group-body {
+  padding-block: var(--ui-gap-lg);
+  box-shadow: var(--shadow-canvas);
+}
+
+.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] .extension-settings-body {
+  gap: var(--ui-gap-lg);
+}
+
+.config-tab-panel[data-config-panel="skill"] #skillList.extension-list {
+  gap: var(--ui-gap-md);
 }
 
 .config-tab-panel[data-config-panel="mcp"] .s-section-description {
@@ -1954,6 +1968,8 @@ button.mission-skill-item:focus-visible {
 
 .settings-project-scope-parent {
   color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .settings-project-scope-path {
