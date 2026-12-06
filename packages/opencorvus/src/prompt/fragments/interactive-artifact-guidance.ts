@@ -13,6 +13,9 @@ const INTERACTIVE_ARTIFACT_RENDERER_SELECTION = [
 const CHART_ARTIFACT_THEME_GUIDANCE =
   "Chart and Dashboard follow the current app theme. Let ordinary text and backgrounds inherit renderer defaults. Use explicit colors when they encode data meaning or a user-requested design. For a fixed background, specify contrasting text, axis, title, and legend colors together."
 
+export const CHART_ARTIFACT_VALUE_LABEL_GUIDANCE =
+  "For Chart and Dashboard bar value labels, keep positive, negative, and zero values readable. Put a label outside the bar's endpoint away from zero, or give in-bar text clear contrast against that bar. In layered charts, a label that overlaps its bar must not inherit the same fill. Leave plot space for labels at the extremes and check zero-value labels separately."
+
 export const CHART_ARTIFACT_TIME_GUIDANCE =
   "For Chart and Dashboard, keep a timestamp field temporal across axes and tooltips: parsing in one channel changes that field in the shared dataflow, so a nominal tooltip can show epoch milliseconds. Preserve original timestamp text in a separate nominal field. A date/time label must match its actual timezone: a UTC axis scale alone does not make a tooltip UTC; use a UTC time unit for the temporal tooltip or a separate readable UTC display string. Native date and number formatting follows the app language, while explicit authored formats retain their own semantics."
 
@@ -39,6 +42,7 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   "Choose",
   INTERACTIVE_ARTIFACT_RENDERER_SELECTION,
   CHART_ARTIFACT_THEME_GUIDANCE,
+  CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
   CHART_ARTIFACT_TIME_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
@@ -109,6 +113,7 @@ export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   "- Spreadsheet formulas are declarative cell content. Do not publish macros, scripts, external workbook links, or hidden execution.",
   "- Dashboard rows and every view specification are inline. Timeline, network, and tree data are fully embedded and must use explicit stable IDs.",
   `- ${CHART_ARTIFACT_THEME_GUIDANCE}`,
+  `- ${CHART_ARTIFACT_VALUE_LABEL_GUIDANCE}`,
   `- ${CHART_ARTIFACT_TIME_GUIDANCE}`,
   `- ${DASHBOARD_ARTIFACT_REVIEW_GUIDANCE}`,
   `- ${INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE}`,

@@ -2652,3 +2652,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-ledger-notebook-reading：真实账目任务、Notebook 单元阅读与原件证据](2026-12-07-ledger-notebook-reading/README.md)
 
 - [2026-12-07-notebook-body-reading：Notebook 整本阅读、键盘和真实图像证据](2026-12-07-notebook-body-reading/README.md)
+
+- [2026-12-07-inventory-reconciliation：真实库存、公式与正负柱标签原始证据](2026-12-07-inventory-reconciliation/README.md)

@@ -4,6 +4,7 @@ import {
   CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS,
   CHAT_INTERACTIVE_ARTIFACT_GUIDANCE,
   CHART_ARTIFACT_TIME_GUIDANCE,
+  CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
   INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
@@ -21,6 +22,13 @@ import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
 import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
+  test("projects readable signed bar labels through both tools, Chat and Work", async () => {
+    expect((await PublishInteractiveArtifactTool.init()).description).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
+    expect(createPublishInteractiveArtifactAiTool().description).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
+    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
+    expect(WORK_RUNTIME_PROMPT).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
+  })
+
   test("projects native model viewing and framing through both tools, Chat and Work", async () => {
     expect((await PublishInteractiveArtifactTool.init()).description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
     expect(createPublishInteractiveArtifactAiTool().description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)

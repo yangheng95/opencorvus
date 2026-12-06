@@ -7195,6 +7195,12 @@ negative and zero-valued records and counting each record once. Displayed derive
 values use native aggregates or formulas; unresolved numeric checks are stated.
 This authoring contract does not add host arithmetic inference or change published
 payloads, tool results, or historical messages.
+The same shared authoring guidance keeps positive, negative and zero bar labels
+readable in Chart and Dashboard. Labels use the outer endpoint away from zero
+or contrasting text inside the bar; overlapping labels need a distinct fill.
+Authors leave plot space for extreme labels and check zero labels separately.
+This remains a model authoring contract shared by both tools, Chat and Work;
+the host retains the original mark/encoding precedence and published data.
 Network consumes its library style values and Diagram passes its product font
 to Mermaid. Timeline's existing stylesheet projects product tokens into the
 vis-timeline surface, including explicit selected foreground/background for
