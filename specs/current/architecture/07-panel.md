@@ -7261,6 +7261,10 @@ Presentation uses Reveal.js embedded mode with the official theme contract
 mapped to OpenCorvus semantic tokens. The declared aspect ratio owns compact
 stage geometry, keyboard navigation belongs only to a focused deck, and a
 container observer calls Reveal `layout()` after pane or workspace resizing.
+The same slide mode remains active at every embedded pane width through Reveal's
+public `scrollActivationWidth: 0` configuration. Pane resizing preserves native
+overview geometry and the Solid-owned slide nodes used by content interactions;
+it does not activate the library's separate scroll-view DOM reconstruction.
 Reveal's native `display: "grid !important"` owns slide layout and visibility,
 including non-current slides in overview, across the application hidden reset.
 Its existing view-distance loader, inactive-slide accessibility and native

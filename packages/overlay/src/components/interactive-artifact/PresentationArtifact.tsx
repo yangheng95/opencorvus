@@ -153,6 +153,9 @@ export function PresentationArtifact(props: {
     }
     const currentDeck = new Reveal(host, {
       embedded: true,
+      // Narrow workspace panes keep slide navigation and Solid-owned content.
+      // Reveal's automatic scroll view reparents and restores slides as HTML.
+      scrollActivationWidth: 0,
       showNotes: position?.notesVisible ?? false,
       // Reveal owns visibility even when its inactive slides carry hidden.
       display: "grid !important",

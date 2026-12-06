@@ -5625,3 +5625,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实 Excel 盘点汇总、原生公式与同源预览](records/2026-12/2026-12-06-work-xlsx-delivery.md)
 
 - [真实四页演示文稿、原生图表与演讲者备注交付](records/2026-12/2026-12-06-work-pptx-delivery.md)
+
+- [演示文稿概览调整面板后的空白调查](records/2026-12/2026-12-06-presentation-overview-resize.md)
