@@ -15,6 +15,7 @@ import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
+import { Icon } from "../ui/Icon"
 import { Menubar } from "../ui/Menubar"
 import { Slider } from "../ui/Slider"
 
@@ -174,9 +175,12 @@ function MenuSeparator() {
 
 export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   const [openMenu, setOpenMenu] = createSignal<MenuID | null>(null)
+  const [menubarRevealed, setMenubarRevealed] = createSignal(false)
   const [autoFocusMenu, setAutoFocusMenu] = createSignal(false)
   const [zoomOpen, setZoomOpen] = createSignal(false)
+  let shellRef: HTMLDivElement | undefined
   let rootRef: HTMLDivElement | undefined
+  let revealButtonRef: HTMLButtonElement | undefined
   let pointerDriftInProgress = false
   let altPressedOnly = false
   const hostTransport = getHostTransport()
@@ -205,9 +209,10 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     { id: "help", label: t("titlebar.menu.help"), compact: "H", accessKey: MENU_ACCESS_KEYS.help },
   ])
 
-  function closeMenu() {
+  function closeMenu(hideBar = false) {
     setAutoFocusMenu(false)
     setOpenMenu(null)
+    if (hideBar) setMenubarRevealed(false)
   }
 
   // Kobalte moves the menubar to whichever trigger the pointer or the focus lands on as soon as the
@@ -228,7 +233,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       setOpenMenu(value as MenuID)
       return
     }
-    closeMenu()
+    if (openMenu() !== null) closeMenu(true)
   }
 
   function menuTrigger(id: MenuID): HTMLButtonElement {
@@ -240,6 +245,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   function focusTrigger(id: MenuID) {
+    setMenubarRevealed(true)
     menuTrigger(id).focus()
   }
 
@@ -265,6 +271,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   function openFromKeyboard(id: MenuID) {
+    setMenubarRevealed(true)
     setAutoFocusMenu(true)
     setOpenMenu(id)
     focusInitialMenuItem(id)
@@ -497,11 +504,19 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         focusTrigger("file")
       }
     }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menubarRevealed() || openMenu() !== null) return
+      const target = event.target
+      if (target instanceof Node && shellRef?.contains(target)) return
+      setMenubarRevealed(false)
+    }
     document.addEventListener("keydown", onKeyDown)
     document.addEventListener("keyup", onKeyUp)
+    document.addEventListener("pointerdown", onPointerDown, true)
     onCleanup(() => {
       document.removeEventListener("keydown", onKeyDown)
       document.removeEventListener("keyup", onKeyUp)
+      document.removeEventListener("pointerdown", onPointerDown, true)
     })
   })
 
@@ -509,19 +524,53 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   const formatPercent = createMemo(() => new Intl.NumberFormat(localeTag(), { style: "percent" }))
   const zoomText = () => formatPercent().format(zoomPercent() / 100)
   const themeOptions = themeOptionsForCurrentHost()
+  const showMenubar = () => menubarRevealed() || openMenu() !== null
 
   return (
-    /* OpenCorvus is the visible product brand, so this menubar landmark keeps the literal brand label. */
-    <Menubar.Root
-      class="titlebar-menubar"
-      aria-label="OpenCorvus"
+    <div
+      class="titlebar-menubar-shell"
+      data-revealed={showMenubar() ? "true" : "false"}
       data-no-drag="true"
-      value={openMenu()}
-      onValueChange={handleMenuValueChange}
-      autoFocusMenu={autoFocusMenu()}
-      onAutoFocusMenuChange={setAutoFocusMenu}
-      ref={(el) => (rootRef = el)}
+      ref={(el) => (shellRef = el)}
+      onFocusOut={(event) => {
+        if (openMenu() !== null) return
+        const next = event.relatedTarget
+        if (next instanceof Node && shellRef?.contains(next)) return
+        setMenubarRevealed(false)
+      }}
     >
+      <Button
+        ref={revealButtonRef}
+        type="button"
+        variant="ghost"
+        size="icon"
+        tone="neutral"
+        class="titlebar-menubar-reveal"
+        data-ui="titlebar-menubar-reveal"
+        aria-label={t("titlebar.menu.toggle")}
+        aria-expanded={showMenubar()}
+        title={t("titlebar.menu.toggle")}
+        onClick={() => {
+          if (showMenubar()) {
+            closeMenu(true)
+          } else {
+            setMenubarRevealed(true)
+          }
+        }}
+      >
+        <Icon name="more-horizontal" size="standard" />
+      </Button>
+      {/* OpenCorvus is the visible product brand, so this menubar landmark keeps the literal brand label. */}
+      <Menubar.Root
+        class="titlebar-menubar"
+        aria-label="OpenCorvus"
+        data-no-drag="true"
+        value={openMenu()}
+        onValueChange={handleMenuValueChange}
+        autoFocusMenu={autoFocusMenu()}
+        onAutoFocusMenuChange={setAutoFocusMenu}
+        ref={(el) => (rootRef = el)}
+      >
       <For each={menus()}>
         {(menu) => (
           <Menubar.Menu value={menu.id} placement="bottom-start" gutter={7} fitViewport slide={false} flip={false}>
@@ -753,6 +802,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
           </div>
         </Slider.Root>
       </Dialog>
-    </Menubar.Root>
+      </Menubar.Root>
+    </div>
   )
 }

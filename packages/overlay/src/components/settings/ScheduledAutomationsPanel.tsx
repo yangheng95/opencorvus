@@ -1379,7 +1379,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
             type="button"
             variant="solid"
             size="md"
-            tone="neutral"
+            tone="accent"
             data-ui="automation-create"
             disabled={loading() || Boolean(busyAction())}
             onClick={beginCreate}

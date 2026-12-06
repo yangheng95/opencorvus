@@ -196,10 +196,10 @@
 
 .automation-suggestions {
   display: grid;
-  gap: var(--ui-gap-xs);
+  gap: var(--ui-gap-sm);
   margin-top: var(--ui-gap-lg);
   padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 80%, transparent);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .automation-suggestions h2 {
@@ -210,32 +210,43 @@
 }
 
 .automation-suggestion.oc-button {
-  --oc-button-bg: transparent;
-  --oc-button-border: 0 solid transparent;
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
 
   display: grid;
   grid-template-columns: calc(30px * var(--ui-scale)) minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   width: 100%;
   height: auto;
   gap: var(--ui-gap-md);
-  padding: var(--ui-gap-md) 0;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
   min-height: 0;
+  border-radius: var(--oc-radius-large);
   justify-content: stretch;
   white-space: normal;
   text-align: start;
   line-height: var(--ui-line-height-normal);
+  box-shadow: var(--shadow-canvas);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-base) var(--ui-timing-spring),
+    transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
 
 .automation-suggestion.oc-button:is(:hover, :focus-visible) {
-  --oc-button-bg: var(--ui-list-hover-bg);
+  --oc-button-bg: var(--surface-hover);
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, var(--border-hover));
+
+  box-shadow: var(--shadow-composer);
+  transform: translateY(-1px);
 }
 
 .automation-suggestion > .oc-icon {
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
-  margin: var(--ui-gap-3xs) auto 0;
-  color: var(--text-soft);
+  margin: 0 auto;
+  color: var(--accent);
 }
 
 .automation-suggestion > span {

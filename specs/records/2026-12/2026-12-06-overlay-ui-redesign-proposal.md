@@ -379,4 +379,32 @@
 4. **P1 —— Providers 已连接卡片网格与常用推荐区**：在搜索框上方把当前已连接的 5 家服务商与热门常用厂商（OpenAI / Anthropic / Google / DeepSeek / Moonshot）以 2–3 列状态卡置顶呈现，减少在 227 家列表中滚动查找。
 5. **P2 —— Usage 趋势图与 Settings 左侧菜单精简**：为 Usage 补充按日/周柱状趋势微图与费用构成条；将 Settings 左侧 18 项菜单进一步按高频/低频收拢分组，降低视觉负担。
 
+---
+
+## 九、Phase 3 持续优化实施记录与下一步建议
+
+### 9.1 本轮 Phase 3 落地内容
+
+1. **Windows / Web 顶栏传统菜单栏现代化收纳**：
+   - `packages/overlay/src/components/titlebar/TitlebarMenubar.tsx` & `packages/overlay/src/styles/surfaces/titlebar.css`：将常驻的 `File Edit View Help` 四个传统文本菜单收敛到一枚紧凑的应用菜单图标按钮（`data-ui="titlebar-menubar-reveal"`）；常态窗口顶部极为清爽，点击按钮或按 `Alt` / `Alt+F/E/V/H` 即可立即展开完整菜单并保留全部快捷键与 macOS 原生菜单行为。
+2. **Providers 顶部“已连接 / 常用快速接入”卡片网格**：
+   - `packages/overlay/src/components/settings/ProvidersPanel.tsx` & `packages/overlay/src/styles/surfaces/settings.css`：在搜索未激活时自动于目录上方渲染 3 列状态卡片网格——已连接服务商（含翡翠绿徽标、`已连接` 胶囊、标识符与模型数量）一目了然；当尚未连接任何服务商时自动切换为“常用快速接入”卡片（仅从真实目录中筛选 `OpenAI / Anthropic / Google / DeepSeek / OpenRouter / Moonshot AI`），点击任意卡片即平滑展开并聚焦对应配置行，零双源状态。
+3. **Settings 侧栏层级纠偏与 Scheduled Automations 卡片化**：
+   - `packages/overlay/src/styles/surfaces/settings.css`：将 Settings 左侧分组标题从 `13px` 修正为克制的 `11px` 大写宽字距小标，导航项提升至 `13px` 圆角高亮行，扭转此前“分组标题比条目更大”的层级倒挂问题。
+   - `packages/overlay/src/components/settings/ScheduledAutomationsPanel.tsx` & `automations.css`：`+ New automation / 新建自动化` 主按钮升级 Cobalt 钴蓝；下方“建议”模板从无边框文字行升级为带钴蓝图标与微阴影的浮起建议卡片。
+
+### 9.2 边测边修与验证结果
+
+- **实屏目视验证揪出并修复的交互根因**：
+  - 首轮截图验证中点击 `···` 紧凑按钮后菜单栏未展开；通过实时 DOM 观测定位根因——`···` 按钮位于 Kobalte `Menubar.Root` 外部，点击触发 `setMenubarRevealed(true)` 后，Kobalte 外部点击监听同帧以 `null` 回调 `handleMenuValueChange(null)`，导致 `closeMenu()` 将 `menubarRevealed` 立即重置回 `false`。改为仅在下拉菜单由打开转为关闭或显式收起时才隐藏菜单栏后，重启隔离服务加载最新构建 `main-C1-f2Q5L.js` 复测，实屏目视确认 `···` 展开 `File Edit View Help` 与打开 `File` 下拉菜单完全正常，中英双语浅深主题控制台 0 报错。
+- **静态门禁与构建**：`check:css-tokens`（9,998 条引用通过）、`check:i18n`（3,595 个键位对齐）、`typecheck`、`build`（Vite + `check:renderer-surface`）、31 项非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过。
+
+### 9.3 下一步优化建议（Phase 4 精细化路线）
+
+1. **P0 —— 真实运行态长对话与多步 Mission 看板动态实屏精修**：利用含多轮 Markdown、代码高亮、多步工具调用与多泳道 Mission 卡片的真实会话做动态截图审查，继续打磨流式回复动效、长代码块滚动条与右侧交付产物外框。
+2. **P1 —— Squad Market 应用内精选发现画廊**：将已接入的专家团目录在应用内直接以 2–3 列大卡片 + 分类胶囊筛选呈现，无需每次跳出外部浏览器。
+3. **P1 —— Usage 趋势图表与费用分布**：在现有年度热力图基础上补充按日/周柱状趋势微图与按模型/服务商占比条，让数据仪表盘真正具备可操作洞察力。
+4. **P2 —— 新手首次启动引导与空态温度**：针对未配置任何模型服务商的全新环境，在首页提供一条轻巧可关闭的“30 秒连接你的第一个模型”引导条，直接跳转至 Providers 快速接入卡，打通首次打开到首次对话的最后一公里。
+
+
 
