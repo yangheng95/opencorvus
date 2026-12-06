@@ -3422,6 +3422,9 @@
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
   box-shadow: none;
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+  line-height: var(--ui-line-height-normal);
   resize: none;
 }
 
@@ -3439,7 +3442,7 @@
 
 .project-runtime-git-dialog-actions {
   display: grid;
-  gap: var(--ui-gap-3xs);
+  gap: var(--ui-gap-sm);
   padding-top: var(--ui-gap-md);
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
@@ -3452,14 +3455,24 @@
 
 .project-runtime-git-dialog-action.oc-button {
   --oc-button-height: calc(44px * var(--ui-scale));
-  --oc-button-padding-x: calc(12px * var(--ui-scale));
-  --oc-button-bg: transparent;
-  --oc-button-border: 0 solid transparent;
+  --oc-button-padding-x: calc(14px * var(--ui-scale));
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-shadow: none;
 
   width: 100%;
   justify-content: flex-start;
   border-radius: var(--oc-radius-large);
+}
+
+.project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled) {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  --oc-button-color: var(--accent);
+}
+
+.project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled):hover {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 13%, var(--surface));
 }
 
 .project-runtime-git-dialog-action.oc-button > span {

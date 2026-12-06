@@ -2255,7 +2255,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
             <Show when={vcs()?.dirty}>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon"
                 tone="neutral"
                 data-ui="project-runtime-regenerate-commit-message"

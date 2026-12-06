@@ -592,6 +592,11 @@ body {
   gap: var(--ui-gap-sm);
 }
 
+.mission-board-card__draft-controls > .oc-button {
+  flex: 1 1 calc(104px * var(--ui-scale));
+  justify-content: center;
+}
+
 .mission-board__layout {
   flex: 0 0 auto;
   margin-inline-start: auto;

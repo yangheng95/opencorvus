@@ -1469,6 +1469,32 @@
 3. **P1 —— 窄视口（1024px–1280px）与多密度缩放倍率（`Compact / Comfortable`）全工作台压力走查**：检查侧栏展开、主画布对话与右侧停靠栏三栏并排在紧凑与宽松缩放下的截断、换行与滚动行为。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 四十九、Phase 43 窄视口/多密度压力复核、看板卡片操作对齐与 Git 提交弹窗精修记录
+
+### 49.1 本轮 Phase 43 实屏压力巡检与落地内容
+
+1. **全工作台 1024px 窄视口与多密度缩放倍率（`Compact / Comfortable`）压力复核**：在隔离实例 `http://127.0.0.1:14926/ui/` 逐屏走查了 1024×768 窄视口下的主工作台（左侧栏自动折叠 + 主画布 + 右侧停靠栏）、设置页（Providers）与多步任务页（列表与看板模式），以及 1280×800 下的 `Comfortable` 三栏工作台与 `Compact` 技能库页面，确认基础响应式折叠、输入框紧凑回退与文字可读性达标，并精准定位两处可立即收口的视觉缺陷。
+2. **多步任务看板模式（Board）草稿卡片按钮等宽对齐修复**（`mission-board.css`）：
+   - **根因与修复**：看板模式下 `.mission-board-card__draft-controls` 的子按钮使用固有内容宽度，导致在看板卡片底栏换行时 `Edit request / 编辑请求` 与 `Start / 开始执行` 呈现明显长短错位；为 `.mission-board-card__draft-controls > .oc-button` 补充 `flex: 1 1 calc(104px * var(--ui-scale)); justify-content: center;`，使草稿双按钮在宽泳道与 1024px 窄泳道下均保持完全等宽对称排布，与列表模式视觉统一。
+3. **Git 提交弹窗（`projectRuntimeGitDialog`）操作卡片与等宽提交信息精修**（`TaskDirBar.tsx`、`conversation.css`）：
+   - 将顶栏 `Regenerate commit message`（`↻`）按钮由无框 `ghost` 升级为 `outline` 线框图标按钮，与右侧关闭按钮（`×`）清晰区分职责。
+   - 为 `.project-runtime-commit-message` 文本域启用等宽代码字体（`--mono` + `--ui-font-code`），贴合常规提交（Conventional Commits）阅读习惯。
+   - 将底部提交操作行（`.project-runtime-git-dialog-action.oc-button`）由无框 `transparent` 行升级为带细边线的圆角工作室操作卡，并在主提交动作（`data-ui="project-runtime-commit"`）可用态叠加钴蓝柔底与高亮边框，提升主动作可辨识度。
+
+### 49.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,928 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-BoM8-rUL.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14927/ui/`（确认加载最新产物 `main-BoM8-rUL.js`）逐张人工审阅浅色英文（Git 提交弹窗、1440px 与 1024px 多步任务看板）、暗色英文（Git 提交弹窗、1440px 看板）及简体中文浅色（1440px 看板、Git 提交弹窗）共 7 组截图，全部视觉达标且隔离进程已清理。
+
+### 49.3 下一步优化建议（Phase 44 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+3. **P1 —— 极长会话历史与大批量列表虚拟滚动/分页态复核**：在含数十条消息、长代码块与折叠工具输出的真实对话流中复核自动滚底、回到最新消息浮钮（Scroll-to-bottom）与消息时间戳/操作栏悬浮表现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 
