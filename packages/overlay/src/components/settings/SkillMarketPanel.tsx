@@ -75,7 +75,7 @@ import { TextField } from "../ui/TextField"
 import { Icon } from "../ui/Icon"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SelectField, type SelectFieldOption } from "../ui/SelectField"
-import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
+import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsRow, SettingsSurface } from "./layout"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 
@@ -1490,9 +1490,9 @@ function SharedResourceManagementPanel(props: {
             <div class="extension-settings-actions">
               <Button
                 type="button"
-                variant="ghost"
-                size="md"
-                tone="neutral"
+                variant="solid"
+                size="sm"
+                tone="accent"
                 data-ui="tool-panel-action"
                 title={t("skill.install")}
                 aria-label={t("skill.install")}
@@ -1709,7 +1709,9 @@ function SharedResourceManagementPanel(props: {
                     <SettingsEmpty>{t("skill.installed_search_empty")}</SettingsEmpty>
                   </div>
                 </Show>
-                <For each={matchingInstalledSkills()}>
+                <Show when={matchingInstalledSkills().length > 0}>
+                  <SettingsSurface class="skill-installed-list">
+                    <For each={matchingInstalledSkills()}>
                   {(item) => (
                     <Disclosure.Root class="skill-installed-item">
                       <Disclosure.Trigger
@@ -1797,6 +1799,8 @@ function SharedResourceManagementPanel(props: {
                     </Disclosure.Root>
                   )}
                 </For>
+                  </SettingsSurface>
+                </Show>
               </Show>
             </div>
           </div>
@@ -1854,9 +1858,9 @@ function SharedResourceManagementPanel(props: {
             <>
               <Button
                 type="button"
-                variant="ghost"
-                size="md"
-                tone="neutral"
+                variant="solid"
+                size="sm"
+                tone="accent"
                 data-ui="tool-panel-action"
                 title={t("mcp.add_action")}
                 aria-label={t("mcp.add_action")}

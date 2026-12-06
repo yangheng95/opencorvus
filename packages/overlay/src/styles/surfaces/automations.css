@@ -521,8 +521,11 @@
   gap: var(--ui-gap-lg) var(--ui-gap-xl);
   min-inline-size: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .automation-field-wide {

@@ -1147,14 +1147,28 @@ button.mission-skill-item:focus-visible {
   margin: 0;
   padding: 0;
 }
+.skill-installed-list {
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
 .skill-installed-item + .skill-installed-item {
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 .skill-installed-item[data-size="sm"] > .oc-disclosure__trigger {
   align-items: start;
-  padding: var(--ui-gap-xl) 0;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
   gap: var(--ui-gap-lg);
   scroll-margin-block: var(--ui-gap-xs);
+  transition: background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+.skill-installed-item[data-size="sm"] > .oc-disclosure__trigger:hover {
+  background: var(--surface-hover);
+}
+.skill-installed-item > .oc-disclosure__content {
+  padding: 0 var(--ui-gap-xl) var(--ui-gap-lg);
 }
 .skill-installed-item .oc-disclosure__indicator {
   margin-top: var(--ui-gap-3xs);
@@ -1873,7 +1887,8 @@ button.mission-skill-item:focus-visible {
 }
 
 .extension-list > .s-surface > #mcpList > .empty-hint {
-  padding: var(--ui-gap-xl);
+  padding: var(--ui-gap-2xl) var(--ui-gap-xl);
+  text-align: center;
 }
 
 #mcpList .extension-settings-row {
@@ -2775,10 +2790,17 @@ button.release-notes-row:focus-visible {
 .expert-squad-detail-tablist > [role="tab"] {
   height: auto;
   max-inline-size: 100%;
-  padding-inline: var(--ui-gap-md);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
   font-size: var(--ui-font-body);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.expert-squad-detail-tablist > [role="tab"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: var(--ui-font-weight-strong);
 }
 
 .expert-squad-detail-panel {
@@ -3222,7 +3244,11 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-agent-access-list {
   min-width: 0;
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .expert-squad-agent-access {
@@ -3230,17 +3256,26 @@ button.release-notes-row:focus-visible {
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
+.expert-squad-agent-access:last-child {
+  border-bottom: 0;
+}
+
 .expert-squad-agent-access-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto calc(36px * var(--ui-scale));
   align-items: center;
   gap: var(--ui-gap-lg);
-  min-height: calc(68px * var(--ui-scale));
-  padding: var(--ui-gap-lg) var(--ui-gap-md);
+  min-height: calc(56px * var(--ui-scale));
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  transition: background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.expert-squad-agent-access-head:hover {
+  background: var(--surface-hover);
 }
 
 .expert-squad-agent-access-content {
-  padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-3xl);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg) var(--ui-gap-xl);
 }
 
 .expert-squad-agent-identity {
@@ -3248,7 +3283,7 @@ button.release-notes-row:focus-visible {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--ui-gap-lg);
+  gap: var(--ui-gap-md);
 }
 
 .expert-squad-agent-icon {
@@ -3257,7 +3292,8 @@ button.release-notes-row:focus-visible {
   justify-content: center;
   width: calc(32px * var(--ui-scale));
   height: calc(32px * var(--ui-scale));
-  border-radius: var(--oc-radius-pill);
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--divider-soft);
   background: var(--settings-surface-muted);
   color: var(--text-soft);
 }
@@ -3291,29 +3327,55 @@ button.release-notes-row:focus-visible {
 .expert-squad-agent-capability-grid {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--ui-gap-3xl);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ui-gap-md);
+}
+
+@media (max-width: 720px) {
+  .expert-squad-agent-capability-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .expert-squad-capability-group {
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
 }
 
 .expert-squad-capability-head {
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-md);
-  min-height: calc(26px * var(--ui-scale));
+  gap: var(--ui-gap-sm);
+  min-height: calc(24px * var(--ui-scale));
+}
+
+.expert-squad-capability-head h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .expert-squad-capability-count {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(22px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-body);
+  font-weight: var(--ui-font-weight-medium);
+  font-variant-numeric: tabular-nums;
 }
 
 .expert-squad-capability-icon {
@@ -3324,14 +3386,20 @@ button.release-notes-row:focus-visible {
 .expert-squad-capability-list {
   min-width: 0;
   border-top: var(--oc-border-width) solid var(--divider-soft);
+  padding-top: var(--ui-gap-xs);
 }
 
 .expert-squad-capability-item {
   min-width: 0;
   display: grid;
   gap: var(--ui-gap-3xs);
-  padding: var(--ui-gap-md) 0;
+  padding: var(--ui-gap-sm) 0;
   border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 70%, transparent);
+}
+
+.expert-squad-capability-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
 }
 
 .expert-squad-capability-item code {
@@ -3352,9 +3420,9 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-capability-empty {
   display: block;
-  padding: var(--ui-gap-md) 0;
+  padding: var(--ui-gap-sm) 0 0;
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
 }
@@ -3377,6 +3445,11 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-source-grid {
   display: grid;
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .expert-squad-source-grid > div {
@@ -3385,8 +3458,12 @@ button.release-notes-row:focus-visible {
   grid-template-columns: minmax(calc(150px * var(--ui-scale)), 0.45fr) minmax(0, 1fr);
   gap: var(--ui-gap-lg);
   align-items: baseline;
-  padding: var(--ui-gap-md) 0;
+  padding: var(--ui-gap-lg) 0;
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.expert-squad-source-grid > div:last-child {
+  border-bottom: 0;
 }
 
 .expert-squad-technical-label {
@@ -3432,12 +3509,26 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-markdown {
   min-width: 0;
-  max-height: calc(260px * var(--ui-scale));
+  max-height: calc(300px * var(--ui-scale));
   overflow: auto;
-  padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
+  padding: var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.expert-squad-markdown > :first-child {
+  margin-top: 0;
+}
+
+.expert-squad-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.expert-squad-markdown h1,
+.expert-squad-markdown h2 {
+  font-size: var(--ui-font-emphasis);
 }
 
 .expert-squad-selector-summary {

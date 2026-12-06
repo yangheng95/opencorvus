@@ -60,7 +60,7 @@ import { DropdownMenu } from "../ui/DropdownMenu"
 import { Icon, type IconName } from "../ui/Icon"
 import { createSearchResultNavigation } from "../ui/SearchField"
 import { Tab, TabList, TabPanel, Tabs } from "../ui/Tabs"
-import { SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
+import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 import { showAppDialog } from "../../services/app-dialog"
 import { TextField } from "../ui/TextField"
 import { Switch } from "../ui/Switch"
@@ -1389,7 +1389,7 @@ export default function ExpertSquadPanel() {
       <div class="expert-squad-configuration-page" data-ui="expert-squad-configuration-page">
         <Show
           when={squad()?.configuration}
-          fallback={<Feedback>{t("expert_squad.configuration_unavailable")}</Feedback>}
+          fallback={<SettingsEmpty>{t("expert_squad.configuration_unavailable")}</SettingsEmpty>}
         >
           <div class="expert-squad-configuration" data-ui="expert-squad-configuration-fields">
             <Show when={configurationLoading() && !configuration()}>

@@ -1905,7 +1905,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                       type="submit"
                       variant="solid"
                       size="md"
-                      tone="neutral"
+                      tone="accent"
                       disabled={
                         Boolean(busyAction()) ||
                         !name().trim() ||

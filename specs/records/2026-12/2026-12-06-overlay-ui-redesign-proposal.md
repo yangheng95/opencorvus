@@ -651,6 +651,36 @@
 3. **P1 —— `Skill Library` 与 `Scheduled tasks` 二级交互抽屉精修**：实屏审查技能库已安装/市场双视图及定时任务新建/编辑抽屉的表单节奏、筛选胶囊与提交按钮主次关系。
 4. **P2 —— `Squad Market` 卡片点击预览详情弹窗/抽屉**：当前应用内卡片 `Details` 按钮以外链跳转公开市场页，可在应用内补充轻量预览抽屉展示随附专家团的成员角色与能力摘要，进一步减少上下文切换。
 
+---
+
+## 十九、Phase 13 持续优化实施记录与下一步建议
+
+### 19.1 本轮 Phase 13 落地内容
+
+1. **`Installed Expert Squads` 二级详情标签页全面工作室化**（`ExpertSquadPanel.tsx`、`settings.css`）：
+   - **钴蓝胶囊详情标签栏**：将 `.expert-squad-detail-tablist > [role="tab"]` 的激活态升级为统一钴蓝柔底胶囊与加粗钴蓝文字，取代旧版浅灰块，与设置体系及应用内市场筛选胶囊保持视觉连贯。
+   - **`Agents & Capabilities` 工作室卡片 + 3 列能力矩阵**：将原先裸排条纹式的 `.expert-squad-agent-access-list` 封装为标准 `12px` 圆角 Studio Card（含圆角方框成员图标与丝滑行悬停反馈）；展开单个专家（如 `Research Studio Evidence Analyst`）时，将原先单列纵向堆叠的 `Tools / Skills / MCP` 清单升级为桌面端 3 列（`≤720px` 自动单列）内嵌工作室瓷砖网格，并配等宽数字计数胶囊，大幅提升扫描效率。
+   - **`Configuration` 空态升级**：将无配置项时的左侧粗竖条 `<Feedback>` 替换为居中的 `<SettingsEmpty>` 工作室空态。
+   - **`Package Details` 元数据卡与阅读卡**：将 `Source / Declaration hash / Projected agents`（`.expert-squad-source-grid`）封装为与 `Overview` 完全一致的 `12px` Studio Card，并将 `README` / `Selector Guidance` 的 `.expert-squad-markdown` 升级为纯白/深曜石工作室阅读卡与清晰标题层级。
+2. **`Skill Library` 与 `MCP Connections` 主行动按钮与卡片列表统一**（`SkillMarketPanel.tsx`、`settings.css`）：
+   - 将 `+ Install Skill` 与 `+ Add MCP` 由无边框 ghost 文本按钮升级为钴蓝主按钮（`variant="solid" size="sm" tone="accent"`），与 `Reload` / `Delete All` 拉开清晰主次层次。
+   - 将已安装技能列表封装进 `<SettingsSurface class="skill-installed-list">` `12px` Studio Card，补齐舒适内边距与行悬停高亮，并将 `MCP Connections` 空态提示（`No MCP servers configured`）居中留白。
+3. **`Scheduled tasks` 新建/编辑表单工作室卡片与钴蓝保存按钮**（`ScheduledAutomationsPanel.tsx`、`automations.css`）：
+   - 将 `.automation-form-grid` 封装为 `12px` 圆角 Studio Form Card，并将主提交按钮 `Save / 保存` 由 `tone="neutral"` 修正为 `tone="accent"`（启用时呈现明快钴蓝、禁用时柔和降阶，消除旧版灰黑实心块感）。
+
+### 19.2 边测边修与验证结果
+
+- **静态门禁捕获并即刻修正的两处问题**：首次校验捕获 `settings.css` 一处 `1px` 非梯级内边距（改为权威梯级 `var(--ui-gap-3xs)`）及 `SkillMarketPanel.tsx` 缺失 `SettingsSurface` 导入；修正后全量门禁与构建一次性通过：`check:css-tokens`（10,379 条引用、277 个全局 Token）、`check:i18n`（3,613 个顶层 key 对齐）、`typecheck`、`build`（`main-DiLAyQfS.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（10 组截图、0 页面报错）**：
+  - 首次截屏脚本日志捕获测试服务仍缓存旧版 `main-7G3wDkz4.js`，当即重启隔离服务至最新构建 `main-DiLAyQfS.js` 并完成 10 组真实页面交互截屏与人工复核：浅/深色 `Research Studio` 成员 3 列能力矩阵、`Configuration` 居中空态、`Package Details` 元数据卡与 README 阅读卡、浅/深色 `Skill Library` 卡片列表与钴蓝 `+ Install Skill`、`MCP Connections` 钴蓝 `+ Add MCP` 与居中空态，以及中/英文 `Create scheduled automation` 表单卡片与钴蓝 `Save / 保存` 按钮。
+
+### 19.3 下一步优化建议（Phase 14 深度工作流与交互打磨路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：配置真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道卡片，针对真实流式信息密度完成最后一公里闭环。
+2. **P1 —— `Squad Market` 应用内轻量详情预览抽屉**：在卡片外链 `Details` 之外，为应用内 117 个随附专家团补充应用内详情预览，直接复用本轮统一后的元数据卡与成员能力摘要样式，无需跳出应用即可决定是否安装。
+3. **P1 —— `Mission Create` 弹窗与 `Skill Market` 搜索结果卡片视觉拉齐**：实屏审查“新建多步任务（Mission）”对话框（专家团选择、技能挂载与高级参数区）以及 `Skill Library` 上半区在线搜索结果卡片，将其容器圆角、主次按钮与间距节奏拉齐至最新工作室标准。
+4. **P2 —— `Channel` 与 `Permissions / General` 表单密度微调**：审查剩余设置页的开关行高、连接表单与内嵌说明块，确保全设置树每一页均达到一致的视觉精致度。
+
 
 
 
