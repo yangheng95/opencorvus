@@ -51,6 +51,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const id = timeline?.getSelection()[0]
     setSelectedID(id == null ? undefined : String(id))
   }
+  const locateSelected = () => {
+    const item = selected()
+    if (item) timeline?.focus(item.id, { animation: true })
+  }
   const navigate = (event: KeyboardEvent) => {
     if (
       !timeline || event.target !== event.currentTarget || event.defaultPrevented || event.isComposing ||
@@ -150,6 +154,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         <div class="msg-artifact-timeline__toolbar">
           <Button variant="ghost" size="sm" tone="neutral" onClick={() => fitAll(true)}>
             {t("artifact.timeline.fit")}
+          </Button>
+          <Button variant="ghost" size="sm" tone="neutral" disabled={!selected()} onClick={locateSelected}>
+            {t("artifact.timeline.locate_selected")}
           </Button>
           <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomIn(0.4, { animation: true })}>
             {t("artifact.timeline.zoom_in")}

@@ -303,3 +303,5 @@
 - [原生表格缩放的键盘与可访问数值](2026-12-06-spreadsheet-zoom-keyboard.md)
 
 - [原生缩放拖动监听生命周期](2026-12-06-slider-pointer-lifecycle.md)
+
+- [两日活动排期真实任务验收](2026-12-06-event-schedule-audit.md)

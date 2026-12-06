@@ -7212,6 +7212,10 @@ For a grouped selection, that same detail resolves the selected item's group
 against the declared groups and prefixes its authored label to the event title.
 Repeated titles and timestamps across groups therefore keep their business
 identity in the visible status, without another selection state or rewritten data.
+The toolbar's localized Show selected action reads that same current selection
+and uses native focus to reveal it after independent panning, zooming or fitting.
+It is disabled until a current item is selected; the library continues to own
+the resulting viewport and animation.
 The native orientation config independently requests both time axes and top-aligned
 items. A string shared by both settings would also feed `both` into item alignment;
 its bottom-anchored height compensation can move a focused group during redraw.

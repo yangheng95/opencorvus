@@ -3329,6 +3329,7 @@
   "artifact.spreadsheet.export_too_large": "The used range of worksheet “{{name}}” has {{cells}} cells, exceeding the export limit of {{limit}}. Clear distant cells or reduce the range, then export again.",
   "artifact.spreadsheet.local_edits": "Download the edited sheets as CSV to save your local edits. CSV keeps cell values, not formulas or formatting.",
   "artifact.timeline.fit": "Fit all",
+  "artifact.timeline.locate_selected": "Show selected",
   "artifact.map.canvas": "Map: {{title}}",
   "artifact.map.point": "Map point",
   "artifact.map.zoom_in": "Zoom in",

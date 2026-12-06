@@ -2640,3 +2640,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [原生缩放键盘、焦点与数值验收证据](2026-12-06-spreadsheet-zoom-keyboard/README.md)
 
 - [原生缩放拖动寿命实页证据](2026-12-06-slider-pointer-lifecycle/README.md)
+
+- [真实活动排期与定位所选验收证据](2026-12-06-event-schedule-audit/README.md)
