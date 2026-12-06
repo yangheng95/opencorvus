@@ -1284,6 +1284,30 @@
 3. **P1 —— 对话内交互式产物与预览器（`ImagePreview`、`PdfPreview`、`ZipPreview`、`ArtifactResourceDownload`）统一走查**：核验图片放大工具栏、PDF 翻页/缩放条与压缩包成员浏览器在浅暗双主题下的按钮层级与对比度。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十二、Phase 36 PDF 预览器工具栏与文档内搜索栏重塑记录
+
+### 42.1 本轮 Phase 36 实屏巡检与落地内容
+
+1. **PDF 预览器工具栏（`PdfPreview`）工作室化重塑**（`PdfPreview.tsx`、`messages.css`）：
+   - 在隔离测试仓库中生成真实 2 页 PDF 并在右栏实屏打开，发现原有工具栏与文档搜索栏中的 12 枚按钮全部为无框 `ghost` 纯文本，视觉上混成一片且缺乏激活反馈。
+   - 将页码翻页（`Previous / Next`）、工具控制（`Contents / Find in document / Zoom out / Fit width / Fit page / Zoom in / Rotate`）以及文档搜索控制（`Previous match / Next match / Close search`）共 12 枚按钮全部统一升级为 `outline` 线框按钮。
+   - 为可切换状态控件（`Contents` 目录、`Find in document` 文档搜索、`Fit page` 适合整页）接入钴蓝激活态（`tone="accent"`），打开时一眼可辨。
+   - 为 `.msg-artifact-file__toolbar` 与 `.msg-artifact-file__find` 补充 `--surface-inset` 柔底与 `--divider-soft` 细分割线，收紧页码输入框宽度至 `calc(54px * var(--ui-scale))`，并将页码、总页数（`.msg-artifact-file__page-total`）与缩放百分比胶囊（`.msg-artifact-file__zoom-level`）统一为等宽表格数字（`--mono` + `tabular-nums`）。
+
+### 42.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,849 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-CrTCZQ0j.js` / `PdfPreview-DXSl5V5J.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（4 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14913/ui/`（确认加载最新产物 `main-CrTCZQ0j.js`）打开真实 2 页 PDF，逐张人工审阅浅色工具栏、浅色激活搜索与整页缩放高亮、深色激活搜索高亮及简体中文（`zh-CN`）4 组截图，全部视觉达标且隔离进程已清理。
+
+### 42.3 下一步优化建议（Phase 37 真实流式运行态与剩余预览器收口路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的终验闭环。
+2. **P1 —— `ZipPreview`（压缩包成员预览）、`ImagePreview`（图片缩放弹窗）与 `MarkdownOutline`（文档大纲抽屉）实屏走查**：在隔离测试仓库放入真实 `.zip` 与 `.png` 文件，实屏复核压缩包成员列表/预览弹窗、图片灯箱工具栏与 Markdown 大纲跳转。
+3. **P1 —— `Archive / 归档`、`Memory & Context / 记忆与上下文` 与 `Mailbox / 收件箱` 非空填充态走查**：创建真实归档项、项目记忆与收件箱通知，复核高密度列表项的筛选、展开详情、恢复与永久删除二次确认弹窗。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

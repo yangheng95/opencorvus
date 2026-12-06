@@ -797,7 +797,7 @@ export function PdfPreview(props: {
             tabIndex={props.onNavigationReady ? -1 : undefined}>
             <div class="msg-artifact-file__page-controls">
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 aria-disabled={!canPreviousPage() || undefined}
@@ -828,9 +828,9 @@ export function PdfPreview(props: {
                   }}
                 />
               </TextField.Root>
-              <span aria-hidden="true">/ {totalPages()}</span>
+              <span class="msg-artifact-file__page-total" aria-hidden="true">/ {totalPages()}</span>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 aria-disabled={!canNextPage() || undefined}
@@ -846,16 +846,16 @@ export function PdfPreview(props: {
               </span>
             </div>
             <div class="msg-artifact-file__zoom-controls">
-              <Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+              <Button ref={outlineTrigger} type="button" variant="outline" size="sm" tone={outlineOpen() ? "accent" : "neutral"} disabled={!pageCount()}
                 aria-expanded={outlineOpen()} aria-controls={outlineID} onClick={() => setOutlineOpen(!outlineOpen())}>
                 {t("artifact.file.outline")}
               </Button>
-              <Button variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+              <Button variant="outline" size="sm" tone={findOpen() ? "accent" : "neutral"} disabled={!pageCount()}
                 aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
                 {t("artifact.file.find")}
               </Button>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 aria-disabled={!canZoomOut() || undefined}
@@ -866,17 +866,17 @@ export function PdfPreview(props: {
               >
                 {t("artifact.file.zoom_out")}
               </Button>
-              <Button variant="ghost" size="sm" tone="neutral" onClick={() => changeZoom(1)}>
+              <Button variant="outline" size="sm" tone="neutral" onClick={() => changeZoom(1)}>
                 {t("artifact.file.fit_width")}
               </Button>
-              <Button variant="ghost" size="sm" tone="neutral" aria-pressed={zoomIntent() === "page"}
+              <Button variant="outline" size="sm" tone={zoomIntent() === "page" ? "accent" : "neutral"} aria-pressed={zoomIntent() === "page"}
                 title={t("artifact.file.fit_page_keyboard_hint")}
                 onClick={() => changeZoom("page")}>
                 {t("artifact.file.fit_page")}
               </Button>
-              <span>{zoomLabel()}</span>
+              <span class="msg-artifact-file__zoom-level">{zoomLabel()}</span>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 aria-disabled={!canZoomIn() || undefined}
@@ -887,7 +887,7 @@ export function PdfPreview(props: {
               >
                 {t("artifact.file.zoom_in")}
               </Button>
-              <Button variant="ghost" size="sm" tone="neutral" disabled={!pageCount()}
+              <Button variant="outline" size="sm" tone="neutral" disabled={!pageCount()}
                 aria-label={t("artifact.file.rotate_clockwise")} title={t("artifact.file.rotate_clockwise")}
                 onClick={rotatePage}>
                 {t("artifact.file.rotate")}
@@ -959,16 +959,16 @@ export function PdfPreview(props: {
                 setFindMatchDiacritics(value)
                 if (findQuery()) find(findQuery())
               }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
-              <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+              <Button variant="outline" size="sm" tone="neutral" disabled={!findQuery()}
                 title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}
                 aria-keyshortcuts="Shift+F3 Control+Shift+g Meta+Shift+g"
                 onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
-              <Button variant="ghost" size="sm" tone="neutral" disabled={!findQuery()}
+              <Button variant="outline" size="sm" tone="neutral" disabled={!findQuery()}
                 title={`${t("artifact.file.find_next")} (F3, Ctrl/Cmd+G)`}
                 aria-keyshortcuts="F3 Control+g Meta+g"
                 onClick={() => find(findQuery(), true)}>{t("artifact.file.find_next")}</Button>
               <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
-              <Button variant="ghost" size="sm" tone="neutral" onClick={closeFind}>{t("artifact.file.find_close")}</Button>
+              <Button variant="outline" size="sm" tone="neutral" onClick={closeFind}>{t("artifact.file.find_close")}</Button>
             </div>
           </Show>
           <Show when={findError()}>
