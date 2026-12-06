@@ -5623,3 +5623,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [交付 PDF 返回阅读的页码、缩放与旋转](records/2026-12/2026-12-06-pdf-reading-return.md)
 
 - [真实 Excel 盘点汇总、原生公式与同源预览](records/2026-12/2026-12-06-work-xlsx-delivery.md)
+
+- [真实四页演示文稿、原生图表与演讲者备注交付](records/2026-12/2026-12-06-work-pptx-delivery.md)

@@ -8,6 +8,7 @@ import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
+import { markdownBacktickFence } from "../utils/markdown-fence"
 export { ConversationExportError } from "./conversation-snapshot"
 
 export type ConversationExportFormat = "markdown" | "json"
@@ -47,20 +48,14 @@ function heading(value: string): string {
   return htmlText(value).replace(/[\\`*_{}\[\]()#+.!|~-]/g, "\\$&").replace(/\r?\n/g, " ")
 }
 
-function ticks(value: string, minimum: number): string {
-  let length = minimum
-  for (const match of value.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1)
-  return "`".repeat(length)
-}
-
 function code(value: string): string {
-  const fence = ticks(value, 1)
+  const fence = markdownBacktickFence(value, 1)
   return `${fence} ${value} ${fence}`
 }
 
 function originalData(label: string, value: unknown): string {
   const json = JSON.stringify(value, null, 2)
-  const fence = ticks(json, 3)
+  const fence = markdownBacktickFence(json, 3)
   return `<details>\n<summary>${htmlText(label)}</summary>\n\n${fence}json\n${json}\n${fence}\n\n</details>`
 }
 
@@ -145,7 +140,7 @@ export function conversationExport(exported: ExportSessionResponse, options: Con
     }
     const structured = assistantStructuredResponseText(message.info)
     if (structured !== undefined) {
-      const fence = ticks(structured, 3)
+      const fence = markdownBacktickFence(structured, 3)
       sections.push(`### ${heading(labels.structuredResponse)}\n\n${fence}json\n${structured}\n${fence}`)
     }
     const failure = assistantMessageFailure(message.info)

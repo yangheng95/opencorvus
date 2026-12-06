@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { lexer } from "marked"
 import {
   artifactCSV,
   artifactCopyKind,
@@ -184,11 +185,33 @@ test("Presentation references match both distinct companion downloads", () => {
     {
       filename: "Acceptance.md",
       mime: "text/markdown",
-      text: "# Alpha\n\nOriginal alpha\n\n![Alpha](<plot.png>)\n\nAlpha notes\n\n---\n\n# Bravo\n\nOriginal bravo\n\n![Bravo](<plot%20(2).png>)\n\nBravo notes",
+      text: "# Alpha\n\nOriginal alpha\n\n![Alpha](<plot.png>)\n\n```text\nAlpha notes\n```\n\n---\n\n# Bravo\n\nOriginal bravo\n\n![Bravo](<plot%20(2).png>)\n\n```text\nBravo notes\n```",
     },
     { filename: "plot.png", mime: mediaSource.mime, url: mediaSource.url },
     { filename: "plot (2).png", mime: secondMediaSource.mime, url: secondMediaSource.url },
   ])
+})
+
+test.each([
+  "Plain notes",
+  "逐项核对备注：流水号是带前导零的记录身份。\n\t0007不是自动展示序号。\n原文 <核对> & \"确认\"。",
+  "\n\n保留空行 Café / CAFÉ / Cafe\u0301\n\n\t引号\"、反斜线\\与+\n\n",
+  "<div>原文 &copy;</div>\n# 原始标题\n**原始标点**\n[原文](file.md)",
+  "```\n原文围栏\n`````\n尾行",
+  "原文 `inline` 与 ```````` 长围栏\n~~~\n末行",
+  " \t \n\t\n ",
+])("Presentation Markdown serializes original notes as one literal text value: %j", (notes) => {
+  const [file] = artifactExports({
+    ...base,
+    renderer: "presentation@1",
+    aspectRatio: "16:9",
+    slides: [{ id: "original", title: "Original slide", markdown: "**Authored Markdown**", notes }],
+  })
+  if (!file || !("text" in file)) throw new Error("Presentation Markdown export is unavailable")
+  const tokens = lexer(file.text)
+  expect(tokens.filter((token) => token.type === "code").map((token) => ({ language: token.lang, text: token.text })))
+    .toEqual([{ language: "text", text: notes }])
+  expect(tokens.filter((token) => token.type === "paragraph").map((token) => token.text)).toEqual(["**Authored Markdown**"])
 })
 
 test("Media references retain the first canonical download name for a repeated URL", () => {
@@ -355,7 +378,7 @@ test.each(mediaReferences)(
       {
         filename: "Acceptance.md",
         mime: "text/markdown",
-        text: `# Slide\n\nAuthored body\n\n!${reference}\n\nOriginal notes`,
+        text: `# Slide\n\nAuthored body\n\n!${reference}\n\n\`\`\`text\nOriginal notes\n\`\`\``,
       },
       { filename, mime: mediaSource.mime, url: mediaSource.url },
     ])

@@ -4358,8 +4358,12 @@ media bytes and does not embed or execute them.
 Notebook media references and Presentation image references preserve plain-text
 labels through CommonMark escaping. Their companion filenames use one URI
 component encoding inside angle-bracket destinations, including literal `%`,
-fragment delimiters and unpaired parentheses. Authored Markdown, code and notes
-retain their existing content; original media bytes remain intact.
+fragment delimiters and unpaired parentheses. Authored Markdown and code retain
+their existing content; original media bytes remain intact. Presentation notes
+are plain text: Markdown exports enclose their original content in a `text`
+fenced block, preserving line breaks, blank lines, tabs and literal punctuation.
+The shared backtick-fence allocator also serves conversation exports and chooses
+a delimiter longer than every backtick run in the original value.
 One export collection assigns distinct download filenames before serializing
 generated media references. Resource URLs retain their first declared export
 name; different resources with case-insensitive or sanitized-name collisions

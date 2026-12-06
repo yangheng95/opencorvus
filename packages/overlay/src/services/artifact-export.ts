@@ -2,6 +2,7 @@ import { createTwoFilesPatch } from "diff"
 import stripAnsi from "strip-ansi"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
+import { markdownLiteralBlock } from "../utils/markdown-fence"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "./interactive-artifact"
 
 export type ArtifactExport = { filename: string; mime: string } & ({ text: string } | { url: string })
@@ -284,7 +285,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
             payload.slides
               .map(
                 (slide) =>
-                  `# ${slide.title}\n\n${slide.markdown}${slide.image ? `\n\n!${markdownResourceReference(slide.imageAlt!, encodeURIComponent(artifactFilename(filename(slide.image.url))))}` : ""}${slide.notes ? `\n\n${slide.notes}` : ""}`,
+                  `# ${slide.title}\n\n${slide.markdown}${slide.image ? `\n\n!${markdownResourceReference(slide.imageAlt!, encodeURIComponent(artifactFilename(filename(slide.image.url))))}` : ""}${slide.notes ? `\n\n${markdownLiteralBlock(slide.notes)}` : ""}`,
               )
               .join("\n\n---\n\n"),
           "text/markdown",
