@@ -1895,8 +1895,11 @@ button.mission-skill-item:focus-visible {
 
 .config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body {
   overflow: visible;
+  padding-inline: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 .config-tab-panel[data-config-panel="mcp"] .s-section-description {
@@ -4118,10 +4121,18 @@ button.release-notes-row:focus-visible {
 .provider-add-card {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-sm);
-  margin-top: var(--ui-gap-md);
-  padding: var(--ui-gap-xl) 0;
-  border-block: var(--oc-border-width) solid var(--divider-soft);
+  gap: var(--ui-gap-md);
+  margin-block: var(--ui-gap-md);
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+.provider-add-card input[type="url"],
+.provider-add-card input[type="password"] {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
 }
 .provider-add-title {
   color: var(--text-strong);
@@ -4161,8 +4172,8 @@ button.release-notes-row:focus-visible {
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 62%, transparent);
-  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
 .oc-text-field.provider-api-key-field {
@@ -4181,6 +4192,8 @@ button.release-notes-row:focus-visible {
   min-width: 0;
   width: 100%;
   padding-block: var(--ui-gap-md);
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
 }
 #configDialog .config-tab-panel[data-config-panel="providers"] .s-row.provider-catalog-row {
   align-items: center;
@@ -4194,6 +4207,8 @@ button.release-notes-row:focus-visible {
   grid-template-areas:
     "main summary actions"
     "key key key";
+  padding-inline: var(--ui-gap-md);
+  border-radius: var(--oc-radius-large);
   row-gap: var(--ui-gap-sm);
 }
 .provider-catalog-row .provider-row-main,
@@ -4341,11 +4356,16 @@ button.release-notes-row:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--section-row-gap);
-  padding: var(--ui-gap-xl);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-canvas);
+}
+
+.mcp-mono-input {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
 }
 
 .loading-hint {

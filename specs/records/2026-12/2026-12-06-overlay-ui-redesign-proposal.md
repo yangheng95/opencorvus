@@ -1039,6 +1039,34 @@
 3. **P1 —— 设置页 `Providers` 凭据配置抽屉与 `MCP Connections` 新增连接表单走查**：检查非空服务商密钥表单、自定义模型弹窗及 MCP 连接新增/编辑对话框的按钮层级、等宽端点字段与错误回显。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十三、Phase 27 MCP 与服务商配置表单视觉层级精修记录
+
+### 33.1 本轮 Phase 27 实屏巡检与落地内容
+
+1. **修复设置页 `MCP Connections / MCP 连接` 双层盒套盒根因与按钮/排版统一**（`SkillMarketPanel.tsx`、`settings.css`）：
+   - **根因定位与修复**：`.config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body` 先前仅清除了 `border` 与 `background`，遗漏清除基类 `.s-group-body` 的 `padding-inline`、`border-radius` 与 `box-shadow`，导致新增 MCP 表单与连接列表外围套了一层游离白框阴影。补齐 `padding-inline: 0; border-radius: 0; box-shadow: none;` 并把 `.config-inline-form` 的紫色边框统一为标准工作室卡片（`--border` + `--shadow-canvas` + `--ui-gap-2xl` 内边距），彻底消除双层外框。
+   - **动作按钮尺寸与形态统一**：将顶栏 `Delete All / 全部删除` 由 `ghost md` 调整为与 `+ Add MCP` 等高的 `outline sm` 危险按钮；将新增 MCP 与新增技能内联表单中的 `Cancel / 取消` 以及本地路径 `Browse folder` 由无框 `ghost` 升级为 `outline` 线框按钮。
+   - **技术字段等宽化**：为远程 MCP URL、凭据名称/密钥、本地启动命令（`Command`）、命令行参数（`Arguments`）以及技能安装源字段统一应用 `.mcp-mono-input`（`--mono` + `--ui-font-code`）。
+2. **设置页 `Providers / 模型服务商` 自定义服务商表单与行内密钥抽屉精修**（`settings.css`）：
+   - 将 `Add provider / 添加服务商` 表单容器（`.provider-add-card`）由无侧边线的平铺区块升级为圆角工作室卡片（`--surface`、`--border`、`--oc-radius-large`、`--shadow-canvas`、`--ui-gap-2xl` 内边距）。
+   - 为自定义服务商 `API URL` / `API Key` 及列表行内展开的 `API Key` 输入框统一启用等宽代码字体，与下方 `Models` 等宽文本域保持一致。
+   - 为展开态服务商目录行（`.provider-catalog-row:has(.provider-row-key)`）补齐水平内边距与 `--oc-radius-large` 圆角，并柔化 `.provider-api-key-row` 内嵌边框（`--divider-soft`），消除展开态直角灰条割裂感。
+
+### 33.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,719 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-CifebnxG.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14894/ui/`（确认加载最新产物 `main-CifebnxG.js`）逐张人工审阅浅色英文（MCP 远程/本地表单、服务商新增表单、DeepSeek 行内密钥展开）、深色英文（DeepSeek 密钥展开、服务商新增表单、MCP 连接页）与简体中文浅色（MCP 连接页、模型服务商页）共 9 组截图，全部达标且隔离进程已清理。
+
+### 33.3 下一步优化建议（Phase 28 真实运行态与剩余对话体验收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实运行中的权限确认、用户输入表单与并行子代理对话流，复核高密度运行态排布、边框层级与按钮一致性。
+3. **P1 —— 设置页 `General`、`Usage` 与 `About`（含桌面更新状态卡）细节走查**：检查高密度设置行、用量统计图表/摘要卡片及更新状态反馈在浅暗双主题与中英双语下的排布节奏与对比度。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

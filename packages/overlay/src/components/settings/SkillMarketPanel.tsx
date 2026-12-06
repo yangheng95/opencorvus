@@ -1613,6 +1613,7 @@ function SharedResourceManagementPanel(props: {
                   <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
                   <TextField.Root variant="group">
                     <TextField.Input
+                      class="mcp-mono-input"
                       type="text"
                       value={skillForm.value}
                       readOnly={skillInstallPending()}
@@ -1622,7 +1623,7 @@ function SharedResourceManagementPanel(props: {
                     <Show when={skillForm.type === "path" && canPickSkillDirectory()}>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="md"
                         tone="neutral"
                         disabled={skillInstallPending()}
@@ -1653,7 +1654,7 @@ function SharedResourceManagementPanel(props: {
                   </Show>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="md"
                     tone="neutral"
                     title={t("common.cancel")}
@@ -1908,8 +1909,8 @@ function SharedResourceManagementPanel(props: {
               </Button>
               <Button
                 type="button"
-                variant="ghost"
-                size="md"
+                variant="outline"
+                size="sm"
                 tone="danger"
                 data-ui="tool-panel-action"
                 title={t("mcp.delete_all")}
@@ -1980,6 +1981,7 @@ function SharedResourceManagementPanel(props: {
                     {/* Fixed remote MCP URL example. */}
                     <TextField.Input
                       ref={mcpRemoteUrlInput}
+                      class="mcp-mono-input"
                       type="url"
                       value={mcpForm.url}
                       placeholder="https://example.com/mcp"
@@ -2006,6 +2008,7 @@ function SharedResourceManagementPanel(props: {
                     <TextField.Root as="label">
                       <TextField.Label>{t("mcp.credential.name")}</TextField.Label>
                       <TextField.Input
+                        class="mcp-mono-input"
                         type="text"
                         value={mcpForm.credentialName}
                         placeholder={mcpForm.credentialType === "query" ? "token" : "X-API-Key"}
@@ -2017,6 +2020,7 @@ function SharedResourceManagementPanel(props: {
                     <TextField.Root as="label">
                       <TextField.Label>{t("mcp.credential.secret")}</TextField.Label>
                       <TextField.Input
+                        class="mcp-mono-input"
                         type="password"
                         value={mcpForm.credentialSecret}
                         autocomplete="off"
@@ -2031,6 +2035,7 @@ function SharedResourceManagementPanel(props: {
                     <TextField.Label>{t("mcp.command")}</TextField.Label>
                     {/* Fixed command example. */}
                     <TextField.Input
+                      class="mcp-mono-input"
                       type="text"
                       value={mcpForm.command}
                       placeholder="npx"
@@ -2042,6 +2047,7 @@ function SharedResourceManagementPanel(props: {
                     {/* Fixed command-line argument example. */}
                     <TextField.Input
                       ref={mcpArgumentsInput}
+                      class="mcp-mono-input"
                       type="text"
                       value={mcpForm.args}
                       placeholder="-y @modelcontextprotocol/server-filesystem C:\repo"
@@ -2061,7 +2067,7 @@ function SharedResourceManagementPanel(props: {
                 </Show>
                 {renderNotice("mcp-add")}
                 <div class="dialog-actions compact">
-                  <Button type="button" variant="ghost" size="md" tone="neutral" onClick={dismissMcpAddForm}>
+                  <Button type="button" variant="outline" size="md" tone="neutral" onClick={dismissMcpAddForm}>
                     {t("common.cancel")}
                   </Button>
                   <Button
