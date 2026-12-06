@@ -3,7 +3,7 @@ import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { parse, postprocess, preprocess } from "micromark"
 import { Lexer } from "marked"
 import { decodeHTMLStrict } from "entities"
-import { artifactFilename, markdownResourceReference } from "./artifact-export"
+import { artifactLabelFilename, markdownResourceReference } from "./artifact-export"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
@@ -113,14 +113,14 @@ function exportedMessageText(text: string, destination: ConversationAttachmentDe
 export function conversationExport(exported: ExportSessionResponse, options: ConversationExportOptions): { filename: string; mime: string; text: string } {
   if (options.format !== "json" && options.format !== "markdown") throw new ConversationExportError("INVALID_CONVERSATION_EXPORT", "format")
   const { session, sessionID, title, created, updated, messages } = readConversationSnapshot(exported, options.sessionID)
-  const filenameTitle = (title || sessionID).replace(/[\\/]/g, "_")
+  const filenameTitle = title || sessionID
   const identitySuffix = ` - ${sessionID}`
   const suffixBytes = UTF8_ENCODER.encode(`${identitySuffix}.json`).byteLength
   const titleBudget = Math.max(0, CONVERSATION_FILENAME_BYTE_LIMIT - suffixBytes)
   const { read } = UTF8_ENCODER.encodeInto(filenameTitle, new Uint8Array(titleBudget))
   const basename = `${filenameTitle.slice(0, read)}${identitySuffix}`
   if (options.format === "json") return {
-    filename: artifactFilename(`${basename}.json`),
+    filename: artifactLabelFilename(`${basename}.json`),
     mime: "application/json;charset=utf-8",
     text: JSON.stringify(exported, null, 2) + "\n",
   }
@@ -148,7 +148,7 @@ export function conversationExport(exported: ExportSessionResponse, options: Con
     sections.push(originalData(labels.messageData, message.original))
   }
   return {
-    filename: artifactFilename(`${basename}.md`),
+    filename: artifactLabelFilename(`${basename}.md`),
     mime: "text/markdown;charset=utf-8",
     text: sections.join("\n\n") + "\n",
   }

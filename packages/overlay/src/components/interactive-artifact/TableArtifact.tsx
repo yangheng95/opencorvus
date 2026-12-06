@@ -11,7 +11,7 @@ import {
 } from "@tanstack/solid-table"
 import { For, Show, createEffect, createMemo, on } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { artifactExportFilenames, artifactExports, artifactFilename, artifactTableCSV, type ArtifactExport } from "../../services/artifact-export"
+import { artifactExportFilenames, artifactExports, artifactLabelFilename, artifactTableCSV, type ArtifactExport } from "../../services/artifact-export"
 import {
   compareArtifactTableBooleans,
   compareArtifactTableDates,
@@ -123,7 +123,7 @@ export function TableArtifact(props: TableArtifactProps) {
     const exports: ArtifactExport[] = [
       ...original,
       {
-        filename: `${artifactFilename(props.payload.title)} - ${t("artifact.table.current_results")}.csv`,
+        filename: `${artifactLabelFilename(props.payload.title)} - ${t("artifact.table.current_results")}.csv`,
         mime: "text/csv;charset=utf-8",
         text: artifactTableCSV(props.payload, table.getPrePaginationRowModel().rows.map((row) => row.original)),
       },

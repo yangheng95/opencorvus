@@ -1,6 +1,46 @@
 import { expect, test } from "bun:test"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
-import { artifactFilename, artifactExportFilenames, ArtifactFilenameLimitError } from "../src/services/artifact-export"
+import { artifactFilename, artifactLabelFilename, artifactExports, artifactExportFilenames, ArtifactFilenameLimitError } from "../src/services/artifact-export"
+import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
+
+test("authored labels preserve all segments through the current portable filename policy", () => {
+  expect([
+    "合成活动时间线｜按场地分组 · Asia/Shanghai（UTC+08:00）",
+    " North\\South/report?.csv ", "CON.png", "界/😀.csv",
+  ].map(artifactLabelFilename)).toEqual([
+    "合成活动时间线｜按场地分组 · Asia_Shanghai（UTC+08_00）",
+    "North_South_report_.csv", "_CON.png", "界_😀.csv",
+  ])
+})
+
+test.each([
+  ["document@1", "报告_Asia_Shanghai_2026.md", "# Original"],
+  ["diagram@1", "报告_Asia_Shanghai_2026.mmd", "flowchart LR\n  A-->B"],
+] as const)("%s exports a complete authored label and original content", (renderer, filename, original) => {
+  const base = { schemaVersion: "1" as const, title: "报告/Asia\\Shanghai:2026" }
+  const payload: InteractiveArtifactPayload = renderer === "document@1"
+    ? { ...base, renderer, markdown: original }
+    : { ...base, renderer, source: original }
+  expect(artifactExports(payload)).toEqual([{ filename, mime: renderer === "document@1" ? "text/markdown" : "text/plain", text: original }])
+})
+
+test("timeline filenames retain the full authored label and original interval fields", () => {
+  expect(artifactExports({
+    schemaVersion: "1", title: "报告/Asia\\Shanghai:2026", renderer: "timeline@1",
+    groups: [{ id: "a", label: "会场A" }],
+    items: [{ id: "E1", content: "开场,欢迎", group: "a", kind: "range", start: "2026-12-14T09:00:00+08:00", end: "2026-12-14T10:00:00+08:00" }],
+  })).toEqual([{
+    filename: "报告_Asia_Shanghai_2026.csv", mime: "text/csv;charset=utf-8",
+    text: '"id","content","start","end","group"\r\n"E1","开场,欢迎","2026-12-14T09:00:00+08:00","2026-12-14T10:00:00+08:00","a"',
+  }])
+})
+
+test("an explicit code path retains its real file identity alongside an authored label", () => {
+  expect(artifactExports({
+    schemaVersion: "1", title: "报告/Asia\\Shanghai:2026", renderer: "code@1",
+    language: "python", filename: "src/worker.py", source: "print(42)", editable: true,
+  })).toEqual([{ filename: "worker.py", mime: "text/plain", text: "print(42)" }])
+})
 
 test("portable download names retain valid identities and use the shared Windows component policy", () => {
   expect([

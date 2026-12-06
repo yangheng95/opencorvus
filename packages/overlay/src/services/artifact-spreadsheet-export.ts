@@ -1,5 +1,5 @@
 import { BooleanNumber, CellValueType, getOriginCellValue, type IWorkbookData } from "@univerjs/core"
-import { artifactCSV, artifactExportFilenames, artifactFilename, assertSpreadsheetExportSize } from "./artifact-export"
+import { artifactCSV, artifactExportFilenames, artifactLabelFilename, assertSpreadsheetExportSize } from "./artifact-export"
 
 /** Serialize the mounted workbook's saved values, including native rich text. */
 export function artifactSpreadsheetExports(title: string, snapshot: Pick<IWorkbookData, "sheetOrder" | "sheets">) {
@@ -18,7 +18,7 @@ export function artifactSpreadsheetExports(title: string, snapshot: Pick<IWorkbo
       }),
     )
     return {
-      filename: `${artifactFilename(title)} - ${artifactFilename(sheet.name)}.csv`,
+      filename: `${artifactLabelFilename(title)} - ${artifactLabelFilename(sheet.name)}.csv`,
       mime: "text/csv;charset=utf-8",
       text: artifactCSV(rows),
     }

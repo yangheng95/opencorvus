@@ -3,7 +3,7 @@ import { normalize, type TopLevelSpec } from "vega-lite"
 import { createEffect, createUniqueId, onCleanup, onMount } from "solid-js"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactVegaLocale } from "../../services/artifact-vega-locale"
-import { artifactFilename } from "../../services/artifact-export"
+import { artifactLabelFilename } from "../../services/artifact-export"
 import { artifactVisualTheme, type ArtifactVisualTheme } from "./theme-color"
 import { INLINE_VEGA_EMBED_OPTIONS } from "./vega-embed-policy"
 import { LocalizedVegaView } from "./localized-vega-view"
@@ -174,7 +174,7 @@ export function createInlineVegaView(input: {
             config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {}),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
           ...INLINE_VEGA_EMBED_OPTIONS,
-          downloadFileName: artifactFilename(input.label()),
+          downloadFileName: artifactLabelFilename(input.label()),
           viewClass: LocalizedVegaView,
           tooltip: { ...INLINE_VEGA_EMBED_OPTIONS.tooltip, id: tooltipID },
           i18n: {

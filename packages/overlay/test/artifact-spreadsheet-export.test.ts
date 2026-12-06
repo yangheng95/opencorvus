@@ -15,6 +15,16 @@ function savedWorkbook(sheets: IWorkbookData["sheets"], sheetOrder = Object.keys
   }
 }
 
+test("a saved workbook keeps the full authored title in its native worksheet export", () => {
+  const snapshot = savedWorkbook({ register: {
+    id: "register", name: "登记", rowCount: 2, columnCount: 2,
+    cellData: { 0: { 0: { v: "完成" }, 1: { t: CellValueType.BOOLEAN, v: BooleanNumber.TRUE } } },
+  } })
+  expect(artifactSpreadsheetExports("交接/六月", snapshot)).toEqual([{
+    filename: "交接_六月 - 登记.csv", mime: "text/csv;charset=utf-8", text: '"完成","true"',
+  }])
+})
+
 test("saved native rich text exports its user spaces, tabs and final paragraph with the scalar types", () => {
   const snapshot = savedWorkbook({ register: {
     id: "register", name: "登记", rowCount: 8, columnCount: 5,

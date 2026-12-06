@@ -35,6 +35,11 @@ export function artifactFilename(name: string): string {
   return classifyEntryBasename(filename, true) === "windows-reserved" ? `_${filename}` : filename
 }
 
+/** Authored labels retain every segment; resource paths use artifactFilename. */
+export function artifactLabelFilename(label: string): string {
+  return artifactFilename(label.replace(/[\\/]/g, "_"))
+}
+
 export class ArtifactFilenameLimitError extends Error {
   override readonly name = "ArtifactFilenameLimitError"
   constructor(readonly filename: string, readonly byteLimit: number) {
@@ -164,7 +169,7 @@ export function artifactExports(
 }
 
 function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPlan[] {
-  const name = artifactFilename(payload.title)
+  const name = artifactLabelFilename(payload.title)
   const text = (extension: string, content: ExportText, mime = "text/plain"): ArtifactExportPlan[] => [
     { filename: `${name}.${extension}`, mime, text: content },
   ]
@@ -305,7 +310,7 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
     case "spreadsheet@1":
       return payload.sheets.map((sheet) => {
         return {
-          filename: `${name} - ${artifactFilename(sheet.name)}.csv`,
+          filename: `${name} - ${artifactLabelFilename(sheet.name)}.csv`,
           mime: "text/csv;charset=utf-8",
           text: () => {
             const cells = sheet.cells.map((cell) => {

@@ -4375,6 +4375,12 @@ name; different resources with case-insensitive or sanitized-name collisions
 receive numeric suffixes before the final extension. Suffixes preserve other
 explicitly declared names, and generated references use that same allocation.
 This is a download projection; original attachment metadata remains intact.
+Authored titles, worksheet names and chart view labels enter that projection as
+labels: literal path separators become portable filename characters while every
+label segment is retained. Actual resource and explicit code paths still supply
+their filesystem basename. Both inputs share the current Windows name policy
+and collection allocator; conversation export uses the same label adapter after
+reserving its Session identity suffix and existing byte budget.
 The shared browser Blob-save boundary creates a byte-identical
 application/octet-stream transfer view before creating its object URL. Named raw
 files therefore use their declared filename without a preview MIME suggesting

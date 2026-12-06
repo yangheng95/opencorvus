@@ -6,7 +6,7 @@ import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { randomUUID } from "../../utils/random-id"
 import { artifactVisualTheme } from "./theme-color"
-import { artifactExports, artifactFilename, type ArtifactExport } from "../../services/artifact-export"
+import { artifactExports, artifactLabelFilename, type ArtifactExport } from "../../services/artifact-export"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
@@ -86,7 +86,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     exported.style.backgroundColor = "transparent"
     exported.prepend(backdrop)
     files.push({
-      filename: `${artifactFilename(props.payload.title)}.svg`,
+      filename: `${artifactLabelFilename(props.payload.title)}.svg`,
       mime: "image/svg+xml;charset=utf-8",
       text: new XMLSerializer().serializeToString(exported),
     })
