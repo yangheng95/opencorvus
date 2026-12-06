@@ -26,7 +26,7 @@
   padding-block: var(--ui-gap-md);
   padding-inline-start: var(--ui-left-rail-nav-icon-inset);
   padding-inline-end: var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 65%, transparent);
   background: transparent;
 }
 
@@ -99,9 +99,16 @@
 }
 
 .mailbox-panel__inbox-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: calc(22px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--subtle-2);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-body);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
   font-variant-numeric: tabular-nums;
 }
@@ -267,16 +274,17 @@
 }
 
 .mailbox-item[data-unread="true"] {
-  background: var(--subtle-2);
+  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 
 .mailbox-item[data-selected="true"] {
-  border-color: transparent;
-  background: var(--ui-list-selected-bg);
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
 }
 
 .mailbox-item[data-selected="true"]:is(:hover, :focus-within) {
-  background: var(--ui-list-selected-hover-bg);
+  background: color-mix(in srgb, var(--accent) 13%, var(--ui-list-selected-hover-bg));
 }
 
 .mailbox-item[data-attention="true"] {
@@ -558,7 +566,15 @@
 }
 
 .mailbox-panel__empty > svg {
-  color: var(--text-muted);
+  box-sizing: content-box;
+  width: calc(20px * var(--ui-scale));
+  height: calc(20px * var(--ui-scale));
+  padding: var(--ui-gap-md);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--accent);
+  box-shadow: var(--shadow);
 }
 
 .mailbox-panel__empty-title {

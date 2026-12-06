@@ -544,6 +544,35 @@
 3. **P1 —— 右侧 Dock 面板工具栏与文件树 / 变更视图精修**：将右侧停靠栏内的 `Files`（文件浏览器）、`Changes`（变更差异）、`Deliverables`（交付物）顶部工具栏与空状态拉齐至统一工作室质感，强化左右双栏协调感。
 4. **P2 —— 键盘快捷键速查表与微交互体验打磨**：在 `About` 或 Command Palette 中提供结构化分组的快捷键视觉卡片，并优化多标签切换与抽屉展开的阻尼节奏。
 
+---
+
+## 十五、Phase 9 持续优化实施记录与下一步建议
+
+### 15.1 本轮 Phase 9 落地内容
+
+1. **右侧停靠栏（Right Dock）标签栏与空态启动器工作室化升级**：
+   - `packages/overlay/src/styles/surfaces/workspace.css`：柔化 `.right-dock-tabs` 底部边线（65% 透明度，与左侧主画布顶栏保持连贯水平线）；为激活标签（`.right-dock-tab[data-selected]`）升级 Cobalt 钴蓝浅层选态、中等字重与 Cobalt 图标高亮，与左侧侧栏激活态视觉完全对称；为非激活标签关闭按钮引入柔化默认透明度与悬停完全显现过渡；将空态工具启动器（`.right-dock-empty__list`）升级为居中浮起 Studio Card（圆角边框与柔和阴影）。
+2. **文件浏览器（File Explorer）与变更审查（Changes）视觉精修**：
+   - `packages/overlay/src/styles/surfaces/inspector.css`：为 `.file-explorer-list` 增加柔和水平内边距，文件树行升级为圆角胶囊选态并统一采用 Cobalt 钴蓝激活洗色；空状态改为居中舒展留白。
+   - `packages/overlay/src/styles/surfaces/changes.css`：柔化 `.changes-review-workspace` 顶部分割线与 `.changes-file-pane` 左侧分割线，减轻分屏视觉噪音。
+3. **通知收件箱（Mailbox）细节精修**：
+   - `packages/overlay/src/styles/surfaces/mailbox.css`：柔化头部底部分割线；将未读计数升级为圆角等宽数字胶囊；为未读与选中条目补充柔和 Cobalt 边框与底色层次；将收件箱空态铃铛图标升级为带边框微浮阴影的 Cobalt 圆角图标方框。
+
+### 15.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（10,258 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（2 套语言、3,607 个顶层 key 完整对齐）
+- `bun run --cwd packages/overlay typecheck`、`build`（Vite `main-CuePNUJP.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/`（Node.js Playwright + Chrome）完成 10 张桌面端实屏截图目视复核：
+  - 覆盖浅色/深色主题、中英双语（`en-US` / `zh-CN`）的 Mailbox 收件箱空态，以及激活真实工作区（`Quick Workspace`）后展开的 Right Dock `Explorer` 文件树、空态工具启动卡与深色模式标签栏，控制台 0 报错。
+
+### 15.3 下一步优化建议（Phase 10 深度交互与全栈联动路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：在配置可用模型服务商后驱动包含多轮 Markdown 报告、代码高亮、多步工具调用折叠/展开、右侧交互产物预览（PDF / 表格 / 图表）与多泳道卡片的完整运行会话，逐像素打磨流式回复微动效与内容密度。
+2. **P1 —— Squad Market 免项目范围只读目录接口（前后端联动）**：在后端开放全局只读随附目录浏览接口，使用户未打开项目时进入 `Squad Market` 即可直接预览应用内 2 列精选专家团画廊卡片，消除首次发现门槛。
+3. **P1 —— 侧栏 Tooltip 与 Settings 返回焦点微体验打磨**：在从 Settings 返回主工作区时（如点击 `Back to app` 或按 `Esc`），实机截图中偶见侧栏 `Settings` 按钮因焦点回落而短暂弹出介绍 Tooltip；评估仅在鼠标悬停或键盘 Tab 导航时触发 Tooltip，避免从弹窗返回时遮挡画布左侧边缘。
+4. **P2 —— 键盘快捷键速查表（Shortcuts Cheatsheet）视觉卡片**：在 `About` 或 Command Palette 中补充按功能分组的键盘键帽速查卡，帮助效率用户快速掌握命令面板、右侧 Dock、缩放与多步任务快捷键。
+
 
 
 

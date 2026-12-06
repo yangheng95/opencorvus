@@ -890,7 +890,7 @@ body[data-resizing="true"] .pane-resizer::after {
   align-items: center;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 65%, transparent);
   background: transparent;
 }
 
@@ -947,15 +947,20 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab.oc-tab[data-selected] {
-  --oc-tab-bg: var(--ui-list-selected-bg);
+  --oc-tab-bg: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
   --oc-tab-color: var(--text-strong);
 
   border-radius: var(--oc-radius-soft);
-  background: var(--ui-list-selected-bg);
+  background: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.right-dock-tab.oc-tab[data-selected] .oc-icon {
+  color: var(--accent);
 }
 
 .right-dock-tab.oc-tab[data-selected]:hover {
-  background: var(--ui-list-selected-hover-bg);
+  background: color-mix(in srgb, var(--accent) 13%, var(--ui-list-selected-hover-bg));
 }
 
 .right-dock-tab.oc-tab:not([data-selected]):is(:hover, :focus-visible) {
@@ -990,6 +995,13 @@ body[data-resizing="true"] .pane-resizer::after {
   top: 0;
   right: calc(2px * var(--ui-scale));
   display: inline-flex;
+  opacity: var(--ui-opacity-dim);
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.right-dock-tab-shell:is(:hover, :focus-within) .right-dock-tab__close.oc-button,
+.right-dock-tab-shell:has(.right-dock-tab[data-selected]) .right-dock-tab__close.oc-button {
+  opacity: var(--ui-opacity-full);
 }
 
 .right-dock-tab.oc-tab:focus-visible,
@@ -1059,9 +1071,15 @@ body[data-resizing="true"] .pane-resizer::after {
 
 .right-dock-empty__list {
   display: grid;
-  gap: var(--ui-gap-3xs);
+  gap: var(--ui-gap-xs);
+  min-width: min(100%, calc(224px * var(--ui-scale)));
   width: max-content;
   max-width: 100%;
+  padding: var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .right-dock-empty__item {

@@ -804,6 +804,7 @@
 .file-explorer-list {
   flex: 1 1 0;
   min-height: 0;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -842,6 +843,7 @@
   --oc-file-row-depth: var(--file-explorer-row-depth);
 
   height: var(--file-explorer-row-height);
+  border-radius: var(--oc-radius-soft);
 }
 
 .file-explorer-row:focus-visible {
@@ -873,7 +875,7 @@
 
 .file-explorer-row[data-active="true"],
 .file-explorer-row[data-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--ui-list-selected-bg));
   --oc-button-color: var(--text-strong);
 }
 
@@ -901,7 +903,9 @@
 }
 
 .file-explorer-empty {
-  padding: var(--ui-gap-lg);
+  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .file-explorer-empty .oc-button[data-ui="file-explorer-retry"] {
