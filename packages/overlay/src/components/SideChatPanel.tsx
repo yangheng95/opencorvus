@@ -500,7 +500,7 @@ export function SideChatPanel(props: {
           renderOptionLabel={sessionLabel}
         />
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
           tone="neutral"
           disabled={fileEditorReserved() || creating() || sessionListState() !== "ready" || !props.source}
@@ -552,7 +552,7 @@ export function SideChatPanel(props: {
                 </Button>
               </Show>
               <Show when={sessionListState() !== "error"}>
-                <Button variant="ghost" size="sm" tone="neutral" onClick={() => setError("")}>
+                <Button variant="outline" size="sm" tone="neutral" onClick={() => setError("")}>
                   {t("common.dismiss")}
                 </Button>
               </Show>
@@ -596,7 +596,7 @@ export function SideChatPanel(props: {
                   >
                     <Button
                       class="side-chat-turn__quote"
-                      variant="ghost"
+                      variant="outline"
                       size="mini"
                       tone="neutral"
                       disabled={fileEditorReserved()}
@@ -636,8 +636,9 @@ export function SideChatPanel(props: {
                 <For each={["side_chat.suggest_explain", "side_chat.suggest_tradeoffs", "side_chat.suggest_verify"]}>
                   {(label) => (
                     <Button
+                      class="side-chat-suggestion"
                       variant="outline"
-                      size="sm"
+                      size="md"
                       tone="neutral"
                       disabled={fileEditorReserved()}
                       onClick={() => {
