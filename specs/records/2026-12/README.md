@@ -297,3 +297,5 @@
 - [电子表格可见撤销重做与真实装箱任务](2026-12-06-spreadsheet-error-recovery.md)
 
 - [通用工作中止后的自然续聊与分析交付](2026-12-06-work-stop-resume-analysis.md)
+
+- [工作表栏图标的本地化可访问名称](2026-12-06-sheetbar-accessibility.md)

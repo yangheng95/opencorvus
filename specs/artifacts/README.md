@@ -2634,3 +2634,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [电子表格撤销重做与真实值导出证据](2026-12-06-spreadsheet-error-recovery/README.md)
 
 - [停止续聊真实盘点与下载核对证据](2026-12-06-work-stop-resume-analysis/README.md)
+
+- [工作表栏具名控件与真实键盘交互证据](2026-12-06-sheetbar-accessibility/README.md)

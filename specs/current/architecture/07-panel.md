@@ -6973,13 +6973,16 @@ durable draft, a dirty-state owner or a navigation prompt. Retired editable
 workbooks use the bounded snapshot owner above; returning creates a fresh Univer
 instance from the complete snapshot. Undo history, active sheet and cursor are
 instance-local; simultaneous editing in separate views does not merge changes.
-The installed Univer locale packages own sheet-tab, Sidebar and notification
-accessibility names. Their four mounted components redraw from the same locale
+The installed Univer locale packages own sheet-tab, worksheet-bar action, Sidebar and notification
+accessibility names. Their mounted components redraw from the same locale
 service with the existing disposable update binder. Sidebar projection includes
 the current locale in its memo inputs, so keyed labels and render-time panel
 text refresh without replacing component state, width or the workbook. Previously
 translated titles and stored translated panel state remain separate consumer
 contracts; this does not claim every panel snapshot is locale-reactive.
+Worksheet-bar add, all-sheets and overflow-scroll buttons keep their native
+commands, permissions and keyboard behavior, with localized names and titles
+provided by those same installed locale packages.
 The same native DefinedName component names its address-or-name input from the
 installed accessibility catalog and its dropdown from the existing defined-name
 label. Its original dropdown trigger is a native button, so Tab, Enter and Space
