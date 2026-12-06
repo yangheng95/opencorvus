@@ -265,7 +265,7 @@ export function TracePanel(props: TracePanelProps) {
           <span class="trace-panel-actions">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
               tone="neutral"
               data-ui="trace-copy"
@@ -285,7 +285,7 @@ export function TracePanel(props: TracePanelProps) {
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
               tone="neutral"
               data-ui="trace-refresh"

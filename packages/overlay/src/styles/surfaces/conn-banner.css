@@ -52,6 +52,12 @@
   text-overflow: ellipsis;
 }
 
+.conn-banner .oc-button {
+  flex-shrink: 0;
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+}
+
 .memory-banner {
   position: fixed;
   bottom: calc(76px * var(--ui-scale));

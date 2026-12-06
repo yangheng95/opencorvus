@@ -104,7 +104,7 @@ export function ConnectionBanner() {
         <span class="conn-banner__text">{problem()?.text}</span>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           tone="neutral"
           onClick={() => openConfigDialog("network")}
@@ -116,7 +116,7 @@ export function ConnectionBanner() {
         </Button>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           tone="neutral"
           onClick={retry}

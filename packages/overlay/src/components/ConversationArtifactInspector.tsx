@@ -224,7 +224,7 @@ function ArtifactFileInformation(props: { content: ConversationArtifactContent; 
           </div>
         </dl>
         <Show when={props.onBrowseSnapshot}>
-          <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => props.onBrowseSnapshot?.()}>
+          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => props.onBrowseSnapshot?.()}>
             {t("chat.artifacts.browse_snapshot")}
           </Button>
         </Show>

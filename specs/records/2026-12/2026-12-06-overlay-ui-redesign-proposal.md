@@ -1495,6 +1495,33 @@
 3. **P1 —— 极长会话历史与大批量列表虚拟滚动/分页态复核**：在含数十条消息、长代码块与折叠工具输出的真实对话流中复核自动滚底、回到最新消息浮钮（Scroll-to-bottom）与消息时间戳/操作栏悬浮表现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十、Phase 44 连接状态横幅、工具输出载荷、交付物检查器与追踪面板收口记录
+
+### 50.1 本轮 Phase 44 实屏巡检与落地内容
+
+1. **资源管理器与工作区交互全量巡检**：在隔离实例 `http://127.0.0.1:14928/ui/` 实屏走查了顶栏应用菜单栏、`Explorer` 右键上下文菜单（`Open` / `Copy full path` / `Upload files` / `Rename` / `Copy` / `Move` / `Delete`）、`+ New` 新建下拉菜单以及 `Move` / `Rename` 弹窗，确认基础文件管理体验已达标，并聚焦收口运行态恢复横幅与工具/追踪/交付物动作按钮。
+2. **连接断线/重连状态横幅（`ConnectionBanner`）恢复动作强化**（`ConnectionBanner.tsx`、`conn-banner.css`）：
+   - 将底部悬浮断线横幅内的 `Set up / 去配置` 与 `Retry now / 立即重试` 按钮由无框 `ghost` 升级为 `outline` 线框按钮，并通过 `--oc-button-bg: var(--surface)` 与 `--border` 在红/黄告警胶囊背景上建立清晰高对比度点击靶区。
+3. **无损工具输出载荷卡片（`ToolPayload`）工具栏与字段排版精修**（`ToolPayload.tsx`、`messages.css`）：
+   - 将工具输出载荷顶栏的 `Raw / Readable` 切换、`Expand / Collapse output` 展开折叠、`Copy` 复制图标及结构化对象列表的 `Show more items` 按钮共 4 处动作统一由 `ghost` 升级为 `outline`，与 `PdfPreview`、`ResourceTextPreview` 及 `CodeEditor` 工具栏风格对齐。
+   - 为结构化 JSON 载荷字段名（`.msg-tool-field dt`）启用等宽字体（`--mono` + `--ui-font-caption`），提升键值扫读效率。
+4. **交付物检查器与执行追踪面板动作统一**（`ConversationArtifactInspector.tsx`、`TracePanel.tsx`）：
+   - 将交付物文件信息折叠区内的 `Browse source snapshot` 按钮与追踪面板顶栏的 `Copy JSON` / `Refresh` 图标按钮由 `ghost` 升级为 `outline`。
+
+### 50.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,933 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-CeLf4WCB.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（3 组真实离线态实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14929/ui/`（确认加载最新产物 `main-CeLf4WCB.js`）通过真实网络断线触发 `ConnectionBanner`，逐张人工审阅浅色英文、暗色英文与简体中文浅色下的断线横幅及 `Set up / 去配置`、`Retry now / 立即重试` 按钮对比度与排布，全部达标且隔离进程已清理。
+
+### 50.3 下一步优化建议（Phase 45 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+3. **P1 —— 离线态品牌图标内联兜底优化**：本次离线复核中观察到断线后再切换到欢迎页时，外链品牌图标 SVG 若未提前缓存会呈现浏览器破图占位；可考虑将欢迎页品牌图标内联为本地组件/SVG，确保断线离线态同样保持精致呈现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

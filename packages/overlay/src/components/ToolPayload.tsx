@@ -48,7 +48,7 @@ function PayloadValue(props: { value: unknown; depth: number; stateKey: string; 
               </For>
             </dl>
             <Show when={items().length > limit()}>
-              <Button variant="ghost" tone="neutral" size="mini" onClick={() => setToolPayloadDisplayState(key(), { limit: limit() + 100 })}>
+              <Button variant="outline" tone="neutral" size="mini" onClick={() => setToolPayloadDisplayState(key(), { limit: limit() + 100 })}>
                 {t("tool.more_items", { count: items().length - limit() })}
               </Button>
             </Show>
@@ -154,7 +154,7 @@ export function ToolPayload(props: {
         <span id={`${id}-label`} class="msg-tool-payload__label">{props.label}</span>
         <Show when={parsed() || props.readableText !== undefined}>
           <Button
-            variant="ghost"
+            variant="outline"
             tone="neutral"
             size="mini"
             aria-label={formatLabel()}
@@ -168,7 +168,7 @@ export function ToolPayload(props: {
           </Button>
         </Show>
         <Button
-          variant="ghost"
+          variant="outline"
           tone="neutral"
           size="mini"
           aria-label={expansionLabel()}
@@ -180,7 +180,7 @@ export function ToolPayload(props: {
           {t(expanded() ? "tool.collapse_output" : "tool.expand_output")}
         </Button>
         <Button
-          variant="ghost"
+          variant="outline"
           tone="neutral"
           size="icon"
           title={clipboard.label()}

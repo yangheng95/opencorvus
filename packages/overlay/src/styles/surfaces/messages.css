@@ -205,6 +205,8 @@
   color: var(--text-soft);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 .msg-tool-field dd {
   min-width: 0;
