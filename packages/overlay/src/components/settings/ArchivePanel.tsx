@@ -763,7 +763,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="icon"
                       tone="neutral"
                       data-chrome="icon-action"
@@ -778,7 +778,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="icon"
                       tone="danger"
                       data-ui="archive-delete"
