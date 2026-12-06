@@ -673,6 +673,20 @@ export function CommandPalette(props: {
           </Show>
         </div>
       </Show>
+      <div class="cmdk-footer cmdk-hints-footer" aria-hidden="true">
+        <span class="cmdk-hint-item">
+          <kbd class="cmdk-hint-key">↑↓</kbd>
+          <span>{t("cmdk.hint_navigate")}</span>
+        </span>
+        <span class="cmdk-hint-item">
+          <kbd class="cmdk-hint-key">↵</kbd>
+          <span>{t("cmdk.hint_open")}</span>
+        </span>
+        <span class="cmdk-hint-item">
+          <kbd class="cmdk-hint-key">Esc</kbd>
+          <span>{t("cmdk.hint_close")}</span>
+        </span>
+      </div>
     </Dialog>
   )
 }

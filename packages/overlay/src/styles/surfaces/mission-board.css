@@ -269,6 +269,18 @@ body {
   font-weight: var(--ui-font-weight-medium);
 }
 
+.mission-board-lane__header > .oc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(22px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
 .mission-board-lane__cards {
   display: flex;
   flex: 1 1 auto;
@@ -284,7 +296,6 @@ body {
 
 .mission-board-lane__empty {
   min-height: calc(72px * var(--ui-scale));
-  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .mission-board-card {

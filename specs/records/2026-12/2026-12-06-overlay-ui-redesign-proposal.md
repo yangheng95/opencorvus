@@ -710,6 +710,32 @@
 3. **P1 —— `Skill Market` 在线搜索结果列表与详情弹窗实屏审查**：对 `Skill Library` 上半区 `skills.sh` 检索结果卡片、详情预览与安装反馈条进行实屏巡检并拉齐至与 `Squad Market` 一致的工作室视觉水准。
 4. **P2 —— `Command Palette`（`Ctrl+K`）与 `Settings` 全局搜索交互精修**：实屏审查全局命令面板与设置左侧搜索栏的结果分组、快捷键徽章与键盘导航高亮态，提升重度键盘用户的操作流畅度。
 
+---
+
+## 二十一、Phase 15 持续优化实施记录与下一步建议
+
+### 21.1 本轮 Phase 15 落地内容
+
+1. **真实填充态 `Mission Board`（列表 + 5 泳道看板）卡片与泳道精修**（`MissionBoard.tsx`、`mission-board.css`）：
+   - 在隔离实例通过“先存草稿”创建真实多步任务后，逐屏审阅 `List` 视图、`Board` 5 泳道看板视图及草稿任务详情页：将草稿卡片内 `Start / 开始` 按钮由灰边 outline 升级为钴蓝主按钮（`variant="solid" size="sm" tone="accent"`），与 `Edit request` 形成清晰主次区分。
+   - 将 5 泳道表头计数（`Backlog / Running / Attention / Review / Completed`）升级为等宽数字圆角胶囊（`.mission-board-lane__header > .oc-badge`），并移除空泳道顶部多余的横线（`.mission-board-lane__empty`），使 5 泳道看板在浅/深色下呈现利落现代质感。
+2. **设置页内联创建表单工作室卡片化**（`settings.css`）：
+   - 将 `Skill Library`（`+ Install Skill`）与 `MCP Connections`（`+ Add MCP`）共用的 `.config-inline-form` 封装为 `12px` 圆角、带淡钴蓝强调边线的 Studio Form Card，彻底解决展开后的内联创建表单与上方拖拽区或下方连接列表粘连无界的问题。
+3. **`Command Palette`（`Ctrl+K`）底部快捷键提示条**（`CommandPalette.tsx`、`cmdk.css`、`en-US.json`、`zh-CN.json`）：
+   - 在命令面板底部补充轻盈内嵌键盘提示条（`↑↓ Navigate / 选择` · `↵ Open / 打开` · `Esc Close / 关闭`）与触感微键帽（`.cmdk-hint-key`），进一步提升键盘驱动体验；同步补齐 `cmdk.hint_navigate`、`cmdk.hint_open`、`cmdk.hint_close` 3 项双语文案。
+
+### 21.2 边测边修与验证结果
+
+- **静态门禁与构建**：所有改动一次通过——`check:css-tokens`（10,491 条引用、277 个全局 Token）、`check:i18n`（3,623 个顶层 key 对齐）、`typecheck`、`build`（`main-Cd562Pun.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14880/ui/`（确认加载 `main-Cd562Pun.js`）逐张人工审阅填充态浅色 `List` 视图、浅/深色 5 泳道 `Board` 视图、浅/深色与中/英文 `Ctrl+K` 命令面板，以及 `Skill Library` `+ Install Skill` 与 `MCP Connections` `+ Add MCP` 内联创建表单卡片，视觉层级、对比度与中英文排版全部达标。
+
+### 21.3 下一步优化建议（Phase 16 真实流式运行态与高频弹窗收口路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式场景下的最后一公里调优。
+2. **P1 —— `Mission Draft Edit` 编辑弹窗与 `Approvals & history` 权限记录页实屏精修**：实屏审查草稿任务的 `Edit request` 编辑弹窗及 `General -> Approvals & history` 二级详情页，统一其卡片圆角、表单节奏与按钮主次。
+3. **P1 —— `Skill Market` 在线搜索结果列表与技能详情弹窗实屏审查**：审查 `Skill Library` 上半区 `skills.sh` 搜索结果与详情预览，将其卡片与能力指标拉齐至 `Squad Market` 工作室标准。
+4. **P2 —— `Channel` 具体通道配置编辑抽屉实屏巡检**：点开具体通道（如 Slack / Feishu / DingTalk）的 `Edit` 配置抽屉，检查表单字段分组、凭证输入与测试连接反馈的视觉一致性。
+
 
 
 

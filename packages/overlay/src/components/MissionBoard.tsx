@@ -316,9 +316,9 @@ function MissionBoardCard(props: {
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="solid"
                 size="sm"
-                tone="neutral"
+                tone="accent"
                 data-ui="mission-board-dispatch"
                 aria-labelledby={`${startLabelID} ${titleID}${projectLabelRefs()}`}
                 disabled={props.actionBusy}

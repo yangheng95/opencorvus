@@ -4239,6 +4239,11 @@ button.release-notes-row:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--section-row-gap);
+  padding: var(--ui-gap-xl);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .loading-hint {
