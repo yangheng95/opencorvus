@@ -2656,3 +2656,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-inventory-reconciliation：真实库存、公式与正负柱标签原始证据](2026-12-07-inventory-reconciliation/README.md)
 
 - [2026-12-07-markdown-file-handoff：复杂文件名、原始下载与重复章节真实证据](2026-12-07-markdown-file-handoff/README.md)
+
+- [2026-12-07-zip-occurrence-handoff：项目首页 Table 与 ZIP 重名原件证据](2026-12-07-zip-occurrence-handoff/README.md)

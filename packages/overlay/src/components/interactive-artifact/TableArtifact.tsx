@@ -18,7 +18,8 @@ import {
   compareArtifactTableNumbers,
   createArtifactTablePresentation,
 } from "../../services/artifact-table"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { artifactTableDisplayState, setArtifactTableDisplayState } from "../../store/conversation-ui"
+import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
@@ -36,9 +37,12 @@ type TableArtifactProps = {
 }
 
 export function TableArtifact(props: TableArtifactProps) {
-  const display = () => conversationArtifactDisplayState(props.stateKey)
+  const authority = captureApiAuthority()
+  const display = () => artifactTableDisplayState(props.stateKey, authority)
+  const setDisplay = (value: Parameters<typeof setArtifactTableDisplayState>[1]) =>
+    setArtifactTableDisplayState(props.stateKey, value, authority)
   const filter = createMemo(() => display()?.query ?? "")
-  const setFilter = (query: string) => setConversationArtifactDisplayState(props.stateKey, { query })
+  const setFilter = (query: string) => setDisplay({ query })
   // Select retained fields before projecting immutable library inputs. Updating
   // the page also refreshes this cache entry; it must preserve the identities of
   // unchanged sorting and filtering inputs consumed by the pre-pagination model.
@@ -93,10 +97,10 @@ export function TableArtifact(props: TableArtifactProps) {
         return criteria.query.trim() ? criteria : undefined
       },
     },
-    onSortingChange: (updater) => setConversationArtifactDisplayState(props.stateKey, {
+    onSortingChange: (updater) => setDisplay({
       tableSorting: typeof updater === "function" ? updater(sorting()) : updater,
     }),
-    onPaginationChange: (updater) => setConversationArtifactDisplayState(props.stateKey, {
+    onPaginationChange: (updater) => setDisplay({
       tablePageIndex: (typeof updater === "function" ? updater(pagination()) : updater).pageIndex,
     }),
     // Register the whole-row predicate once; every declared column contributes
@@ -154,7 +158,7 @@ export function TableArtifact(props: TableArtifactProps) {
           tone="neutral"
           disabled={!filter() && sorting().length === 0 && pageIndex() === 0}
           title={t("artifact.table.reset_view_hint")}
-          onClick={() => setConversationArtifactDisplayState(props.stateKey, {
+          onClick={() => setDisplay({
             query: "", tableSorting: [], tablePageIndex: 0,
           })}
         >

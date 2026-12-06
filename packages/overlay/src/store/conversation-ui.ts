@@ -50,6 +50,11 @@ export type MapReadingPosition = {
   roll: number
   padding: PaddingOptions
 }
+export type ArtifactTableDisplayState = {
+  query?: string
+  tableSorting?: { id: string; desc: boolean }[]
+  tablePageIndex?: number
+}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -59,8 +64,6 @@ export type ConversationArtifactDisplayState = {
   treeNodeID?: string
   selectedResourceKey?: string
   selectedResourceReveal?: { location: FileRevealLocation; revision: number }
-  tableSorting?: { id: string; desc: boolean }[]
-  tablePageIndex?: number
   dashboardFilters?: Record<string, string | number | boolean | null | undefined>
   diffSearch?: Partial<Record<"original" | "modified", CodeEditorSearchQuery>>
   codeSearch?: CodeEditorSearchQuery
@@ -94,6 +97,7 @@ const [store, setStore] = createStore({
   artifactVegaPositions: {} as Record<string, VegaReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
+  artifactTableDisplays: {} as Record<string, ArtifactTableDisplayState>,
 })
 
 export { store as conversationUiStore }
@@ -119,6 +123,16 @@ function remember<T>(id: string, value: T, limit = MAX_UI_ENTRIES) {
     record[id] = value
     for (const retired of Object.keys(record).slice(0, -limit)) delete record[retired]
   })
+}
+
+/** Table controls belong to the accepted reader, including outside a conversation. */
+export function artifactTableDisplayState(id: string, authority: ApiAuthority): ArtifactTableDisplayState | undefined {
+  return store.artifactTableDisplays[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactTableDisplayState(id: string, value: ArtifactTableDisplayState, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactTableDisplays", remember(key, { ...store.artifactTableDisplays[key], ...value }))
 }
 
 /** Code drafts and their native reading positions retire and expire together. */

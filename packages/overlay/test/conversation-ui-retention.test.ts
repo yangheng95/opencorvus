@@ -5,6 +5,12 @@ const authority = { revision: 701 }
 const conversation = () => ui.conversationUiStore.conversations[ui.conversationUiStore.activeKey]!
 const owners = [
   {
+    name: "table", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactTableDisplayState(id, { query: `row-${n}`, tablePageIndex: n }, authority),
+    read: (id: string) => ui.artifactTableDisplayState(id, authority),
+    record: () => ui.conversationUiStore.artifactTableDisplays,
+  },
+  {
     name: "pdf", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactPdfView(id, { page: n + 1, zoomIntent: "page", rotation: 90 }, authority),
     read: (id: string) => ui.artifactPdfView(id, authority),
@@ -176,9 +182,9 @@ test("refreshing a reading entry preserves its complete merged fields and other 
     raw: true, expanded: true, readingPosition: { top: 88 }, limit: 300,
   })
   expect(ui.toolPayloadDisplayState("tool-other")).toBe(other)
-  ui.setConversationArtifactDisplayState("artifact-current", { tablePageIndex: 3, tableSorting: [{ id: "amount", desc: true }] })
+  ui.setConversationArtifactDisplayState("artifact-current", { dashboardFilters: { region: "north", refund: false } })
   ui.setConversationArtifactDisplayState("artifact-current", { query: "north" })
   expect(ui.conversationArtifactDisplayState("artifact-current")).toEqual({
-    tablePageIndex: 3, tableSorting: [{ id: "amount", desc: true }], query: "north",
+    dashboardFilters: { region: "north", refund: false }, query: "north",
   })
 })

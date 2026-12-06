@@ -5665,3 +5665,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [合成库存真实验收与正负柱数值标签指导](records/2026-12/2026-12-07-inventory-reconciliation.md)
 
 - [Markdown 复杂文件身份与章节交接](records/2026-12/2026-12-07-markdown-file-handoff.md)
+
+- [项目首页 Table 控件修复与 ZIP 重名原件交接](records/2026-12/2026-12-07-zip-occurrence-handoff.md)

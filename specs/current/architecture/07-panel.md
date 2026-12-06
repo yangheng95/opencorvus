@@ -6925,18 +6925,23 @@ Blank queries use its native unfiltered row model without evaluating cell text.
 Query, current presentation and declared columns
 derive one controlled filter input, so locale changes refresh matching rows as
 well as cells without replacing the mounted table's query or sorting state.
-Table query, sorting and page index belong to the existing bounded conversation
-presentation record, scoped by API authority and source. Required renderer keys
-use the real Session/artifact identity for publications and Task/canonical locator
-identity for CSV resources. Closing a preview or returning to the same work
-restores that reading intent; filenames and titles do not identify state.
+Table query, sorting and page index belong to one bounded reader presentation
+record, scoped by the captured API authority and the required renderer key.
+Keys use the real Session/artifact identity for publications, Task/canonical locator
+identity for delivered CSV resources, and the accepted resource identity for text
+previews. ZIP text uses its accepted archive scope and original central-directory
+index, including duplicate names. These controls work in Project browsing and
+draft previews without a selected conversation. Closing a preview or returning to
+the same reader restores that intent; filenames, titles and the currently selected
+conversation do not identify a Table view.
 Immutable derived sorting and pagination inputs bridge the retained Solid store
 to TanStack's controlled state and native update functions. TanStack remains the
 sole row-model and pagination implementation. On mount the native page setter
 restores the remembered index within its actual page count; subsequent pre-pagination model changes through
 data, filtering, sorting or locale-aware matching start on page one. Page size
 remains 50 and ordinary page navigation does not change that model. These reading
-choices remain in memory, following the existing 50-conversation/200-entry bounds.
+choices remain in memory, following the existing 200-reader bound and refresh order
+used by resource reading state. The oldest reader retires when that bound is reached.
 The shared Table toolbar offers a localized Reset view action. It clears the
 current source's retained query and sorting and returns to page one through the
 same presentation record. The action is enabled for a changed query, sorting or
