@@ -611,7 +611,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              size="md"
+                              size="sm"
                               tone="neutral"
                               title={t("channel.tutorial_action", { name: item.name })}
                               aria-label={t("channel.tutorial_action", { name: item.name })}
@@ -625,8 +625,8 @@ export default function ChannelsPanel(props: { directory: string }) {
                           </Show>
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="md"
+                            variant="outline"
+                            size="sm"
                             tone="neutral"
                             title={t("channel.edit_title", { name: item.name })}
                             aria-label={t("channel.edit_title", { name: item.name })}

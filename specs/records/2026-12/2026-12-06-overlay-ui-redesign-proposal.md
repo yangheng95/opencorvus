@@ -929,6 +929,35 @@
 3. **P1 —— 侧边栏 `Tasks` 多步任务板已填充态与子代理对话抽屉（`SubagentConversationPanel`）巡检**：结合真实任务节点、审批交互卡片（`InteractionCard`）与子代理并行进度条，复核运行态高密度信息排布。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 二十九、Phase 23 真实 Git 提交弹窗与通道列表精修记录与下一步建议
+
+### 29.1 本轮 Phase 23 实屏巡检与落地内容
+
+1. **隔离真实 Git 仓库与项目态设置页实屏巡检**：
+   - 在临时目录建立包含真实提交、双分支（`main` / `feature/studio-polish`）及未提交改动的隔离 Git 仓库 `demo-git-repo`，实屏核验顶部环境信息弹层、Git 提交弹窗及项目挂载后的 `Chat`、`Work`、`Channel` 完整页面。
+   - 确认 `Chat` / `Work` 已填充技能列表与 `Channel` 外部地址卡片达标，同时锁定 Git 提交弹窗与 8 路通道操作列 3 处可显著提质细节。
+2. **Git 提交弹窗（`#projectRuntimeGitDialog`）与环境弹层分支排版精修**（`conversation.css`）：
+   - **钴蓝等宽分支胶囊**：将 `.project-runtime-git-dialog-title` 从无框灰字升级为钴蓝微底细边等宽分支胶囊（`--mono` + `--oc-radius-pill`），与环境弹层中的等宽分支名（`.project-runtime-branch-value`）及等宽数字改动计数（`.project-runtime-repository-status`）形成统一代码工具语言。
+   - **内嵌工作室提交信息输入框**：将 `.project-runtime-commit-message` 从无边框透明区域升级为 `12px` 圆角内嵌输入卡（`--surface-inset` + `--border`，聚焦切换 `--surface` 与钴蓝焦点环），解决原先输入区边界不可见的问题。
+   - **等宽微键帽快捷键**：将 `.project-runtime-git-dialog-action kbd`（`Ctrl+Enter`）统一为与命令面板一致的等宽细边圆角微键帽。
+3. **`Settings -> Channel` 8 路通道操作按钮层级精修**（`ChannelsPanel.tsx`）：
+   - 将 `Slack`、`Telegram`、`Discord`、`Feishu / Lark`、`WhatsApp`、`Google Chat`、`Microsoft Teams`、`LINE` 每一行右侧的 `Edit / 编辑` 按钮由 `variant="ghost" size="md"` 升级为 `variant="outline" size="sm"`，`Docs / 文档` 同步收紧为 `size="sm"` 次级幽灵按钮，使文档链接与配置操作一目了然。
+
+### 29.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,652 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-C9rxtBSH.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14888/ui/`（确认加载最新产物 `main-C9rxtBSH.js`）逐张人工审阅浅色英文（环境弹层、Git 提交弹窗、`Channel` 列表）、深色英文（Git 提交弹窗、`Channel` 列表）与简体中文浅色（Git 提交弹窗、`通道` 列表），分支胶囊、输入卡焦点环、等宽键帽与 8 路通道线框按钮全部达标。
+
+### 29.3 下一步优化建议（Phase 24 真实运行态与代码差异收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 右侧栏 `Changes` 真实差异对比与文件编辑器对比弹窗（`FileEditorPane`）联调巡检**：驱动一次带文件改动的真实任务，实屏核验行内差异增删高亮、文件筛选栏及磁盘对比弹窗。
+3. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）巡检**：结合真实任务节点、权限/用户输入确认卡与子代理并行对话流，复核高密度运行态排布。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

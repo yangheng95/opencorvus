@@ -2149,6 +2149,7 @@
   padding: var(--ui-gap-xs) 0;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .project-runtime-repository-status[data-tone="bad"] {
@@ -3237,7 +3238,9 @@
 
 .project-runtime-branch-value {
   max-width: 100%;
-  color: var(--text-muted);
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-weight: var(--ui-font-weight-medium);
   text-align: left;
 }
 
@@ -3349,7 +3352,7 @@
 
 .dialog-form.project-runtime-git-dialog-form > .dialog-header {
   margin: 0;
-  padding: var(--ui-gap-2xl) var(--ui-gap-3xl) var(--ui-gap-lg);
+  padding: var(--ui-gap-xl) var(--ui-gap-xl) var(--ui-gap-md);
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -3357,16 +3360,24 @@
 
 .dialog-form.project-runtime-git-dialog-form .dialog-title {
   min-width: 0;
-  font-size: var(--ui-font-emphasis);
-  font-weight: var(--ui-font-weight-body);
-  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--text-strong);
 }
 
 .project-runtime-git-dialog-title {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .project-runtime-git-dialog-title > span {
@@ -3378,25 +3389,31 @@
 .project-runtime-git-dialog-body {
   display: grid;
   gap: var(--ui-gap-lg);
-  padding: 0 var(--ui-gap-lg) var(--ui-gap-xl);
+  padding: 0 var(--ui-gap-xl) var(--ui-gap-xl);
 }
 
 .project-runtime-commit-message {
   width: 100%;
   min-height: calc(118px * var(--ui-scale));
   box-sizing: border-box;
-  padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border: 0;
-  background: transparent;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
   box-shadow: none;
   resize: none;
 }
 
-.project-runtime-commit-message:hover,
-.project-runtime-commit-message:focus {
-  border: 0;
-  background: transparent;
+.project-runtime-commit-message:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-inset);
   box-shadow: none;
+}
+
+.project-runtime-commit-message:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .project-runtime-git-dialog-actions {
@@ -3432,11 +3449,14 @@
 
 .project-runtime-git-dialog-action kbd {
   margin-left: auto;
-  padding: var(--ui-gap-3xs) var(--ui-gap-md);
-  border-radius: var(--oc-radius-pill);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-muted);
-  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
   white-space: nowrap;
 }
 
