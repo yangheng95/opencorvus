@@ -5613,3 +5613,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [运行中返回计划页的原请求生命周期](records/2026-12/2026-12-06-manual-run-return.md)
 
 - [单项目 CSV 成本工具的真实任务交付](records/2026-12/2026-12-06-task-cost-handoff.md)
+
+- [交互式库存流水的交付、分页与导出](records/2026-12/2026-12-06-work-table-delivery.md)
