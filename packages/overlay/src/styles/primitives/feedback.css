@@ -6,8 +6,9 @@
   gap: var(--ui-gap-lg);
   min-width: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-inline-start: calc(2 * var(--oc-border-width)) solid var(--oc-feedback-tone);
-  border-radius: 0 var(--oc-radius-soft) var(--oc-radius-soft) 0;
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--oc-feedback-tone) 24%, var(--border));
+  border-inline-start: calc(3 * var(--oc-border-width)) solid var(--oc-feedback-tone);
+  border-radius: var(--oc-radius-large);
   background: var(--oc-feedback-fill);
   color: var(--text-soft);
   font-size: var(--ui-font-body);
@@ -46,18 +47,32 @@
 .oc-feedback__actions {
   display: flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   gap: var(--ui-gap-xs);
 }
+
+.oc-feedback__actions .oc-button[data-variant="outline"] {
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+}
+
 .oc-feedback__details > .oc-disclosure__trigger {
   width: fit-content;
-  padding-inline: 0;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   font-size: var(--ui-font-caption);
 }
+
 .oc-feedback__diagnostic {
-  padding-block: var(--ui-gap-md);
-  color: var(--text-muted);
+  margin-top: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+  color: var(--text-soft);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
   white-space: pre-wrap;
   user-select: text;
 }

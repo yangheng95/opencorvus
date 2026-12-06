@@ -1546,6 +1546,31 @@
 3. **P1 —— 离线态设置页 `Usage / About` 异步加载失败提示视觉精修**：本次离线实屏截图（`03-offline-about-light.png` / `04-offline-usage-light.png`）可见断线时“无法显示此设置页”错误提示条中的 `Retry` 按钮与 `Details >` 折叠细节，可进一步核验暗色与中文下的错误卡片间距与对比度。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十二、Phase 46 全局 Feedback 提示卡基元与持续目标弹窗精修记录
+
+### 52.1 本轮 Phase 46 实屏巡检与落地内容
+
+1. **全局 `<Feedback>` 提示卡基元升级（全仓所有告警/错误/信息提示受益）**（`primitives/feedback.css`）：
+   - **四边圆角工作室卡片边框**：将 `.oc-feedback` 由仅左侧直角色条升级为 `--oc-radius-large` 全圆角语义细边线 + `3px` 语义强调左边框，消除直角左边缘与圆角右边缘的不对称感。
+   - **右侧操作按钮暗色对比度增强**：为 `.oc-feedback__actions .oc-button[data-variant="outline"]` 明确 `--oc-button-bg: var(--surface)` 与 `--border`，使暗色主题下 `Retry / Dismiss` 等恢复按钮与告警底色形成清晰对比。
+   - **诊断详情内嵌代码框化**：为展开态 `.oc-feedback__diagnostic` 增加 `--divider-soft` 边框、圆角、`color-mix(in srgb, var(--surface) 76%, transparent)` 半透明柔底与等宽代码排版，并为 `Details` 触发器补充圆角微内边距，彻底解决诊断栈信息与告警背景融为一体的问题。
+2. **`ContinuousGoalControl / 持续目标` 弹窗与运行条动作按钮统一**（`ContinuousGoalControl.tsx`）：
+   - 将底部引导按钮（`About goals / 了解持续目标`、`Back to form / 返回表单`）、运行条中的 `Pause / Resume`、`Details` 以及错误反馈中的 `Retry / Review goal` 共 5 处动作按钮由无框 `ghost` 升级为 `outline` 线框按钮，与右侧 `Close` / `Start goal` 形成平衡底栏。
+
+### 52.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,948 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-CHRyKDxG.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14932/ui/`（确认加载最新产物 `main-CHRyKDxG.js`）逐张人工审阅浅色英文（持续目标创建/说明弹窗、离线 `Usage` 错误反馈展开诊断框）、暗色英文（持续目标说明弹窗、离线 `Usage` 错误反馈展开诊断框与琥珀色重连横幅）及简体中文浅色（持续目标创建弹窗）共 7 组截图，全部视觉达标且隔离进程已清理。
+
+### 52.3 下一步优化建议（Phase 47 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+3. **P1 —— 7 套主题完整回归巡检（Light / Ivory / Mist / Sage / Dark / Graphite / VS Code Dark）**：基于 Phase 32–46 全部精修组件（含新 `<Feedback>` 卡片、内联 `<BrandLogo />`、技能库、模型服务商、多步任务看板与本地环境弹窗）执行一轮 7 主题全量视觉一致性终检。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

@@ -589,7 +589,7 @@ export function ContinuousGoalControl(props: {
                   </span>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     tone="neutral"
                     disabled={disabled()}
@@ -609,7 +609,7 @@ export function ContinuousGoalControl(props: {
           </Show>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             tone="neutral"
             disabled={busy() || initialLoading() || !!projection.error}
@@ -636,7 +636,7 @@ export function ContinuousGoalControl(props: {
           actions={
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
               tone="neutral"
               disabled={busy() || initialLoading() || (!source() && !props.home)}
@@ -681,7 +681,7 @@ export function ContinuousGoalControl(props: {
             <Show when={mode() !== "about"}>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 class="continuous-goal__footer-guide"
@@ -694,7 +694,7 @@ export function ContinuousGoalControl(props: {
             <Show when={mode() === "about" && guideReturn()}>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 tone="neutral"
                 class="continuous-goal__footer-guide"
