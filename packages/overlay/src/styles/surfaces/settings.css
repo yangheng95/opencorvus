@@ -2017,12 +2017,40 @@ button.mission-skill-item:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.release-notes-list {
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+
 .release-notes-row {
   width: 100%;
-  padding: var(--ui-gap-lg) var(--ui-gap-md);
-  border-radius: var(--oc-radius-soft);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border-radius: 0;
   text-align: left;
   scroll-margin-block: var(--ui-gap-xs);
+}
+
+.release-notes-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  width: 100%;
+}
+
+.release-notes-version-tag {
+  font-family: var(--mono);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.release-notes-row-date {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+  font-variant-numeric: tabular-nums;
 }
 
 button.release-notes-row:focus-visible {

@@ -901,6 +901,35 @@
 3. **P1 —— 顶部环境信息弹层（`Environment information` / `TaskDirBar`）与工作区目录切换弹窗实屏精修**：巡检对话标题栏右侧环境与 Git 分支下拉（含目录切换、分支操作、快捷工具入口）在已加载与无 Git 仓库两种状态下的视觉层次。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 二十八、Phase 22 记忆空态统一、更新日志历史卡片化与归档徽章精修记录
+
+### 28.1 本轮 Phase 22 实屏巡检与落地内容
+
+1. **设置页全量剩余视图实屏巡检**：
+   - 逐一实屏核验 `Chat`、`Work`、`Channel`、`Memory & Context`、`Archive`、`Release notes`（详情页与 97 版本历史列表）以及顶部环境信息弹层与 `Working Directory` 弹窗；确认 `Chat` / `Work` / `Channel` 的项目范围提示与 `Working Directory` 弹窗已达标，同时锁定 3 处高对比度视觉不一致并逐一根治。
+2. **`Settings -> Memory & Context` 笔记空态与上方记忆卡统一**（`MemoryPanel.tsx`）：
+   - 将 `Notes and facts` 在未选择项目或加载中时使用的旧式左边框中性 `<Feedback>` 替换为居中的 `<SettingsEmpty>`，使其与紧邻其上的 `Project MEMORY.MD` 卡片呈现完全一致的工作室居中空态（报错态仍严格保留 `<Feedback tone="error">` 与重试入口）。
+3. **`Settings -> Release notes -> All versions` 97 版本历史列表工作室卡片升级**（`ReleaseNotesPanel.tsx`、`settings.css`）：
+   - 为历史列表 `<SettingsSurface class="release-notes-list">` 补齐与详情卡片一致的 `12px` 圆角、细边框、纯白/深色底面与柔和投影，消除原先无框悬浮列表的割裂感。
+   - 重构每行版本条目头部（`.release-notes-row-head`）：左侧展示加粗等宽版本号（`.release-notes-version-tag`，`--mono`）与钴蓝 `Current version / 当前版本` 徽章，右侧基线对齐等宽数字发布日期（`.release-notes-row-date`），下方紧接两行截断预览，显著提升 97 条历史版本的扫描效率。
+4. **`Settings -> Archive` 归档计数徽章统一**（`ArchivePanel.tsx`）：
+   - 将零条归档时的计数徽章由透明无底的 `tone="muted"` 调整为 `tone="neutral"`，以清晰柔和的胶囊计数徽章替代孤立悬浮数字 `0`。
+
+### 28.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,623 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-BlhOFJXu.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14887/ui/`（确认加载最新产物 `main-BlhOFJXu.js`）逐张人工审阅浅色英文（`Memory & Context`、`Archive`、`Release notes -> All versions`）、深色英文（`Memory & Context`、`Release notes -> All versions`）及简体中文浅色（`记忆与上下文`、`更新日志 -> 全部版本`），卡片层次、等宽版本号/日期基线对齐与居中空态全部达标。
+
+### 28.3 下一步优化建议（Phase 23 真实运行态与代码差异收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 右侧栏 `Changes` 真实 Git 差异视图与顶部 Git 分支/提交弹窗巡检**：在包含真实增删改 Git 变动的隔离工作区中实屏核验行内差异高亮、筛选工具条、文件行选择态以及顶部环境弹层中的分支切换/提交弹窗。
+3. **P1 —— 侧边栏 `Tasks` 多步任务板已填充态与子代理对话抽屉（`SubagentConversationPanel`）巡检**：结合真实任务节点、审批交互卡片（`InteractionCard`）与子代理并行进度条，复核运行态高密度信息排布。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

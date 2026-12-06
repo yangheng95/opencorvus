@@ -450,20 +450,10 @@ export function MemoryPanel(props: MemoryPanelProps) {
 
   const ordinaryEmptyState = () => {
     if (props.compact) return <div class="empty-hint">{emptyHint()}</div>
-    if (loading()) return <Feedback>{emptyHint()}</Feedback>
+    if (loading()) return <SettingsEmpty>{emptyHint()}</SettingsEmpty>
     const currentFailure = failure()
     if (currentFailure) {
       return <Feedback tone="error" details={formatErrorDetails(currentFailure.cause)}>{emptyHint()}</Feedback>
-    }
-    if (!currentDirectory()) {
-      return (
-        <Feedback
-          tone="neutral"
-          title={t("memory.project_required_title")}
-        >
-          {emptyHint()}
-        </Feedback>
-      )
     }
     return <SettingsEmpty>{emptyHint()}</SettingsEmpty>
   }

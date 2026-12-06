@@ -108,7 +108,7 @@ export default function ReleaseNotesPanel() {
                 <span id="release-notes-search-keyboard-hint">{t("releases.search_page_navigation")}</span>
               </Show>
             </div>
-            <SettingsSurface>
+            <SettingsSurface class="release-notes-list">
               <For each={filteredHistory()} fallback={<SettingsEmpty>{t("releases.empty")}</SettingsEmpty>}>
                 {(entry) => {
                   const notes = createMemo(() => markdownListPreviewItems(markdown(entry)))
@@ -120,11 +120,14 @@ export default function ReleaseNotesPanel() {
                       data-release-version={entry.version}
                       aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
                       title={
-                        <span class="release-notes-version">
-                          v{entry.displayVersion}
-                          <Show when={entry.version === installed.version}>
-                            <Badge size="sm" tone="accent">{t("releases.installed")}</Badge>
-                          </Show>
+                        <span class="release-notes-row-head">
+                          <span class="release-notes-version">
+                            <span class="release-notes-version-tag">v{entry.displayVersion}</span>
+                            <Show when={entry.version === installed.version}>
+                              <Badge size="sm" tone="accent">{t("releases.installed")}</Badge>
+                            </Show>
+                          </span>
+                          <time class="release-notes-row-date" dateTime={entry.date}>{date(entry)}</time>
                         </span>
                       }
                       desc={
@@ -134,7 +137,6 @@ export default function ReleaseNotesPanel() {
                           innerHTML={inlineMarkdown(summary(entry, notes())).replace(/<\/?a(?:\s[^>]*)?>/g, "")}
                         />
                       }
-                      meta={<time dateTime={entry.date}>{date(entry)}</time>}
                       onKeyDown={historyNavigation.handleResultKeyDown}
                       onClick={() => select(entry)}
                     />

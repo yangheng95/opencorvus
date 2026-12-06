@@ -692,7 +692,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         }
         actions={
           <Show when={rows().length > 0 || (!loading() && !panelFailure())}>
-            <Badge tone={rows().length > 0 ? "accent" : "muted"}>{rows().length.toLocaleString(localeTag())}</Badge>
+            <Badge tone={rows().length > 0 ? "accent" : "neutral"}>{rows().length.toLocaleString(localeTag())}</Badge>
           </Show>
         }
       >
