@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [OpenCorvus 桌面端与网页工作台 UI 视觉改造方案](records/2026-12/2026-12-06-overlay-ui-redesign-proposal.md)
+
 - [0.1.61：依赖审计修复与新版发布](records/2026-12/2026-12-05-release-0.1.61.md)
 
 - [0.1.60：完整三平台 CI 与发布](records/2026-12/2026-12-04-release-0.1.60.md)

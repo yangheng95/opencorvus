@@ -1,0 +1,287 @@
+# OpenCorvus 桌面端与网页工作台 UI 视觉改造方案
+
+## Recall
+
+- **用户原始要求**：帮我调查并梳理一套 UI（User Interface，用户界面）改造方案，现在的视觉效果非常不容易流行。
+- **任务边界**：本轮为全面调查与方案梳理（先落盘规格，不未经方向确认直接大规模改动前端实现代码）。涉及文件仅限本方案文档及 `specs/` 索引更新，严禁混入工作区既有未提交改动。
+- **硬约束**：
+  - 结论必须建立在真实代码、Token（设计令牌）定义、构建配置与真实运行页面截图目视复核之上，禁止凭想象下结论。
+  - 改造方案必须遵守单一事实来源原则：不引入兼容旧视觉的双套样式、平行 Token 或影子状态；排印/色板/动效升级必须同步更新 `packages/overlay/src/styles/tokens/design-language.css`、`specs/current/architecture/overlay-typography.md` 与 `packages/overlay/script/check-css-token-usage.ts`。
+  - 严禁在后续实施中新增、修改或运行任何 UI 自动化测试（DOM 渲染测试、源码文案断言、Playwright test、截图基线或像素差异断言）；视觉验收必须通过真实桌面/浏览器页面交互与人工截图目视复核完成。
+  - 所有产品界面必须完整接入当前界面语言（中英双语），且保留既有键盘焦点归属、原生控件可访问性与 macOS 原生交通灯几何对齐契约。
+- **已读资料与全仓搜索结果**：
+  - 架构与规范：`AGENTS.md`、`specs/README.md`、`specs/current/architecture/README.md`、`specs/current/architecture/overlay-typography.md`、`specs/current/architecture/07-panel.md`、`specs/current/architecture/public-website.md`。
+  - 设计系统与门禁：`packages/overlay/src/styles/tokens/design-language.css`、`packages/overlay/script/check-css-token-usage.ts`、`packages/overlay/src/styles/cascade/{base,dark,light,vscode-dark,ivory,sage,mist,graphite,typography}.css`。
+  - 核心组件与表面样式：`packages/overlay/src/index.html`、`packages/overlay/src/components/{App,Conversation,WorkLedger,ConfigDialogHost}.tsx`、`packages/overlay/src/components/titlebar/TitlebarBrand.tsx`、`packages/overlay/src/components/settings/AppearancePanel.tsx`、`packages/overlay/src/styles/primitives/{button,panel,navigation-row,select-control,text-field}.css`、`packages/overlay/src/styles/surfaces/{activity,sidebar,titlebar,workspace,composer,conversation,chat-bubble,card,messages,mission-board,settings,work-ledger,header,cmdk,empty-state}.css`、`packages/overlay/src-tauri/tauri.conf.json`、`packages/overlay/src/opencorvus-logo-{dark,light}.svg`。
+  - 官网设计语言对比：`packages/web/src/styles/tokens.css`（已建立 OpenCorvus 钴蓝品牌色 `#2946d3`、暖橙点缀 `#e04b22`、暖纸底色 `#f9f8f8` 与多层弥散阴影）。
+  - 全仓符号检索：`OVERLAY_THEME_IDS`（唯一定义于 `packages/transport-protocol/src/index.ts`，消费者包括 `theme-registry.ts`、`index.html`、`check-css-token-usage.ts`）、`.workspace-navigation` / `.left-activity-shell` 定义与规则。
+- **真实运行页面目视取证**：
+  - 启动隔离的本地服务（`127.0.0.1:14876/ui/`，加载当前已构建的 `packages/overlay/dist-vite`），在 `1440×900` 桌面视口下通过 Node.js Playwright 驱动真实 Chrome 拍摄并人工目视复核了 14 张实屏截图，覆盖：首页（`dark` / `light` / `ivory` / `graphite` 四主题）、任务看板（`dark` / `light`）、通用设置（`dark` / `light`）、专家团市场（`dark` / `light`）、服务商列表（`dark`）、外观设置（`light`）、用量页（`dark`）与命令面板（`dark`）。
+- **委托情况**：无子代理委托。
+
+---
+
+## 一、现状诊断：为什么当前 UI“非常不容易流行”
+
+基于代码审计与 14 张真实桌面截图的目视复核，当前客户端（`packages/overlay`）的工程完成度和可访问性很高，但视觉层面存在 **6 个系统性症结**，共同造成了“内部工程工具 / 老旧后台 / 低配套壳”的第一印象，缺乏主流 AI（Artificial Intelligence，人工智能）桌面产品的吸引力与传播欲：
+
+### 1. “全员 12px 极简工具论”导致层级扁塌与阅读压抑
+- **代码与实测证据**：
+  - `packages/overlay/src/styles/tokens/design-language.css` 将全应用字号硬锁在 `--ui-font-page: 20px`、`--ui-font-emphasis: 14px`、`--ui-font-body: 12px`、`--ui-font-secondary/caption: 11px`，并由 `packages/overlay/script/check-css-token-usage.ts` 强制锁死。
+  - 在 `1440×900` 实屏截图中，首页主标题 `"What shall we work on?"` 仅 20px，输入框正文、副标题、侧栏项目、快捷按钮、卡片文字、设置表单全部拥挤在 **12px**。
+- **流行度损伤**：
+  - 主流流行 AI 桌面产品（Claude Desktop、ChatGPT Desktop、Linear、Raycast、Notion AI）的主标题普遍在 `26–34px`，阅读正文普遍在 `14–15px`，控件在 `13–14px`。
+  - 全员 `12px` 在大屏留白中显得**单薄、怯懦、缺乏焦点**；且 `12px` 简体中文（Noto Sans SC）笔画密度过高，长时间阅读易疲劳，天然把产品气质拉向 2015 年代的 IDE（Integrated Development Environment，集成开发环境）属性检查器而非消费级主力工作台。
+
+### 2. 零品牌识别度与官网“人格分裂”
+- **代码与实测证据**：
+  - `packages/overlay/src/styles/surfaces/titlebar.css` 第 221–227 行竟然将 `.brand-logo` 设为 **`display: none`**！仓库中已有的折纸乌鸦 SVG（Scalable Vector Graphics，可缩放矢量图形）品牌徽标在主界面里被彻底隐藏，左上角只剩纯文本 `OpenCorvus`，左下角是毫无品牌记忆点的纯灰圆圈 `OC`。
+  - 官网 `packages/web/src/styles/tokens.css` 已经确立了极具辨识度的现代视觉人格：**OpenCorvus 钴蓝主色 (`#2946d3`) + 暖橙点缀 (`#e04b22`) + 温润纸白底 (`#f9f8f8`) + 多层弥散阴影**；而客户端 `light.css` 却是医院冷灰（`#f5f5f7` / `#efeff2`）搭配 GitHub 蓝（`#0969da`），`dark.css` 是毫无色温的死黑灰（`#181818` / `#222222`），且 95% 的核心界面几乎看不到品牌色（主按钮默认为纯黑/纯白单色块 `--text-strong`）。
+  - 8 套内置主题因被过度扁平化（全站几乎无阴影、无微材质反差）束缚，在实屏中（`dark` / `light` / `ivory` / `graphite`）看起来只是“换了底色滤镜”，且 `Appearance` 页面只是一个干瘪的 `<select>` 下拉框，完全没有视觉愉悦感。
+
+### 3. “三层套娃式”桌面外壳与过时 OA 导航气质
+- **代码与实测证据**：
+  - **顶部传统菜单栏**：`titlebar.css` 顶部常驻一整行 36px 的 `File  Edit  View  Help` 菜单栏，这种 Win32 时代菜单条在 2026 年主流 AI 桌面端已近乎绝迹，第一眼就制造了“传统跨平台工具软件”的年代感。
+  - **左侧双栏叠床架屋**：最左固定 64px 宽的“上图标+下文字”企业 OA（Office Automation，办公自动化）风格导轨（`Chats` / `Tasks` / `Scheduled` / `Expert Squads` / `More` / `Settings`），紧挨着 240px 的第二层侧栏 `left-activity-shell`；进入 `Settings` 时，64px 导轨旁又叠加 240px 的 18 项超长设置树，左侧视觉极度冗重。
+  - **实拍发现的两个直接视觉瑕疵**：
+    1. **几何撕裂**：`activity.css` 给 `.left-activity-shell` 设了孤立的 `border-top-left-radius: 12px`，但右侧紧邻的 `.workspace-main` 却是硬直角 `border-radius: 0`（`workspace.css`），形成“左圆右方”的不协调拼缝。
+    2. **导航宽度挤迫与 Tooltip 遮挡**：64px 导航栏中 `Expert Squads` 被迫折为两行、`Scheduled` 几乎贴边；点击 `Tasks` 时弹出的大尺寸 Tooltip（悬浮提示框）直接压在主画布的搜索输入框上，遮挡核心控件。
+
+### 4. “过度去深度”导致的扁平塑料感与圆角/动效割裂
+- **代码与实测证据**：
+  - 历史扁平改造将几乎所有界面的 `box-shadow`、`backdrop-filter`、`transform` 清零，并把 `.chat-input`（主输入框）做成 `border-radius: 24px` + `box-shadow: none` 的平框，而其正下方紧贴的 3 个快捷起步按钮却是 `border-radius: 8px` 的硬角灰条——**24px 超大圆角与 8px 紧凑小矩形并排放置，几何语言互相打架**。
+  - 暗色模式下，`--bg: #181818`、`--chat-canvas: #181818`、`--rail-surface: #191b1d` 几乎没有亮度与色温阶梯，整个界面像一块被 1px 灰线切开的暗灰铁板，缺乏层次呼吸感。
+  - 动效曲线全站写死 `--ui-timing-standard: ease`，缺少现代桌面产品标志性的轻快阻尼缓动（Spring / Out-Expo 曲线），交互手感发僵。
+
+### 5. 核心卖点被“藏进后台表单”，首页缺乏惊喜感与价值表达
+- **代码与实测证据**：
+  - OpenCorvus 最具差异化和传播潜力的核心能力是 **专家团（Expert Squads）协同、长期自主任务（Missions / Continuous Goals）、交互式多模态产物（Interactive Artifacts）**。
+  - 但首屏实际呈现的却是一个“极简弱化版聊天框”：
+    - 底部 3 个起步项仅是一行灰底文字（`Build a webpage` / `Create an expert squad` / `Fix a bug`），毫无视觉张力；
+    - 输入框工具栏直接暴露晦涩内部工程术语：`Work · Chat`、`Full access`、`Inherit configuration`（普通用户无法一眼理解“继承配置”对应哪个真实模型）；
+    - 侧栏直接裸露内部技术痕迹：**`Anonymous 52bdc2`**（匿名项目哈希）与 **`Online · Port 14876`**（本地调试端口），极大削弱了消费级精品软件的信任感。
+  - `Squad Market`（专家团市场）本应是全产品最具社区氛围和展示力的“能力商店”，当前却被塞在 Settings 全屏弹窗内，长得像一个系统配置表单（3 行灰框：`Installation scope` / `Install from folder` / `Install from ZIP`）。
+  - `Providers` 将 227 个模型服务商平铺成千篇一律的纯文字长表，无厂商图标、无热门/已连接卡片分区；`Usage` 页核心 KPI（Key Performance Indicator，关键绩效指标）数字只有 14px，毫无仪表盘质感。
+
+### 6. 缺乏“截图即传播”的视觉记忆锚点
+- 真正能流行的开发者/效率产品（Linear、Raycast、Cursor、Arc、Claude），用户随手截一张工作图发到社交媒体，别人一眼就能认出“这是什么软件”并产生“我也想装一个”的冲动。
+- 当前 OpenCorvus 的界面如果遮住左上角 14px 的 `OpenCorvus` 文本，**几乎没有任何可辨识的视觉锚点**——既没有品牌色彩印记，也没有独特的画布材质或标志性组件造型。
+
+---
+
+## 二、流行产品审美基线与目标视觉定位
+
+面向 2026 年主流桌面 AI 工作台用户的审美预期，能流行且耐看的设计不是堆砌赛博朋克发光特效，而是 **“Studio Tactility（温润工作室质感）+ Capability-Forward（能力前置舞台）”**：
+
+| 维度 | 当前状态（问题根源） | 改造目标（流行产品标准） | 参考范式 |
+| --- | --- | --- | --- |
+| **品牌人格** | 客户端零品牌色、Logo 隐藏，与官网割裂 | 官网与客户端同源：**OpenCorvus Cobalt 钴蓝** + 折纸乌鸦徽标微光锚点 | OpenCorvus 官网 + Linear 品牌一致性 |
+| **排印比例** | 全员 12px、最大 20px、字号压抑 | 清晰舒适的阶梯：`28 / 22 / 15 / 14(阅读) / 13(控件) / 11(元数据)` | Claude Desktop + Notion + Cursor |
+| **色彩与材质** | 医院冷灰 / 死黑铁板、零阴影纯平 | 暖纸浅色 + 深墨微靛暗色；4 级克制微深度（浅色弥散阴影 / 暗色 1px 顶部微高光） | Linear + Raycast + macOS 原生质感 |
+| **窗口壳体** | 36px 传统菜单栏 + 64px OA 栏 + 240px 侧栏三层套娃 | 极简顶部栏 + 单一可折叠 256px 现代侧栏 + 四边一致圆角浮起主画布 | Claude Desktop + Linear + Arc |
+| **核心能力舞台** | Squad Market 藏于设置表单、首页单薄且暴露工程术语 | 首页强焦点 Hero + 场景化双行起步卡 + 一等画廊式 Squad Market + 精致对话时间线 | Raycast Store + Cursor + ChatGPT Desktop |
+
+---
+
+## 三、系统改造方案（五大支柱）
+
+### 支柱 A：品牌同源色彩、微深度材质与主题系统重构
+
+#### 1. 统一主色与温润中性色阶（终结医院灰与死黑）
+在 `packages/overlay/src/styles/cascade/` 保持全部主题 Token 对称的前提下，重点重塑默认 **Light（暖纸白）** 与 **Dark（深墨靛）** 两大旗舰主题，并与官网 `packages/web/src/styles/tokens.css` 品牌基因打通：
+
+- **Light（Default Studio Paper）**：
+  - Shell / Chrome 外壳：`#f4f3ef`（温润浅石纸色，替代冰冷 `#f2f2f4`）
+  - 主画布（`--chat-canvas`）：`#fcfcfa`（柔白阅读纸面，久看不刺眼）
+  - 浮起卡片 / Composer（`--surface-strong`）：`#ffffff` + 多层轻弥散阴影 `0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06)`
+  - 文本阶梯：`--text-strong: #17191e`、`--text: #2e323c`、`--text-soft: #5a606e`、`--text-muted: #7c8392`（保持 WCAG [Web Content Accessibility Guidelines，网页内容无障碍指南] AA 级对比度）
+  - 品牌强调色：**`--accent: #2946d3`（OpenCorvus Cobalt）**、`--accent-hover: #1f39b8`，辅以极克制的微暖点缀色 `--brand-ember: #e04b22`（仅用于品牌徽章/关键运行态提示，不泛滥）
+- **Dark（Default Obsidian Studio）**：
+  - Shell / Chrome 外壳：`#0f1116`（微靛深墨，而非纯黑 `#181818`）
+  - 主画布（`--chat-canvas`）：`#14171f`（与外壳形成清晰 2.5% 亮度阶梯）
+  - 卡片 / 浮起层（`--surface` / `--surface-strong`）：`#1b1f2a` / `#222736`，搭配 **1px 顶部微高光内描边** `inset 0 1px 0 rgba(255, 255, 255, 0.06)` 与柔和深阴影 `0 10px 28px rgba(0, 0, 0, 0.42)`
+  - 文本阶梯：`--text-strong: #f4f6fb`、`--text: #dce1ec`、`--text-soft: #9aa3b5`、`--text-muted: #727b8e`
+  - 品牌强调色：**`--accent: #5e82ff`**（在深墨底上通透饱满且高可读）、`--accent-hover: #7595ff`
+- **主按钮语义重塑**：
+  - 将 `data-variant="solid" data-tone="accent"` 明确用于真正的唯一主行动点（如发送按钮激活态、创建任务、安装专家团），不再让全站主要按钮清一色呈现黑块/白块；常规次要按钮保持精致中性轮廓与微底色。
+- **保留多主题扩展但升级质感**：
+  - 现有 `ivory` / `sage` / `mist` / `graphite` / `vscode-dark` 同步接入新的微深度阴影/高光 Token，并让 `Appearance` 页面改为**可视化迷你窗口预览卡片网格**（展示外壳/画布/强调色三色结构，一点即换）。
+
+#### 2. 恢复品牌视觉锚点
+- 取消 `titlebar.css` 中的 `.brand-logo { display: none; }`：在侧栏顶部清晰呈现 `18×18px` 折纸乌鸦徽标（自动随浅/深主题切换 `opencorvus-logo-light.svg` 与 `opencorvus-logo-dark.svg`）+ 精致字距的 `OpenCorvus` 字标。
+- 左下角账号/应用菜单移除冰冷 `OC` 文字圆圈，替换为品牌图标徽章或简洁设置入口。
+
+---
+
+### 支柱 B：排印、圆角与阻尼动效体系升级
+
+必须以**单一事实来源**同步更新 `design-language.css`、`specs/current/architecture/overlay-typography.md` 与 `packages/overlay/script/check-css-token-usage.ts`：
+
+#### 1. 新的排印字号阶梯（`--ui-scale: 1`）
+| Token | 原值 | 改造值 | 角色与场景 |
+| --- | --- | --- | --- |
+| `--ui-font-hero` | *(无)* | **28px**（weight 600, tracking `-0.025em`） | 首页欢迎主标题、重点空状态大标题 |
+| `--ui-font-page` | 20px | **22px**（weight 600, tracking `-0.02em`） | 任务看板、专家团市场、设置页大标题、用量主 KPI 数字 |
+| `--ui-font-emphasis` | 14px | **15px**（weight 600） | 分组标题、弹窗主标题、重点卡片标题 |
+| `--ui-font-reading` | *(复用 12px)* | **14px**（line-height `1.65`） | 对话消息正文、Markdown 文档、主输入框正文 |
+| `--ui-font-body` | 12px | **13px**（line-height `1.45`） | 侧栏行、导航标签、按钮、表单控件、列表项 |
+| `--ui-font-code` | 12px | **13px**（line-height `1.55`） | 代码块、终端输出、工具载荷正文 |
+| `--ui-font-secondary` | 11px | **12px** | 次级说明、表单提示、次级导航 |
+| `--ui-font-caption` | 11px | **11px** | 时间戳、状态徽章、快捷键胶囊、技术元数据 |
+
+> **关键收益**：中文（Noto Sans SC）在 `13px / 14px` 下的清晰度与舒适度相比 `12px` 有断崖式提升；`28px` 首页标题让大屏立刻拥有视觉锚点。
+
+#### 2. 协调的圆角与密度比例
+- 统一圆角阶梯，消除 `24px` 胶囊贴着 `8px` 硬方框的违和感：
+  - `--oc-radius-xs: 6px`（小徽章、快捷键胶囊、微控件）
+  - `--oc-radius-soft: 8px`（按钮、输入框、侧栏行）
+  - `--oc-radius-large: 12px`（卡片、菜单、浮起工作区画布、起步建议卡）
+  - `--oc-radius-xl: 18px`（主 Composer 壳体、模态对话框）
+  - `--oc-radius-pill: 999px`（纯圆形发送按钮、状态点）
+- 放松核心点击密度：`--oc-density-navigation-row: 30px`（原 24px 过挤）、`--oc-density-button-height: 30px`（原 28px）、`--oc-density-control-height: 34px`（原 30px）。
+
+#### 3. 现代阻尼缓动曲线
+- 新增 `--ui-timing-spring: cubic-bezier(0.22, 1, 0.36, 1)` 用于面板展开、右侧 Dock 滑出、弹层入场与卡片选中切换；保留 `--ui-timing-standard: cubic-bezier(0.2, 0, 0, 1)` 用于颜色/背景微交互；所有动画继续严格尊重 `prefers-reduced-motion: reduce`。
+
+---
+
+### 支柱 C：窗口壳体瘦身与“浮起画布”空间架构
+
+```
+改造前（三层套娃 + 左圆右方撕裂）：
+┌───────────────────────────────────────────────────────────┐
+│ [◫] File  Edit  View  Help          (36px 传统菜单条)      │
+├───┬───────────┬───────────────────────────────────────────┤
+│64p│OpenCorvus │ (直角无层次画布)                            │
+│OA │New chat   │                                           │
+│栏 │Projects   │   20px 小标题                              │
+│两 │Anon 52bd  │   [ 24px 圆角纯平框 ]                      │
+│行 │           │   [8px 灰条] [8px 灰条] [8px 灰条]          │
+│折 │Port 14876 │                                           │
+└───┴───────────┴───────────────────────────────────────────┘
+
+改造后（极简单轨外壳 + 四边圆角浮起主画布）：
+┌───────────────────────────────────────────────────────────┐
+│  [Logo OpenCorvus ▾] [◫] [🔍] [✉]  ╭─────────────────────╮│
+│  ┌───────────────────────┐         │  (12px 统一圆角      ││
+│  │ + New Work      Ctrl+N│         │   浮起主画布)        ││
+│  └───────────────────────┘         │                     ││
+│  ▪ Chats                           │     [乌鸦微光徽标]   ││
+│  ▪ Missions              2         │   28px 居中大标题    ││
+│  ▪ Squads                          │   14px 清晰引导副文  ││
+│  ▪ Automations                     │                     ││
+│  ─────────────────────────         │  ╭───────────────╮  ││
+│  WORKSPACES          + ⋯           │  │ Hero Composer │  ││
+│  ▾ opencorvus                      │  │ (微阴影/聚焦晕)│  ││
+│    • 任务项 1        2m            │  ╰───────────────╯  ││
+│    • 任务项 2        1h            │                     ││
+│                                    │ [场景卡1] [场景卡2]  ││
+│  ─────────────────────────         │ [场景卡3] [更多场景] ││
+│  ⚙ Settings   ● Connected          ╰─────────────────────╯│
+└───────────────────────────────────────────────────────────┘
+```
+
+#### 关键壳体改造细则
+1. **消除传统 4 项菜单栏（Windows / Web）**：
+   - 将 `File / Edit / View / Help` 收纳进左上角品牌图标下拉菜单（点击 `OpenCorvus ▾` 或按 `Alt` 呼出），同时保留全部快捷键与命令面板入口（`Ctrl+K`）。
+   - macOS 仍严格遵循原生 `36px` 顶栏与 `tauri.conf.json` 中 `trafficLightPosition` 的对齐合同，不破坏原生体验。
+2. **双栏合并为单一 256px 现代侧栏**：
+   - 取消最左 64px 的 OA 垂直图标文字栏，将 `Chats`、`Missions`、`Squads`、`Scheduled` 升级为侧栏顶部的紧凑单行导航项（带左侧 16px 线性图标 + 13px 标签 + 右侧活跃计数徽章）。
+   - 侧栏最上方置放醒目的 **`+ New Work`** 主操作按钮（带微质感底色与快捷键提示）。
+   - **顺带根治两大视觉缺陷**：彻底消除 64px 窄栏英文折行、以及左侧导航 Tooltip 遮挡主区域搜索框的问题。
+3. **四边一致的“浮起主画布（Floating Inset Canvas）”**：
+   - 侧栏位于安静的 `--chrome` 外壳底色上，主工作区（`.workspace-main`）作为一个内嵌 `6px–8px` 边距（或在满屏模式下保留优雅顶部/左侧过渡）的 `12px` 全圆角浮起画布呈现，自带 1px 极淡描边与微阴影——彻底消灭当前的“左圆右方”撕裂感，立刻具备 Linear / Arc / Claude Desktop 级别的精致工艺感。
+4. **隐藏底层调试噪音**：
+   - 将侧栏底部的 `Online · Port 14876` 收敛为优雅的绿色微状态点 + `Connected`（或连接异常时才高亮提示），端口号、服务地址与诊断入口收入点击/悬浮弹层。
+   - 默认无显式文件夹的匿名工作区不再显示 `Anonymous 52bdc2`，改为人类可读名称（如 `Quick Workspace` / `临时工作区`），原始目录路径保留在 Tooltip/详情中。
+
+---
+
+### 支柱 D：首页舞台、Hero Composer 与对话流旗舰化
+
+#### 1. 首页舞台（Home Stage）
+- **视觉重心居中与留白节奏**：在宽屏上居中呈现品牌徽标（`36×36px` 折纸乌鸦 + 极克制的 Cobalt 径向光晕）+ **28px 主标题** + **14px 副标题**，消除左对齐小标题漂浮在大片空白中的空洞感。
+- **Hero Composer（视觉心脏）**：
+  - `border-radius: 18px`，浅色配备多层柔和阴影，暗色配备 `#202534` 浮起面 + 1px 顶部微高光；
+  - 聚焦时外圈平滑展开 `3px` 低透明度 Cobalt 光晕；
+  - 输入区正文字号提升至 **14px**，默认最小高度更舒展，视觉呼吸感大幅增强；
+  - **控件人话化与分组清晰**：
+    - 左侧轻胶囊组：`+`（附件/上下文）、模式与能力选择器（清晰展示当前是 `Chat` / `Work` / 选中了哪个 `Expert Squad`，用微妙品牌色点区分）、权限安全指示（用温和锁形/盾牌图标 + 简洁状态）；
+    - 右侧模型选择器：默认不再显示令人费解的 `Inherit configuration`，改为直接解析并显示**实际生效的模型简称**（如 `GPT-5.4` / `Claude Sonnet`，悬浮显示“继承全局默认配置”与完整模型 ID）；
+    - 发送按钮：空输入时保持柔和低饱和圆钮，输入内容后平滑亮起为 **OpenCorvus Cobalt 主色实心圆钮**，赋予清晰的视觉反馈与“想按下发送”的愉悦感。
+- **双行场景化起步卡（Starter Cards）**：
+  - 将 3 个单行扁平灰条升级为 `border-radius: 12px` 的精致 **3 列双行能力卡片**（图标带柔和色相底托 + 13px 加粗标题 + 12px 成果副描述，例如：“多专家团构建网页 — 自动拆解设计、编码与预览”、“分析数据交付交互报表 — 输出表格、图表与原件”），悬浮时轻柔提亮边框与微浮起。
+
+#### 2. 对话流与多智能体执行可视化
+- **14px 舒适阅读排版**：对话正文、Markdown 标题/列表/引用/表格按 `14px / 1.65` 重排节奏，宽屏保持 `760px–800px` 黄金阅读行宽。
+- **消息身份分层**：
+  - 用户气泡：柔和圆角卡片（`14px` 圆角），浅色为温润微灰白底，暗色为微蓝炭灰底，避免死板边框。
+  - 智能体回复：无冗余外框，直接落在干净画布上，顶部以紧凑精致的角色徽章（头像 + 名称 + 耗时）引导视线。
+  - **工具调用与子智能体进度条去“日志味”**：将折叠态工具组打磨为精致的 **微时间线轨道（Compact Activity Timeline）**——左侧细竖线串联步骤圆点，运行态带轻柔流动光泽，展开后才呈现结构化载荷与源码，彻底告别满屏沉重灰框堆砌。
+
+---
+
+### 支柱 E：差异化核心能力“破壳而出”（一等工作面重构）
+
+1. **Squad Market（专家团市场）独立为一等画廊视图**：
+   - 点击侧栏 `Squads` 时，不再直接跳入 Settings 弹窗，而是在主工作区内展示真正的**专家团画廊**：
+     - 顶部轻质感 Banner（一句话说明专家团价值 + 搜索框 + 分类筛选胶囊：全部 / 已安装 / 开发 / 研究 / 办公交付）；
+     - 主体为 2–3 列响应式展示卡片（柔和圆角、角色色彩徽标、专家团名称、核心场景简介、包含 Agent 成员标签、一键安装/配置按钮）；
+     - “从本地文件夹 / ZIP（压缩包）安装”等开发者低频操作收敛到右上角 `Import / Develop` 按钮或抽屉，不再霸占页面 70% 的首屏版面。
+2. **Mission Board（多步任务看板）质感升级**：
+   - 给 5 个状态泳道提供更清晰的柔和表面分区、卡片顶部状态色条、清晰的子任务进度条与时间信息；
+   - 空状态增加更有温度的引导排版与 2–3 个典型多步任务模板快捷启动按钮，避免一片纯黑/纯白中孤零零一个按钮。
+3. **Providers / Appearance / Usage 消费级体验升级**：
+   - **Providers**：顶部增加“已连接服务商”网格卡片（带明确绿色在线徽章、模型数量与快速配置）与“常用推荐”快捷入口，下方才是完整的 227 家可搜索目录，并接入品牌单色/多色图标。
+   - **Appearance**：用 **8 张可视化迷你主题预览卡** 替换纯下拉选择框，让换主题本身成为愉悦的个性化体验；新增字号舒适度/紧凑度快捷切换预览。
+   - **Usage**：主 KPI 数字提升至 `22–24px` 等宽数字（`tabular-nums`），热力图升级为 Cobalt 渐变色阶，空状态配以清晰说明与平滑骨架感，达到 Linear / Stripe 级别的数据审美。
+4. **Settings 导航瘦身**：
+   - 将 `Squad Market`、`Installed Squads`、`Scheduled tasks` 归位到主工作区一等入口后，Settings 左侧菜单从冗长的 18 项精简至 10–12 项高内聚配置项，视觉压力减半。
+
+---
+
+## 四、分阶段实施路线图（低风险、高可见收益）
+
+| 阶段 | 核心交付范围 | 预期视觉跃升 | 风险与门禁同步 |
+| --- | --- | --- | --- |
+| **Phase 1：底座与首屏脱胎换骨**（建议优先实施） | 1. 升级 `design-language.css`（字号/圆角/密度/阻尼缓动）与 `light.css` / `dark.css` 及全部主题色板（Cobalt + 暖纸/深墨 + 微深度）<br>2. 同步更新 `overlay-typography.md` 与 `check-css-token-usage.ts`<br>3. 壳体改造：恢复折纸乌鸦 Logo、Windows/Web 菜单栏收纳、双左栏合一为单轨 256px 侧栏、四边一致圆角浮起主画布<br>4. 首页重塑：居中 28px Hero + Hero Composer + 双行场景起步卡 + 消除 `Anonymous` / `Port` 裸露与 Tooltip 遮挡 | **第一印象提升 70%+**：打开软件即刻具备 2026 主流精品 AI 客户端气质 | 需同步验证 macOS 原生标题栏对齐、`check:css-tokens`、`check:i18n`、`typecheck`、全主题实屏截图目视 |
+| **Phase 2：核心工作流阅读与交互精修** | 1. 对话流 14px 排印节奏、Markdown 与代码块精修<br>2. 工具调用与多智能体执行卡片微时间线化<br>3. 右侧 Dock、交付产物外框与顶部操作栏降噪<br>4. Mission Board 泳道卡片质感与空状态模板化 | **日常高频使用质感跃升**：长对话耐看、多智能体过程直观高级、截图传播力强 | 严格保留 Virtua 虚拟滚动锚点、PDF/Office/图表产物内部布局合同与所有键盘焦点归属 |
+| **Phase 3：生态画廊与设置消费级重构** | 1. Squad Market 独立一等画廊页（卡片网格 + 分类筛选 + 本地导入收口）<br>2. Providers 已连接卡片区 + 厂商图标 + 搜索目录<br>3. Appearance 可视化主题预览网格<br>4. Usage 仪表盘排印与 Cobalt 热力图升级 | **产品完整度闭环**：从“工具软件”彻底蜕变为“有生态吸引力的 AI 平台” | 保留现有安装/导入/配置/权限真实后端 API（Application Programming Interface，应用程序编程接口）与错误诊断契约 |
+
+---
+
+## 五、全仓影响面与不可变契约核对
+
+- **设计令牌与门禁影响面**：
+  - `packages/overlay/src/styles/tokens/design-language.css`（字号、行高、圆角、密度、缓动唯一权威）
+  - `packages/overlay/src/styles/cascade/{light,dark,vscode-dark,ivory,sage,mist,graphite}.css`（7 套主题对称 Token 声明）
+  - `packages/overlay/script/check-css-token-usage.ts`（同步更新 `TYPOGRAPHY_ROLE_VALUES` 与新增的 `--ui-font-hero`、`--ui-font-reading`、`--ui-timing-spring` 校验规则）
+  - `specs/current/architecture/overlay-typography.md` 与 `specs/current/architecture/07-panel.md`（同步更新排印与壳体契约）
+- **组件与宿主影响面**：
+  - `packages/overlay/src/components/{App,WorkLedger,Conversation,ChatComposer,ConfigDialogHost,MissionBoard}.tsx`
+  - `packages/overlay/src/components/titlebar/{TitlebarBrand,TitlebarMenubar}.tsx`
+  - `packages/overlay/src/components/settings/{AppearancePanel,ProvidersPanel,ExpertSquadMarketPanel,UsagePanel}.tsx`
+  - `packages/overlay/src/i18n/`（双语新增文案：临时工作区名称、场景起步卡副标题、连接状态等，需过 `check:i18n`）
+  - `packages/overlay/src-tauri/tauri.conf.json`（确认 macOS `trafficLightPosition` 与 `36px` 顶栏高度一致）
+- **不可破坏的核心契约**：
+  - 不更改后端路由、数据库 Schema、消息持久化结构、流式执行机制或权限边界；
+  - 不削弱现有键盘快捷键、Focus-Visible 焦点环、Dialog/Popover 焦点归还与双语完整本地化；
+  - 全部验证坚持：**不写任何 UI 自动化测试**，每个 Phase 均在真实 `http://localhost:<port>/ui` 启动后进行中英双语、浅/深多主题桌面端真实交互与截图人工目视验收，并运行 `check:css-tokens`、`check:i18n`、`check:renderer-surface`、`typecheck`、`build:vite`。
+
+---
+
+## 六、待确认的关键设计决策（实施前对齐）
+
+在正式启动 Phase 1 代码改造前，需要确认以下 3 项方向选择（每项均已给出推荐项）：
+
+1. **主视觉人格基调**：
+   - **选项 A（推荐）—— 温润工作室风（Studio Paper + Obsidian Indigo + Cobalt 钴蓝）**：与官网 `opencorvus.com` 视觉完全统一，兼顾专业感、亲和力与大众流行度（接近 Claude + Linear 融合气质）。
+   - **选项 B —— 高锐度极客暗色风**：以深邃高对比暗色为主角，偏 Cursor / Raycast 硬核开发者审美。
+   - **选项 C —— 极简原生柔和风**：极度克制的低饱和单色体系，偏 Apple macOS / Craft 办公文档审美。
+2. **左侧导航结构**：
+   - **选项 A（推荐）—— 单一可折叠 256px 现代侧栏**：取消最左 64px OA 图标文字栏，将主导航 + 项目工作账本整合在一轨内，彻底释放画布宽度并消除折行与遮挡。
+   - **选项 B —— 极窄 48px 纯图标栏 + 侧栏**：保留双栏但去掉 64px 栏的文字标签，仅用精致图标 + 优化位置后的 Tooltip。
+3. **Windows / Web 顶部传统菜单栏（`File Edit View Help`）**：
+   - **选项 A（推荐）—— 收纳进左上角品牌图标下拉菜单**：桌面观感瞬间现代化，垂直空间归还主工作区（macOS 仍保留原生系统菜单）。
+   - **选项 B —— 默认隐藏，按 `Alt` 键呼出**：兼顾极简视觉与 Windows 传统快捷键习惯。
+   - **选项 C —— 保留常驻菜单栏但做低对比度轻量化处理**。
