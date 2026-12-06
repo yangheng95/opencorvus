@@ -689,8 +689,10 @@ That owned navigation retains a contents entry's current focus. Annotation targe
 move focus to the actual painted text layer with preventScroll only while the
 original trigger still owns focus, then restore the PDF viewport's target position.
 This keeps outer attachment and workbench scroll regions independent.
-PDF attachment dialogs use the existing shared frame height bound, with their
-body, reader and viewport consuming the remaining flex/grid space. Fit page
+PDF attachment and artifact preview dialogs use the existing shared frame height
+bound, with their body, artifact wrappers, reader and viewport consuming the
+remaining flex/grid space. The same bounded PDF layout applies to interactive
+deliveries and inspected resources, including source snapshots. Fit page
 therefore measures the actual visible PDF area after toolbar and contents,
 while ordinary inline readers retain their natural-height budget.
 Structural entries remain visible, and an empty outline has explicit localized

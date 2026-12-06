@@ -2608,3 +2608,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [单项目 CSV 成本工具的真实任务交付证据](2026-12-06-task-cost-handoff/README.md)
 
 - [交互式库存流水的交付、分页与导出证据](2026-12-06-work-table-delivery/README.md)
+
+- [可编辑中文盘点交接单与完整同源预览证据](2026-12-06-work-docx-handoff/README.md)

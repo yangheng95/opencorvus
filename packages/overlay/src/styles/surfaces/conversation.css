@@ -1101,6 +1101,20 @@
   overflow: auto;
 }
 
+.artifact-preview-dialog-body :is(
+  .conversation-artifact-inspector,
+  .conversation-artifact-inspector__content,
+  .conversation-artifact-inspector__snapshot,
+  .msg-artifact-slot,
+  .msg-artifact,
+  .msg-artifact__body
+):has(.msg-artifact-file__pdf-preview) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .conversation-artifact-inspector {
   min-width: 0;
   padding: 0 var(--ui-gap-lg) var(--ui-gap-lg);
