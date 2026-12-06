@@ -2648,3 +2648,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [合成模块依赖任务的真实运行与桌面证据](2026-12-06-dependency-impact/README.md)
 
 - [网络图所选对象居中的实页证据](2026-12-06-network-selection-center/README.md)
+
+- [2026-12-07-ledger-notebook-reading：真实账目任务、Notebook 单元阅读与原件证据](2026-12-07-ledger-notebook-reading/README.md)

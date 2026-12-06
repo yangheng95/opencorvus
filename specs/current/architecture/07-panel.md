@@ -1922,6 +1922,14 @@ Short saved code uses its natural height; long code uses the same bounded
 CodeMirror scroller. The notebook body owns scrolling across cells and outputs,
 while each mounted editor retains its native query, cursor and code scrolling.
 No per-cell fixed minimum or parallel height measurement is retained.
+Each Notebook code cell retires its native selection, scroll snapshot and
+line-wrapping mode through the existing bounded Code reader record, under
+the canonical artifact-reader identity, actual immutable cell position and
+captured API authority. Its complete native search query uses the existing
+conversation artifact presentation record under that same cell identity.
+Returning to the retained Work restores each cell independently; Markdown
+positions count toward cell identity. This adds no reload persistence, document
+copy, execution kernel, search-panel visibility or focus retention.
 The shared CodeMirror theme uses the same token-based selection background while
 focused and unfocused. Its focused rule follows the native direct scroller and
 selection-layer hierarchy, retaining nested-editor focus isolation and syntax
