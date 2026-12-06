@@ -17,6 +17,7 @@ import { SurfaceHeader } from "./ui/SurfaceHeader"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
 
 // ── StatusBadge ──
 // General-purpose status badge with an icon + label.
@@ -64,16 +65,28 @@ function selectedTaskScopeBoard() {
   return taskID && board?.task?.id === taskID ? board : undefined
 }
 
-function TaskScopeReadFeedback() {
+function TaskScopeReadFeedback(props: { panelID: TaskScopePanelID }) {
   const readFailure = () => {
     const failure = boardStore.taskSelectionError
     return failure?.taskID === activeTaskID() ? failure : undefined
   }
+  const panelIcon = () => (props.panelID === "goals" ? "goals" : "spec")
+  const panelTitle = () => t(props.panelID === "goals" ? "task_scope.goals" : "right_dock.tool.requirements")
   return (
-    <div class="task-scope-panel__content">
-      <Switch fallback={<Feedback tone="neutral">{t("task_scope.unavailable")}</Feedback>}>
-        <Match when={readFailure()}>
-          {(failure) => (
+    <Switch
+      fallback={
+        <div class="right-dock-panel-empty">
+          <span class="right-dock-panel-empty__icon" aria-hidden="true">
+            <Icon name={panelIcon()} size="medium" />
+          </span>
+          <strong>{panelTitle()}</strong>
+          <p>{t("task_scope.unavailable")}</p>
+        </div>
+      }
+    >
+      <Match when={readFailure()}>
+        {(failure) => (
+          <div class="task-scope-panel__content">
             <Feedback
               tone="error"
               details={failure().details}
@@ -97,13 +110,19 @@ function TaskScopeReadFeedback() {
             >
               {t("task_scope.load_failed")}
             </Feedback>
-          )}
-        </Match>
-        <Match when={boardStore.taskSwitching || boardStore.loading}>
-          <Feedback tone="neutral">{t("task_scope.loading")}</Feedback>
-        </Match>
-      </Switch>
-    </div>
+          </div>
+        )}
+      </Match>
+      <Match when={boardStore.taskSwitching || boardStore.loading}>
+        <div class="right-dock-panel-empty">
+          <span class="right-dock-panel-empty__icon" aria-hidden="true">
+            <Icon name="loading" size="medium" />
+          </span>
+          <strong>{panelTitle()}</strong>
+          <p>{t("task_scope.loading")}</p>
+        </div>
+      </Match>
+    </Switch>
   )
 }
 
@@ -130,12 +149,18 @@ function TaskScopePanelShell(props: TaskScopePanelShellProps) {
         data-active="true"
       >
         <div class="sections-stack task-scope-section-stack task-scope-panel__stack" data-ui="task-scope-section-stack">
-          <Switch fallback={<TaskScopeReadFeedback />}>
+          <Switch fallback={<TaskScopeReadFeedback panelID={props.panelID} />}>
             <Match when={!activeTaskID()}>
-              <Feedback tone="neutral" title={t("task_scope.choose_task_title")}>
+              <div class="right-dock-panel-empty">
+                <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                  <Icon name={props.panelID === "goals" ? "goals" : "spec"} size="medium" />
+                </span>
+                <strong>{t("task_scope.choose_task_title")}</strong>
                 <p>{t("task_scope.choose_task_body")}</p>
-                <p>{t("task_scope.continuous_goal_hint", { goalControl: t("continuous_goal.title") })}</p>
-              </Feedback>
+                <p class="right-dock-panel-empty__hint">
+                  {t("task_scope.continuous_goal_hint", { goalControl: t("continuous_goal.title") })}
+                </p>
+              </div>
             </Match>
             <Match when={selectedTaskScopeBoard()}>{props.children}</Match>
           </Switch>

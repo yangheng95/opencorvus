@@ -850,7 +850,13 @@ export function FileChangesView(props: FileChangesViewProps) {
         </div>
       </Show>
       <Show when={files().length === 0 && !summary().hasUnresolvedChanges}>
-        <p class="empty-hint">{props.emptyMessage}</p>
+        <div class="right-dock-panel-empty">
+          <span class="right-dock-panel-empty__icon" aria-hidden="true">
+            <Icon name="files" size="medium" />
+          </span>
+          <strong>{t("right_dock.tool.review")}</strong>
+          <p>{props.emptyMessage}</p>
+        </div>
       </Show>
     </div>
   )

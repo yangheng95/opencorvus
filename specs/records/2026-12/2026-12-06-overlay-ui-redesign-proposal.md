@@ -817,6 +817,34 @@
 2. **P1 —— 右侧栏 `Side Chat` 与 `Changes` 真实 Diff 视图联调精修**：在拥有真实 Git 改动与侧边对话消息的测试工作区中，实屏核验行内差异高亮、侧边气泡密度与代码折叠交互。
 3. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 二十五、Phase 19 右侧工作区空态统一工作室标准记录与下一步建议
+
+### 25.1 本轮 Phase 19 实屏巡检与落地内容
+
+1. **右侧工作区（Right Dock）与侧边抽屉实屏巡检**：
+   - 在隔离实例上逐一实屏核验 `Side chat`、`Mailbox`、`... More` 菜单、`Multica Import` 弹窗及右侧工作区全部检查器标签页。
+   - 确认 `Side chat`、`Mailbox`、`... More` 菜单与 `Multica Import` 已符合当前工作室标准；同时定位到 4 类右侧工作区检查器空态存在明显视觉割裂：`Review` 仅将纯文本 `.empty-hint` 顶贴左上角、`Deliverables` 与 `Requirements / Task acceptance` 使用顶部贴边的左边框中性 `<Feedback>`、`Screenshots` 仅展示裸小图标而缺少工作室图标方圆容器。
+2. **统一右侧工作区 5 大检查器空态至钴蓝图标方圆工作室标准**（`inspector.css`、`conversation.css`、`activity.css`、`FileChangesView.tsx`、`ProjectDeliveries.tsx`、`Board.tsx`、`ScreenshotBrowserPanel.tsx`）：
+   - 在 `inspector.css` 新增 `.right-dock-panel-empty` / `.right-dock-panel-empty__icon` / `.right-dock-panel-empty__hint` 统一排版规范，复刻 `Side chat` 与 `Mailbox` 的 `44px × 44px` 钴蓝微底图标方圆、加粗标题、居中柔灰正文与次级提示节奏，确保垂直与水平双居中。
+   - 为 `.project-deliveries-panel` 补齐 `display: flex; flex-direction: column;`，确保 `Deliverables` 空态能够在整栏高度内自然居中。
+   - 将 `Review`（`files` 图标）、`Deliverables`（`file-document` / `loading` 图标）、`Screenshots`（`screenshots` 图标）、`Requirements`（`spec` 图标）与 `Task acceptance`（`goals` 图标）的非报错空态/加载态统一接入 `.right-dock-panel-empty`，同时严格保留错误态下的 `<Feedback tone="error">` 与重试按钮契约。
+
+### 25.2 边测边修与验证结果
+
+- **实屏拦截类名冲突并根治**：首轮实屏截图立即发现初始类名 `.right-dock-empty` 与 `workspace.css` 中空栏工具启动器（默认 `display: none`）产生选择器冲突导致面板空白；第一时间排查并重命名为全局唯一的 `.right-dock-panel-empty`，重建后彻底消除冲突。
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,571 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-DHEneC2X.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14884/ui/`（确认加载最新产物 `main-DHEneC2X.js`）逐张人工审阅浅色英文 5 面板（`Review`、`Deliverables`、`Screenshots`、`Requirements`、`Task acceptance`）、深色英文（`Deliverables`、`Requirements`）与简体中文浅色（`交付物`、`需求`），钴蓝图标方圆、中英文标题层次与垂直居中全部达标。
+
+### 25.3 下一步优化建议（Phase 20 主画布交互浮层与运行态收口路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 主画布底部输入区（Composer）浮层与顶部工具弹层精修**：实屏审查 `+` 附件菜单、模式与权限切换弹层、`Choose model` 模型选择下拉、`Continuous goal` 持续目标弹层、以及右侧栏 `Browser` 空态和 `Subagent` 对话空态，统一圆角卡片、等宽信息与图标方圆细节。
+3. **P1 —— 右侧栏 `Changes` 真实 Git 差异视图与 `LogViewer` 日志抽屉巡检**：在包含真实 Git 改动与运行日志的工作区中实屏核验差异高亮、文件行选择态及日志过滤工具条的紧凑节奏。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

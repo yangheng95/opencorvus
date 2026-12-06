@@ -160,22 +160,7 @@
 }
 
 .screenshot-browser-empty {
-  display: flex;
-  flex: 1 1 0;
-  min-height: 0;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: var(--ui-gap-md);
-  padding: var(--ui-gap-2xl);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.screenshot-browser-empty p {
-  max-width: calc(240px * var(--ui-scale));
-  margin: 0;
-  line-height: var(--ui-line-height-tight);
+  min-width: 0;
 }
 
 .screenshot-browser-group {

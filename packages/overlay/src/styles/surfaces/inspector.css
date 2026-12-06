@@ -2311,3 +2311,53 @@
 .subagent-conversation-panel__empty strong {
   font-size: var(--ui-font-emphasis);
 }
+
+/* Shared Studio empty state for Right Dock inspector panels (Review,
+   Deliverables, Screenshots, Requirements, Task acceptance). Matches the
+   Cobalt icon-squircle rhythm established by Side chat and Mailbox. */
+.right-dock-panel-empty {
+  display: flex;
+  flex: 1 1 0;
+  min-height: calc(220px * var(--ui-scale));
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-2xl) var(--ui-gap-xl);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.right-dock-panel-empty__icon {
+  display: grid;
+  place-items: center;
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  margin-bottom: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-large);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  box-shadow: var(--shadow-canvas);
+}
+
+.right-dock-panel-empty strong {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-emphasis);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.right-dock-panel-empty p {
+  max-width: calc(280px * var(--ui-scale));
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.right-dock-panel-empty__hint {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}

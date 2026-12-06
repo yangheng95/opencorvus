@@ -82,25 +82,38 @@ export function ProjectDeliveriesPanel() {
     <Show
       when={deliveries().length > 0}
       fallback={
-        <Feedback
-          tone={failure() ? "error" : "neutral"}
-          details={failure()?.details}
-          actions={
-            <Show when={failure()}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                tone="neutral"
-                onClick={() => void retrySelectedTaskSelection().catch(() => undefined)}
-              >
-                {t("common.retry")}
-              </Button>
-            </Show>
+        <Show
+          when={failure()}
+          fallback={
+            <div class="right-dock-panel-empty">
+              <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                <Icon name={boardStore.taskSwitching || boardStore.loading ? "loading" : "file-document"} size="medium" />
+              </span>
+              <strong>{t("deliveries.title")}</strong>
+              <p>{emptyMessage()}</p>
+            </div>
           }
         >
-          {emptyMessage()}
-        </Feedback>
+          {(err) => (
+            <Feedback
+              tone="error"
+              details={err().details}
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  onClick={() => void retrySelectedTaskSelection().catch(() => undefined)}
+                >
+                  {t("common.retry")}
+                </Button>
+              }
+            >
+              {t("task_scope.load_failed")}
+            </Feedback>
+          )}
+        </Show>
       }
     >
       <Section

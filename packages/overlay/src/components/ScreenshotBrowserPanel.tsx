@@ -293,8 +293,11 @@ export function ScreenshotBrowserPanel(props: { active: () => boolean }) {
       <Show
         when={sourceItems().length > 0}
         fallback={
-          <div class="screenshot-browser-empty">
-            <Icon name="screenshots" size="medium" />
+          <div class="screenshot-browser-empty right-dock-panel-empty">
+            <span class="right-dock-panel-empty__icon" aria-hidden="true">
+              <Icon name="screenshots" size="medium" />
+            </span>
+            <strong>{t("screenshots.title")}</strong>
             <p>{t("screenshots.empty")}</p>
           </div>
         }
