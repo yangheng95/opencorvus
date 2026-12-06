@@ -681,6 +681,35 @@
 3. **P1 —— `Mission Create` 弹窗与 `Skill Market` 搜索结果卡片视觉拉齐**：实屏审查“新建多步任务（Mission）”对话框（专家团选择、技能挂载与高级参数区）以及 `Skill Library` 上半区在线搜索结果卡片，将其容器圆角、主次按钮与间距节奏拉齐至最新工作室标准。
 4. **P2 —— `Channel` 与 `Permissions / General` 表单密度微调**：审查剩余设置页的开关行高、连接表单与内嵌说明块，确保全设置树每一页均达到一致的视觉精致度。
 
+---
+
+## 二十、Phase 14 持续优化实施记录与下一步建议
+
+### 20.1 本轮 Phase 14 落地内容
+
+1. **`Squad Market` 应用内工作室详情预览弹窗**（`ExpertSquadMarketPanel.tsx`、`settings.css`、`en-US.json`、`zh-CN.json`）：
+   - 点击任意随附专家团卡片的 `Details / 详情` 按钮，直接弹出应用内工作室预览弹窗（`#expertSquadMarketPreviewDialog`），复用既有后端 `GET /expert-squad/market/detail`（`loadExpertSquadMarketDetail`）接口，零后端改动。
+   - 弹窗顶部展示钴蓝首字母圆角标识、专家团名称与 `namespace/id · vX.Y.Z`；内容区呈现 4 列能力指标卡（`Agents / Tools / Skills / MCP` 等宽数字计数）、`When to use / 适用场景` 提示卡以及完整的 `Agents` 工作室卡片名录（含图标底盒、成员名称、角色标签与职责说明）。
+   - 底部吸底操作栏保留 `Open public page / 打开公开页面` 外链入口，并配 `Close / 关闭` 与钴蓝 `Install / 安装` 主按钮，用户无需离开应用即可完成评估与安装。
+   - 同步补齐 `expert_squad.market_preview_agents`、`tools`、`skills`、`mcp`、`selector`、`open_public`、`failed` 7 项中英文键。
+2. **`Create Mission` 多步任务创建弹窗精修**（`MissionCreateDialog.tsx`、`mission-board.css`）：
+   - 将底部主提交按钮 `Create and start / 创建并开始` 由 `tone="neutral"` 修正为 `tone="accent"`，消除灰黑实心块感，与 `Start goal`、`Save` 形成全应用一致的钴蓝主行动层次。
+   - 将项目路径说明 `.mission-create-form__project-directory` 升级为单行截断等宽字体（`--mono` + `title` 悬停展示完整路径），彻底解决 Windows 长路径在 `Project / Work type` 两列布局下折行 3 行破坏对齐的问题。
+   - 将 `Execution settings / 执行设置` 分组封装为内嵌圆角工作室容器（`--surface-inset` + 极细边线），与顶部需求输入区形成清晰层次区隔。
+
+### 20.2 边测边修与验证结果
+
+- **静态门禁与构建**：`check:css-tokens`（10,462 条引用、277 个全局 Token）、`check:i18n`（3,620 个顶层 key 对齐）、`typecheck`、`build`（`main-QarK0kNh.js` + `check:renderer-surface`）与 31 项聚焦非 UI 契约测试全部通过。
+- **首轮实屏验证发现并修复的滚动截断缺陷**：首轮实屏截图（8 名专家成员的 `Academic Paper Review`）清晰暴露弹窗内容区未独立滚动导致底部操作栏被视口截断；参考 `#missionCreateDialog` 规范为 `#expertSquadMarketPreviewDialog .dialog-form` 补充 `max-height` + `overflow: hidden`、`.dialog-actions` 吸底分割线与 `.expert-squad-market-preview__body` 独立 `overflow-y: auto; min-height: 0` 后重建复测。
+- **复测结果（6 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14879/ui/`（确认加载 `main-QarK0kNh.js`）逐张人工审阅浅/深色及中/英文 `Academic Paper Review`（8 成员）/ `Actuarial Reserving`（5 成员）应用内预览弹窗及 `Create Mission` 对话框，底部吸底、滚动节奏、钴蓝主按钮与中文译文全部达标。
+
+### 20.3 下一步优化建议（Phase 15 运行态交付与高频交互路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道卡片，针对真实流式信息密度完成最终闭环。
+2. **P1 —— `Mission Board` 列表/看板双视图与筛选条微调**：实屏审查 `List` 与 `Board` 切换后的空态及多状态筛选体验，并优化工作区顶栏搜索、项目下拉与刷新按钮的紧凑对齐。
+3. **P1 —— `Skill Market` 在线搜索结果列表与详情弹窗实屏审查**：对 `Skill Library` 上半区 `skills.sh` 检索结果卡片、详情预览与安装反馈条进行实屏巡检并拉齐至与 `Squad Market` 一致的工作室视觉水准。
+4. **P2 —— `Command Palette`（`Ctrl+K`）与 `Settings` 全局搜索交互精修**：实屏审查全局命令面板与设置左侧搜索栏的结果分组、快捷键徽章与键盘导航高亮态，提升重度键盘用户的操作流畅度。
+
 
 
 

@@ -14,10 +14,12 @@ import {
   importExpertSquadFolder,
   installExpertSquadMarketPackage,
   loadExpertSquadMarket,
+  loadExpertSquadMarketDetail,
   expertSquadPublicMarketURL,
   expertSquadPublicPageURL,
   type ExpertSquadInstallationScope,
   type ExpertSquadMarketIndexItem,
+  type ExpertSquadMarketItem,
 } from "../../services/expert-squad"
 import {
   clearExpertSquadInstallHandoff,
@@ -29,6 +31,7 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { pickDirectory } from "../../services/workspace"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
+import { Dialog } from "../ui/Dialog"
 import { LinkButton } from "../ui/LinkButton"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
@@ -76,6 +79,8 @@ export default function ExpertSquadMarketPanel() {
   const [appendedEntries, setAppendedEntries] = createSignal<ExpertSquadMarketIndexItem[]>([])
   const [appendedCursor, setAppendedCursor] = createSignal<string | null | undefined>(undefined)
   const [loadingMore, setLoadingMore] = createSignal(false)
+  const [previewEntry, setPreviewEntry] = createSignal<ExpertSquadMarketIndexItem | null>(null)
+  let previewReturnFocus: HTMLElement | null = null
   let archiveInput: HTMLInputElement | undefined
   let pendingArchiveScope: CapturedInstallScope | null = null
   let marketBrowseLink: HTMLAnchorElement | undefined
@@ -194,6 +199,42 @@ export default function ExpertSquadMarketPanel() {
   const marketFailure = () => {
     const result = currentMarketRead()
     return result?.kind === "failed" ? result : undefined
+  }
+  const previewDetailSource = createMemo(() => {
+    const entry = previewEntry()
+    const directory = marketDirectory()
+    if (!entry || !directory) return undefined
+    return { directory, id: entry.id, authority: captureApiAuthority() }
+  })
+  const [previewDetailRead, { refetch: retryPreviewDetail }] = createResource(previewDetailSource, async (source) => {
+    try {
+      const detail = await loadExpertSquadMarketDetail(source.directory, source.id, source.authority)
+      return { source, kind: "ready" as const, detail }
+    } catch (cause) {
+      return { source, kind: "failed" as const, cause }
+    }
+  })
+  const currentPreviewDetail = createMemo<
+    | { kind: "loading" }
+    | { kind: "ready"; detail: ExpertSquadMarketItem }
+    | { kind: "failed"; cause: unknown }
+    | undefined
+  >(() => {
+    const source = previewDetailSource()
+    if (!source) return undefined
+    if (previewDetailRead.state === "unresolved" || previewDetailRead.state === "pending") return { kind: "loading" }
+    const result = previewDetailRead.latest
+    if (!result || result.source !== source) return { kind: "loading" }
+    return result.kind === "ready"
+      ? { kind: "ready", detail: result.detail }
+      : { kind: "failed", cause: result.cause }
+  })
+  const openMarketPreview = (entry: ExpertSquadMarketIndexItem, trigger?: HTMLElement | null) => {
+    previewReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    setPreviewEntry(entry)
+  }
+  const closeMarketPreview = () => {
+    setPreviewEntry(null)
   }
   const marketCountText = () => {
     const total = catalogTotalCount()
@@ -513,20 +554,17 @@ export default function ExpertSquadMarketPanel() {
                         </For>
                       </div>
                       <div class="expert-squad-market-card__actions">
-                        <LinkButton
+                        <Button
+                          type="button"
                           variant="ghost"
                           size="sm"
                           tone="neutral"
-                          href={expertSquadPublicMarketURL({
-                            namespace: entry.namespace,
-                            id: entry.id,
-                            locale: localeTag(),
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          data-ui="expert-squad-market-preview"
+                          data-squad-id={entry.id}
+                          onClick={(event) => openMarketPreview(entry, event.currentTarget)}
                         >
                           {t("expert_squad.market_details")}
-                        </LinkButton>
+                        </Button>
                         <Button
                           type="button"
                           variant={installed() ? "outline" : "solid"}
@@ -692,6 +730,178 @@ export default function ExpertSquadMarketPanel() {
             </SettingsSurface>
           </SettingsGroup>
         )}
+      </Show>
+
+      <Show when={previewEntry()} keyed>
+        {(entry) => {
+          const installed = () => {
+            const latest = marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace)
+            return (latest ?? entry).installation_scopes.length > 0
+          }
+          const busy = () => busyAction() === `market:${entry.id}`
+          const detailState = () => currentPreviewDetail()
+          return (
+            <Dialog
+              id="expertSquadMarketPreviewDialog"
+              open={true}
+              wide
+              class="expert-squad-market-preview-dialog"
+              returnFocusTarget={() => previewReturnFocus}
+              onClose={closeMarketPreview}
+              title={
+                <div class="expert-squad-market-preview__head">
+                  <span class="expert-squad-market-card__mark" aria-hidden="true">
+                    {(entry.name || entry.label || entry.id).slice(0, 1).toUpperCase()}
+                  </span>
+                  <div class="expert-squad-market-preview__identity">
+                    <span>{entry.name || entry.label}</span>
+                    <code>
+                      {entry.namespace}/{entry.id} · v{entry.version}
+                    </code>
+                  </div>
+                </div>
+              }
+              footer={
+                <div class="expert-squad-market-preview__footer">
+                  <LinkButton
+                    variant="ghost"
+                    size="md"
+                    tone="neutral"
+                    href={expertSquadPublicMarketURL({
+                      namespace: entry.namespace,
+                      id: entry.id,
+                      locale: localeTag(),
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Icon name="web-search" size="compact" />
+                    {t("expert_squad.market_preview_open_public")}
+                  </LinkButton>
+                  <div class="expert-squad-market-preview__footer-actions">
+                    <Button type="button" variant="ghost" size="md" tone="neutral" onClick={closeMarketPreview}>
+                      {t("common.close")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={installed() ? "outline" : "solid"}
+                      size="md"
+                      tone={installed() ? "neutral" : "accent"}
+                      data-ui="expert-squad-market-preview-install"
+                      disabled={!scopeAvailable() || busyAction() !== null}
+                      onClick={() => void installMarketEntry(entry)}
+                    >
+                      {busy()
+                        ? t("expert_squad.installing")
+                        : installed()
+                          ? t("expert_squad.market_installed")
+                          : t("expert_squad.market_install")}
+                    </Button>
+                  </div>
+                </div>
+              }
+            >
+              <div class="expert-squad-market-preview__body" data-ui="expert-squad-market-preview-body">
+                <div class="expert-squad-market-preview__badges">
+                  <For each={entry.product_pillars}>
+                    {(pillar) => (
+                      <Badge tone="neutral">
+                        {pillar === "code" ? t("expert_squad.market_filter_code") : t("expert_squad.market_filter_work")}
+                      </Badge>
+                    )}
+                  </For>
+                  <Show when={installed()}>
+                    <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
+                  </Show>
+                </div>
+                <Show when={entry.description}>
+                  <p class="expert-squad-market-preview__desc">{entry.description}</p>
+                </Show>
+
+                <Show when={detailState()?.kind === "loading"}>
+                  <div class="expert-squad-market-preview__loading" role="status">
+                    <Icon name="loading" size="compact" />
+                    <span>{t("expert_squad.loading")}</span>
+                  </div>
+                </Show>
+
+                <Show when={detailState()?.kind === "failed"}>
+                  <Feedback
+                    tone="error"
+                    details={formatErrorDetails(
+                      detailState()?.kind === "failed" ? (detailState() as { kind: "failed"; cause: unknown }).cause : undefined,
+                    )}
+                    actions={
+                      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void retryPreviewDetail()}>
+                        {t("common.retry")}
+                      </Button>
+                    }
+                  >
+                    {t("expert_squad.market_preview_failed")}
+                  </Feedback>
+                </Show>
+
+                <Show when={detailState()?.kind === "ready" ? (detailState() as { kind: "ready"; detail: ExpertSquadMarketItem }).detail : undefined} keyed>
+                  {(detail) => (
+                    <>
+                      <div class="expert-squad-market-preview__kpis">
+                        <div class="expert-squad-market-preview__kpi">
+                          <span>{t("expert_squad.market_preview_agents")}</span>
+                          <strong>{detail.agents.length}</strong>
+                        </div>
+                        <div class="expert-squad-market-preview__kpi">
+                          <span>{t("expert_squad.market_preview_tools")}</span>
+                          <strong>{detail.tool_count}</strong>
+                        </div>
+                        <div class="expert-squad-market-preview__kpi">
+                          <span>{t("expert_squad.market_preview_skills")}</span>
+                          <strong>{detail.skill_count}</strong>
+                        </div>
+                        <div class="expert-squad-market-preview__kpi">
+                          <span>{t("expert_squad.market_preview_mcp")}</span>
+                          <strong>{detail.mcp_count}</strong>
+                        </div>
+                      </div>
+
+                      <Show when={detail.selector_summary?.trim()}>
+                        <div class="expert-squad-market-preview__selector">
+                          <strong>{t("expert_squad.market_preview_selector")}</strong>
+                          <p>{detail.selector_summary}</p>
+                        </div>
+                      </Show>
+
+                      <Show when={detail.agents.length > 0}>
+                        <div class="expert-squad-market-preview__agents">
+                          <h3>{t("expert_squad.market_preview_agents")}</h3>
+                          <div class="expert-squad-market-preview__agent-list">
+                            <For each={detail.agents}>
+                              {(agent) => (
+                                <div class="expert-squad-market-preview__agent-row">
+                                  <span class="expert-squad-agent-icon" aria-hidden="true">
+                                    <Icon name="config-agent-models" size="compact" />
+                                  </span>
+                                  <div class="expert-squad-market-preview__agent-copy">
+                                    <div class="expert-squad-market-preview__agent-title">
+                                      <strong>{agent.label || agent.id}</strong>
+                                      <Badge tone="muted">{agent.base_role}</Badge>
+                                    </div>
+                                    <Show when={agent.description}>
+                                      <p>{agent.description}</p>
+                                    </Show>
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </div>
+                      </Show>
+                    </>
+                  )}
+                </Show>
+              </div>
+            </Dialog>
+          )
+        }}
       </Show>
     </SettingsPanel>
   )

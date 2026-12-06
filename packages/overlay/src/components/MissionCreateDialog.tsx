@@ -615,7 +615,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             form="missionCreateForm"
             variant="solid"
             size="md"
-            tone="neutral"
+            tone="accent"
             data-ui="mission-create-submit"
             aria-describedby={modeHelpID}
             disabled={Boolean(prerequisiteMessage()) || submitting()}
@@ -756,7 +756,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               />
               <Show when={projectDirectory()}>
                 {(directory) => (
-                  <TextField.Description class="mission-create-form__project-directory">
+                  <TextField.Description class="mission-create-form__project-directory" title={directory()}>
                     {directory()}
                   </TextField.Description>
                 )}

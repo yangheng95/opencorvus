@@ -98,16 +98,22 @@ body {
   margin: 0;
 }
 
-.mission-project-parent,
-.mission-create-form__project-directory {
+.mission-project-parent {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.mission-project-parent {
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
+}
+
+.mission-create-form__project-directory {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
 }
 
 .mission-board__error,
@@ -809,14 +815,18 @@ body {
   display: flex;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: var(--ui-gap-lg);
   flex-direction: column;
-  gap: var(--ui-gap-xl);
-  border: 0;
+  gap: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
 }
 
 .mission-create-form__context > legend {
-  padding: 0 0 var(--ui-gap-lg);
+  float: left;
+  width: 100%;
+  padding: 0;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
