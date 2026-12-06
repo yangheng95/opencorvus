@@ -1353,6 +1353,7 @@ function SharedResourceManagementPanel(props: {
             <Show when={marketDetail()}>
               {(selected) => (
                 <SettingsDetailSection
+                  class="skill-market-detail"
                   title={selected().name}
                   description={selected().description}
                   actions={
@@ -1365,13 +1366,28 @@ function SharedResourceManagementPanel(props: {
                     </Badge>
                   }
                 >
-                  <SettingsRow title={t("skill.market_source")} desc={selected().repository} />
-                  <SettingsRow title={t("skill.market_hash")} desc={selected().hash} />
+                  <SettingsRow
+                    title={t("skill.market_source")}
+                    desc={<code class="skill-market-code">{selected().repository}</code>}
+                  />
+                  <SettingsRow
+                    title={t("skill.market_hash")}
+                    desc={<code class="skill-market-code">{selected().hash}</code>}
+                  />
                   <SettingsRow
                     title={t("skill.market_files")}
-                    desc={selected()
-                      .files.map((file) => `${file.path} (${marketNumber(file.size)} B)`)
-                      .join(" · ")}
+                    desc={
+                      <div class="skill-market-file-list">
+                        <For each={selected().files}>
+                          {(file) => (
+                            <span class="skill-market-file-chip">
+                              <code>{file.path}</code>
+                              <small>{marketNumber(file.size)} B</small>
+                            </span>
+                          )}
+                        </For>
+                      </div>
+                    }
                   />
                   <SettingsRow
                     title={t("skill.policy")}
@@ -1385,7 +1401,17 @@ function SharedResourceManagementPanel(props: {
                       />
                     }
                   />
-                  <div class="dialog-actions compact">
+                  <div class="dialog-actions compact skill-market-detail-actions">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="md"
+                      tone="neutral"
+                      disabled={marketLoading()}
+                      onClick={() => setMarketDetail(null)}
+                    >
+                      {t("common.close")}
+                    </Button>
                     <Button
                       type="button"
                       variant="solid"
@@ -1404,19 +1430,25 @@ function SharedResourceManagementPanel(props: {
             <Show when={marketSearchResult()}>
               {(result) => (
                 <SettingsDetailSection
-                  class="extension-list"
+                  class="extension-list skill-market-results"
                   title={t("skill.market_results")}
                   actions={<Badge tone="neutral">{marketNumber(result().items.length)}</Badge>}
                 >
                   <For
                     each={result().items}
-                    fallback={<Feedback>{t("skill.market_no_results", { query: result().query })}</Feedback>}
+                    fallback={<SettingsEmpty>{t("skill.market_no_results", { query: result().query })}</SettingsEmpty>}
                   >
                     {(candidate) => (
                       <SettingsRow
-                        class="extension-settings-row"
+                        class="extension-settings-row skill-market-result-row"
+                        align="center"
+                        leading={
+                          <span class="skill-market-mark" aria-hidden="true">
+                            {candidate.name.slice(0, 1).toUpperCase()}
+                          </span>
+                        }
                         title={candidate.name}
-                        desc={candidate.source}
+                        desc={<code class="skill-market-code">{candidate.source}</code>}
                         meta={
                           <small>
                             {t("skill.market_installs", { count: marketNumber(candidate.installs) })}

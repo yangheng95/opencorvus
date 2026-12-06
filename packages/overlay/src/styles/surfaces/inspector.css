@@ -680,9 +680,18 @@
   user-select: text;
 }
 
-.file-explorer-project-label,
-.file-explorer-project-directory {
+.file-explorer-project-label {
   color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.file-explorer-project-directory {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
 }
 

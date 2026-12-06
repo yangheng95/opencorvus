@@ -1160,6 +1160,67 @@ button.mission-skill-item:focus-visible {
   margin: 0;
   padding: 0;
 }
+
+.skill-market-detail {
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+}
+
+.skill-market-detail-actions {
+  justify-content: flex-end;
+  padding-top: var(--ui-gap-md);
+}
+
+.skill-market-code {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.skill-market-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  margin-top: var(--ui-gap-xs);
+}
+
+.skill-market-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  font-size: var(--ui-font-caption);
+}
+
+.skill-market-file-chip > code {
+  font-family: var(--mono);
+  color: var(--text-strong);
+}
+
+.skill-market-file-chip > small {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-market-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(32px * var(--ui-scale));
+  height: calc(32px * var(--ui-scale));
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+}
 .skill-installed-list {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);

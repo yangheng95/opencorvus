@@ -2653,7 +2653,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         <div class="file-explorer-project">
           <span class="file-explorer-project-label">{t("explorer.project_files")}</span>
           <strong class="file-explorer-project-name">{projectName()}</strong>
-          <span class="file-explorer-project-directory">{directory()}</span>
+          <span class="file-explorer-project-directory" title={directory()}>{directory()}</span>
         </div>
       </Show>
       <SurfaceHeader

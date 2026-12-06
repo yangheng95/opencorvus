@@ -769,6 +769,31 @@
 3. **P1 —— 右侧栏 `Side Chat`、`Deliverables` 与 `Screenshots` 真实内容态视觉巡检**：审查右侧工作区抽屉在挂载真实文件编辑、差异对比（Diff）、截图预览与侧边对话气泡时的空间分配、分割线与紧凑响应节奏。
 4. **P2 —— 桌面端高缩放与多主题全量回归巡检**：在 `Compact / Standard / Comfortable` 三档显示缩放与 7 套官方主题间进行一轮完整端到端视觉回归，确保字体梯级、按钮圆角与对比度在所有组合下零退化。
 
+---
+
+## 二十三、Phase 17 持续优化实施记录与下一步建议
+
+### 23.1 本轮 Phase 17 落地内容
+
+1. **`Skill Library -> Skill Market`（`skills.sh`）审查卡片与在线搜索结果工作室升级**（`SkillMarketPanel.tsx`、`settings.css`）：
+   - **审查卡片（`.skill-market-detail`）**：将点开 `Review / 检查` 后展开的技能详情封装为 `12px` 圆角、带淡钴蓝强调边线的内嵌 Studio Card；仓库地址（`Repository`）与内容哈希（`Content hash`）升级为等宽字体（`--mono`）；将原先以 `·` 拼接成整段纯文本的 `Included files` 升级为独立圆角文件芯片集合（`.skill-market-file-chip`，文件名等宽突出、字节数等宽数字对齐）；底部补充 `Close / 关闭` 按钮与钴蓝 `Install exact Skill` 主按钮并排操作。
+   - **在线搜索结果列表（`.skill-market-results`）**：为每条 `skills.sh` 候选技能补充 `32px` 钴蓝柔底首字母圆角方标（`.skill-market-mark`，与 `Squad Market` 卡片形成统一视觉家族）、等宽仓库路径与居中空态 `<SettingsEmpty>`。
+2. **右侧栏 `Explorer` 工作区路径单行截断精修**（`FileExplorerPanel.tsx`、`inspector.css`）：
+   - 为 `.file-explorer-project-directory` 补齐 `title` 悬停完整路径提示，并将样式升级为单行截断等宽字体（`--mono` + `text-overflow: ellipsis`），解决窄侧栏下 Windows 长路径折行断号（`2026\10\0` / `7\...`）的问题。
+3. **右侧栏文件编辑器（`.gitignore`）实屏巡检**：确认 CodeMirror 编辑器、行号沟槽、顶部标签与底部 `Line wrap | Plain text` 状态栏在当前工作室主题下干净利落，无需冗余改动。
+
+### 23.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,549 条引用、277 个全局 Token）、`check:i18n`（3,623 个顶层 key 对齐）、`typecheck`、`build`（`main-SpoAEATW.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（5 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14882/ui/`（确认加载 `main-SpoAEATW.js`）通过真实 `skills.sh` 检索 `pdf`（10 条结果 + `anthropics/skills` `pdf` 12 枚文件芯片），逐张人工审阅浅/深色 `Skill Market` 审查卡片、简体中文 10 条候选方标列表与浅/深色右侧栏 `Explorer` 单行等宽路径，全部达标。
+
+### 23.3 下一步优化建议（Phase 18 运行态闭环与多缩放多主题回归路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式场景下的最终体验闭环。
+2. **P1 —— 三档显示缩放（`Compact / Standard / Comfortable`）全屏回归巡检**：在 90% / 100% / 110% 三档缩放下实屏核验首页、多步任务 5 泳道看板、专家团市场预览弹窗与技能库审查卡片，确认无文字截断或控件错位。
+3. **P1 —— 7 套官方主题全量视觉一致性回归**：集中实屏检查其余 5 套特色主题（`Ivory`、`Sage`、`Mist Blue`、`VS Code Dark`、`Graphite Violet`）下的专家团市场预览弹窗、技能审查卡片与 5 泳道看板，确保所有新组件的对比度与边线和谐。
+4. **P2 —— 桌面端 `1120×720` 紧凑视口最终复核**：在紧凑视口下复测 Phase 12–17 新增的专家团市场搜索筛选工具条、应用内预览弹窗、技能文件芯片网格与 5 泳道看板的折排表现。
+
 
 
 
