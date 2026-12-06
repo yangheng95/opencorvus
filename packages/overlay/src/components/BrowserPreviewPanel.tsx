@@ -1789,13 +1789,13 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </div>
           </Match>
           <Match when={stageKind() === "unavailable"}>
-            <Feedback
-              class="browser-preview-availability"
-              title={t("browser_preview.empty.unavailable_title")}
-              data-ui="browser-preview-unavailable"
-            >
-              {t("browser_preview.empty.unavailable_body")}
-            </Feedback>
+            <div class="right-dock-panel-empty browser-preview-availability" data-ui="browser-preview-unavailable">
+              <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                <Icon name="web-search" size="medium" />
+              </span>
+              <strong>{t("browser_preview.empty.unavailable_title")}</strong>
+              <p>{t("browser_preview.empty.unavailable_body")}</p>
+            </div>
           </Match>
           <Match when={stageKind() === "evidence"}>
             <Show when={evidenceForDisplay()}>

@@ -684,6 +684,7 @@ export function ContinuousGoalControl(props: {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
+                class="continuous-goal__footer-guide"
                 disabled={busy()}
                 onClick={() => open("about")}
               >
@@ -696,6 +697,7 @@ export function ContinuousGoalControl(props: {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
+                class="continuous-goal__footer-guide"
                 disabled={busy()}
                 onClick={() => open(guideReturn()!)}
               >
@@ -704,7 +706,7 @@ export function ContinuousGoalControl(props: {
             </Show>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
               tone="neutral"
               disabled={busy()}

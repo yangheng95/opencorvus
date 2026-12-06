@@ -1414,12 +1414,16 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-provider-mark {
   display: inline-flex;
-  width: calc(24px * var(--ui-scale));
-  height: calc(24px * var(--ui-scale));
+  width: calc(28px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
   align-items: center;
   justify-content: center;
-  color: var(--text-soft);
+  border-radius: var(--oc-radius-soft);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  color: var(--accent);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
 }
 
 .model-selector-popover-group-copy {
@@ -1443,11 +1447,17 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-popover-group-id {
   overflow: hidden;
+  font-family: var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .model-selector-popover-group-count {
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

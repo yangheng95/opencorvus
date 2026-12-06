@@ -217,8 +217,7 @@
   background: var(--chat-canvas);
 }
 
-.browser-preview-stage > .browser-preview-empty,
-.browser-preview-stage > .browser-preview-availability {
+.browser-preview-stage > .browser-preview-empty {
   margin: auto;
 }
 
@@ -593,8 +592,7 @@
   color: var(--text);
 }
 
-.browser-preview-empty,
-.browser-preview-availability {
+.browser-preview-empty {
   width: min(calc(420px * var(--ui-scale)), calc(100% - calc(32px * var(--ui-scale))));
 }
 

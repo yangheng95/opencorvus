@@ -844,6 +844,36 @@
 3. **P1 —— 右侧栏 `Changes` 真实 Git 差异视图与 `LogViewer` 日志抽屉巡检**：在包含真实 Git 改动与运行日志的工作区中实屏核验差异高亮、文件行选择态及日志过滤工具条的紧凑节奏。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 二十六、Phase 20 浏览器空态、持续目标弹窗与模型选择器精修记录与下一步建议
+
+### 26.1 本轮 Phase 20 实屏巡检与落地内容
+
+1. **右侧栏 `Browser` 空态清零最后 1 处旧版左边框中性反馈框**（`BrowserPreviewPanel.tsx`、`inspector.css`）：
+   - 实屏巡检确认 `Browser` 标签页在 Web 界面不可内嵌交互页时仍展示旧版左边框 `<Feedback>`（`Open pages in your browser`），是右侧工作区最后一处未对齐工作室标准的空态面板。
+   - 将 `stageKind() === "unavailable"` 升级为 `.right-dock-panel-empty`（保留 `data-ui="browser-preview-unavailable"` 契约），展示 `44px × 44px` 钴蓝 `web-search` 图标方圆、强调标题与居中说明文案，至此右侧工作区全部 7 类面板空态已 100% 拉齐统一工作室语言。
+2. **`Continuous goal` 持续目标创建与说明弹窗精修**（`ContinuousGoalControl.tsx`、`continuous-goal.css`）：
+   - **内嵌工作室语境卡片**：将 `.continuous-goal__scope`（所属多步任务/对话信息）与首页发起时的 `.continuous-goal__launch-context` 封装为圆角内嵌卡片（`--surface-inset` + 极细边线），与表单说明正文形成清晰层次。
+   - **左右分栏弹窗底栏**：为 `About goals` / `Back to form` 增加 `.continuous-goal__footer-guide`（`margin-inline-end: auto`）左置锚定；将 `Close / 关闭` 从无框 ghost 升级为 `outline` 次级线框按钮，与右侧钴蓝 `Start goal / 开始执行目标` 形成清晰操作配对。
+   - **步骤编号方圆**：将 `About goals` 说明页中的 `1 / 2 / 3` 步骤角标（`.continuous-goal__steps li::before`）升级为钴蓝微底细边圆角方标。
+3. **`Choose model` 模型选择器服务商分组视觉精修**（`composer.css`）：
+   - 将 `.model-selector-provider-mark`（如 `D` / `H`）由裸字母升级为 `28px × 28px` 钴蓝微底首字母圆角方标，与 `Providers` 设置页及 `Skill Market` 列表形成一致视觉家族。
+   - 为服务商标识符（`.model-selector-popover-group-id`）启用等宽字体（`--mono`），并将模型数量（`.model-selector-popover-group-count`）升级为等宽数字圆角胶囊计数标。
+
+### 26.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,607 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-CuyJ0fdd.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14885/ui/`（确认加载最新产物 `main-CuyJ0fdd.js`）逐张人工审阅浅色英文（`Browser` 空态、`Choose model` 下拉、`Create a continuous goal`、`About goals`）、深色英文（`Browser`、`Choose model`、`Create a continuous goal`）及简体中文浅色（`在浏览器中打开网页`、`创建持续目标`），全部达标。
+
+### 26.3 下一步优化建议（Phase 21 真实运行态与代码差异收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 右侧栏 `Changes` 真实 Git 差异视图与 `FileEditorPane` 对比弹窗巡检**：在包含真实增删改 Git 变动的隔离工作区中实屏核验行内差异高亮、筛选工具条、文件行选择态及磁盘差异弹窗。
+3. **P1 —— 侧边栏工作区管理弹窗、对话搜索（`ConversationSearchDialog`）与 `LogViewer` 日志抽屉实屏巡检**：逐一走查工作区项目设置弹窗、全文对话搜索高亮结果与系统日志筛选抽屉的排版密度和空态一致性。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 
