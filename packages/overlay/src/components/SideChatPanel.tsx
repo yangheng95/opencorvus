@@ -750,7 +750,7 @@ export function SideChatPanel(props: {
                 <Button
                   type="submit"
                   variant="solid"
-                  tone="neutral"
+                  tone="accent"
                   size="icon"
                   disabled={fileEditorReserved() || !connected() || !composerDraftText(key()).trim()}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}

@@ -103,7 +103,7 @@ export function ProjectMemoryBanner() {
             </Show>
           </div>
           <Button
-            type="button" variant="solid" size="sm" tone="neutral"
+            type="button" variant="solid" size="sm" tone="accent"
             aria-disabled={!!busyAction() || undefined}
             aria-busy={busyAction() === "organize" || undefined}
             onClick={() => void run(current, "organize")}

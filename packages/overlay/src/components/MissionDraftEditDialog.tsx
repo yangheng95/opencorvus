@@ -213,7 +213,7 @@ export function MissionDraftEditDialog(props: {
             form="missionDraftEditForm"
             variant="solid"
             size="md"
-            tone="neutral"
+            tone="accent"
             disabled={saveDisabled()}
           >
             {saving() ? t("common.saving") : t("mission_board.edit.save")}

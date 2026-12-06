@@ -1523,7 +1523,7 @@ export function FileEditorPane(props: {
                 {t("file_editor.compare_adopt_disk")}
               </Button>
             </Show>
-            <Button type="button" variant="solid" size="md" tone="neutral" onClick={retireComparison}>
+            <Button type="button" variant="outline" size="md" tone="neutral" onClick={retireComparison}>
               {t("common.close")}
             </Button>
           </>

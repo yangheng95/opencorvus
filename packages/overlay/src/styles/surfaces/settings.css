@@ -75,7 +75,17 @@
   padding-bottom: var(--ui-gap-lg);
 }
 
-.permission-records-toolbar,
+.permission-records-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+}
+
 .permission-history-heading {
   display: flex;
   align-items: center;
@@ -85,8 +95,11 @@
 
 .permission-project {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
 }
 

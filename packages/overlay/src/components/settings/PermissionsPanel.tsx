@@ -14,7 +14,7 @@ import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
 import { Feedback } from "../ui/Feedback"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
-import { SettingsGroup, SettingsRow } from "./layout"
+import { SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
 
 // The requested row owns identity; subsequent ledger rows are nullable deltas.
 type PermissionLedgerEvent = {
@@ -371,7 +371,7 @@ export function PermissionsSettingsGroup() {
               </span>
               <Button
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 tone="neutral"
                 disabled={!recordsScope()}
                 aria-disabled={recordsBusy() || undefined}
@@ -449,7 +449,7 @@ export function PermissionsSettingsGroup() {
                 <span>{t("permissions.operation_count", { count: operations().length })}</span>
               </div>
               <p class="permission-record-hint">{t("permissions.recent_history_desc")}</p>
-              <Show when={operations().length} fallback={<Feedback>{t("permissions.no_history")}</Feedback>}>
+              <Show when={operations().length} fallback={<SettingsEmpty>{t("permissions.no_history")}</SettingsEmpty>}>
                 <For each={operations().slice(0, visibleCount())}>
                   {(operation) => {
                     const status = () => operationStatus(operation.events)

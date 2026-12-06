@@ -736,6 +736,39 @@
 3. **P1 —— `Skill Market` 在线搜索结果列表与技能详情弹窗实屏审查**：审查 `Skill Library` 上半区 `skills.sh` 搜索结果与详情预览，将其卡片与能力指标拉齐至 `Squad Market` 工作室标准。
 4. **P2 —— `Channel` 具体通道配置编辑抽屉实屏巡检**：点开具体通道（如 Slack / Feishu / DingTalk）的 `Edit` 配置抽屉，检查表单字段分组、凭证输入与测试连接反馈的视觉一致性。
 
+---
+
+## 二十二、Phase 16 持续优化实施记录与下一步建议
+
+### 22.1 本轮 Phase 16 落地内容
+
+1. **全仓清零最后 5 处旧版 `variant="solid" tone="neutral"` 黑块按钮**：
+   - 全仓检索 `packages/overlay/src/components/**` 定位剩余 5 处旧式黑色实心按钮并逐一按语义统一：
+     - `MissionDraftEditDialog.tsx`（`Save draft / 保存草稿`）→ 升级为钴蓝 `tone="accent"`；
+     - `ScheduledAutomationsPanel.tsx`（空态欢迎区 `New automation`）→ 升级为钴蓝 `tone="accent"`；
+     - `SideChatPanel.tsx`（侧边对话发送箭头按钮）→ 升级为钴蓝 `tone="accent"`，与主对话发送按钮视觉一致；
+     - `ProjectMemoryBanner.tsx`（项目记忆整理主操作按钮）→ 升级为钴蓝 `tone="accent"`；
+     - `FileEditorPane.tsx`（磁盘对比弹窗 `Close` 关闭按钮）→ 调整为次级线框 `variant="outline" tone="neutral"`，不再与相邻强调操作争夺主视觉焦点。
+   - 至此全 `packages/overlay/src/components/` 树已实现 0 处旧版黑块实心主按钮残留。
+2. **`Edit Mission request` 草稿编辑弹窗精修**（`MissionDraftEditDialog.tsx`、`mission-board.css`）：
+   - 将顶部 `.mission-draft-edit__context`（任务标题、工作区路径与说明）封装为圆角内嵌工作室信息卡（`--surface-inset` + 极细边线），并将目录路径升级为单行截断等宽字体（`--mono` + `title` 悬停展示完整路径）。
+3. **`General -> Permissions -> Approvals & history` 权限记录页精修**（`PermissionsPanel.tsx`、`settings.css`）：
+   - 将项目路径工具条 `.permission-records-toolbar` 升级为圆角内嵌等宽路径条，并将 `Refresh / 刷新` 按钮由裸文字 ghost 升级为清晰 `outline` 按钮。
+   - 将无操作记录时的左侧粗竖条 `<Feedback>` 替换为居中的 `<SettingsEmpty>` 工作室空态。
+4. **`Channel` 通道编辑弹窗巡检**：实屏核验 `Slack Channel` 编辑弹窗，确认其 18px 圆角白卡、钴蓝开关与钴蓝 `Save` 按钮已符合当前工作室标准，无需冗余改动。
+
+### 22.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,511 条引用、277 个全局 Token）、`check:i18n`（3,623 个顶层 key 对齐）、`typecheck`、`build`（`main-BduSyUQ2.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（6 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14881/ui/`（确认加载 `main-BduSyUQ2.js`）逐张人工审阅浅/深色与中/英文 `Edit Mission request / 编辑多步任务请求` 弹窗及 `Approvals & history / 批准与操作记录` 展开视图，钴蓝主按钮、单行截断等宽路径条、居中空态与中英文排版全部达标。
+
+### 22.3 下一步优化建议（Phase 17 真实流式运行态与高级工作区路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式场景下的最终体验闭环。
+2. **P1 —— `Skill Market` 在线搜索结果列表与技能详情弹窗实屏审查**：在联网或可控测试数据下审查 `Skill Library` 上半区 `skills.sh` 搜索结果与详情预览，将其卡片与能力指标拉齐至 `Squad Market` 工作室标准。
+3. **P1 —— 右侧栏 `Side Chat`、`Deliverables` 与 `Screenshots` 真实内容态视觉巡检**：审查右侧工作区抽屉在挂载真实文件编辑、差异对比（Diff）、截图预览与侧边对话气泡时的空间分配、分割线与紧凑响应节奏。
+4. **P2 —— 桌面端高缩放与多主题全量回归巡检**：在 `Compact / Standard / Comfortable` 三档显示缩放与 7 套官方主题间进行一轮完整端到端视觉回归，确保字体梯级、按钮圆角与对比度在所有组合下零退化。
+
 
 
 
