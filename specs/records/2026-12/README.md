@@ -291,3 +291,5 @@
 - [交互图表切换工作后的阅读连续性调查](2026-12-06-chart-reading-return.md)
 
 - [原生PNG生成与浏览器下载边界调查](2026-12-06-png-export-boundary.md)
+
+- [图表图片文件名与实际展开交接调查](2026-12-06-chart-image-filenames.md)

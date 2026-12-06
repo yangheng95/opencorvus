@@ -7432,6 +7432,11 @@ current scenegraph, selection, scale and theme through the browser download
 boundary, without serializing the image into a data URL. SVG retains the native
 image URL implementation. A failed Canvas encoding rejects with EncodingError;
 the native save action owns the generated URL's download and release lifecycle.
+Chart and each Dashboard view supply their authored title through the shared
+artifact filename sanitizer as Embed's default downloadFileName. The native
+save action appends its selected PNG/SVG extension; explicitly authored Embed
+options retain their native precedence. This replaces the generic visualization
+base without changing authored titles or translating file identity.
 Dashboard publication guidance also gives categorical color encodings the same
 ordered explicit domain from the full inline data across views, so filtering
 keeps each category's palette identity. Long-text record verification uses a

@@ -2628,3 +2628,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [图表跨工作选择恢复真实页面证据](2026-12-06-chart-reading-return/README.md)
 
 - [原生PNG下载边界修复真实页面证据](2026-12-06-png-export-boundary/README.md)
+
+- [图表图片标题命名与可见控件交接证据](2026-12-06-chart-image-filenames/README.md)
