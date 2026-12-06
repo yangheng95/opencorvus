@@ -217,7 +217,7 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
           aria-label={submitLabel()}
           disabled={actionsDisabled()}
         >
-          <Icon name="search" />
+          <Icon name="nav-forward" size="compact" />
         </Button>
       </Show>
     </TextField.Root>

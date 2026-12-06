@@ -397,9 +397,12 @@ export default function MissionSkillPanel() {
 
       <SettingsGroup
         title={!detailOpen() ? t("mission_skill.catalog_title") : undefined}
+        contentInset={!detailOpen()}
         actions={
           !detailOpen() && scopedCatalog() ? (
-            <Badge tone="muted">{t("mission_skill.count", { count: filteredSkills().length })}</Badge>
+            <Badge tone={filteredSkills().length > 0 ? "accent" : "muted"}>
+              {t("mission_skill.count", { count: filteredSkills().length })}
+            </Badge>
           ) : undefined
         }
       >
@@ -521,7 +524,7 @@ export default function MissionSkillPanel() {
                     <h3 ref={detailHeading} tabIndex={-1}>{name()}</h3>
                   </div>
                   <Show when={selectedSkill()}>
-                    {(skill) => <Badge tone="muted">{sourceLabel(skill().source)}</Badge>}
+                    {(skill) => <Badge tone="accent">{sourceLabel(skill().source)}</Badge>}
                   </Show>
                 </header>
                 <Show

@@ -453,15 +453,19 @@ button.s-row:focus-visible {
   flex-wrap: wrap;
 }
 
+.mission-skill-filter {
+  border-radius: var(--oc-radius-pill);
+}
+
 .mission-skill-filter[data-selected="true"] {
-  color: var(--text-strong);
-  background: var(--ui-list-selected-bg);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
 
 .mission-skill-catalog-surface {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-2xl);
+  gap: var(--ui-gap-lg);
   padding: 0;
   background: transparent;
 }
@@ -483,7 +487,8 @@ button.s-row:focus-visible {
 }
 
 .mission-skill-item {
-  padding-inline: 0;
+  padding: var(--ui-gap-md) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   scroll-margin-block: var(--ui-gap-xs);
 }
 
@@ -492,7 +497,12 @@ button.mission-skill-item:focus-visible {
 }
 
 .mission-skill-item .s-row-leading {
+  width: calc(28px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
   margin-top: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-2);
+  color: var(--text-soft);
 }
 
 .mission-skill-item .s-row-desc {
@@ -507,7 +517,11 @@ button.mission-skill-item:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-lg);
-  padding: 0;
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .mission-skill-detail-head {
@@ -527,8 +541,8 @@ button.mission-skill-item:focus-visible {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
-  letter-spacing: var(--ui-letter-spacing-normal);
-  text-transform: none;
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .mission-skill-detail-head h3 {
@@ -3389,6 +3403,15 @@ button.release-notes-row:focus-visible {
   margin: var(--ui-gap-xs) 0 var(--ui-gap-lg) 0;
   font-size: var(--ui-font-caption);
   color: var(--text-muted);
+}
+
+.conversation-capability-panel > .s-group > .s-group-body {
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: var(--ui-gap-lg);
 }
 
 .conversation-capability-scope {

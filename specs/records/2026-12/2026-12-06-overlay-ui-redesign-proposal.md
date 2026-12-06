@@ -516,6 +516,34 @@
 3. **P1 —— `Memory & Context` 搜索栏双放大镜去重与 `Chat / Work / Mission Skills` 细节走查**：检查 `MemoryPanel` 内部搜索框左右重复搜索图标的布局细节，并完成 `Chat`、`Work`、`Mission Skills` 三个产品配置页的浅深色双语实屏复核，确保零遗漏。
 4. **P2 —— 多主题长尾调色复核（`Ivory` / `Sage` / `Mist Blue` / `VS Code Dark` / `Graphite Violet`）**：针对 5 套衍生主题在 Home、Usage 柱状图、Release Notes 卡片与 Providers 网格下的对比度与 accent 协调度做一次集中视觉巡检。
 
+---
+
+## 十四、Phase 8 持续优化实施记录与下一步建议
+
+### 14.1 本轮 Phase 8 落地内容
+
+1. **修复 `SearchField` 双放大镜重复渲染问题**：
+   - `packages/overlay/src/components/ui/SearchField.tsx`：当传入 `onSubmit` 回调时（应用于 `Memory & Context` 笔记搜索与 `TerminalArtifact` 终端搜索），将右侧提交按钮图标由重复的 `search` 替换为清晰的 `nav-forward`（右向提交箭头），在保持全部无障碍属性与键盘交互契约的同时消除左右双放大镜视觉瑕疵。
+2. **`Chat`、`Work` 与 `Mission Skills` 产品配置页视觉纠偏与统一**：
+   - `packages/overlay/src/styles/surfaces/settings.css`：取消 `ConversationCapabilityPanel`（`Chat` / `Work`）外层引导分组误套的卡片边框与阴影，避免打开项目后内部 `Skills` / `MCP` 卡片产生双层嵌套边框，同时让无项目时的提示横幅清爽落盘。
+   - `packages/overlay/src/components/settings/MissionSkillPanel.tsx` & `settings.css`：为 `Mission Skills` 目录分组补齐 `contentInset` 上下呼吸内边距；将筛选标签升级为圆角胶囊与 Cobalt 选态，为列表行补齐 `28px` 圆角图标底盒与柔和悬停圆角；有可用技能时计数与详情来源徽章统一升级为 Cobalt 主色（`tone="accent"`），详情页升级为 Studio Editorial Card 与大写宽字距眉标。
+3. **5 套衍生主题全场景实机视觉巡检（`Ivory` / `Sage` / `Mist Blue` / `VS Code Dark` / `Graphite Violet`）**：
+   - 逐一实屏核验 5 套衍生主题的首页画布、折纸乌鸦徽标与 Usage 仪表盘热力图色阶，确认全部 7 套主题（含 `Light` / `Dark`）表面层级、阴影柔和度与主题专属强调色完全协调。
+
+### 14.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（10,216 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（2 套语言、3,607 个顶层 key 完整对齐）
+- `bun run --cwd packages/overlay typecheck`、`build`（Vite `main-BYIbIix-.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/`（Node.js Playwright + Chrome）完成 18 张桌面端实屏截图目视复核，覆盖 `Memory & Context` 搜索栏修复、`Chat / Work / Mission Skills` 浅深色双语页面，以及全部 5 套衍生主题首页与 Usage 仪表盘，控制台 0 报错。
+
+### 14.3 下一步优化建议（Phase 9 深度运行态与全栈联动路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏走查**：在真实已连接工作区下驱动含多轮 Markdown 报告、代码块、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道 Mission 卡片的完整会话，逐像素打磨流式输出动效与内容密度。
+2. **P1 —— Squad Market 免项目范围只读目录接口（前后端联动）**：在后端开放全局只读随附目录读取能力，使用户未打开项目时进入 `Squad Market` 即可直接预览应用内 2 列精选专家团画廊卡片，彻底消除空态等待。
+3. **P1 —— 右侧 Dock 面板工具栏与文件树 / 变更视图精修**：将右侧停靠栏内的 `Files`（文件浏览器）、`Changes`（变更差异）、`Deliverables`（交付物）顶部工具栏与空状态拉齐至统一工作室质感，强化左右双栏协调感。
+4. **P2 —— 键盘快捷键速查表与微交互体验打磨**：在 `About` 或 Command Palette 中提供结构化分组的快捷键视觉卡片，并优化多标签切换与抽屉展开的阻尼节奏。
+
 
 
 
