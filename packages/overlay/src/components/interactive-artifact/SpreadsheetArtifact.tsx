@@ -7,15 +7,30 @@ import { mountUniverSpreadsheet } from "./univer-spreadsheet-adapter"
 import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { artifactSpreadsheetSnapshot, setArtifactSpreadsheetSnapshot } from "../../store/conversation-ui"
+import { reportError } from "../../services/diagnostics"
 
 type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "spreadsheet@1" }>
 
 export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   let stopThemeObserver: (() => void) | undefined
+  let stopHistoryObserver: (() => void) | undefined
   let draftOwner: { id: string; authority: ApiAuthority } | undefined
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
   const [error, setError] = createSignal(false)
+  const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
+
+  async function runHistory(action: () => Promise<boolean>) {
+    try {
+      await action()
+    } catch (error) {
+      reportError({
+        id: "spreadsheet-history",
+        title: t("artifact.actions.failed"),
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
 
   onMount(() => {
     if (!host) return
@@ -30,6 +45,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       )
       if (props.payload.editable) draftOwner = owner
       setRuntime(mounted)
+      stopHistoryObserver = mounted.observeHistory(setHistory)
       stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
       createEffect(() => mounted.setLocale(getLocale()))
     } catch {
@@ -39,6 +55,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
 
   onCleanup(() => {
     stopThemeObserver?.()
+    stopHistoryObserver?.()
     const mounted = runtime()
     if (!mounted) return
     try {
@@ -61,9 +78,31 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       headerActions={
         <Show when={runtime()}>
           {(mounted) => (
-            <Button variant="ghost" size="sm" tone="neutral" onClick={() => mounted().fitColumns()}>
-              {t("artifact.spreadsheet.fit_columns")}
-            </Button>
+            <>
+              <Show when={props.payload.editable}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  disabled={history().undos === 0}
+                  onClick={() => void runHistory(() => mounted().undo())}
+                >
+                  {t("artifact.spreadsheet.undo")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  disabled={history().redos === 0}
+                  onClick={() => void runHistory(() => mounted().redo())}
+                >
+                  {t("artifact.spreadsheet.redo")}
+                </Button>
+              </Show>
+              <Button variant="ghost" size="sm" tone="neutral" onClick={() => mounted().fitColumns()}>
+                {t("artifact.spreadsheet.fit_columns")}
+              </Button>
+            </>
           )}
         </Show>
       }

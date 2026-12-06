@@ -1,4 +1,4 @@
-import { BooleanNumber, CellValueType, HorizontalAlign, LocaleType, ThemeService, mergeLocales } from "@univerjs/core"
+import { BooleanNumber, CellValueType, HorizontalAlign, IUndoRedoService, LocaleType, ThemeService, mergeLocales } from "@univerjs/core"
 import { UniverSheetsCorePreset } from "@univerjs/preset-sheets-core"
 import enUS from "@univerjs/preset-sheets-core/locales/en-US"
 import zhCN from "@univerjs/preset-sheets-core/locales/zh-CN"
@@ -115,9 +115,16 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const workbook = univerAPI.createWorkbook(data)
   if (!payload.editable) void workbook.getWorkbookPermission().setReadOnly()
   const themeService = univer.__getInjector().get(ThemeService)
+  const undoRedoService = univer.__getInjector().get(IUndoRedoService)
   host.dataset.ready = "true"
   return {
     dispose: () => univer.dispose(),
+    undo: () => univerAPI.undo(),
+    redo: () => univerAPI.redo(),
+    observeHistory: (onChange) => {
+      const subscription = undoRedoService.undoRedoStatus$.subscribe(onChange)
+      return () => subscription.unsubscribe()
+    },
     snapshot: () => JSON.stringify(workbook.save()),
     setDarkMode: (enabled) => themeService.setDarkMode(enabled),
     setLocale: (language) => univerAPI.setLocale(spreadsheetLocale(language)),

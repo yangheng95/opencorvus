@@ -2630,3 +2630,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [原生PNG下载边界修复真实页面证据](2026-12-06-png-export-boundary/README.md)
 
 - [图表图片标题命名与可见控件交接证据](2026-12-06-chart-image-filenames/README.md)
+
+- [电子表格撤销重做与真实值导出证据](2026-12-06-spreadsheet-error-recovery/README.md)

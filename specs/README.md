@@ -5639,3 +5639,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [原生PNG生成与浏览器下载边界调查](records/2026-12/2026-12-06-png-export-boundary.md)
 
 - [图表图片文件名与实际展开交接调查](records/2026-12/2026-12-06-chart-image-filenames.md)
+
+- [电子表格可见撤销重做与真实装箱任务](records/2026-12/2026-12-06-spreadsheet-error-recovery.md)

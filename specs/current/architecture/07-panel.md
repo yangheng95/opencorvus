@@ -6605,6 +6605,11 @@ mounted Univer instance, the reader retains its complete public `save()` data
 as JSON; its next mount creates a workbook from those values, formulas, formats
 and sheet definitions. Active editing remains in Univer; this is memory-only
 retirement state, released on eviction or page reload.
+Editable Spreadsheet readers expose localized Undo and Redo buttons in the
+existing artifact header. They invoke the mounted Univer Facade commands;
+disabled states project its native `IUndoRedoService.undoRedoStatus$`, and the
+reader unsubscribes before disposing that instance. The native instance owns
+the command history, while retired snapshots retain workbook data only.
 Mounted workbook CSV serialization reads
 the native `save()` snapshot through one `artifact-spreadsheet-export` service.
 Univer's public `getOriginCellValue` decodes rich text, removing its document
