@@ -1522,6 +1522,30 @@
 3. **P1 —— 离线态品牌图标内联兜底优化**：本次离线复核中观察到断线后再切换到欢迎页时，外链品牌图标 SVG 若未提前缓存会呈现浏览器破图占位；可考虑将欢迎页品牌图标内联为本地组件/SVG，确保断线离线态同样保持精致呈现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十一、Phase 45 离线态内联品牌图标单一事实源重构与会话辅助动作收口记录
+
+### 51.1 本轮 Phase 45 根因定位与落地内容
+
+1. **根治离线/断线态品牌图标破图缺陷并消除 5 处重复实现**（新增 `BrandLogo.tsx`，同步重构 `ConfigDialogHost.tsx`、`Conversation.tsx`、`SidebarVersionLabel.tsx`、`TitlebarBrand.tsx`、`UsagePanel.tsx`）：
+   - **根因定位**：`opencorvus-logo-light.svg` 与 `opencorvus-logo-dark.svg` 体积均为 6,426 字节，超过 Vite 默认 4,096 字节的 `assetsInlineLimit`，导致构建产物将其拆分为外部 HTTP 静态文件；当后端离线断线后页面挂载欢迎页、关于页或切换主题时，未缓存的外部 SVG 请求失败并直接渲染浏览器破图图标。同时该双主题 `<img>` 组合在全仓 5 个组件中重复粘贴。
+   - **根治方案**：抽离单一公共组件 `packages/overlay/src/components/BrandLogo.tsx`，使用 Vite `?inline` 数据 URI（Data Uniform Resource Identifier）内联双主题 SVG（总增量仅 3.8 kB gzip），并全量替换全部 5 处重复标签。断线离线态与任意主题切换均实现零网络依赖、零破图瞬时渲染。
+2. **会话加载重试、来源引用与交付摘要次要动作按钮统一**（`App.tsx`、`SourceParts.tsx`、`ConversationArtifactSummary.tsx`）：
+   - 将会话读取/恢复失败反馈条中的 `Retry / 重试`（`.conversation-read-retry`）、消息来源引用的单条复制图标 / 收起全部来源 / 复制全部路径共 3 处按钮以及对话底部文件变更摘要的展开更多按钮（`.conversation-artifact-summary__disclosure`）统一由无框 `ghost` 升级为 `outline` 线框按钮。
+
+### 51.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,933 条引用、277 个全局 Token、447 个应用 TS/TSX 文件）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-DZNm-7KH.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（5 组真实离线态实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14930/ui/`（确认加载最新产物 `main-DZNm-7KH.js`）通过真实网络断线核验页面全部 6 个 `img.brand-logo` 均为 `data:image/svg+xml` 且 `naturalWidth > 0`，逐张人工审阅浅色英文欢迎页、暗色英文欢迎页、关于页、用量页及简体中文欢迎页在真实断线态下的渲染效果，全部达标且隔离进程已清理。
+
+### 51.3 下一步优化建议（Phase 46 真实流式运行态与原生桌面终验路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+3. **P1 —— 离线态设置页 `Usage / About` 异步加载失败提示视觉精修**：本次离线实屏截图（`03-offline-about-light.png` / `04-offline-usage-light.png`）可见断线时“无法显示此设置页”错误提示条中的 `Retry` 按钮与 `Details >` 折叠细节，可进一步核验暗色与中文下的错误卡片间距与对比度。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

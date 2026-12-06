@@ -172,7 +172,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
         <Show when={remaining() > 0}>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="mini"
             tone="neutral"
             class="conversation-artifact-summary__disclosure"

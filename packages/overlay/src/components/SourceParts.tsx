@@ -547,7 +547,7 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
           <Button
             type="button"
             class="msg-source-copy"
-            variant="ghost"
+            variant="outline"
             size="icon"
             tone="neutral"
             title={clipboard.label()}
@@ -670,7 +670,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
             <div class="msg-sources__actions">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="mini"
                 tone="neutral"
                 onClick={(event) => {
@@ -686,7 +686,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
               <Show when={locations().length > 1}>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="mini"
                   tone="neutral"
                   aria-disabled={clipboard.pending() || undefined}

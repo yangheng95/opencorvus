@@ -20,8 +20,7 @@ import { SegmentedControl } from "../ui/SegmentedControl"
 import { Tooltip } from "../ui/Tooltip"
 import { createTooltipInputPriority } from "../ui/createTooltipInputPriority"
 import { SettingsPanel } from "./layout"
-import brandLogoDarkUrl from "../../opencorvus-logo-dark.svg"
-import brandLogoLightUrl from "../../opencorvus-logo-light.svg"
+import { BrandLogo } from "../BrandLogo"
 
 const PERCENT_FRACTION_DIGITS = 1
 const PERCENT_DISPLAY_STEP = 10 ** -PERCENT_FRACTION_DIGITS
@@ -588,8 +587,7 @@ export default function UsagePanel() {
       <section class="usage-hero">
         <div class="usage-hero__copy">
           <span class="usage-profile-mark" aria-hidden="true">
-            <img class="brand-logo brand-logo--light" src={brandLogoLightUrl} alt="" />
-            <img class="brand-logo brand-logo--dark" src={brandLogoDarkUrl} alt="" />
+            <BrandLogo />
           </span>
           <h2>OpenCorvus</h2>
           <p title={t("usage.description")}>{t("usage.profile_scope")}</p>

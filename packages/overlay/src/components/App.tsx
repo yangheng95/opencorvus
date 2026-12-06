@@ -891,7 +891,7 @@ export function App(props: AppProps) {
                                         failure().kind === "read" ? formatErrorDetails(props.conversationRestoreError) : "",
                                       ].filter(Boolean).join("\n\n")}
                                       actions={
-                                        <Button type="button" variant="ghost" size="sm" tone="neutral" class="conversation-read-retry"
+                                        <Button type="button" variant="outline" size="sm" tone="neutral" class="conversation-read-retry"
                                           aria-disabled={props.conversationReadRetrying || undefined}
                                           aria-busy={props.conversationReadRetrying || undefined}
                                           onClick={() => {

@@ -52,8 +52,7 @@ import { ConversationCard } from "./ConversationCard"
 import { ConversationArtifactSummary } from "./ConversationArtifactSummary"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
-import brandLogoDarkUrl from "../opencorvus-logo-dark.svg"
-import brandLogoLightUrl from "../opencorvus-logo-light.svg"
+import { BrandLogo } from "./BrandLogo"
 
 const ESTIMATED_CARD_HEIGHT = 320
 const VIRTUAL_BUFFER_PIXELS = ESTIMATED_CARD_HEIGHT * 4
@@ -1103,8 +1102,7 @@ export function Conversation(props: {
           <Portal mount={mount}>
             <div class="chat-home-prompt">
               <div class="chat-home-prompt__mark" aria-hidden="true">
-                <img class="brand-logo brand-logo--light" src={brandLogoLightUrl} alt="" />
-                <img class="brand-logo brand-logo--dark" src={brandLogoDarkUrl} alt="" />
+                <BrandLogo />
               </div>
               <h1 class="chat-home-prompt__title">
                 {homeProjectDirectory()
