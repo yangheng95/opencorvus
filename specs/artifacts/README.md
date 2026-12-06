@@ -2636,3 +2636,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [停止续聊真实盘点与下载核对证据](2026-12-06-work-stop-resume-analysis/README.md)
 
 - [工作表栏具名控件与真实键盘交互证据](2026-12-06-sheetbar-accessibility/README.md)
+
+- [原生缩放键盘、焦点与数值验收证据](2026-12-06-spreadsheet-zoom-keyboard/README.md)

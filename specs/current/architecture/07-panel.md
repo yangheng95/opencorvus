@@ -6983,6 +6983,12 @@ contracts; this does not claim every panel snapshot is locale-reactive.
 Worksheet-bar add, all-sheets and overflow-scroll buttons keep their native
 commands, permissions and keyboard behavior, with localized names and titles
 provided by those same installed locale packages.
+The native sheet zoom control exposes its existing 10–400% range and live
+percentage as a named slider. Arrow keys use the same ten-point step as its
+buttons, Home/End select the existing bounds, and the native reset button keeps
+its focus outline visible outside the thumb. Zoom names follow that same locale
+service; the existing editor-active flag disables the slider, reset, step and
+percentage controls together without changing worksheet zoom commands.
 The same native DefinedName component names its address-or-name input from the
 installed accessibility catalog and its dropdown from the existing defined-name
 label. Its original dropdown trigger is a native button, so Tab, Enter and Space

@@ -5645,3 +5645,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [通用工作中止后的自然续聊与分析交付](records/2026-12/2026-12-06-work-stop-resume-analysis.md)
 
 - [工作表栏图标的本地化可访问名称](records/2026-12/2026-12-06-sheetbar-accessibility.md)
+
+- [原生表格缩放的键盘与可访问数值](records/2026-12/2026-12-06-spreadsheet-zoom-keyboard.md)
