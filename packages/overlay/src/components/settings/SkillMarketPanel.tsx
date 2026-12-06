@@ -1342,7 +1342,7 @@ function SharedResourceManagementPanel(props: {
                   type="submit"
                   variant="solid"
                   size="md"
-                  tone="neutral"
+                  tone="accent"
                   disabled={marketLoading() || marketQuery().trim().length < 2}
                 >
                   {marketLoading() ? t("common.loading") : t("common.search")}

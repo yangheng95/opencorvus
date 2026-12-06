@@ -265,6 +265,12 @@ function UsageActivityGrid(props: { data: UsageStatistics; section: () => HTMLEl
             }}
             renderItem={(item) => {
               const interval = createMemo(() => intervalLabel(item.rawValue))
+              const barRatio = () => {
+                const max = peak()
+                const total = item.rawValue.tokens.total
+                if (max <= 0 || total <= 0) return 0
+                return Math.max(0.08, total / max)
+              }
               onCleanup(() => bucketElements.delete(item.key))
               return (
                 <Tooltip.Root
@@ -287,9 +293,14 @@ function UsageActivityGrid(props: { data: UsageStatistics; section: () => HTMLEl
                             "grid-row": String(((item.index + yearOffset()) % DAYS_PER_WEEK) + 1),
                             "grid-column": String(column(item.index)),
                           }
-                        : undefined
+                        : {
+                            "--usage-bar-ratio": String(barRatio()),
+                          }
                     }
                   >
+                    <Show when={!isYear()}>
+                      <span class="usage-activity__bar" aria-hidden="true" />
+                    </Show>
                     <span class="sr-only">{bucketText(interval(), item.rawValue.tokens.total)}</span>
                     <UsageBucketDetails tokens={item.rawValue.tokens.total} interval={interval()} />
                   </Tooltip.Trigger>
@@ -304,13 +315,15 @@ function UsageActivityGrid(props: { data: UsageStatistics; section: () => HTMLEl
           </div>
         </div>
       </div>
-      <div class="usage-activity__legend" aria-hidden="true">
-        <span>{t("usage.activity_less")}</span>
-        <For each={[0, 1, 2, 3, 4]}>
-          {(value) => <i class={`usage-activity__cell usage-activity__cell--${value}`} />}
-        </For>
-        <span>{t("usage.activity_more")}</span>
-      </div>
+      <Show when={isYear()}>
+        <div class="usage-activity__legend" aria-hidden="true">
+          <span>{t("usage.activity_less")}</span>
+          <For each={[0, 1, 2, 3, 4]}>
+            {(value) => <i class={`usage-activity__cell usage-activity__cell--${value}`} />}
+          </For>
+          <span>{t("usage.activity_more")}</span>
+        </div>
+      </Show>
     </div>
   )
 }

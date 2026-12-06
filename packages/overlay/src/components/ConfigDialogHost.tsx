@@ -62,7 +62,8 @@ import {
   PROJECT_URL,
 } from "../utils/project-links"
 import { OVERLAY_VERSION } from "../utils/version"
-import brandLogoUrl from "../opencorvus-logo-dark.svg"
+import brandLogoDarkUrl from "../opencorvus-logo-dark.svg"
+import brandLogoLightUrl from "../opencorvus-logo-light.svg"
 import { currentUIScale } from "../utils/layout-tokens"
 import { useHotkey } from "../solid/hotkey"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -575,7 +576,10 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
           <SettingsPanel class="about-panel">
             <section class="about-hero">
               <div class="about-hero__identity">
-                <img class="about-hero__mark" src={brandLogoUrl} alt="" aria-hidden="true" />
+                <div class="about-hero__mark" aria-hidden="true">
+                  <img class="brand-logo brand-logo--light" src={brandLogoLightUrl} alt="" />
+                  <img class="brand-logo brand-logo--dark" src={brandLogoDarkUrl} alt="" />
+                </div>
                 <div class="about-hero__copy">
                   <span class="about-hero__eyebrow">{t("about.product_label")}</span>
                   <strong>OpenCorvus</strong>

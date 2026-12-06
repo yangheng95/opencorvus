@@ -434,6 +434,34 @@
 3. **P1 —— Usage 按日/周柱状趋势微图**：在年度热力图之外，针对“今日 / 本周 / 本月”周期提供简洁的 Cobalt 柱状趋势条，让短期调用波峰和费用波动更直观。
 4. **P2 —— Settings 其余低频二级页（Skill Library / MCP Connections / Channel / Memory）卡片化收尾**：延续本轮已验证的“首字母圆角徽标 + 状态胶囊 + 统一 Studio Card”语言，把剩余扩展管理页全部拉齐到同一视觉水准。
 
+---
+
+## 十一、Phase 5 持续优化实施记录与下一步建议
+
+### 11.1 本轮 Phase 5 落地内容
+
+1. **Usage 短期柱状趋势图（`Today / This week / This month`）**：
+   - `packages/overlay/src/components/settings/UsagePanel.tsx` & `usage.css`：将 `Today / This week / This month` 三个短期视图从单排 18px 小方块升级为 `112px` 高等比 Cobalt 垂直柱状趋势图（保留原有 `ListboxRoot` 键盘导航、无障碍读屏与每柱精确 Tooltip，空态呈现精致 `4px` 基线柱，并仅在年度热力图展示色阶图例）。
+2. **`About` 品牌页浅色徽标对比度修复与卡片化**：
+   - `packages/overlay/src/components/ConfigDialogHost.tsx` & `settings.css`：修复此前 `About` 页仅硬编码深色模式专用 `opencorvus-logo-dark.svg` 导致浅色模式下徽标发白对比度不足的问题，统一改为深浅双主题感知折纸乌鸦徽标方框，并将页头品牌区与 3 列运行状态摘要升级为 Cobalt 渐变品牌卡与浮起 KPI 摘要卡。
+3. **其余扩展设置页（Skill Library / Channel）视觉统一**：
+   - `packages/overlay/src/components/settings/SkillMarketPanel.tsx` & `settings.css`：将技能市场主搜索按钮统一为 Cobalt 钴蓝，`Skill Library` 拖放区升级为钴蓝虚线卡片，`Channel` 指南条升级为标准 `12px` 圆角 Studio Card。
+
+### 11.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（10,136 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（3,602 个键位对齐）
+- `bun run --cwd packages/overlay typecheck`、`build`（Vite `main-BVUNxyRB.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/` 完成中英双语（`en-US` / `zh-CN`）、浅深双主题实屏截图目视复核（覆盖 `Usage` 周/月柱状趋势图、`About` 浅深色双主题徽标与卡片、`Skill Library` 与 `Channel`），控制台 0 报错。
+
+### 11.3 下一步优化建议（Phase 6 进阶体验路线）
+
+1. **P0 —— 真实运行态长对话与多泳道 Mission 看板逐屏走查**：在含真实多轮 Markdown 报告、代码高亮、多步工具调用折叠/展开、右侧交互产物预览（PDF / 表格 / 图表）与多泳道 Mission 卡片的完整运行会话中进行动态实屏审查，针对真实内容密度与流式动效做最后一公里微调。
+2. **P1 —— Squad Market 免项目范围只读目录支持**：评估在后端开放只读随附目录浏览接口，使用户在未选择项目时打开 `Squad Market` 即可直接浏览并预览全部应用内“精选专家团”画廊卡片。
+3. **P1 —— 侧栏会话列表与工作账本精细化**：为最近会话与项目分组补充更清晰的运行状态微动效、更柔和的悬停操作按钮过渡，以及长项目名/路径的优雅截断节奏。
+4. **P2 —— 自定义主题微调与阅读字号舒适度开关**：在 `Appearance` 8 主题可视化画廊下方补充“阅读字号（紧凑 / 标准 / 舒适）”快捷分段控制，满足不同显示器 DPI（Dots Per Inch，每英寸点数）与长时间阅读偏好。
+
+
 
 
 

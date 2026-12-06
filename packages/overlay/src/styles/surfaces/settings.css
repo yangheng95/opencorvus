@@ -1075,11 +1075,11 @@ button.mission-skill-item:focus-visible {
   justify-content: space-between;
   gap: var(--ui-gap-md);
   flex-wrap: wrap;
-  padding: var(--ui-card-padding-y) 0;
-  border-radius: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
   transition:
     border-color var(--ui-duration-base),
     background var(--ui-duration-base),
@@ -1170,11 +1170,14 @@ button.mission-skill-item:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--ui-gap-md);
-  padding: var(--ui-gap-md) 0;
-  border: var(--oc-border-width) solid transparent;
-  border-radius: var(--oc-radius-soft);
-  background: transparent;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border: var(--oc-border-width) dashed color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-inset));
   color: var(--text-muted);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .skill-drop-zone[data-active="true"] {
@@ -1193,7 +1196,7 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  color: var(--text-muted);
+  color: var(--accent);
 }
 
 .skill-drop-zone__copy {
@@ -1954,8 +1957,15 @@ button.release-notes-row:focus-visible {
 .about-hero {
   display: grid;
   gap: var(--ui-gap-lg);
-  padding: 0 0 var(--ui-gap-xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 7%, var(--surface)) 0%,
+    var(--surface) 64%
+  );
+  box-shadow: var(--shadow-composer);
 }
 
 .about-hero__identity {
@@ -1966,13 +1976,21 @@ button.release-notes-row:focus-visible {
 }
 
 .about-hero__mark {
-  width: calc(50px * var(--ui-scale));
-  height: calc(50px * var(--ui-scale));
+  display: grid;
+  place-items: center;
+  width: calc(52px * var(--ui-scale));
+  height: calc(52px * var(--ui-scale));
   flex: 0 0 auto;
   padding: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: var(--shadow-canvas);
+}
+
+.about-hero__mark .brand-logo {
+  width: calc(30px * var(--ui-scale));
+  height: calc(30px * var(--ui-scale));
 }
 
 .about-hero__copy {
@@ -2050,7 +2068,12 @@ button.release-notes-row:focus-visible {
 .about-runtime__summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 0 0 var(--ui-gap-xl);
+  margin-bottom: var(--ui-gap-lg);
+  padding: var(--ui-gap-sm) 0;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .about-runtime__summary > div {

@@ -430,6 +430,13 @@
   min-height: calc(18px * var(--ui-scale));
 }
 
+.usage-activity:not(.usage-activity--year) .usage-activity__grid {
+  height: calc(112px * var(--ui-scale));
+  align-items: end;
+  padding-top: var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
 .usage-activity--year .usage-activity__grid {
   grid-template-rows: repeat(7, calc(18px * var(--ui-scale)));
 }
@@ -441,6 +448,7 @@
 
 .usage-activity__cell {
   --usage-cell-fill: var(--surface-inset);
+  --usage-bar-ratio: 0;
 
   position: relative;
   display: block;
@@ -458,6 +466,31 @@
 
 .usage-activity__cell.oc-listbox-item:is(:hover, [data-selected], [data-highlighted], :focus-visible) {
   background: var(--usage-cell-fill);
+}
+
+.usage-activity:not(.usage-activity--year) .usage-activity__cell,
+.usage-activity:not(.usage-activity--year) .usage-activity__cell.oc-listbox-item {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  background: transparent;
+  border-radius: var(--oc-radius-xs) var(--oc-radius-xs) 0 0;
+}
+
+.usage-activity:not(.usage-activity--year)
+  .usage-activity__cell.oc-listbox-item:is(:hover, [data-selected], [data-highlighted], :focus-visible) {
+  background: var(--hover-wash);
+}
+
+.usage-activity__bar {
+  display: block;
+  width: 100%;
+  height: max(calc(4px * var(--ui-scale)), calc(var(--usage-bar-ratio, 0) * 100%));
+  border-radius: var(--oc-radius-xs) var(--oc-radius-xs) 0 0;
+  background: var(--usage-cell-fill);
+  transition:
+    height var(--ui-duration-base) var(--ui-timing-spring),
+    background var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .usage-panel .sr-only {
