@@ -216,10 +216,10 @@ export function ConversationSearchDialog(props: {
     </Feedback>}</Show>
     <div class="cmdk-footer conversation-search-footer">
       <div role="status" aria-live="polite">{status()}</div>
-      <Button class="conversation-search-reload" type="button" variant="ghost" size="sm" tone="neutral" aria-disabled={read().kind === "loading" || !!locating()} aria-busy={read().kind === "loading" || undefined} onClick={() => {
+      <Button class="conversation-search-reload" type="button" variant="outline" size="sm" tone="neutral" aria-disabled={read().kind === "loading" || !!locating()} aria-busy={read().kind === "loading" || undefined} onClick={() => {
         if (read().kind !== "loading" && !locating()) void load()
       }}>{t(readFailureDetails(read()) === undefined ? "common.refresh" : "common.retry")}</Button>
-      <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button>
+      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button>
     </div>
   </Dialog>
 }

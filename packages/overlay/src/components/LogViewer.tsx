@@ -520,7 +520,7 @@ export function LogViewer(props: LogViewerProps) {
           <Button type="button" id="btnLogClear" variant="ghost" size="sm" tone="danger" onClick={handleClear}>
             {t("common.clear")}
           </Button>
-          <Button type="button" id="btnCloseLog" variant="ghost" size="sm" tone="neutral" onClick={handleClose}>
+          <Button type="button" id="btnCloseLog" variant="outline" size="sm" tone="neutral" onClick={handleClose}>
             {t("common.close")}
           </Button>
         </>

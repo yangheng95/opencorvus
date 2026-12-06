@@ -118,7 +118,7 @@ export function AppDialogHost() {
               type="button"
               id="btnAppDialogCancel"
               ref={(element) => { cancelRef = element }}
-              variant="ghost"
+              variant="outline"
               size="md"
               tone="neutral"
               disabled={dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting}

@@ -873,6 +873,35 @@
 3. **P1 —— 侧边栏工作区管理弹窗、对话搜索（`ConversationSearchDialog`）与 `LogViewer` 日志抽屉实屏巡检**：逐一走查工作区项目设置弹窗、全文对话搜索高亮结果与系统日志筛选抽屉的排版密度和空态一致性。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 二十七、Phase 21 对话搜索错位修复、日志查看器与通用弹窗底栏精修记录
+
+### 27.1 本轮 Phase 21 实屏巡检与落地内容
+
+1. **修复 `ConversationSearchDialog`（`Find in conversation / 查找对话`）标题贴边错位缺陷并统一工作室底栏**（`cmdk.css`、`ConversationSearchDialog.tsx`）：
+   - **根因**：`ConversationSearchDialog` 复用了 `CommandPalette` 的 `formClass="cmdk-panel"`（`padding: 0`），但未像命令面板那样隐藏标题栏；而通用 `.dialog-form > .dialog-header` 使用了负外边距（`margin: calc(-1 * var(--dialog-form-padding-block)) calc(-1 * var(--dialog-form-padding-inline)) 0`），叠加 `padding: 0` 后将标题 `Find in conversation` 拉出至对话框左上角边界并出现视觉贴边错位。
+   - **根治**：在 `cmdk.css` 为 `.conversation-search-dialog .dialog-form.cmdk-panel > .dialog-header` 重置 `margin: 0` 并对齐输入栏与底栏的 `--ui-gap-2xl` 水平内边距及细分割线；同时将底栏升级为 `--surface-inset` 柔底，并将 `Refresh / Retry` 与 `Close` 升级为清晰的 `outline` 线框按钮。
+2. **`LogViewer` 系统日志查看器工具条与视口精修**（`LogViewer.tsx`、`settings.css`）：
+   - 将右上角 5 枚纯文字按钮中的 `Close / 关闭`（`#btnCloseLog`）升级为 `outline` 线框按钮，明确区分日常工具动作（`Refresh` / `Copy path` / `Copy`）、危险清除（`Clear`）与关闭弹窗动作。
+   - 将 `.log-viewer` 日志视口升级为 `--oc-radius-large` 圆角并加宽水平内边距（`var(--ui-gap-lg)`），提升长日志条目扫描舒适度。
+3. **`AppDialogHost` 全局确认与重命名弹窗取消按钮统一**（`AppDialogHost.tsx`）：
+   - 将 `#btnAppDialogCancel` 由无框 `ghost` 升级为 `outline` 线框按钮，使全应用通用输入/确认弹窗（如 `Rename Mission`、`Rename Chat`、删除确认等）与 `Continuous goal`、`MissionCreateDialog` 及 `Squad Market` 预览弹窗的底栏视觉语言保持 100% 一致。
+4. **侧边栏项目菜单与排序弹层巡检**：实屏核验 `PROJECTS` `+` 新建项目菜单、`...` 侧栏整理弹层与对话标题 `...` 菜单，均干净利落，无需冗余改动。
+
+### 27.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,613 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（`main-Bx3iEL7d.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14886/ui/`（确认加载最新产物 `main-Bx3iEL7d.js`）逐张人工审阅浅色英文（`Find in conversation`、`Rename Mission`、`Logs`）、深色英文（`Find in conversation`、`Logs`）与简体中文浅色（`查找对话`、`日志`），标题对齐、底栏层次与等宽视口全部达标。
+
+### 27.3 下一步优化建议（Phase 22 真实运行态与工作区差异精修路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 右侧栏 `Changes` 真实 Git 差异视图与 `FileEditorPane` 对比弹窗巡检**：在包含真实增删改 Git 变动的隔离工作区中实屏核验行内差异高亮、筛选工具条、文件行选择态及磁盘差异弹窗。
+3. **P1 —— 顶部环境信息弹层（`Environment information` / `TaskDirBar`）与工作区目录切换弹窗实屏精修**：巡检对话标题栏右侧环境与 Git 分支下拉（含目录切换、分支操作、快捷工具入口）在已加载与无 Git 仓库两种状态下的视觉层次。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 
