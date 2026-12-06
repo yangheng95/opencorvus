@@ -29,7 +29,7 @@ export function CodeEditorWrappingButton(props: { wrapping: ReturnType<typeof cr
   return (
     <Button
       type="button"
-      variant="ghost"
+      variant="outline"
       tone={props.wrapping.enabled() ? "accent" : "neutral"}
       size="mini"
       aria-pressed={props.wrapping.enabled()}

@@ -352,7 +352,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
               : languageName() || t("file_editor.plain_text")}
         </span>
         <Show when={languageStatus() === "failed"}>
-          <Button variant="ghost" tone="neutral" size="sm" onClick={() => setLanguageRetry((value) => value + 1)}>
+          <Button variant="outline" tone="neutral" size="sm" onClick={() => setLanguageRetry((value) => value + 1)}>
             {t("common.retry")}
           </Button>
         </Show>

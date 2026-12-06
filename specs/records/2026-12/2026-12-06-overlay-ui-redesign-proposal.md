@@ -1229,6 +1229,34 @@
 3. **P1 —— 右栏代码编辑器（`FileEditorPane`）、差异审查（`FileChangesView`）与多文件标签溢出走查**：在真实 Git 仓库打开多文件与多处 diff 变更，检验行内搜索、自动换行开关、多标签横向滚动与暂存/提交衔接细节。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生最小化/最大化/关闭按钮、缩放倍率（`Display Scale`）与系统通知衔接细节。
 
+---
+
+## 四十、Phase 34 代码编辑器、底栏状态条与收件箱精修记录
+
+### 40.1 本轮 Phase 34 实屏巡检与落地内容
+
+1. **右栏文件与 Markdown 编辑器（`FileEditorPane`）层级与等宽路径精修**（`FileEditorPane.tsx`、`workspace.css`）：
+   - 将顶栏 `Save / 保存` 按钮由无框 `ghost` 升级为**态感知按钮**：无未保存修改时呈现克制的 `outline` 线框按钮，与右侧 7 枚工具图标清晰分离；产生未保存修改（`dirty`）时立即切换为实心钴蓝 `solid accent`，提供明确的主写动作提示。
+   - 将 Markdown 预览工具栏中的 `Contents / 目录` 按钮（紧邻 `Source | Preview` 分段控件）及 `#fileEditorUnsavedDialog` 中的 `Keep editing / 继续编辑` 按钮由 `ghost` 统一升级为 `outline` 线框按钮。
+   - 为副标题相对路径（`.file-editor-title-path`，如 `src/badge.css`）启用等宽代码字体（`--mono`），与顶部文件名及文件树路径风格一致。
+2. **代码编辑器底栏状态条（`CodeEditor`）质感重塑**（`CodeEditorWrapping.tsx`、`CodeEditor.tsx`、`workspace.css`）：
+   - 将 `Line wrap / 自动换行` 切换按钮与语言高亮失败重试按钮由 `ghost` 升级为 `outline`，使 `Line wrap` 在浅暗双主题下呈现清晰可点击的钴蓝线框微胶囊。
+   - 为 `.file-editor-language` 底栏补充 `--surface-inset` 柔底与 `--divider-soft` 细顶线，并为右侧语言标签（`.file-editor-language-name`，如 `CSS`、`TypeScript`）启用等宽字体（`--mono`）。
+3. **侧边栏收件箱（`MailboxPanel`）计数胶囊与搜索留白精修**（`MailboxPanel.tsx`、`mailbox.css`）：
+   - 将收件箱标题旁的计数徽标（`.mailbox-panel__inbox-count`）由无框 `muted` 升级为带 `--divider-soft` 边框与 `--surface` 底色的柔和计数胶囊（`tone="neutral"`），与任务看板分组计数统一，并扩大标题与搜索栏之间的呼吸间距。
+
+### 40.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,814 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-BozP97pd.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（6 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14909/ui/`（确认加载最新产物 `main-BozP97pd.js`）打开真实 `demo-git-repo` 文件，逐张人工审阅 `README.md` Markdown 预览与 `Mailbox`（Light）、`src/badge.css` 洁净态与脏态（Light / Dark）、`Unsaved changes` 弹窗（Dark）及简体中文（`收件箱` + `自动换行` + `保存`），全部视觉达标且隔离进程已清理。
+
+### 40.3 下一步优化建议（Phase 35 真实流式运行态与细节收口路线）
+
+1. **P0 —— 接入真实模型服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物（PDF / 表格 / 图表）预览，逐屏打磨高密度真实数据的节奏与滚动体验。
+2. **P1 —— 编辑器未保存确认弹窗（`#fileEditorUnsavedDialog`）三按钮单行化 + `Review / FileChangesView` 真实多文件 diff 走查**：实屏核验中观察到窄幅 `#fileEditorUnsavedDialog` 三按钮会折成两行；可在下一轮适当放宽弹窗宽度实现单行排布，并结合真实 Git 多文件修改复核 `Review` 差异视图、暂存与提交按钮状态。
+3. **P1 —— `Memory & Context`、`Archive` 与 `Mailbox` 非空填充态走查**：在存在真实记忆条目、归档项目与多条收件箱通知时检验搜索过滤、展开详情与二次确认交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 

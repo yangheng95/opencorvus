@@ -573,7 +573,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
             <span>{t("mailbox.title")}</span>
             <Show when={activeCountText()}>
               {(count) => (
-                <Badge class="mailbox-panel__inbox-count" tone="muted" size="md">
+                <Badge class="mailbox-panel__inbox-count" tone="neutral" size="sm">
                   {count()}
                 </Badge>
               )}

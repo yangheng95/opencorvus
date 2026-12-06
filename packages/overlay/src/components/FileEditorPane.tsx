@@ -1100,7 +1100,7 @@ export function FileEditorPane(props: {
               fallback={
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant={dirty() ? "solid" : "outline"}
                   size="sm"
                   tone={dirty() ? "accent" : "neutral"}
                   data-ui="file-editor-save"
@@ -1230,7 +1230,7 @@ export function FileEditorPane(props: {
               onChange={switchTextView}
             />
             <Show when={previewVisible()}>
-              <Button ref={markdownOutlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
+              <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone="neutral"
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
                 aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
                 onClick={() => setMarkdownOutlineOpen(!markdownOutlineOpen())}>
@@ -1436,7 +1436,7 @@ export function FileEditorPane(props: {
           <>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="md"
               tone="neutral"
               data-ui="file-editor-leave-cancel"
