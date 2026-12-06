@@ -5655,3 +5655,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [作者标签与真实路径的导出文件名](records/2026-12/2026-12-06-authored-label-filenames.md)
 
 - [合成模块依赖影响的真实任务调查](records/2026-12/2026-12-06-dependency-impact.md)
+
+- [网络图所选对象的居中阅读](records/2026-12/2026-12-06-network-selection-center.md)

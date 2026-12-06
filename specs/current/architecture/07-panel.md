@@ -6838,6 +6838,12 @@ The stable, localized Clear selection toolbar button delegates to Cytoscape's
 current selected collection and native `unselect` operation. Its existing events
 update the same node/edge detail projection; clearing an empty selection is idempotent,
 and clearing details leaves keyboard focus on the same toolbar button.
+The localized Center selection action pans to the native selected node/edge
+collection at its current zoom. It is enabled by the same selection projection
+as the details and delegates to native `center`, keeping that selection and
+query. Centering enters the existing manual camera mode, so resize and reader
+return retain the resulting native viewport. Distributed selections are centered
+as a collection; the current zoom determines how much of that collection is visible.
 
 Terminal transcript search uses one native SearchAddon: Enter and the next-match
 button invoke the same forward navigation, while input edits retain incremental

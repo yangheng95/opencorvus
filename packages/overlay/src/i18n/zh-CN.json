@@ -3359,6 +3359,7 @@
   "artifact.network.previous_node": "上一个节点",
   "artifact.network.next_node": "下一个节点",
   "artifact.network.fit": "适应画布",
+  "artifact.network.center_selection": "居中所选",
   "artifact.network.clear_selection": "清除选择",
   "artifact.network.matches": "匹配 {{count}} / {{total}} 个节点",
   "artifact.network.no_match": "没有匹配的节点（共 {{total}} 个）",

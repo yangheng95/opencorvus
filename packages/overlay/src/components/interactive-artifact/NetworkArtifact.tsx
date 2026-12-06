@@ -264,6 +264,22 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           variant="ghost"
           size="sm"
           tone="neutral"
+          disabled={selectedNodes().length + selectedEdges().length === 0}
+          onClick={() => {
+            if (!graph) return
+            const selected = graph.elements(":selected")
+            if (!selected.length) return
+            graph.stop()
+            fittingScope = undefined
+            graph.center(selected)
+          }}
+        >
+          {t("artifact.network.center_selection")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          tone="neutral"
           onClick={() => graph?.elements(":selected").unselect()}
         >
           {t("artifact.network.clear_selection")}
