@@ -1201,6 +1201,34 @@
 3. **P1 —— 侧边栏收件箱（`Mailbox`）与权限审计历史（`PermissionsPanel`）非空高密度走查**：在多条专家团通知消息与历史审批规则状态下检验未读徽标、筛选器、详情抽屉与撤销交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 桌面壳中实测顶部窗口拖拽区、原生最小化/最大化/关闭按钮、缩放倍率（`Display Scale`）与系统通知衔接细节。
 
+---
+
+## 三十九、Phase 33 通道配置、更新日志详情与任务列表双层框精修记录
+
+### 39.1 本轮 Phase 33 实屏巡检与落地内容
+
+1. **设置页 `Channel / 通道` 对齐与等宽技术输入精修**（`ChannelsPanel.tsx`、`settings.css`）：
+   - **修复外部访问 `Save / 保存` 按钮悬浮偏高问题**：`.channel-public-url-group .extension-head` 改为 `align-items: flex-end`（校验错误态时自动保持居中），使 `Save / 保存` 按钮与左侧 `Public Base URL / 公网基地址` 输入框底边像素级齐平。
+   - **技术端点与密钥字段等宽化**：为公网 URL 输入框（`.channel-public-url-field .oc-text-field__input`）及通道编辑弹窗中的密钥输入框（`.channel-credential-field .oc-text-field__input`，如 `Slack Bot Token` / `App Token` / `Signing Secret`）统一启用 `--mono` + `--ui-font-code`。
+   - **按钮层级收口**：将通道列表中每行的 `Docs / 文档` 按钮、编辑弹窗顶部的教程卡片 `Docs` 按钮及底栏 `Cancel / 取消` 按钮由 `ghost` 统一升级为 `outline` 线框按钮，与 `Edit / 编辑` 及 `Save / 保存` 形成平衡清晰的操作区。
+2. **设置页 `Release notes / 更新日志` 详情页对称化与等宽版本号统一**（`ReleaseNotesPanel.tsx`、`settings.css`）：
+   - 将详情顶栏左侧 `← All versions / 全部版本` 与底部 GitHub 源链接按钮由 `ghost` 升级为 `outline` 线框按钮，与右侧 `Read on website` 形成完全对称的工具栏。
+   - 为 `.release-notes-heading h2` 补充 `font-family: var(--mono); font-variant-numeric: tabular-nums;`，使详情卡片版本号（如 `v0.1.61`）与版本列表及关于页 Hero 版本胶囊字体完全统一。
+3. **消除多步任务 `Missions` 列表模式双层灰框**（`mission-board.css`）：
+   - 在 `.mission-board[data-layout="list"]` 下清除 `.mission-board-lane__cards` 沿用看板泳道的 `padding`、`border`、`border-radius` 与 `--surface-inset` 背景，并取消 `.mission-board-lane__header` 水平内边距，使分组标题与下方任务卡片左边缘齐平、单卡直接落于工作室主画布上，同时完整保留看板（`Board`）模式 5 列柔和泳道视觉。
+
+### 39.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,809 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-BaCqB_9_.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（10 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14907/ui/`（确认加载最新产物 `main-BaCqB_9_.js`）逐张人工审阅 `Missions` 列表（Light / Dark）与看板（Light）、`Channel / 通道`（Light / Dark / 简体中文）与 `Slack Channel` 编辑弹窗（Light / Dark）以及 `Release notes` 详情页（Light / Dark），全部视觉达标且隔离进程已清理。
+
+### 39.3 下一步优化建议（Phase 34 真实流式运行态与非空数据面收口路线）
+
+1. **P0 —— 接入真实模型服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物（PDF / 表格 / 图表）预览，逐屏打磨高密度真实数据下的阅读节奏与滚动体验。
+2. **P1 —— 侧边栏 `Memory & Context / 记忆与上下文`、`Archive / 归档` 与 `Mailbox / 收件箱` 非空填充态走查**：补齐真实记忆条目、归档会话/任务与多条收件箱通知时的搜索过滤、展开详情与危险操作二次确认视觉核验。
+3. **P1 —— 右栏代码编辑器（`FileEditorPane`）、差异审查（`FileChangesView`）与多文件标签溢出走查**：在真实 Git 仓库打开多文件与多处 diff 变更，检验行内搜索、自动换行开关、多标签横向滚动与暂存/提交衔接细节。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生最小化/最大化/关闭按钮、缩放倍率（`Display Scale`）与系统通知衔接细节。
+
 
 
 

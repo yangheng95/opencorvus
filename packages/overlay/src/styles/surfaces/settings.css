@@ -1897,6 +1897,20 @@ button.mission-skill-item:focus-visible {
   min-width: 0;
 }
 
+.channel-public-url-group .extension-head {
+  align-items: flex-end;
+}
+
+.channel-public-url-group .extension-head:has([data-invalid]) {
+  align-items: center;
+}
+
+.channel-public-url-field .oc-text-field__input,
+.channel-credential-field .oc-text-field__input {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+}
+
 .channel-public-url-group > .s-group-body {
   display: grid;
   gap: var(--ui-gap-sm);
@@ -2102,8 +2116,10 @@ button.release-notes-row:focus-visible {
 .release-notes-heading h2 {
   margin: 0;
   color: var(--text-strong);
+  font-family: var(--mono);
   font-size: var(--ui-font-emphasis);
   font-weight: var(--ui-font-weight-strong);
+  font-variant-numeric: tabular-nums;
   line-height: var(--ui-line-height-tight);
 }
 

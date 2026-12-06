@@ -611,10 +611,21 @@ body {
   gap: var(--ui-gap-xl);
 }
 
+.mission-board[data-layout="list"] .mission-board-lane__header {
+  padding-inline: 0;
+}
+
 .mission-board[data-layout="list"] .mission-board-lane,
 .mission-board[data-layout="list"] .mission-board-lane__cards {
   flex: 0 0 auto;
   overflow: visible;
+}
+
+.mission-board[data-layout="list"] .mission-board-lane__cards {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .mission-board[data-layout="list"] .mission-board-lane[data-empty="true"] {

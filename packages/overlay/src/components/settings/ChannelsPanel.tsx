@@ -610,7 +610,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                           <Show when={canOpenTutorialDocs()}>
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               tone="neutral"
                               title={t("channel.tutorial_action", { name: item.name })}
@@ -672,7 +672,7 @@ export default function ChannelsPanel(props: { directory: string }) {
               <>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="md"
                   tone="neutral"
                   onClick={closeEdit}
@@ -707,8 +707,8 @@ export default function ChannelsPanel(props: { directory: string }) {
                 <Show when={canOpenTutorialDocs()}>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="md"
+                    variant="outline"
+                    size="sm"
                     tone="neutral"
                     title={t("channel.tutorial_action", { name: entry().name })}
                     aria-label={t("channel.tutorial_action", { name: entry().name })}
@@ -744,7 +744,10 @@ export default function ChannelsPanel(props: { directory: string }) {
 
                   const inputType = field.type === "secret" ? "password" : "text"
                   return (
-                    <TextField.Root as="label">
+                    <TextField.Root
+                      as="label"
+                      class={field.type === "secret" ? "channel-credential-field" : undefined}
+                    >
                       <TextField.Label>{t(field.labelKey)}</TextField.Label>
                       {/* Catalog examples retain their identity; product hints use the current locale. */}
                       <TextField.Input

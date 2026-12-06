@@ -150,7 +150,7 @@ export default function ReleaseNotesPanel() {
         {(entry) => (
           <>
             <div class="release-notes-toolbar settings-detail-toolbar">
-              <Button variant="ghost" size="sm" tone="neutral" onClick={() => select(null)}>
+              <Button variant="outline" size="sm" tone="neutral" onClick={() => select(null)}>
                 <Icon name="nav-back" size="compact" />
                 {t("releases.history")}
               </Button>
@@ -182,7 +182,7 @@ export default function ReleaseNotesPanel() {
         )}
       </Show>
       <LinkButton
-        variant="ghost"
+        variant="outline"
         size="sm"
         tone="neutral"
         class="release-notes-source"
