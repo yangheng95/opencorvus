@@ -5627,3 +5627,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实四页演示文稿、原生图表与演讲者备注交付](records/2026-12/2026-12-06-work-pptx-delivery.md)
 
 - [演示文稿概览调整面板后的空白调查](records/2026-12/2026-12-06-presentation-overview-resize.md)
+
+- [真实合成音频制作、原生播放与原件交接调查](records/2026-12/2026-12-06-work-audio-delivery.md)

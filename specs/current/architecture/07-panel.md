@@ -890,8 +890,10 @@ An expanded Media image uses the available workspace width instead of inheriting
 the compact Markdown image's 720-by-420 limit. Images retain intrinsic dimensions
 up to that width; tall images use the existing body's vertical scroll so their
 labels can be read at width, with the original header actions still visible.
-Inline media cards keep their compact overview; audio and video use their current
-presentation contracts.
+Inline media cards keep their compact overview. An expanded Media audio player
+uses the available body width to lengthen its native seeking track. The same
+audio element owns playback, pause and position through workspace open/close
+and resizing; video retains its current presentation contract.
 
 Image preview requests the canonical `image-display` representation through a
 shared URL helper, including when message MIME is absent. FilePart, the image

@@ -2618,3 +2618,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [真实四页演示文稿与原始备注导出证据](2026-12-06-work-pptx-delivery/README.md)
 
 - [演示文稿窄面板概览与图片交互证据](2026-12-06-presentation-overview-resize/README.md)
+
+- [真实音频原件、展开播放与下载证据](2026-12-06-work-audio-delivery/README.md)

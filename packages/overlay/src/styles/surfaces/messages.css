@@ -2344,6 +2344,10 @@ button.msg-source-chip .msg-source-chip__filename {
   max-height: none;
 }
 
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-audio {
+  max-width: none;
+}
+
 .msg-artifact-media__caption {
   margin: var(--ui-gap-md) 0 0;
   color: var(--text-soft);
