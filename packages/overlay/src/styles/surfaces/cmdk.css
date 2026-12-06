@@ -408,18 +408,25 @@
 
 .cmdk-item[data-kind] .cmdk-item-project {
   flex: 1;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  display: grid;
+  gap: var(--ui-gap-3xs);
+}
+
+.cmdk-item-project-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 
 .cmdk-item-draft {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
   overflow: hidden;
-  margin-block-end: var(--ui-gap-xs);
-  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
 }
 
 .cmdk-item[data-kind] .cmdk-item-shortcut {

@@ -626,7 +626,7 @@ export function CommandPalette(props: {
                     </span>
                   )}
                 </Show>
-                {command.hint}
+                <span class="cmdk-item-project-path" title={command.hint}>{command.hint}</span>
               </span>
             </Show>
             <Show when={command.currentPreference}>
