@@ -1,5 +1,5 @@
 import { batch } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, unwrap } from "solid-js/store"
 import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
@@ -8,6 +8,7 @@ import type { CodeEditorSearchQuery } from "../services/code-editor-search"
 import type { CodeEditorReadingPosition } from "../services/code-editor-reading"
 import type { PaddingOptions } from "maplibre-gl"
 import type { Position } from "cytoscape"
+import type { VegaReadingPosition } from "../services/artifact-vega-state"
 
 export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
 export type ToolPayloadDisplayState = {
@@ -88,6 +89,7 @@ const [store, setStore] = createStore({
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
+  artifactVegaPositions: {} as Record<string, VegaReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
 })
@@ -149,6 +151,16 @@ export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority)
 export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactSpreadsheetDrafts", remember(key, snapshot))
+}
+
+/** Native Vega state retires with its View, scoped to the captured reader authority. */
+export function artifactVegaPosition(id: string, authority: ApiAuthority): VegaReadingPosition | undefined {
+  return unwrap(store.artifactVegaPositions[JSON.stringify([authority.revision, id])])
+}
+
+export function setArtifactVegaPosition(id: string, position: VegaReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactVegaPositions", remember(key, position))
 }
 
 /** Only retired decks are retained; the mounted Reveal instance owns navigation. */

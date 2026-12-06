@@ -7359,6 +7359,15 @@ keeping hover details in the same dialog/popover top layer as their chart.
 The shared static tooltip stylesheet uses current product theme tokens. View
 cleanup retires its own element after finalization, including late asynchronous
 embed completion; multiple Dashboard views never share a global tooltip owner.
+Chart and each Dashboard view retain their native interaction state across reader
+retirement in the existing memory-only reading store, bounded to 200 entries.
+The captured API authority and canonical artifact identity isolate readers;
+Dashboard adds its authored view ID. A ready View captures before finalization.
+A new View restores through the same native state transfer used for presentation
+rebuilds only when the authored source and actual input rows still match by value.
+New source/data keeps its authored initial intent. Native state is read unwrapped
+from the reactive store; layout and presentation remain owned by the new View.
+This does not persist chart interaction across application reloads.
 Chart and Dashboard also share one native View lifecycle. Pane/workspace size
 changes and visibility updates resize the mounted View through its public API.
 Inline Chart follows its native graphic's natural height between the existing

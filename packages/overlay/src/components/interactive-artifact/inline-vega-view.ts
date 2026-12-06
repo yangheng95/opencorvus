@@ -1,5 +1,5 @@
 import vegaEmbed, { vega, type Result } from "vega-embed"
-import { isEqual, normalize, type TopLevelSpec } from "vega-lite"
+import { normalize, type TopLevelSpec } from "vega-lite"
 import { createEffect, createUniqueId, onCleanup, onMount } from "solid-js"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactVegaLocale } from "../../services/artifact-vega-locale"
@@ -8,9 +8,11 @@ import { INLINE_VEGA_EMBED_OPTIONS } from "./vega-embed-policy"
 import { LocalizedVegaView } from "./localized-vega-view"
 import { localeTag, sanitizeLocale, t } from "../../utils/i18n"
 import { topLayerPortalMount } from "../../utils/top-layer"
+import { captureApiAuthority } from "../../services/api-state"
+import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactVegaReadingState } from "../../services/artifact-vega-state"
+import { artifactVegaPosition, setArtifactVegaPosition } from "../../store/conversation-ui"
 
 type Size = { width: number; height: number }
-type ViewState = ReturnType<Result["view"]["getState"]> & { subcontext?: ViewState[] }
 
 function artifactVegaConfig(
   theme: ArtifactVisualTheme,
@@ -71,61 +73,9 @@ function artifactVegaConfig(
   return vega.mergeConfig<Record<string, unknown>>(defaults, source)
 }
 
-function interactionChanges(state: ViewState, initial: ViewState, root = true): ViewState {
-  return {
-    ...state,
-    signals: Object.fromEntries(Object.entries(state.signals ?? {}).filter(([name, value]) => {
-      // Autosize stores fitted plot dimensions here. The new View's canvas
-      // dimensions and background belong to its current spec/container/theme,
-      // not the old snapshot.
-      if (root && (name === "width" || name === "height" || name === "background")) return false
-      const baseline = initial.signals?.[name]
-      // Replaying an unchanged empty gesture object emits a change event;
-      // its dependent pan expression may have no anchor yet. Compare shallowly
-      // so native runtime objects with cycles are never traversed.
-      return !(Object.is(value, baseline) || (
-        value && baseline && typeof value === "object" && typeof baseline === "object"
-        && ((Array.isArray(value) && Array.isArray(baseline)) || (
-          Object.getPrototypeOf(value) === Object.prototype && Object.getPrototypeOf(baseline) === Object.prototype
-        )) && isEqual(value as Record<string, unknown>, baseline as Record<string, unknown>)
-      ))
-    })),
-    subcontext: state.subcontext?.map((child, index) => {
-      const baseline = initial.subcontext?.[index]
-      return baseline ? interactionChanges(child, baseline, false) : child
-    }),
-  }
-}
-
-function interactionState(result: Result): ViewState {
-  // Restored data is not marked modified by Vega; capture all native array
-  // inputs declared by the compiled spec, excluding runtime scenegraph data.
-  const names = new Set<string>()
-  function collect(scope: Pick<Result["vgSpec"], "data" | "marks">) {
-    scope.data?.forEach(dataset => names.add(dataset.name))
-    scope.marks?.forEach(mark => {
-      if (mark.type === "group") collect(mark)
-    })
-  }
-  collect(result.vgSpec)
-  const view = result.view
-  const state: ViewState = view.getState()
-  const inputs: ViewState = view.getState({
-    data: (name, dataset) => name !== undefined && names.has(name) && Array.isArray(dataset.input.value),
-    recurse: true,
-  })
-  function merge(signals: ViewState, data: ViewState): ViewState {
-    return {
-      ...signals,
-      data: data.data,
-      subcontext: signals.subcontext?.map((child, index) => merge(child, data.subcontext![index]!)),
-    }
-  }
-  return merge(state, inputs)
-}
-
 /** One native View owns interaction; layout only updates its existing dataflow. */
 export function createInlineVegaView(input: {
+  stateKey: string
   host: () => HTMLDivElement | undefined
   observed: () => Element | undefined
   source: () => Record<string, unknown>
@@ -135,6 +85,9 @@ export function createInlineVegaView(input: {
   error: (message: string) => void
   ready?: (host: HTMLElement, ready: boolean) => void
 }) {
+  const owner = { id: input.stateKey, authority: captureApiAuthority() }
+  let position = artifactVegaPosition(owner.id, owner.authority)
+  let currentReady = false
   const tooltipID = `artifact-vega-tooltip-${createUniqueId()}`
   let tooltip: HTMLDivElement | undefined
   let tooltipOwner: Element | null | undefined
@@ -199,8 +152,11 @@ export function createInlineVegaView(input: {
       const normalized = normalize(nextSource as unknown as TopLevelSpec)
       const containerSized = "mark" in normalized || "layer" in normalized
       if (!current || repaint || source !== nextSource || data !== nextData) {
-        const state = current && source === nextSource && data === nextData ? interactionState(current) : undefined
+        const state = current && source === nextSource && data === nextData
+          ? artifactVegaInteractionState(current)
+          : artifactVegaReadingState(position, nextSource, nextData)
         repaint = false
+        currentReady = false
         current?.finalize()
         current = undefined
         input.ready?.(host, false)
@@ -230,10 +186,11 @@ export function createInlineVegaView(input: {
           return
         }
         current = next
+        position = undefined
         source = nextSource
         data = nextData
         if (state) {
-          current.view.setState(interactionChanges(state, current.view.getState()))
+          current.view.setState(artifactVegaInteractionChanges(state, current.view.getState()))
           await current.view.runAsync()
         }
       }
@@ -244,10 +201,12 @@ export function createInlineVegaView(input: {
       if (containerSized && (nextSource.height === undefined || nextSource.height === "container")) current.view.height(size.height)
       await current.view.resize().runAsync()
       if (!disposed) {
+        currentReady = true
         input.error("")
         input.ready?.(host, true)
       }
     } catch (reason) {
+      currentReady = false
       current?.finalize()
       current = undefined
       if (!disposed) input.error(reason instanceof Error ? reason.message : String(reason))
@@ -294,6 +253,9 @@ export function createInlineVegaView(input: {
     intersection?.disconnect()
     stopTheme?.()
     tooltipOwner?.removeEventListener("toggle", mountTooltip)
+    if (currentReady && current && source && data) {
+      setArtifactVegaPosition(owner.id, { source, data, state: artifactVegaInteractionState(current) }, owner.authority)
+    }
     current?.finalize()
     current = undefined
     removeTooltip()

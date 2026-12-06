@@ -147,7 +147,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 />
               </Match>
               <Match when={record().payload.renderer === "chart@1"}>
-                <ChartArtifact payload={record().payload as ChartPayload} />
+                <ChartArtifact stateKey={readingStateKey()} payload={record().payload as ChartPayload} />
               </Match>
               <Match when={record().payload.renderer === "diagram@1"}>
                 <DiagramArtifact stateKey={readingStateKey()} payload={record().payload as DiagramPayload} />

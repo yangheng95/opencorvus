@@ -7,10 +7,11 @@ import { t } from "../../utils/i18n"
 
 type ChartPayload = Extract<InteractiveArtifactPayload, { renderer: "chart@1" }>
 
-export function ChartArtifact(props: { payload: ChartPayload }) {
+export function ChartArtifact(props: { payload: ChartPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   const [error, setError] = createSignal("")
   createInlineVegaView({
+    stateKey: props.stateKey,
     host: () => host,
     observed: () => host?.parentElement ?? undefined,
     source: () => props.payload.spec,

@@ -5633,3 +5633,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [真实横竖视频制作、原生播放与原件交接调查](records/2026-12/2026-12-06-work-video-delivery.md)
 
 - [真实三维命名动画制作与交互交接调查](records/2026-12/2026-12-06-work-animated-model.md)
+
+- [交互图表切换工作后的阅读连续性调查](records/2026-12/2026-12-06-chart-reading-return.md)

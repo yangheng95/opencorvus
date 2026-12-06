@@ -17,10 +17,11 @@ type DashboardFilterOption = { id: string; label: string; value: DashboardRow[st
 const MAX_DASHBOARD_WIDTH = 1_600
 const MIN_DASHBOARD_VIEW_WIDTH = 240
 
-function DashboardView(props: { view: DashboardViewPayload; data: DashboardRow[] }) {
+function DashboardView(props: { view: DashboardViewPayload; data: DashboardRow[]; stateKey: string }) {
   let host: HTMLDivElement | undefined
   const [error, setError] = createSignal("")
   createInlineVegaView({
+    stateKey: props.stateKey,
     host: () => host,
     observed: () => host?.parentElement ?? undefined,
     source: () => props.view.spec,
@@ -170,7 +171,7 @@ export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: 
           </Feedback>
         }>
           <div class="msg-artifact-dashboard__views">
-            <For each={props.payload.views}>{(view) => <DashboardView view={view} data={filtered()} />}</For>
+            <For each={props.payload.views}>{(view) => <DashboardView stateKey={JSON.stringify([props.stateKey, view.id])} view={view} data={filtered()} />}</For>
           </div>
         </Show>
       </div>
