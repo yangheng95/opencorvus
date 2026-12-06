@@ -461,6 +461,35 @@
 3. **P1 —— 侧栏会话列表与工作账本精细化**：为最近会话与项目分组补充更清晰的运行状态微动效、更柔和的悬停操作按钮过渡，以及长项目名/路径的优雅截断节奏。
 4. **P2 —— 自定义主题微调与阅读字号舒适度开关**：在 `Appearance` 8 主题可视化画廊下方补充“阅读字号（紧凑 / 标准 / 舒适）”快捷分段控制，满足不同显示器 DPI（Dots Per Inch，每英寸点数）与长时间阅读偏好。
 
+---
+
+## 十二、Phase 6 持续优化实施记录与下一步建议
+
+### 12.1 本轮 Phase 6 落地内容
+
+1. **侧栏工作台账（Work Ledger）层级与交互微精修**：
+   - `packages/overlay/src/styles/surfaces/work-ledger.css` & `sidebar.css`：将侧栏 `PROJECTS / 项目` 等分组标题统一为与 Settings 导航完全一致的 `11px` 大写宽字距小标；将项目组名提升至 `medium` 字重以清晰锚定下属会话，并为文件夹图标补充悬停柔化过渡；为工作行激活态（`[data-active="true"]`）补充 Cobalt 钴蓝浅层选态与图标主色高亮，同时为行尾悬停操作按钮增加轻微位移动效。
+2. **外观设置新增“界面缩放 / 阅读舒适度”快捷分段切换**：
+   - `packages/overlay/src/components/settings/AppearancePanel.tsx` & `en-US.json` / `zh-CN.json`：在 `Language / 语言` 行下方新增 `Display scale / 界面缩放`（`Compact / 紧凑 90%`、`Standard / 标准 100%`、`Comfortable / 舒适 110%`）三档分段控件，直接复用 `settingsStore.zoom` + `applyZoom` + `saveSettings` 单一权威来源（含保存失败自动回滚与自定义缩放值无损兼容，零影子状态）。
+3. **更新日志（Release Notes）编辑级卡片排版与通用设置行距精修**：
+   - `packages/overlay/src/components/settings/ReleaseNotesPanel.tsx` & `settings.css`：将版本详情视图 `.release-notes-detail` 升级为带圆角边框与微浮阴影的 Studio Editorial Card，页头版本号与发布日期采用单行基线两端对齐，并将列表与详情中的 `Current version / 当前版本` 徽章统一升级为 Cobalt 钴蓝（`tone="accent"`）；同步微调历史列表行内边距与通用设置行（`.general-panel .s-row`）垂直呼吸节奏。
+
+### 12.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（10,163 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（2 套语言、3,607 个顶层 key 完整对齐）
+- `bun run --cwd packages/overlay typecheck`、`build`（Vite `main-BeWMxcQ2.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/`（Node.js Playwright + Chrome）完成 12 张桌面端实屏截图目视复核：
+  - 覆盖浅色/深色主题、中英双语（`en-US` / `zh-CN`）、侧栏 `PROJECTS / 项目` 分组标题与项目组字重、`Appearance` 新增三档缩放实时切换实测（`--ui-scale` 实测 `1.000` → `1.100` → `1.000` 完整恢复）、`Release Notes` 详情编辑卡片与历史列表 Cobalt 徽章，以及 `General` 通用设置卡片，控制台 0 报错。
+
+### 12.3 下一步优化建议（Phase 7 深度场景与信息架构路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：利用含真实多轮 Markdown 报告、代码高亮、多步工具调用折叠/展开、右侧交付产物预览（PDF / 表格 / 图表）与多泳道 Mission 卡片的完整运行态会话做实屏走查，微调流式输出动效、代码块滚动条与右侧面板视觉密度。
+2. **P1 —— Squad Market 免项目范围只读目录浏览**：评估在后端开放全局只读随附目录接口，使首次启动或尚未打开项目时进入 `Squad Market` 也能直接浏览应用内 2 列精选专家团画廊与简介，进一步降低发现门槛。
+3. **P1 —— Archive（归档）与 Network / Memory 设置页视觉收尾**：延续已验证的 Studio Card、Cobalt 主色徽章与列表行悬停节奏，统一 `Archive`、`Network` 与 `Memory & Context` 三个二级页的卡片层次、空状态与筛选栏细节，实现全部 18 个 Settings 子页 100% 视觉闭环。
+4. **P2 —— 对话顶部上下文栏与面包屑轻量化**：在进入具体项目/任务会话后，精简主画布顶栏的信息噪点（路径展示、右侧 Dock 切换开关、模式状态胶囊），让阅读区与输入框在 13 寸笔记本分辨率下获得更大净可视高度。
+
+
 
 
 

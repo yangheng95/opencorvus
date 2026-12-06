@@ -123,7 +123,7 @@ export default function ReleaseNotesPanel() {
                         <span class="release-notes-version">
                           v{entry.displayVersion}
                           <Show when={entry.version === installed.version}>
-                            <Badge size="sm">{t("releases.installed")}</Badge>
+                            <Badge size="sm" tone="accent">{t("releases.installed")}</Badge>
                           </Show>
                         </span>
                       }
@@ -169,7 +169,7 @@ export default function ReleaseNotesPanel() {
                 <div class="release-notes-version">
                   <h2 ref={versionHeading} tabIndex={-1}>v{entry().displayVersion}</h2>
                   <Show when={entry().version === installed.version}>
-                    <Badge size="sm">{t("releases.installed")}</Badge>
+                    <Badge size="sm" tone="accent">{t("releases.installed")}</Badge>
                   </Show>
                 </div>
                 <time dateTime={entry().date}>{date(entry())}</time>

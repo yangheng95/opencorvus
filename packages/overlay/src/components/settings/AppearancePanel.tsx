@@ -1,21 +1,33 @@
 import { Feedback } from "../ui/Feedback"
-import { For, createSignal, createUniqueId } from "solid-js"
-import { settingsStore } from "../../store/settings"
+import { For, createMemo, createSignal, createUniqueId } from "solid-js"
+import type { PersistedOverlaySettings } from "../../services/persisted-overlay-settings"
+import { saveSettings, setSettingsStore, settingsStore } from "../../store/settings"
+import { applyZoom, sanitizeZoom } from "../../services/theme"
 import { applyThemePreference } from "../../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { localeOptions, t } from "../../utils/i18n"
 import { applyLocalePreference } from "../../services/locale-preference"
 import { Icon } from "../ui/Icon"
+import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { SelectField } from "../ui/SelectField"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
+
+type ScalePresetValue = "0.9" | "1" | "1.1"
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function zoomPresetValue(zoom: number): ScalePresetValue | "" {
+  if (Math.abs(zoom - 0.9) < 0.015) return "0.9"
+  if (Math.abs(zoom - 1) < 0.015) return "1"
+  if (Math.abs(zoom - 1.1) < 0.015) return "1.1"
+  return ""
+}
+
 export default function AppearancePanel() {
   const [error, setError] = createSignal("")
-  const [pendingPreference, setPendingPreference] = createSignal<"theme" | "locale" | "">("")
+  const [pendingPreference, setPendingPreference] = createSignal<"theme" | "locale" | "zoom" | "">("")
   const themeGroupName = createUniqueId()
   const themeLabelID = createUniqueId()
   let operationGeneration = 0
@@ -52,7 +64,59 @@ export default function AppearancePanel() {
     }
   }
 
+  async function handleZoomChange(value: ScalePresetValue): Promise<void> {
+    const generation = ++operationGeneration
+    const next = sanitizeZoom(value)
+    let confirmed: Readonly<PersistedOverlaySettings> | undefined
+    setPendingPreference("zoom")
+    setSettingsStore("zoom", next)
+    applyZoom(next)
+    try {
+      await saveSettings({
+        overrides: { zoom: next },
+        onFailure(failure) {
+          confirmed = failure.confirmed
+        },
+      })
+      if (generation === operationGeneration) setError("")
+    } catch (nextError) {
+      if (generation !== operationGeneration) return
+      if (confirmed) {
+        setSettingsStore("zoom", confirmed.zoom)
+        applyZoom(confirmed.zoom)
+      }
+      setError(t("settings.save_failed", { error: errorMessage(nextError) }))
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('.appearance-scale-control input[type="radio"]:checked, .appearance-scale-control input[type="radio"]')
+          ?.focus(),
+      )
+    } finally {
+      if (generation === operationGeneration) setPendingPreference("")
+    }
+  }
+
   const themeOptions = themeOptionsForCurrentHost()
+  const scaleOptions = createMemo<SegmentedControlOption<ScalePresetValue>[]>(() => [
+    {
+      value: "0.9",
+      label: t("settings.scale.compact"),
+      title: "90%",
+      disabled: pendingPreference() === "zoom",
+    },
+    {
+      value: "1",
+      label: t("settings.scale.standard"),
+      title: "100%",
+      disabled: pendingPreference() === "zoom",
+    },
+    {
+      value: "1.1",
+      label: t("settings.scale.comfortable"),
+      title: "110%",
+      disabled: pendingPreference() === "zoom",
+    },
+  ])
 
   return (
     <SettingsPanel class="general-panel appearance-panel">
@@ -126,6 +190,21 @@ export default function AppearancePanel() {
               testid="settings-appearance-locale"
               disabled={pendingPreference() === "locale"}
               onChange={(value) => void handleLocaleChange(value)}
+            />
+          }
+        />
+        <SettingsRow
+          title={t("settings.scale")}
+          desc={t("settings.scale_hint")}
+          align="center"
+          actions={
+            <SegmentedControl
+              class="appearance-scale-control"
+              size="sm"
+              options={scaleOptions()}
+              value={zoomPresetValue(settingsStore.zoom) as ScalePresetValue}
+              ariaLabel={t("settings.scale")}
+              onChange={(value) => void handleZoomChange(value)}
             />
           }
         />

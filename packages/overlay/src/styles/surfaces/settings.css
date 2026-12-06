@@ -1905,6 +1905,8 @@ button.mission-skill-item:focus-visible {
 
 .release-notes-row {
   width: 100%;
+  padding: var(--ui-gap-lg) var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
   text-align: left;
   scroll-margin-block: var(--ui-gap-xs);
 }
@@ -1922,12 +1924,20 @@ button.release-notes-row:focus-visible {
 
 .release-notes-detail {
   min-width: 0;
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .release-notes-heading {
-  display: grid;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--ui-gap-md);
-  padding: var(--ui-gap-lg) 0 var(--ui-gap-2xl);
+  padding: 0 0 var(--ui-gap-xl);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
@@ -4085,6 +4095,10 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-md) 0 var(--ui-gap-xl);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.general-panel .s-row {
+  padding: var(--ui-gap-lg) 0;
 }
 
 .appearance-theme-section__head {

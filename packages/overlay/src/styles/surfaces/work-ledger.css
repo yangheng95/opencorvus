@@ -134,7 +134,10 @@
 .work-ledger-section-title {
   margin: var(--ui-gap-md) var(--ui-left-rail-section-inline-inset) var(--ui-gap-xs);
   color: var(--text-muted);
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
   line-height: var(--ui-line-height-tight);
 }
 
@@ -195,6 +198,19 @@
   font-weight: var(--ui-font-weight-body);
 }
 
+.work-row[data-active="true"] {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
+}
+
+.work-row[data-active="true"]:is(:hover, :focus-within) {
+  background-color: color-mix(in srgb, var(--accent) 13%, var(--ui-list-selected-hover-bg));
+}
+
+.work-row[data-active="true"] .oc-button[data-ui="ledger-row-main"] .work-row-title {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .work-row .oc-button[data-ui="ledger-row-main"] {
   --oc-button-padding-x: 0;
   --oc-button-border: 0 solid transparent;
@@ -211,6 +227,15 @@
   border-radius: 0;
   color: var(--text-muted);
   background: transparent;
+  transition: color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.work-row:is(:hover, :focus-within):not([data-active="true"]) .work-row-kind-mark {
+  color: var(--text-soft);
+}
+
+.work-row[data-active="true"] .work-row-kind-mark {
+  color: var(--accent);
 }
 
 .work-row-main {
@@ -296,10 +321,12 @@
   gap: 0;
   padding: 0;
   overflow: hidden;
-  transform: translateY(-50%);
+  transform: translate(calc(2px * var(--ui-scale)), -50%);
   opacity: var(--ui-opacity-hidden);
   pointer-events: none;
-  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
+  transition:
+    opacity var(--ui-duration-base) var(--ui-timing-standard),
+    transform var(--ui-duration-base) var(--ui-timing-standard);
 }
 
 .work-row-task-disclosure {
@@ -344,6 +371,7 @@
 .work-row:hover .task-row-actions.work-row-actions,
 .work-row:focus-within .task-row-actions.work-row-actions,
 .work-row[data-actions-keyboard-open="true"] .task-row-actions.work-row-actions {
+  transform: translate(0, -50%);
   opacity: var(--ui-opacity-full);
   pointer-events: auto;
 }
