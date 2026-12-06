@@ -5641,3 +5641,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [图表图片文件名与实际展开交接调查](records/2026-12/2026-12-06-chart-image-filenames.md)
 
 - [电子表格可见撤销重做与真实装箱任务](records/2026-12/2026-12-06-spreadsheet-error-recovery.md)
+
+- [通用工作中止后的自然续聊与分析交付](records/2026-12/2026-12-06-work-stop-resume-analysis.md)

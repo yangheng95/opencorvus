@@ -1,0 +1,58 @@
+# 通用工作中止后的自然续聊与分析交付
+
+当前验收器修正：actual-analysis-contracts ce5e34实际1，失败在将工具wire envelope直接等同发布canonical payload。schema.ts:794–831明确工具输入为schemaVersion/title/presentation/content，唯一生产canonicalPublishableInteractiveArtifactFromToolPayload展开content再由当前canonical schema校验；生产发布本来使用该函数。已读定义与发布调用点，失败属于scratch检查器越过正式转换契约，并非表格内容或生产持久化错误。修正为在独立纯数据Bun进程调用该唯一生产转换函数，再将完整canonical对象与真实发布记录逐值比较；继续验证真实tool/result/消息/会话归属、独立12行/库区/总计及四份实际下载。无生产接口、数据、schema、调度、迁移、文档契约或发布改动；保留原失败日志，使用新label重跑，不降低数据身份与内容检查。
+
+## Recall
+
+用户要求本人持续按批次迭代直到明确停止；不使用子agent、委托、新聊天、branch/worktree。已授权现有OpenAI凭据与完整模型目录成对用于精确openai/gpt-6.1-sol，模型请求不限，所有LLM（Large Language Model，大语言模型）交互流式。先读代码/历史/当前架构，根因与影响落spec后才改产品；真实桌面交互、截图本人看过、聚焦正向非UI检查、范围提交、fresh普通上游merge与正常hooks push、独立remote。禁止UI自动化测试、源码文案/DOM/截图/像素断言、消息合成、host模型流程gate、fallback/双源、无效源码摘要门槛；不操作用户进程窗口。
+
+上批d9d5c37cc8fd4cc7daee217c4df1fff71cad3cbf已完成11文件交付，原commit49882→972af8实际0。首次正常push32694→298477实际1，全部前置检查通过后密钥扫描读取GitHub远端清单时SSL_ERROR_SYSCALL；失败回执保留，未绕过hook或修改SSL策略。重新fresh fetch/merge/完整pending审查6bd4d1仅本批提交，再原47751→5bcca8实际0，d59502d68..d9d5c37cc main→main；独立971297/0本地/upstream/真实remote均d9、0/0/index空、171用户删除和五索引字节保留，结束status179。电子表格具名Undo/Redo中英文按钮、真实点击和12份CSV完整独立值核对已通过；完整Ribbon试用因无访问名称未采用。221成员ZIP/3884310原字节/2186611ZIP/0凭据、49原图，部分上下文/返回局部/失败图不扩张资格。
+
+上批原12精确Sol流全部HTTP200/EOF、10逻辑done、无重试；完整保护原93031→78595f实际0覆盖1000完整生产消息及所有原持久行/文件/目录/Git/trace与新旧下载，五source readers各自0/0请求。原业务已一次冻结，不重开/重冻。最新保护入口为spreadsheet-error-recovery/verify-originals.py。自有56–61页关闭，用户14/18/20/26/29/33/38保留。保留.bun/、packages/opencorvus/bun/、.module-topology-BruZob/和所有并行用户改动。
+
+## 目标、已读材料与全仓搜索
+
+时间线的时区、分组/无组、键盘导航、布局和阅读返回已有12-02至12-05真实任务与当前纯数据合同，CodeEditor的CR/LF/CRLF也有明确既有实现，不能凭猜测重复当新bug。本批转向真实通用工作在**处理中由本人停止，再在同一Work补充要求，完成原数据分析交付**。10-28 stopped-session-followup-journey只证明停止后同会话短回复与历史定位，未覆盖中断多步实际分析后恢复生成可核对结果；其原调试资源deadline与剪贴板失败不冒充本轮产品问题。
+
+已读当前07-panel会话事实合同相关部分、06-provider物理容量与eof/error/cancelled/aborted终态、conversation-session.stopConversationSession、messages.abortChatRequest、main工作列表入口、session POST /abort路由、ExecutionCancellationOrigin/ExecutionCancellationError，以及真实RealProviderAudit/stream-activity枚举、上批生产development/recovered runtime/observer/退休/一次冻结primitive。全仓搜索确认stopConversationSession实际调用在main，POST /abort先以真实user/session.abort origin取消并settleBeforeReuse，再awaitSessionPromptFinishedInScope后200/true；client abort仅解除现chat request。实际composer停止与control.message_stream_disconnect的精确先后、终态origin及持久活动仍须原运行证据，标记未知，不预先选择根因。
+
+## 实际验收方案与明确输出
+
+新独立项目/新数据库，不复制旧对话或伪造停止消息。输入12条合成库存盘点记录，含重复物料行、逗号/引号/Unicode，按明确字段计算账面、实盘、差异和按库区合计；独立期望在模型运行前用简单整数累加落盘。模型本人真实读取/运行Python标准库核对，发布自然表格/报告；不联网、Task/Mission、子agent、外部依赖或对外发送。实际请求精确Sol并流式，不让host白名单教模型选择工具。
+
+先将现有auth.json和完整models.json只成对复制到本人新home，分别证明Provider凭据usable、目标catalog已投影和实际请求模型一致；审计maxRequests=null。正式Node构建通过正常development/recovered server /ui提供，不另开Vite、不改用户dist或shared node_modules。实际创建唯一空Work，由本人真实UI只Send一次原任务；在真实Running和停止按钮可用时本人点击停止并截图、记录精确时间/Session/原请求。若任务已自然完成，不能冒充中止成功；先核对真实结果再定义新的确需验收执行轮次，不隐藏或删除首轮。
+
+停止后资格必须证明真实用户取消事实及该occurrence（执行轮次）终态、完整自然消息/工具状态、全部物理Provider reader已结算；不能只凭Idle/停止标题判定。再在同一个Work真实发送一条补充要求，要求检查已完成的文件、继续原任务并提供独立可核对数值与当前交付物。实际点击表格交付、读数据和下载原件、查看最终新旧消息归属及中英文界面，截图本人复核。原12行输入全文保持；结果需每库区账面/实盘/差异与总计逐项等于独立期望。不以模型自述当程序执行或网页验收。
+
+## 退休检查器与影响面
+
+原生产物理reader枚举明确允许eof/error/cancelled/aborted，过去全部成功场景的临时checker只允许EOF；本轮不能用该旧验收口径把主动取消误报为工具/凭据失败。先在本人新scratch修正检查器：保留每一实际物理终态和逻辑outcome，正常EOF仍HTTP200；主动取消物理终态必须绑定真实activity与持久aborted outcome、实际用户停止发生轮次和取消origin。未知/未绑定终态和意外failed保持失败，不宽泛忽略。程序退休只在全部reader settled与逻辑终态已证明后正常stop；具体业务通过另由真实checker判定。停止后续聊done与被取消轮次分开计数，不能将aborted算done或把新轮次通过覆盖旧失败。最终完整observer/服务各自原actual join，成对凭据退休、源auth/models整字节保持，一次冻结全部表/消息/目录/文件/Git/四trace，扩展1000旧保护链而不改旧源。
+
+目前没有证实产品缺陷，不先修改接口/函数/错误/路由/配置。若出现停止未收敛、复用被阻挡、重入并发或旧输出串入新轮次，立即按共享取消/调度机制横向审计所有生产入口、Task/Mission/Session occurrence、正常与终态、重试/重启恢复、串并行及项目隔离；先结合代码、持久事实和真实运行排除共享根因后才可认定局部。涉及数据schema/迁移、发布、死代码、文档、交付风险届时逐项补全；当前不涉及迁移或版本发布。UI改动只真实交互/截图验收，非UI修复需聚焦正向契约测试；不新增/修改/运行UI测试。任何文件改动最终范围提交、普通同步和正常push，不留下本批未提交修改。
+
+准备07bfd2/0：从已推送d9d5c37cc普通archive新source/六现有依赖junction，仅本人scratch，无旧DB/消息复制，无凭据或目录复制。独立12行盘点预期860/761/差异-99/异常10已落盘；正式Node原55101→952b8c实际0，当前docs f6e119/0。读取真实Message.AbortedError契约确认结构化origin在data.cancellation，物理observer context显式sessionID/activityID；新停止/继续checker在发送前已编写，要求同一真实user父消息/actor=user/合法停止来源、全部reader有身份并settled、逻辑done/aborted、tool终态、同Work后续用户正文/最终stop及旧完整消息逐值保持。实际取消事实仍待真实UI产生，语法检查不当验收。目前未改产品、未发本批模型请求。
+
+正式新runtime原30157/P39984已ready/59274，现auth/models成对复制，preflight ses_h3iJcJSJ3BPyhsR1S8PG明确credential usable/catalog projected/actualModel gpt-6.1-sol/streaming true。物理3次：index0 fetch_failed且无响应/无context，index1/2 HTTP200 EOF，分别chat/memory；仅chat对应当前持久provider_activity_request/outcome done/attempt_count1。不能把未绑定index0捏成某个逻辑retry或用户取消，也不能据此说凭据未配置。唯一空Work ses_hupudrgkX6nCX6Aoka64已由正常POST201建立，尚未Send；因此以此实际时间边界一次保存精确3-request前缀并在后续checker逐值核对，预检已知fetch_failed保留为终态，业务之后每个reader仍必须观察身份且settled，不能广泛忽略未知。
+
+第一HTTP wrapper f76231中子检查实际资源字节已完成，但读取旧helper名build-join.json失败，外层served-http实际1保留；正常observer原48127/P33752及空Work014bf7/201随后已建立，未发业务，不能把它们当HTTP检查通过。修复checker只读取本批唯一已有baseline-node-ui-join.json，不建回执别名、不重构源码，改新label完整重跑后才允许UI Send。预检前缀区分是修复检查口径对“物理终态”和“已观察请求身份”的混淆，保留未绑定事实；不是产品/Provider调度根因结论。产品仍未修改。
+
+完整HTTP修正312dfa/0后，本人62真实一次Send；01为提交即时态，02实际Running、CSV已读和工具参数流，观察到index6为reading/act_g0Vd1OOEq00hLBa4Auc1。下一次本人Stop实际完成，03图显示原Stopped/session aborted/可展开Details和可继续输入。两次工具调用之间请求继续推进：原index6已EOF，停止时index9为响应前fetch_failed，无context。原始审计源码nativeFetch catch只记录fetch_failed，不保存异常或caller context，故不能把index9伪造关联到某个取消activity，也不能宣称本轮证明了“已绑定body reader被取消”；这个物理身份关联未满足项明确保留。
+
+第一停止checker a89058内实际1，失败点是将memory辅助activity也要求存在持久assistant outcome。已核对ProviderRequestContext.activity.assistantMessageID本来optional；processor:1600只有真正assistant调用recordProviderActivityEvent，后者以真实assistantMessageID写provider_activity_request，memory请求没有该owner。实际全7持久outcome为6done/1aborted（含预检1done）；本Work为5done/1aborted，取消outcome有external_abort/ExecutionCancellationError/session aborted；全部5实际工具completed，源reader没有pending。不是生产队列/恢复异常证据，不能为checker假设修改产品。
+
+修正验收口径为主assistant持久终态、辅助请求的真实HTTP200/EOF、已知fetch_failed物理终态分别核对，未知的是响应前caller身份而非是否仍在读取。所有未知/未绑定**终态**仍失败；已知fetch_failed的**关联身份**不猜测，只在结果unboundTransportFailures明确列出并标cancellationAssociation=not qualified。实际用户取消origin/父消息及完整逻辑终态用于允许同Work继续，不把此有限通过改名为完整物理关联验收。原失败log保留，新label重跑；尚未发送续聊、未修改产品。
+
+
+## 本轮实际交付、资格与限制
+
+最终完整保护原33129→774fa8实际0，1019条完整生产消息、全部旧新持久表/文件/目录/Git/trace及实际下载原值保持。证据归档7a4926实际0：97成员、1347954原字节、937060压缩字节、15原图、四份实际CSV、凭据实际值扫描0命中；原图的视觉资格按上文逐图限定。文档检查原0d1aab实际0。准备交付脚本首次afcb97实际1，仅创建两个空目录后因本批追加CRLF与预期LF不同而停止，未写用户索引；核对原字节后只移除本批完整追加并以正常LF追加，五个原用户索引逐字节保存，未格式化其正文。范围为规格、三索引和证据README/ZIP六文件，不包含产品代码或无关用户删除。
+
+真实同Work第二次Send后，resumed-source-check 64fc67实际0，两个真实用户消息、原完整历史逐值保持、新回复父消息与自然finish=stop正确。模型真实生成并运行reconcile_inventory.py，独立再从不同cwd实际执行，输入411字节保持，12条全部身份/逗号/引号/Unicode/分类逐值相符；三库区与总计860/761/-99/12条/异常10正确。生产canonical转换修正后actual-analysis-production-contract f30051实际0，两个真实table@1与tool/result/消息绑定、全行内容及四份实际下载均通过，无产品改动。
+
+本人真实下载完整汇总4行、完整明细12行、筛选期间的原件12行，以及单独“Current results”实际盘盈2行R02/R07。四份本机原始下载与捕获字节相等、CSV逐字段等于独立期望。09完整汇总、11完整明细、12筛选、13重置、14中文完整明细本人实际查看；08原图只保存未返回不计复核，15是历史开头而非中文停止卡，局部图不扩张资格。自有62已正常关闭，用户七页保持。
+
+observer原48127→9483ee实际0，1055事件/39工具观察；business-terminal-before-retirement 2b808d实际0，服务健康200。正常自有stop后原30157→c154c4实际0，20精确Sol流，18HTTP200/EOF、两个无caller fetch_failed(0/9)明确保留；16逻辑活动15done/1真实用户aborted/无重试，全部reader settled。business-terminal-retired d570ec实际0，原凭据与模型目录字节保持且成对复制已退休。未证明响应前失败对应哪个调用者，也未证明绑定body reader被取消，不能用后续任务正确来覆盖此未满足项。
+
+生产MessageStore一次冻结5d0ddc实际0，两会话19完整消息；一次完整源冻结0155db实际0，92表、93文件32587211字节、2个Git项目、4份trace。原1000消息保护入口保持不变，新增保护器只扩展当前有结构化用户取消的aborted正向契约及明确保留的两个无身份fetch_failed，不把aborted算done、不忽略pending、不改旧源。整体保护实际结果另见归档回执。
+
+本批根因只证明三个临时验收器假设错误：旧HTTP回执名、辅助memory请求持久owner假设、工具envelope与canonical格式混淆；原失败保留，分别用新label重跑原路径。没有证据支持生产取消/恢复/调度故障，不进行猜测性修补；数据迁移、版本更新与发布不适用。下一批回到已观察的原生电子表格可见图标可访问名称与键盘行为调查，先独立根因与影响方案再实施真实修复。

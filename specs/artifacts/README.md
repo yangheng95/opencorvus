@@ -2632,3 +2632,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [图表图片标题命名与可见控件交接证据](2026-12-06-chart-image-filenames/README.md)
 
 - [电子表格撤销重做与真实值导出证据](2026-12-06-spreadsheet-error-recovery/README.md)
+
+- [停止续聊真实盘点与下载核对证据](2026-12-06-work-stop-resume-analysis/README.md)
