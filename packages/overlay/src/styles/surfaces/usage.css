@@ -345,9 +345,21 @@
   overflow: hidden;
 }
 
+.usage-section--official {
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+
 .usage-section--official[data-size="sm"] > .usage-section__head {
-  padding: var(--ui-gap-lg) 0;
-  border-block: var(--oc-border-width) solid var(--divider-soft);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border-block: 0;
+}
+
+.usage-section--official[open] > .usage-section__head {
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .usage-section--official > .usage-section__head > div {

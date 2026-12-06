@@ -687,7 +687,7 @@ export default function UsagePanel() {
             <Button
               ref={refreshButton}
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
               tone="neutral"
               aria-label={t(loading() ? "usage.cancel_read" : "usage.refresh")}

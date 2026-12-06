@@ -1066,6 +1066,36 @@
 3. **P1 —— 设置页 `General`、`Usage` 与 `About`（含桌面更新状态卡）细节走查**：检查高密度设置行、用量统计图表/摘要卡片及更新状态反馈在浅暗双主题与中英双语下的排布节奏与对比度。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十四、Phase 28 关于页、用量统计与对话能力设置精修记录
+
+### 34.1 本轮 Phase 28 实屏巡检与落地内容
+
+1. **设置页 `About / 关于` 桌面更新双层框修复与卡片节奏统一**（`settings.css`）：
+   - **彻底消除桌面更新提示的双层外框**：通过高优先级规则 `.s-group.about-update-group:has(> .s-section-head) > .s-group-body` 清除基类 `.s-group-body` 的外框、水平内边距与阴影，使浏览器态提示条与桌面端更新卡片齐宽对齐，不再出现提示框被白卡套死的视觉缺陷。
+   - **技术详情与版本号精修**：将 `.about-disclosure`（`Technical details / 技术详情`）升级为与 `Keyboard Shortcuts / 快捷键` 同款工作室圆角卡片；为 Hero 卡片版本胶囊（`.about-hero__version`）启用等宽字体（`--mono`）。
+2. **设置页 `Usage / 用量统计` 按钮与官方对账卡片统一**（`UsagePanel.tsx`、`usage.css`）：
+   - 将 `Token activity / 令牌用量活跃度` 顶栏刷新图标按钮由无框 `ghost` 升级为 `outline` 线框图标按钮，与右侧分段周期切换控件形成整齐工具栏。
+   - 将底部 `Official sources & reconciliation / 官方数据源与对账` 折叠区（`.usage-section--official`）封装为与上方图表一致的工作室圆角卡片，消除底部裸边条感。
+3. **设置页 `Chat / 对话` 与 `Work / 通用工作` 能力配置精修**（`ConversationCapabilityPanel.tsx`、`settings.css`）：
+   - 为 `Built-in tools / 内置工具` 折叠区新增 `.conversation-capability-tools-disclosure` 工作室卡片样式，并将展开指示箭头置于行尾（`indicatorPosition="end"`），与全仓折叠卡片规范一致。
+   - 为技能分配列表行（`.conversation-capability-skill-results .s-row`）启用 `align-items: center`，使右侧复选框与展开箭头及多行技能描述保持均衡视觉对齐。
+
+### 34.2 边测边修与验证结果
+
+- **边测边修**：首轮截图复核发现 `.about-update-group > .s-group-body` 优先级低于 `.s-group:has(> .s-section-head) > .s-group-body` 导致外框未被覆盖，立即修正选择器优先级并重建复拍，确认浅暗双主题与中英双语下双层框彻底消失。
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,747 条引用、277 个全局 Token）、`check:i18n`（3,625 个顶层 key 对齐）、`typecheck`、`build`（最终产物 `main-U0ySPJHw.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（9 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14897/ui/`（确认加载最终产物 `main-U0ySPJHw.js`）逐张人工审阅浅色英文、深色英文与简体中文下的 `About / 关于`、`Usage / 用量统计` 与 `Chat / 对话` 页面，全部视觉达标且隔离进程已清理。
+
+### 34.3 下一步优化建议（Phase 29 真实运行态与高密度工作台收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实运行中的权限确认、用户输入表单与并行子代理对话流，复核高密度运行态排布、边框层级与按钮一致性。
+3. **P1 —— 专家团创建/编辑弹窗（`MissionCreateDialog` / `MissionDraftEditDialog`）与权限审批历史页（`PermissionsPanel`）填充态走查**：补齐带多条历史审批记录与多专家团步骤编辑表单时的密集排布实屏复核。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

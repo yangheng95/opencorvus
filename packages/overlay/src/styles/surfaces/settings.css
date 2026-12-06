@@ -2190,6 +2190,7 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
   color: var(--text-soft);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2272,7 +2273,11 @@ button.release-notes-row:focus-visible {
 }
 
 .about-disclosure {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .about-disclosure > .oc-disclosure__trigger {
@@ -2287,7 +2292,8 @@ button.release-notes-row:focus-visible {
 }
 
 .about-disclosure > .oc-disclosure__content {
-  padding: 0 var(--ui-gap-2xl) var(--ui-gap-md);
+  padding: var(--ui-gap-md) 0 var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .about-disclosure .s-row {
@@ -2319,6 +2325,15 @@ button.release-notes-row:focus-visible {
 
 .about-update-group {
   padding: 0;
+}
+
+.s-group.about-update-group:has(> .s-section-head) > .s-group-body {
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: var(--ui-gap-md);
 }
 
 .about-shortcuts {
@@ -3738,11 +3753,32 @@ button.release-notes-row:focus-visible {
 
 .conversation-capability-sections {
   display: grid;
-  gap: var(--ui-gap-3xl);
-  margin-top: var(--ui-gap-2xl);
+  gap: var(--ui-gap-2xl);
+  margin-top: var(--ui-gap-xl);
+}
+
+.conversation-capability-tools-disclosure {
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+
+.conversation-capability-tools-disclosure > .oc-disclosure__trigger {
+  padding: var(--ui-gap-lg) 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.conversation-capability-tools-disclosure > .oc-disclosure__content {
+  padding: var(--ui-gap-md) 0 var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .conversation-capability-skill-results .s-row {
+  align-items: center;
   scroll-margin-block: var(--ui-gap-xs);
 }
 

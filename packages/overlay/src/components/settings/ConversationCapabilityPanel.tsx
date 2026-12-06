@@ -259,8 +259,8 @@ export default function ConversationCapabilityPanel(props: {
                   aria-busy={saving() || undefined}
                   ref={(element) => (assignmentsElement = element)}
                 >
-                  <Disclosure.Root>
-                    <Disclosure.Trigger>
+                  <Disclosure.Root class="conversation-capability-tools-disclosure">
+                    <Disclosure.Trigger indicatorPosition="end">
                       {t("settings.product.tools_count", { count: current().tools.declared.length })}
                     </Disclosure.Trigger>
                     <Disclosure.Content>
