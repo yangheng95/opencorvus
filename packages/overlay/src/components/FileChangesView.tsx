@@ -620,7 +620,7 @@ export function FileChangesView(props: FileChangesViewProps) {
             )}
           </Show>
           <Popover.Root placement="bottom-end" gutter={6} fitViewport>
-            <Popover.Trigger as={Button} type="button" class="changes-reading-guide-trigger" variant="ghost" size="sm" tone="neutral">
+            <Popover.Trigger as={Button} type="button" class="changes-reading-guide-trigger" variant="outline" size="sm" tone="neutral">
               <Icon name="info-circle" size="compact" decorative />
               {t("files.reading_help")}
             </Popover.Trigger>

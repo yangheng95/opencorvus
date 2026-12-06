@@ -52,6 +52,15 @@
   min-height: 0;
 }
 
+.diff-version-reader__context {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+}
+
 .diff-version-reader__hint {
   margin: 0;
   color: var(--text-soft);
@@ -68,6 +77,7 @@
 .diff-version-reader__path {
   margin: 0;
   overflow-wrap: anywhere;
+  color: var(--text-strong);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
 }
@@ -77,7 +87,7 @@
   height: min(calc(360px * var(--ui-scale)), 45vh);
   min-height: 0;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-large);
   overflow: hidden;
 }
 

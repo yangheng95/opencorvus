@@ -12,6 +12,7 @@ import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-pro
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
 import type { CodeEditorNavigation } from "./ui/CodeEditor"
 import { Dialog } from "./ui/Dialog"
 import { SegmentedControl } from "./ui/SegmentedControl"
@@ -303,8 +304,9 @@ export function TextDiffView(props: {
       aria-keyshortcuts="Control+f Meta+f"
       onKeyDown={handleFind}>
       <div class="diff-text-comparison__toolbar">
-        <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={openReader}
+        <Button type="button" variant="outline" size="sm" tone="neutral" onClick={openReader}
           title={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
+          <Icon name="search" size="compact" decorative />
           {t("diff.find_version_text")}
         </Button>
       </div>
@@ -361,19 +363,21 @@ export function TextDiffView(props: {
       <Dialog open={readerOpen()} title={t("diff.find_version_text")} wide class="diff-version-dialog"
         onClose={() => setReaderOpen(false)}
         onOpenAutoFocus={(event) => event.preventDefault()}
-        footer={<Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => setReaderOpen(false)}>
+        footer={<Button type="button" variant="outline" size="md" tone="neutral" onClick={() => setReaderOpen(false)}>
           {t("common.close")}
         </Button>}>
         <div class="diff-version-reader" onKeyDown={handleFind}>
-          <p class="diff-version-reader__hint">{t("diff.find_version_hint")}</p>
-          <Show when={versionPath()}>{(path) => <p class="diff-version-reader__path">{filePathLabel(path())}</p>}</Show>
+          <div class="diff-version-reader__context">
+            <Show when={versionPath()}>{(path) => <p class="diff-version-reader__path">{filePathLabel(path())}</p>}</Show>
+            <p class="diff-version-reader__hint">{t("diff.find_version_hint")}</p>
+          </div>
           <div class="diff-version-reader__toolbar">
             <SegmentedControl<"before" | "after"> value={version()} onChange={setVersion}
               ariaLabel={t("diff.select_version")}
               options={[{ value: "before", label: beforeLabel() }, { value: "after", label: afterLabel() }]} />
-            <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!navigation()}
               onClick={() => navigation()?.find()}>{t("code_editor.find")}</Button>
-            <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!navigation()}
               onClick={() => navigation()?.goToLine()}>{t("code_editor.go_to_line")}</Button>
           </div>
           <Suspense fallback={<p role="status">{t("common.loading")}</p>}>

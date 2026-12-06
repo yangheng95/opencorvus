@@ -1257,6 +1257,33 @@
 3. **P1 —— `Memory & Context`、`Archive` 与 `Mailbox` 非空填充态走查**：在存在真实记忆条目、归档项目与多条收件箱通知时检验搜索过滤、展开详情与二次确认交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
 
+---
+
+## 四十一、Phase 35 差异全文搜索弹窗与未保存离开确认弹窗精修记录
+
+### 41.1 本轮 Phase 35 实屏巡检与落地内容
+
+1. **通用差异组件与版本全文搜索弹窗（`DiffView`）全面工作室化**（`DiffView.tsx`、`diff.css`）：
+   - 将差异顶栏中的 `Find in version text / 查找版本文本` 由无框 `ghost` 升级为带搜索图标的 `outline` 线框按钮，明确可点击身份。
+   - 为 `Find in version text / 查找版本文本` 弹窗顶部新增与 `Compare versions` 同款的内嵌工作室上下文卡（`.diff-version-reader__context`，含等宽路径与辅助说明），并将工具栏中的 `Find / 查找`、`Go to line / 跳转到行` 以及底栏 `Close / 关闭` 统一升级为 `outline` 线框按钮，编辑器容器圆角同步对齐至 `--oc-radius-large`。
+2. **差异审查工具栏（`FileChangesView`）按钮统一**（`FileChangesView.tsx`）：
+   - 将 `Reading help / 阅读说明` 弹出触发按钮由 `ghost` 升级为 `outline`，与同栏 `Hide/Show file list` 线框按钮保持一致。
+3. **未保存离开确认弹窗（`#fileEditorUnsavedDialog`）单行化与路径上下文卡**（`workspace.css`）：
+   - 将 `#fileEditorUnsavedDialog .dialog-form` 最大宽度放宽至 `calc(480px * var(--ui-scale))`，并通过 `margin-inline-end: auto` 将 `Keep editing / 继续编辑` 左置对齐，使三枚动作按钮在中英双语与浅暗双主题下均整齐落在单行内（左：安全留在编辑器，右：危险放弃 + 钴蓝主保存）。
+   - 为目标文件路径（`.file-editor-dialog-path`）补充 `--surface-inset` 柔底、`--divider-soft` 边框与 `--oc-radius-large` 圆角，与对比弹窗和全文搜索弹窗形成统一家族语言。
+
+### 41.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,829 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-8RdKzzMH.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（7 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14911/ui/`（确认加载最新产物 `main-8RdKzzMH.js`）上对 `demo-git-repo/src/tokens.ts` 触发真实修改对比与关闭离开流，逐张人工审阅 `Compare versions`（Light）、`Find in version text / 查找版本文本`（Light / Dark / 简体中文 `zh-CN`）与 `Unsaved changes / 未保存的更改`（Light / Dark / 简体中文 `zh-CN`）共 7 组截图，全部视觉达标且隔离进程已清理。
+
+### 41.3 下一步优化建议（Phase 36 真实流式运行态与非空数据面收口路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物（PDF / 表格 / 图表）预览，逐屏打磨高密度真实数据的阅读节奏与滚动体验。
+2. **P1 —— `Archive / 归档`、`Memory & Context / 记忆与上下文` 与 `Mailbox / 收件箱` 非空填充态走查**：创建真实归档项、项目记忆与收件箱通知，复核高密度列表项的筛选、展开详情、恢复与永久删除二次确认弹窗。
+3. **P1 —— 对话内交互式产物与预览器（`ImagePreview`、`PdfPreview`、`ZipPreview`、`ArtifactResourceDownload`）统一走查**：核验图片放大工具栏、PDF 翻页/缩放条与压缩包成员浏览器在浅暗双主题下的按钮层级与对比度。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与菜单栏实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、缩放倍率（`Display Scale`）与系统通知衔接。
+
 
 
 
