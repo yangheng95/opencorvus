@@ -2388,6 +2388,14 @@ button.release-notes-row:focus-visible {
   white-space: nowrap;
 }
 
+.s-group.expert-squad-market-featured:has(> .s-section-head) > .s-group-body {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .expert-squad-market-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--ui-scale)), 1fr));
@@ -2533,13 +2541,22 @@ button.release-notes-row:focus-visible {
   color: var(--text-soft);
 }
 
+.expert-squad-filter-chip.oc-button {
+  border-radius: var(--oc-radius-pill);
+}
+
 .expert-squad-filter-chip.oc-button[data-selected="true"] {
-  background: var(--ui-list-selected-bg);
-  color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
 }
 
 .expert-squad-list {
   min-width: 0;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
 #configDialog .expert-squad-master-row.s-row {
@@ -2558,10 +2575,15 @@ button.release-notes-row:focus-visible {
 }
 
 #configDialog .expert-squad-installed-row.s-row {
-  min-height: calc(44px * var(--ui-scale));
+  min-height: calc(52px * var(--ui-scale));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: 0;
   flex-wrap: wrap;
   scroll-margin-block: var(--ui-gap-xs);
+}
+
+#configDialog .expert-squad-installed-row.s-row + .expert-squad-installed-row.s-row {
+  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--divider-soft);
 }
 
 #configDialog .expert-squad-installed-row.s-row:focus-visible {
@@ -2569,9 +2591,16 @@ button.release-notes-row:focus-visible {
 }
 
 #configDialog .expert-squad-installed-row.s-row .s-row-leading {
-  width: var(--oc-icon-size-large);
-  height: var(--oc-icon-size-large);
-  color: var(--text-muted);
+  width: calc(32px * var(--ui-scale));
+  height: calc(32px * var(--ui-scale));
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-2);
+  color: var(--text-soft);
+}
+
+#configDialog .expert-squad-installed-row.s-row[data-active="true"] .s-row-leading {
+  background: color-mix(in srgb, var(--good) 12%, var(--surface));
+  color: var(--good);
 }
 
 #configDialog .expert-squad-installed-row.s-row .s-row-title {

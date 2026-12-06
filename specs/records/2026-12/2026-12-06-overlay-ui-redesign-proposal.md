@@ -598,6 +598,31 @@
 3. **P1 —— Installed Expert Squads（已安装专家团）详情与卡片微精修**：在真实项目安装专家团后，实屏审查 `Installed Expert Squads` 列表、筛选标签与详情视图，拉齐至与 `Squad Market` / `Mission Skills` 一致的视觉完成度。
 4. **P2 —— 桌面端窄窗口（1120×720 / 1280×800）响应式回归巡检**：针对 13 寸笔记本常见视口尺寸做一轮全面巡检，确认双栏布局（Sidebar + Home/Chat + Right Dock）与设置弹窗在紧凑宽度下无横向溢出与挤压。
 
+---
+
+## 十七、Phase 11 持续优化实施记录与下一步建议
+
+### 17.1 本轮 Phase 11 落地内容
+
+1. **`Squad Market` 应用内精选画廊去双框精修**：
+   - `packages/overlay/src/components/settings/ExpertSquadMarketPanel.tsx` & `settings.css`：在激活真实工作区加载出 117 个随附专家团并渲染 2 列精选卡片后，发现外层 `<SettingsGroup>` 的默认卡片规则给卡片网格套了一层冗余外框。为精选分组补充 `.expert-squad-market-featured` 并以更高优先级选择器移除冗余外层卡片边线与内边距，使 2 列精选卡片直接浮于暖白/深靛画布之上，与顶部旗舰横幅左右精准对齐。
+2. **`Installed Expert Squads` 工作室卡片列表与激活态强化**：
+   - `packages/overlay/src/components/settings/ExpertSquadPanel.tsx` & `settings.css`：将裸排的已安装专家团列表升级为标准 `12px` 圆角 Studio Card（含行间极细分割线与 `52px` 舒适行高）；筛选标签升级为圆角胶囊与 Cobalt 选态；每行左侧图标升级为 `32px` 圆角底盒，并将当前生效专家团（`Effective active / 当前生效`）由浅灰文字升级为翡翠绿状态徽章（`tone="ok"`）+ 翡翠绿图标底盒，与已连接服务商、已安装市场卡片形成统一视觉语义。
+3. **紧凑桌面视口（`1120×720`）全场景响应式巡检**：
+   - 集中实屏核验 `1120×720` 分辨率下的 `Home`、`Home + Right Dock Explorer` 三栏同屏、`Squad Market`、`Installed Expert Squads`、`Providers`、`Usage` 与 `Appearance`，确认起步卡片自动优雅折排为 2×2、无横向溢出且信息层次清晰。
+
+### 17.2 边测边修与验证结果
+
+- **首轮实屏验证发现并修复的优先级问题**：首轮实屏截图确认 `Installed Expert Squads` 改造立竿见影，同时发现 `.expert-squad-market-featured > .s-group-body` 因选择器优先级 `(0,2,0)` 低于 `.s-group:has(> .s-section-head) > .s-group-body` 的 `(0,3,0)` 未生效；提升为 `.s-group.expert-squad-market-featured:has(> .s-section-head) > .s-group-body` 并重建 `main-C_K33I21.js` 后复测，浅深色、中英文与 `1120×720` 精选画廊全部彻底去双框，页面 0 报错。
+- **静态门禁与构建**：`check:css-tokens`（10,295 条引用、277 个全局 Token）、`check:i18n`（3,607 个顶层 key 对齐）、`typecheck`、`build`（`main-C_K33I21.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过。
+
+### 17.3 下一步优化建议（Phase 12 深度交互与详情视图路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：配置真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道卡片，针对真实信息密度与流式回复微动效完成最后一公里调优。
+2. **P1 —— `Squad Market` 应用内搜索/分类筛选与更多卡片浏览**：当前应用内“精选专家团”固定展示前 12 个按字母排序的条目（导致首屏 6 张卡均为 `A` 开头），建议在应用内画廊顶部增加轻量关键词搜索框与 `All / Code / Work` 分类胶囊筛选，让用户无需离开应用即可按需探索全部 117 个随附专家团。
+3. **P1 —— `Installed Expert Squads` 详情页实屏审查与视觉统一**：点进具体专家团（如 `Dynamic` / `Research Studio`）查看成员列表、能力投影（Tools / Skills / MCP）与版本演化子标签页，将详情页卡片与分组层级拉齐至当前工作室标准。
+4. **P2 —— `Providers` 加载态骨架屏升级**：本次 `1120×720` 巡检中观察到 `Providers` 初次加载目录时以一条文字型 info 提示条占位，可升级为 3 列轻盈骨架卡片占位，消除加载完成前后的高度跳动。
+
 
 
 

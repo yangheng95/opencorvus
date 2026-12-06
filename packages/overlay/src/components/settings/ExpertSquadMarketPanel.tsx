@@ -355,6 +355,7 @@ export default function ExpertSquadMarketPanel() {
 
       <Show when={marketEntries().length > 0}>
         <SettingsGroup
+          class="expert-squad-market-featured"
           title={t("expert_squad.market_gallery_title")}
           description={t("expert_squad.market_gallery_body")}
         >

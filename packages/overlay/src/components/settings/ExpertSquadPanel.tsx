@@ -1727,12 +1727,15 @@ export default function ExpertSquadPanel() {
                       <For each={filteredSquads()}>
                         {(squad) => {
                           const selectionKey = squadSelectionKey(squad)
+                          const activeEffective = () =>
+                            effectiveActiveID() === squad.id && isEffectiveInstallation(squad)
                           return (
                             <SettingsRow
                               as="button"
                               align="center"
                               interactive
                               class="expert-squad-master-row expert-squad-installed-row"
+                              data-active={activeEffective() ? "true" : undefined}
                               leading={
                                 <Icon
                                   name={
@@ -1755,8 +1758,8 @@ export default function ExpertSquadPanel() {
                                   <Show when={squad.system_role === "expert_squad_generator"}>
                                     <Badge tone="accent">{t("expert_squad.system_generator")}</Badge>
                                   </Show>
-                                  <Show when={effectiveActiveID() === squad.id && isEffectiveInstallation(squad)}>
-                                    <Badge tone="muted">{t("expert_squad.effective_active")}</Badge>
+                                  <Show when={activeEffective()}>
+                                    <Badge tone="ok">{t("expert_squad.effective_active")}</Badge>
                                   </Show>
                                   <Icon name="chevron" />
                                 </>
