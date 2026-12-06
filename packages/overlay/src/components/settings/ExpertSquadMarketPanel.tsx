@@ -1,5 +1,5 @@
 import { Feedback } from "../ui/Feedback"
-import { Show, createMemo, createResource, createSignal } from "solid-js"
+import { For, Show, createMemo, createResource, createSignal } from "solid-js"
 import { localeTag, t, tc } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
@@ -12,9 +12,12 @@ import {
 import {
   importExpertSquadArchive,
   importExpertSquadFolder,
+  installExpertSquadMarketPackage,
   loadExpertSquadMarket,
+  expertSquadPublicMarketURL,
   expertSquadPublicPageURL,
   type ExpertSquadInstallationScope,
+  type ExpertSquadMarketIndexItem,
 } from "../../services/expert-squad"
 import {
   clearExpertSquadInstallHandoff,
@@ -32,7 +35,7 @@ import { SelectField } from "../ui/SelectField"
 import { SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 import { secureContextFailure } from "../../utils/secure-context"
 
-type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}`
+type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
 
 interface CapturedInstallScope {
   directory: string
@@ -85,7 +88,7 @@ export default function ExpertSquadMarketPanel() {
   })
   const [marketRead, { refetch: retryMarketRead }] = createResource(marketSource, async (source) => {
     try {
-      const page = await loadExpertSquadMarket(source.directory, { authority: source.authority, limit: 1 })
+      const page = await loadExpertSquadMarket(source.directory, { authority: source.authority, limit: 12 })
       if (
         marketSource() === source &&
         isApiAuthorityCurrent(source.authority) &&
@@ -95,7 +98,7 @@ export default function ExpertSquadMarketPanel() {
       ) {
         marketBrowseLink.focus()
       }
-      return { source, kind: "ready" as const, count: page.total_count }
+      return { source, kind: "ready" as const, count: page.total_count, entries: page.entries }
     } catch (cause) {
       return { source, kind: "failed" as const, cause }
     }
@@ -105,6 +108,10 @@ export default function ExpertSquadMarketPanel() {
     if (!source || marketRead.state === "unresolved" || marketRead.state === "pending") return undefined
     const result = marketRead.latest
     return result?.source === source ? result : undefined
+  })
+  const marketEntries = createMemo<ExpertSquadMarketIndexItem[]>(() => {
+    const result = currentMarketRead()
+    return result?.kind === "ready" ? result.entries : []
   })
   const marketFailure = () => {
     const result = currentMarketRead()
@@ -190,6 +197,33 @@ export default function ExpertSquadMarketPanel() {
     } finally {
       setBusyAction(null)
       if (archiveInput) archiveInput.value = ""
+    }
+  }
+
+  const installMarketEntry = async (entry: ExpertSquadMarketIndexItem) => {
+    const captured = captureInstallScope()
+    if (!captured || busyAction()) return
+    const targetScope = installationScope()
+    setBusyAction(`market:${entry.id}`)
+    setError("")
+    setNotice("")
+    try {
+      const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope)
+      if (installScopeIdentity() !== captured.identity) return
+      if (outcome.kind === "receipt") {
+        setNotice(t("expert_squad.local_installed", { id: outcome.receipt.after.id }))
+      } else if (outcome.kind === "confirmed") {
+        setNotice(t("expert_squad.market_install_confirmed_without_receipt", { id: entry.id }))
+      } else {
+        setError(t("expert_squad.market_install_unconfirmed", { id: entry.id }))
+      }
+      void retryMarketRead()
+    } catch (caught) {
+      if (installScopeIdentity() === captured.identity) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setBusyAction(null)
     }
   }
 
@@ -318,6 +352,82 @@ export default function ExpertSquadMarketPanel() {
           </div>
         </SettingsSurface>
       </SettingsGroup>
+
+      <Show when={marketEntries().length > 0}>
+        <SettingsGroup
+          title={t("expert_squad.market_gallery_title")}
+          description={t("expert_squad.market_gallery_body")}
+        >
+          <div class="expert-squad-market-gallery" data-ui="expert-squad-market-gallery">
+            <For each={marketEntries()}>
+              {(entry) => {
+                const installed = () => entry.installation_scopes.length > 0
+                const busy = () => busyAction() === `market:${entry.id}`
+                return (
+                  <article class="expert-squad-market-card" data-installed={installed() ? "true" : "false"}>
+                    <div class="expert-squad-market-card__head">
+                      <span class="expert-squad-market-card__mark" aria-hidden="true">
+                        {(entry.name || entry.label || entry.id).slice(0, 1).toUpperCase()}
+                      </span>
+                      <div class="expert-squad-market-card__identity">
+                        <strong>{entry.name || entry.label}</strong>
+                        <span>
+                          {entry.namespace}/{entry.id} · v{entry.version}
+                        </span>
+                      </div>
+                      <Show when={installed()}>
+                        <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
+                      </Show>
+                    </div>
+                    <Show when={entry.description}>
+                      <p class="expert-squad-market-card__desc">{entry.description}</p>
+                    </Show>
+                    <div class="expert-squad-market-card__foot">
+                      <div class="expert-squad-market-card__tags">
+                        <For each={entry.product_pillars}>
+                          {(pillar) => (
+                            <Badge tone="neutral">{pillar === "code" ? "Code" : "Work"}</Badge>
+                          )}
+                        </For>
+                      </div>
+                      <div class="expert-squad-market-card__actions">
+                        <LinkButton
+                          variant="ghost"
+                          size="sm"
+                          tone="neutral"
+                          href={expertSquadPublicMarketURL({
+                            namespace: entry.namespace,
+                            id: entry.id,
+                            locale: localeTag(),
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {t("expert_squad.market_details")}
+                        </LinkButton>
+                        <Button
+                          type="button"
+                          variant={installed() ? "outline" : "solid"}
+                          size="sm"
+                          tone={installed() ? "neutral" : "accent"}
+                          disabled={!scopeAvailable() || busyAction() !== null}
+                          onClick={() => void installMarketEntry(entry)}
+                        >
+                          {busy()
+                            ? t("expert_squad.installing")
+                            : installed()
+                              ? t("expert_squad.market_installed")
+                              : t("expert_squad.market_install")}
+                        </Button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              }}
+            </For>
+          </div>
+        </SettingsGroup>
+      </Show>
 
       <SettingsGroup title={t("expert_squad.local_install_title")} description={t("expert_squad.local_install_body")}>
         <SettingsSurface class="expert-squad-local-install" data-ui="expert-squad-local-install">

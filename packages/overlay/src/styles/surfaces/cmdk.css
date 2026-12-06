@@ -102,17 +102,17 @@
    * covered the menubar it opens on top of — File / Edit / View stayed
    * readable but Help was clipped mid-word, and the window read as broken
    * for the moment the palette was up. */
-  top: calc(var(--ui-titlebar-height) + var(--ui-gap-md));
+  top: calc(var(--ui-titlebar-height) + var(--ui-gap-lg));
   transform: translateX(-50%);
-  width: min(calc(900px * var(--ui-scale)), calc(100cqw - calc(20px * var(--ui-scale))));
+  width: min(calc(760px * var(--ui-scale)), calc(100cqw - calc(20px * var(--ui-scale))));
   max-width: calc(100cqw - calc(20px * var(--ui-scale)));
-  max-height: calc(var(--ui-overlay-shell-height) - var(--ui-titlebar-height) - calc(2 * var(--ui-gap-md)));
+  max-height: calc(var(--ui-overlay-shell-height) - var(--ui-titlebar-height) - calc(2 * var(--ui-gap-lg)));
   display: flex;
   flex-direction: column;
   gap: 0;
   background: var(--dialog-bg);
   border: var(--ui-focused-popup-border);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-xl);
   box-shadow: var(--ui-focused-popup-shadow);
   overflow: hidden;
   padding: 0;
@@ -152,9 +152,9 @@
 .cmdk-footer {
   flex-shrink: 0;
   padding: var(--ui-gap-md) var(--ui-gap-2xl);
-  border-top: var(--ui-focused-popup-border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-secondary);
 }
 
 .cmdk-ledger-footer {
@@ -173,11 +173,11 @@
   width: 100%;
   box-sizing: border-box;
   border: none;
-  border-bottom: 0;
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
   color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  padding: var(--ui-gap-2xl) var(--ui-gap-2xl) var(--ui-gap-xl);
+  font-size: var(--ui-font-emphasis);
+  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
   outline: none;
 }
 
@@ -226,8 +226,13 @@
 
 .cmdk-item[data-highlighted],
 .cmdk-item[data-selected] {
-  background: var(--hover-wash);
+  background: var(--ui-list-selected-bg);
   color: var(--text-strong);
+}
+
+.cmdk-item[data-highlighted] .cmdk-item-icon,
+.cmdk-item[data-selected] .cmdk-item-icon {
+  color: var(--accent);
 }
 
 .cmdk-item[data-group-start][data-highlighted],
@@ -246,7 +251,7 @@
   margin: 0 calc(-12px * var(--ui-scale));
   min-height: calc(36px * var(--ui-scale));
   border-radius: var(--oc-radius-large);
-  background: var(--hover-wash);
+  background: var(--ui-list-selected-bg);
 }
 
 .cmdk-item-group {
@@ -267,6 +272,10 @@
   grid-column: 1 / -1;
   grid-row: 1;
   color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
   line-height: var(--ui-line-height-tight);
   padding: 0 0 var(--ui-gap-xs);
 }
@@ -324,12 +333,14 @@
 }
 
 .cmdk-item-shortcut {
-  border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--text-strong) 8%, transparent);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
   color: var(--text-muted);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-flat);
-  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   white-space: nowrap;
 }
 

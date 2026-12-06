@@ -30,6 +30,8 @@ import { DropdownMenu } from "./ui/DropdownMenu"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { showAppDialog } from "../services/app-dialog"
+import { openConfigDialog } from "../services/config-dialog-control"
+import { connectedModelOptions } from "../services/llm"
 import { formatErrorDetails } from "../utils/error-details"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../utils/project-directory"
@@ -620,6 +622,14 @@ export function Conversation(props: {
   const [scrollButtonMount, setScrollButtonMount] = createSignal<HTMLElement | null>(null)
   const [homePromptMount, setHomePromptMount] = createSignal<HTMLElement | null>(null)
   const [homeAfterMount, setHomeAfterMount] = createSignal<HTMLElement | null>(null)
+  const [providerOnboardingDismissed, setProviderOnboardingDismissed] = createSignal(false)
+  const showHomeProviderOnboarding = createMemo(
+    () =>
+      !providerOnboardingDismissed() &&
+      appStore.connected &&
+      Boolean(appStore.providerCatalog) &&
+      connectedModelOptions().length === 0,
+  )
   const isSessionSource = () => boardStore.selectedSource?.kind === "session"
   const sessionBoard = () => (isSessionSource() ? (boardStore.board as any) : null)
   const emptyMissionSource = createMemo(() => {
@@ -1159,6 +1169,34 @@ export function Conversation(props: {
                         : t("mission.launcher.home_notice_body_global")}
                     </span>
                   </div>
+                </div>
+              </Show>
+              <Show when={showHomeProviderOnboarding()}>
+                <div class="chat-home-onboarding" data-ui="home-provider-onboarding">
+                  <span class="chat-home-onboarding__icon" aria-hidden="true">
+                    <Icon name="config-providers" size="medium" />
+                  </span>
+                  <span class="chat-home-onboarding__copy">{t("chat.home_onboarding_title")}</span>
+                  <Button
+                    type="button"
+                    variant="solid"
+                    size="sm"
+                    tone="accent"
+                    onClick={() => openConfigDialog("providers")}
+                  >
+                    {t("chat.home_onboarding_action")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone="neutral"
+                    aria-label={t("common.dismiss")}
+                    title={t("common.dismiss")}
+                    onClick={() => setProviderOnboardingDismissed(true)}
+                  >
+                    <Icon name="close" size="compact" />
+                  </Button>
                 </div>
               </Show>
               <div class="chat-home-suggestions">

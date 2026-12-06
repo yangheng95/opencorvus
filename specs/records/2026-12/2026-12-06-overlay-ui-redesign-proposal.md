@@ -406,5 +406,34 @@
 3. **P1 —— Usage 趋势图表与费用分布**：在现有年度热力图基础上补充按日/周柱状趋势微图与按模型/服务商占比条，让数据仪表盘真正具备可操作洞察力。
 4. **P2 —— 新手首次启动引导与空态温度**：针对未配置任何模型服务商的全新环境，在首页提供一条轻巧可关闭的“30 秒连接你的第一个模型”引导条，直接跳转至 Providers 快速接入卡，打通首次打开到首次对话的最后一公里。
 
+---
+
+## 十、Phase 4 持续优化实施记录与下一步建议
+
+### 10.1 本轮 Phase 4 落地内容
+
+1. **Command Palette（命令面板）与全局模态弹窗工作室化精修**：
+   - `packages/overlay/src/styles/surfaces/cmdk.css`：弹窗升级为 `18px` 大圆角（`--oc-radius-xl`）、`760px` 精致聚焦宽度与 `15px` 搜索输入框（配柔和底部分割线）；分组标题升级为 `11px` 大写宽字距小标；高亮选态切换为 Cobalt 钴蓝浅层高亮 + 钴蓝图标；快捷键胶囊升级为等宽键盘键帽质感。
+   - `packages/overlay/src/styles/surfaces/dialog.css`：全部模态弹窗（新建任务、目标设置等）升级为 `18px` 大圆角、柔和分割线与阻尼弹簧入场缓动（`--ui-timing-spring`）。
+2. **Usage（用量统计）卡片化仪表盘完善**：
+   - `packages/overlay/src/styles/surfaces/usage.css`：为 Token 活动热力图（`.usage-section--activity`）、洞察分析卡（`.usage-insight`）与模型明细表（`.usage-section--models`）统一补齐 `12px` 圆角、清晰边框与微浮阴影的 Studio Card 容器，与顶部 KPI 概览卡形成完整视觉闭环。
+3. **Squad Market（专家团市场）应用内精选发现画廊**：
+   - `packages/overlay/src/components/settings/ExpertSquadMarketPanel.tsx` & `settings.css`：将随附目录查询从 `limit: 1` 升级为 `limit: 12`，并在已连接项目存在目录条目时渲染 2 列应用内“精选专家团”卡片网格（含首字母圆角徽标、版本号、双行简介、Code/Work 分类标签、公开详情链接以及调用 `installExpertSquadMarketPackage` 的一键应用内安装按钮）。
+4. **首页零服务商新手引导条**：
+   - `packages/overlay/src/components/Conversation.tsx` & `conversation.css`：当服务端已连接且模型目录已就绪、但尚未配置任何可用模型服务商时，在首页起步卡上方自动呈现一条轻巧可关闭的钴蓝引导条（一键直达 Providers 快速接入卡）；已有已连接服务商时完全隐藏，零干扰。
+
+### 10.2 边测边修与验证结果
+
+- **实屏目视验证揪出并修复的运行时异常**：首轮截图检查发现 `Squad Market` 触发了 ErrorBoundary（`Could not display this settings page`），根因是新增的 `marketEntries` `createMemo` 声明早于 `currentMarketRead`，触发了 TDZ（Temporal Dead Zone，暂时性死区）引用错误。调整声明顺序后重新构建 `main-DcYfvem7.js` 并重启隔离服务复测，实屏目视确认 `Command Palette`、`Usage`、`Create Mission` 弹窗与 `Squad Market` 在中英双语、浅深双主题下全部正常渲染且控制台 0 报错。
+- **静态门禁与构建**：`check:css-tokens`（10,089 条引用通过）、`check:i18n`（3,602 个键位完整对齐）、`typecheck`、`build`（Vite + `check:renderer-surface`）、31 项非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过。
+
+### 10.3 下一步优化建议（Phase 5 深度打磨路线）
+
+1. **P0 —— 真实运行态长对话与多泳道 Mission 看板实屏精修**：创建包含多轮 Markdown 报告、代码高亮、多步工具调用折叠/展开、右侧交付产物预览与 5 泳道卡片的真实运行态会话，逐像素核验长文本流式渲染动效、时间线呼吸感与产物外框细节。
+2. **P1 —— Squad Market 免项目范围浏览能力评估**：当前后端 `/expert-squad/market` 依赖已连接的项目目录（无项目时提示“需要已连接的项目才能读取随附目录”），若后端开放全局只读随附目录浏览接口，应用内精选画廊即可在首次打开时零门槛直接展示全部专家团。
+3. **P1 —— Usage 按日/周柱状趋势微图**：在年度热力图之外，针对“今日 / 本周 / 本月”周期提供简洁的 Cobalt 柱状趋势条，让短期调用波峰和费用波动更直观。
+4. **P2 —— Settings 其余低频二级页（Skill Library / MCP Connections / Channel / Memory）卡片化收尾**：延续本轮已验证的“首字母圆角徽标 + 状态胶囊 + 统一 Studio Card”语言，把剩余扩展管理页全部拉齐到同一视觉水准。
+
+
 
 

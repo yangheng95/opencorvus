@@ -52,7 +52,7 @@
   overflow-y: auto;
   background: var(--dialog-bg);
   border: var(--ui-focused-popup-border);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-xl);
   box-shadow: var(--ui-focused-popup-shadow);
   /* Header and footer consume the same horizontal inset as the body. */
   padding: var(--dialog-form-padding-block) var(--dialog-form-padding-inline);
@@ -127,7 +127,7 @@
 .dialog-form > .dialog-header {
   margin: calc(-1 * var(--dialog-form-padding-block)) calc(-1 * var(--dialog-form-padding-inline)) 0;
   padding: var(--ui-gap-lg) max(var(--dialog-form-padding-inline), var(--ui-gap-lg));
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 86%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
   box-shadow: none;
   flex-shrink: 0;
@@ -160,7 +160,7 @@
 .dialog-form > .dialog-actions:not(.compact) {
   margin: auto calc(-1 * var(--dialog-form-padding-inline)) calc(-1 * var(--dialog-form-padding-block));
   padding: var(--ui-gap-lg) max(var(--dialog-form-padding-inline), var(--ui-gap-lg));
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 86%, transparent);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
 }
 
@@ -174,7 +174,7 @@
   }
 
   .dialog[data-expanded]:not(.dialog-fullscreen) > .dialog-form {
-    animation: oc-floating-enter var(--ui-duration-base) ease-out;
+    animation: oc-floating-enter var(--ui-duration-base) var(--ui-timing-spring);
   }
 }
 

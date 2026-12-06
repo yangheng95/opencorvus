@@ -332,6 +332,15 @@
   font: var(--ui-font-weight-body) var(--ui-font-body) / var(--ui-line-height-normal) var(--font);
 }
 
+.usage-section--activity,
+.usage-section--models {
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+
 .usage-section {
   overflow: hidden;
 }
@@ -542,7 +551,11 @@
 .usage-insight {
   min-width: 0;
   overflow: hidden;
-  padding: 0;
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
 }
 
 .usage-insight > .usage-section__head {
