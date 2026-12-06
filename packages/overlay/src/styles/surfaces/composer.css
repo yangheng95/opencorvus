@@ -860,6 +860,14 @@
   min-height: 0;
 }
 
+.composer-optional-references > .oc-disclosure__trigger {
+  border-radius: var(--oc-radius-soft);
+}
+
+.composer-optional-references[open] > .oc-disclosure__trigger {
+  margin-bottom: var(--ui-gap-sm);
+}
+
 .composer-optional-references > .oc-disclosure__content {
   display: flex;
   flex-direction: column;
@@ -895,6 +903,25 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-gap-md);
+}
+
+.composer-reference-controls .composer-intent-select {
+  max-width: none;
+  width: 100%;
+}
+
+.composer-reference-controls .composer-intent-select .oc-select-trigger {
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-strong);
+}
+
+.composer-reference-controls .composer-intent-select .oc-select-trigger:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
 }
 
 .composer-reference-context {
@@ -1103,14 +1130,13 @@
 .composer-reference-option-heading {
   display: flex;
   min-width: 0;
-  align-items: baseline;
+  align-items: center;
   gap: var(--ui-gap-sm);
 }
 
 .composer-reference-option-name {
   min-width: 0;
-  max-width: 52%;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   overflow: hidden;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
@@ -1133,8 +1159,12 @@
 }
 
 .composer-reference-option-meta {
-  min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
+  max-width: 44%;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
 }
 
 .composer-reference-empty {

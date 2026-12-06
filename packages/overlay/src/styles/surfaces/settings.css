@@ -24,8 +24,9 @@
 
 .permission-records > .permission-records-trigger,
 .permission-operation > .permission-operation-trigger {
-  padding: var(--ui-gap-lg) 0;
+  padding: var(--ui-gap-lg) var(--ui-gap-xs);
   gap: var(--ui-gap-lg);
+  border-radius: var(--oc-radius-soft);
 }
 
 .permission-record-copy,
@@ -71,8 +72,16 @@
 .permission-records-body {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-md);
+  padding-top: var(--ui-gap-sm);
   padding-bottom: var(--ui-gap-lg);
+}
+
+.permission-records-body .s-empty {
+  padding: var(--ui-gap-xl) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
 }
 
 .permission-records-toolbar {
@@ -82,7 +91,7 @@
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
 
@@ -91,6 +100,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
+}
+
+.permission-history-heading > span {
+  font-variant-numeric: tabular-nums;
 }
 
 .permission-project {

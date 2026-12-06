@@ -1122,6 +1122,32 @@
 3. **P1 —— 设置页 `General -> Approvals & history` 权限历史页与 `Sidebar` 快捷操作/收件箱非空态走查**：核验带真实权限规则、历史审计记录与专家团收件箱消息时的列表密度、状态徽标与操作按钮。
 4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
 
+---
+
+## 三十六、Phase 30 模式与引用弹层及权限审批历史精修记录
+
+### 36.1 本轮 Phase 30 实屏巡检与落地内容
+
+1. **输入框模式与技能/专家团引用弹层（`ComposerReferenceSelector`）重塑**（`composer.css`）：
+   - **工作用途与处理方式下拉控件统一**：为 `.composer-reference-controls .composer-intent-select .oc-select-trigger` 补充全宽对齐、标准输入框细边框与底色（`--border`、`--surface-strong`、`--oc-radius-soft`）及右置下拉箭头，消除原先无框双下拉左右视觉失衡的问题。
+   - **可选扩展折叠区与选项标签规范化**：为 `.composer-optional-references > .oc-disclosure__trigger` 增加 `--oc-radius-soft` 圆角与展开后的底部间距，消除平直灰条紧贴搜索框焦点环的压迫感；解除 `.composer-reference-option-name` 的 `52%` 过早截断上限，并将右侧 `.composer-reference-option-meta`（`Skill / 技能`）重塑为与 `@` 引用菜单一致的柔和胶囊徽标（`--oc-radius-pill` + `--surface-inset` + `--divider-soft`）。
+2. **设置页 `General -> Approvals & history / 批准与操作记录` 精修**（`PermissionsPanel.tsx`、`settings.css`）：
+   - 为 `.permission-records-trigger` 增加圆角与水平内边距，为 `.permission-records-body` 增加顶部与项间呼吸留白，将路径工具栏圆角对齐至 `--oc-radius-large`，并将操作历史空态（`.permission-records-body .s-empty`）封装为居中内嵌工作室占位卡，同时为操作计数启用 `tabular-nums`。
+   - 将权限撤销按钮（`Revoke`）与列表分页按钮（`Show more`）由 `ghost` 升级为 `outline` 线框按钮，与同页 `Refresh` 按钮层级统一。
+
+### 36.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,776 条引用、277 个全局 Token）、`check:i18n`（3,627 个顶层 key 对齐）、`typecheck`、`build`（`main-BqUvRbcm.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（6 组截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14901/ui/`（确认加载最新产物 `main-BqUvRbcm.js`）逐张人工审阅浅色英文、深色英文与简体中文三态下的输入框模式/技能弹层与 `General -> Approvals & history` 展开视图共 6 组截图，全部视觉达标且隔离进程已清理。
+
+### 36.3 下一步优化建议（Phase 31 真实运行态最终收口路线）
+
+1. **P0 —— 真实流式运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：接入真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道运行中卡片，完成真实流式数据下的最终体验闭环。
+2. **P1 —— 任务审批交互卡片（`InteractionCard`）与子代理对话抽屉（`SubagentConversationPanel`）实屏巡检**：结合真实运行中的权限确认、用户输入表单与并行子代理对话流，复核高密度运行态排布、边框层级与按钮一致性。
+3. **P1 —— 侧边栏与对话内右键/溢出菜单（`CardOverflowMenu`、`ProjectLedgerGroup`、`SessionDialogHost`）全量走查**：覆盖项目/会话重命名、归档与删除二次确认流及紧凑窄屏（`1120×720`）下的弹层防裁切复核。
+4. **P2 —— 桌面端（Tauri）原生窗口边框与菜单栏实机体验走查**：在 Windows / macOS 原生桌面壳中走查顶部拖拽区、原生窗口控制按钮与系统托盘/通知的衔接细节。
+
+
 
 
 

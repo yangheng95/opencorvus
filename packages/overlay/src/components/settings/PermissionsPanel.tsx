@@ -419,7 +419,7 @@ export function PermissionsSettingsGroup() {
                           meta={formatTime(grant.time_created)}
                           actions={
                             <Button
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               tone="danger"
                               disabled={!!revoking() || currentRecordRead()?.kind !== "ready"}
@@ -541,7 +541,7 @@ export function PermissionsSettingsGroup() {
                 <Show when={operations().length > visibleCount()}>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     tone="neutral"
                     onClick={() => setVisibleCount((count) => count + 6)}
                   >
