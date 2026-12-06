@@ -15,6 +15,7 @@ import { Disclosure } from "../ui/Disclosure"
 import { Feedback } from "../ui/Feedback"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 
 // The requested row owns identity; subsequent ledger rows are nullable deltas.
 type PermissionLedgerEvent = {
@@ -183,8 +184,13 @@ export function PermissionsSettingsGroup() {
     return reload !== undefined && reload.scope === modeScope()
   }
   let modeControl: HTMLDivElement | undefined
+  let recordsTrigger: HTMLElement | undefined
   let modeMounted = true
   onCleanup(() => { modeMounted = false })
+  const projectPicker = createSettingsProjectFolderPicker({
+    directory,
+    projectScopeTrigger: () => recordsTrigger,
+  })
 
   async function refreshMode(button: HTMLButtonElement): Promise<void> {
     const scope = modeScope()
@@ -356,9 +362,22 @@ export function PermissionsSettingsGroup() {
           </Feedback>
         )}
       </Show>
-      <Show when={directory()} fallback={<SettingsRow desc={t("permissions.select_project")} />}>
+      <Show
+        when={directory()}
+        fallback={
+          <SettingsRow
+            align="center"
+            desc={t("permissions.select_project")}
+            actions={<SettingsProjectFolderButton picker={projectPicker} />}
+          />
+        }
+      >
         <Disclosure.Root class="permission-records" open={recordsOpen()} onOpenChange={setRecordsOpen}>
-          <Disclosure.Trigger indicatorPosition="end" class="permission-records-trigger">
+          <Disclosure.Trigger
+            indicatorPosition="end"
+            class="permission-records-trigger"
+            ref={(element) => (recordsTrigger = element)}
+          >
             <span class="permission-record-copy">
               <strong>{t("permissions.records")}</strong>
               <span>{t("permissions.records_hint")}</span>

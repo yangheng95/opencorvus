@@ -21,6 +21,7 @@ import { Checkbox } from "../ui/Checkbox"
 import { Button } from "../ui/Button"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SettingsProjectScope } from "./SettingsProjectScope"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import {
   SettingsEmpty,
   SettingsGroup,
@@ -63,6 +64,11 @@ export default function ConversationCapabilityPanel(props: {
   function directory() {
     return String(typeof props.directory === "function" ? props.directory() : props.directory || "").trim()
   }
+
+  const projectPicker = createSettingsProjectFolderPicker({
+    directory,
+    projectScopeTrigger: () => scopeTrigger,
+  })
 
   const currentScope = (): CapabilityScope => ({ authority: captureApiAuthority(), directory: directory(), experience: props.experience })
   const ownsScope = (scope: CapabilityScope) =>
@@ -206,8 +212,9 @@ export default function ConversationCapabilityPanel(props: {
           when={!!directory()}
           fallback={
             <Feedback
-              tone="warning"
+              tone="info"
               title={t("settings.product.scope_unavailable_title", { product: productLabel() })}
+              actions={<SettingsProjectFolderButton picker={projectPicker} primary />}
               data-ui="conversation-capability-scope-unavailable"
             >
               {t("settings.product.scope_unavailable_body", { product: productLabel() })}

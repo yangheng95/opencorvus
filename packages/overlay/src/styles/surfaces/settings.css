@@ -1957,7 +1957,7 @@ button.mission-skill-item:focus-visible {
 }
 
 .config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body,
-.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] > .s-group-body {
+.config-tab-panel[data-config-panel="skill"] .extension-settings-group > .s-group-body {
   overflow: visible;
   padding-inline: 0;
   border: 0;
@@ -2256,7 +2256,7 @@ button.release-notes-row:focus-visible {
 }
 
 .about-hero__byline a {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 72%, var(--text-strong));
   text-decoration: none;
 }
 

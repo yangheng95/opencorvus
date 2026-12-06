@@ -1599,6 +1599,33 @@
 3. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十四、Phase 48 技能库空工作区去重、全设置页工作区引导统一与关于页暗色链接精修记录
+
+### 54.1 本轮 Phase 48 跨主题设置页巡检与落地内容
+
+1. **剩余设置页跨主题实屏巡检**：在隔离实例 `http://127.0.0.1:14935/ui/` 对 `General`、`Network`、`Chat`、`Work`、`MCP Connections`、`Channel`、`Memory & Context`、`Archive`、`Release notes`、`About` 在 `vscode-dark` 与 `graphite` 下执行 14 组实屏抽检，精准收口以下 3 类跨页视觉与引导一致性缺陷：
+2. **彻底消除 `Skill Library` 空工作区提示卡双层外框**（`settings.css`）：
+   - **根因与修复**：原规则 `.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] > .s-group-body` 仅匹配已打开工作区时的拖拽容器，导致未打开工作区时的 `Installed skills / 已安装技能` 仍保留 `.s-group-body` 外边框套住 `<Feedback tone="info">`；放宽为 `.config-tab-panel[data-config-panel="skill"] .extension-settings-group > .s-group-body` 后，有/无工作区双态均呈现干净单层工作室卡片，与 `MCP Connections` 完全对齐。
+3. **统一全部项目级设置页的空工作区操作引导**（`ConversationCapabilityPanel.tsx`、`PermissionsPanel.tsx`）：
+   - **`Chat` 与 `Work`（`ConversationCapabilityPanel.tsx`）**：接入全仓统一的 `createSettingsProjectFolderPicker` 与 `<SettingsProjectFolderButton primary />`，将原无动作的琥珀色 `warning` 死胡同提示升级为与 `Skill Library`、`MCP Connections`、`Channel` 一致的 `info` 引导卡 + `Choose a workspace folder / 选择工作区文件夹` 主按钮，且选中工作区后焦点自动回落至项目作用域切换器。
+   - **`General -> Permissions`（`PermissionsPanel.tsx`）**：为未打开工作区时的权限记录占位行接入 `createSettingsProjectFolderPicker` 与 `<SettingsProjectFolderButton />`（居中对齐，选中后焦点回落至权限记录折叠触发器），与 `Network -> Proxy` 空工作区行保持完全一致的交互与排版。
+4. **`About` 英雄卡作者链接暗色对比度增强**（`settings.css`）：
+   - 将 `.about-hero__byline a` 颜色由纯 `var(--accent)` 升级为 `color-mix(in srgb, var(--accent) 72%, var(--text-strong))`，提升 `vscode-dark` 等暗色卡片表面下的链接通透度与可读性，同时保留浅色主题的钴蓝质感。
+
+### 54.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,955 条引用、277 个全局 Token）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-CIsWeMOt.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（11 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14936/ui/`（确认加载最新产物 `main-CIsWeMOt.js`）逐张人工审阅 `vscode-dark`（技能库、对话、通用工作、通用权限、关于）、`light`（技能库、对话、通用权限）及简体中文 `vscode-dark`（技能库、通用工作、通用权限）共 11 组截图，全部视觉达标且隔离进程已清理。
+
+### 54.3 下一步优化建议（Phase 49 真实运行态与代码评审流路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+3. **P1 —— 实时多项目切换态与重内容填充态设置页回归**：在已打开真实项目且存在已配置技能、MCP 连接、定时任务与项目记忆（`MEMORY.MD` + Notes）的运行态下，跨 `light / dark / vscode-dark / zh-CN` 复核 `Chat`、`Work`、`Memory & Context`、`General -> Permissions` 审批历史记录列表的密度与滚动体验。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 
