@@ -1571,6 +1571,34 @@
 3. **P1 —— 7 套主题完整回归巡检（Light / Ivory / Mist / Sage / Dark / Graphite / VS Code Dark）**：基于 Phase 32–46 全部精修组件（含新 `<Feedback>` 卡片、内联 `<BrandLogo />`、技能库、模型服务商、多步任务看板与本地环境弹窗）执行一轮 7 主题全量视觉一致性终检。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十三、Phase 47 七主题实屏回归巡检、WCAG 对比度校准与全局徽标基元精修记录
+
+### 53.1 本轮 Phase 47 全量七主题巡检与落地内容
+
+1. **全量七套主题实屏回归与对比度数学审计**：在隔离实例 `http://127.0.0.1:14933/ui/` 覆盖 `ivory`、`mist`、`sage`、`graphite`、`vscode-dark` 5 套非默认主题与 `light` / `dark` 2 套主主题，对 `Skill Library`、`Providers`、`Mission Board` 看板及 `Appearance` 执行 12 组实屏抽检，并结合 WCAG 2.1（Web Content Accessibility Guidelines，网页内容无障碍指南）相对亮度公式核算全部 7 套主题主强调色、危险色与弱化文字对比度，精准收敛以下 4 项跨主题缺陷：
+2. **`VS Code Dark` 主按钮文字对比度与悬停蓝校准**（`cascade/vscode-dark.css`）：
+   - **问题现象与根因**：原 `--text-on-accent: #000000` 叠加 `--accent: #007acc`，导致 `+ Install Skill`、`+ Add`、`+ Create Mission`、`Start`、`Search`、选中复选框及外观页选中勾选圆标均在深蓝底上呈现纯黑文字，既违背原生 VS Code Dark+ 视觉规范，又在禁用态严重发糊；且原悬停色 `--accent-hover: #1a8fd4` 搭配白字对比度仅 `3.57:1`，低于 WCAG AA（`4.5:1`）。
+   - **修复方案**：将 `--text-on-accent` 修正为 `#ffffff`（与 `#007acc` 达 `4.51:1` WCAG AA），并将 `--accent-hover` 校准为 VS Code 官方按钮悬停蓝 `#1177bb`（白字对比度 `4.79:1`）。
+3. **`Dark` 危险实心按钮对比度修复与 `Light` 弱化说明文案可读性增强**（`cascade/dark.css`、`cascade/light.css`）：
+   - `dark.css`：原 `--text-on-danger: #ffffff` 搭配浅珊瑚红 `--bad: #f07b7b` 对比度仅 `2.68:1`（未达 WCAG AA）；修正为与 `--text-on-strong` 一致的深黑曜石墨色 `#0f1116`，对比度跃升至 `7.04:1`（WCAG AAA）。
+   - `light.css`：将 `--text-muted` 由 `#767d8d`（白底 `4.13:1`）微调为 `#697080`（白底 `4.96:1`、暖白画布 `4.83:1`），显著提升模型计数、快捷键提示与时间戳等小号说明文案可读性，同时保留清晰的次级层级。
+4. **全局 `.oc-badge` 语义徽标基元描边精修（全仓 7 套主题受益）**（`primitives/badge.css`）：
+   - 为默认 `.oc-badge` 增加柔和细边线 `var(--oc-border-width) solid color-mix(in srgb, var(--border) 90%, transparent)`；为 `accent` / `ok` / `warn` / `bad` 四类语义徽标补充 `12%` 底色混合与 `26%` 语义描边（`color-mix(in srgb, var(--<tone>) 26%, transparent)`）；`muted` 徽标维持无边框透明背景。彻底解决 `vscode-dark` 等暗色卡片中 `Connected / 已连接`、`skills.sh` 与看板计数胶囊边缘发虚的问题。
+
+### 53.2 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（10,954 条引用、277 个全局 Token、60 份应用样式表零违规）、`check:i18n`（3,629 个顶层 key 对齐）、`typecheck`、`build`（`main-cubyGfft.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（8 组实屏截图、0 页面报错）**：在隔离实例 `http://127.0.0.1:14934/ui/`（确认加载最新产物 `main-cubyGfft.js`）逐张人工审阅 `vscode-dark`（外观页、模型服务商、技能库、多步任务看板）、`dark`（模型服务商）、`light`（模型服务商）以及简体中文 `vscode-dark`（模型服务商、技能库）共 8 组截图，全部视觉达标且隔离进程已清理。
+
+### 53.3 下一步优化建议（Phase 48 真实流式运行态与细节收口路线）
+
+1. **P0 —— 接入真实大语言模型（LLM）服务商的流式运行态端到端视觉精修**：驱动真实多轮 Markdown 报告、代码块高亮、多步工具调用折叠时间线、实时 `InteractionCard`（权限审批 + 多选问答）、真实 `SubagentConversationPanel` 并行子代理对话流及右侧交付产物预览，完成真实流式数据下的体验闭环。
+2. **P1 —— 技能库空工作区提示卡双层外框去重与剩余设置页跨主题收口**：本轮 `skill-vscode-dark.png` 复核可见，未打开工作区时 `Installed skills / 已安装技能` 内的 `<Feedback>` 提示卡外侧仍套有一层细框容器，可同步排查并去除该冗余外框，并对 `General`、`Network`、`Channel`、`Archive`、`Release notes` 在 `vscode-dark` 与 `graphite` 下的表单与空状态做一轮收口。
+3. **P1 —— 真实多工作树（Worktree）填充态与多变更文件 Git Review 差异评审流复核**：在测试仓库中创建真实托管 Worktree 及多文件代码改动，实屏走查环境浮层多工作树行、右侧 `Review` 变更文件树、行内 Diff 折叠与单文件暂存/回退操作。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

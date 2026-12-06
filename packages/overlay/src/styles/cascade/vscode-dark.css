@@ -27,7 +27,7 @@
   --workspace-glass-edge: transparent;
   color-scheme: dark;
 
-  --text-on-accent: #000000;
+  --text-on-accent: #ffffff;
   --text-on-strong: #000000;
   --text-on-danger: #000000;
   --bg: rgb(30, 30, 30);
@@ -54,7 +54,7 @@
 
   --accent: #007acc;
   --accent-dim: rgba(0, 122, 204, 0.18);
-  --accent-hover: #1a8fd4;
+  --accent-hover: #1177bb;
   --accent-start: var(--accent);
   --accent-end: var(--accent-hover);
   --accent-ring: color-mix(in srgb, var(--accent) 30%, transparent);

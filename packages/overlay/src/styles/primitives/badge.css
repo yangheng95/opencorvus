@@ -11,7 +11,7 @@
    * (composer, mailbox); the ones that did not are where it showed. */
   min-width: 0;
   overflow: hidden;
-  border: 0 solid transparent;
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 90%, transparent);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -35,26 +35,31 @@
 }
 
 .oc-badge[data-tone="accent"] {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
   color: color-mix(in srgb, var(--accent) 64%, var(--text-strong));
 }
 
 .oc-badge[data-tone="ok"] {
-  background: color-mix(in srgb, var(--good) 10%, var(--surface-inset));
+  background: color-mix(in srgb, var(--good) 12%, var(--surface-inset));
+  border-color: color-mix(in srgb, var(--good) 26%, transparent);
   color: color-mix(in srgb, var(--good) 64%, var(--text-strong));
 }
 
 .oc-badge[data-tone="warn"] {
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface-inset));
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-inset));
+  border-color: color-mix(in srgb, var(--warn) 26%, transparent);
   color: color-mix(in srgb, var(--warn) 60%, var(--text-strong));
 }
 
 .oc-badge[data-tone="bad"] {
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface-inset));
+  border-color: color-mix(in srgb, var(--bad) 26%, transparent);
   color: color-mix(in srgb, var(--bad) 64%, var(--text-strong));
 }
 
 .oc-badge[data-tone="muted"] {
   background: transparent;
+  border-color: transparent;
   color: var(--text-muted);
 }

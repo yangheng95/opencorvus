@@ -39,7 +39,7 @@
   --text: #2e323c;
   --text-strong: #17191e;
   --text-soft: #5a606e;
-  --text-muted: #767d8d;
+  --text-muted: #697080;
   --accent: #2946d3;
   --accent-dim: color-mix(in srgb, var(--accent) 9%, transparent);
   --accent-hover: #1f39b8;
