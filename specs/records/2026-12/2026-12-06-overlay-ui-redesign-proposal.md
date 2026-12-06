@@ -623,6 +623,34 @@
 3. **P1 —— `Installed Expert Squads` 详情页实屏审查与视觉统一**：点进具体专家团（如 `Dynamic` / `Research Studio`）查看成员列表、能力投影（Tools / Skills / MCP）与版本演化子标签页，将详情页卡片与分组层级拉齐至当前工作室标准。
 4. **P2 —— `Providers` 加载态骨架屏升级**：本次 `1120×720` 巡检中观察到 `Providers` 初次加载目录时以一条文字型 info 提示条占位，可升级为 3 列轻盈骨架卡片占位，消除加载完成前后的高度跳动。
 
+---
+
+## 十八、Phase 12 持续优化实施记录与下一步建议
+
+### 18.1 本轮 Phase 12 落地内容
+
+1. **`Squad Market` 应用内搜索、分类筛选与分页浏览**：
+   - `packages/overlay/src/components/settings/ExpertSquadMarketPanel.tsx` & `settings.css`：在“精选专家团”2 列画廊顶部新增工作室风格工具条（`180ms` 防抖 `SearchField` + `All / Code / Work` 钴蓝分类胶囊），直接复用后端既有 `GET /expert-squad/market` 的 `query`、`productPillar` 与 `cursor` 契约，零后端改动即可在应用内按需探索全部 117 个随附专家团。
+   - 新增顶部 `catalogTotalCount` 缓存，搜索或筛选期间顶部横幅仍稳定展示总目录数（`117 bundled Expert Squads / 117 个随附专家团`），不再因筛选结果变化而跳动；无匹配项时渲染圆角工作室空态卡片（`No matching Expert Squads found.`），底部支持 `Load more / 加载更多` 增量加载（实测首屏 12 张扩展至 24 张）。
+   - `en-US.json` / `zh-CN.json`：补全 `expert_squad.market_search_placeholder`、`market_filter_all`、`market_filter_code`、`market_filter_work`、`market_empty_results`、`market_load_more` 6 项双语文案。
+2. **`Installed Expert Squads` 详情页工作室层级统一**：
+   - `packages/overlay/src/styles/surfaces/settings.css`：将专家团详情头标题 `.expert-squad-identity-copy h2` 升级为标准 `--ui-font-emphasis`（`15px` 强视觉锚点），并将概览区的 `.expert-squad-overview-list`（`Project selection / Effective selection`）封装为标准 `12px` 圆角 Studio Card（含行间极细分割线与清晰键值间距），与列表页及设置体系彻底拉齐。
+3. **`Providers` 初次加载态 3 列骨架屏升级**：
+   - `packages/overlay/src/components/settings/ProvidersPanel.tsx` & `settings.css`：在 `!appStore.providerCatalog` 初始目录加载态下补充 3 列圆角骨架卡片网格（`.provider-skeleton-grid` / `.provider-skeleton-card`，`aria-hidden="true"`），与加载完成后的 3 列卡片网格结构对齐，消除高度跳动。
+
+### 18.2 边测边修与验证结果
+
+- **静态门禁与构建**：构建前 `check:css-tokens` 捕获一处误写的 `--ui-font-title`，当即替换为设计系统权威字号令牌 `--ui-font-emphasis` 后全量通过：`check:css-tokens`（10,323 条引用、277 个全局 Token）、`check:i18n`（3,613 个顶层 key 对齐）、`typecheck`、`build`（`main-7G3wDkz4.js` + `check:renderer-surface`）以及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（10 组截图、0 页面报错）**：
+  - 在隔离实例 `http://127.0.0.1:14877/ui/` 上通过真实浏览器逐一交互并人工复核 10 组实屏截图：浅/深色及中/英文 `Squad Market` 工具条与卡片网格、`Code` 分类筛选（`codeCount: 12`）、`security` 跨全量目录搜索（`searchCount: 12` 且顶部保持 `117 bundled Expert Squads`）、无匹配结果空态（`zzzznonexistent`）、`Load more` 增量分页（`12 -> 24`）以及浅/深色与中/英文 `Dynamic` 专家团详情页。
+
+### 18.3 下一步优化建议（Phase 13 深度交互与二级工作面路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：配置真实模型服务商并驱动多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道卡片，针对真实流式信息密度完成最终体验闭环。
+2. **P1 —— `Installed Expert Squads` 二级详情标签页（`Agents & Capabilities` / `Configuration` / `Package Details`）实屏统一**：继续向下检查专家团成员卡片、Tools/Skills/MCP（Model Context Protocol，模型上下文协议）能力列表、配置编辑区与版本详情区，将其容器圆角、图标底盒与留白拉齐至本轮概览页标准。
+3. **P1 —— `Skill Library` 与 `Scheduled tasks` 二级交互抽屉精修**：实屏审查技能库已安装/市场双视图及定时任务新建/编辑抽屉的表单节奏、筛选胶囊与提交按钮主次关系。
+4. **P2 —— `Squad Market` 卡片点击预览详情弹窗/抽屉**：当前应用内卡片 `Details` 按钮以外链跳转公开市场页，可在应用内补充轻量预览抽屉展示随附专家团的成员角色与能力摘要，进一步减少上下文切换。
+
 
 
 

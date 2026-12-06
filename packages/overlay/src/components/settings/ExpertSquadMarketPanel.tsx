@@ -1,5 +1,5 @@
 import { Feedback } from "../ui/Feedback"
-import { For, Show, createMemo, createResource, createSignal } from "solid-js"
+import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
 import { localeTag, t, tc } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
@@ -31,8 +31,9 @@ import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { LinkButton } from "../ui/LinkButton"
 import { Icon } from "../ui/Icon"
+import { SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
-import { SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
+import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 import { secureContextFailure } from "../../utils/secure-context"
 
 type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
@@ -68,10 +69,23 @@ export default function ExpertSquadMarketPanel() {
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
   const [error, setError] = createSignal("")
   const [notice, setNotice] = createSignal("")
+  const [galleryQuery, setGalleryQuery] = createSignal("")
+  const [debouncedQuery, setDebouncedQuery] = createSignal("")
+  const [galleryPillar, setGalleryPillar] = createSignal<"all" | "code" | "work">("all")
+  const [catalogTotalCount, setCatalogTotalCount] = createSignal<number | null>(null)
+  const [appendedEntries, setAppendedEntries] = createSignal<ExpertSquadMarketIndexItem[]>([])
+  const [appendedCursor, setAppendedCursor] = createSignal<string | null | undefined>(undefined)
+  const [loadingMore, setLoadingMore] = createSignal(false)
   let archiveInput: HTMLInputElement | undefined
   let pendingArchiveScope: CapturedInstallScope | null = null
   let marketBrowseLink: HTMLAnchorElement | undefined
   let marketCountFeedback: HTMLDivElement | undefined
+
+  createEffect(() => {
+    const next = galleryQuery().trim()
+    const timer = window.setTimeout(() => setDebouncedQuery(next), 180)
+    onCleanup(() => window.clearTimeout(timer))
+  })
 
   const marketDirectory = createMemo(() => {
     const scope = expertSquadSettingsScope()
@@ -80,15 +94,39 @@ export default function ExpertSquadMarketPanel() {
   const marketSource = createMemo(() => {
     const directory = marketDirectory()
     if (!directory) return undefined
+    const query = debouncedQuery()
+    const pillar = galleryPillar()
     return {
       directory,
       authority: captureApiAuthority(),
       key: expertSquadCatalogRequestKeyForScope({ kind: "project", directory }),
+      query,
+      productPillar: pillar === "all" ? undefined : pillar,
     }
   })
+
+  createEffect(() => {
+    marketSource()
+    setAppendedEntries([])
+    setAppendedCursor(undefined)
+    setLoadingMore(false)
+  })
+
+  createEffect(() => {
+    if (!marketDirectory()) setCatalogTotalCount(null)
+  })
+
   const [marketRead, { refetch: retryMarketRead }] = createResource(marketSource, async (source) => {
     try {
-      const page = await loadExpertSquadMarket(source.directory, { authority: source.authority, limit: 12 })
+      const page = await loadExpertSquadMarket(source.directory, {
+        authority: source.authority,
+        query: source.query,
+        productPillar: source.productPillar,
+        limit: 12,
+      })
+      if (!source.query && !source.productPillar) {
+        setCatalogTotalCount(page.total_count)
+      }
       if (
         marketSource() === source &&
         isApiAuthorityCurrent(source.authority) &&
@@ -98,7 +136,13 @@ export default function ExpertSquadMarketPanel() {
       ) {
         marketBrowseLink.focus()
       }
-      return { source, kind: "ready" as const, count: page.total_count, entries: page.entries }
+      return {
+        source,
+        kind: "ready" as const,
+        count: page.total_count,
+        entries: page.entries,
+        nextCursor: page.next_cursor ?? null,
+      }
     } catch (cause) {
       return { source, kind: "failed" as const, cause }
     }
@@ -111,13 +155,51 @@ export default function ExpertSquadMarketPanel() {
   })
   const marketEntries = createMemo<ExpertSquadMarketIndexItem[]>(() => {
     const result = currentMarketRead()
-    return result?.kind === "ready" ? result.entries : []
+    if (result?.kind !== "ready") return []
+    return [...result.entries, ...appendedEntries()]
   })
+  const marketNextCursor = createMemo<string | null>(() => {
+    const extra = appendedCursor()
+    if (extra !== undefined) return extra
+    const result = currentMarketRead()
+    return result?.kind === "ready" ? result.nextCursor : null
+  })
+  const showGallerySection = createMemo(
+    () => (catalogTotalCount() ?? 0) > 0 || marketEntries().length > 0 || Boolean(galleryQuery().trim()) || galleryPillar() !== "all",
+  )
+  const loadMoreMarketEntries = async () => {
+    const source = marketSource()
+    const cursor = marketNextCursor()
+    if (!source || !cursor || loadingMore()) return
+    setLoadingMore(true)
+    try {
+      const page = await loadExpertSquadMarket(source.directory, {
+        authority: source.authority,
+        query: source.query,
+        productPillar: source.productPillar,
+        cursor,
+        limit: 12,
+      })
+      if (marketSource() !== source || !isApiAuthorityCurrent(source.authority)) return
+      setAppendedEntries((prev) => [...prev, ...page.entries])
+      setAppendedCursor(page.next_cursor ?? null)
+    } catch (caught) {
+      if (marketSource() === source) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      if (marketSource() === source) setLoadingMore(false)
+    }
+  }
   const marketFailure = () => {
     const result = currentMarketRead()
     return result?.kind === "failed" ? result : undefined
   }
   const marketCountText = () => {
+    const total = catalogTotalCount()
+    if (total !== null) {
+      return tc("expert_squad.market_count", total, { count: total.toLocaleString(localeTag()) })
+    }
     const result = currentMarketRead()
     if (result?.kind === "ready") {
       return tc("expert_squad.market_count", result.count, { count: result.count.toLocaleString(localeTag()) })
@@ -353,14 +435,53 @@ export default function ExpertSquadMarketPanel() {
         </SettingsSurface>
       </SettingsGroup>
 
-      <Show when={marketEntries().length > 0}>
+      <Show when={showGallerySection()}>
         <SettingsGroup
           class="expert-squad-market-featured"
           title={t("expert_squad.market_gallery_title")}
           description={t("expert_squad.market_gallery_body")}
         >
-          <div class="expert-squad-market-gallery" data-ui="expert-squad-market-gallery">
-            <For each={marketEntries()}>
+          <div class="expert-squad-market-toolbar">
+            <SearchField
+              clearable
+              class="expert-squad-market-search"
+              dataUI="expert-squad-market-search"
+              value={galleryQuery()}
+              placeholder={t("expert_squad.market_search_placeholder")}
+              onValueChange={setGalleryQuery}
+            />
+            <div class="expert-squad-market-filters" role="toolbar" aria-label={t("expert_squad.market_gallery_title")}>
+              <For each={["all", "code", "work"] as const}>
+                {(pillar) => (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    class="expert-squad-market-filter"
+                    data-ui={`expert-squad-market-filter-${pillar}`}
+                    data-selected={galleryPillar() === pillar ? "true" : undefined}
+                    aria-pressed={galleryPillar() === pillar}
+                    onClick={() => setGalleryPillar(pillar)}
+                  >
+                    {t(`expert_squad.market_filter_${pillar}`)}
+                  </Button>
+                )}
+              </For>
+            </div>
+          </div>
+          <Show
+            when={marketEntries().length > 0}
+            fallback={
+              <Show when={!marketRead.loading}>
+                <SettingsSurface class="expert-squad-market-empty">
+                  <SettingsEmpty>{t("expert_squad.market_empty_results")}</SettingsEmpty>
+                </SettingsSurface>
+              </Show>
+            }
+          >
+            <div class="expert-squad-market-gallery" data-ui="expert-squad-market-gallery">
+              <For each={marketEntries()}>
               {(entry) => {
                 const installed = () => entry.installation_scopes.length > 0
                 const busy = () => busyAction() === `market:${entry.id}`
@@ -425,8 +546,24 @@ export default function ExpertSquadMarketPanel() {
                   </article>
                 )
               }}
-            </For>
-          </div>
+              </For>
+            </div>
+            <Show when={marketNextCursor()}>
+              <div class="expert-squad-market-more">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  tone="neutral"
+                  data-ui="expert-squad-market-load-more"
+                  disabled={loadingMore()}
+                  onClick={() => void loadMoreMarketEntries()}
+                >
+                  {loadingMore() ? t("common.loading") : t("expert_squad.market_load_more")}
+                </Button>
+              </div>
+            </Show>
+          </Show>
         </SettingsGroup>
       </Show>
 

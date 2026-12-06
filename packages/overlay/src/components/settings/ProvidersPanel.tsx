@@ -1399,6 +1399,13 @@ export default function ProvidersPanel() {
           <Feedback tone="info" title={t("provider.load.loading")} aria-busy="true">
             {t(appStore.providerCatalog ? "provider.load.loading_retained" : "provider.load.loading_description")}
           </Feedback>
+          <Show when={!appStore.providerCatalog}>
+            <div class="provider-skeleton-grid" aria-hidden="true">
+              <div class="provider-skeleton-card" />
+              <div class="provider-skeleton-card" />
+              <div class="provider-skeleton-card" />
+            </div>
+          </Show>
         </Show>
 
         <Show when={providerInfoFeedbackVisible()}>
