@@ -2604,3 +2604,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [手动执行中的工作导航证据](2026-12-06-manual-work-navigation/README.md)
 
 - [运行中返回计划页的原请求生命周期证据](2026-12-06-manual-run-return/README.md)
+
+- [单项目 CSV 成本工具的真实任务交付证据](2026-12-06-task-cost-handoff/README.md)

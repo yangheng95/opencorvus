@@ -1091,6 +1091,16 @@
   min-width: 0;
 }
 
+.dialog-form.artifact-preview-dialog-form {
+  overflow: clip;
+}
+
+.artifact-preview-dialog-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
 .conversation-artifact-inspector {
   min-width: 0;
   padding: 0 var(--ui-gap-lg) var(--ui-gap-lg);

@@ -6721,6 +6721,14 @@ interactive publications share this same close lifecycle. The shared Dialog
 retains its connected, visible and current-focus checks; nested source previews
 keep their own opener within the still-open delivery preview.
 
+Delivery previews and their nested source-snapshot Dialog share one bounded
+scrolling body below the existing Dialog header. The form itself is not a scroll
+container; keyboard navigation and native focus reveal scroll the owned body
+while the file identity and Close action remain visible. File resources and
+interactive publications use the same body, preserving each renderer's own
+reading, expansion and original-export controls. Inline readers and other Dialog
+forms retain their existing scroll owners.
+
 Native Network uses Cytoscape's label-inclusive node dimensions for every
 supported layout. The common layout baseline keeps its declared layout and
 native fitting behavior with a unit spacing factor, while the Compound Spring

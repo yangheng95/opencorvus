@@ -349,6 +349,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
             onClose={() => setSnapshotOpen(false)}
             title={t("chat.artifacts.source_snapshot_title", { name: filename() })}
             wider
+            formClass="artifact-preview-dialog-form"
             headerActions={
               <Button
                 type="button"
@@ -363,9 +364,11 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
               </Button>
             }
           >
-            <p class="conversation-artifact-inspector__status">{t("chat.artifacts.source_snapshot_hint")}</p>
-            <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope}
-              initialNavigation={initialNavigation()} />
+            <div class="artifact-preview-dialog-body">
+              <p class="conversation-artifact-inspector__status">{t("chat.artifacts.source_snapshot_hint")}</p>
+              <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope}
+                initialNavigation={initialNavigation()} />
+            </div>
           </Dialog>
         )}
       </Show>

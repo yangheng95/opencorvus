@@ -169,6 +169,7 @@ export function ProjectDeliveriesPanel() {
       returnFocusTarget={() => opener}
       title={selected()?.title ?? ""}
       wider
+      formClass="artifact-preview-dialog-form"
       headerActions={
         <Button
           type="button"
@@ -185,7 +186,7 @@ export function ProjectDeliveriesPanel() {
     >
       <Show when={selected()}>
         {(delivery) => (
-          <>
+          <div class="artifact-preview-dialog-body">
             <Show
               when={
                 delivery().kind === "resource" ? (delivery() as Extract<Delivery, { kind: "resource" }>) : undefined
@@ -208,7 +209,7 @@ export function ProjectDeliveriesPanel() {
             >
               {(interactive) => <InteractiveArtifactPart part={interactive().part} />}
             </Show>
-          </>
+          </div>
         )}
       </Show>
     </Dialog>
