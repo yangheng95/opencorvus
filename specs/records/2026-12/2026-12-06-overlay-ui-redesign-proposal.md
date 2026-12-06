@@ -489,6 +489,34 @@
 3. **P1 —— Archive（归档）与 Network / Memory 设置页视觉收尾**：延续已验证的 Studio Card、Cobalt 主色徽章与列表行悬停节奏，统一 `Archive`、`Network` 与 `Memory & Context` 三个二级页的卡片层次、空状态与筛选栏细节，实现全部 18 个 Settings 子页 100% 视觉闭环。
 4. **P2 —— 对话顶部上下文栏与面包屑轻量化**：在进入具体项目/任务会话后，精简主画布顶栏的信息噪点（路径展示、右侧 Dock 切换开关、模式状态胶囊），让阅读区与输入框在 13 寸笔记本分辨率下获得更大净可视高度。
 
+---
+
+## 十三、Phase 7 持续优化实施记录与下一步建议
+
+### 13.1 本轮 Phase 7 落地内容
+
+1. **剩余设置二级页（`Archive`、`Network`、`Memory & Context`）Studio Card 视觉闭环**：
+   - `packages/overlay/src/components/settings/ArchivePanel.tsx` & `settings.css`：为归档列表容器（`[data-ui="archive-panel"] .s-detail-section > .s-surface`）补齐与全站一致的 `12px` 圆角边框与微浮阴影 Studio Card 包装，移除多余页头底线；有归档条目时将计数徽章升级为 Cobalt 主色（`tone="accent"`），并为每行类型图标补齐 `28px` 圆角图标底盒（`.archive-row-title__icon`）。
+   - `packages/overlay/src/styles/surfaces/settings.css`：优化 `Network`（`.network-panel`）表单卡片内相邻输入项（`.s-row:has(.oc-text-field)`）的纵向节奏，移除输入框之间生硬的表格横线，仅在底部操作栏前保留清晰分隔线，对齐现代工作室表单观感。
+   - `packages/overlay/src/components/settings/MemoryContextPanel.tsx` & `settings.css`：为 `Memory & Context` 项目元数据（修订号 / Token 数 / 更新时间）升级圆角胶囊标签与等宽数字，将项目路径改为等宽字体并增大 `MEMORY.MD` 内容预览框圆角与留白；同步将全站设置空状态（`.s-empty`）升级为居中舒展留白布局。
+2. **活跃会话顶部上下文栏（Chat Header）轻量化精修**：
+   - `packages/overlay/src/styles/surfaces/header.css` & `conversation.css`：淡化主画布顶栏底部分割线（65% 柔和透明度），为标题更多菜单按钮补充柔和悬停洗色；将右侧编辑器启动器与右侧 Dock 切换按钮由常态灰底改为静息透明、悬停浮显边框底色，并为右侧 Dock 激活态（`[aria-pressed="true"]`）引入 Cobalt 钴蓝高亮反馈。
+
+### 13.2 验证结果
+
+- `bun run --cwd packages/overlay check:css-tokens`（10,199 条引用、277 个全局 Token 通过）
+- `bun run --cwd packages/overlay check:i18n`（2 套语言、3,607 个顶层 key 完整对齐）
+- `bun run --cwd packages/overlay typecheck`、`build`（Vite `main-Amo-MdAO.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过
+- 真实隔离服务 `http://127.0.0.1:14877/ui/`（Node.js Playwright + Chrome）完成 10 张桌面端实屏截图目视复核，覆盖浅色/深色主题、中英双语（`en-US` / `zh-CN`）下的 `Network`、`Memory & Context`、`Archive` 与 `MCP Connections`，控制台 0 报错。
+
+### 13.3 下一步优化建议（Phase 8 深度运行态与交互打磨路线）
+
+1. **P0 —— 真实运行态长对话、交互交付产物与多泳道 Mission 看板逐屏精修**：利用含真实多轮 Markdown 报告、代码高亮、多步工具调用折叠/展开、右侧交互产物预览（PDF / 表格 / 图表）与多泳道卡片的完整运行态会话做实屏走查，打磨流式回复微动效、长代码块滚动条与右侧面板视觉密度。
+2. **P1 —— Squad Market 免项目范围只读目录浏览**：评估在后端开放全局只读随附目录接口，使未打开项目时进入 `Squad Market` 即可直接展示应用内 2 列精选专家团画廊卡片，消除首次发现门槛。
+3. **P1 —— `Memory & Context` 搜索栏双放大镜去重与 `Chat / Work / Mission Skills` 细节走查**：检查 `MemoryPanel` 内部搜索框左右重复搜索图标的布局细节，并完成 `Chat`、`Work`、`Mission Skills` 三个产品配置页的浅深色双语实屏复核，确保零遗漏。
+4. **P2 —— 多主题长尾调色复核（`Ivory` / `Sage` / `Mist Blue` / `VS Code Dark` / `Graphite Violet`）**：针对 5 套衍生主题在 Home、Usage 柱状图、Release Notes 卡片与 Providers 网格下的对比度与 accent 协调度做一次集中视觉巡检。
+
+
 
 
 

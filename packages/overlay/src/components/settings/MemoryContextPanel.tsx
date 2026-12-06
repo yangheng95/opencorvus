@@ -194,7 +194,7 @@ export function MemoryContextPanel() {
   const number = (value: number) => new Intl.NumberFormat(localeTag()).format(value)
 
   return (
-    <SettingsPanel>
+    <SettingsPanel class="memory-context-panel">
       <SettingsGroup
         title={t("memory.project_picker_label")}
         description={t("memory.project_picker_description")}

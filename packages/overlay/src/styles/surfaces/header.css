@@ -38,7 +38,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   background: var(--chat-canvas);
-  border-block-end: var(--oc-border-width) solid var(--divider-soft);
+  border-block-end: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 65%, transparent);
   box-shadow: none;
 }
 
@@ -63,6 +63,14 @@
   width: calc(24px * var(--ui-scale));
   min-width: calc(24px * var(--ui-scale));
   color: var(--text-muted);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.chat-title-group .oc-button[data-ui="chat-title-more"]:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  --oc-button-bg: var(--surface-hover);
+  color: var(--text-strong);
 }
 
 .chat-title-menu {

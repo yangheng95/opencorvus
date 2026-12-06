@@ -1618,10 +1618,18 @@
   flex: none;
   min-width: 0;
   height: var(--ui-header-control-height);
-  border: 0 solid transparent;
-  border-radius: var(--oc-radius-large);
-  background: var(--surface-hover);
+  border: var(--oc-border-width) solid transparent;
+  border-radius: var(--oc-radius-soft);
+  background: transparent;
   box-shadow: none;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.chat-header-meta .workspace-editor-launchers:is(:hover, :focus-within) {
+  border-color: var(--border);
+  background: var(--surface-hover);
 }
 
 .chat-header-meta .workspace-editor-launchers .oc-button[data-chrome^="workspace-split"] {
@@ -1672,7 +1680,7 @@
 .chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"] {
   --oc-button-height: var(--ui-header-control-height);
   --oc-button-padding-x: 0;
-  --oc-button-bg: var(--surface-hover);
+  --oc-button-bg: transparent;
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-soft);
   --oc-button-shadow: none;
@@ -1680,15 +1688,22 @@
   width: var(--ui-header-control-height);
   min-width: var(--ui-header-control-height);
   height: var(--ui-header-control-height);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-soft);
 }
 
 .chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"]:hover,
-.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"]:focus-visible,
-.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"] {
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"]:focus-visible {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-color: var(--text-strong);
+
+  outline: none;
+}
+
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"] {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 10%, var(--surface-hover));
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
+  --oc-button-color: var(--accent);
 
   outline: none;
 }
