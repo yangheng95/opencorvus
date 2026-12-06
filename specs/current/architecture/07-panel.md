@@ -6989,6 +6989,11 @@ buttons, Home/End select the existing bounds, and the native reset button keeps
 its focus outline visible outside the thumb. Zoom names follow that same locale
 service; the existing editor-active flag disables the slider, reset, step and
 percentage controls together without changing worksheet zoom commands.
+The same native Slider owns one abortable window-listener group per drag.
+Its initiating pointer identity scopes movement and pointer termination; release,
+cancellation, leaving the window and window blur retire that group. A subsequent
+drag, editor-driven disabling or component disposal retires its current owner.
+Native coordinate mapping and worksheet commands remain the only zoom path.
 The same native DefinedName component names its address-or-name input from the
 installed accessibility catalog and its dropdown from the existing defined-name
 label. Its original dropdown trigger is a native button, so Tab, Enter and Space
