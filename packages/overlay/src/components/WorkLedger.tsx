@@ -335,6 +335,7 @@ function WorkLedgerNavigationAction(props: {
 }) {
   const [hintOpen, setHintOpen] = createSignal(false)
   const [hintSuppressed, setHintSuppressed] = createSignal(false)
+  let suppressNextFocus = false
 
   createEffect(() => {
     if (!hintOpen()) return
@@ -350,7 +351,7 @@ function WorkLedgerNavigationAction(props: {
       open={hintOpen() && !hintSuppressed()}
       disabled={hintSuppressed()}
       onOpenChange={(open) =>
-        setHintOpen(open && !hintSuppressed() && !isSettingsSidebarControl(document.activeElement))
+        setHintOpen(open && !hintSuppressed() && !suppressNextFocus && !isSettingsSidebarControl(document.activeElement))
       }
       openDelay={450}
       closeDelay={60}
@@ -370,14 +371,31 @@ function WorkLedgerNavigationAction(props: {
         aria-current={props.active ? "page" : undefined}
         aria-label={props.label}
         disabled={props.disabled}
+        onPointerMove={() => {
+          if (!suppressNextFocus && !hintSuppressed()) return
+          suppressNextFocus = false
+          setHintSuppressed(false)
+        }}
         onPointerDown={() => {
+          suppressNextFocus = true
           setHintSuppressed(true)
           setHintOpen(false)
         }}
         onPointerLeave={() => {
           setHintSuppressed(false)
         }}
+        onFocus={() => {
+          if (!suppressNextFocus) return
+          suppressNextFocus = false
+          setHintSuppressed(true)
+          setHintOpen(false)
+        }}
+        onBlur={() => {
+          if (!suppressNextFocus) setHintSuppressed(false)
+          setHintOpen(false)
+        }}
         onClick={() => {
+          suppressNextFocus = true
           setHintSuppressed(true)
           setHintOpen(false)
           props.onClick()

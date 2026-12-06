@@ -573,6 +573,31 @@
 3. **P1 —— 侧栏 Tooltip 与 Settings 返回焦点微体验打磨**：在从 Settings 返回主工作区时（如点击 `Back to app` 或按 `Esc`），实机截图中偶见侧栏 `Settings` 按钮因焦点回落而短暂弹出介绍 Tooltip；评估仅在鼠标悬停或键盘 Tab 导航时触发 Tooltip，避免从弹窗返回时遮挡画布左侧边缘。
 4. **P2 —— 键盘快捷键速查表（Shortcuts Cheatsheet）视觉卡片**：在 `About` 或 Command Palette 中补充按功能分组的键盘键帽速查卡，帮助效率用户快速掌握命令面板、右侧 Dock、缩放与多步任务快捷键。
 
+---
+
+## 十六、Phase 10 持续优化实施记录与下一步建议
+
+### 16.1 本轮 Phase 10 落地内容
+
+1. **根治弹窗关闭焦点回落导致的侧栏 Tooltip 误弹遮挡**：
+   - `packages/overlay/src/components/WorkLedger.tsx`：在 `WorkLedgerNavigationAction` 中引入 `suppressNextFocus` 一次消费抑制态，并改由真实指针移动（`onPointerMove`）而非弹窗卸载时浏览器自动合成的 `pointerenter` 解除抑制。无论用户点击 `Back to app` 还是在原地按 `Esc` 退出设置弹窗，侧栏 `Settings` 按钮回落焦点时均不再误弹介绍 Tooltip 遮挡主画布；同时完整保留鼠标悬停（450ms）与键盘 Tab 导航的无障碍提示行为。
+2. **`About` 更新日志入口卡与快捷键双列键帽速查卡升级**：
+   - `packages/overlay/src/components/ConfigDialogHost.tsx` & `settings.css`：将 `About` 页中 `Release notes` 入口与 `Keyboard Shortcuts` 折叠区统一升级为 Studio Card 容器（`.about-card` / `.about-shortcuts`）；展开后的快捷键改为双列网格（窄屏自动退回单列），每条快捷键封装为独立浅底圆角单元格，搭配带微立体底边的浮起等宽键帽（`kbd`）。
+
+### 16.2 边测边修与验证结果
+
+- **首轮实屏验证揪出的边界场景与修复**：首轮验证确认点击 `Back to app` 已实现 0 误弹（`TOOLTIP_VISIBLE_AFTER_BACK: 0`），但原地按 `Esc` 仍出现 1 次误弹（`TOOLTIP_VISIBLE_AFTER_ESC: 1`），定位原因为弹窗关闭时静止指针触发了合成 `pointerenter`；同时目视发现双列快捷键无底色分隔导致左列说明紧邻右列键帽。将解除抑制改为真实 `onPointerMove` 并为快捷键行补齐独立浅底单元格后，重启隔离服务加载最新构建 `main-DJcT8Mdg.js` 复测：
+  - `TOOLTIP_VISIBLE_AFTER_BACK: 0`、`TOOLTIP_VISIBLE_AFTER_ESC: 0`、`TOOLTIP_VISIBLE_ON_HOVER: 1`，控制台 0 报错；
+  - 目视复核浅色/深色与中英文（`en-US` / `zh-CN`）下的 `About` 快捷键速查卡与无遮挡 Home 主画布，全部通过。
+- **静态门禁与构建**：`check:css-tokens`（10,281 条引用、277 个全局 Token）、`check:i18n`（3,607 个顶层 key 对齐）、`typecheck`、`build`（`main-DJcT8Mdg.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试与 `check:architecture-index && docs:check` 全部通过。
+
+### 16.3 下一步优化建议（Phase 11 全栈联动与深度运行态路线）
+
+1. **P0 —— 真实运行态长对话、交付产物与多泳道 Mission 看板逐屏精修**：配置真实模型服务商并运行多轮 Markdown 报告、代码高亮、多步工具调用微时间线、右侧交付产物预览（PDF / 表格 / 图表）与多泳道 Mission 卡片，针对真实信息密度与流式回复微动效完成最后一公里调优。
+2. **P1 —— Squad Market 免项目范围只读目录接口（前后端联动）**：在后端开放全局只读随附目录浏览能力，使首次启动或未打开项目时进入 `Squad Market` 即可直接预览应用内 2 列精选专家团画廊与简介，彻底打通零门槛发现体验。
+3. **P1 —— Installed Expert Squads（已安装专家团）详情与卡片微精修**：在真实项目安装专家团后，实屏审查 `Installed Expert Squads` 列表、筛选标签与详情视图，拉齐至与 `Squad Market` / `Mission Skills` 一致的视觉完成度。
+4. **P2 —— 桌面端窄窗口（1120×720 / 1280×800）响应式回归巡检**：针对 13 寸笔记本常见视口尺寸做一轮全面巡检，确认双栏布局（Sidebar + Home/Chat + Right Dock）与设置弹窗在紧凑宽度下无横向溢出与挤压。
+
 
 
 

@@ -2143,6 +2143,14 @@ button.release-notes-row:focus-visible {
   color: var(--bad);
 }
 
+.about-card {
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
 .about-disclosure {
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
@@ -2173,16 +2181,19 @@ button.release-notes-row:focus-visible {
 }
 
 .about-disclosure .s-row-title kbd {
-  display: inline-block;
-  min-width: calc(72px * var(--ui-scale));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(68px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
-  color: var(--text-soft);
+  color: var(--text-strong);
+  box-shadow: inset 0 calc(-1px * var(--ui-scale)) 0 var(--border);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-body);
+  font-weight: var(--ui-font-weight-medium);
   text-align: center;
 }
 
@@ -2191,11 +2202,41 @@ button.release-notes-row:focus-visible {
 }
 
 .about-shortcuts {
-  border-top: var(--oc-border-width) solid var(--border);
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.about-shortcuts > .oc-disclosure__content {
+  padding: var(--ui-gap-md) 0 var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.about-shortcuts .s-surface {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-gap-sm) var(--ui-gap-lg);
+}
+
+.about-shortcuts .s-row {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  box-shadow: none;
+}
+
+.about-shortcuts .s-row-title kbd {
+  background: var(--surface);
 }
 
 @container (max-width: 620px) {
   .about-runtime__summary {
+    grid-template-columns: 1fr;
+  }
+
+  .about-shortcuts .s-surface {
     grid-template-columns: 1fr;
   }
 

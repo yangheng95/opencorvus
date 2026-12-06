@@ -645,7 +645,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
                 </Disclosure.Content>
               </Disclosure.Root>
             </section>
-            <SettingsSurface>
+            <SettingsSurface class="about-card">
               <SettingsRow
                 title={t("releases.title")}
                 desc={t("releases.about_description")}
