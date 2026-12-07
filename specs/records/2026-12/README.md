@@ -345,3 +345,5 @@
 - [历史比较实时更新与重连读取](2026-12-07-live-snapshot-comparisons.md)
 
 - [审阅默认记录与用户选择归属](2026-12-07-review-selection-origin.md)
+
+- [搜索结果的键盘导航与真实来源定位](2026-12-07-search-result-navigation.md)

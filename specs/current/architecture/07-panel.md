@@ -3715,8 +3715,15 @@ the main scrollport owns their combined overflow.
 Virtual-window measurement notifies the existing complete-scrollport follow
 controller. It does not navigate to the last virtual item, whose endpoint
 excludes the terminal summary and Composer clearance. Explicit requested-card
-navigation retains the virtualizer's item targeting. The exact message or source
-landing is relative to its owning virtual item as earlier rows are measured.
+navigation uses the existing keepMounted pin to mount its original item. The
+pin and current request share one owner. Native descendant scrolling chooses
+the precise message, source or structured response; the same main reading
+controller then resolves that live target within the scroll-padding clearance
+until its actual layout settles. Expanding a source group or measuring earlier
+items therefore updates the landing before navigation succeeds and highlights
+the result. Finishing a retired request cannot clear a newer pin. History
+restoration keeps its existing pin lifetime and child-conversation forwarding
+keeps its separate measured reader.
 Reading and preserved history retain their existing tracking and anchor controls.
 The canonical scheduler participant message places its subject and unchanged
 body before grouped delivery references. Task and Mission consume that same

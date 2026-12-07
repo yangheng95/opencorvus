@@ -189,7 +189,10 @@ function VirtualizedConversationCards(props: {
   container: HTMLElement
   pinnedCardID: () => string | null
   onMeasuredContentChanged: () => void
-  onCardScrollRequest: (request: ConversationCardScrollRequest) => void
+  onCardScrollRequest: (request: ConversationCardScrollRequest) => {
+    settle: (target: () => HTMLElement | null) => Promise<boolean>
+    finish: () => void
+  }
   onOpenSubagentConversation: (sessionID: string) => void
 }) {
   let virtualizer: VirtualizerHandle | undefined
@@ -298,43 +301,43 @@ function VirtualizedConversationCards(props: {
     if ((target.transcriptTarget || request.messageID) && target.sessionID) {
       props.onOpenSubagentConversation(target.sessionID)
     }
-    props.onCardScrollRequest(request)
-    // Restoring a message offset needs the real target mounted, without an
-    // outstanding index alignment that can overwrite the reader on resize.
-    if (request.readingRestore) return !!await waitForScrollTargetElement(target.cardID) && owns()
-    virtualizer.scrollToIndex(index, {
-      align: request.block ?? "start",
-      smooth: false,
-    })
-    const cardElement = await waitForScrollTargetElement(target.cardID)
-    if (!cardElement || !owns()) return false
-    if (request.messageID && target.sessionID) {
-      return requestConversationCardScroll({ ...request, surface: "subagent", sessionID: target.sessionID })
-    }
-    const resolveElement = conversationNavigationTarget(cardElement, request)
-    if (!resolveElement) return false
-    let element = resolveElement()
-    for (let frame = 0; !element && frame < CARD_SCROLL_TARGET_MAX_FRAMES; frame++) {
-      await waitForAnimationFrame()
-      if (!owns()) return false
+    const navigation = props.onCardScrollRequest(request)
+    try {
+      // The existing pin mounts the real card without a competing index scroll.
+      const cardElement = await waitForScrollTargetElement(target.cardID)
+      if (!cardElement || !owns()) return false
+      if (request.readingRestore) return true
+      if (request.messageID && target.sessionID) {
+        return await requestConversationCardScroll({ ...request, surface: "subagent", sessionID: target.sessionID })
+      }
+      const resolveElement = conversationNavigationTarget(cardElement, request)
+      if (!resolveElement) return false
+      let element = resolveElement()
+      for (let frame = 0; !element && frame < CARD_SCROLL_TARGET_MAX_FRAMES; frame++) {
+        await waitForAnimationFrame()
+        if (!owns()) return false
+        element = resolveElement()
+      }
+      if (!element?.isConnected || !owns()) return false
+      element.scrollIntoView({
+        block: request.block ?? "start",
+        inline: "nearest",
+        behavior: "auto",
+      })
+      if (!await navigation.settle(resolveElement) || !owns()) return false
       element = resolveElement()
+      if (!element?.isConnected) return false
+      if (request.highlight) {
+        if (request.messageID) {
+          const highlighted = element
+          highlighted.classList.add("conversation-agent-target--pulse")
+          window.setTimeout(() => highlighted.classList.remove("conversation-agent-target--pulse"), 1400)
+        } else highlightCard(target.cardID)
+      }
+      return true
+    } finally {
+      navigation.finish()
     }
-    if (!element?.isConnected || !owns()) return false
-    element.scrollIntoView({
-      block: request.block ?? "start",
-      inline: "nearest",
-      behavior: "auto",
-    })
-    // Keep the descendant landing relative to its item as earlier rows are measured.
-    const offset = props.container.scrollTop - virtualizer.getItemOffset(index)
-    virtualizer.scrollToIndex(index, { align: "start", offset })
-    if (request.highlight) {
-      if (request.messageID) {
-        element.classList.add("conversation-agent-target--pulse")
-        window.setTimeout(() => element.classList.remove("conversation-agent-target--pulse"), 1400)
-      } else highlightCard(target.cardID)
-    }
-    return true
   }
 
   const VirtualWindowShell = (shellProps: CustomContainerComponentProps) => {
@@ -617,7 +620,58 @@ export function Conversation(props: {
     }
     scrollController?.contentChanged()
   }
-  const [historyAnchorPinID, setHistoryAnchorPinID] = createSignal<string | null>(null)
+  const [pinnedCard, setPinnedCard] = createSignal<{ cardID: string; request?: ConversationCardScrollRequest } | null>(null)
+  const historyAnchorPinID = () => pinnedCard()?.cardID ?? null
+  const setHistoryAnchorPinID = (cardID: string | null) => setPinnedCard(cardID ? { cardID } : null)
+  const beginCardNavigation = (request: ConversationCardScrollRequest) => {
+    changeTracking(false, !request.readingRestore)
+    setPinnedCard({ cardID: request.cardID, request })
+    const owner = reader
+    return {
+      finish: () => {
+        if (!request.readingRestore && pinnedCard()?.request === request) setPinnedCard(null)
+      },
+      settle: async (target: () => HTMLElement | null) => {
+        if (!owner || !ownsReader(owner) || pinnedCard()?.request !== request) return false
+        const element = target()
+        if (!element?.isConnected) return false
+        const viewport = el.getBoundingClientRect(), rect = element.getBoundingClientRect()
+        const style = getComputedStyle(el)
+        const start = Number.parseFloat(style.scrollPaddingTop) || 0
+        const end = Number.parseFloat(style.scrollPaddingBottom) || 0
+        const offset = Math.max(start, Math.min(rect.top - viewport.top, viewport.height - end - rect.height))
+        let position: MainConversationReadingPosition | undefined
+        const current = () => ownsReader(owner) && pinnedCard()?.request === request &&
+          (!position || owner.pending === position)
+        const resolveTop = () => {
+          const element = target()
+          return current() && element?.isConnected
+            ? Math.max(0, el.scrollTop + element.getBoundingClientRect().top - el.getBoundingClientRect().top - offset)
+            : null
+        }
+        const top = resolveTop()
+        if (top === null) return false
+        position = { top, following: false, viewportWidth: el.clientWidth }
+        owner.pending = position
+        owner.restoring = true
+        return new Promise<boolean>((resolve) => {
+          createReaderController(position, {
+            resolveTop,
+            onRestoreSettled: (restored) => {
+              const accepted = current()
+              if (ownsReader(owner) && owner.pending === position) {
+                owner.pending = undefined
+                owner.restoring = false
+                if (restored && accepted) rememberReadingPosition(true)
+              }
+              resolve(restored && accepted && Boolean(target()?.isConnected))
+            },
+          })
+          scrollController?.contentChanged()
+        })
+      },
+    }
+  }
   const [scrollButtonMount, setScrollButtonMount] = createSignal<HTMLElement | null>(null)
   const [homePromptMount, setHomePromptMount] = createSignal<HTMLElement | null>(null)
   const [homeAfterMount, setHomeAfterMount] = createSignal<HTMLElement | null>(null)
@@ -1260,10 +1314,7 @@ export function Conversation(props: {
         container={el}
         pinnedCardID={historyAnchorPinID}
         onMeasuredContentChanged={measuredContentChanged}
-        onCardScrollRequest={(request) => {
-          if (request.readingRestore) setHistoryAnchorPinID(request.cardID)
-          changeTracking(false, !request.readingRestore)
-        }}
+        onCardScrollRequest={beginCardNavigation}
         onOpenSubagentConversation={props.onOpenSubagentConversation}
       />
       <ConversationArtifactSummary onContentChanged={() => scrollController?.contentChanged()} />

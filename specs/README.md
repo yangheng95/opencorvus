@@ -5691,3 +5691,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [历史比较实时更新与重连读取](records/2026-12/2026-12-07-live-snapshot-comparisons.md)
 
 - [审阅默认记录与用户选择归属](records/2026-12/2026-12-07-review-selection-origin.md)
+
+- [搜索结果的键盘导航与真实来源定位](records/2026-12/2026-12-07-search-result-navigation.md)
