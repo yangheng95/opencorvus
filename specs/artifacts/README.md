@@ -2660,3 +2660,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-zip-occurrence-handoff：项目首页 Table 与 ZIP 重名原件证据](2026-12-07-zip-occurrence-handoff/README.md)
 
 - [2026-12-07-diff-reading-return：双栏 Diff 阅读与真实补丁交接证据](2026-12-07-diff-reading-return/README.md)
+
+- [2026-12-07-diff-wrapped-alignment：长 Diff 换行与原生对齐修复证据](2026-12-07-diff-wrapped-alignment/README.md)

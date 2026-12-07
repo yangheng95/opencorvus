@@ -6883,6 +6883,13 @@ while side wrappers clip content without becoming nested scroll containers.
 Both sides share the designed scroll owner, allowing native sticky search panels
 to stay with the visible reading area. Published text, read-only access and patch exports retain
 the same source.
+The native Merge spacer calculation retains a decoration on both sides at each
+existing unchanged-range alignment point and at the document tail, including
+zero-height spacers. This preserves text height-map boundaries as wrapping and
+viewport measurements change; removing a spacer must not repartition estimated
+offscreen text and invalidate the calculation's height offsets. The existing
+full-document traversal, viewport synchronization points and native scheduling
+remain authoritative. The shared CodeEditor height estimator is unchanged.
 When that reader retires, its canonical artifact identity and captured API authority
 retain one bounded reading record: each side's native selection and own scroll
 snapshot, shared line wrapping, the actual Merge root scroll position, and the

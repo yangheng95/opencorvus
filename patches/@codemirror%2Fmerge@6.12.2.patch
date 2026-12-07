@@ -1,8 +1,76 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144ceab5b5a1 100644
+index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..bc0736c2d9e83f1ce43382ff5d9e60b4e4946c93 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1006,19 +1006,21 @@ class CollapseWidget extends view.WidgetType {
+@@ -911,22 +911,20 @@ function updateSpacers(a, b, chunks) {
+             let heightA = a.lineBlockAt(posA).top + offA;
+             let heightB = b.lineBlockAt(posB).top + offB;
+             let diff = heightA - heightB;
+-            if (diff < -epsilon) {
+-                offA -= diff;
+-                buildA.add(posA, posA, view.Decoration.widget({
+-                    widget: new Spacer(-diff),
+-                    block: true,
+-                    side: -1
+-                }));
+-            }
+-            else if (diff > epsilon) {
+-                offB += diff;
+-                buildB.add(posB, posB, view.Decoration.widget({
+-                    widget: new Spacer(diff),
+-                    block: true,
+-                    side: -1
+-                }));
+-            }
++            let spacerA = diff < -epsilon ? -diff : 0, spacerB = diff > epsilon ? diff : 0;
++            offA += spacerA;
++            offB += spacerB;
++            // Preserve text height-map boundaries when an alignment spacer reaches zero.
++            buildA.add(posA, posA, view.Decoration.widget({
++                widget: new Spacer(spacerA),
++                block: true,
++                side: -1
++            }));
++            buildB.add(posB, posB, view.Decoration.widget({
++                widget: new Spacer(spacerB),
++                block: true,
++                side: -1
++            }));
+         }
+         // If the viewport starts inside the unchanged range (on both
+         // sides), add another sync at the top of the viewport. That way,
+@@ -963,20 +961,16 @@ function updateSpacers(a, b, chunks) {
+         spacersB.next();
+     }
+     let docDiff = (a.contentHeight + offA) - (b.contentHeight + offB);
+-    if (docDiff < epsilon) {
+-        buildA.add(a.state.doc.length, a.state.doc.length, view.Decoration.widget({
+-            widget: new Spacer(-docDiff),
+-            block: true,
+-            side: 1
+-        }));
+-    }
+-    else if (docDiff > epsilon) {
+-        buildB.add(b.state.doc.length, b.state.doc.length, view.Decoration.widget({
+-            widget: new Spacer(docDiff),
+-            block: true,
+-            side: 1
+-        }));
+-    }
++    buildA.add(a.state.doc.length, a.state.doc.length, view.Decoration.widget({
++        widget: new Spacer(docDiff < -epsilon ? -docDiff : 0),
++        block: true,
++        side: 1
++    }));
++    buildB.add(b.state.doc.length, b.state.doc.length, view.Decoration.widget({
++        widget: new Spacer(docDiff > epsilon ? docDiff : 0),
++        block: true,
++        side: 1
++    }));
+     let decoA = buildA.finish(), decoB = buildB.finish();
+     if (!compareSpacers(decoA, a.state.field(Spacers)))
+         a.dispatch({ effects: adjustSpacers.of(decoA) });
+@@ -1006,19 +1000,21 @@ class CollapseWidget extends view.WidgetType {
      }
      eq(other) { return this.lines == other.lines; }
      toDOM(view) {
@@ -26,7 +94,7 @@ index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144c
      get estimatedHeight() { return 27; }
      get type() { return "collapsed-unchanged-code"; }
  }
-@@ -1031,6 +1033,9 @@ function mapPos(pos, chunks, isA) {
+@@ -1031,6 +1027,9 @@ function mapPos(pos, chunks, isA) {
          [startOur, startOther] = isA ? [next.toA, next.toB] : [next.toB, next.toA];
      }
  }
@@ -36,7 +104,7 @@ index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144c
  const CollapsedRanges = state.StateField.define({
      create(state) { return view.Decoration.none; },
      update(deco, tr) {
-@@ -1038,6 +1043,8 @@ const CollapsedRanges = state.StateField.define({
+@@ -1038,6 +1037,8 @@ const CollapsedRanges = state.StateField.define({
          for (let e of tr.effects)
              if (e.is(uncollapseUnchanged))
                  deco = deco.update({ filter: from => from != e.value });
@@ -45,7 +113,7 @@ index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144c
          if (deco.size && tr.state.field(ChunkField) != tr.startState.field(ChunkField, false)) {
              let sideA = tr.state.facet(mergeConfig).side == "a", touchingChange = [];
              for (let chunk of tr.state.field(ChunkField)) {
-@@ -1051,7 +1058,23 @@ const CollapsedRanges = state.StateField.define({
+@@ -1051,7 +1052,23 @@ const CollapsedRanges = state.StateField.define({
      provide: f => view.EditorView.decorations.from(f)
  });
  function collapseUnchanged({ margin = 3, minSize = 4 }) {
@@ -70,7 +138,7 @@ index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144c
  }
  function buildCollapsedRanges(state$1, margin, minLines) {
      let builder = new state.RangeSetBuilder();
-@@ -1153,6 +1176,11 @@ const baseTheme = view.EditorView.baseTheme({
+@@ -1153,6 +1170,11 @@ const baseTheme = view.EditorView.baseTheme({
          },
      },
      ".cm-collapsedLines": {
@@ -83,10 +151,78 @@ index f3f9998639e0b29d8c6bfce1ff2f7914731b3b85..d4cec2f6e9ca08775dcf1fd807e3144c
          cursor: "pointer",
          "&:before": {
 diff --git a/dist/index.js b/dist/index.js
-index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921a4ade62e 100644
+index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..500ec84933bc4342d27686faf0d965013afb4c50 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1004,19 +1004,21 @@ class CollapseWidget extends WidgetType {
+@@ -909,22 +909,20 @@ function updateSpacers(a, b, chunks) {
+             let heightA = a.lineBlockAt(posA).top + offA;
+             let heightB = b.lineBlockAt(posB).top + offB;
+             let diff = heightA - heightB;
+-            if (diff < -epsilon) {
+-                offA -= diff;
+-                buildA.add(posA, posA, Decoration.widget({
+-                    widget: new Spacer(-diff),
+-                    block: true,
+-                    side: -1
+-                }));
+-            }
+-            else if (diff > epsilon) {
+-                offB += diff;
+-                buildB.add(posB, posB, Decoration.widget({
+-                    widget: new Spacer(diff),
+-                    block: true,
+-                    side: -1
+-                }));
+-            }
++            let spacerA = diff < -epsilon ? -diff : 0, spacerB = diff > epsilon ? diff : 0;
++            offA += spacerA;
++            offB += spacerB;
++            // Preserve text height-map boundaries when an alignment spacer reaches zero.
++            buildA.add(posA, posA, Decoration.widget({
++                widget: new Spacer(spacerA),
++                block: true,
++                side: -1
++            }));
++            buildB.add(posB, posB, Decoration.widget({
++                widget: new Spacer(spacerB),
++                block: true,
++                side: -1
++            }));
+         }
+         // If the viewport starts inside the unchanged range (on both
+         // sides), add another sync at the top of the viewport. That way,
+@@ -961,20 +959,16 @@ function updateSpacers(a, b, chunks) {
+         spacersB.next();
+     }
+     let docDiff = (a.contentHeight + offA) - (b.contentHeight + offB);
+-    if (docDiff < epsilon) {
+-        buildA.add(a.state.doc.length, a.state.doc.length, Decoration.widget({
+-            widget: new Spacer(-docDiff),
+-            block: true,
+-            side: 1
+-        }));
+-    }
+-    else if (docDiff > epsilon) {
+-        buildB.add(b.state.doc.length, b.state.doc.length, Decoration.widget({
+-            widget: new Spacer(docDiff),
+-            block: true,
+-            side: 1
+-        }));
+-    }
++    buildA.add(a.state.doc.length, a.state.doc.length, Decoration.widget({
++        widget: new Spacer(docDiff < -epsilon ? -docDiff : 0),
++        block: true,
++        side: 1
++    }));
++    buildB.add(b.state.doc.length, b.state.doc.length, Decoration.widget({
++        widget: new Spacer(docDiff > epsilon ? docDiff : 0),
++        block: true,
++        side: 1
++    }));
+     let decoA = buildA.finish(), decoB = buildB.finish();
+     if (!compareSpacers(decoA, a.state.field(Spacers)))
+         a.dispatch({ effects: adjustSpacers.of(decoA) });
+@@ -1004,19 +998,21 @@ class CollapseWidget extends WidgetType {
      }
      eq(other) { return this.lines == other.lines; }
      toDOM(view) {
@@ -110,7 +246,7 @@ index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921
      get estimatedHeight() { return 27; }
      get type() { return "collapsed-unchanged-code"; }
  }
-@@ -1029,6 +1031,9 @@ function mapPos(pos, chunks, isA) {
+@@ -1029,6 +1025,9 @@ function mapPos(pos, chunks, isA) {
          [startOur, startOther] = isA ? [next.toA, next.toB] : [next.toB, next.toA];
      }
  }
@@ -120,7 +256,7 @@ index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921
  const CollapsedRanges = /*@__PURE__*/StateField.define({
      create(state) { return Decoration.none; },
      update(deco, tr) {
-@@ -1036,6 +1041,8 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
+@@ -1036,6 +1035,8 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
          for (let e of tr.effects)
              if (e.is(uncollapseUnchanged))
                  deco = deco.update({ filter: from => from != e.value });
@@ -129,7 +265,7 @@ index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921
          if (deco.size && tr.state.field(ChunkField) != tr.startState.field(ChunkField, false)) {
              let sideA = tr.state.facet(mergeConfig).side == "a", touchingChange = [];
              for (let chunk of tr.state.field(ChunkField)) {
-@@ -1049,7 +1056,23 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
+@@ -1049,7 +1050,23 @@ const CollapsedRanges = /*@__PURE__*/StateField.define({
      provide: f => EditorView.decorations.from(f)
  });
  function collapseUnchanged({ margin = 3, minSize = 4 }) {
@@ -154,7 +290,7 @@ index 8322cf9b1d463a8e6b4b0ccb4e36069e2de53bda..5a8fa0b530288cf0d9717a416024a921
  }
  function buildCollapsedRanges(state, margin, minLines) {
      let builder = new RangeSetBuilder();
-@@ -1151,6 +1174,11 @@ const baseTheme = /*@__PURE__*/EditorView.baseTheme({
+@@ -1151,6 +1168,11 @@ const baseTheme = /*@__PURE__*/EditorView.baseTheme({
          },
      },
      ".cm-collapsedLines": {
