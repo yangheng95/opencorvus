@@ -1,5 +1,5 @@
 import type { InteractiveArtifactPayload } from "./interactive-artifact"
-import { normalizeSearchText } from "./text-search"
+import { matchesSearchTerms, normalizeSearchText } from "./text-search"
 
 type TreeNode = Extract<InteractiveArtifactPayload, { renderer: "tree@1" }>["nodes"][number]
 
@@ -47,7 +47,7 @@ export function createArtifactTreeSearch(nodes: readonly TreeNode[]) {
     if (!value) return new Set(nodes.map((node) => node.id))
     const visible = new Set<string>()
     for (const { node, text } of searchable) {
-      if (!text.includes(value)) continue
+      if (!matchesSearchTerms(value, [text])) continue
       let current: TreeNode | undefined = node
       while (current) {
         visible.add(current.id)

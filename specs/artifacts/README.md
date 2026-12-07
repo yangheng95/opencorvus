@@ -2690,3 +2690,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-attachment-name-bundle：同内容异名附件证据](2026-12-07-attachment-name-bundle/README.md)
 
 - [2026-12-07-image-export-media：图片媒体声明与导出证据](2026-12-07-image-export-media/README.md)
+
+- [2026-12-07-tree-multi-term-search：树形档案查找证据](2026-12-07-tree-multi-term-search/README.md)

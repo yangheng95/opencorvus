@@ -35,7 +35,7 @@ test("tree searches complete numeric descriptions at original precision", () => 
   expect(search("49.3681640625")).toEqual(new Set(["app", "components", "packages"]))
 })
 
-test("tree literal phrase can span the same node label and description", () => {
+test("tree query terms can span the same node label and description", () => {
   expect(search("Part.tsx index: 53")).toEqual(new Set(["inline", "components", "packages"]))
 })
 
@@ -111,6 +111,31 @@ const propertyNodes = [
   },
 ]
 const propertySearch = createArtifactTreeSearch(propertyNodes)
+
+test.each(["Pump false", "false Pump", " Pump\tfalse ", "Pump　false"])(
+  "all query terms discover one original node and its real ancestors: %s", query => {
+    expect(propertySearch(query)).toEqual(new Set(["pump", "line", "root"]))
+  },
+)
+
+test("terms combine the same node's metadata keys, values and original scalar content", () => {
+  expect(propertySearch("owner 林工 true")).toEqual(new Set(["valve", "line", "root"]))
+  expect(propertySearch("quantity 0 false")).toEqual(new Set(["pump", "line", "root"]))
+  expect(propertySearch('Pump note "" null')).toEqual(new Set(["pump", "line", "root"]))
+})
+
+test("multiple literal terms retain the shared Unicode fold and original matching IDs", () => {
+  expect([...unicodeSearch("检验点 ΟΣ")]).toEqual(["final", "line", "root", "capital", "normal"])
+  expect([...unicodeSearch("量程 μm")]).toEqual(["micro", "line", "root"])
+  expect([...unicodeSearch("serial SYN-SENSOR")]).toEqual(["serial", "line", "root"])
+})
+
+test("JSON query terms match one original key/value node before retaining its ancestors", () => {
+  const payload = jsonArtifactTree("目录.json", '{"甲":{"owner":"林工","enabled":false},"乙":{"owner":"张工","enabled":true}}')
+  const find = createArtifactTreeSearch(payload.nodes)
+  expect([...find("owner 林工")]).toEqual(["json-2", "json-1", "json-0"])
+  expect([...find("enabled true")]).toEqual(["json-6", "json-4", "json-0"])
+})
 
 test("published metadata keys and original string values retain their actual ancestor paths", () => {
   expect(propertySearch("  syn-pump-041 ")).toEqual(new Set(["pump", "line", "root"]))
