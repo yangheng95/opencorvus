@@ -1739,6 +1739,54 @@
 3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十九、Phase 53 `openai/gpt-6.1-sol` 真实多步任务（Mission）端到端闭环、专家团子标签与交付/右侧栏精修记录
+
+### 59.1 隔离真实 Provider 预检、真实多步 Mission 全链路与子视图实屏巡检
+
+1. **隔离环境与三步预检（零凭据入日志/提交，结束后立即清理临时凭据）**：
+   - 在隔离目录 `phase53-runtime` 绑定 Codex OAuth（`openai`）与包含 `openai/gpt-6.1-sol` 的规范 `models.json`，并在 `config/opencorvus.jsonc` 配置默认模型；启动隔离服务 `http://127.0.0.1:14945` 后实测 `GET /provider?directory=...` 确认 `openai` 已连接、`gpt-6.1-sol` 已准确投影并与实际会话请求模型完全一致。
+2. **真实多智能体 Mission 端到端闭环（`wake-a82976673370046742ae699439960b6d`）**：
+   - 在隔离 Git 仓库 `phase53-mission-repo`（包含 2 个失败用例的 `src/slug.ts` 与 `src/slug.test.ts`）通过真实页面点击 `Tasks -> + Create Mission -> Work type: Code -> Create and start` 发起多步任务，由 `Dynamic` 专家团驱动全链路编排并最终收敛至 `boardLane: "completed"`：
+     - 顶层 `mission`（`ses_-zUMu6MPmzz2GthvOl0W`）：20 条消息，驱动任务创建、交付物核验与总结收敛；
+     - `orchestrator`（`ses_-zUMu66hUzzAlEG39f9k`）：7 条消息、22 次工具调用；
+     - `dynamic-builder`（`ses_h1bFipxwzozZA8lkMtaK`）：29 条消息、27 次工具调用，完成 `src/slug.ts` 修复与 `REPORT.md`（3,259 字节）编写并落盘提交；
+     - `dynamic-generalist`（`ses_hF76VHGRuEkqGG2pEG3g`）：18 条消息、16 次工具调用，完成独立代码与报告复核。
+   - 以上全部 4 个活跃会话（74 条消息、73+ 次工具调用）均经接口核验 100% 运行于 `openai/gpt-6.1-sol`；隔离仓库实测 `bun test` 由初始 `0 pass / 2 fail` 修复为 `2 pass / 0 fail`，并交付可用 `REPORT.md` 与 `Agent delivery` 成果卡片。
+3. **专家团详情子标签与系统生成器实屏巡检**：
+   - 逐一检查 `Installed Expert Squads -> Advanced` 详情下的 `Agents & Capabilities`（14 角色折叠清单）、`Configuration` 空态、`Package Details` 元数据/README/调度能力声明，以及 `Generate Expert Squads` 详情页。
+
+### 59.2 实测发现的 5 项视觉缺陷与根因修复
+
+1. **专家团详情 `Configuration` 空态卡片化**（`surfaces/settings.css`）：
+   - **现象与根因**：无配置项的内置专家团在 `Configuration` 页签下直接渲染无边框 `.s-empty`，文本孤立漂浮在画布中，与 `Archive`、`MCP Connections`、`Overview` 等 Studio 卡片规范不一致。
+   - **修复方案**：为 `.expert-squad-configuration-page > .s-empty` 补充统一边框、圆角与 `--surface-inset` 卡片表面（`border: var(--oc-border-width) solid var(--border); border-radius: var(--oc-radius-large); background: var(--surface-inset)`）。
+2. **`MissionCreateDialog` 中 `Work type` 分段控件浅色选中态发白不可辨识与样式去重**（`surfaces/mission-board.css`）：
+   - **现象与根因**：`.mission-create-form__mission-type .oc-segmented` 位于 `Execution settings`（`--surface-inset`）内，旧规则强行将轨道背景设为 `var(--surface)`（浅色下纯白），导致选中后的纯白 `Code` 胶囊与纯白轨道几乎融为一体；同时文件中存在重复声明的 `.mission-create-form__project-directory`。
+   - **修复方案**：轨道背景改为 `color-mix(in srgb, var(--border) 32%, var(--surface-inset))`，使未选与选中胶囊在浅色、深色与 `vscode-dark` 下均具备清晰层级；删除重复的 `.mission-create-form__project-directory` 声明。
+3. **任务看板卡片内 `Child Tasks` 子任务行对齐与层次统一**（`surfaces/mission-board.css`）：
+   - **现象与根因**：`.mission-board-card__task.oc-button` 透明无边框且自带 `padding: var(--ui-gap-sm)`，导致列表视图与 5 列看板视图中的子任务标题相对上方 `Child Tasks` 标签莫名右缩 8px。
+   - **修复方案**：赋予 `.mission-board-card__task.oc-button` 内嵌浅底子行卡片（`--oc-button-bg: color-mix(in srgb, var(--surface-inset) 70%, transparent)`、细边线 `--divider-soft`、`--oc-radius-soft` 圆角与悬停提亮边框），在 `List` 与 `Board` 双布局下结构利落对齐。
+4. **`Agent delivery` 交付行悬停/展开预览底色在右侧操作按钮前截断**（`surfaces/conversation.css`）：
+   - **现象与根因**：`.conversation-artifact-summary__resource-row` 内部左侧为 `flex: 1` 的预览触发按钮，右侧为独立的复制/下载图标按钮；悬停与 `[data-selected="true"]` 仅涂在左侧按钮上，导致展开 `REPORT.md` 预览或悬停 `slug.ts` 时在 `Preview` 与复制/下载按钮之间出现突兀的垂直色块断层。
+   - **修复方案**：将悬停与选中底色提升至父容器 `.conversation-artifact-summary__resource-row:hover` 与 `.conversation-artifact-summary__resource-row:has(> .conversation-artifact-summary__artifact[data-selected="true"])`，并清除其内部子按钮重复背景，使整行横跨图标、文件名、预览标签与复制/下载按钮无缝贯通。
+5. **右侧停靠栏（Right Dock）激活标签图标与顶栏开关按钮暗色对比度修复**（`surfaces/workspace.css`、`surfaces/conversation.css`）：
+   - **现象与根因**：`.right-dock-tab.oc-tab[data-selected] .oc-icon` 与 `.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"]` 在暗色柔底上仍直接使用原始 `var(--accent)`，在 `vscode-dark` 下偏暗。
+   - **修复方案**：统一升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`，与全站暗色对比度基线保持一致。
+
+### 59.3 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（11,019 条引用、277 个全局 Token、60 个样式表、448 个 TS/TSX 文件）、`check:i18n`（2 语言、3,632 顶层 key 对齐）、`typecheck`、`build`（`main-DCXIrhai.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过；文档与架构索引检查 `check:architecture-index` 与 `docs:check` 均通过。
+- **真实页面实屏视觉核验（最新产物 `main-DCXIrhai.js`、0 页面报错）**：重启隔离服务确认命中 `main-DCXIrhai.js` 后，人工逐屏核验 `Expert Squads -> Configuration` 空态卡片（`light` / `dark` / `vscode-dark` / `zh-CN`）、`Tasks` 列表与 5 列看板 `Child Tasks` 内嵌子行（`light` / `vscode-dark` / `zh-CN`）、`MissionCreateDialog` 选中 `Work type: Code`（`light` / `dark` / `vscode-dark`）以及已完成 Mission 的 `Agent delivery` 无缝展开预览行与右侧栏 `Deliverables` 激活标签/顶栏按钮（`light` / `dark` / `vscode-dark`），全部视觉达标；隔离服务已关闭，临时 `phase53-runtime/data/auth.json` 已安全删除。
+
+### 59.4 下一步优化建议（Phase 54 托管工作树、实时审批交互与桌面壳走查路线）
+
+1. **P0 —— 真实托管多工作树（Worktree）创建/切换/清理流程端到端实测与视觉精修**：在隔离 Git 仓库中通过顶栏环境面板（`ProjectRuntimePanel`）真实创建、切换、查看差异并清理托管 Worktree，逐屏走查多分支列表、工作树状态徽章、冲突/脏工作区提示与删除确认弹窗在 `light / dark / vscode-dark / zh-CN` 下的排版与对比度。
+2. **P1 —— 真实 `InteractionCard`（权限审批 + 问答表单）与 `SubagentConversationPanel`（运行中并行子代理抽屉）实屏精修**：使用 `Ask me` 授权模式与真实模型触发待审批命令卡片与多选提问卡，并进入运行中子代理对话流核验卡片层级、操作按钮对比度与长输出折叠体验。
+3. **P1 —— 专家团生成器（`Generate Expert Squads`）与本地/市场专家团安装更新流程实屏巡检**：实际跑通专家团包详情、版本演进（`Evolution`）子标签与本地安装/卸载弹窗的多主题一致性。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

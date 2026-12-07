@@ -1007,7 +1007,7 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab.oc-tab[data-selected] .oc-icon {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .right-dock-tab.oc-tab[data-selected]:hover {

@@ -1170,6 +1170,19 @@
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 
+.conversation-artifact-summary__resource-row:hover {
+  background: color-mix(in srgb, var(--surface-hover) 62%, transparent);
+}
+
+.conversation-artifact-summary__resource-row:has(> .conversation-artifact-summary__artifact[data-selected="true"]) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.conversation-artifact-summary__resource-row > .conversation-artifact-summary__artifact:hover,
+.conversation-artifact-summary__resource-row > .conversation-artifact-summary__artifact[data-selected="true"] {
+  background: transparent;
+}
+
 .conversation-artifact-summary__declared-output {
   min-height: calc(62px * var(--ui-scale));
 }
@@ -1703,7 +1716,7 @@
 .chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"] {
   --oc-button-bg: color-mix(in srgb, var(--accent) 10%, var(--surface-hover));
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
-  --oc-button-color: var(--accent);
+  --oc-button-color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 
   outline: none;
 }

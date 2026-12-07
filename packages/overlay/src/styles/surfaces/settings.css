@@ -3408,6 +3408,12 @@ button.release-notes-row:focus-visible {
   min-width: 0;
 }
 
+.expert-squad-configuration-page > .s-empty {
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+}
+
 .expert-squad-configuration {
   display: grid;
   gap: var(--ui-gap-xl);
