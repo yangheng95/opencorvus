@@ -96,7 +96,7 @@ export interface StreamActivityOptions {
 export type ReadableStreamActivitySettlement = "eof" | "error" | "cancelled" | "aborted"
 
 const STREAM_ERROR_CODES = [
-  "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN",
+  "ECONNRESET", "ECONNREFUSED", "ConnectionRefused", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN",
   "EHOSTUNREACH", "ENETUNREACH", "EPROTO", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
 ] as const
 

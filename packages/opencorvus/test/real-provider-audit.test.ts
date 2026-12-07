@@ -16,6 +16,7 @@ test("transport diagnostics project fixed intrinsic types and own protocol codes
   })
   const cases = [
     Object.assign(new TypeError("private exception content"), { code: "ECONNREFUSED" }),
+    Object.assign(new TypeError("private exception content"), { code: "ConnectionRefused" }),
     Object.assign(new Error("private exception content"), { code: "ECONNRESET" }),
     Object.assign(new RangeError("private exception content"), { code: "private-code" }),
     new DOMException("private exception content", "AbortError"),
@@ -25,6 +26,7 @@ test("transport diagnostics project fixed intrinsic types and own protocol codes
   ]
   expect(cases.map(transportErrorFacts)).toEqual([
     { type: "TypeError", code: "ECONNREFUSED" },
+    { type: "TypeError", code: "ConnectionRefused" },
     { type: "Error", code: "ECONNRESET" },
     { type: "RangeError" },
     { type: "DOMException" },
@@ -50,11 +52,12 @@ for (const callbackFailure of [false, true]) {
       const error = await fetch(url, { method: "POST", body: JSON.stringify({ model: "authorized-model", stream: true }) })
         .catch((error: unknown) => error)
       expect(error).toBeInstanceOf(TypeError)
-      expect(error).toMatchObject({ code: "ECONNREFUSED" })
+      const nativeCode = Object.getOwnPropertyDescriptor(error, "code")?.value
+      expect(["ECONNREFUSED", "ConnectionRefused"]).toContain(nativeCode)
       const reader = {
         boundary: "provider-source-reader",
         state: "fetch_failed",
-        fetchError: { type: "TypeError", code: "ECONNREFUSED" },
+        fetchError: { type: "TypeError", code: nativeCode },
       }
       expect(audit.requests).toEqual([{
         model: "authorized-model", streaming: true,

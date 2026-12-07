@@ -4,6 +4,86 @@
 
 ## 未发布
 
+## 0.1.63 - 2026-12-08
+
+### zh-CN
+
+#### 新增
+
+- 用量页面可导出当前所选期间的模型明细 CSV，保留原始调用数、令牌数、费用与计价覆盖数据，并附期间、时区及起止时间；列名随界面语言切换。
+- 树状作品支持组合多个搜索词，在同一节点的名称、说明与元数据中查找，并保留真实祖先路径。
+- 网络图可按节点原始标识、名称、分组和元数据组合检索，继续定位真实节点及相邻关系。
+- 时间线详情展示活动和分组的原始标识，便于区分同名记录并核对原始数据。
+
+#### 调整
+
+- 原生代码、差异、Notebook 与终端阅读器共享当前代码字体来源；终端无障碍名称和输出提示随界面语言更新。
+- 改善深色界面的交互提示、命令菜单、输入区、侧聊、邮箱、任务看板及设置对比度，统一强调色前景与小型图标按钮的视觉层次。
+- 通用定时调度增加每轮默认五分钟的中止信号期限，并记录被合并的触发与超时事实。两个具有内部进度围栏的长生命周期协调轮询继续由其自身执行期限控制。
+- 工具重复检测扩展至一至四个调用组成的相同输入周期，超过六轮时给出明确反馈；仍按会话隔离并在两分钟无新调用后重置。
+
+#### 修复
+
+- 原生“跳转到行”对话框在语言切换后保留已输入值及校验状态，重复快捷键回到现有输入框。
+- 同名文件的编辑器、预览和关闭操作提供实际路径身份；移动文件后的搜索刷新保留当前操作应有的焦点归属。
+- 修正原生列表的分页边界导航及包含特殊字符的选项焦点定位。
+- 对话源码定位按实际目标的测量结果完成滚动结算，避免虚拟列表后续测量覆盖阅读落点。
+- 已保存的会话文件差异随实时事件及重新连接更新，优先打开可读比较并尊重读者主动选择。快照功能仍须显式启用。
+- 对话导出保留上传附件原名；已完成工具产生的图片进入 Markdown 和离线 ZIP，按原始媒体声明识别图片类型。
+- 终端作品在尺寸变化、切换工作或项目返回时保留适用的逻辑行阅读位置与跟随意图，修正原生视口重排后的陈旧滚动位置。
+- 已发布音视频在离开并返回项目后恢复各自的原生播放秒数；退役时暂停，返回后由用户主动播放。
+- Provider 审计保留取得响应前失败的固定异常类别及已知传输错误码，包括当前 Windows 运行时实际提供的 ConnectionRefused 原值，便于区分有证据的网络失败与未知原因。
+- 网页读取工具明确拒绝零、负数和非有限的超时值，合法正数秒数仍使用原默认值和上限。
+
+#### 升级影响与已知限制
+
+- 数据库保持版本 15，既有自动迁移保留用户数据。升级后刷新旧页面；混合版本编辑未单独验收。
+- 阅读状态仍为按真实服务、资源与发布内容隔离的有界进程内记忆，不保证刷新或重启恢复。音视频恢复针对已取得元数据且时长有限的已发布资源，不保证直播、未知时长或跨刷新恢复。
+- 已保存的文件比较依赖显式设置 snapshot=true，默认关闭；实时更新不会补造从未捕获的历史快照。
+- 调度超时请求协作中止，不强制宣称底层执行已结束；忽略中止的执行保持所有权直至物理结清。工具周期检测只覆盖声明的长度、阈值和输入一致范围。
+- Office 仍按声明的新建与检查范围交付，1904 日期系统可检查但不支持预览，新建使用 1900；部分 Linux 字体可能丢失 PDF 可提取文字。蜡烛图和 ZIP 继续采用既有时间戳及资源预算。
+- 界面复核以已记录的桌面 Web 交互为范围，不代表全部主题、比例、读屏和原生窗口组合；macOS 安装包仍为临时签名，未经 Apple 公证。
+- 旧剪贴板异常、桌面健康探测超时及一次 macOS 原生 OfficeCLI 列检查无输出的底层原因仍未定案。传输诊断改进或后续检查通过不等于这些历史问题全部根治。
+
+### en-US
+
+#### Added
+
+- Export model usage for the currently selected period as CSV, retaining exact call, token, cost and pricing-coverage values together with the period, time zone and interval boundaries. Column labels follow the interface language.
+- Search tree artifacts with multiple terms across each node's name, description and metadata while retaining its real ancestor path.
+- Search network nodes by original identity, name, group and metadata, retaining navigation to the actual nodes and their neighboring relationships.
+- Timeline details show original event and group identifiers, helping distinguish same-name records and reconcile source data.
+
+#### Changed
+
+- Native code, diff, Notebook and terminal readers share the current code-font source. Terminal accessible names and output notices follow the interface language.
+- Improve contrast across dark interaction notices, command menus, composers, side chats, mailbox cards, mission boards and settings; align accent foregrounds and small icon-button hierarchy.
+- General scheduled runs now receive a default five-minute abort-signal deadline, with diagnostics for coalesced ticks and timeouts. Two long-lived orchestration polls retain their existing internal progress fences instead.
+- Repeated-tool detection covers cycles of one to four calls with identical inputs, reporting cycles exceeding six repetitions. History remains session-scoped and resets after two minutes without another call.
+
+#### Fixed
+
+- Preserve entered values and validation state in native Go to line dialogs across language changes; repeated shortcuts focus the existing input.
+- Expose actual path identity for same-name file editors, previews and close actions. Preserve the current operation's focus ownership when search results refresh after a file move.
+- Correct native list page-boundary navigation and focus lookup for option keys containing special characters.
+- Settle conversation-source navigation against the measured target so later virtual-list measurements preserve the reading destination.
+- Update saved session file comparisons through live events and reconnect snapshots, prefer readable comparisons and retain explicit reader selections. Snapshot capture still requires explicit configuration.
+- Retain uploaded attachment names in conversation exports. Include completed-tool images in Markdown and offline ZIP exports using their original media declarations.
+- Retain applicable logical-line reading positions and follow intent in terminal artifacts across resizing, work switches and project returns; correct stale native viewport positions after reflow.
+- Restore native playback seconds for published audio and video when returning to a project. Retired readers pause, and playback resumes only through user action.
+- Retain fixed exception categories and known transport error codes in Provider audits when fetching fails before a response, including the current Windows runtime's literal ConnectionRefused code, separating recorded network facts from unknown causes.
+- Reject zero, negative and non-finite web-fetch timeouts explicitly. Valid positive seconds retain the existing default and upper bound.
+
+#### Upgrade impact and known limitations
+
+- The database remains at version 15 with data-preserving automatic migrations. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh or restart restoration is not guaranteed. Media restoration covers published resources with loaded metadata and finite duration, not live streams, unknown duration or cross-refresh recovery.
+- Saved file comparisons require explicit snapshot=true configuration and are disabled by default. Live updates do not reconstruct historical snapshots that were never captured.
+- Scheduler timeouts request cooperative cancellation; they do not establish that physical execution has ended. An execution ignoring cancellation retains ownership until it settles. Tool-cycle detection covers only its declared lengths, threshold and input-equality scope.
+- Office remains within its declared authoring and inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Some Linux fonts may lose extractable PDF text. Candlesticks and ZIP files retain their existing timestamp and resource budgets.
+- Interface qualification covers recorded desktop Web interactions, not every theme, scale, screen-reader or native-window combination. macOS installers remain ad-hoc signed and are not Apple-notarized.
+- The underlying causes of older clipboard anomalies, desktop health-probe timeouts and one macOS native OfficeCLI column inspection producing no output remain undetermined. Better transport diagnostics or later passing checks do not establish that all historical issues are resolved.
+
 ## 0.1.62 - 2026-12-07
 
 ### zh-CN

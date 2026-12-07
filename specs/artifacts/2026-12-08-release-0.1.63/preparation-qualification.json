@@ -1,0 +1,274 @@
+{
+  "version": "0.1.63",
+  "verifiedAt": "2026-12-07T17:26:35.721898+00:00",
+  "preparationBase": "5cfaf3b500e9a804f9dcb9e6172c946ace1db9db",
+  "focusedChecks": {
+    "focused-backend-final": {
+      "pass": 127,
+      "fail": 0,
+      "skip": 0,
+      "assertions": 478,
+      "files": 17
+    },
+    "focused-overlay": {
+      "pass": 137,
+      "fail": 0,
+      "skip": 0,
+      "assertions": 335,
+      "files": 7
+    }
+  },
+  "notesAndGraph": {
+    "baseCommit": "5cfaf3b500e9a804f9dcb9e6172c946ace1db9db",
+    "verifiedAt": "2026-12-07T17:21:53.100Z",
+    "version": "0.1.63",
+    "date": "2026-12-08",
+    "historicalVersionsPreserved": 98,
+    "totalVersions": 99,
+    "categories": {
+      "zh-CN": [
+        4,
+        4,
+        10,
+        7
+      ],
+      "en-US": [
+        4,
+        4,
+        10,
+        7
+      ]
+    },
+    "resolvedPackageCount": 2121,
+    "changedResolvedPackages": [],
+    "scope": "Full authored history preservation and structural audit of the declared dependency graph; actual installation, functionality and frozen-source CI are separate evidence."
+  },
+  "commands": [
+    {
+      "label": "frozen-install",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.124,
+      "log": "frozen-install.log"
+    },
+    {
+      "label": "focused-backend-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "script/run-tests.ts",
+        "test/real-provider-audit.test.ts",
+        "test/scheduler-timeout-and-skip.test.ts",
+        "test/server/session-diff-stream.test.ts",
+        "test/server/session-event-connection-snapshot.test.ts",
+        "test/session-repeated-tool-call-loop.test.ts",
+        "test/tool/webfetch-timeout.test.ts",
+        "test/tool/webfetch-body.test.ts",
+        "test/instance-background-work.test.ts",
+        "test/protocol-scheduler-message-delivery.test.ts",
+        "test/session/processor-producer-boundary.test.ts",
+        "test/process-facade-settlement-barrier.test.ts",
+        "test/process-physical-settlement-reuse.test.ts",
+        "test/process-disposal-settlement.test.ts",
+        "test/scheduler-event-restart.test.ts",
+        "test/scheduler-busy-session-cross-process.test.ts",
+        "test/stream-activity-abort.test.ts",
+        "test/provider-response-observation.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 376.859,
+      "log": "focused-backend-final.log"
+    },
+    {
+      "label": "focused-overlay",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "script/run-unit-tests.ts",
+        "test/artifact-network.test.ts",
+        "test/artifact-tree.test.ts",
+        "test/conversation-export-bundle.test.ts",
+        "test/conversation-export.test.ts",
+        "test/conversation-ui-retention.test.ts",
+        "test/side-chat-transport.test.ts",
+        "test/usage-export.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 50.56,
+      "log": "focused-overlay.log"
+    },
+    {
+      "label": "backend-types-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 66.626,
+      "log": "backend-types-final.log"
+    },
+    {
+      "label": "overlay-types",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 55.816,
+      "log": "overlay-types.log"
+    },
+    {
+      "label": "notes-and-graph-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.63/check-preparation.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.617,
+      "log": "notes-and-graph-final.log"
+    },
+    {
+      "label": "dependency-audit",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.687,
+      "log": "dependency-audit.log"
+    },
+    {
+      "label": "version-check",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.44,
+      "log": "version-check.log"
+    },
+    {
+      "label": "release-notes-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/check-release-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.087,
+      "log": "release-notes-final.log"
+    },
+    {
+      "label": "i18n",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:i18n"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.017,
+      "log": "i18n.log"
+    },
+    {
+      "label": "docs-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.546,
+      "log": "docs-final.log"
+    },
+    {
+      "label": "architecture",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.137,
+      "log": "architecture.log"
+    },
+    {
+      "label": "topology",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:package-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.432,
+      "log": "topology.log"
+    }
+  ],
+  "initialFocusedAttempt": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "--cwd",
+      "packages/opencorvus",
+      "script/run-tests.ts",
+      "test/real-provider-audit.test.ts",
+      "test/scheduler-timeout-and-skip.test.ts",
+      "test/server/session-diff-stream.test.ts",
+      "test/session-event-connection-snapshot.test.ts",
+      "test/session-repeated-tool-call-loop.test.ts",
+      "test/tool/webfetch-timeout.test.ts",
+      "test/tool/webfetch-body.test.ts",
+      "test/instance-background-work.test.ts",
+      "test/protocol-scheduler-message-delivery.test.ts",
+      "test/session/processor-producer-boundary.test.ts",
+      "test/process-facade-settlement-barrier.test.ts",
+      "test/process-physical-settlement-reuse.test.ts",
+      "test/process-disposal-settlement.test.ts",
+      "test/scheduler-event-restart.test.ts",
+      "test/scheduler-busy-session-cross-process.test.ts"
+    ],
+    "cwd": ".",
+    "exitCode": 1,
+    "elapsedSeconds": 247.02,
+    "log": "focused-backend.log"
+  },
+  "repair": {
+    "nativeObservation": {
+      "platform": "win32",
+      "pinnedBun": "1.4.0",
+      "type": "TypeError",
+      "ownCode": "ConnectionRefused"
+    },
+    "cause": "Closed-loopback native current runtime code was omitted from the single fixed diagnostic allowlist and the original test assumed ECONNREFUSED on every platform. One selected test path also omitted server/.",
+    "change": "Retain the literal observed code without normalization or a second classifier; positive projection and actual HTTP audit/disk checks retain the independently observed native code. Corrected exact test path. Original failed run and logs retained."
+  },
+  "scope": "Focused positive backend/runtime and pure data contracts; no UI automated tests or real model calls. Complete frozen-source three-platform CI and canonical native publication are still required."
+}
