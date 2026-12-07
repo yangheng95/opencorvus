@@ -1313,6 +1313,10 @@ export const SessionRoutes = lazy(() =>
             session,
             CONVERSATION_TAIL_MESSAGE_LIMIT,
           )
+          const changes = await Instance.provideProjectIdentity({
+            directory,
+            fn: () => SessionSummary.diff({ sessionID }),
+          })
           await SessionEventStreamTestHooks.afterConversationSnapshotRead?.({ sessionID })
           for (const treeSessionID of connectionConversation.sessionIDs) sessionTreeIDs.add(treeSessionID)
           const pendingPermissions = await pendingPermissionsForConversation(session.projectID, sessionTreeIDs)
@@ -1322,6 +1326,7 @@ export const SessionRoutes = lazy(() =>
             SessionResolvedQuestion.parse(question),
           )
           const conversationSnapshot = {
+            changes,
             transcript: projectConversationTransportTranscript(connectionConversation.transcript),
             view: connectionConversation.view,
             agentView: connectionConversation.agentView,

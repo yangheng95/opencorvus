@@ -40,6 +40,7 @@ import { isModelReference } from "@/provider/model-ref"
 import { decodeRawBase64Payload } from "@/session/text-mime"
 import { SESSION_KINDS } from "@/session/session.sql"
 import { Todo } from "@/session/todo"
+import { FileDiff } from "@/snapshot/types"
 import { SelectedWorkflowBindingSchema } from "./workflow-binding"
 import { ExpertSquadPackageRevisionBindingSchema } from "./expert-squad-package-revision-binding"
 import { CheckConfig } from "./check-config"
@@ -1080,6 +1081,7 @@ export const SessionResolvedQuestion = SessionEvent.extend({
 
 export const SessionConversationConnectionSnapshot = z
   .object({
+    changes: FileDiff.array(),
     pendingPermissions: SessionPendingPermission.array(),
     pendingQuestions: SessionPendingQuestion.array(),
     resolvedQuestions: SessionResolvedQuestion.array(),

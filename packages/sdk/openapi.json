@@ -2653,7 +2653,7 @@
             "type": "string"
           },
           "snapshot": {
-            "description": "Enable file snapshot capture for /undo and patch evidence. Default false.",
+            "description": "Capture file snapshots for saved session comparisons and patch evidence. Disabled unless set to true.",
             "type": "boolean"
           },
           "terminal": {
@@ -18623,6 +18623,12 @@
             ],
             "type": "object"
           },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/FileDiff"
+            },
+            "type": "array"
+          },
           "history": {
             "properties": {
               "hasMore": {
@@ -19886,6 +19892,7 @@
           }
         },
         "required": [
+          "changes",
           "pendingPermissions",
           "pendingQuestions",
           "resolvedQuestions",

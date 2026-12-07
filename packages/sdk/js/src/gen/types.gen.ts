@@ -846,7 +846,7 @@ export type Config = {
    */
   small_model?: string
   /**
-   * Enable file snapshot capture for /undo and patch evidence. Default false.
+   * Capture file snapshots for saved session comparisons and patch evidence. Disabled unless set to true.
    */
   snapshot?: boolean
   terminal?: TerminalConfig
@@ -5374,6 +5374,7 @@ export type SessionConversationConnectionSnapshot = {
     >
     topLevelExecutionIDs: Array<string>
   }
+  changes: Array<FileDiff>
   history: {
     hasMore: boolean
     limit: number

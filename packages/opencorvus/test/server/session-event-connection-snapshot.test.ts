@@ -426,6 +426,7 @@ test("Session stream schema classifies connection snapshots and ordinary protoco
     payload: {
       sessionID: "session-1",
       conversationSnapshot: {
+        changes: [],
         pendingPermissions: [],
         pendingQuestions: [],
         resolvedQuestions: [],

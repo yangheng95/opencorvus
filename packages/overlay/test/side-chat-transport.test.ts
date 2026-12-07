@@ -166,6 +166,7 @@ function connectionSnapshot(
     payload: {
       sessionID: "ses_side",
       conversationSnapshot: {
+        changes: [],
         transcript: [],
         view: { topLevelSessionIDs: [], messages: [], sessions: [] },
         agentView: { topLevelExecutionIDs: [], messages: [], sessions: [] },
@@ -531,6 +532,7 @@ test("a connection response missing mandatory pendingQuestions produces the curr
       payload: {
         sessionID: "ses_side",
         conversationSnapshot: {
+          changes: [],
           transcript: [],
           view: { topLevelSessionIDs: [], messages: [], sessions: [] },
           agentView: { topLevelExecutionIDs: [], messages: [], sessions: [] },

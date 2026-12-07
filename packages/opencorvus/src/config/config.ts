@@ -1512,7 +1512,7 @@ export namespace Config {
       snapshot: z
         .boolean()
         .optional()
-        .describe("Enable file snapshot capture for /undo and patch evidence. Default false."),
+        .describe("Capture file snapshots for saved session comparisons and patch evidence. Disabled unless set to true."),
       share: z
         .enum(["manual", "auto", "disabled"])
         .optional()

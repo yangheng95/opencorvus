@@ -294,6 +294,25 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
     return true
   }
 
+  if (type === "session.diff") {
+    const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+    const sessionID = properties.sessionID
+    if (typeof sessionID !== "string" || !sessionID || !Array.isArray(properties.diff)) {
+      throw new Error("session.diff is missing canonical sessionID or diff")
+    }
+    const source = boardStore.selectedSource
+    const board = boardStore.board
+    if (
+      source?.kind === "session" && source.id === sessionID &&
+      board?.kind === "session" && board.sessionID === sessionID
+    ) {
+      setBoardStore("board", "changes", properties.diff)
+    }
+    advanceHandledSelectedTaskSequence(event)
+    markHandledSelectedLiveEvent(event)
+    return true
+  }
+
   if (type === "task.live_replay_expired") {
     markHandledSelectedLiveEvent(event)
     return true

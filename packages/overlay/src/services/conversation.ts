@@ -480,6 +480,7 @@ export function mergeSessionConnectionSnapshot(
     throw new Error(`session.connected payload belongs to ${sessionID || "<missing>"}, expected ${source.id}`)
   }
   const snapshot = requireObject(envelope.conversationSnapshot, "session.connected conversationSnapshot")
+  const changes = requireArray(snapshot.changes, "session.connected conversationSnapshot.changes")
   const transcript = requireArray(snapshot.transcript, "session.connected conversationSnapshot.transcript")
   const view = requireObject(snapshot.view, "session.connected conversationSnapshot.view")
   const agentView = requireObject(
@@ -503,6 +504,13 @@ export function mergeSessionConnectionSnapshot(
   historyAbort = null
   historyLoading = false
   batch(() => {
+    const board = boardStore.board
+    if (
+      boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === source.id &&
+      board?.kind === "session" && board.sessionID === source.id
+    ) {
+      setBoardStore("board", "changes", changes)
+    }
     deferConversationTreeProjection(() => {
       replaceStandaloneInteractions(preparedQuestions, preparedPermissions)
       commitPreparedConversationView(preparedConversation)

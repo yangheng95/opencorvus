@@ -1322,6 +1322,15 @@ subjects. The shared summary counts unique known paths and leaves unknown or
 overlapping comparison totals null; all Review, conversation, inline Tool and
 Environment surfaces consume that same derivation.
 
+The selected Session's original `session.diff` events replace its existing
+saved-comparison projection in place. Chat, Work and Mission retain exact root
+Session ownership; child or Task events do not substitute their comparisons.
+The Session connection snapshot reads its required changes from the same saved
+comparison file after subscribing. The existing buffer delivers subsequent
+original live diff events; temporary events are not a second persisted history.
+These comparison projections request no additional conversation reload and
+do not derive history from current files.
+
 Conversation and Review headings name the number of listed change records, from
 their existing flattened comparison groups, rather than relabelling the summary's
 deduplicated path count. Filters retain their visible/total record cardinality.

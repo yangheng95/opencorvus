@@ -144,7 +144,6 @@ const ROUTER_CONSUMED_NOOP_TYPES = new Set([
   "agent.updated",
   "message.injected",
   "mission.handoff",
-  "session.diff",
   "scheduler.message",
 ])
 

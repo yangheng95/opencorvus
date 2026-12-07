@@ -341,3 +341,5 @@
 - [2026-12-07 同名文件阅读身份与草稿保护](2026-12-07-same-name-file-workflow.md)
 
 - [2026-12-07 批量移动后的搜索焦点续接](2026-12-07-file-delivery-transfer.md)
+
+- [历史比较实时更新与重连读取](2026-12-07-live-snapshot-comparisons.md)
