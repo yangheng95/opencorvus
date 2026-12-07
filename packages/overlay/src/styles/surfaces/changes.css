@@ -21,7 +21,7 @@
 
 .file-changes-view__heading-icon {
   flex: none;
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .changes-summary {
@@ -534,7 +534,7 @@
   min-height: calc(16px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);
-  border: 0;
+  border: var(--oc-border-width) solid transparent;
   background: transparent;
   color: var(--text-soft);
   text-transform: none;
@@ -543,22 +543,22 @@
   font-size: var(--ui-font-caption);
 }
 
-/* The three chips below carry their tone through background + text only,
- * matching the .oc-badge primitive. They used to also set border-color,
- * which never rendered: the base rule above sets `border: 0`. */
 .change-status[data-status="added"] {
   color: var(--diff-add-fg);
   background: var(--diff-add-bg);
+  border-color: color-mix(in srgb, var(--good) 26%, transparent);
 }
 
 .change-status[data-status="deleted"] {
   color: var(--diff-del-fg);
   background: var(--diff-del-bg);
+  border-color: color-mix(in srgb, var(--bad) 26%, transparent);
 }
 
 .change-status[data-status="modified"] {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .change-row[data-selected] .change-status[data-status="modified"] {

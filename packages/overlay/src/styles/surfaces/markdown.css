@@ -287,17 +287,21 @@
 
 .msg-text a,
 .md-content a {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-strong));
   text-decoration: underline;
   text-underline-offset: calc(2px * var(--ui-scale));
 }
+.msg-text a code,
+.md-content a code {
+  color: inherit;
+}
 .msg-text a:hover,
 .md-content a:hover {
-  color: var(--accent-hover);
+  color: color-mix(in srgb, var(--accent) 52%, var(--text-strong));
 }
 .msg-text a:focus-visible,
 .md-content a:focus-visible {
-  color: var(--accent-hover);
+  color: color-mix(in srgb, var(--accent) 52%, var(--text-strong));
   outline: var(--oc-border-width) solid var(--accent);
   outline-offset: calc(2px * var(--ui-scale));
   border-radius: var(--oc-radius-soft);

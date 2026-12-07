@@ -560,9 +560,9 @@
   text-transform: uppercase;
 }
 .msg-todo-card__stat[data-status="in_progress"] {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   background: var(--accent-dim);
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 .msg-todo-card__stat[data-status="pending"] {
   color: var(--text-soft);
@@ -1255,11 +1255,11 @@
   align-self: flex-start;
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   text-decoration: none;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
-  border: var(--oc-border-width) solid var(--accent-dim);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, transparent);
   background: var(--accent-dim);
   transition: background var(--ui-duration-base) var(--ui-timing-standard);
 }

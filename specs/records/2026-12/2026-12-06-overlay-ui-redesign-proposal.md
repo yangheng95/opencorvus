@@ -1704,6 +1704,41 @@
 3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 五十八、Phase 52 Codex OAuth + `openai/gpt-6.1-sol` 真实端到端用例实测与流式输出/差异评审精修记录
+
+### 58.1 隔离真实 Provider 预检与端到端实测用例
+
+1. **隔离运行环境与三步预检（零凭据落盘/入日志）**：
+   - 在临时隔离根目录 `OPENCORVUS_HOME`（scratch 目录）下同步绑定 Codex OAuth（`openai`）与包含 `openai/gpt-6.1-sol`（`500k` 上下文、`128k` 输出、支持推理与工具调用）的规范 `models.json`，并在 `config/opencorvus.jsonc` 设为默认模型。
+   - 启动隔离服务 `http://127.0.0.1:14944` 后，实测 `GET /provider?directory=...` 确认：`openai` 处于 `connected`、`openai/gpt-6.1-sol` 已准确投影且与实际会话请求模型完全一致。
+2. **3 轮真实端到端用例（`ses_hlhm3ewtj4ORKHSh33Xq`，全部 `modelID: "gpt-6.1-sol"`、`finish: "stop"`、`error: null`）**：
+   - **Case 1（代码缺陷定位 + 修复 + 测试验证 + Markdown 表格/代码报告 + 差异评审）**：在隔离 TypeScript 仓库 `phase52-case-repo` 中驱动 `gpt-6.1-sol` 自主完成 10 轮工具调用（读取 `src/pricing.ts` 与 `src/pricing.test.ts`、修复折扣钳位与四舍五入缺陷、运行 `bun test` 3/3 全部通过并输出 Markdown 表格与代码片段），实屏验证流式过程、工具折叠时间线、来源卡片与右侧 `Review` 差异视图。
+   - **Case 2（Shell 工具查询与摘要）**：切换 `Ask me` 后驱动 `gpt-6.1-sol` 调用 `git diff --stat` 并返回单句汇总。
+   - **Case 3（文件新建与多记录差异评审）**：驱动 `gpt-6.1-sol` 创建 `NOTES.md`（磁盘核验内容为 `Verified with GPT-6.1-Sol`），使 `Review` 与底部变更摘要卡同时呈现 `Modified`（`src/pricing.ts`）与 `Added`（`NOTES.md`）双记录差异视图。
+
+### 58.2 实测发现的视觉缺陷与根因修复
+
+1. **Markdown 内联链接与行内代码链接暗色对比度修复**（`surfaces/markdown.css`）：
+   - 真实 `gpt-6.1-sol` 报告中的文件链接（如 `src/pricing.ts`、`src/pricing.ts:9`）在 `vscode-dark` 暗色表面使用原始 `var(--accent)`（`#007acc`）导致偏暗难读；统一升级为 `color-mix(in srgb, var(--accent) 70%, var(--text-strong))`（悬停/聚焦 `52%`），并补充 `.msg-text a code, .md-content a code { color: inherit; }` 确保链接内的等宽代码标签同步继承高亮对比色。
+2. **非实心强调按钮（`outline / ghost` `tone="accent"`）暗色对比度修复**（`primitives/button.css`）：
+   - 将 `.oc-button[data-tone="accent"]` 的 `--oc-button-color` 由原始 `var(--accent)` 升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`（实心按钮仍由 `--text-on-accent` 独立控制），一并修复右侧 `Review` 面板 `Read current file / 阅读当前文件` 等全部线框/透明强调按钮在 `vscode-dark` 下发暗的问题。
+3. **`Review` 与变更摘要卡状态胶囊对比度与描边统一**（`surfaces/changes.css`、`surfaces/messages.css`）：
+   - 将 `.change-status[data-status="modified"]`、`.file-changes-view__heading-icon`、`.msg-todo-card__stat[data-status="in_progress"]` 与 `.msg-file-download` 统一升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`，并为 `.change-status`（`added / deleted / modified`）与消息胶囊补充 `26%` 语义细边线，与全局 `.oc-badge` 保持完全一致的视觉质感。
+
+### 58.3 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（11,004 条引用、277 个全局 Token）、`check:i18n`（3,630 个顶层 key 对齐）、`typecheck`、`build`（`main-BKY51Gh5.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实页面实屏视觉核验（4 组最新产物实屏截图、0 页面报错）**：重启隔离实例加载 `main-BKY51Gh5.js` 后，人工逐屏审阅 `vscode-dark`、`dark`、`light` 及简体中文 `vscode-dark` 下的真实 `gpt-6.1-sol` 多轮对话报告与双记录 `Review` 差异评审视图，链接、按钮与 `Modified / Added` 状态胶囊均已达标，隔离进程已清理。
+
+### 58.4 下一步优化建议（Phase 53 真实多步任务 Mission / 子代理流与深度子视图路线）
+
+1. **P0 —— 使用 `openai/gpt-6.1-sol` 执行真实多步任务（Mission）与并行子代理（Subagent）端到端实测**：通过真实 Mission 触发多步编排、并行子代理对话面板（`SubagentConversationPanel`）、看板状态流转（`Running -> Review -> Completed`）及交付物（`Deliverables`）实屏精修。
+2. **P1 —— 专家团详情子标签（`Agents & Capabilities`、`Configuration`、`Package Details`）与 `Generate Expert Squads` 向导实屏巡检**：检查专家团内多代理角色卡片、权限矩阵、模型覆写表单及系统生成器向导在多主题下的排版密度与控件对齐。
+3. **P1 —— 真实托管多工作树（Worktree）创建/切换/清理流程实屏复核**：在测试 Git 仓库中通过真实交互创建托管 Worktree，复核顶栏环境浮层的多工作树列表、切换态与删除确认交互。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
+
 
 
 

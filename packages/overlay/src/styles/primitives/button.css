@@ -151,7 +151,7 @@
 }
 
 .oc-button[data-tone="accent"] {
-  --oc-button-color: var(--accent);
+  --oc-button-color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .oc-button[data-tone="danger"] {
