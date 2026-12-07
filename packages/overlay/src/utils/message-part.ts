@@ -7,6 +7,15 @@ import { requireTimelineOrderKey } from "./timeline-order"
 
 const CONTROL_PROTOCOL_MESSAGE_PART_TYPES = new Set(["step-start", "step-finish"])
 
+/** Pending delivery belongs to each canonical user input, not its Session's activity. */
+export function countPendingUserInputs(messages: Iterable<{ role?: unknown; pendingDelivery?: unknown }>): number {
+  let count = 0
+  for (const message of messages) {
+    if (message.role === "user" && message.pendingDelivery === true) count += 1
+  }
+  return count
+}
+
 export function messagePartType(part: any): string {
   return String(part?.type || "")
 }

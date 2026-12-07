@@ -380,3 +380,5 @@
 - [真实Work停止后继续与调拨审计](2026-12-08-work-stop-resume.md)
 
 - [运行中追加消息与包裹清单双份交付](2026-12-08-work-live-append.md)
+
+- [排队输入的可见反馈与接纳后消退](2026-12-08-work-queued-feedback.md)

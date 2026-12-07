@@ -14,7 +14,7 @@ import { bubbleAlign } from "../utils/chat-bubble"
 import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { stageAccent } from "../utils/card-color"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { OperatorSteerBox, OperatorSteerForm, createOperatorSteerController } from "./OperatorSteerBox"
 import { Avatar } from "./Avatar"
 import { CardDurationChip, CardErrorReasonIndicator } from "./CardHeaderChrome"
@@ -24,6 +24,7 @@ import { FilePart, isImageFilePart, messageAttachmentDisplayLabel } from "./File
 import { ReviewStreamSection } from "./ReviewStreamSection"
 import { storeCardNode } from "./StoreCardNode"
 import { Button } from "./ui/Button"
+import { Badge } from "./ui/Badge"
 import { Icon } from "./ui/Icon"
 import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
@@ -44,8 +45,10 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDura
     role() === "user"
       ? userMessageAuthorLabel(props.node.author)
       : agentIdentityLabel(props.node.agentID, role())
-  const status = () => props.node.status || "idle"
-  const hasErrorReason = () => status() === "error" && !!String(props.node.errorReason || "").trim()
+  const pendingInputCount = () => props.node.pendingInputCount ?? 0
+  const pendingInputLabel = () => t("chat.pending_input_count", {
+    count: new Intl.NumberFormat(localeTag()).format(pendingInputCount()),
+  })
   return (
     <div
       class="chat-bubble__identity-meta"
@@ -56,6 +59,12 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDura
       <span class="chat-bubble__title" title={participant()}>
         {identityLabel()}
       </span>
+      <Show when={pendingInputCount() > 0}>
+        <Badge tone="muted" size="sm" title={t("chat.pending_input_hint")}
+          aria-label={`${pendingInputLabel()}. ${t("chat.pending_input_hint")}`}>
+          {pendingInputLabel()}
+        </Badge>
+      </Show>
       <Show when={!props.hideDuration}>
         <CardDurationChip node={props.node} />
       </Show>

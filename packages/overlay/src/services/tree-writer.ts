@@ -40,7 +40,7 @@ import {
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
 import { acknowledgeChatRequestMessage } from "../store/messages"
 import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
-import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
+import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import { conversationMessageDisplayStage, isDelegatedContextMessage, type MessageOrigin } from "../utils/message-origin"
 import { stageAccent } from "../utils/card-color"
 import { t } from "../utils/i18n"
@@ -228,6 +228,16 @@ function refreshUsageProjectionForCard(targetCardID: string): void {
 function refreshMetadataProjectionForCard(cardID: string): void {
   refreshUsageProjectionForCard(cardID)
   refreshModelProjectionForCard(cardID)
+  const card = cardTreeStore.cards[cardID]
+  const session = card?.sessionID ? sessions.get(card.sessionID) : undefined
+  if (!session) return
+  const owners: MessageInfo[] = []
+  for (const [messageID, ownerCardID] of session.messageCardIDs) {
+    if (ownerCardID !== cardID) continue
+    const message = messages.get(messageID) ?? pendingPartFirstMessages.get(messageID)
+    if (message) owners.push(message)
+  }
+  setCardTreeStore("cards", cardID, "pendingInputCount", countPendingUserInputs(owners))
 }
 
 /** A part's exact display target: which card owns it and at which index in
@@ -398,10 +408,11 @@ function retireIncomingFullMessage(info: any): void {
 function actualMessageQualificationFacts(info: any): Pick<
   ProjectedMessageFacts,
   "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse"
-> {
+> & { pendingDelivery: boolean } {
   const accepted = info.acceptedInputMessageIDs
   const completed = info.time?.completed
   return {
+    pendingDelivery: info.pendingDelivery === true,
     acceptedInputMessageIDs:
       Array.isArray(accepted) && accepted.every((id) => typeof id === "string" && id.length > 0)
         ? [...accepted]
@@ -414,6 +425,8 @@ function actualMessageQualificationFacts(info: any): Pick<
 }
 
 interface MessageInfo extends ProjectedMessageFacts {
+  /** Canonical pending-delivery fact, retained only for card presentation. */
+  pendingDelivery?: boolean
   stepParts?: readonly ProjectedStepPartFacts[]
   toolParts?: readonly ProjectedToolPartFacts[]
   /** Actual facts retained without a dedicated message-body row. */
@@ -2933,6 +2946,7 @@ function projectedCardIsUnchanged(
     collapsedContextMessageIDs: string[]
     messageFailures: NonNullable<CardNode["messageFailures"]>
     structuredResponses: NonNullable<CardNode["structuredResponses"]>
+    pendingInputCount: number
   },
   parts: readonly any[],
 ): boolean {
@@ -2952,7 +2966,8 @@ function projectedCardIsUnchanged(
     current.timeCompleted !== fields.timeCompleted ||
     current.terminalReason !== fields.terminalReason ||
     current.errorReason !== fields.errorReason ||
-    current.errorDetails !== fields.errorDetails
+    current.errorDetails !== fields.errorDetails ||
+    (current.pendingInputCount ?? 0) !== fields.pendingInputCount
   ) {
     return false
   }
@@ -3208,6 +3223,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
         messageID: message.id,
         text: message.structuredResponse,
       }] : []),
+      pendingInputCount: countPendingUserInputs(segment.messages),
     }
 
     // The part index is authoritative for live updates and was just cleared for

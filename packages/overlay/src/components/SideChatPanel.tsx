@@ -37,7 +37,7 @@ import { formatErrorDetails } from "../services/diagnostics"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
-import { assistantMessageFailure, conversationMessageHasDisplayContent, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
+import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
 import { t } from "../utils/i18n"
 import { ConversationCard } from "./ConversationCard"
 import { QuotationSelection } from "./QuotationSelection"
@@ -80,6 +80,7 @@ function SideMessage(props: { message: SubagentTranscriptMessage }) {
       stage: message.stage,
       title: message.agentID,
       parts: message.parts.filter(isCardBodyMessagePart),
+      pendingInputCount: countPendingUserInputs([message.info]),
       childIDs: [],
       status: failure
         ? failure.cancelled ? ("completed" as const) : ("error" as const)

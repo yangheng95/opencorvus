@@ -8111,6 +8111,19 @@ Board refresh and live conversation projection converge on persisted backend
 facts. The Overlay does not accept producer-less event names, infer a stage
 from an agent label, or synthesize progress from package collaboration prose.
 
+Conversation bubbles expose pending delivery from their actual user Messages.
+The private message projection retains canonical `pendingDelivery`; each card's
+`pendingInputCount` counts only its owned user Messages whose marker is true.
+Adjacent user Messages can share a card, so metadata refresh and timeline
+regroup derive the current count from exact Message ownership, including the
+incremental equality check. Live events, full-response ingestion and history
+hydration use the same canonical metadata reader. Side and member transcript
+cards use the same input-count projection from their actual Message info.
+The shared bubble identity shows a localized count, hint and accessible name
+while that count is positive; canonical assistant acceptance removes the
+markers and retires this feedback. This display neither changes activity
+status nor creates a queue, execution, Message or route-local receipt state.
+
 When a selected Task's canonical Board lifecycle is `queued`, the Conversation
 projects that physical scheduling fact as a compact notice immediately above
 the Composer. This is root-wake queue feedback, not an assistant message or a

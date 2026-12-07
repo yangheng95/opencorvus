@@ -5,6 +5,7 @@ import { conversationMessageDisplayStage, isDelegatedContextMessage } from "../u
 import {
   assistantMessageFailure,
   conversationMessageHasDisplayContent,
+  countPendingUserInputs,
   isCardBodyMessagePart,
 } from "../utils/message-part"
 import { orderedMessageParts, roleLabel } from "../utils/message"
@@ -576,6 +577,7 @@ export function projectSubagentConversationCard(
     role: last.stage,
     status,
     messageFailures,
+    pendingInputCount: countPendingUserInputs(conversation.messages.map(message => message.info)),
     title: last.agentID,
     parts,
     childIDs: [],

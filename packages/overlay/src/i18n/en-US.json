@@ -1006,6 +1006,8 @@
   "chat.stop_conversation": "Stop conversation activity",
   "chat.stop_conversation_description": "Stop ongoing responses and commands in this conversation.",
   "chat.thinking": "Thinking",
+  "chat.pending_input_count": "{{count}} queued",
+  "chat.pending_input_hint": "Received and waiting to be handled.",
   "chat.tip": "Drag files here · Drag the top edge to resize",
   "chat.title": "Conversation",
   "chat.panel_title": "Chat",

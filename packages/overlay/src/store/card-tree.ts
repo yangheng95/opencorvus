@@ -153,6 +153,8 @@ export interface CardNode {
   messageFailures?: Array<{ messageID: string; reason: string; details?: string; cancelled?: boolean }>
   /** Reading projection of each original assistant Message.structured. */
   structuredResponses?: Array<{ messageID: string; text: string }>
+  /** Number of this card's canonical user inputs still awaiting delivery. */
+  pendingInputCount?: number
   /** Terminal artifacts authored for the exact user/assistant turn represented
    * by this card. The backend resolves immutable completion locators; the
    * renderer never infers ownership from the currently selected Task. */
