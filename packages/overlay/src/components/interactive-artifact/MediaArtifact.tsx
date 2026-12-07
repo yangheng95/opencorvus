@@ -10,7 +10,7 @@ export function MediaArtifact(props: { payload: MediaPayload; stateKey: string }
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Media">
       <div class="msg-artifact-media">
         <FilePart
-          audioReadingStateKey={props.payload.kind === "audio" ? props.stateKey : undefined}
+          mediaReadingStateKey={props.payload.kind === "audio" || props.payload.kind === "video" ? props.stateKey : undefined}
           part={{
             type: "file",
             url: props.payload.source.url,

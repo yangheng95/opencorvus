@@ -368,3 +368,5 @@
 - [真实收款对账与用量账本阅读调查](2026-12-07-usage-real-ledger.md)
 
 - [媒体作品跨项目返回与真实仓库提示音](2026-12-07-media-reading-return.md)
+
+- [视频作品跨项目返回与真实巡检分镜](2026-12-08-video-reading-return.md)

@@ -6,6 +6,7 @@ import {
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
 } from "@opencorvus-ai/transport-protocol"
 import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup, type JSX } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import {
   captureApiAuthority,
   fetchResourceAsObjectUrl,
@@ -26,7 +27,7 @@ import { Button } from "./ui/Button"
 import { fileEditorReserved, openSourceFileEditor, revealFileExplorerFolder } from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
 import { boardStore, selectedConversationDirectory } from "../store/board"
-import { artifactAudioPosition, setArtifactAudioPosition } from "../store/conversation-ui"
+import { artifactMediaPosition, setArtifactMediaPosition } from "../store/conversation-ui"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { serverFileUrlPath } from "../utils/server-path"
 import { artifactExportBlob } from "../services/file-download"
@@ -143,7 +144,7 @@ export function FilePart(props: {
   messageRole?: FilePartMessageRole
   displayLabel?: string
   focusOrigin?: HTMLButtonElement
-  audioReadingStateKey?: string
+  mediaReadingStateKey?: string
 }) {
   const url = () => props.part.url || ""
   const name = () => props.part.filename || url() || "file"
@@ -202,22 +203,22 @@ export function FilePart(props: {
       </Match>
 
       <Match when={kind() === "video" && url() && authed()}>
-        <AuthedVideo url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} />
+        <AuthedVideo url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} readingStateKey={props.mediaReadingStateKey} />
       </Match>
       <Match when={kind() === "video" && url()}>
         <div class="msg-video-wrap">
           <span class="msg-file-chip__name" title={label()}>{label()}</span>
-          <video class="md-video" src={resolveResourceUrl(url())} aria-label={label()} controls preload="metadata" />
+          <MediaPlayer kind="video" src={resolveResourceUrl(url())} label={label()} readingStateKey={props.mediaReadingStateKey} />
         </div>
       </Match>
 
       <Match when={kind() === "audio" && url() && authed()}>
-        <AuthedAudio url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} readingStateKey={props.audioReadingStateKey} />
+        <AuthedAudio url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} readingStateKey={props.mediaReadingStateKey} />
       </Match>
       <Match when={kind() === "audio" && url()}>
         <div class="msg-audio-wrap">
           <span class="msg-file-chip__name" title={label()}>{label()}</span>
-          <AudioPlayer src={resolveResourceUrl(url())} label={label()} readingStateKey={props.audioReadingStateKey} />
+          <MediaPlayer kind="audio" src={resolveResourceUrl(url())} label={label()} readingStateKey={props.mediaReadingStateKey} />
         </div>
       </Match>
 
@@ -465,7 +466,7 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
   )
 }
 
-function AuthedVideo(props: { url: string; name: string; displayLabel?: string; mime: string }) {
+function AuthedVideo(props: { url: string; name: string; displayLabel?: string; mime: string; readingStateKey?: string }) {
   const [objectUrl, { refetch }] = createResource(
     () => ({ url: props.url, authority: captureApiAuthority() }),
     (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
@@ -479,9 +480,9 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
         {(resolved) => (
           <div class="msg-video-wrap">
             <span class="msg-file-chip__name" title={props.displayLabel ?? props.name}>{props.displayLabel ?? props.name}</span>
-            <video class="md-video" src={resolved()} aria-label={props.displayLabel ?? props.name} controls preload="metadata">
+            <MediaPlayer kind="video" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
-            </video>
+            </MediaPlayer>
             <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
           </div>
         )}
@@ -490,33 +491,35 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
   )
 }
 
-function AudioPlayer(props: { src: string; label: string; readingStateKey?: string; children?: JSX.Element }) {
+function MediaPlayer(props: { kind: "audio" | "video"; src: string; label: string; readingStateKey?: string; children?: JSX.Element }) {
   const source = createMemo(() => ({
+    kind: props.kind,
     src: props.src,
     owner: props.readingStateKey ? { id: props.readingStateKey, authority: captureApiAuthority() } : undefined,
   }))
   return <Show when={source()} keyed>{(current) => {
-    let audio: HTMLAudioElement | undefined
-    const position = current.owner ? artifactAudioPosition(current.owner.id, current.owner.authority) : undefined
+    let media: HTMLMediaElement | undefined
+    const position = current.owner ? artifactMediaPosition(current.owner.id, current.owner.authority) : undefined
     onCleanup(() => {
-      if (!current.owner || !audio) return
+      if (!current.owner || !media) return
       if (
-        audio.readyState >= HTMLMediaElement.HAVE_METADATA &&
-        Number.isFinite(audio.duration) && audio.duration > 0 && Number.isFinite(audio.currentTime)
+        media.readyState >= HTMLMediaElement.HAVE_METADATA &&
+        Number.isFinite(media.duration) && media.duration > 0 && Number.isFinite(media.currentTime)
       ) {
-        setArtifactAudioPosition(current.owner.id, audio.currentTime, current.owner.authority)
+        setArtifactMediaPosition(current.owner.id, media.currentTime, current.owner.authority)
       }
-      audio.pause()
+      media.pause()
     })
-    return <audio
-      ref={audio}
-      class="md-audio"
+    return <Dynamic
+      component={current.kind}
+      ref={(element: HTMLMediaElement) => { media = element }}
+      class={`md-${current.kind}`}
       src={current.src}
       aria-label={props.label}
       controls
       preload="metadata"
-      onLoadedMetadata={() => { if (audio && position !== undefined) audio.currentTime = position }}
-    >{props.children}</audio>
+      onLoadedMetadata={() => { if (media && position !== undefined) media.currentTime = position }}
+    >{props.children}</Dynamic>
   }}</Show>
 }
 
@@ -534,9 +537,9 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
         {(resolved) => (
           <div class="msg-audio-wrap">
             <span class="msg-file-chip__name" title={props.displayLabel ?? props.name}>{props.displayLabel ?? props.name}</span>
-            <AudioPlayer src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
+            <MediaPlayer kind="audio" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
-            </AudioPlayer>
+            </MediaPlayer>
             <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
           </div>
         )}
