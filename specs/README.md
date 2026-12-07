@@ -5675,3 +5675,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [2026-12-07 长 Diff 换行与原生对齐修复](records/2026-12/2026-12-07-diff-wrapped-alignment.md)
 
 - [2026-12-07 原生代码字体一致性修复](records/2026-12/2026-12-07-code-font-consistency.md)
+
+- [2026-12-07 Provider 响应前错误事实保留](records/2026-12/2026-12-07-fetch-failure-facts.md)

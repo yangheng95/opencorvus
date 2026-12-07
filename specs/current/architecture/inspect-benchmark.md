@@ -1,5 +1,11 @@
 # Inspect benchmark boundary
 
+Real Provider audit observations retain fixed transport error facts when native
+fetch rejects before a Response. They reuse the stream reader's single intrinsic
+type and protocol-code projector; arbitrary exception content is not audit data.
+The same request entry is published before the original error propagates. This
+diagnostic does not replace execution, retry or physical settlement ownership.
+
 Owned loopback UI diagnostics use `packages/opencorvus/script/owned-diagnostic-shutdown.ts`
 for their final admission-budget shutdown. The launch admission's physical deadline
 is the sole budget clock; the owner reserves five minutes for process, output and

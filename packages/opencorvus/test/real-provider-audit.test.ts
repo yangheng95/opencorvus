@@ -7,7 +7,87 @@ import { createAuditSnapshotPublisher, latestAuditSnapshotFiles } from "../scrip
 import { requireProcessProviderAudit } from "../script/real-provider-audit"
 import { assertCopiedOAuthAccess, CopiedOAuthCredentialExpiredError, CopiedOAuthRefreshForbiddenError, CredentialRedactor, RealProviderAudit, ProviderAuditProbeConfigurationError } from "../script/real-provider-audit"
 import { takeProviderResponseObserver, type ProviderRequestContext } from "../src/util/provider-response-observation"
-import { settlementTrackedReadableStream } from "../src/util/stream-activity"
+import { settlementTrackedReadableStream, transportErrorFacts } from "../src/util/stream-activity"
+
+test("transport diagnostics project fixed intrinsic types and own protocol codes", () => {
+  const opaque = new Proxy({}, { getPrototypeOf() { throw new Error("opaque diagnostic value") } })
+  const getter = Object.defineProperty(new Error("private exception content"), "code", {
+    get() { throw new Error("private accessor content") },
+  })
+  const cases = [
+    Object.assign(new TypeError("private exception content"), { code: "ECONNREFUSED" }),
+    Object.assign(new Error("private exception content"), { code: "ECONNRESET" }),
+    Object.assign(new RangeError("private exception content"), { code: "private-code" }),
+    new DOMException("private exception content", "AbortError"),
+    getter,
+    opaque,
+    "private exception content",
+  ]
+  expect(cases.map(transportErrorFacts)).toEqual([
+    { type: "TypeError", code: "ECONNREFUSED" },
+    { type: "Error", code: "ECONNRESET" },
+    { type: "RangeError" },
+    { type: "DOMException" },
+    { type: "Error" },
+    { type: "unknown" },
+    { type: "unknown" },
+  ])
+})
+
+for (const callbackFailure of [false, true]) {
+  test(`actual refused HTTP publishes native error facts with ${callbackFailure ? "failed" : "successful"} observation callback`, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "provider-fetch-failure-"))
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("owned socket probe") })
+    const url = server.url
+    await server.stop(true)
+    const publish = createAuditSnapshotPublisher(root, "provider")
+    try {
+      using audit = new RealProviderAudit("authorized-model", null, () => {
+        publish({ requests: audit.requests })
+        if (callbackFailure && audit.requests[0]!.response_reader.state === "fetch_failed")
+          throw new Error("observation callback failure")
+      })
+      const error = await fetch(url, { method: "POST", body: JSON.stringify({ model: "authorized-model", stream: true }) })
+        .catch((error: unknown) => error)
+      expect(error).toBeInstanceOf(TypeError)
+      expect(error).toMatchObject({ code: "ECONNREFUSED" })
+      const reader = {
+        boundary: "provider-source-reader",
+        state: "fetch_failed",
+        fetchError: { type: "TypeError", code: "ECONNREFUSED" },
+      }
+      expect(audit.requests).toEqual([{
+        model: "authorized-model", streaming: true,
+        response_reader: { ...reader, ...(callbackFailure ? { observationError: "callback_failed" } : {}) },
+      }])
+      const files = await latestAuditSnapshotFiles(root, "provider")
+      expect(files.length).toBe(1)
+      expect(JSON.parse(await readFile(files[0]!, "utf8"))).toEqual({
+        requests: [{ model: "authorized-model", streaming: true, response_reader: reader }],
+      })
+    } finally {
+      const prefix = path.join(os.tmpdir(), "provider-fetch-failure-")
+      if (!path.resolve(root).startsWith(path.resolve(prefix))) throw new Error("Unexpected socket evidence directory")
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}
+
+test("native fetch cancellation retains the exact caller reason and its transport category", async () => {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("owned cancellation probe") })
+  const reason = new DOMException("owned request cancelled", "AbortError")
+  try {
+    using audit = new RealProviderAudit("authorized-model", null)
+    const error = await fetch(server.url, {
+      method: "POST", body: JSON.stringify({ model: "authorized-model", stream: true }), signal: AbortSignal.abort(reason),
+    }).catch((error: unknown) => error)
+    expect(error).toBe(reason)
+    expect(audit.requests).toEqual([{
+      model: "authorized-model", streaming: true,
+      response_reader: { boundary: "provider-source-reader", state: "fetch_failed", fetchError: { type: "DOMException" } },
+    }])
+  } finally { await server.stop(true) }
+})
 
 test("preflight HTTP silence uses the declared inactivity budget", async () => {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch() {

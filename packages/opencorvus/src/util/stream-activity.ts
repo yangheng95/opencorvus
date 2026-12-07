@@ -100,13 +100,17 @@ const STREAM_ERROR_CODES = [
   "EHOSTUNREACH", "ENETUNREACH", "EPROTO", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
 ] as const
 
-export type ReadableStreamErrorFacts = Readonly<{
-  origin: "read" | "on_chunk" | "enqueue"
+export type TransportErrorFacts = Readonly<{
   type: "Error" | "TypeError" | "RangeError" | "SyntaxError" | "ReferenceError" | "URIError" | "EvalError" | "DOMException" | "unknown"
   code?: (typeof STREAM_ERROR_CODES)[number]
 }>
 
-function streamErrorFacts(origin: ReadableStreamErrorFacts["origin"], error: unknown): ReadableStreamErrorFacts {
+export type ReadableStreamErrorFacts = TransportErrorFacts & Readonly<{
+  origin: "read" | "on_chunk" | "enqueue"
+}>
+
+/** Fixed diagnostic categories only; arbitrary exception content stays with its owner. */
+export function transportErrorFacts(error: unknown): TransportErrorFacts {
   try {
     const type = error instanceof TypeError ? "TypeError"
       : error instanceof RangeError ? "RangeError"
@@ -119,9 +123,9 @@ function streamErrorFacts(origin: ReadableStreamErrorFacts["origin"], error: unk
     const descriptor = error !== null && (typeof error === "object" || typeof error === "function")
       ? Object.getOwnPropertyDescriptor(error, "code") : undefined
     const code = STREAM_ERROR_CODES.find((candidate) => descriptor && "value" in descriptor && descriptor.value === candidate)
-    return { origin, type, ...(code ? { code } : {}) }
+    return { type, ...(code ? { code } : {}) }
   } catch {
-    return { origin, type: "unknown" }
+    return { type: "unknown" }
   }
 }
 
@@ -202,7 +206,7 @@ export function settlementTrackedReadableStream<T>(
         streamController.enqueue(result.value)
       } catch (error) {
         if (!beginSettlement()) return
-        finishSettlement("error", streamErrorFacts(origin, error))
+        finishSettlement("error", { origin, ...transportErrorFacts(error) })
         streamController.error(error)
       }
     },

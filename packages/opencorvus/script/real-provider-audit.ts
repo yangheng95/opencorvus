@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { ProviderError } from "../src/provider/error"
 import { registerProviderResponseObserver, type ProviderRequestContext } from "../src/util/provider-response-observation"
-import type { ReadableStreamActivitySettlement, ReadableStreamErrorFacts } from "../src/util/stream-activity"
+import { transportErrorFacts, type ReadableStreamActivitySettlement, type ReadableStreamErrorFacts, type TransportErrorFacts } from "../src/util/stream-activity"
 
 export interface ProviderResponseReaderObservation {
   boundary: "provider-source-reader"
@@ -14,6 +14,7 @@ export interface ProviderResponseReaderObservation {
   firstByteReadAt?: number | null
   lastByteReadAt?: number | null
   terminal?: { kind: ReadableStreamActivitySettlement; at: number; error?: ReadableStreamErrorFacts }
+  fetchError?: TransportErrorFacts
   observationError?: "callback_failed"
   identityState?: "observed" | "unknown" | "redacted"
   requestContext?: ProviderRequestContext
@@ -327,6 +328,7 @@ export class RealProviderAudit implements Disposable {
       } catch (error) {
         if (entry) {
           entry.response_reader.state = "fetch_failed"
+          entry.response_reader.fetchError = transportErrorFacts(error)
           this.#publish(entry)
         }
         throw error
