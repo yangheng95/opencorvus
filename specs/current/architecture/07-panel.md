@@ -8527,6 +8527,15 @@ visible. A new period or API authority retires the previous report and cancels
 its active read. The refresh control offers explicit cancellation while reading
 the complete report, including any configured official sources. A retry keeps
 its diagnostic and button until the current scope accepts a new report.
+The model section exports the currently accepted report as comma-separated values
+(CSV) through the shared serializer and file download boundary. Each model retains
+its original identity, exact token components, call count, calculated United States
+dollar (USD) cost and pricing coverage counts, with the report's period, time zone
+and inclusive start/exclusive end in Coordinated Universal Time (UTC). Headers
+follow the current interface language; numbers retain machine-readable precision.
+The UTF-8 file includes a byte order mark for desktop spreadsheet readers. Export
+uses the same confirmed report during a refresh and retires with that report when
+the period or server authority changes; it does not initiate another usage read.
 Its server identity uses compact inline chrome above the existing overview;
 the measured total has the primary typographic weight. Composition and Provider
 sections follow one vertical reading column when the canonical call count is

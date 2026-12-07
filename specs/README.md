@@ -5709,3 +5709,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [时间线原始条目与分组身份](records/2026-12/2026-12-07-timeline-original-identities.md)
 
 - [终端长日志阅读返回与真实装箱核验](records/2026-12/2026-12-07-terminal-reading-return.md)
+
+- [真实收款对账与用量账本阅读调查](records/2026-12/2026-12-07-usage-real-ledger.md)

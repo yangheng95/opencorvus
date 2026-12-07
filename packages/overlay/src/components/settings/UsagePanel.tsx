@@ -8,6 +8,8 @@ import { createListState } from "@kobalte/core"
 
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { USAGE_PERIODS, UsagePeriodMismatchError, UsageServerVersionError, UsageTimeZoneMismatchError, loadUsageStatistics, userTimeZone } from "../../services/usage"
+import { usageModelCSV } from "../../services/usage-export"
+import { downloadBlob } from "../../services/file-download"
 import { useDisclosure } from "../../solid/disclosure"
 import { formatErrorDetails } from "../../utils/error-details"
 import { createUsageIntervalFormatter, formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../../utils/format-usage"
@@ -825,7 +827,41 @@ export default function UsagePanel() {
                     <h2>{t("usage.models_title")}</h2>
                     <p>{t("usage.models_description")}</p>
                   </div>
-                  <span class="usage-section__meta">{resolved().models.length}</span>
+                  <div class="usage-hero__controls">
+                    <span class="usage-section__meta">{exactNumber(resolved().models.length)}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      title={t("usage.export_models_description")}
+                      onClick={() => {
+                        const file = usageModelCSV(resolved(), {
+                          period: t("usage.period_aria"),
+                          timeZone: t("usage.export_time_zone"),
+                          start: t("usage.export_start"),
+                          end: t("usage.export_end"),
+                          provider: t("usage.export_provider"),
+                          model: t("usage.table_model"),
+                          calls: t("usage.table_calls"),
+                          input: t("usage.export_input"),
+                          output: t("usage.export_output"),
+                          reasoning: t("usage.export_reasoning"),
+                          cacheRead: t("usage.export_cache_read"),
+                          cacheWrite: t("usage.export_cache_write"),
+                          total: t("usage.table_tokens"),
+                          costUSD: t("usage.export_cost"),
+                          priced: t("usage.coverage_priced"),
+                          unpriced: t("usage.coverage_unpriced"),
+                          unknown: t("usage.export_unknown"),
+                        })
+                        downloadBlob(new Blob([file.text], { type: file.mime }), file.filename)
+                      }}
+                    >
+                      <Icon name="download" />
+                      <span>{t("usage.export_models")}</span>
+                    </Button>
+                  </div>
                 </header>
                 <div class="usage-model-table-wrap">
                   <table class="usage-model-table">

@@ -380,7 +380,8 @@
   border-bottom: 0;
 }
 
-.usage-section--activity > .usage-section__head {
+.usage-section--activity > .usage-section__head,
+.usage-section--models > .usage-section__head {
   flex-wrap: wrap;
 }
 
