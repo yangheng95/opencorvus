@@ -1,0 +1,18 @@
+{
+  "version": "0.1.62",
+  "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+  "runID": 47751683544,
+  "releaseID": 471824802,
+  "verifiedAt": "2026-12-07T04:49:37.473Z",
+  "draft": true,
+  "prerelease": false,
+  "assets": 0,
+  "owner": {
+    "kind": "publication-owned",
+    "tag": "v0.1.62",
+    "sourceSHA": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+    "runID": "47751683544"
+  },
+  "discovery": "Canonical production GraphQL inventory; REST exact-ID read only supplied asset details",
+  "scope": "Initial unique draft admission before native asset upload; retain this snapshot after publication"
+}

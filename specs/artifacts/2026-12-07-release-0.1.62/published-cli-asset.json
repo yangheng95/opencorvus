@@ -1,0 +1,12 @@
+{
+  "version": "0.1.62",
+  "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+  "runID": "47751683544",
+  "name": "opencorvus-windows-x64-baseline.tar.gz",
+  "url": "https://github.com/yangheng95/opencorvus/releases/download/v0.1.62/opencorvus-windows-x64-baseline.tar.gz",
+  "bytes": 148662800,
+  "serviceObjectDigest": "sha256:38d25c301999ff34638626801060258e13e9c6fd1b51c94f985d854eb43d864f",
+  "downloadedObjectDigest": "sha256:38d25c301999ff34638626801060258e13e9c6fd1b51c94f985d854eb43d864f",
+  "verifiedAt": "2026-12-07T05:16:10.129Z",
+  "scope": "Actual immutable public download; native version and bundled UI reviewed separately"
+}

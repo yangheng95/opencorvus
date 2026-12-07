@@ -1,0 +1,17 @@
+{
+  "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+  "version": "0.1.62",
+  "startedAt": "2026-12-07T05:16:17.254Z",
+  "deadlineAt": "2026-12-07T05:21:17.254Z",
+  "credentialsTransferred": false,
+  "modelsTransferred": false,
+  "realModelRequestBudget": 0,
+  "manualReview": "Bundled bilingual settings notes; empty database; no message or goal started; compiled request transport is not instrumented",
+  "url": "http://127.0.0.1:52744",
+  "publicShutdown": {
+    "status": 200
+  },
+  "closedAt": "2026-12-07T05:17:39.524Z",
+  "processAndPipesSettled": true,
+  "ownedTemporaryRootRetired": true
+}

@@ -1,0 +1,27 @@
+{
+  "version": "0.1.62",
+  "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+  "facts": [
+    {
+      "phase": "Original failed CI evidence",
+      "outcome": "The first local artifact-report console print encountered a Unicode encoding error after evidence was saved. Structured UTF-8 analysis subsequently completed from the original full artifact; evidence was retained."
+    },
+    {
+      "phase": "Workflow local contract",
+      "outcome": "An old three-install-step expectation initially failed after adding the fourth browser preparation step. Updated that parsed configuration contract and reran the original checker: 31 passed, 250 assertions."
+    },
+    {
+      "phase": "Private final-helper preparation",
+      "outcome": "A shell-quoted Python command was rejected by PowerShell before useful execution. Replaced it with an explicit private Python file and executed successfully. No release object or product file was mutated by that failed command."
+    },
+    {
+      "phase": "Native publication",
+      "outcome": "One canonical native run, attempt 1, completed in 2026 seconds including the exact paired website. No failed release/tag/installers were created or retired."
+    },
+    {
+      "phase": "Public qualification and UI cleanup",
+      "outcome": "Public assets, stable updates, canonical website manifest, 18 actual download URLs, compiled Office receipts and both manual bilingual reviews passed. Owned TTY helper accepted close and physically settled with exit 0."
+    }
+  ],
+  "historicalScope": "Original macOS OfficeCLI column-inspection no-output cause remains unknown. Same-policy target-platform passing checks are retained separately from root-cause evidence."
+}

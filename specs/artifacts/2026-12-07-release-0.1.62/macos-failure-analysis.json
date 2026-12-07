@@ -150,7 +150,39 @@
     "policy": "Unchanged 45000ms inactivity termination",
     "retainedFailureJSON": true,
     "observedHostLoop": "Database checkpoints continued each second during the interval. Original complete run physically settled and finished all 869 files.",
-    "underlyingNativeCause": "Unknown; no original native process stack or candidate working file was retained. Local Windows checker passed unchanged; target macOS qualification is still required."
+    "underlyingNativeCause": "Unknown; no original native process stack or candidate working file was retained. Both original checker files subsequently passed on macOS under their unchanged business policies; a passing rerun does not establish the historical native cause."
   },
-  "repair": "Prepare the locked browser once in each CI job-owned RUNNER_TEMP, propagate its official browser directory into isolated children, retain original fixture and operational deadlines. No production scheduler/process/Office policy change."
+  "repair": "Prepare the locked browser once in each CI job-owned RUNNER_TEMP, propagate its official browser directory into isolated children, retain original fixture and operational deadlines. No production scheduler/process/Office policy change.",
+  "targetMacOSQualification": {
+    "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+    "runID": 47730412893,
+    "jobID": 146340337847,
+    "conclusion": "success",
+    "completedBackendFiles": 869,
+    "browserPreparation": "success",
+    "nativeFiles": [
+      {
+        "file": "test/work-artifact/office-spreadsheet-date-system.test.ts",
+        "exitCode": 0,
+        "seconds": 51.83,
+        "actualSummary": [
+          "2026-12-07T02:36:41.5060240Z opencorvus:test:  2 pass",
+          "2026-12-07T02:36:41.5060530Z opencorvus:test:  0 fail",
+          "2026-12-07T02:36:41.5061280Z opencorvus:test: Ran 2 tests across 1 file. [51.80s]"
+        ]
+      },
+      {
+        "file": "test/work-artifact/office-spreadsheet-native.test.ts",
+        "exitCode": 0,
+        "seconds": 129.04,
+        "actualSummary": [
+          "2026-12-07T02:38:51.8281300Z opencorvus:test:  1 pass",
+          "2026-12-07T02:38:51.8281680Z opencorvus:test:  1 skip",
+          "2026-12-07T02:38:51.8281880Z opencorvus:test:  0 fail",
+          "2026-12-07T02:38:51.8282540Z opencorvus:test: Ran 2 tests across 1 file. [129.01s]"
+        ]
+      }
+    ],
+    "underlyingHistoricalNativeColumnCause": "Remains unknown; this is actual passing target-platform evidence under unchanged operational limits, not a claim that the earlier native stall has been explained."
+  }
 }

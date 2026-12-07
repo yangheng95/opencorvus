@@ -1,0 +1,48 @@
+{
+  "version": "0.1.62",
+  "source": "82cd5cfafd48953201b7d88ed7a0f03e6f44ad11",
+  "verifiedAt": "2026-12-07T05:24:18.700256+00:00",
+  "method": "Human-directed CUA browser interactions and direct visual review of every returned screenshot; no UI automation tests, DOM text assertions, snapshot checks or pixel baselines.",
+  "packagedUI": {
+    "asset": "opencorvus-windows-x64-baseline.tar.gz",
+    "versionOutput": "0.1.62",
+    "runtimeURL": "http://127.0.0.1:52744",
+    "observations": [
+      "Opened Settings > Release notes in the actual public executable bundled Web UI. The 0.1.62 current-version badge, Dec 7, 2026 date, Added and Changed sections were visible and readable.",
+      "Scrolled through representative English fixes and all six upgrade limitations, including the retained unknown historical native cause.",
+      "Changed only the owned empty-instance language using Appearance > Language > Chinese (Simplified). Navigation, current-version badge, date 2026年12月7日, headings, release body and website link switched to Chinese.",
+      "Scrolled through Chinese fixes and all six limitations. Took and directly viewed three original screenshots per language; no cropped or synthesized images.",
+      "Closed the owned review tab. No participant message, Task, Mission or goal was submitted."
+    ],
+    "isolation": "One owned temporary empty database/home; no credentials or models transferred; no user process or window taken over.",
+    "modelScope": "Real-model request budget 0; the compiled transport was not instrumented, so this is not an observed request-count measurement.",
+    "cleanup": "TTY close input was accepted. Helper actually exited 0 after HTTP shutdown 200, SDK-owned process and pipe settlement, and verified owned temporary-root retirement."
+  },
+  "website": {
+    "urls": [
+      "https://opencorvus.com/changelog/0.1.62/",
+      "https://opencorvus.com/zh-cn/changelog/0.1.62/"
+    ],
+    "observations": [
+      "Viewed the English 0.1.62 heading, Dec 7, 2026 date and Added content, then scrolled to the Fixed heading and representative fixes, then all six upgrade limitations.",
+      "Used the visible Chinese language link; the resulting URL retained 0.1.62 and the page showed Chinese navigation, version heading, 2026年12月7日 date and body.",
+      "Viewed Chinese fixes and all six limitations with their heading visible. Took and directly viewed three original screenshots per language.",
+      "Closed the owned website tab after review."
+    ]
+  },
+  "screenshots": [
+    "bundled-notes-en-fixed.png",
+    "bundled-notes-en-limits.png",
+    "bundled-notes-en-top.png",
+    "bundled-notes-zh-fixed.png",
+    "bundled-notes-zh-limits.png",
+    "bundled-notes-zh-top.png",
+    "website-notes-en-fixed.png",
+    "website-notes-en-limits.png",
+    "website-notes-en-top.png",
+    "website-notes-zh-fixed.png",
+    "website-notes-zh-limits.png",
+    "website-notes-zh-top.png"
+  ],
+  "scope": "Desktop publication-note review only. Native installers were qualified by the canonical workflow. Local review used the actual downloaded CLI bundled Web UI, did not install MSI/NSIS, exercise every product feature, or call a real Provider."
+}
