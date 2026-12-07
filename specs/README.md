@@ -5685,3 +5685,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [2026-12-07 终端阅读裁切与无障碍语言](records/2026-12/2026-12-07-terminal-accessibility-locale.md)
 
 - [2026-12-07 同名文件阅读身份与草稿保护](records/2026-12/2026-12-07-same-name-file-workflow.md)
+
+- [2026-12-07 批量移动后的搜索焦点续接](records/2026-12/2026-12-07-file-delivery-transfer.md)

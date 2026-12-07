@@ -113,6 +113,7 @@ type FileMutationOperation = {
   token: number
   kind: FileMutationKind
   directory: string
+  onSearchFocusReturn?: (origin: HTMLElement, target: HTMLInputElement) => void
 }
 type ExplorerOperationScope = FileOperationScope & { selectionEpoch: number }
 type ExplorerRefreshTarget = "project" | ReadonlySet<string>
@@ -1051,6 +1052,9 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       const ownsFocusedResult = (entry: ExplorerSearchEntry) => searchResultKey(scopeKey, entry) === key
       if (previous.entries.slice(0, SEARCH_LIMIT).some(ownsFocusedResult) && !entries.some(ownsFocusedResult)) {
         searchInput?.focus({ preventScroll: true })
+        if (searchInput && origin.ownerDocument.activeElement === searchInput) {
+          mutationOperation()?.onSearchFocusReturn?.(origin, searchInput)
+        }
       }
     }
     return entries
@@ -1591,7 +1595,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         outcome.refresh = await applyMoveResults(moved, scope, ownsOperation)
         focus?.restore(lastCompleted.path, outcome.refresh, ownsOperation)
       }
-    })
+    }, focus?.onSearchFocusReturn)
   }
 
   async function handleExplorerDrop(event: DragEvent, targetDirInput: string): Promise<void> {
@@ -1649,10 +1653,11 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     kind: Exclude<FileMutationKind, "">,
     scope: ExplorerOperationScope,
     fn: (isCurrent: () => boolean, outcome: ExplorerOutcome) => Promise<void>,
+    onSearchFocusReturn?: FileMutationOperation["onSearchFocusReturn"],
   ): Promise<void> {
     if (commandBusy() || !ownsExplorerOperation(scope)) return
     const token = ++mutationOperationSequence
-    setMutationOperation({ token, kind, directory: scope.directory.trim() })
+    setMutationOperation({ token, kind, directory: scope.directory.trim(), onSearchFocusReturn })
     setMutationFeedback(null)
     const ownsMutationOperation = () => mutationOperation()?.token === token && ownsExplorerOperation(scope)
     const outcome: ExplorerOutcome = { kind: "outcome", operation: kind, completed: [], failures: [], refresh: [] }
@@ -1905,7 +1910,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           outcome.postOpen = { path: node.path, status: "failed", error }
         }
       }
-    })
+    }, focus?.onSearchFocusReturn)
   }
 
   function capturePathMutationFocus(scope: ExplorerOperationScope) {
@@ -1917,6 +1922,13 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       ownsExplorerOperation(scope) && active() && query().trim() === openingQuery ? focusTarget() : null
     return {
       returnFocusTarget,
+      onSearchFocusReturn(origin: HTMLElement, target: HTMLInputElement): void {
+        if (
+          origin !== opener || target !== searchInput || document.activeElement !== target ||
+          !returnFocusTarget() || deferredQuery() !== openingQuery
+        ) return
+        focusTarget = () => target
+      },
       restore(path: string, reads: FileRefreshReceipt[], ownsOperation: () => boolean): void {
         if (!ownsOperation() || !active() || query().trim() !== openingQuery || deferredQuery() !== openingQuery) return
         const nextPath = normalizeExplorerPath(path)
@@ -1937,7 +1949,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         const focused = document.activeElement
         if (
           !(focused instanceof HTMLElement) ||
-          (focused !== document.body && dialogOpeningFocusTarget(focused) !== opener)
+          (focused !== document.body && dialogOpeningFocusTarget(focused) !== focusTarget())
         )
           return
         const row = rows().find((entry) => selectionFromRow(entry).path === nextPath)
@@ -2011,7 +2023,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       if (!result.confirmed || !receipt || !ownsOperation()) return
       outcome.refresh = await applyMoveResults([receipt], scope, ownsOperation)
       focus.restore(receipt.path, outcome.refresh, ownsOperation)
-    })
+    }, focus.onSearchFocusReturn)
   }
 
   async function moveItems(items: ExplorerSelection[]): Promise<void> {
@@ -2084,7 +2096,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         outcome.refresh = await applyCopyResults(copied, scope, ownsOperation)
         focus.restore(lastCompleted.path, outcome.refresh, ownsOperation)
       }
-    })
+    }, focus.onSearchFocusReturn)
   }
 
   async function copyItem(item: ExplorerSelection | null): Promise<void> {
@@ -2130,7 +2142,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       if (!result.confirmed || !receipt || !ownsOperation()) return
       outcome.refresh = await applyCopyResults([receipt], scope, ownsOperation)
       focus.restore(receipt.path, outcome.refresh, ownsOperation)
-    })
+    }, focus.onSearchFocusReturn)
   }
 
   async function copyItems(items: ExplorerSelection[]): Promise<void> {

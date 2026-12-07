@@ -2373,6 +2373,14 @@ The existing directory refresh batch rereads a settled search once when it
 observes changed membership in an already read directory. A newer query or
 an active file operation owns its own read. If an updated result removes the
 focused search row, focus returns to the search field.
+During a path mutation, that successful passive return also notifies the
+operation's existing focus owner. Only the owner's exact opening row and the
+same current scope and query can transfer its return target to that search
+field. The completed mutation can then continue to its actual destination
+through the existing row focus mechanism. A user-selected control remains
+authoritative; operations without that owner retain the ordinary search return.
+The handoff lives in the existing token-owned mutation and dynamic return target,
+and retires with that operation.
 Ordinary project searches publish actual file and directory paths from one native
 walk. The walk retains project ignore rules and does not recurse through links.
 Empty directories participate in the same index, with their original directory
