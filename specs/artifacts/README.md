@@ -2720,3 +2720,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-work-queued-feedback：原生排队消息反馈证据](2026-12-08-work-queued-feedback/README.md)
 
 - [2026-12-08-work-review-navigation：关闭冲突决策中的草稿副本证据](2026-12-08-work-review-navigation/README.md)
+
+- [2026-12-08-work-project-file-admission：跨项目文件归属与完整路径复制证据](2026-12-08-work-project-file-admission/README.md)

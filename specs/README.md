@@ -5730,3 +5730,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [排队输入的可见反馈与接纳后消退](records/2026-12/2026-12-08-work-queued-feedback.md)
 
 - [关闭冲突决策中的草稿副本](records/2026-12/2026-12-08-work-review-navigation.md)
+
+- [跨项目文件归属与编辑器完整路径复制](records/2026-12/2026-12-08-work-project-file-admission.md)

@@ -57,6 +57,7 @@ const CodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Dialog, dialogOpeningFocusTarget } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
@@ -302,9 +303,18 @@ export function FileEditorPane(props: {
   const fileLocation = createMemo(() => pathWithForwardSeparators(
     path(), target()?.directory || "",
   ))
+  const fullFileLocation = createMemo(() => {
+    const file = target()
+    return file ? file.sourceAbsolutePath || projectFileLocation(file) : ""
+  })
+  const pathClipboard = createClipboardCopy({
+    text: () => isWindowsPath(fullFileLocation()) ? fullFileLocation().replaceAll("/", "\\") : fullFileLocation(),
+    label: () => `${t("explorer.copy_full_path")}: ${filePathLabel(fullFileLocation())}`,
+    diagnosticID: "file-editor-path",
+  })
   const fileIdentityLabel = createMemo(() => {
     const title = fileTitleLabel()
-    const location = filePathLabel(target()?.sourceAbsolutePath || fileLocation())
+    const location = filePathLabel(fullFileLocation())
     return title === location ? title : `${title} · ${location}`
   })
   const textContent = createMemo(() => canEdit(content()))
@@ -1104,9 +1114,15 @@ export function FileEditorPane(props: {
                 <Icon name="nav-back" />
               </Button>
             </Show>
-            <div class="file-editor-title" title={[displayName(), filePathLabel(target()?.sourceAbsolutePath || path())].filter(Boolean).join("\n")}>
+            <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
               <span class="file-editor-title-name">{fileTitleLabel()}</span>
             </div>
+            <Button type="button" variant="ghost" size="icon" tone="neutral"
+              title={pathClipboard.label()} aria-label={pathClipboard.label()}
+              aria-disabled={pathClipboard.pending() || undefined} aria-busy={pathClipboard.pending() || undefined}
+              onClick={() => void pathClipboard.copy()}>
+              <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
+            </Button>
           </div>
           <div class="file-editor-actions">
             <Show
@@ -1221,7 +1237,7 @@ export function FileEditorPane(props: {
           <Show when={showFileLocation() || writable()}>
             <div class="file-editor-meta">
               <Show when={showFileLocation()}>
-                <span class="file-editor-title-path" title={filePathLabel(path())}>{filePathLabel(fileLocation())}</span>
+                <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>{filePathLabel(fileLocation())}</span>
               </Show>
               <Show when={writable()}>
                 <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
@@ -1231,6 +1247,9 @@ export function FileEditorPane(props: {
             </div>
           </Show>
         </header>
+        <Show when={pathClipboard.failure()}>
+          {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
+        </Show>
         <Show when={markdownFile()}>
           <div class="file-editor-text-toolbar">
             <SegmentedControl<"source" | "preview">

@@ -2199,6 +2199,13 @@ remain visible inside its decision dialog.
 The dialog captures the original file's complete project-scoped path alongside
 the leave reason. The visible path can wrap and stays tied to that original
 file through the dialog close animation.
+The file header exposes Copy full path for its admitted target, including an
+unsaved draft's original file. Its tooltip and editor identity use that same
+complete location while the visible relative path retains its wrapping layout.
+The shared clipboard-copy control writes through the sole host clipboard
+transport, using native Windows separators where applicable. Its success and
+failure feedback belongs to the current value and mounted control; copying a
+location does not save content or navigate.
 The same unsaved decision names its actions by their consequence: Keep editing
 retains the current draft; Discard changes completes the pending operation without
 saving; Save and continue completes a pending navigation or file operation after
