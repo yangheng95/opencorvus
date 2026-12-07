@@ -2714,3 +2714,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-task-stock-delivery：单个Task库存真实交付证据](2026-12-08-task-stock-delivery/README.md)
 
 - [2026-12-08-work-stop-resume：停止续轮真实任务证据](2026-12-08-work-stop-resume/README.md)
+
+- [2026-12-08-work-live-append：运行中追加消息真实证据](2026-12-08-work-live-append/README.md)

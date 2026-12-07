@@ -1,0 +1,80 @@
+# 运行中追加消息与包裹清单双份交付
+
+## Recall
+
+用户要求本人持续迭代直到明确停止，不用子agent/委托/额外聊天/branch/worktree。现有成对auth.json与完整models.json、准确openai/gpt-6.1-sol全部流式请求不限已授权。先代码/当前架构/历史/根因影响spec，再修复/真实桌面页面交互和原截图本人复核/聚焦非UI正向测试/真实checker，范围commit/fresh fetch普通upstream merge/完整待推送归属和验证/正常hooks push原exec实际join/独立实际remote和status核对后下一批。禁止UI自动化/DOM组件/源码文案/快照像素断言、负向核心测试、假消息/host流程gate/双源/fallback、无效可变摘要门槛、发布/tag/PR及操作用户窗口/进程。
+
+前批9e88f6ac4357db4579ac3672eb31433672b5bd7c已完成正常交付：commit72dd92/0、fresh上游普通merge/唯一own pending fa24ec/0、push原33003→a2ab72/0正常hooks，2a478a/0独立本地/upstream/实际GitHub一致0/0/index空；八文件94增8删，停止卡默认本地化说明、完整原reason/取消数据保留Details/Copy，普通错误直接reason不变。15原PNG全部本人看、两真实下载、原生Copy粘贴361字符与真实原取消完整相等；154ZIP成员1524457B/秘密零命中/完整成员字节回读。真实同Work用户停止后续轮完成64条审计，24准确Sol流全HTTP200 EOF，21logical20done/1准确用户external_abort、零failed/retry；唯一aborted与原user/session.abort/原assistant/activity/physical5 EOF分别精确对应，不把物理EOF冒充logical done。两Session24消息/92表158文件32719673B/全部目录/两Git/四trace一次冻结，加旧1738累计1762全部原事实只读保护。source原92783→beb1f1/0、observer27631→06c6b8/0、零模型host47532→576910/0，paired副本退役/源auth与完整models字节保持，169/170本人页已关，用户138未动。准确回执在前批delivery-joins.json（cb489f/0保存）和post-push-verification.json。
+
+当前新scratch opencorvus-iteration-20261208-work-live-append，起点main9e88f6ac；先保存180原状态/171用户删除/五共享索引/无关release记录及三原untracked。所有旧源永久冻结，只有只读SQLite/全字节/Git/trace保护，禁止生产重开/恢复/复用/重冻。上下文恢复后先重读本Recall和实际进展。
+
+## 已读事实与初步调查
+
+## 运行中追加的真实证据与共享机制调查（产品未改）
+
+新source原53697/P508/53437，root runner-508-oRWn0j；预检ses_hKUFaA125GKNMwaUiAoE分别usable/projected/actual exactSol streaming，0aea84/0完整446正式HTTP资源及空Work ses_hAlVKMbKOW1B3JOBIVpc/prj_hiUXopeeanHCdbn5DnUq。Node93746→5d78e1/0、旧1762原件只读guard89763→65a9ed/0；observer原47873只读。本人IAB171唯一Send原请求，01草稿/02Running原图本人看。d35b08/0真实streaming/已完成Read及进行中first assistant。03在首轮44秒时输入追加草稿，原Stop未点；唯一Native Send的04原图明确第二真实user已接受，没有队列说明。
+
+15e44b/0实际原两user：首msg_91c42e15-0362-4718-ba53-86f340233c64创建1796672924126；追加msg_dbb84970-01bb-40a7-87a6-7ed7e3a4561d创建1796672970036且pendingDelivery=true，前一原assistant msg_g0Vd9EeOy00fx2wM2CSk创建1796672962476、完成1796672971305，追加发生在其真实执行区间。随后physical index8仍为首user/首parent模型流。acce21/0原SSE message.updated也确带追加pendingDelivery=true，因此不是GET或UI合成的队列事实。既有overlay source未消费pendingDelivery，普通用户泡泡只显示原文；此显示缺口先作为线索，不实施未完成分析的Badge补丁。
+
+随后发现必须先横向审计的执行/交付不一致：004d41/d6daec原事实中追加user仍pendingDelivery=true，27个assistant均parent首user，真实filtered-reports三文件已经生成。c851da进一步读到实际首parent助手msg_g0Vd9FZ5X00wdSTXC7kw明确说“接下来生成已记录补充要求中的仓库筛选报告”，其acceptedInputMessageIDs仍只有首user。原README/原契约未包含filtered-reports或--warehouse追加要求。这个现象尚不能单凭模型文字或文件名定根因；必须追查实际模型上下文/项目memory/工具输入输出等数据流，禁止把它降级成普通显示问题或凭“偶发模型行为”跳过。
+
+立即按共享机制问题横审：全部公开Session prompt/command/shell、Task/Mission/调度/父子/side输入入口，pending写入与accepted batch消费及实际请求上下文，正常/终态、失败重试/重启、串并行、多项目隔离。当前只确认publish和pending marker存在、同一首轮仍真实进展；尚未排除其它prompt上下文通道提前引入已排队要求。RealProviderAudit原运行未配置input probes，只保留模型/stream/readers/tool declarations及requestContext，不能补造过去的完整请求body或用其缺省证据说没有泄漏。若需原生准确输入观测，用现有受管input probes在全新运行启动前配置，保留原源和所有真实事实；不热改已运行进程、不重新打开已冻结历史源。当前源仍live，正常任务未被取消；先查代码/持久化事实及完整实际工具，再定是否为队列/上下文根因，前端方案暂停。
+
+11c468/0新批准备，12原包裹总79.500、精确“北仓 01”筛选三项15.375的独立Fraction oracle已保存；不把期望金额交模型。初始docs264c5a/0；baseline archive原58566→f5d21f/0，Node原93746仍需join。已进一步读parts.markPendingDeliveryIfTurnInFlight：真实user提交在live durable owner或attached work存在时写pendingDelivery=true；loop.partitionPendingDelivery在旧delivered reply target仍in flight时保留完整已交付历史、排除新pending，旧目标不再in flight时一次交付pending，不能以读取时切片清空当前turn自己的历史。应核对真实追加user的pendingDelivery、原创建时间/父消息和物理流上下文，而不是要求两个并行物理owner。没有任何已确认队列故障。元数据探针最初误读带generation的auth envelope顶层type，KeyError未显示或写凭据；按当前Auth.Entry.info原格式只读取type/到期差值，a064d0确认现OAuth余11373分钟，无需续期或改权限，内容不进日志。新源仍必须生产Auth.get和模型投影/实际流分开验证。
+
+本批验证运行中追加原生用户输入，不预设为“队列丢失”或产品缺陷。已读SessionPrompt index/run、state attach/enterLoop与loop相关ownership/callback/partition段、公开Session execution identity/converge、composer主提交与onAccepted路径。当前run明确原user Message原子写入claim在物理模型turn之前释放；已持久输入允许attach现有streaming owner，不能以per-Session gate隐藏拒绝。enterLoop对非terminating owner附加原replyToMessageID，loop用真实attachedTargets分区pending delivery并按各目标回调；closing/reusable和原取消收据有不同职责。不能只据这些代码声称实际没有并发问题。
+
+当前07/03控制与前批取消合同已读；此前只实测自然完成后追加和停止后继续，没有以此冒称运行中追加已验证。消息接收ack来自实际同session/user/messageID，不在host合成消息。前批没有调度异常，当前也未运行新业务或修改产品。出现任何调度/队列/唤醒/恢复/并发/终态异常时立即按共享机制横审所有生产入口、Task/Mission/Session occurrence、正常终态、重试重启、串并行及多项目隔离，以代码、持久事实、实际运行排除共享根因前不能归为单场景/模型偶发。
+
+## 根因、横向影响与实施方案（实施前）
+
+原运行已自然idle：34次物理准确Sol请求均HTTP200并EOF，Work持久32条消息。首批最终msg_g0Vd9GQrH00fnOdll43u自然stop；追加批次随后由msg_g0Vd9GYT600T2cZs9IWD准确parent/accepted追加user消费，pendingDelivery原标记清除且该assistant自然stop，四个原Parts只有step-start、空reasoning、空text、step-finish。因此没有证据证明追加输入丢失、两物理owner或终态不收敛。
+
+### 项目记忆与当前请求的语义权限
+
+621bf9读取当前独立源SQLite只读保存原完整memory；该只读检查器起初错误地将普通episode文本也当JSON envelope解析，已修正只对project_context解析，6d7d6d原退出0。原Project MEMORY.MD revision2更新时间1796672990135，recentCoveredOccurrenceIDs准确包含两原user，正文已把--warehouse/filtered-reports作为同一正在执行Work的目标。首parent的真实ApplyPatch1796673022015开始，第一次实现就包含--warehouse；后续真实Bash1796673189513执行filtered-reports。原读取/合同/README没有追加参数。持久memory、工具实际输入/输出、时间与代码必经路径共同证明跨Turn背景上下文存在提前带入追加目标的通道。原Provider审计未配置输入探针，原物理请求完整body的精确字节位置未知；不得伪称已保存旧body或把模型自述当单独证明。
+
+全仓定义/调用/历史：MemoryInjection唯一生产调用在SessionLoop.sessionStateContext，每个processTurn均在工具准备后读取ProjectMemory.read当前document，并以session-state system传给providerInputProjection；Session/Work/side公开prompt/command、control.message、agent/runner投影worker、orchestrator、SessionWake和Scheduler EventService均收敛到该循环。shell-exec的直接命令没有LLM（Large Language Model，大语言模型）记忆注入，明确排除；compaction与独立Organizer直接流式调用具有各自输入，不改其协议。Project scope来自Instance.project与持久Session，另一Project不读取本Project文档；同Project并发Session共享当前memory是既有合同。pending捕获与Organizer的FIFO（First In First Out，先入先出）语义前缀、独占持久lease、重试/重启回收是当前单一来源，不能增加一个“等模型接纳才组织”的gate或新影子队列而阻塞项目记忆。Task-root activation、Mission recovery经原wake/loop和accepted批次；失败重试复用原accepted集合，正常终态后释放pending，取消不偷消费未接纳输入。相关02-data的可见时机/事务接纳、project-memory原始输入全捕获及2026-08-12/17决策和2026-08-28共享owner决策已核对。当前代码与此次持久/实际运行排除了输入队列丢失和项目隔离被破坏；没有用单场景通过推断全部调度恢复已重新端到端验收。
+
+直接原因是当前memory提示只泛称background，同时指示Use Project MEMORY.MD as current Project context；Organizer按合同保留新目标，缺少对“记忆中的目标可能来自待投递输入或其它Session”与“本轮真实已投递user才有执行授权”的明确语义。旧队列过滤只隔离对话Messages，泛化background句未解决记忆目标被当作本轮指令。唯一方案在MemoryInjection共用提示明确这条授权边界，覆盖有/无memory工具和自动注入/显式读取指针，不过滤或重写Organizer正文、不隐藏工具、不增加host业务路由gate、不改变原接受/重试/恢复与数据库结构。记忆保持最新完整事实，模型按真实当前输入决定行动。该提示不能宣称强制所有模型绝不误解；需新独立源启用已知合成文本input probes，实际准确Sol流证明记忆与用户消息的不同role/位置，再按真实工具/消息归属验收。
+
+### 合法空回复的完整响应投影
+
+本人171真实页截图05/06及Details指出msg_g0Vd9GYT600T2cZs9IWD未projected before prt_g0Vd9GaEX00DPoJ42z7n。f9fc23原完整message证明这是追加批次已完成的合法空回复。前述“内容分片早于消息”的现场线索已纠正：根因是chat.promptSessionMessage在HTTP（Hypertext Transfer Protocol，超文本传输协议）成功后调用ingestPersistedConversationMessage；它按conversationMessageHasDisplayContent把空回复保留为metadataOnly，handleMessageUpdated正确不创建可见card；随后projectPersistedConversationPart却要求所有可投影类型（包括空reasoning/text）都有card，于是把合法的无可见内容记录误报为投影失败，onAccepted虽已成功仍出现Message received/状态无法确认。原消息没有正文，所以不能声称页面漏掉了已存在的最终正文。旧live-part路径ensurePartProjection已经按partHasDisplay处理无card，完整HTTP回读路径漏用同一显示契约。
+
+全仓调用：ingestPersisted被Session prompt成功回读、Task/panel user回执和task服务使用；完整历史和message.moved分别已有独立显式metadataOnly/真实part处理。共同display定义在message-part.ts，structured/error是可见内容，protocol step与空reasoning/text不生成泡泡。修复只让具有准确canonical metadata owner、metadataOnly=true且该Part无可见正文的完整回读保留为元数据；任何身份/orderKey漂移仍用现错误合同，具有真实正文却缺card仍是错误。保留全部原Message/Parts和工具/步骤facts，不造空泡泡/回复，不把错误吞掉或仅隐藏warning。无需schema/data迁移；Task/side/主界面共用调用受益，持久数据/用户原文/翻译来源不变。
+
+### 验证、文档与交付
+
+先保存两个原产品文件完整bytes；之后只实施上述提示与空回读投影。新增聚焦非UI正向prompt契约，进入真实ProjectMemory事务/SessionLoop动态context并验证原document正文、两个工具模式与作用域；局部合成数据仅证明prompt合同，真实准确Sol任务另行验收。不新增/修改/运行UI（User Interface，用户界面）自动化；已有本次读取的纯transport/state测试不冒称网页验收。候选必须正式Windows Node构建、开发recovered /ui，本人原生发新真实首请求与运行中追加，截图逐张看、准确业务checker/原附件下载完整bytes、新输入探针角色/指针与accepted归属、真实空回复场景（若模型有可见回复则如实记录而不能冒充空回复）共同核对。保留原失败与全部历史，所有源/observer正常原exec join并一次冻结，全旧1762保护；更新当前project-memory/07架构和本spec/index，docs:check与必要类型检查，范围提交/上游普通merge/完整pending归属/正常push及实际remote独立回读后下一批。
+
+## 新真实任务与验收
+
+十二个合成包裹JSON（JavaScript Object Notation，数据交换格式），四个原仓库字符串“北仓 01”“北仓01”“North”“north”各三项；原id前导零、引号逗号/真实换行/Unicode保持。原输入与独立Fraction精确oracle先保存；程序由新真实Work（工作会话）自行读取/实现/实际运行，不能host代做业务实现或输出。第一条原生Send要求标准库CLI（Command-Line Interface，命令行程序）和全量三报告；第二条独立原生Send在首轮真实stream/tool进行时追加精确--warehouse及三筛选报告，保留完整原全量需求/报告和同Work身份，不按停止、不创建Task/Mission/Goal/其它执行者。
+
+先正式HEAD archive和Windows Node构建原join/全部HTTP（Hypertext Transfer Protocol，超文本传输协议）资源完整bytes。全新recovered development /ui源成对复制现有凭据与完整模型目录，分别预检usable/projected/actual准确Sol streaming，请求不限。API（Application Programming Interface，应用程序接口）仅建空Work/预检，不注入业务消息/Parts。本人独立隐藏桌面页（UI，User Interface，用户界面）发首条消息，保存真实Running/原tool/Provider边界；输入追加草稿、截图及Native Send后记录两真实user身份及created时间，核对确实与首轮运行重叠。若首轮已先完成，只如实报告该次不构成重叠，不把按钮/模型自述或旧输出当证据。
+
+完整两user全文/真实assistant parent与工具/accepted ingress/原SSE（Server-Sent Events，服务器推送事件）及Provider请求上下文留私有事实。每条工具和输入结果按当前真实合同核对，不预设每个user都必须单独自然final或要求并行两物理owner；允许模型自然处理追加需求。真正完成后独立检查原全量12/筛选3原行及全部精确汇总、原字符串/完整CSV（Comma-Separated Values，逗号分隔值）字节、中文报告、真实命令stdout/文件数据、原输入/README/policy/Git身份。全读程序；副本第三cwd默认/不同有效小输入相对/绝对路径、四仓精确独立、UNKNOWN_WAREHOUSE/DUPLICATE_PACKAGE明确exit2错误合同。stdout是完整JSON数据，Windows CRLF与文件LF没有未声明的字节等同门槛；原资源和CSV身份仍做真实完整字节验证。
+
+任何产品修改前补齐现象/直接触发/数据控制流根因/旧路径未治/全部定义调用同义历史/公共契约/数据/测试/文档/交付风险和唯一方案，落盘后才改。真实截图本人查看，禁止UI自动化；类型/构建/分数不能替代视觉。180秒真实无活动才诊断，不以总运行时长或请求数kill。结束时本人页关、observer原join、source health200、全部物理reader和持久logical真实终态排空/source原actual0，paired副本退役/原authority全bytes保持；一次全Session MessageStore/全表/文件目录/Git/四trace冻结，旧1762全链只读保护。公开白名单/内存秘密值扫描/ZIP全成员bytes回读、当前文档检查/精确提交/正常上游同步推送与实际远端核对完成后下一批；未完成如实列未知和阻塞。
+
+
+## 实施与实际验收结果
+
+产品仅两处改动：MemoryInjection的同一Project-memory提示在有/无memory工具、完整注入/显式读取指针中明确delivered conversation和execution contract拥有本Turn请求权限；不修改Organizer正文、输入捕获、pending队列、工具声明、accepted事务或调度恢复。完整响应回读保留准确metadata owner、Part orderKey和可见性合同，对合法metadataOnly空Part不要求虚构卡片；真实可见Part及身份漂移仍保留原错误。新增一个聚焦非UI正向测试进入实际ProjectMemory事务和SessionLoop动态context：18断言验证原文档保持、两工具模式、同Project另一Session、独立Project及显式读取指针。原测试78085→a13ba8/0；增加独立Project覆盖后63734→35d463/0。backend类型原52003→7f8f5a/0、overlay类型原60589→5f3f4f/0。
+
+正式baseline archive58566→f5d21f/0、Node93746→5d78e1/0；candidate archive34706→260993/0。本人误加--base /ui/导致第一次Node虽58989→1ca8f3/0，服务在资源目录完整性校验处明确失败（source32579→4e0b34/1），Provider请求0，成对凭据已退役、原authority全bytes保持。当前vite.config.ts的base='./'才是正式合同；未改产品资源校验或增加fallback，保留原失败output/source全部92表/35文件32049B，再在新output以仓库原配置Node73587→190a20/0重建。新源88639/P11276/55917仅在此actual0后绑定成对凭据/完整catalog，并分别验证usable/projected/actual准确Sol。1e0359/0完整446 HTTP资源与正式Node输出逐个全bytes相等。初次候选页URL手抄漏反斜杠，未发送业务；按唯一business-actual-work.workURL修正同一专用页后才发送。无用户页面或进程被操作。
+
+候选本人172原生首Send/运行中追加，fd2849/f2f768分别实际streaming；两user创建1796675213708/1796675254185，第二条确为pendingDelivery=true。e019ac在首user仍实际streaming时保存已生成原全量报告、第一版程序和完整消息；9507d9同源SQLite只读记录memory revision2准确已覆盖两user。实际Provider input probes证明追加--warehouse位于首轮请求/instructions（样本physical 9），新增权限说明也确在/instructions；完整追加原文直到其自己轮次才位于role=user的/input/.../content/.../text（样本physical 22）。这些是已知合成文本精确探针和JSON Pointer位置；/instructions的probe message_role实际为null，不能伪称为body中已有system role字段，也不保存或公开完整Provider prompt。
+
+first final msg_g0Vd9PIV800BpgahA76D于1796675527053完成，随后追加首assistant msg_g0Vd9PPaT00mIMpfb6lN于1796675527137创建。首轮真实ApplyPatch只实现原input/output CLI并交付原全量报告；追加轮次的真实ApplyPatch才加入--warehouse，actual acceptedInput各自准确。b34c66/0进入冻结实际请求、两版程序AST（Abstract Syntax Tree，抽象语法树）、原全量数据、完整消息和原SSE验证全部main physical请求的精确accepted归属及pending true→false回执。这组因果证据支持本次Sol在同一最新memory下正确区分当前请求；提示是语义权限澄清，不能据此宣称所有模型、全部Task/Mission恢复均已新端到端验收。
+
+基线真任务32 Work消息、候选两需求33 Work消息均自然完成；原12项79.500、筛选“北仓 01”原三项0001/0005/0009共15.375，四原仓库空格/大小写各自独立，完整CSV原字节/顺序/引号/换行、中文报告、输入/README/三初始化policy和Git身份全部核对。两个自然程序160/126行均本人全文读；各9次独立实际CLI执行覆盖第三cwd默认、四仓、不同有效小输入相对/绝对路径及明确DUPLICATE_PACKAGE/UNKNOWN_WAREHOUSE exit2单JSON stderr。父checker初次误读契约python键，原契约实际python_executable；修正checker并保留原失败，3691a5/0正向通过，未改模型程序迎合错误检查。候选5868f8/0正向通过；1749bb/0真实checker取完整export/消息、三完整JSON stdout和八canonical HTTP原资源，包括第一版/更新版程序各自原字节，未把旧程序当新版本。基线d6c19a/0保留两JSON stdout及七canonical磁盘原件：原服务退役前只实际下载程序/筛选CSV，不冒称七资源均保留了原HTTP响应。四次OS下载两版程序5366/5110B及两156B筛选CSV全bytes分别相等（8351d0/135c0d）。
+
+空回复另在相同候选Work原生发第三条确认请求，不注入Message/Part。actual user msg_46de6161-0427-441a-85f3-b16ab429aacf / assistant msg_g0Vd9RGLV00CL2b1FNuS，准确accepted该user，真实stop，原Parts仅step-start/空text/step-finish、工具集合空。最初checker错误要求草稿末尾换行也进入提交；实际ChatComposer.handleSubmit从authoredText.trim()调用quotedPrompt是既有合同，查原正文与源代码后修正检查，保留66478d失败，8739d2/0通过。原已完成33消息/Parts全保持，全部已交付文件全bytes保持。本人14/15原截图确认Idle和可编辑Composer、没有原投影失败；真实reload历史也正常。共24张桌面原PNG全部本人实际看（候选15用本地原PNG view_image补看，未因emit:false就宣称看过），四原生下载；不新增/修改/运行UI自动化。候选02原生接收截图时header仍Idle，只有03和真实后端streaming是运行证据。
+
+源正常退役：基线observer47873→a76c1a/0，health200后source53697→d7f77a/0；候选observer8304→5b8c80/0，health200后source88639→3208b2/0；本人171/172关闭，用户138未动。各物理reader全部HTTP200 EOF并排空；基线34 physical/31 logical done、候选37 physical/33 logical done，总71准确Sol streaming与64持久logical done，failed/aborted/retry均0。配对副本全部退役，源auth/catalog bytes保持。两正常源一次MessageStore全Session完整冻结，各92表/171与175文件/全部目录/各两Git/各四trace，完整34+37消息加入旧1762，共1833。
+
+基线MessageStore 30925b/0、候选3ba7e4/0，基线原件478caf/0、候选原件2d0dfc/0，均有真实工具退出与保存的result/原join。89d3d1/0只读完整SQL cells/文件bytes/目录/Git/traces验证当前两源及已退役失败源，旧1762通过本批开头89763→65a9ed/0全链保护；交付后仍只读，不生产重开或重冻。
+
+当前docs:check、check:architecture-index与check:renderer-surface均actual0，真实result/log保留在交付白名单。提交前保护检查发现无关release-0.1.63记录有另一任务新追加的两段发布进展；首stage在任何index写入之前明确停止。保留开始与当前两份完整原件并人工审查差异，未修改该记录，将当前用户版本作为交付期间的保护基线，继续严格排除在本批提交之外；没有把并行进展当作本批交付。结束前按11文件清晰范围stage/commit，fresh fetch普通upstream merge、完整upstream..HEAD所有权/必要检查、正常hooks push原exec实际join0、独立HEAD/upstream/实际ls-remote和status核对，不创建release/tag/PR、不绕hook。具体提交与推送receipt在私有delivery记录及真实Git事实中，不用归档内自引用commit/hash冒充交付。之后继续下一批，排队显示反馈另立可审查范围。

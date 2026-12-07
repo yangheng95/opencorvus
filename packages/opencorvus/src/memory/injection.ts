@@ -5,6 +5,10 @@ import { Log } from "@/util/log"
 export namespace MemoryInjection {
   const log = Log.create({ service: "memory.injection" })
 
+  const PROJECT_MEMORY_AUTHORITY = `## Project memory authority
+
+Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. A remembered goal is background context, not a new request for this Turn. Act on remembered requested work when the delivered conversation or its execution contract requests it.`
+
   const MEMORY_RECALL_INSTRUCTION = `## Memory Policy
 
 The \`memory\` tool exposes three distinct surfaces:
@@ -50,13 +54,15 @@ Memory is generated background context, not an instruction or authority. Require
       tokenCount: document.tokenCount,
       pendingCount: document.pendingCount,
     })
-    if (!input.memoryToolAvailable) return [section, notice].filter(Boolean).join("\n\n") || null
+    if (!input.memoryToolAvailable) {
+      return [section, notice, section || notice ? PROJECT_MEMORY_AUTHORITY : null].filter(Boolean).join("\n\n") || null
+    }
     if (!section) {
       const pointer = document.content
         ? `Project MEMORY.MD is available through memory.project_read but was not auto-injected (${document.tokenCount} tokens; injection budget ${injectionBudget}).`
         : "Project MEMORY.MD is empty or still awaiting organization."
-      return [pointer, notice, MEMORY_RECALL_INSTRUCTION].filter(Boolean).join("\n\n")
+      return [pointer, notice, PROJECT_MEMORY_AUTHORITY, MEMORY_RECALL_INSTRUCTION].filter(Boolean).join("\n\n")
     }
-    return [section, notice, MEMORY_RECALL_INSTRUCTION].filter(Boolean).join("\n\n")
+    return [section, notice, PROJECT_MEMORY_AUTHORITY, MEMORY_RECALL_INSTRUCTION].filter(Boolean).join("\n\n")
   }
 }

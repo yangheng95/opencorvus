@@ -9269,6 +9269,19 @@ Its Tauri build uses the current lock and consumes that completed frontend.
 The dedicated Cargo home volume owns both registry and public Git cache entries.
 
 
+### Full-response metadata-only replies
+
+A complete successful Session response can contain only protocol steps, empty
+text and reasoning. Tree-writer retains its canonical Message and step/Tool
+facts as metadata, following the shared content predicate used by live Parts
+and history. Projecting those body Part types does not require a visible card
+when the exact Message owner is metadata-only and the Part has no visible
+content. Identity, Session and order-key validation still apply; a Part with
+visible content requires its actual card. Successful acceptance of an empty
+reply therefore settles without inventing a bubble or reporting a projection
+failure. Structured responses, original errors and actual body content retain
+their existing display contract.
+
 ### Cancelled Task execution display
 
 Task execution hydration carries `terminalOccurrences` from the existing Task

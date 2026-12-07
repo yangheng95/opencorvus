@@ -1539,11 +1539,19 @@ function projectPersistedConversationPart(info: any, part: any): void {
   const session = sessions.get(sessionID)
   const cardID = session?.messageCardIDs.get(messageID)
   const message = messages.get(messageID)
-  if (!session || !cardID || !message) {
+  if (!session || !message) {
     throw new Error(`persisted message ${messageID} was not projected before part ${partID}`)
   }
   const partOrderKey = requireTimelineOrderKeyDomain(part.orderKey, `persisted message part ${partID}`, "part")
   if (!conversationPartIsProjectable(part)) return
+  // A complete reply can retain only empty text/reasoning and protocol facts.
+  // Its canonical metadata owner is valid without a visible conversation card,
+  // just as on the live Part path; full-response ingestion must preserve that
+  // distinction instead of reporting a successful send as a projection error.
+  if (!cardID && message.metadataOnly && !conversationPartHasDisplay(part)) return
+  if (!cardID) {
+    throw new Error(`persisted message ${messageID} was not projected before part ${partID}`)
+  }
 
   upsertPart(session, messageID, cardID, partID, { ...part, orderKey: partOrderKey })
   if (conversationPartHasDisplay(part)) rebuildTopLevelOrder()

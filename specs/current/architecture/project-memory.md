@@ -494,6 +494,16 @@ The oldest pending FIFO occurrence is the Organizer's only model-provenance owne
 
 Each pending transaction also publishes a durable organization request. One durable subscriber serializes/coalesces runs and survives scheduling and acknowledgement gaps. Project prompt injection is all-or-nothing: it injects the complete committed document when it fits the configured prompt budget, otherwise omits it and leaves a `memory.project_read` pointer. The former host-ranked semantic-memory auto-injection path is not parallel authority.
 
+Every Project-memory prompt identifies the delivered conversation and its
+execution contract as the authority for work in the current Turn. The current
+Project document can already describe a user input awaiting delivery or work in
+another Session; those remembered goals remain background until the delivered
+conversation or execution contract requests them. This applies with and without
+the Memory Tool and to the explicit-read pointer when automatic injection is
+disabled or exceeds its budget. The Organizer still captures and consolidates
+all trusted inputs through the same durable inbox; this prompt boundary neither
+filters its document nor delays organization or changes Session acceptance.
+
 ## Capacity and availability
 
 When the document cannot incorporate pending meaning within the configured ceiling, the system persists `capacity_reached` and emits a durable user-facing attention event asking the user to organize/review memory. Oversized evidence and model-context incompatibility use the same visible, reconnect-safe notice contract.

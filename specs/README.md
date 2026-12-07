@@ -5724,3 +5724,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [单个Task库存流水真实交付与任务体验](records/2026-12/2026-12-08-task-stock-delivery.md)
 
 - [真实Work停止后继续与调拨审计](records/2026-12/2026-12-08-work-stop-resume.md)
+
+- [运行中追加消息与包裹清单双份交付](records/2026-12/2026-12-08-work-live-append.md)
