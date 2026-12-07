@@ -62,6 +62,7 @@ import { createPersistedSelectionOwner } from "../services/persisted-selection-o
 import type { PersistedOverlaySettings } from "../services/persisted-overlay-settings"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { detailStamp, relativeTime } from "../utils/time"
+import { useNowTick } from "../services/clock"
 import { t } from "../utils/i18n"
 import {
   conversationExperienceDescription,
@@ -426,6 +427,26 @@ function WorkLedgerMenuButtonItem(props: ComponentProps<typeof DropdownMenu.Item
 
 export type WorkLedgerRenamePresentation = Pick<AppDialogOpenOptions, "openingGuard" | "returnFocusTarget">
 
+function WorkLedgerSummaryHeadline(props: { title: string; timestamp: number }) {
+  const now = useNowTick()
+  const relative = createMemo(() => {
+    const value = relativeTime(props.timestamp, now())
+    return value === detailStamp(props.timestamp) ? "" : value
+  })
+  return (
+    <Show when={props.title || relative()}>
+      <div class="work-row-summary-tooltip__headline">
+        <Show when={props.title}>
+          <strong>{props.title}</strong>
+        </Show>
+        <Show when={relative()}>
+          {(value) => <time dateTime={new Date(props.timestamp).toISOString()} data-ui="work-row-summary-time-relative">{value()}</time>}
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
 function WorkLedgerRowView(props: {
   row: WorkLedgerItemRow
   tooltipInput: TooltipInputPriority
@@ -476,10 +497,6 @@ function WorkLedgerRowView(props: {
   })
   const tooltipTimeDetail = () => detailStamp(tooltipTime().timestamp)
   const tooltipDateTime = () => new Date(tooltipTime().timestamp).toISOString()
-  const tooltipRelativeTime = () => {
-    const relative = relativeTime(tooltipTime().timestamp)
-    return relative === tooltipTimeDetail() ? "" : relative
-  }
   const hasTooltipSummary = () =>
     Boolean(tooltipTitle() || tooltipFolderName() || tooltipTime().timestamp || tooltipMissionRequest())
   const missionTaskCount = () => (row().kind === "mission" ? (row() as WorkLedgerMissionRow).tasks.length : 0)
@@ -722,16 +739,7 @@ function WorkLedgerRowView(props: {
             <Show when={hasTooltipSummary()}>
               <Tooltip.Portal>
                 <Tooltip.Content class="card-meta-tooltip work-row-summary-tooltip" data-ui="work-row-summary-tooltip">
-                  <Show when={tooltipTitle() || tooltipRelativeTime()}>
-                    <div class="work-row-summary-tooltip__headline">
-                      <Show when={tooltipTitle()}>
-                        <strong>{tooltipTitle()}</strong>
-                      </Show>
-                      <Show when={tooltipRelativeTime()}>
-                        {(relative) => <time dateTime={tooltipDateTime()} data-ui="work-row-summary-time-relative">{relative()}</time>}
-                      </Show>
-                    </div>
-                  </Show>
+                  <WorkLedgerSummaryHeadline title={tooltipTitle()} timestamp={tooltipTime().timestamp} />
                   <Show when={tooltipMissionRequest()}>
                     {(request) => (
                       <div class="work-row-summary-tooltip__request" data-ui="work-row-summary-mission-request">

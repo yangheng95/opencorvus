@@ -20,6 +20,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { loadTasks } from "../store/board"
 import { appStore } from "../store/app"
 import { workLedgerProject } from "../services/work-ledger"
+import { useNowTick } from "../services/clock"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
@@ -80,6 +81,7 @@ interface MailboxActionOperation {
 }
 
 export function MailboxPanel(props: MailboxPanelProps) {
+  const now = useNowTick()
   const [query, setQuery] = createSignal("")
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [items, setItems] = createSignal<MailboxItem[]>([])
@@ -841,7 +843,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                           datetime={new Date(item().createdAt).toISOString()}
                                           title={detailStamp(item().createdAt)}
                                         >
-                                          {relativeTime(item().createdAt)}
+                                          {relativeTime(item().createdAt, now())}
                                         </time>
                                         <Icon
                                           class="mailbox-item__chevron"

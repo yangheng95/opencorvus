@@ -28,6 +28,12 @@ Rebuilding an input directory does not switch a running page's module version;
 new server processes capture the new publication. Project and conversation data
 continue through their existing dynamic readers and subscriptions.
 
+Work Ledger summary tooltips compute their live relative age with the shared
+visibility-gated clock. Only a present tooltip's headline subscribes; hiding it
+releases that subscription through the tooltip's existing presence owner. Its
+absolute Started/Created timestamp, original title and project folder remain
+the same persisted facts, and clock ticks do not reload ledger or Task data.
+
 Shared Checkbox, Switch and Radio roots establish their own relative positioning
 context in `selection-control.css`. Their visually hidden absolute inputs remain
 anchored to the visible control during native keyboard focus. A nested scrolling
@@ -6305,6 +6311,11 @@ directory is a shared native Disclosure, open by default and independently
 collapsible around its list of message disclosures. Directory and message ID keys
 preserve Disclosure state, item expansion, focus, and DOM identity across
 same-scope backend refreshes.
+Each mounted Mailbox panel subscribes once to the existing shared,
+visibility-gated clock for its relative message ages. Ages advance without a
+Mailbox refresh or acknowledgement; the original creation timestamp remains the
+only timestamp authority. The subscription follows the retained panel lifetime,
+including inactive sidebar activity, and uses the shared clock cleanup.
 The Inbox header selects or clears the loaded messages in currently expanded
 project groups. With every group collapsed, the header checkbox is disabled.
 Collapsing a group keeps its existing explicit selections in the selection count

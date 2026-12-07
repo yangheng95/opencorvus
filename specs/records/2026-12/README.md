@@ -374,3 +374,5 @@
 - [视频作品跨项目返回与真实巡检分镜](2026-12-08-video-reading-return.md)
 
 - [PDF查找意图跨项目返回与真实复核文档](2026-12-08-pdf-find-return.md)
+
+- [单个Task库存流水真实交付与任务体验](2026-12-08-task-stock-delivery.md)

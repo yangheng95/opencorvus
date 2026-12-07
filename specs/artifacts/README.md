@@ -2710,3 +2710,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-video-reading-return：视频作品阅读返回证据](2026-12-08-video-reading-return/README.md)
 
 - [2026-12-08-pdf-find-return：PDF查找阅读返回证据](2026-12-08-pdf-find-return/README.md)
+
+- [2026-12-08-task-stock-delivery：单个Task库存真实交付证据](2026-12-08-task-stock-delivery/README.md)
