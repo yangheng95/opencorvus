@@ -8737,6 +8737,11 @@ part order, as file links or image references with their original labels. Other
 File URL kinds remain in original records. The shared Markdown reference writer
 retains literal labels and serializes destinations; it also supplies existing
 artifact media exports.
+An explicit File Part filename supplies its named-download destination through
+the existing transport helper. Two uploaded names for the same canonical bytes
+therefore retain their separate download and ZIP member identities. An unnamed
+Part keeps the canonical destination. This projection leaves the original File
+Parts, JSON snapshot and canonical attachment metadata unchanged.
 
 The same menu can export a ZIP with `conversation.md`, `conversation.json`,
 `attachments.json` (schema version 1, exact Session and resource-to-member map),

@@ -5,7 +5,7 @@ import { Lexer } from "marked"
 import { decodeHTMLStrict } from "entities"
 import { artifactLabelFilename, markdownResourceReference } from "./artifact-export"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
+import { attachmentDownloadUrl, parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { ConversationExportError, readConversationSnapshot } from "./conversation-snapshot"
 import { markdownBacktickFence } from "../utils/markdown-fence"
@@ -78,7 +78,9 @@ function storedAttachmentDestinations(text: string) {
 function messageMarkdown(part: Record<string, unknown>): string | undefined {
   if (part.type === "text") return part.text as string
   if (part.type === "file" && isStoredAttachmentUrl(part.url as string)) {
-    const reference = markdownResourceReference((part.filename ?? part.url) as string, part.url as string)
+    const filename = typeof part.filename === "string" && part.filename.trim() ? part.filename : undefined
+    const url = filename === undefined ? part.url as string : attachmentDownloadUrl({ url: part.url as string, filename })
+    const reference = markdownResourceReference((part.filename ?? part.url) as string, url)
     return part.mime && (part.mime as string).startsWith("image/") ? `!${reference}` : reference
   }
   return undefined

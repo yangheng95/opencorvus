@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { BlobReader, TextWriter, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { marked } from "marked"
+import { attachmentDownloadUrl, DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { conversationAttachmentUrls, conversationExport } from "../src/services/conversation-export"
 import { CONVERSATION_BUNDLE_LIMITS, createConversationBundle } from "../src/services/conversation-export-bundle"
 import type { StoredAttachmentReference } from "../src/services/attachment-reference"
@@ -33,6 +34,39 @@ async function open(blob: Blob) {
     close: () => reader.close(),
   }
 }
+
+test("two uploaded File Parts with shared bytes retain both original names in an offline ZIP", async () => {
+  const entry = resource("甲方 #1 [原件].csv", [...new TextEncoder().encode("id,amount\r\nA01,12.30\r\n")], "text/csv")
+  const names = [entry.reference.filename, "乙方 #2 (复核).csv"]
+  const original = snapshot(names.map(filename => ({ type: "file", url: entry.reference.url, mime: entry.reference.mime, filename })))
+  const result = await createConversationBundle(original, options, names.map(() => entry.reference), async () => entry.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    const paths = names.map(name => `attachments/${name}`)
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", ...paths])
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+    expect(JSON.parse(await zip.text("attachments.json"))).toEqual({ schemaVersion: 1, sessionID: options.sessionID,
+      files: names.map((filename, index) => ({ ...entry.reference, filename, path: paths[index] })),
+    })
+    const links: string[] = []
+    marked.walkTokens(marked.lexer(await zip.text("conversation.md")), token => { if (token.type === "link") links.push(token.href) })
+    expect(links.map(decodeURIComponent)).toEqual(paths)
+    for (const link of links) expect(await zip.bytes(decodeURIComponent(link))).toEqual(new Uint8Array(await entry.blob.arrayBuffer()))
+  } finally { await zip.close() }
+})
+
+test("a directory File Part retains its logical name and one manifest extension", async () => {
+  const entry = resource("资料目录", [...new TextEncoder().encode('{"version":1,"kind":"directory","path":"C:/资料"}')], DIRECTORY_REFERENCE_MIME)
+  const original = snapshot([{ type: "file", ...entry.reference }])
+  const result = await createConversationBundle(original, options, [entry.reference], async () => entry.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/资料目录.directory.json"])
+    expect(JSON.parse(await zip.text("attachments.json")).files).toEqual([{ ...entry.reference, path: "attachments/资料目录.directory.json" }])
+    expect(await zip.bytes("attachments/资料目录.directory.json")).toEqual(new Uint8Array(await entry.blob.arrayBuffer()))
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+  } finally { await zip.close() }
+})
 
 test("named download destinations preserve both caller names in a portable ZIP", async () => {
   const first = resource("原包.zip", [0x50, 0x4b, 0, 255])
@@ -69,23 +103,29 @@ test("a real ZIP preserves files, relative Markdown references and every origina
     { type: "file", url: image.reference.url, mime: "image/png", filename: "图 [#1] & work?.png" },
     { type: "text", text: `![原图](${image.reference.url})\n\n[网站](https://example.test/reference)` },
   ])
-  const resources = [workbook, image]
-  expect(conversationAttachmentUrls(original, options.sessionID)).toEqual(resources.map((entry) => entry.reference.url))
+  const resources = [workbook, image, image]
+  expect(conversationAttachmentUrls(original, options.sessionID)).toEqual([
+    workbook.reference.url,
+    attachmentDownloadUrl({ url: image.reference.url, filename: "图 [#1] & work?.png" }),
+    image.reference.url,
+  ])
   const result = await createConversationBundle(original, options, resources.map((entry) => entry.reference), async (reference) => resources.find((entry) => entry.reference.url === reference.url)!.blob, new AbortController().signal)
   const zip = await open(result.blob)
   try {
     expect({ filename: result.filename, mime: result.mime }).toEqual({ filename: "交接 _原文_ - ses_bundle.zip", mime: "application/zip" })
-    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/交接 #1 [计划]+.xlsx", "attachments/_CON.png"])
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", "attachments/交接 #1 [计划]+.xlsx", "attachments/图 [#1] & work_.png", "attachments/_CON.png"])
     expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
     const manifest = JSON.parse(await zip.text("attachments.json"))
-    expect(manifest).toEqual({ schemaVersion: 1, sessionID: options.sessionID, files: resources.map((entry, index) => ({ ...entry.reference, path: zip.names[index + 3] })) })
+    expect(manifest).toEqual({ schemaVersion: 1, sessionID: options.sessionID, files: resources.map((entry, index) => ({
+      ...entry.reference, ...(index === 1 ? { filename: "图 [#1] & work?.png" } : {}), path: zip.names[index + 3],
+    })) })
     for (let index = 0; index < resources.length; index++) expect(await zip.bytes(zip.names[index + 3]!)).toEqual(new Uint8Array(await resources[index]!.blob.arrayBuffer()))
     const tokens = marked.lexer(await zip.text("conversation.md")), links: string[] = [], records: unknown[] = []
     marked.walkTokens(tokens, (token) => {
       if (token.type === "link" || token.type === "image") links.push(token.href)
       if (token.type === "code" && token.lang === "json") records.push(JSON.parse(token.text))
     })
-    expect(links).toEqual(["attachments/%E4%BA%A4%E6%8E%A5%20%231%20%5B%E8%AE%A1%E5%88%92%5D%2B.xlsx", "attachments/_CON.png", "attachments/_CON.png", "https://example.test/reference"])
+    expect(links).toEqual(["attachments/%E4%BA%A4%E6%8E%A5%20%231%20%5B%E8%AE%A1%E5%88%92%5D%2B.xlsx", "attachments/%E5%9B%BE%20%5B%231%5D%20%26%20work_.png", "attachments/_CON.png", "https://example.test/reference"])
     expect(records).toEqual([original.session, ...original.messages])
   } finally { await zip.close() }
 })

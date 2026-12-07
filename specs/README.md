@@ -5695,3 +5695,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [搜索结果的键盘导航与真实来源定位](records/2026-12/2026-12-07-search-result-navigation.md)
 
 - [共享翻页键的边界目标与真实键值](records/2026-12/2026-12-07-keyboard-page-boundaries.md)
+
+- [同内容异名上传附件的离线交付](records/2026-12/2026-12-07-attachment-name-bundle.md)

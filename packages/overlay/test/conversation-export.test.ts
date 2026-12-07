@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { lexer } from "marked"
-import { conversationExport, ConversationExportError, type ConversationExportLabels } from "../src/services/conversation-export"
+import { conversationAttachmentUrls, conversationExport, ConversationExportError, type ConversationExportLabels } from "../src/services/conversation-export"
+import { attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 
 const labels: ConversationExportLabels = {
   sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated",
@@ -9,6 +10,28 @@ const labels: ConversationExportLabels = {
 }
 const now = Date.UTC(2026, 9, 28, 4)
 const options = { sessionID: "ses_export", attachmentDestination: { kind: "server" as const, url: "https://review.example.test/corvus" }, locale: "en-US", timeZone: "UTC", labels }
+
+test("uploaded File Parts retain each caller filename in readable download destinations", () => {
+  const url = "/attachment/project/shared.csv"
+  const names = ["甲方 #1 [原件].csv", "乙方 #2 (复核).csv"]
+  const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts:
+    names.map(filename => ({ type: "file", url, filename, mime: "text/csv" })),
+  }] }
+  const destinations = names.map(filename => attachmentDownloadUrl({ url, filename }))
+  expect(conversationAttachmentUrls(snapshot, options.sessionID)).toEqual(destinations)
+  const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
+  const links = lexer(markdown.text).flatMap(token => token.type === "paragraph" ? token.tokens : [])
+    .filter(token => token.type === "link").map(token => token.href)
+  expect(links).toEqual(destinations.map(url => `https://review.example.test/corvus${url}`))
+  expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
+})
+
+test.each([undefined, "", "  "])("an unnamed File Part retains its canonical destination: %j", filename => {
+  const url = "/attachment/project/shared.csv"
+  const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: [{ type: "file", url, mime: "text/csv", ...(filename === undefined ? {} : { filename }) }] }] }
+  expect(conversationAttachmentUrls(snapshot, options.sessionID)).toEqual([url])
+  expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
+})
 const original = {
   session: { id: "ses_export", title: "交接 *说明* <draft>", time: { created: now, updated: now + 60000 } },
   messages: [
