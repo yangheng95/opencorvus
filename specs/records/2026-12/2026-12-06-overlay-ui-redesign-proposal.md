@@ -1825,6 +1825,42 @@
 3. **P1 —— 全局命令面板（`Command Palette`）与快速搜索（`Cmd/Ctrl+K`）全键盘导航与视觉精修**：检查多项目/多任务/多命令分组结果列表、快捷键徽章与空匹配提示在 3 大主题与 `zh-CN` 下的表现。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中验证窗口拖拽区、原生控制按钮与系统托盘/通知衔接。
 
+---
+
+## 六十一、Phase 55 真实 `Ask me` 权限审批模态框、全局命令面板、输入框弹层与首页快捷卡对比度精修记录
+
+### 61.1 真实权限审批流与高频交互弹层实屏巡检
+
+1. **隔离真实 Provider 预检与 `Ask me` 实时审批触发（零凭据落盘/入日志）**：
+   - 在隔离实例 `http://127.0.0.1:14947` 完成 Codex OAuth（`openai`）与 `openai/gpt-6.1-sol` 三步预检（`openaiConnected: true`、`solProjected: true`、`defaultOpenai: "gpt-6.1-sol"`），在隔离仓库会话切换至 `Ask me / 先询问` 授权模式，触发真实 `bash` 权限审批请求，实屏走查 `Permission request · bash` 模态框与内联 `InteractionCard` 在 `light`、`dark`、`vscode-dark` 与 `zh-CN` 下的渲染效果。
+2. **高频弹层与首页入口全覆盖巡检**：
+   - 同步巡检全局命令面板（`Ctrl+K`）、模型选择器（`Model Selector`）、授权模式菜单（`Permission Control`）、附件与运行态菜单（`+`）、单轮用量浮层（`Model usage for this turn`）以及欢迎首页快捷建议卡（`Build a webpage`、`Create an expert squad`、`Fix a bug`）。
+
+### 61.2 实测发现的 5 组暗色对比度缺陷与统一根因修复（共 14 条规则）
+
+1. **权限审批模态框与内联 `InteractionCard` 图标/标题对比度修复**（`surfaces/card.css`）：
+   - 将 `.interaction-card__title`、`.interaction-card__icon` 与 `.interaction-dialog-form .interaction-card__icon` 由原始 `color: var(--card-stage)` 统一升级为 `color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong))`，彻底修复 `Permission request · bash` 锁图标在 `vscode-dark` 暗色蓝底上偏暗的问题。
+2. **全局命令面板（`Ctrl+K`）高亮行图标对比度修复**（`surfaces/cmdk.css`）：
+   - 将 `.cmdk-item[data-highlighted] .cmdk-item-icon, .cmdk-item[data-selected] .cmdk-item-icon` 升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`。
+3. **输入框弹层全系 7 处强调色图标/徽章对比度统一**（`surfaces/composer.css`）：
+   - 统一升级 `.model-selector-provider-mark`（`D` / `H` 等服务商字母标识）、`.model-selector-option-check`、`.composer-runtime-menu-item[data-checked] .composer-runtime-menu-icon`（`Ask me / Full access` 选中锁图标）、`.chat-mention-pill`、`.composer-mention-option[data-selected/highlighted] .composer-mention-option-icon`、`.composer-reference-trigger-count` 与 `.composer-reference-option-icon:is([data-reference-kind="squad"], [data-reference-kind="action"])`。
+4. **原生/命令菜单勾选图标对比度统一**（`primitives/command-menu.css`）：
+   - 将 `.native-menu-item__check` 升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`。
+5. **欢迎首页快捷建议卡与引导图标块对比度均衡**（`surfaces/conversation.css`）：
+   - 将 `.chat-home-suggestion-icon[data-tone="info" | "accent" | "good"]` 与 `.chat-home-onboarding__icon` 统一升级为 `68%` 语义色与 `--text-strong` 混色，使 `Build a webpage`、`Create an expert squad` 与 `Fix a bug` 三张卡片的图标在 `vscode-dark` 与 `dark` 下视觉亮度完全均衡。
+
+### 61.3 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（11,041 条引用、277 个全局 Token、60 个样式表、448 个 TS/TSX 文件）、`check:i18n`（2 语言、3,632 顶层 key 对齐）、`typecheck`、`build`（`main-BCnDBFZr.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试以及 `check:architecture-index` / `docs:check` 全部通过。
+- **真实页面实屏视觉核验（最新产物 `main-BCnDBFZr.js`，`en-US` / `zh-CN` / 实时权限审批均 0 页面错误）**：重启隔离服务确认命中 `main-BCnDBFZr.js` 后，人工逐张审阅 `light`、`dark`、`vscode-dark` 与 `zh-CN` 下的全局命令面板、模型选择器服务商徽标、授权模式选中锁图标、首页快捷建议卡及真实触发的 `Permission request · bash / 权限请求 · bash` 模态框，全部视觉达标；隔离服务已关闭，临时 `phase53-runtime/data/auth.json` 已安全删除。
+
+### 61.4 下一步优化建议（Phase 56 定时任务/检查器/专家团包安装演进与桌面壳走查路线）
+
+1. **P0 —— 剩余高可见表面暗色对比度系统性收口（`automations.css`、`inspector.css`、`continuous-goal.css`、`select-control.css`）**：基于本轮全仓扫描发现的剩余原始 `color: var(--accent)` 规则，逐屏实测定时任务（`Scheduled tasks`）、持续目标运行态（`Continuous goal`）、右侧检查器与下拉选择器在 `vscode-dark` 下的细节一致性并统一收口。
+2. **P1 —— 专家团本地/市场包安装、配置字段编辑与版本演进（`Evolution`）流程实屏巡检**：实际安装测试专家团包并检查 `Configuration` 表单（文本、开关、密钥字段）与 `Evolution` 版本修订记录在多主题及 `zh-CN` 下的排版。
+3. **P1 —— 真实多选问答 `InteractionCard`（`question` 工具）与单/多选+自定义输入交互实屏复核**：驱动真实问答卡片检查选项聚焦框、进度指示器、自定义回答输入框与提交按钮反馈。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中验证窗口拖拽区、原生控制按钮与系统托盘/通知衔接。
+
 
 
 

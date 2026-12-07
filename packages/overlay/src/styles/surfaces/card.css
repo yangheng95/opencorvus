@@ -1123,7 +1123,7 @@ body {
   gap: var(--ui-gap-sm);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
-  color: var(--card-stage);
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
   margin-bottom: var(--ui-gap-sm);
   letter-spacing: var(--ui-letter-spacing-normal);
   line-height: var(--ui-line-height-tight);
@@ -1137,7 +1137,7 @@ body {
   width: calc(24px * var(--ui-scale));
   height: calc(24px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  color: var(--card-stage);
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
   background: color-mix(in srgb, var(--card-stage) 12%, transparent);
 }
 
@@ -1478,7 +1478,7 @@ body {
   width: calc(28px * var(--ui-scale));
   height: calc(28px * var(--ui-scale));
   margin-top: calc(-2px * var(--ui-scale));
-  color: var(--card-stage);
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
   background: color-mix(in srgb, var(--card-stage) 10%, transparent);
 }
 

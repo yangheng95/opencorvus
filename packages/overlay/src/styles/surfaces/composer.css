@@ -292,7 +292,7 @@
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
   box-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -397,7 +397,7 @@
 
 .composer-mention-option[data-selected] .composer-mention-option-icon,
 .composer-mention-option[data-highlighted] .composer-mention-option-icon {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .composer-mention-option[data-disabled] {
@@ -753,7 +753,7 @@
 }
 
 .composer-runtime-menu-item[data-checked] .composer-runtime-menu-icon {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .composer-runtime-menu-value {
@@ -998,7 +998,7 @@
   padding-inline: var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface-inset));
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
   line-height: var(--ui-line-height-flat);
@@ -1121,7 +1121,7 @@
 }
 
 .composer-reference-option-icon:is([data-reference-kind="squad"], [data-reference-kind="action"]) {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .composer-reference-option-system-badge {
@@ -1458,7 +1458,7 @@ div:has(> .composer-model-selector-popover) {
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
 }
@@ -1549,7 +1549,7 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-option-check {
   flex: 0 0 auto;
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 /* ─────────────────────────────────────────────────────────────

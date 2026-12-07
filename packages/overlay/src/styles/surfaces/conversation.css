@@ -328,17 +328,17 @@
 
 .chat-home-suggestion-icon[data-tone="info"] {
   background: var(--info-dim);
-  color: var(--info);
+  color: color-mix(in srgb, var(--info) 68%, var(--text-strong));
 }
 
 .chat-home-suggestion-icon[data-tone="accent"] {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .chat-home-suggestion-icon[data-tone="good"] {
   background: var(--good-dim);
-  color: var(--good);
+  color: color-mix(in srgb, var(--good) 68%, var(--text-strong));
 }
 
 .chat-home-suggestion-copy {
@@ -435,7 +435,7 @@
   flex: 0 0 auto;
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .chat-home-onboarding__copy {
