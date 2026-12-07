@@ -1,0 +1,31 @@
+{
+  "version": "0.1.63",
+  "source": "914b5b60e2ef8d0467d49f490b411ebd3cf55d8e",
+  "verifiedAt": "2026-12-07T21:14:45.427031+00:00",
+  "facts": [
+    {
+      "phase": "Original focused checks",
+      "outcome": "Original selected run finished physically with exit 1: the declared Windows Bun 1.4.0 returned its own ConnectionRefused code, whereas the diagnostic allowlist/test assumed ECONNREFUSED; one selected path also omitted server/. Fixed the literal diagnostic projection and independent native-code/disk assertions, corrected the path, then reran the original files plus two shared observer files: 17 checker files passed, with all original failure logs retained."
+    },
+    {
+      "phase": "Private console and evidence tools",
+      "outcome": "An initial review report used a non-UTF-8 console encoding; corrected UTF-8 output and reran. A broad cache-line filter emitted excessive test text; replaced it with bounded exact cache-action lines. Neither changed product or publication state."
+    },
+    {
+      "phase": "Complete CI evidence",
+      "outcome": "One GitHub read returned EOF and recovered on the next bounded status poll. In-progress job-log reads returned HTTP 404 and were not treated as test failures or proof of zero failed cases. Complete terminal logs and the exact source inventory later qualified all three platforms."
+    },
+    {
+      "phase": "Cache proof",
+      "outcome": "The completed Mac job restored a preceding cache and its exact-key save lost concurrent reservation. An early private checker incorrectly required its own save line; corrected it to the original action declared key and strict live exact-key inventory, retaining the real conflict evidence. Actual native cache restore/compile evidence is separate."
+    },
+    {
+      "phase": "Qualifier interpreter",
+      "outcome": "A Python qualifier was initially invoked with Bun, which rejected its syntax before qualification. Reran the same checker with Python and retained both exits; the actual full-source qualification passed."
+    }
+  ],
+  "publicationOccurrences": 1,
+  "nativeRunAttempts": 1,
+  "retiredOwnedCandidates": 0,
+  "historicalScope": "Earlier clipboard/health anomalies and the original macOS OfficeCLI column-inspection no-output cause remain unknown; later passing checks do not establish those historical root causes."
+}

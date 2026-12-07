@@ -1,0 +1,12 @@
+{
+  "source": "914b5b60e2ef8d0467d49f490b411ebd3cf55d8e",
+  "runID": 47913446152,
+  "evidence": [
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-07T20:39:10.1283060Z Cache hit for: macOS-bun-2f9699698c9b857d8249f6bf4d8dbddcb7d912049810334c58b1115987ce6e81",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-07T20:42:23.8386180Z Cache hit for: v0-rust-build-Darwin-x64-61d95267-e83e704d",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-07T20:48:02.8351050Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 58.08s",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-07T20:48:30.7357750Z {\"firstRun\":\"passed\",\"sessionsCreated\":4,\"persistedAcrossRestart\":2,\"realProvider\":false}",
+    "overlay (darwin-x64) / compile (darwin-x64)\traw job log\t2026-12-07T20:54:25.0851990Z \u001b[1m\u001b[92m    Finished\u001b[0m `release` profile [optimized] target(s) in 5m 28s"
+  ],
+  "scope": "Actual native compilation and first-run/restart; cache claims use only the original native job observations."
+}

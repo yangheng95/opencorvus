@@ -1,0 +1,49 @@
+{
+  "version": "0.1.63",
+  "source": "914b5b60e2ef8d0467d49f490b411ebd3cf55d8e",
+  "verifiedAt": "2026-12-07T21:14:45.426149+00:00",
+  "method": "Human-directed CUA browser actions and direct visual review of every listed original screenshot; no UI automation tests, DOM-text assertions, snapshots or pixel baselines.",
+  "packagedUI": {
+    "asset": "opencorvus-windows-x64-baseline.tar.gz",
+    "versionOutput": "0.1.63",
+    "runtimeURL": "http://127.0.0.1:65270",
+    "observations": [
+      "Opened Settings > Release notes in the actual downloaded 0.1.63 executable bundled Web UI. Viewed the current-version badge, Dec 8, 2026 date, Added/Changed content, all ten displayed fixes and all seven upgrade limitations in English.",
+      "Used Appearance > Language > Chinese (Simplified) in the owned empty instance. Navigation, version/date 2026年12月8日, headings, body and website link switched to Chinese.",
+      "Scrolled through the Chinese fix and limitation sections. The final Chinese capture includes the heading and all seven complete limitations. Directly viewed six original bundled screenshots, three per language.",
+      "Closed owned tab 16, then entered close in the owned TTY helper. Actual helper exit 0 reported HTTP shutdown 200, process/pipe settlement and owned temporary-root retirement. Submitted no message, Task, Mission or goal."
+    ],
+    "isolation": "One owned temporary empty database/home; no credentials or models transferred and no user process/window taken over.",
+    "modelScope": "Real-model request budget 0; compiled transport was not instrumented, so this is not an observed request-count measurement.",
+    "cleanup": "Owned tab closed; TTY close input, HTTP shutdown 200, SDK process/pipe settlement and owned temporary-root retirement were actually observed."
+  },
+  "website": {
+    "urls": [
+      "https://opencorvus.com/changelog/0.1.63/",
+      "https://opencorvus.com/zh-cn/changelog/0.1.63/"
+    ],
+    "observations": [
+      "Opened the official English 0.1.63 detail page after the paired website and native publication had succeeded. Viewed its version heading, Dec 8, 2026 date and Added content; scrolled through the Fixed heading and representative fix content.",
+      "The first English limitations image showed the heading and first six complete items but cropped the final item. Retained it and took website-notes-en-limits-bottom.png to directly view the complete last limitation and lower content.",
+      "Clicked the visible Chinese language control. It retained the 0.1.63 detail URL and displayed Chinese navigation, version heading, 2026年12月8日 date and authored body. Viewed the Chinese fixes and all seven limitations.",
+      "The initial Chinese limitation image omitted its heading above the viewport. Retained it, scrolled upward and captured website-notes-zh-limits-heading.png, which shows the heading and all seven complete items. Directly viewed eight original website screenshots and closed owned tab 17."
+    ]
+  },
+  "screenshots": [
+    "bundled-notes-en-fixed.png",
+    "bundled-notes-en-limits.png",
+    "bundled-notes-en-top.png",
+    "bundled-notes-zh-fixed.png",
+    "bundled-notes-zh-limits.png",
+    "bundled-notes-zh-top.png",
+    "website-notes-en-fixed.png",
+    "website-notes-en-limits-bottom.png",
+    "website-notes-en-limits.png",
+    "website-notes-en-top.png",
+    "website-notes-zh-fixed.png",
+    "website-notes-zh-limits-heading.png",
+    "website-notes-zh-limits.png",
+    "website-notes-zh-top.png"
+  ],
+  "scope": "Desktop publication-note review only. The canonical workflow qualified native installers. This local review used the real public CLI bundled Web UI, did not install MSI/NSIS, exercise every feature, or call a real Provider."
+}
