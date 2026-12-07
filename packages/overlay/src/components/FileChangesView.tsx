@@ -65,6 +65,8 @@ interface ChangeRowModel {
   searchText: string
 }
 
+type ChangeSelection = { key: string; origin: "automatic" | "reader" }
+
 interface VisibleGroup {
   key: string
   group: ChangeGroup
@@ -212,7 +214,13 @@ export function FileChangesView(props: FileChangesViewProps) {
     rows: readonly ChangeRowModel[]
     scopeKey: string | undefined
   } | undefined
-  const [selectedRowKey, setSelectedRowKey] = createSignal("")
+  const [selection, setSelection] = createSignal<ChangeSelection>({ key: "", origin: "automatic" })
+  const selectedRowKey = () => selection().key
+  const setSelectedRowKey = (key: string) => setSelection({ key, origin: key ? "reader" : "automatic" })
+  const pinCurrentSelection = () => {
+    const current = selection()
+    if (current.key && current.origin === "automatic") setSelectedRowKey(current.key)
+  }
   const [filterQuery, setFilterQuery] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal<ChangeStatusFilter>("all")
   const [hideNonTextFiles, setHideNonTextFiles] = createSignal(false)
@@ -388,14 +396,19 @@ export function FileChangesView(props: FileChangesViewProps) {
 
   createEffect(() => {
     const rows = filteredRows()
-    const current = selectedRowKey()
+    const current = selection()
     if (rows.length === 0) {
-      if (current) setSelectedRowKey("")
+      if (current.key) setSelection({ key: "", origin: "automatic" })
       return
     }
-    if (current && rows.some((row) => row.key === current)) return
-    const initial = rows.find((row) => row.item.evidence.kind === "complete" && row.item.isText === true) ?? rows[0]!
-    setSelectedRowKey(initial.key)
+    const selected = rows.find((row) => row.key === current.key)
+    const readable = rows.find((row) => row.item.evidence.kind === "complete" && row.item.isText === true)
+    if (
+      selected && (current.origin === "reader" || !readable ||
+        (selected.item.evidence.kind === "complete" && selected.item.isText === true))
+    ) return
+    const initial = readable ?? rows[0]!
+    if (current.key !== initial.key) setSelection({ key: initial.key, origin: "automatic" })
   })
 
   const selectRow = (row: ChangeRowModel) => setSelectedRowKey(row.key)
@@ -705,7 +718,12 @@ export function FileChangesView(props: FileChangesViewProps) {
             </div>
           </Show>
           <div class="changes-review-content">
-            <section class="changes-diff-pane" aria-label={t("workspace.diff")}>
+            <section
+              class="changes-diff-pane"
+              aria-label={t("workspace.diff")}
+              onFocusIn={pinCurrentSelection}
+              onPointerDown={pinCurrentSelection}
+            >
               <Show
                 when={filteredRows().length > 0}
                 fallback={
@@ -746,6 +764,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                   virtualized
                   scrollToItem={scrollToFocusedRow}
                   onKeyDown={onListShortcutKeyDown}
+                  onFocusIn={pinCurrentSelection}
                   onFocusOut={(event) => {
                     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
                       pendingVirtualRowFocus = undefined

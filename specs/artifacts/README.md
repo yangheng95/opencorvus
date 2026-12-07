@@ -2680,3 +2680,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-file-delivery-transfer：批量文件转移与焦点续接证据](2026-12-07-file-delivery-transfer/README.md)
 
 - [2026-12-07-live-snapshot-comparisons：实时历史比较与重连读取证据](2026-12-07-live-snapshot-comparisons/README.md)
+
+- [2026-12-07-review-selection-origin：默认阅读与显式选择证据](2026-12-07-review-selection-origin/README.md)

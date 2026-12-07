@@ -5689,3 +5689,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [2026-12-07 批量移动后的搜索焦点续接](records/2026-12/2026-12-07-file-delivery-transfer.md)
 
 - [历史比较实时更新与重连读取](records/2026-12/2026-12-07-live-snapshot-comparisons.md)
+
+- [审阅默认记录与用户选择归属](records/2026-12/2026-12-07-review-selection-origin.md)

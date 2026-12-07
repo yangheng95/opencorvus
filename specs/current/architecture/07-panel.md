@@ -1356,7 +1356,14 @@ notice does not assert that original Tool endpoints are missing. Typed reasons,
 the distinct deferred-loading notice and each original receipt remain authoritative.
 
 Review keeps record selection and comparison in the existing view. Its record
-list can be hidden to give the comparison the available space, and shown again
+selection key and automatic/reader origin share one local owner. A passive
+choice without complete text can yield to the first complete text comparison
+when it arrives. Explicit row selection, requested record focus, list focus or
+comparison reading interaction pins the reader's existing choice. A selected
+complete text record stays stable as other records arrive. Filtering away the
+selection or changing scope resumes the existing automatic visible-row choice.
+This changes selection without moving DOM focus or reordering the records.
+The record list can be hidden to give the comparison the available space, and shown again
 with its selection and filters intact. The list visibility is local presentation
 state, reset on scope changes; explicit record/session focus and clearing filters
 show the list before using its existing focus or scroll owner. Recorded/current
