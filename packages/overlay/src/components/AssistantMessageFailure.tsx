@@ -11,6 +11,9 @@ export function AssistantMessageFailure(props: {
   messageID?: string
   cancelled?: boolean
 }) {
+  const diagnostic = () => props.cancelled
+    ? [props.reason, props.details].filter(Boolean).join("\n\n")
+    : props.details
   return (
     <div
       class="msg-tool-error msg-assistant-error"
@@ -25,11 +28,13 @@ export function AssistantMessageFailure(props: {
           <CardErrorReasonIndicator reason={props.reason} details={props.details} cancelled={props.cancelled} />
         </Show>
       </div>
-      <pre class="msg-assistant-error__reason" role="region" tabIndex={0}
-        aria-label={t(props.cancelled ? "card.cancelled_reason_title" : "card.error_reason_title")}>
-        {props.reason}
-      </pre>
-      <Show when={props.details}>
+      <Show when={!props.cancelled}>
+        <pre class="msg-assistant-error__reason" role="region" tabIndex={0}
+          aria-label={t("card.error_reason_title")}>
+          {props.reason}
+        </pre>
+      </Show>
+      <Show when={diagnostic()}>
         {(details) => <>
           <div>{t(props.cancelled ? "card.cancelled_reason_hint" : "card.response_failed_hint")}</div>
           <Disclosure.Root class="msg-assistant-error__details" size="sm">

@@ -1682,10 +1682,12 @@ turn-artifact consumers retain their existing visible-output contracts.
 Message cancellation derives from the canonical `MessageAbortedError` shape,
 through one shared presentation reader. Main and Side projections retain the
 aborted terminal reason. Message-level cancellation uses a neutral stopped
-notice with localized guidance. The original reason is directly visible in one
+notice with localized guidance. Its original reason and complete cancellation
+data use the existing Details disclosure, including when only a reason exists.
+Other assistant failures keep their original reason directly visible in one
 named, keyboard-focusable reading region, with native scrolling for long content.
-Additional diagnostic or cancellation data uses the existing Details disclosure;
-its guidance and trigger appear when those details exist. Copy retains both the
+Their additional diagnostic data uses that same Details disclosure; its guidance
+and trigger appear when those details exist. Copy retains both the
 original reason and complete details, including when only a reason is available;
 the copy tooltip names the action. Member history carries the same classification
 with the original Message identity. Other assistant errors use the same reason
