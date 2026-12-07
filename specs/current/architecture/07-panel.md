@@ -7338,8 +7338,14 @@ retaining authored order for equal starts. The mounted library owns selection
 and focusing for both pointer and keyboard input; the detail is its projection.
 For a grouped selection, that same detail resolves the selected item's group
 against the declared groups and prefixes its authored label to the event title.
-Repeated titles and timestamps across groups therefore keep their business
-identity in the visible status, without another selection state or rewritten data.
+The same visible status includes the selected item's original ID and, when it
+declares a group, that declared group's original ID. Group labels may repeat,
+and distinct items in one group may share content and timestamps; those authored
+IDs keep their identities readable without another selection state or rewritten
+data. Native group namespaces and the synthetic ungrouped row remain internal.
+Field labels follow the current language, while original IDs, titles and dates
+keep their existing source and presentation contracts. The detail uses the same
+scoped definition-list layout as Network's original-identity fields.
 The toolbar's localized Show selected action reads that same current selection
 and uses native focus to reveal it after independent panning, zooming or fitting.
 It is disabled until a current item is selected; the library continues to own

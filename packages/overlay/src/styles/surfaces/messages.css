@@ -3180,6 +3180,10 @@ button.msg-source-chip .msg-source-chip__filename {
   font-size: var(--ui-font-caption);
 }
 
+.msg-artifact-timeline__detail dl {
+  flex-basis: 100%;
+}
+
 .msg-artifact-network__toolbar .search-field,
 .msg-artifact-tree__toolbar .search-field,
 .msg-artifact-terminal__toolbar .search-field {
@@ -3221,31 +3225,36 @@ button.msg-source-chip .msg-source-chip__filename {
   font-weight: 650;
 }
 
-.msg-artifact-network__details dl {
+.msg-artifact-network__details dl,
+.msg-artifact-timeline__detail dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(260px * var(--ui-scale))), 1fr));
   gap: var(--ui-gap-xs) var(--ui-gap-xl);
   margin: 0;
 }
 
-.msg-artifact-network__details dl > div {
+.msg-artifact-network__details dl > div,
+.msg-artifact-timeline__detail dl > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: var(--ui-gap-md);
   padding-block: var(--ui-gap-xs);
 }
 
-.msg-artifact-network__details :is(dt, dd, h4, p) {
+.msg-artifact-network__details :is(dt, dd, h4, p),
+.msg-artifact-timeline__detail :is(dt, dd) {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.msg-artifact-network__details dt {
+.msg-artifact-network__details dt,
+.msg-artifact-timeline__detail dt {
   color: var(--text-soft);
 }
 
-.msg-artifact-network__details dd {
+.msg-artifact-network__details dd,
+.msg-artifact-timeline__detail dd {
   margin: 0;
   font-family: var(--mono);
 }

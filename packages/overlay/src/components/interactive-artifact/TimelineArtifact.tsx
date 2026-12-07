@@ -193,6 +193,12 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
               {timelineItemEnd(item()) &&
                 ` – ${presentation().formatDateTime(timelineItemEnd(item())!)}`}
             </span>
+            <dl>
+              <div><dt>{t("artifact.timeline.item_id")}</dt><dd>{item().id}</dd></div>
+              <Show when={selectedGroup()}>
+                {(group) => <div><dt>{t("artifact.timeline.group_id")}</dt><dd>{group().id}</dd></div>}
+              </Show>
+            </dl>
           </div>
         )}
       </Show>

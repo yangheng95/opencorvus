@@ -3331,6 +3331,8 @@
   "artifact.spreadsheet.local_edits": "Download the edited sheets as CSV to save your local edits. CSV keeps cell values, not formulas or formatting.",
   "artifact.timeline.fit": "Fit all",
   "artifact.timeline.locate_selected": "Show selected",
+  "artifact.timeline.item_id": "Event ID",
+  "artifact.timeline.group_id": "Group ID",
   "artifact.map.canvas": "Map: {{title}}",
   "artifact.map.point": "Map point",
   "artifact.map.zoom_in": "Zoom in",
