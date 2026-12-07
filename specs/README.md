@@ -5712,3 +5712,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [终端长日志阅读返回与真实装箱核验](records/2026-12/2026-12-07-terminal-reading-return.md)
 
 - [真实收款对账与用量账本阅读调查](records/2026-12/2026-12-07-usage-real-ledger.md)
+
+- [媒体作品跨项目返回与真实仓库提示音](records/2026-12/2026-12-07-media-reading-return.md)

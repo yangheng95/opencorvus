@@ -2702,3 +2702,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-terminal-reading-return：终端长日志阅读返回证据](2026-12-07-terminal-reading-return/README.md)
 
 - [2026-12-07-usage-real-ledger：真实收款对账与用量阅读证据](2026-12-07-usage-real-ledger/README.md)
+
+- [2026-12-07-media-reading-return：媒体作品阅读返回证据](2026-12-07-media-reading-return/README.md)

@@ -427,6 +427,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.mediaType.startsWith("image/") && props.content.bytes}>
           <MediaArtifact
+            stateKey={readingStateKey()}
             payload={
               {
                 schemaVersion: "1",
@@ -441,6 +442,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.mediaType.startsWith("audio/") && props.content.bytes}>
           <MediaArtifact
+            stateKey={readingStateKey()}
             payload={
               {
                 schemaVersion: "1",
@@ -455,6 +457,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.mediaType.startsWith("video/") && props.content.bytes}>
           <MediaArtifact
+            stateKey={readingStateKey()}
             payload={
               {
                 schemaVersion: "1",

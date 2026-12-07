@@ -905,6 +905,15 @@ and resizing. Expanded Media video uses the available body height while keeping
 its original aspect ratio. Filename, native player controls, original download
 and caption share that body layout; the compact 420px video limit applies inline.
 Workspace open/close and resizing retain the same native video element and position.
+Canonical Media audio readers also retain their native playback seconds across
+reader retirement, scoped to the canonical publication/resource and current API
+authority. The mounted audio element owns all live playback state. Only a loaded
+finite-duration reader retires its position into the existing bounded reading
+store; a returning reader seeks once after native metadata loads and remains
+paused until the user starts playback. Changing the source or reader identity
+retires the prior native element. Ordinary unscoped audio attachments, video and
+live streams keep their existing playback contracts; positions do not persist
+across application reloads.
 
 Image preview requests the canonical `image-display` representation through a
 shared URL helper, including when message MIME is absent. FilePart, the image

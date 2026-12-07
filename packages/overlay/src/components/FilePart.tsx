@@ -5,7 +5,7 @@ import {
   LOCAL_DIRECTORY_REFERENCE_MIME,
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
 } from "@opencorvus-ai/transport-protocol"
-import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup } from "solid-js"
+import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup, type JSX } from "solid-js"
 import {
   captureApiAuthority,
   fetchResourceAsObjectUrl,
@@ -26,6 +26,7 @@ import { Button } from "./ui/Button"
 import { fileEditorReserved, openSourceFileEditor, revealFileExplorerFolder } from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
 import { boardStore, selectedConversationDirectory } from "../store/board"
+import { artifactAudioPosition, setArtifactAudioPosition } from "../store/conversation-ui"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { serverFileUrlPath } from "../utils/server-path"
 import { artifactExportBlob } from "../services/file-download"
@@ -142,6 +143,7 @@ export function FilePart(props: {
   messageRole?: FilePartMessageRole
   displayLabel?: string
   focusOrigin?: HTMLButtonElement
+  audioReadingStateKey?: string
 }) {
   const url = () => props.part.url || ""
   const name = () => props.part.filename || url() || "file"
@@ -210,12 +212,12 @@ export function FilePart(props: {
       </Match>
 
       <Match when={kind() === "audio" && url() && authed()}>
-        <AuthedAudio url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} />
+        <AuthedAudio url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} readingStateKey={props.audioReadingStateKey} />
       </Match>
       <Match when={kind() === "audio" && url()}>
         <div class="msg-audio-wrap">
           <span class="msg-file-chip__name" title={label()}>{label()}</span>
-          <audio class="md-audio" src={resolveResourceUrl(url())} aria-label={label()} controls preload="metadata" />
+          <AudioPlayer src={resolveResourceUrl(url())} label={label()} readingStateKey={props.audioReadingStateKey} />
         </div>
       </Match>
 
@@ -488,7 +490,37 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
   )
 }
 
-function AuthedAudio(props: { url: string; name: string; displayLabel?: string; mime: string }) {
+function AudioPlayer(props: { src: string; label: string; readingStateKey?: string; children?: JSX.Element }) {
+  const source = createMemo(() => ({
+    src: props.src,
+    owner: props.readingStateKey ? { id: props.readingStateKey, authority: captureApiAuthority() } : undefined,
+  }))
+  return <Show when={source()} keyed>{(current) => {
+    let audio: HTMLAudioElement | undefined
+    const position = current.owner ? artifactAudioPosition(current.owner.id, current.owner.authority) : undefined
+    onCleanup(() => {
+      if (!current.owner || !audio) return
+      if (
+        audio.readyState >= HTMLMediaElement.HAVE_METADATA &&
+        Number.isFinite(audio.duration) && audio.duration > 0 && Number.isFinite(audio.currentTime)
+      ) {
+        setArtifactAudioPosition(current.owner.id, audio.currentTime, current.owner.authority)
+      }
+      audio.pause()
+    })
+    return <audio
+      ref={audio}
+      class="md-audio"
+      src={current.src}
+      aria-label={props.label}
+      controls
+      preload="metadata"
+      onLoadedMetadata={() => { if (audio && position !== undefined) audio.currentTime = position }}
+    >{props.children}</audio>
+  }}</Show>
+}
+
+function AuthedAudio(props: { url: string; name: string; displayLabel?: string; mime: string; readingStateKey?: string }) {
   const [objectUrl, { refetch }] = createResource(
     () => ({ url: props.url, authority: captureApiAuthority() }),
     (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
@@ -502,9 +534,9 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
         {(resolved) => (
           <div class="msg-audio-wrap">
             <span class="msg-file-chip__name" title={props.displayLabel ?? props.name}>{props.displayLabel ?? props.name}</span>
-            <audio class="md-audio" src={resolved()} aria-label={props.displayLabel ?? props.name} controls preload="metadata">
+            <AudioPlayer src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
-            </audio>
+            </AudioPlayer>
             <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
           </div>
         )}

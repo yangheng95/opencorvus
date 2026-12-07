@@ -101,6 +101,7 @@ const [store, setStore] = createStore({
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
   artifactNotebookPositions: {} as Record<string, NotebookReadingPosition>,
   artifactTerminalPositions: {} as Record<string, TerminalReadingPosition>,
+  artifactAudioPositions: {} as Record<string, number>,
   artifactDiffPositions: {} as Record<string, DiffReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
@@ -246,6 +247,16 @@ export function artifactNotebookPosition(id: string, authority: ApiAuthority): N
 export function setArtifactNotebookPosition(id: string, position: NotebookReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactNotebookPositions", remember(key, position))
+}
+
+/** Retired canonical audio readers retain native playback seconds. */
+export function artifactAudioPosition(id: string, authority: ApiAuthority): number | undefined {
+  return store.artifactAudioPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactAudioPosition(id: string, seconds: number, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactAudioPositions", remember(key, seconds))
 }
 
 /** Retired transcripts retain native geometry and a logical-line reading anchor. */

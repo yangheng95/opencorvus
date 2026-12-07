@@ -59,6 +59,12 @@ const owners = [
     record: () => ui.conversationUiStore.artifactTerminalPositions,
   },
   {
+    name: "audio", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactAudioPosition(id, n, authority),
+    read: (id: string) => ui.artifactAudioPosition(id, authority),
+    record: () => ui.conversationUiStore.artifactAudioPositions,
+  },
+  {
     name: "candlestick", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactCandlestickPosition(id, { from: n - 0.25, to: n + 48.75 }, authority),
     read: (id: string) => ui.artifactCandlestickPosition(id, authority),
@@ -142,6 +148,27 @@ test("retired timeline windows and selections retain their complete canonical re
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 801 })).toEqual(first)
   expect(ui.artifactTimelinePosition("timeline-canonical-two", { revision: 801 })).toEqual(second)
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 802 })).toEqual(other)
+})
+
+test("retired audio seconds retain fractions and explicit beginning by canonical reader and authority", () => {
+  const first = JSON.stringify(["artifact-reader", "interactive", "audio-session", "publication-A"])
+  const second = JSON.stringify(["artifact-reader", "interactive", "audio-session", "publication-B"])
+  ui.setArtifactAudioPosition(first, 10.943963, { revision: 1201 })
+  ui.setArtifactAudioPosition(second, 21.028362, { revision: 1201 })
+  ui.setArtifactAudioPosition(first, 4.25, { revision: 1202 })
+  ui.loadConversationUiStateForSource({ kind: "session", id: "another-audio-project" }, { revision: 1201 })
+  ui.clearConversationUiState()
+  expect([
+    ui.artifactAudioPosition(first, { revision: 1201 }),
+    ui.artifactAudioPosition(second, { revision: 1201 }),
+    ui.artifactAudioPosition(first, { revision: 1202 }),
+  ]).toEqual([10.943963, 21.028362, 4.25])
+  ui.setArtifactAudioPosition(first, 0, { revision: 1201 })
+  expect([
+    ui.artifactAudioPosition(first, { revision: 1201 }),
+    ui.artifactAudioPosition(second, { revision: 1201 }),
+    ui.artifactAudioPosition(first, { revision: 1202 }),
+  ]).toEqual([0, 21.028362, 4.25])
 })
 
 test("retired transcripts retain native geometry, logical row and bottom intent by reader and authority", () => {

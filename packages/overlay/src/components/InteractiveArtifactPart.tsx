@@ -162,7 +162,7 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                 <CandlestickArtifact stateKey={readingStateKey()} payload={record().payload as CandlestickPayload} />
               </Match>
               <Match when={record().payload.renderer === "media@1"}>
-                <MediaArtifact payload={record().payload as MediaPayload} />
+                <MediaArtifact stateKey={readingStateKey()} payload={record().payload as MediaPayload} />
               </Match>
               <Match when={record().payload.renderer === "file-preview@1"}>
                 <FilePreviewArtifact stateKey={readingStateKey()} payload={record().payload as FilePreviewPayload} downloads={record().downloads} />
