@@ -9051,7 +9051,7 @@ scroll position and does not override a new user focus target.
 The shared ComboboxControl retains an existing focused option while its canonical
 key remains in the current collection. Appending results or updating their labels
 does not reset the active option to the first row or trigger a return to the top.
-Only an empty or retired key receives the current first option after collection
+Only a missing or retired key receives the current first option after collection
 commit. When the command palette identifies an equivalent input, the control
 can carry the existing option through Kobalte's input reset if the input still
 owns focus and the option still exists. Kobalte retains ownership of keyboard
@@ -9059,6 +9059,16 @@ selection and scrolling.
 Option elements derive their IDs from the existing Combobox root namespace and
 canonical item keys, so collection updates retain valid active-descendant and
 label/description references alongside the actual highlighted option.
+
+The existing Kobalte patch owns shared list page navigation. Page Up and Page
+Down retain the last reachable enabled item when the remaining content is shorter
+than a page, including a valid empty-string key. The default delegate continues
+to use the rendered list's page size; consumers with their own virtualized page
+delegate retain that delegate. Canonical keys stay unchanged. List layout lookup,
+Combobox active-descendant lookup and shared focus restoration/scrolling escape
+keys at their CSS selector boundary, so Windows directory keys retain their real
+element and accessibility identity. Focus movement remains separate from selection;
+the existing input/list event handlers and selection manager remain the owners.
 
 Closing the palette restores its original visible focus target through the
 Dialog's close-auto-focus lifecycle, after Combobox selection has finished

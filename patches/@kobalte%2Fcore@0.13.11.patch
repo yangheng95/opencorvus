@@ -491,7 +491,7 @@ diff --git a/dist/chunk/46NU5BYI.js b/dist/chunk/46NU5BYI.js
      context.close(true);
    };
 diff --git a/dist/chunk/H6DSIDEC.js b/dist/chunk/H6DSIDEC.js
-index 938fb65e7b65282f490603f0edc790954e30d757..1ad671d071124cb1e8e995ad8e047da72a360108 100644
+index 938fb65e7b65282f490603f0edc790954e30d757..5bca52086fcdac60489758d6627a6e7f671d9592 100644
 --- a/dist/chunk/H6DSIDEC.js
 +++ b/dist/chunk/H6DSIDEC.js
 @@ -323,11 +323,9 @@ function createSelectableCollection(props, ref, scrollRef) {
@@ -508,6 +508,35 @@ index 938fb65e7b65282f490603f0edc790954e30d757..1ad671d071124cb1e8e995ad8e047da7
          }
          break;
        case "Tab": {
+@@ -392,9 +390,10 @@ function createSelectableCollection(props, ref, scrollRef) {
+       if (scrollEl) {
+         scrollEl.scrollTop = scrollPos.top;
+         scrollEl.scrollLeft = scrollPos.left;
+-        const element = scrollEl.querySelector(
+-          `[data-key="${manager.focusedKey()}"]`
+-        );
++        const focusedKey = manager.focusedKey();
++        const element = focusedKey != null
++          ? scrollEl.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)
++          : null;
+         if (element) {
+           focusWithoutScrolling(element);
+           scrollIntoView(scrollEl, element);
+@@ -455,11 +454,11 @@ function createSelectableCollection(props, ref, scrollRef) {
+       (newValue) => {
+         const [scrollEl, isVirtualized, focusedKey] = newValue;
+         if (isVirtualized) {
+-          focusedKey && mergedProps.scrollToKey?.(focusedKey);
++          if (focusedKey != null) mergedProps.scrollToKey?.(focusedKey);
+         } else {
+-          if (focusedKey && scrollEl) {
++          if (focusedKey != null && scrollEl) {
+             const element = scrollEl.querySelector(
+-              `[data-key="${focusedKey}"]`
++              `[data-key="${CSS.escape(focusedKey)}"]`
+             );
+             if (element) {
+               scrollIntoView(scrollEl, element);
 diff --git a/dist/chunk/LEK3K6R3.jsx b/dist/chunk/LEK3K6R3.jsx
 --- a/dist/chunk/LEK3K6R3.jsx
 +++ b/dist/chunk/LEK3K6R3.jsx
@@ -529,7 +558,7 @@ diff --git a/dist/chunk/LEK3K6R3.jsx b/dist/chunk/LEK3K6R3.jsx
      context.close(true);
    };
 diff --git a/dist/chunk/QZDH5R5B.jsx b/dist/chunk/QZDH5R5B.jsx
-index c0c1a1e261d5c74d2664c8ea8f4d56a4e5001356..d01e397468c3bf52b8840fb28bc1fd21eea779c7 100644
+index c0c1a1e261d5c74d2664c8ea8f4d56a4e5001356..ea9dfed1fc6f5f6415ad4612c6c0bec787308efe 100644
 --- a/dist/chunk/QZDH5R5B.jsx
 +++ b/dist/chunk/QZDH5R5B.jsx
 @@ -355,11 +355,9 @@ function createSelectableCollection(props, ref, scrollRef) {
@@ -546,6 +575,35 @@ index c0c1a1e261d5c74d2664c8ea8f4d56a4e5001356..d01e397468c3bf52b8840fb28bc1fd21
          }
          break;
        case "Tab": {
+@@ -424,9 +422,10 @@ function createSelectableCollection(props, ref, scrollRef) {
+       if (scrollEl) {
+         scrollEl.scrollTop = scrollPos.top;
+         scrollEl.scrollLeft = scrollPos.left;
+-        const element = scrollEl.querySelector(
+-          `[data-key="${manager.focusedKey()}"]`
+-        );
++        const focusedKey = manager.focusedKey();
++        const element = focusedKey != null
++          ? scrollEl.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)
++          : null;
+         if (element) {
+           focusWithoutScrolling(element);
+           scrollIntoView(scrollEl, element);
+@@ -487,11 +486,11 @@ function createSelectableCollection(props, ref, scrollRef) {
+       (newValue) => {
+         const [scrollEl, isVirtualized, focusedKey] = newValue;
+         if (isVirtualized) {
+-          focusedKey && mergedProps.scrollToKey?.(focusedKey);
++          if (focusedKey != null) mergedProps.scrollToKey?.(focusedKey);
+         } else {
+-          if (focusedKey && scrollEl) {
++          if (focusedKey != null && scrollEl) {
+             const element = scrollEl.querySelector(
+-              `[data-key="${focusedKey}"]`
++              `[data-key="${CSS.escape(focusedKey)}"]`
+             );
+             if (element) {
+               scrollIntoView(scrollEl, element);
 diff --git a/src/menu/menu-content-base.tsx b/src/menu/menu-content-base.tsx
 index a6005673e00e5f608dcf8b65af271eec2a2d74db..7d763d982d630031a39be300e17aa49c31ea5904 100644
 --- a/src/menu/menu-content-base.tsx
@@ -567,7 +625,7 @@ index a6005673e00e5f608dcf8b65af271eec2a2d74db..7d763d982d630031a39be300e17aa49c
  	};
  
 diff --git a/src/selection/create-selectable-collection.ts b/src/selection/create-selectable-collection.ts
-index afc6293cc70e9243ee8a5cb832b69d468eef2b00..78457e10be7f5e1eb5990e02195ae2010bf15b24 100644
+index afc6293cc70e9243ee8a5cb832b69d468eef2b00..41ff19f1908720e829f98575fbc7f5dd4cb9f318 100644
 --- a/src/selection/create-selectable-collection.ts
 +++ b/src/selection/create-selectable-collection.ts
 @@ -318,11 +318,14 @@ export function createSelectableCollection<
@@ -589,6 +647,35 @@ index afc6293cc70e9243ee8a5cb832b69d468eef2b00..78457e10be7f5e1eb5990e02195ae201
  				}
  				break;
  			case "Tab": {
+@@ -416,9 +419,10 @@ export function createSelectableCollection<
+ 				scrollEl.scrollLeft = scrollPos.left;
+ 
+ 				// Refocus and scroll the focused item into view if it exists within the scrollable region.
+-				const element = scrollEl.querySelector(
+-					`[data-key="${manager.focusedKey()}"]`,
+-				);
++				const focusedKey = manager.focusedKey();
++				const element = focusedKey != null
++					? scrollEl.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)
++					: null;
+ 
+ 				if (element) {
+ 					// This prevents a flash of focus on the first/last element in the collection
+@@ -508,11 +512,11 @@ export function createSelectableCollection<
+ 				const [scrollEl, isVirtualized, focusedKey] = newValue;
+ 
+ 				if (isVirtualized) {
+-					focusedKey && mergedProps.scrollToKey?.(focusedKey);
++					if (focusedKey != null) mergedProps.scrollToKey?.(focusedKey);
+ 				} else {
+-					if (focusedKey && scrollEl) {
++					if (focusedKey != null && scrollEl) {
+ 						const element = scrollEl.querySelector(
+-							`[data-key="${focusedKey}"]`,
++							`[data-key="${CSS.escape(focusedKey)}"]`,
+ 						);
+ 
+ 						if (element) {
 diff --git a/src/context-menu/context-menu-trigger.tsx b/src/context-menu/context-menu-trigger.tsx
 --- a/src/context-menu/context-menu-trigger.tsx
 +++ b/src/context-menu/context-menu-trigger.tsx
@@ -675,3 +762,204 @@ diff --git a/src/menu/menu-item-base.tsx b/src/menu/menu-item-base.tsx
  				onSelect();
  				break;
  		}
+diff --git a/src/list/list-keyboard-delegate.ts b/src/list/list-keyboard-delegate.ts
+index 42a3774044214dcf64f03547b97179d4828cb07e..f476efac35cfd3ba20676da7863cb9de8e6e2c10 100644
+--- a/src/list/list-keyboard-delegate.ts
++++ b/src/list/list-keyboard-delegate.ts
+@@ -83,10 +83,9 @@ export class ListKeyboardDelegate implements KeyboardDelegate {
+ 	}
+ 
+ 	private getItem(key: string): HTMLElement | null {
+-		return this.ref?.()?.querySelector(`[data-key="${key}"]`) ?? null;
++		return this.ref?.()?.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? null;
+ 	}
+ 
+-	// TODO: not working correctly
+ 	getKeyPageAbove(key: string) {
+ 		const menu = this.ref?.();
+ 		let item = this.getItem(key);
+@@ -100,17 +99,18 @@ export class ListKeyboardDelegate implements KeyboardDelegate {
+ 			item.offsetTop + item.offsetHeight - menu.offsetHeight,
+ 		);
+ 
+-		let keyAbove: string | undefined = key;
++		let keyAbove = key;
+ 
+-		while (keyAbove && item && item.offsetTop > pageY) {
+-			keyAbove = this.getKeyAbove(keyAbove);
+-			item = keyAbove != null ? this.getItem(keyAbove) : null;
++		while (item && item.offsetTop > pageY) {
++			const nextKey = this.getKeyAbove(keyAbove);
++			if (nextKey == null) break;
++			keyAbove = nextKey;
++			item = this.getItem(nextKey);
+ 		}
+ 
+ 		return keyAbove;
+ 	}
+ 
+-	// TODO: not working correctly
+ 	getKeyPageBelow(key: string) {
+ 		const menu = this.ref?.();
+ 		let item = this.getItem(key);
+@@ -124,11 +124,13 @@ export class ListKeyboardDelegate implements KeyboardDelegate {
+ 			item.offsetTop - item.offsetHeight + menu.offsetHeight,
+ 		);
+ 
+-		let keyBelow: string | undefined = key;
++		let keyBelow = key;
+ 
+-		while (keyBelow && item && item.offsetTop < pageY) {
+-			keyBelow = this.getKeyBelow(keyBelow);
+-			item = keyBelow != null ? this.getItem(keyBelow) : null;
++		while (item && item.offsetTop < pageY) {
++			const nextKey = this.getKeyBelow(keyBelow);
++			if (nextKey == null) break;
++			keyBelow = nextKey;
++			item = this.getItem(nextKey);
+ 		}
+ 
+ 		return keyBelow;
+diff --git a/dist/chunk/GLKC2QFF.js b/dist/chunk/GLKC2QFF.js
+index 77642d4d9d98b1cffb092d4cac13ce5228f2596c..6fdb731559e74619fcdee58c1a700430f85d60dc 100644
+--- a/dist/chunk/GLKC2QFF.js
++++ b/dist/chunk/GLKC2QFF.js
+@@ -54,9 +54,8 @@ var ListKeyboardDelegate = class {
+     }
+   }
+   getItem(key) {
+-    return this.ref?.()?.querySelector(`[data-key="${key}"]`) ?? null;
++    return this.ref?.()?.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? null;
+   }
+-  // TODO: not working correctly
+   getKeyPageAbove(key) {
+     const menu = this.ref?.();
+     let item = this.getItem(key);
+@@ -68,13 +67,14 @@ var ListKeyboardDelegate = class {
+       item.offsetTop + item.offsetHeight - menu.offsetHeight
+     );
+     let keyAbove = key;
+-    while (keyAbove && item && item.offsetTop > pageY) {
+-      keyAbove = this.getKeyAbove(keyAbove);
+-      item = keyAbove != null ? this.getItem(keyAbove) : null;
++    while (item && item.offsetTop > pageY) {
++      const nextKey = this.getKeyAbove(keyAbove);
++      if (nextKey == null) break;
++      keyAbove = nextKey;
++      item = this.getItem(nextKey);
+     }
+     return keyAbove;
+   }
+-  // TODO: not working correctly
+   getKeyPageBelow(key) {
+     const menu = this.ref?.();
+     let item = this.getItem(key);
+@@ -86,9 +86,11 @@ var ListKeyboardDelegate = class {
+       item.offsetTop - item.offsetHeight + menu.offsetHeight
+     );
+     let keyBelow = key;
+-    while (keyBelow && item && item.offsetTop < pageY) {
+-      keyBelow = this.getKeyBelow(keyBelow);
+-      item = keyBelow != null ? this.getItem(keyBelow) : null;
++    while (item && item.offsetTop < pageY) {
++      const nextKey = this.getKeyBelow(keyBelow);
++      if (nextKey == null) break;
++      keyBelow = nextKey;
++      item = this.getItem(nextKey);
+     }
+     return keyBelow;
+   }
+diff --git a/dist/chunk/N3GAC5SS.jsx b/dist/chunk/N3GAC5SS.jsx
+index 551c446ee395ec65adff6df979e3991c1d92036e..57d6624b84a048f63a4883ccf82f94f926475035 100644
+--- a/dist/chunk/N3GAC5SS.jsx
++++ b/dist/chunk/N3GAC5SS.jsx
+@@ -56,9 +56,8 @@ var ListKeyboardDelegate = class {
+     }
+   }
+   getItem(key) {
+-    return this.ref?.()?.querySelector(`[data-key="${key}"]`) ?? null;
++    return this.ref?.()?.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? null;
+   }
+-  // TODO: not working correctly
+   getKeyPageAbove(key) {
+     const menu = this.ref?.();
+     let item = this.getItem(key);
+@@ -70,13 +69,14 @@ var ListKeyboardDelegate = class {
+       item.offsetTop + item.offsetHeight - menu.offsetHeight
+     );
+     let keyAbove = key;
+-    while (keyAbove && item && item.offsetTop > pageY) {
+-      keyAbove = this.getKeyAbove(keyAbove);
+-      item = keyAbove != null ? this.getItem(keyAbove) : null;
++    while (item && item.offsetTop > pageY) {
++      const nextKey = this.getKeyAbove(keyAbove);
++      if (nextKey == null) break;
++      keyAbove = nextKey;
++      item = this.getItem(nextKey);
+     }
+     return keyAbove;
+   }
+-  // TODO: not working correctly
+   getKeyPageBelow(key) {
+     const menu = this.ref?.();
+     let item = this.getItem(key);
+@@ -88,9 +88,11 @@ var ListKeyboardDelegate = class {
+       item.offsetTop - item.offsetHeight + menu.offsetHeight
+     );
+     let keyBelow = key;
+-    while (keyBelow && item && item.offsetTop < pageY) {
+-      keyBelow = this.getKeyBelow(keyBelow);
+-      item = keyBelow != null ? this.getItem(keyBelow) : null;
++    while (item && item.offsetTop < pageY) {
++      const nextKey = this.getKeyBelow(keyBelow);
++      if (nextKey == null) break;
++      keyBelow = nextKey;
++      item = this.getItem(nextKey);
+     }
+     return keyBelow;
+   }
+diff --git a/src/combobox/combobox-base.tsx b/src/combobox/combobox-base.tsx
+index 7462289009e23eb7b14351c1a877b21f3399ae8f..09316f40bd31610ed0f706247c228115269cbaab 100644
+--- a/src/combobox/combobox-base.tsx
++++ b/src/combobox/combobox-base.tsx
+@@ -704,8 +704,8 @@ export function ComboboxBase<
+ 	const activeDescendant = createMemo(() => {
+ 		const focusedKey = listState.selectionManager().focusedKey();
+ 
+-		if (focusedKey) {
+-			return listboxRef()?.querySelector(`[data-key="${focusedKey}"]`)?.id;
++		if (focusedKey != null) {
++			return listboxRef()?.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)?.id;
+ 		}
+ 
+ 		return undefined;
+diff --git a/dist/chunk/DYCE77BF.js b/dist/chunk/DYCE77BF.js
+index a1a379fa5e90b3e48933f2b23c55c16a370b6f76..3d21c18809a5e7763f80da28066123e339ea1169 100644
+--- a/dist/chunk/DYCE77BF.js
++++ b/dist/chunk/DYCE77BF.js
+@@ -694,8 +694,8 @@ function ComboboxBase(props) {
+   };
+   const activeDescendant = createMemo(() => {
+     const focusedKey = listState.selectionManager().focusedKey();
+-    if (focusedKey) {
+-      return listboxRef()?.querySelector(`[data-key="${focusedKey}"]`)?.id;
++    if (focusedKey != null) {
++      return listboxRef()?.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)?.id;
+     }
+     return void 0;
+   });
+diff --git a/dist/chunk/E4PLEADY.jsx b/dist/chunk/E4PLEADY.jsx
+index 567b2884d742e89ddae9f7324f6b6291df6f86fc..cdfdbf6dfdff7a3474b3c5af0440a189a9532ffb 100644
+--- a/dist/chunk/E4PLEADY.jsx
++++ b/dist/chunk/E4PLEADY.jsx
+@@ -823,8 +823,8 @@ function ComboboxBase(props) {
+   };
+   const activeDescendant = createMemo(() => {
+     const focusedKey = listState.selectionManager().focusedKey();
+-    if (focusedKey) {
+-      return listboxRef()?.querySelector(`[data-key="${focusedKey}"]`)?.id;
++    if (focusedKey != null) {
++      return listboxRef()?.querySelector(`[data-key="${CSS.escape(focusedKey)}"]`)?.id;
+     }
+     return void 0;
+   });

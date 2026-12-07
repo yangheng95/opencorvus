@@ -2684,3 +2684,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-review-selection-origin：默认阅读与显式选择证据](2026-12-07-review-selection-origin/README.md)
 
 - [2026-12-07-search-result-navigation：搜索导航与来源定位证据](2026-12-07-search-result-navigation/README.md)
+
+- [2026-12-07-keyboard-page-boundaries：共享翻页键证据](2026-12-07-keyboard-page-boundaries/README.md)
