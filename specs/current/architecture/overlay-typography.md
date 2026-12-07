@@ -26,6 +26,12 @@ Hero headings are the sole 28px role and page headings are the 22px role; other
 application chrome stays between 11px and 15px at the default scale. Interactive Artifact content may own an internal type system, but the
 surrounding OpenCorvus chrome remains on this scale.
 
+Native CodeMirror readers consume the canonical `--mono` family on their native
+scroller through the shared editor theme. This covers the CodeEditor wrapper
+and both direct Merge views; a host class does not define a second editor font
+rule. Surface owners retain their existing size, line-height and layout choices,
+and search controls retain the application interface family.
+
 Surface styles may own layout, colour, spacing, and context-specific weight,
 but they consume one of the canonical size roles directly. They do not create
 local font-size or line-height aliases, derive intermediate pixel values, or

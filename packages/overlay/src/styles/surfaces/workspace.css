@@ -528,12 +528,10 @@ code .file-link:focus-visible {
   min-height: 0;
   background: var(--chat-canvas);
   color: var(--text);
-  font-family: var(--mono);
   font-size: var(--ui-font-code);
 }
 
 .file-editor-code .cm-scroller {
-  font-family: var(--mono);
   line-height: var(--ui-line-height-normal);
 }
 

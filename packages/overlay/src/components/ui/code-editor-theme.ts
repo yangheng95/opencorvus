@@ -125,6 +125,7 @@ export const overlayHighlightStyle = HighlightStyle.define([
 // specificity so CodeMirror's light/dark base colors cannot override those tokens.
 const overlayEditorTheme = EditorView.theme({
   "&": { color: "var(--text)" },
+  ".cm-scroller": { fontFamily: "var(--mono)" },
   ".cm-content": { caretColor: "var(--accent)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--accent)" },
   ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-content ::selection": {
