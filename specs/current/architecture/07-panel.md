@@ -7779,6 +7779,12 @@ dependency as plain tool-output, error, progress and diagnostic presentation.
 OSC titles and hyperlink controls are removed while visible text, Unicode and
 original line breaks remain intact. This is escape-code conversion, not terminal
 screen emulation or a change to the saved transcript or complete tool result.
+The native terminal's accessible input name identifies its read-only transcript
+and authored artifact title in the current interface language. The live view's
+public textarea updates on language changes. Native excessive-output announcements
+use xterm's public localizable strings, configured before the immutable write;
+each announcement retains the language of its event. This neither replays output
+nor rebuilds the terminal, changes focus, or stores a second transcript.
 Terminal search uses the same native SearchAddon for forward Enter/Next and
 backward Shift+Enter/Previous navigation. The component's local SearchField
 keyboard hook owns only the backward shortcut. Native result events project
@@ -7792,8 +7798,11 @@ retired reader restores that query and refreshes the native search after the
 immutable write completes. Clearing retains an explicit empty query; query
 continuity does not retain a parallel native selection or match ordinal.
 When fitting changes terminal dimensions, the same native query is refreshed
-after fit returns, once native resize selection cleanup has finished. An
-existing native selection anchors that refresh; a cleared selection starts at
+after fit returns, once native resize selection cleanup has finished.
+An unpadded inner host fills the padded reader's actual content area, so FitAddon
+uses its available width and height. The outer reader retains spacing and
+clipping; native row and column calculation remains the sole sizing owner.
+An existing native selection anchors that refresh; a cleared selection starts at
 the first match, which native search brings into view. There is no retained
 parallel selection or delayed application search. The immutable transcript's
 write completion refreshes an active query before marking the terminal ready.

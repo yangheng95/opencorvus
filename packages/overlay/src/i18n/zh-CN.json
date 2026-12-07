@@ -3385,6 +3385,8 @@
   "artifact.tree.node_properties": "{{node}} 的属性（{{count}}）",
   "artifact.tree.empty": "没有匹配的节点。",
   "artifact.terminal.search": "搜索终端",
+  "artifact.terminal.transcript": "终端记录：{{title}}",
+  "artifact.terminal.too_much_output": "输出内容过多，无法逐行播报，请手动导航到各行阅读。",
   "artifact.terminal.next_match": "下一个匹配项",
   "artifact.terminal.previous_match": "上一个匹配项",
   "artifact.terminal.no_matches": "没有匹配项",

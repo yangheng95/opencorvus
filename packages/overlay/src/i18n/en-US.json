@@ -3386,6 +3386,8 @@
   "artifact.tree.node_properties": "Properties of {{node}} ({{count}})",
   "artifact.tree.empty": "No matching nodes.",
   "artifact.terminal.search": "Search terminal",
+  "artifact.terminal.transcript": "Terminal transcript: {{title}}",
+  "artifact.terminal.too_much_output": "Too much output to announce, navigate to rows manually to read",
   "artifact.terminal.next_match": "Next match",
   "artifact.terminal.previous_match": "Previous match",
   "artifact.terminal.no_matches": "No matches",

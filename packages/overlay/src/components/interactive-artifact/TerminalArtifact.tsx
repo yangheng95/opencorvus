@@ -3,7 +3,7 @@ import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { Terminal, type IDisposable } from "@xterm/xterm"
 import stripAnsi from "strip-ansi"
 import "@xterm/xterm/css/xterm.css"
-import { Show, createSignal, onCleanup, onMount } from "solid-js"
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
@@ -39,6 +39,13 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   const query = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
   const plain = stripAnsi(props.payload.output)
+
+  const applyLocale = () => {
+    const label = t("artifact.terminal.transcript", { title: props.payload.title })
+    Terminal.strings.tooMuchOutput = t("artifact.terminal.too_much_output")
+    terminal?.textarea?.setAttribute("aria-label", label)
+  }
+  createEffect(applyLocale)
 
   const resultStatus = () => {
     const { resultIndex, resultCount } = results()
@@ -121,6 +128,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     terminal.loadAddon(search)
     searchResultsSubscription = search.onDidChangeResults((result) => setResults(result))
     terminal.open(host)
+    applyLocale()
     applyTheme()
     stopThemeObserver = observeAppliedTheme(applyTheme)
     terminal.write(props.payload.output, () => {
@@ -190,10 +198,9 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
         class="msg-artifact-terminal"
         role="log"
         aria-label={props.payload.title}
-        ref={(element) => {
-          host = element
-        }}
-      />
+      >
+        <div class="msg-artifact-terminal__viewport" ref={(element) => { host = element }} />
+      </div>
     </ArtifactFrame>
   )
 }

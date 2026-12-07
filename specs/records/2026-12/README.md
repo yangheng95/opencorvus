@@ -335,3 +335,5 @@
 - [2026-12-07 原生跳行面板语言与输入调查](2026-12-07-native-line-prompt-locale.md)
 
 - [2026-12-07 原生跳行重复入口一致性调查](2026-12-07-native-line-prompt-reentry.md)
+
+- [2026-12-07 终端阅读裁切与无障碍语言](2026-12-07-terminal-accessibility-locale.md)
