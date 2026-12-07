@@ -91,7 +91,7 @@
 
 /* ── File Link (inline code → selected IDE opener) ── */
 code .file-link {
-  color: var(--accent);
+  color: var(--accent-fg);
   text-decoration: none;
   cursor: pointer;
 }
@@ -1007,7 +1007,7 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab.oc-tab[data-selected] .oc-icon {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .right-dock-tab.oc-tab[data-selected]:hover {

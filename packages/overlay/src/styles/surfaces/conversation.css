@@ -333,7 +333,7 @@
 
 .chat-home-suggestion-icon[data-tone="accent"] {
   background: var(--accent-dim);
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .chat-home-suggestion-icon[data-tone="good"] {
@@ -435,7 +435,7 @@
   flex: 0 0 auto;
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .chat-home-onboarding__copy {
@@ -1716,7 +1716,7 @@
 .chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"] {
   --oc-button-bg: color-mix(in srgb, var(--accent) 10%, var(--surface-hover));
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
-  --oc-button-color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  --oc-button-color: var(--accent-fg);
 
   outline: none;
 }
@@ -1774,7 +1774,7 @@
   width: calc(44px * var(--ui-scale));
   height: calc(44px * var(--ui-scale));
   flex-shrink: 0;
-  color: var(--accent);
+  color: var(--accent-fg);
   opacity: var(--ui-opacity-subtle);
 }
 
@@ -1829,7 +1829,7 @@
   height: calc(38px * var(--ui-scale));
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  color: var(--accent);
+  color: var(--accent-fg);
   background: var(--surface);
 }
 
@@ -1979,7 +1979,7 @@
 .workspace-editor-select-icon {
   width: calc(20px * var(--ui-scale));
   height: calc(20px * var(--ui-scale));
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .workspace-editor-select-caret {
@@ -2015,7 +2015,7 @@
 }
 
 .workspace-editor-option[data-editor="vscode"] .workspace-editor-option-icon {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .workspace-editor-option[data-editor="pycharm"] .workspace-editor-option-icon {
@@ -2757,7 +2757,7 @@
 
 .task-dir-node[data-current="true"] {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .task-dir-step {
@@ -2773,7 +2773,7 @@
 .task-dir-step:hover,
 .task-dir-step:focus-visible {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .task-dir-step:focus-visible {
@@ -3408,7 +3408,7 @@
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  color: var(--accent);
+  color: var(--accent-fg);
   font-family: var(--mono);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
@@ -3481,7 +3481,7 @@
 .project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled) {
   --oc-button-bg: color-mix(in srgb, var(--accent) 8%, var(--surface));
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  --oc-button-color: var(--accent);
+  --oc-button-color: var(--accent-fg);
 }
 
 .project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled):hover {

@@ -578,7 +578,7 @@
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: var(--oc-radius-large);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   box-shadow: var(--shadow);
 }
 

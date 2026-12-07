@@ -140,7 +140,7 @@
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
   border-radius: var(--oc-radius-soft);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;

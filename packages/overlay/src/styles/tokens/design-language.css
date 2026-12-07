@@ -296,6 +296,12 @@ body {
    * background. */
   --hover-wash: color-mix(in srgb, var(--text-strong) 5.5%, transparent);
   --selected-wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  /* Accessible foreground accent for text, icons, and links across all themes.
+   * Raw --accent is calibrated for solid button fills (e.g. VS Code Dark #007acc
+   * with white text), which falls below WCAG AA (~3.4:1) as foreground text/icon
+   * color on dark surfaces. Blending 68% --accent with --text-strong keeps dark
+   * themes >= 6.4:1 while retaining rich deep accent contrast on light themes. */
+  --accent-fg: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 6%, transparent);
   --ui-list-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);
   --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 16%, transparent);

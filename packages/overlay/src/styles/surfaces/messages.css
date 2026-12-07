@@ -166,6 +166,12 @@
   gap: var(--ui-gap-sm);
   align-items: center;
 }
+.msg-tool-payload__toolbar > .oc-button[data-size="icon"] {
+  --oc-button-height: var(--oc-density-chip-height);
+  width: var(--oc-density-chip-height);
+  min-width: var(--oc-density-chip-height);
+  border-radius: var(--oc-radius-soft);
+}
 .msg-tool-payload__toolbar > .msg-tool-payload__label {
   flex: 1;
   min-width: 0;
@@ -560,7 +566,7 @@
   text-transform: uppercase;
 }
 .msg-todo-card__stat[data-status="in_progress"] {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   background: var(--accent-dim);
   border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }
@@ -635,7 +641,7 @@
   text-decoration-color: var(--subtle-4);
 }
 .msg-todo-item[data-status="in_progress"] .msg-todo-icon {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .msg-todo-item[data-status="in_progress"] .msg-todo-content {
   color: var(--text);
@@ -1255,7 +1261,7 @@
   align-self: flex-start;
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   text-decoration: none;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
@@ -2841,7 +2847,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-notebook__prompt {
   padding: var(--ui-gap-lg) var(--ui-gap-md);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   text-align: right;
@@ -3557,7 +3563,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-icon {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .msg-transcript-disclosure__marker {

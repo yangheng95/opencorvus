@@ -82,7 +82,7 @@
 }
 
 .task-scope-panel__badge[data-tone="accent"] {
-  color: var(--accent);
+  color: var(--accent-fg);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
@@ -1058,7 +1058,7 @@
   padding: 0 var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-flat);
@@ -1254,7 +1254,7 @@
   font-weight: var(--ui-font-weight-strong);
   border-radius: 50%;
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-variant-numeric: tabular-nums;
   line-height: var(--ui-line-height-flat);
 }
@@ -1434,7 +1434,7 @@
   font-family: var(--mono);
   font-size: inherit;
   font-weight: var(--ui-font-weight-strong);
-  color: var(--accent);
+  color: var(--accent-fg);
   line-height: inherit;
   white-space: nowrap;
 }
@@ -1477,7 +1477,7 @@
 
 .req-type--explicit {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .req-type--inferred {
@@ -1898,7 +1898,7 @@
 .arch-count {
   font-size: var(--ui-font-emphasis);
   font-weight: var(--ui-font-weight-strong);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .arch-count-label {
@@ -2005,7 +2005,7 @@
 }
 .verdict-pill[data-verdict="inflight"] {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  color: var(--accent-fg);
   box-shadow: 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 35%, transparent) inset;
 }
 .verdict-pill[data-verdict="empty"] {
@@ -2050,7 +2050,7 @@
 }
 
 .session-msg[data-role="assistant"] .session-msg-role {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .session-msg-text {
@@ -2314,7 +2314,7 @@
   height: calc(44px * var(--ui-scale));
   margin-bottom: var(--ui-gap-xs);
   border-radius: var(--oc-radius-large);
-  color: var(--accent);
+  color: var(--accent-fg);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
   box-shadow: var(--shadow-canvas);

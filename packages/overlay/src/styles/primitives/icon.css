@@ -54,7 +54,7 @@
 }
 
 .oc-status-indicator:is([data-status="active"], [data-status="running"]) {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .oc-status-indicator[data-status="completed"] {
@@ -70,7 +70,7 @@
 }
 
 .oc-status-indicator:is([data-status="active"], [data-status="running"])[data-appearance="dot"] {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .oc-status-indicator:is([data-status="queued"], [data-status="active"], [data-status="running"], [data-status="failed"], [data-status="error"])[data-appearance="dot"]

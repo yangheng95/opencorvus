@@ -151,7 +151,7 @@
 }
 
 .automation-list-item[data-status="active"] > .oc-icon {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .automation-list-item__copy {
@@ -261,7 +261,7 @@
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
   margin: 0 auto;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .automation-suggestion > span {
@@ -518,7 +518,7 @@
   height: auto;
   min-width: 0;
   justify-content: flex-start;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .automation-run-row__session-label {
@@ -798,7 +798,7 @@
   display: grid;
   min-height: calc(18px * var(--ui-scale));
   place-items: center;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .automation-form .oc-select,
@@ -895,7 +895,7 @@
 .automations-welcome > .oc-icon {
   width: var(--oc-icon-size-display);
   height: var(--oc-icon-size-display);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .automations-muted {

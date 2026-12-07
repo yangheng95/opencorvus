@@ -316,7 +316,7 @@
   align-items: center;
   flex: 0 0 auto;
   gap: var(--ui-gap-xs);
-  color: var(--accent);
+  color: var(--accent-fg);
   text-decoration: none;
 }
 

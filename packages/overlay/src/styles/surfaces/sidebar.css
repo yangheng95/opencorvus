@@ -137,7 +137,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .sidebar-codex-action[data-active="true"] svg {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .sidebar-codex-action.oc-button:hover,
@@ -250,7 +250,7 @@ body .sidebar-header.oc-surface-header {
   justify-content: center;
   border-radius: var(--oc-radius-xs);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .chat-version-avatar .brand-logo {
@@ -570,7 +570,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .oc-button[data-ui="task-row-children-toggle"][data-has-active="true"] {
-  --oc-button-color: var(--accent);
+  --oc-button-color: var(--accent-fg);
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
@@ -854,7 +854,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .project-group-menu-item[data-pinned="true"] > svg {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .project-group-icon {

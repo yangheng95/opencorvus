@@ -21,7 +21,7 @@
 
 .file-changes-view__heading-icon {
   flex: none;
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .changes-summary {
@@ -556,7 +556,7 @@
 }
 
 .change-status[data-status="modified"] {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   background: var(--accent-dim);
   border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }

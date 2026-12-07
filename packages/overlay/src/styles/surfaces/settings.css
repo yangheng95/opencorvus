@@ -485,7 +485,7 @@ button.s-row:focus-visible {
 }
 
 .mission-skill-filter[data-selected="true"] {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
@@ -531,7 +531,7 @@ button.mission-skill-item:focus-visible {
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .mission-skill-item .s-row-desc {
@@ -1268,7 +1268,7 @@ button.mission-skill-item:focus-visible {
   border-radius: var(--oc-radius-soft);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
 }
@@ -1360,7 +1360,7 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .skill-drop-zone__copy {
@@ -1503,7 +1503,7 @@ button.mission-skill-item:focus-visible {
 }
 
 .log-level-info {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .log-level-warn {
@@ -2566,7 +2566,7 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-large);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   box-shadow: var(--shadow-canvas);
 }
 
@@ -2601,7 +2601,7 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-pill);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-normal);
@@ -2655,7 +2655,7 @@ button.release-notes-row:focus-visible {
 .expert-squad-market-filter.oc-button[data-selected="true"] {
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .expert-squad-market-empty {
@@ -2716,7 +2716,7 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-soft);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
 }
@@ -2823,7 +2823,7 @@ button.release-notes-row:focus-visible {
 .expert-squad-filter-chip.oc-button[data-selected="true"] {
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .expert-squad-list {
@@ -3019,7 +3019,7 @@ button.release-notes-row:focus-visible {
 .expert-squad-detail-tablist > [role="tab"][aria-selected="true"] {
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
   font-weight: var(--ui-font-weight-strong);
 }
 
@@ -4157,7 +4157,7 @@ button.release-notes-row:focus-visible {
 .provider-row-mark[data-tone="warn"] {
   border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 .provider-row-mark[data-tone="bad"] {
   border-color: color-mix(in srgb, var(--bad) 28%, var(--border));
@@ -4256,7 +4256,7 @@ button.release-notes-row:focus-visible {
 }
 .provider-model-overflow {
   margin-left: var(--ui-gap-xs);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-family: var(--font);
   white-space: nowrap;
 }
@@ -4430,7 +4430,7 @@ button.release-notes-row:focus-visible {
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .archive-row-title__text {
@@ -4552,7 +4552,7 @@ button.release-notes-row:focus-visible {
 }
 
 .log-source[data-source="overlay"] {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .log-source[data-source="pipeline"] {

@@ -270,7 +270,7 @@
 
 .cmdk-item[data-highlighted] .cmdk-item-icon,
 .cmdk-item[data-selected] .cmdk-item-icon {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .cmdk-item[data-group-start][data-highlighted],

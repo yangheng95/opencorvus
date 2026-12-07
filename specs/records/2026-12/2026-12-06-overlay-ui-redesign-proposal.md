@@ -1898,6 +1898,33 @@
 2. **P1 —— 专家团包安装、配置表单与演进历史实屏走查**：在多主题与中文环境下验收真实专家团包配置与版本记录。
 3. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生壳中核验原生窗口控制与通知衔接。
 
+---
+
+## 六十三、Phase 57 单一前景强调色 Token `--accent-fg` 全仓收口、`ToolPayload` 工具栏对齐与端到端实屏验收记录
+
+### 63.1 根因分析与单一事实源收敛
+
+1. **前景强调色重复散落与 47 处暗色对比度遗漏**：
+   - 各主题 `--accent` 按实心按钮底色标定（如 `vscode-dark` 的 `#007acc` 搭配白字达 `4.51:1`），直接用于深色表面上的前景文字/图标时对比度仅约 `3.4:1`（低于 WCAG AA `4.5:1`）。前期已在 35 处重复手写 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`，而全仓仍残留 47 处原始 `color: var(--accent)` 前景规则（覆盖左侧栏激活图标、工作账本选中行图标、定时任务建议卡图标、下拉选中勾标、持续目标、右侧检查器、内联文件链接与日志级别等）。
+   - 在 [design-language.css](file:///d:/myhexin-local/opencorvus/packages/overlay/src/styles/tokens/design-language.css) 新增唯一规范前景强调色 Token `--accent-fg: color-mix(in srgb, var(--accent) 68%, var(--text-strong))`，将 35 处重复混色与 47 处原始前景声明共 **82 条规则**跨 23 份样式表一次性收口到 `var(--accent-fg)`，实现全仓前景强调色零重复、全 7 主题一致达标（实测 `vscode-dark` 提升至 `rgb(76, 159, 215)` / ~`6.7:1`，`dark` 为 `rgb(142, 167, 254)`，`light` 保持深钴蓝 `rgb(35, 56, 153)`）。
+2. **`ToolPayload` 载荷工具栏图标按钮形体对齐**（`surfaces/messages.css`）：
+   - 全仓排查 `variant="outline" size="icon"` 行内组合时，发现 `.msg-tool-payload__toolbar` 内复制图标按钮因继承 `size="icon"` 的 `28×28px` 与 `999px` 圆形，与相邻 `26px` 高、`8px` 圆角的 `Raw / Expand`（`原始内容 / 展开全文`）按钮错位；补充 `.msg-tool-payload__toolbar > .oc-button[data-size="icon"]` 统一为 `26×26px` 与 `--oc-radius-soft`（`8px`）方圆轮廓。
+
+### 63.2 编译、单测与真实端到端（E2E）验收结果
+
+- **静态门禁、编译与单测**：一次全量通过——`check:css-tokens`（11,046 条引用、278 个全局 Token 无环、60 份应用样式表零违规）、`check:i18n`（2 语言、3,632 个顶层 key 对齐）、`packages/overlay` 生产编译（`main-CR7-2ayU.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约单测、全仓 8 包 `turbo run typecheck`、`check:architecture-index` 与 `docs:check` 全部通过。
+- **真实端到端交互与实屏视觉核验（最新产物 `main-CR7-2ayU.js`，0 页面错误）**：
+  - 在隔离服务 `http://127.0.0.1:14949/ui/` 确认命中 `main-CR7-2ayU.js`，覆盖 `vscode-dark (en-US)`、`dark (en-US)`、`light (en-US)` 与 `vscode-dark (zh-CN)` 4 组完整场景：
+    1. **多步任务 → 子代理会话 → 多来源展开 → `Source excerpt` 弹窗 → `Read current file / 阅读当前文件` 联动打开实时文件工作台**：中英文均成功加载 `src/slug.ts` 快照并在右侧 `File / 文件` 面板打开真实源码。
+    2. **展开工具载荷 `ToolPayload` 工具栏几何实测**：英文（`Raw` / `Expand` / `Copy`）与中文（`原始内容` / `展开全文` / `复制`）三按钮均严格对齐 `h: 26px`、`border-radius: 8px`。
+    3. **`Continuous goal` 弹窗与 `Scheduled tasks / 定时任务` 建议卡交互**：点击建议卡成功进入预填 4 项输入框的定时任务表单；侧栏激活图标、工作账本选中图标与定时任务 3 张建议卡图标在 `vscode-dark` 与 `dark` 下均明亮清晰；隔离服务已关闭。
+
+### 63.3 下一步优化建议
+
+1. **P1 —— 专家团市场安装、配置表单与演进历史（`Evolution`）端到端实屏走查**：在真实测试专家团包安装态下验证配置表单与修订历史的多主题和中文排版。
+2. **P1 —— 多文件 Git 变更差异（`Review`）与行内暂存/撤销交互端到端走查**：在多文件修改仓库中验证差异视图、搜索与文件树交互。
+3. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生壳中核验原生窗口控制与系统通知衔接。
+
 
 
 

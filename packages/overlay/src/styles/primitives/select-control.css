@@ -145,7 +145,7 @@
 
 .oc-select-indicator {
   display: inline-flex;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .oc-combobox-control {

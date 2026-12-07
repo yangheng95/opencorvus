@@ -106,7 +106,7 @@
 }
 
 .native-menu-item__check {
-  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
+  color: var(--accent-fg);
 }
 
 .native-menu-group[data-layout="toolbar"] {

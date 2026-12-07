@@ -235,7 +235,7 @@
 }
 
 .work-row[data-active="true"] .work-row-kind-mark {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .work-row-main {

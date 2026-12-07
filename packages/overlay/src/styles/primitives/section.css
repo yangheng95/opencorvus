@@ -141,7 +141,7 @@
 }
 
 .oc-section__badge[data-tone="accent"] {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .oc-section__badge[data-tone="accent"]::before {

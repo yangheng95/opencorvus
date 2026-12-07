@@ -166,7 +166,7 @@ body {
   border-radius: var(--oc-radius-large);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
-  color: var(--accent);
+  color: var(--accent-fg);
   box-shadow: var(--shadow-canvas);
 }
 
@@ -990,7 +990,7 @@ body {
 
 .oc-select-option[data-expert-squad-action="install-more"] {
   border-top: var(--oc-border-width) solid var(--divider-soft);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .mission-create-form__option small {

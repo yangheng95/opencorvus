@@ -741,14 +741,14 @@ body {
 
 .card__control-actions .oc-button[data-ui="card-overflow-menu-trigger"]:hover,
 .card__control-actions .oc-button[data-ui="card-overflow-menu-trigger"][aria-expanded="true"] {
-  --oc-button-color: var(--accent);
+  --oc-button-color: var(--accent-fg);
   --oc-button-bg: var(--surface-hover);
 
   opacity: var(--ui-opacity-full);
 }
 
 .card__meta-actions .oc-button[data-ui="card-metadata-summary"]:hover {
-  --oc-button-color: var(--accent);
+  --oc-button-color: var(--accent-fg);
   --oc-button-bg: transparent;
 
   opacity: var(--ui-opacity-full);
@@ -1037,7 +1037,7 @@ body {
 }
 
 .card-metadata-tooltip__row[data-kind="model"] dd {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 /* Tool start time and running-or-finished duration share the trailing timing
@@ -1841,7 +1841,7 @@ body {
   font-size: var(--ui-font-caption);
 }
 .trace-event[data-kind="llm_request"] .trace-event-kind {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .trace-event[data-kind="agent_report"] .trace-event-kind,
 .trace-event[data-kind="agent_report_retry_final"] .trace-event-kind,
@@ -1853,7 +1853,7 @@ body {
   color: var(--bad);
 }
 .trace-event[data-kind="helper_llm_call"] .trace-event-kind {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .trace-event-chevron {
   color: var(--text-muted);
