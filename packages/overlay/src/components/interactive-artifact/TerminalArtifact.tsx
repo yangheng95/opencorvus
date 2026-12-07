@@ -6,13 +6,22 @@ import "@xterm/xterm/css/xterm.css"
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme } from "../../services/theme"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { artifactTerminalPosition, setArtifactTerminalPosition, type TerminalReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
 
 type TerminalPayload = Extract<InteractiveArtifactPayload, { renderer: "terminal@1" }>
+
+function readingPosition(terminal: Terminal): TerminalReadingPosition {
+  const buffer = terminal.buffer.active
+  let line = buffer.viewportY
+  // Reflow may remove a continuation; its logical line's first row survives.
+  while (line > 0 && buffer.getLine(line)?.isWrapped) line--
+  return { columns: terminal.cols, rows: terminal.rows, line, following: buffer.viewportY === buffer.baseY }
+}
 
 function opaqueHexColor(host: HTMLElement, value: string, fallback: string): string {
   const canvas = document.createElement("canvas")
@@ -29,6 +38,9 @@ function opaqueHexColor(host: HTMLElement, value: string, fallback: string): str
 }
 
 export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: string }) {
+  const owner = { id: props.stateKey, authority: captureApiAuthority() }
+  const initialPosition = artifactTerminalPosition(owner.id, owner.authority)
+  let transcriptWritten = false
   let host: HTMLDivElement | undefined
   let terminal: Terminal | undefined
   let fit: FitAddon | undefined
@@ -91,10 +103,24 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   }
 
   const fitTerminal = () => {
-    if (!terminal || !fit) return
+    if (!terminal || !fit || !transcriptWritten) return false
     const { cols, rows } = terminal
-    fit.fit()
-    if (terminal.cols !== cols || terminal.rows !== rows) refreshSearch()
+    const position = readingPosition(terminal)
+    const buffer = terminal.buffer.active
+    const marker = !query() && !position.following
+      ? terminal.registerMarker(position.line - buffer.baseY - buffer.cursorY)
+      : undefined
+    try {
+      fit.fit()
+      const resized = terminal.cols !== cols || terminal.rows !== rows
+      if (resized) {
+        if (marker && !marker.isDisposed) terminal.scrollToLine(marker.line)
+        refreshSearch()
+      }
+      return resized
+    } finally {
+      marker?.dispose()
+    }
   }
 
   const applyTheme = () => {
@@ -113,8 +139,8 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     if (!host) return
     terminal = new Terminal({
       allowProposedApi: true,
-      cols: props.payload.columns,
-      rows: props.payload.rows,
+      cols: initialPosition?.columns ?? props.payload.columns,
+      rows: initialPosition?.rows ?? props.payload.rows,
       disableStdin: true,
       convertEol: true,
       cursorBlink: false,
@@ -133,10 +159,14 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     stopThemeObserver = observeAppliedTheme(applyTheme)
     terminal.write(props.payload.output, () => {
       if (!terminal || !host) return
-      refreshSearch()
+      transcriptWritten = true
+      if (initialPosition && !query()) {
+        if (initialPosition.following) terminal.scrollToBottom()
+        else terminal.scrollToLine(initialPosition.line)
+      }
+      if (!fitTerminal()) refreshSearch()
       host.dataset.ready = "true"
     })
-    fitTerminal()
     resizeObserver = new ResizeObserver(fitTerminal)
     resizeObserver.observe(host)
   })
@@ -145,6 +175,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSubscription?.dispose()
+    if (terminal && transcriptWritten) setArtifactTerminalPosition(owner.id, readingPosition(terminal), owner.authority)
     terminal?.dispose()
     terminal = undefined
     search = undefined

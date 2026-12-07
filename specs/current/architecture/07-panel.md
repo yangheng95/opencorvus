@@ -7850,6 +7850,22 @@ other readers, keyed by the real Session and artifact identity. Returning to a
 retired reader restores that query and refreshes the native search after the
 immutable write completes. Clearing retains an explicit empty query; query
 continuity does not retain a parallel native selection or match ordinal.
+An empty-query reader also retires its native columns, rows, logical-line start
+and bottom-following intent in the same authority/canonical-reader memory store,
+bounded to 200 retired transcripts. The next instance replays at those native
+dimensions, restores its row or bottom after write completion, then fits the
+current host. A temporary native marker on the logical line's first row follows
+reflow during fitting and is disposed immediately. The mounted buffer remains
+the sole live viewport owner; retired state contains no transcript copy or live
+scroll mirror. Active search keeps its existing navigation priority. Restoration
+retains logical-line context, not a continuation's exact pixel offset, selection,
+match ordinal, trimmed history or persistence across application reloads.
+The pinned xterm 6.0.0 dependency patch invalidates its remembered scrollbar
+position on native resize and runs its existing viewport synchronization before
+applying programmatic relative scrolling. Buffer resize and immediate public
+scrollToLine therefore share one native coordinate system, including before the
+queued render sync. The source and both shipped browser distributions use that
+same fix through the repository's patched-dependency declaration.
 When fitting changes terminal dimensions, the same native query is refreshed
 after fit returns, once native resize selection cleanup has finished.
 An unpadded inner host fills the padded reader's actual content area, so FitAddon

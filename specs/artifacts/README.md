@@ -2698,3 +2698,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-network-edge-label-reading：关系标签阅读证据](2026-12-07-network-edge-label-reading/README.md)
 
 - [2026-12-07-timeline-original-identities：时间线原始身份证据](2026-12-07-timeline-original-identities/README.md)
+
+- [2026-12-07-terminal-reading-return：终端长日志阅读返回证据](2026-12-07-terminal-reading-return/README.md)

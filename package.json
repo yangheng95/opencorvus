@@ -220,6 +220,7 @@
     "reveal.js@6.0.1": "patches/reveal.js@6.0.1.patch",
     "vis-timeline@8.5.4": "patches/vis-timeline@8.5.4.patch",
     "@google/model-viewer@4.3.1": "patches/@google%2Fmodel-viewer@4.3.1.patch",
-    "vega-lite@6.4.3": "patches/vega-lite@6.4.3.patch"
+    "vega-lite@6.4.3": "patches/vega-lite@6.4.3.patch",
+    "@xterm/xterm@6.0.0": "patches/@xterm%2Fxterm@6.0.0.patch"
   }
 }

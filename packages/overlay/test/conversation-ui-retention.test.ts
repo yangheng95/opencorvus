@@ -53,6 +53,12 @@ const owners = [
     record: () => ui.conversationUiStore.artifactTimelinePositions,
   },
   {
+    name: "terminal", bound: 200, scoped: true,
+    write: (id: string, n: number) => ui.setArtifactTerminalPosition(id, { columns: 120, rows: 24, line: n, following: n === 999 }, authority),
+    read: (id: string) => ui.artifactTerminalPosition(id, authority),
+    record: () => ui.conversationUiStore.artifactTerminalPositions,
+  },
+  {
     name: "candlestick", bound: 200, scoped: true,
     write: (id: string, n: number) => ui.setArtifactCandlestickPosition(id, { from: n - 0.25, to: n + 48.75 }, authority),
     read: (id: string) => ui.artifactCandlestickPosition(id, authority),
@@ -136,6 +142,31 @@ test("retired timeline windows and selections retain their complete canonical re
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 801 })).toEqual(first)
   expect(ui.artifactTimelinePosition("timeline-canonical-two", { revision: 801 })).toEqual(second)
   expect(ui.artifactTimelinePosition("timeline-canonical-one", { revision: 802 })).toEqual(other)
+})
+
+test("retired transcripts retain native geometry, logical row and bottom intent by reader and authority", () => {
+  const id = JSON.stringify(["artifact-reader", "interactive", "session-log", "publication-one"])
+  const otherID = JSON.stringify(["artifact-reader", "interactive", "session-log", "publication-two"])
+  const first = { columns: 136, rows: 28, line: 74, following: false }
+  const second = { columns: 88, rows: 20, line: 168, following: true }
+  const other = { columns: 120, rows: 25, line: 12, following: false }
+  ui.setArtifactTerminalPosition(id, first, { revision: 1101 })
+  ui.setArtifactTerminalPosition(otherID, second, { revision: 1101 })
+  ui.setArtifactTerminalPosition(id, other, { revision: 1102 })
+  ui.loadConversationUiStateForSource({ kind: "session", id: "another-log-conversation" }, { revision: 1101 })
+  ui.clearConversationUiState()
+  expect([
+    ui.artifactTerminalPosition(id, { revision: 1101 }),
+    ui.artifactTerminalPosition(otherID, { revision: 1101 }),
+    ui.artifactTerminalPosition(id, { revision: 1102 }),
+  ]).toEqual([first, second, other])
+  const updated = { columns: 96, rows: 32, line: 176, following: true }
+  ui.setArtifactTerminalPosition(id, updated, { revision: 1101 })
+  expect([
+    ui.artifactTerminalPosition(id, { revision: 1101 }),
+    ui.artifactTerminalPosition(otherID, { revision: 1101 }),
+    ui.artifactTerminalPosition(id, { revision: 1102 }),
+  ]).toEqual([updated, second, other])
 })
 
 test("PDF views retain page, zoom intent and rotation by canonical publication and API authority across conversation selection", () => {

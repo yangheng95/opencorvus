@@ -33,6 +33,7 @@ export type TimelineReadingPosition = {
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type NotebookReadingPosition = { left: number; top: number }
+export type TerminalReadingPosition = { columns: number; rows: number; line: number; following: boolean }
 export type DiffReadingPosition = {
   original: Pick<CodeEditorReadingPosition, "selection" | "scroll">
   modified: Pick<CodeEditorReadingPosition, "selection" | "scroll">
@@ -99,6 +100,7 @@ const [store, setStore] = createStore({
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
   artifactDiagramPositions: {} as Record<string, DiagramReadingPosition>,
   artifactNotebookPositions: {} as Record<string, NotebookReadingPosition>,
+  artifactTerminalPositions: {} as Record<string, TerminalReadingPosition>,
   artifactDiffPositions: {} as Record<string, DiffReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
@@ -244,6 +246,16 @@ export function artifactNotebookPosition(id: string, authority: ApiAuthority): N
 export function setArtifactNotebookPosition(id: string, position: NotebookReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactNotebookPositions", remember(key, position))
+}
+
+/** Retired transcripts retain native geometry and a logical-line reading anchor. */
+export function artifactTerminalPosition(id: string, authority: ApiAuthority): TerminalReadingPosition | undefined {
+  return store.artifactTerminalPositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactTerminalPosition(id: string, position: TerminalReadingPosition, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactTerminalPositions", remember(key, position))
 }
 
 /** The latest explicit PDF navigation seeds the next canonical artifact reader. */

@@ -361,3 +361,5 @@
 - [关系图关系标签阅读](2026-12-07-network-edge-label-reading.md)
 
 - [时间线原始条目与分组身份](2026-12-07-timeline-original-identities.md)
+
+- [终端长日志阅读返回与真实装箱核验](2026-12-07-terminal-reading-return.md)
