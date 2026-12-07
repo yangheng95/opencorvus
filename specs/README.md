@@ -5683,3 +5683,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [2026-12-07 原生跳行重复入口一致性调查](records/2026-12/2026-12-07-native-line-prompt-reentry.md)
 
 - [2026-12-07 终端阅读裁切与无障碍语言](records/2026-12/2026-12-07-terminal-accessibility-locale.md)
+
+- [2026-12-07 同名文件阅读身份与草稿保护](records/2026-12/2026-12-07-same-name-file-workflow.md)

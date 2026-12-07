@@ -2674,3 +2674,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-native-line-prompt-reentry：原生跳行重复入口证据](2026-12-07-native-line-prompt-reentry/README.md)
 
 - [2026-12-07-terminal-accessibility-locale：终端完整阅读与语言证据](2026-12-07-terminal-accessibility-locale/README.md)
+
+- [2026-12-07-same-name-file-workflow：同名文件阅读身份与真实任务证据](2026-12-07-same-name-file-workflow/README.md)

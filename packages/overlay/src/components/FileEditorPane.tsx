@@ -302,6 +302,11 @@ export function FileEditorPane(props: {
   const fileLocation = createMemo(() => pathWithForwardSeparators(
     path(), target()?.directory || "",
   ))
+  const fileIdentityLabel = createMemo(() => {
+    const title = fileTitleLabel()
+    const location = filePathLabel(target()?.sourceAbsolutePath || fileLocation())
+    return title === location ? title : `${title} · ${location}`
+  })
   const textContent = createMemo(() => canEdit(content()))
   const markdownFile = () => textContent() && extToLang(path()) === "markdown"
   const previewVisible = () => markdownFile() && textView() === "preview"
@@ -1198,8 +1203,8 @@ export function FileEditorPane(props: {
               disabled={!resourceReady() || fileEditorReserved()}
               aria-disabled={isBusy() || fileEditorReserved() || undefined}
               onClick={() => void closeCurrentFile()}
-              title={t("file_editor.close", { path: fileTitleLabel() })}
-              aria-label={t("file_editor.close", { path: fileTitleLabel() })}
+              title={t("file_editor.close", { path: fileIdentityLabel() })}
+              aria-label={t("file_editor.close", { path: fileIdentityLabel() })}
             >
               <Icon name="close" />
             </Button>
@@ -1240,7 +1245,7 @@ export function FileEditorPane(props: {
           </div>
         </Show>
         <Show when={previewVisible() && markdownOutlineOpen() && markdownNavigation()}>
-          {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileTitleLabel()} navigation={navigation()}
+          {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileIdentityLabel()} navigation={navigation()}
             onClose={() => {
               setMarkdownOutlineOpen(false)
               markdownOutlineTrigger?.focus({ preventScroll: true })
@@ -1364,7 +1369,7 @@ export function FileEditorPane(props: {
                     lineRange={target()?.range}
                     revealRevision={fileEditorRevealRevision()}
                     revealFocusOrigin={revealFocusOrigin()}
-                    ariaLabel={fileTitleLabel()}
+                    ariaLabel={fileIdentityLabel()}
                     onValueChange={updateDraft}
                     onNavigationReady={setEditorNavigation}
                     onGoToLineShortcut={() => runTextNavigation("goToLine")}
@@ -1380,7 +1385,7 @@ export function FileEditorPane(props: {
                       ref={setMarkdownPreview}
                       class="file-editor-markdown-preview md-content"
                       tabIndex={0}
-                      aria-label={`${fileTitleLabel()} · ${t("file_editor.view_preview")}`}
+                      aria-label={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
                     >
                       <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
                         onNavigationReady={setMarkdownNavigation} />

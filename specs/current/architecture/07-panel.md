@@ -288,6 +288,14 @@ deleted separators. External values use canonical Text equality before any
 document replacement; format-only updates keep the text and cursor intact.
 File drafts, artifact edits and exact-byte file revision/write contracts share
 this one serialization boundary; no second raw-text draft or undo stack exists.
+File Editor keeps its compact visible filename while its text reader, Markdown
+preview and outline, and close action share a name derived from that filename
+and the complete project-relative path (absolute location for source files).
+The filename stays first, including an original attachment display name. The
+existing file-path label representation preserves significant whitespace and
+control characters. Identical title and location appear once. Target changes
+update the existing reader's accessible name through its current configuration;
+this presentation does not change file identity, navigation or draft ownership.
 The shared editor theme also styles the original CodeMirror search-panel close
 button with the existing icon-control size, reserved end space and keyboard
 focus treatment. CodeMirror retains the query, localized panel and close/focus
