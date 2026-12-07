@@ -2692,3 +2692,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-image-export-media：图片媒体声明与导出证据](2026-12-07-image-export-media/README.md)
 
 - [2026-12-07-tree-multi-term-search：树形档案查找证据](2026-12-07-tree-multi-term-search/README.md)
+
+- [2026-12-07-network-node-field-search：关系图节点查找证据](2026-12-07-network-node-field-search/README.md)

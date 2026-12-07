@@ -1,7 +1,7 @@
 import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../../services/api"
-import { artifactNetworkElements, type ArtifactNetworkPayload } from "../../services/artifact-network"
+import { artifactNetworkElements, artifactNetworkMatchingIDs, type ArtifactNetworkPayload } from "../../services/artifact-network"
 import { normalizeSearchText } from "../../services/text-search"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactNetworkPosition, conversationArtifactDisplayState, setArtifactNetworkPosition, setConversationArtifactDisplayState } from "../../store/conversation-ui"
@@ -35,9 +35,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     edges: new Intl.NumberFormat(localeTag()).format(selectedEdges().length),
   })
   const query = createMemo(() => normalizeSearchText(filter()))
-  const matchingIDs = createMemo(() => new Set(
-    props.payload.nodes.filter((node) => normalizeSearchText(node.label).includes(query())).map((node) => node.id),
-  ))
+  const matchingIDs = createMemo(() => artifactNetworkMatchingIDs(props.payload, query()))
   const searchContext = () => {
     const matches = graph?.nodes().filter((node) => matchingIDs().has(node.data("originalID")))
     return matches?.union(matches.connectedEdges()).union(matches.neighborhood("node"))

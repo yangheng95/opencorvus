@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import cytoscape from "cytoscape"
-import { artifactNetworkElements, type ArtifactNetworkPayload } from "../src/services/artifact-network"
+import { artifactNetworkElements, artifactNetworkMatchingIDs, type ArtifactNetworkPayload } from "../src/services/artifact-network"
 import { artifactExports } from "../src/services/artifact-export"
 
 function published(): ArtifactNetworkPayload {
@@ -13,6 +13,45 @@ function published(): ArtifactNetworkPayload {
     edges: [{ id: "all-east", source: "all", target: "east", directed: true }],
   }
 }
+
+const searchable: ArtifactNetworkPayload = {
+  ...published(),
+  nodes: [
+    { id: "supplier-a", label: "北仓供应商", group: "华东", metadata: { 登记号: "SYN-EA-001", 验收状态: "已验收", 可用: true, 额度: 0, 备注: "" } },
+    { id: "supplier-b", label: "北仓供应商", group: "华北", metadata: { 登记号: "SYN-NB-004", 验收状态: "待复核", 可用: false, 额度: 12.3, 备注: null } },
+    { id: "sensor", label: "检验点 ος", group: "量程 10 µm", metadata: { "ſerial": "SYN-SENSOR-07" } },
+  ],
+  edges: [{ id: "supplier-a", source: "supplier-a", target: "supplier-b", directed: true }],
+}
+
+test.each([
+  ["SYN-NB-004", ["supplier-b"]],
+  ["supplier-a", ["supplier-a"]],
+  ["华北 false", ["supplier-b"]],
+  ["北仓 已验收", ["supplier-a"]],
+  [" 北仓\t待复核 ", ["supplier-b"]],
+  ["北仓　待复核", ["supplier-b"]],
+  ['备注 "" true', ["supplier-a"]],
+  ["备注 null 12.3", ["supplier-b"]],
+  ["检验点 ΟΣ", ["sensor"]],
+  ["量程 μm serial", ["sensor"]],
+])("query %s returns the matching original node identity", (query, ids) => {
+  expect([...artifactNetworkMatchingIDs(searchable, query as string)]).toEqual(ids)
+})
+
+test("shared labels and blank queries retain distinct original identities in authored order", () => {
+  expect([...artifactNetworkMatchingIDs(searchable, "北仓")]).toEqual(["supplier-a", "supplier-b"])
+  expect([...artifactNetworkMatchingIDs(searchable, "\t　")]).toEqual(["supplier-a", "supplier-b", "sensor"])
+})
+
+test("matching reads canonical published metadata alongside independent mutable graph data", () => {
+  const graph = artifactNetworkElements(searchable)
+  graph[0]!.data.metadata.登记号 = "drawing-only"
+  expect([...artifactNetworkMatchingIDs(searchable, "SYN-EA-001 true")]).toEqual(["supplier-a"])
+  const file = artifactExports(searchable)[0]!
+  if (!("text" in file)) throw new Error("Network export must provide JSON text")
+  expect(JSON.parse(file.text)).toEqual({ nodes: searchable.nodes, edges: searchable.edges })
+})
 
 test("graph elements retain source identities and provide scoped native references", () => {
   expect(artifactNetworkElements(published()).map((element) => element.data)).toEqual([
