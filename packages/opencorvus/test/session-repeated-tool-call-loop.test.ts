@@ -1,5 +1,6 @@
 /**
- * A model that repeats one Tool call forever must be stopped with feedback.
+ * A model that repeats one Tool call or a short Tool-call cycle forever must be
+ * stopped with feedback.
  *
  * `DOOM_LOOP_THRESHOLD` only inspects parts of the current assistant message,
  * so it never fires for the common one-Tool-call-per-message shape. Observed
@@ -12,36 +13,115 @@
 import { describe, expect, test } from "bun:test"
 import { SessionProcessor } from "@/session/processor"
 
-const { observeRepeatedToolCall, forgetRepeatedToolCalls, REPEATED_CALL_ACROSS_TURNS_THRESHOLD, REPEATED_CALL_RUN_IDLE_MS } =
-  SessionProcessor.RepeatedCallTestHooks
+const {
+  observeRepeatedToolCall,
+  observeRepeatedToolCallDetail,
+  forgetRepeatedToolCalls,
+  REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+  REPEATED_CALL_MAX_CYCLE_LENGTH,
+  REPEATED_CALL_RUN_IDLE_MS,
+} = SessionProcessor.RepeatedCallTestHooks
 
 describe("repeated Tool call runs across assistant turns", () => {
   test("counts byte-identical calls that span separate assistant messages", () => {
     const sessionID = `ses_repeat_${Date.now()}`
     const input = { action: "read_task_artifact", artifact_locator_ref: "al_GIh18i81dETs6b3d", byte_offset: 0 }
     try {
-      const counts = Array.from({ length: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1 }, () =>
-        observeRepeatedToolCall(sessionID, "panel", input),
+      const observations = Array.from({ length: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1 }, () =>
+        observeRepeatedToolCallDetail(sessionID, "panel", input),
       )
-      expect(counts).toEqual([1, 2, 3, 4, 5, 6, 7])
-      // The run has to outlive message completion, which is exactly what the
-      // observed loop did; only exceeding the bound trips the guard.
-      expect(counts.at(-1)! > REPEATED_CALL_ACROSS_TURNS_THRESHOLD).toBe(true)
+      expect(observations.map((entry) => entry.count)).toEqual([1, 2, 3, 4, 5, 6, 7])
+      expect(observations.at(-1)).toEqual({
+        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+        cycleLength: 1,
+      })
     } finally {
       forgetRepeatedToolCalls(sessionID)
     }
   })
 
-  test("a different call resets the run", () => {
-    const sessionID = `ses_reset_${Date.now()}`
+  test("detects an A-B-A-B alternating Tool loop across turns", () => {
+    const sessionID = `ses_ab_loop_${Date.now()}`
+    const first = { action: "read_task_artifact", artifact_locator_ref: "al_first", byte_offset: 0 }
+    const second = { action: "read_task_artifact", artifact_locator_ref: "al_second", byte_offset: 0 }
     try {
+      let last = { count: 0, cycleLength: 0 }
+      const cycleCounts: number[] = []
+      for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
+        observeRepeatedToolCallDetail(sessionID, "panel", first)
+        last = observeRepeatedToolCallDetail(sessionID, "panel", second)
+        cycleCounts.push(last.count)
+      }
+      expect(cycleCounts).toEqual([1, 2, 3, 4, 5, 6, 7])
+      expect(last).toEqual({
+        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+        cycleLength: 2,
+      })
+    } finally {
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+
+  test("detects a 3-call A-B-C repeating Tool loop across turns", () => {
+    const sessionID = `ses_abc_loop_${Date.now()}`
+    const calls = [
+      ["panel", { action: "read_task_artifact", artifact_locator_ref: "al_1" }],
+      ["panel", { action: "read_task_artifact", artifact_locator_ref: "al_2" }],
+      ["read", { filePath: "notes.md" }],
+    ] as const
+    try {
+      let last = { count: 0, cycleLength: 0 }
+      for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
+        for (const [tool, input] of calls) {
+          last = observeRepeatedToolCallDetail(sessionID, tool, input)
+        }
+      }
+      expect(REPEATED_CALL_MAX_CYCLE_LENGTH).toBeGreaterThanOrEqual(3)
+      expect(last).toEqual({
+        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+        cycleLength: 3,
+      })
+    } finally {
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+
+  test("keeps brief interleaving and progressing edit-test cycles below the threshold", () => {
+    const sessionID = `ses_progress_${Date.now()}`
+    try {
+      // Brief A-B interleaving stays well below the repeat threshold.
       expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 })).toBe(2)
       expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 })).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "read", { a: 2 })).toBe(1)
-      // Alternating between two inputs is not a run of identical calls, so the
-      // guard stays silent — the model is still free to interleave reads.
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 })).toBe(1)
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 })).toBe(1)
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 })).toBe(2)
+
+      // Progressing edit -> identical test runs change the edit payload every
+      // step, so they form no repeating cycle even past the threshold.
+      const observed: number[] = []
+      for (let step = 1; step <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 3; step++) {
+        observed.push(observeRepeatedToolCall(sessionID, "edit", { filePath: "app.ts", oldString: `v${step - 1}`, newString: `v${step}` }))
+        observed.push(observeRepeatedToolCall(sessionID, "bash", { command: "bun test" }))
+      }
+      expect(observed.every((count) => count === 1)).toBe(true)
+    } finally {
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+
+  test("resets history after the idle window elapses", () => {
+    const sessionID = `ses_idle_${Date.now()}`
+    const start = 1_700_000_000_000
+    try {
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start)).toBe(1)
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 1_000)).toBe(1)
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start + 2_000)).toBe(1)
+      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 3_000)).toBe(2)
+      expect(
+        observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start + 3_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
+      ).toBe(1)
+      expect(
+        observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 4_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
+      ).toBe(1)
     } finally {
       forgetRepeatedToolCalls(sessionID)
     }
@@ -61,12 +141,5 @@ describe("repeated Tool call runs across assistant turns", () => {
       forgetRepeatedToolCalls(first)
       forgetRepeatedToolCalls(second)
     }
-  })
-
-  test("declares an idle window so a long-lived session cannot trip on old history", () => {
-    // Without it, a Tool called five times this morning and once tonight would
-    // count as a six-long run.
-    expect(REPEATED_CALL_RUN_IDLE_MS).toBeGreaterThan(0)
-    expect(REPEATED_CALL_ACROSS_TURNS_THRESHOLD).toBeGreaterThan(3)
   })
 })

@@ -69,7 +69,7 @@ export const WebFetchParameters = z.object({
     .enum(["text", "markdown", "html"])
     .default("markdown")
     .describe("The format to return the content in (text, markdown, or html). Defaults to markdown."),
-  timeout: z.number().describe("Optional timeout in seconds (max 120)").optional(),
+  timeout: z.number().positive().describe("Optional timeout in seconds (max 120)").optional(),
 })
 
 export const WebFetchTool = Tool.define("webfetch", {
@@ -88,6 +88,9 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     throw new Error("URL must start with http:// or https://")
   }
 
+  if (params.timeout !== undefined && (!Number.isFinite(params.timeout) || params.timeout <= 0)) {
+    throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number of seconds.`)
+  }
   const timeout = Math.min((params.timeout ?? DEFAULT_TIMEOUT / 1000) * 1000, MAX_TIMEOUT)
 
   const { signal, clearTimeout } = abortAfterAny(timeout, ctx.abort)

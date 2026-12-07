@@ -728,6 +728,9 @@ export namespace SchedulerMessageDeliveryService {
       id: "scheduler-message-delivery.poll",
       interval: DELIVERY_POLL_INTERVAL_MS,
       runAtStart: true,
+      // Long-lived while draining multi-project session wakes; each woken
+      // session enforces its own LLM/tool activity timeouts.
+      runTimeoutMs: null,
       run: pollSchedulerMessageDeliveries,
     })
   }

@@ -397,6 +397,9 @@ export namespace AutomationService {
       id: "automation-service.poll",
       interval: POLL_INTERVAL_MS,
       runAtStart: true,
+      // Long-lived while active automation runs settle; each execution enforces
+      // its own progress bound via createSchedulerExecutionInactivityFence.
+      runTimeoutMs: null,
       run: poll,
     })
     log.info("global automation service initialized")

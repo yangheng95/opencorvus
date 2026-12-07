@@ -81,26 +81,68 @@ export namespace SessionProcessor {
   const REPEATED_CALL_ACROSS_TURNS_THRESHOLD = 6
 
   /**
-   * A run ends when this long passes without the same call repeating. The run
-   * has to survive assistant-message completion — in the observed loop every
-   * iteration was its own completed message — so elapsed time, not message
-   * boundaries, is what separates a live loop from the same Tool legitimately
-   * being called again much later in a long session.
+   * Longest repeating call cycle detected across turns (e.g. 2 catches an
+   * A-B-A-B alternating loop, 3 catches A-B-C-A-B-C). Bounded so memory and
+   * work per Tool call stay constant while matching real stuck loops.
+   */
+  const REPEATED_CALL_MAX_CYCLE_LENGTH = 4
+
+  const REPEATED_CALL_HISTORY_LIMIT = REPEATED_CALL_MAX_CYCLE_LENGTH * (REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1)
+
+  /**
+   * A run ends when this long passes without another Tool call arriving. The
+   * history has to survive assistant-message completion — in the observed loop
+   * every iteration was its own completed message — so elapsed time, not
+   * message boundaries, is what separates a live loop from the same Tool
+   * legitimately being called again much later in a long session.
    */
   const REPEATED_CALL_RUN_IDLE_MS = 120_000
 
-  /** Per-session run of consecutive identical calls. Process-local: a loop that
-   *  matters is a live one, and a restart already breaks it. */
-  const repeatedCallRuns = new Map<string, { signature: string; count: number; at: number }>()
+  type RepeatedToolCallObservation = {
+    count: number
+    cycleLength: number
+  }
 
-  function observeRepeatedToolCall(sessionID: string, toolName: string, input: unknown): number {
+  /** Per-session bounded history of recent Tool calls. Process-local: a loop
+   *  that matters is a live one, and a restart already breaks it. */
+  const repeatedCallRuns = new Map<string, Array<{ signature: string; at: number }>>()
+
+  function observeRepeatedToolCallDetail(
+    sessionID: string,
+    toolName: string,
+    input: unknown,
+    now = Date.now(),
+  ): RepeatedToolCallObservation {
     const signature = `${toolName} :: ${JSON.stringify(input) ?? ""}`
-    const now = Date.now()
-    const current = repeatedCallRuns.get(sessionID)
-    const continues = current?.signature === signature && now - current.at <= REPEATED_CALL_RUN_IDLE_MS
-    const next = { signature, count: continues ? current!.count + 1 : 1, at: now }
-    repeatedCallRuns.set(sessionID, next)
-    return next.count
+    const previous = repeatedCallRuns.get(sessionID)
+    const entries =
+      previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
+    entries.push({ signature, at: now })
+    if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
+      entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
+    }
+    repeatedCallRuns.set(sessionID, entries)
+
+    let count = 1
+    let cycleLength = 1
+    const maxPeriod = Math.min(REPEATED_CALL_MAX_CYCLE_LENGTH, Math.floor(entries.length / 2))
+    for (let period = 1; period <= maxPeriod; period++) {
+      let matched = 0
+      for (let index = entries.length - 1; index >= period; index--) {
+        if (entries[index]!.signature !== entries[index - period]!.signature) break
+        matched += 1
+      }
+      const repeats = Math.floor((period + matched) / period)
+      if (repeats > count) {
+        count = repeats
+        cycleLength = period
+      }
+    }
+    return { count, cycleLength }
+  }
+
+  function observeRepeatedToolCall(sessionID: string, toolName: string, input: unknown, now = Date.now()): number {
+    return observeRepeatedToolCallDetail(sessionID, toolName, input, now).count
   }
 
   function forgetRepeatedToolCalls(sessionID: string): void {
@@ -111,8 +153,10 @@ export namespace SessionProcessor {
    *  so its bound is asserted directly rather than by driving a provider. */
   export const RepeatedCallTestHooks = {
     observeRepeatedToolCall,
+    observeRepeatedToolCallDetail,
     forgetRepeatedToolCalls,
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+    REPEATED_CALL_MAX_CYCLE_LENGTH,
     REPEATED_CALL_RUN_IDLE_MS,
   }
 
@@ -1273,17 +1317,26 @@ export namespace SessionProcessor {
                           )
                         }
 
-                        const repeatedRun = observeRepeatedToolCall(input.sessionID, value.toolName, persistedToolInput)
-                        if (repeatedRun > REPEATED_CALL_ACROSS_TURNS_THRESHOLD) {
+                        const repeatedRun = observeRepeatedToolCallDetail(
+                          input.sessionID,
+                          value.toolName,
+                          persistedToolInput,
+                        )
+                        if (repeatedRun.count > REPEATED_CALL_ACROSS_TURNS_THRESHOLD) {
                           log.warn("repeated identical tool call across turns", {
                             sessionID: input.sessionID,
                             tool: value.toolName,
-                            consecutiveCalls: repeatedRun,
+                            consecutiveCalls: repeatedRun.count,
+                            cycleLength: repeatedRun.cycleLength,
                           })
                           throw new Error(
-                            `${value.toolName} was called ${repeatedRun} times in a row with byte-identical input and no other Tool call in between. ` +
-                              `The result will not change; repeating it cannot make progress. ` +
-                              `Use the result you already have to take the next decision, or call a different Tool.`,
+                            repeatedRun.cycleLength === 1
+                              ? `${value.toolName} was called ${repeatedRun.count} times in a row with byte-identical input and no other Tool call in between. ` +
+                                  `The result will not change; repeating it cannot make progress. ` +
+                                  `Use the result you already have to take the next decision, or call a different Tool.`
+                              : `A ${repeatedRun.cycleLength}-call Tool loop ending with ${value.toolName} repeated ${repeatedRun.count} times in a row with byte-identical inputs. ` +
+                                  `Repeating the same cycle cannot make progress. ` +
+                                  `Use the results you already have to take the next decision, or change your inputs or approach.`,
                           )
                         }
                         semanticChunkAccepted = true

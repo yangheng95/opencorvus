@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [静默失败防护修复：循环工具调用检测、定时任务超时与跳过日志、`webfetch` 超时校验](records/2026-12/2026-12-07-quiet-failure-guards.md)
 - [0.1.62：工作台交互增量、原生验收调查与新版发布](records/2026-12/2026-12-07-release-0.1.62.md)
 
 - [OpenCorvus 桌面端与网页工作台 UI 视觉改造方案](records/2026-12/2026-12-06-overlay-ui-redesign-proposal.md)
