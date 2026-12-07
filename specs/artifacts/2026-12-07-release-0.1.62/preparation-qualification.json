@@ -1,0 +1,283 @@
+{
+  "version": "0.1.62",
+  "verifiedAt": "2026-12-07T01:32:52.717777+00:00",
+  "baseCommit": "942bb06c410990fbf19ff290a24612c4c2ca84cd",
+  "notesAndGraph": {
+    "baseCommit": "942bb06c410990fbf19ff290a24612c4c2ca84cd",
+    "verifiedAt": "2026-12-07T01:30:04.023Z",
+    "version": "0.1.62",
+    "date": "2026-12-07",
+    "historicalVersionsPreserved": 97,
+    "totalVersions": 98,
+    "categories": {
+      "zh-CN": [
+        6,
+        4,
+        14,
+        6
+      ],
+      "en-US": [
+        6,
+        4,
+        14,
+        6
+      ]
+    },
+    "resolvedPackageCount": 2121,
+    "changedResolvedPackages": [],
+    "scope": "Full authored history preservation and structural audit of the declared dependency graph; actual installation, functionality and frozen-source CI are separate evidence."
+  },
+  "checks": [
+    {
+      "label": "workflow-contracts-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./script/github-actions-workflow-contract.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.393,
+      "log": "workflow-contracts-final.log"
+    },
+    {
+      "label": "runtime-environment-contracts",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./packages/util/test/test-runtime-environment.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 4.684,
+      "log": "runtime-environment-contracts.log"
+    },
+    {
+      "label": "initial-audit",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.843,
+      "log": "initial-audit.log"
+    },
+    {
+      "label": "backend-types",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/opencorvus",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 76.395,
+      "log": "backend-types.log"
+    },
+    {
+      "label": "overlay-types",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 39.816,
+      "log": "overlay-types.log"
+    },
+    {
+      "label": "overlay-i18n",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:i18n"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.825,
+      "log": "overlay-i18n.log"
+    },
+    {
+      "label": "frozen-install",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.003,
+      "log": "frozen-install.log"
+    },
+    {
+      "label": "version-check",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.103,
+      "log": "version-check.log"
+    },
+    {
+      "label": "notes-check",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/check-release-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.069,
+      "log": "notes-check.log"
+    },
+    {
+      "label": "notes-and-graph",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.62/check-preparation.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.296,
+      "log": "notes-and-graph.log"
+    },
+    {
+      "label": "overlay-data-contracts",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./test/artifact-code-reading.test.ts",
+        "./test/artifact-code-source.test.ts",
+        "./test/artifact-diagram-position.test.ts",
+        "./test/artifact-diff-reading.test.ts",
+        "./test/artifact-export-filenames.test.ts",
+        "./test/artifact-export.test.ts",
+        "./test/artifact-notebook-position.test.ts",
+        "./test/artifact-reading-state.test.ts",
+        "./test/artifact-spreadsheet-export.test.ts",
+        "./test/artifact-table-state.test.ts",
+        "./test/artifact-table.test.ts",
+        "./test/artifact-timeline.test.ts",
+        "./test/artifact-vega-state.test.ts",
+        "./test/conversation-ui-retention.test.ts",
+        "./test/diff-reading-mapping.test.ts",
+        "./test/conversation-export.test.ts"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 13.474,
+      "log": "overlay-data-contracts.log"
+    },
+    {
+      "label": "prompt-contracts",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/prompt/interactive-artifact-guidance.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 24.282,
+      "log": "prompt-contracts.log"
+    },
+    {
+      "label": "local-office-native",
+      "command": [
+        "python",
+        ".scratch/release-0.1.62/native-checks.py"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 366.238,
+      "log": "local-office-native.log"
+    },
+    {
+      "label": "preparation-docs",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 6.089,
+      "log": "preparation-docs.log"
+    },
+    {
+      "label": "architecture-check",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.16,
+      "log": "architecture-check.log"
+    },
+    {
+      "label": "package-topology",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:package-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.111,
+      "log": "package-topology.log"
+    }
+  ],
+  "focusedContracts": [
+    {
+      "label": "workflow-contracts-final",
+      "passed": 31,
+      "assertions": 250,
+      "skipped": 0
+    },
+    {
+      "label": "runtime-environment-contracts",
+      "passed": 2,
+      "assertions": 8,
+      "skipped": 1
+    },
+    {
+      "label": "overlay-data-contracts",
+      "passed": 188,
+      "assertions": 385,
+      "skipped": 0
+    },
+    {
+      "label": "prompt-contracts",
+      "passed": 11,
+      "assertions": 33,
+      "skipped": 0
+    },
+    {
+      "label": "local-office-native",
+      "passed": 3,
+      "assertions": 979,
+      "skipped": 1
+    }
+  ],
+  "passed": 235,
+  "assertions": 1655,
+  "skips": 2,
+  "officePreparation": {
+    "actualExtractedWorkflowStep": true,
+    "seconds": 64.476,
+    "scope": "Task-owned Windows job directory, exact Node CLI from the current workflow, then two original native checker files with unchanged operational deadlines"
+  },
+  "scope": "Local current-worktree preparation only; two unrelated font edits and user workspace changes are excluded from staging. Full immutable-source CI, native release and public/website qualification still required. No UI automation tests or real model tasks introduced."
+}

@@ -26,23 +26,24 @@ test("an aliased native temp root publishes physical isolation paths that a real
     expect(path.dirname(runtime.ownerRoot)).toBe(await fs.realpath(physicalTemp))
     expect(runtime.processRoot).toBe(await fs.realpath(runtime.processRoot))
     const childRoot = path.join(await fs.realpath(runtime.processRoot), "nested-runtime")
+    const browserRoot = path.join(fixture, "pinned-office-browsers")
     const moduleURL = pathToFileURL(path.resolve(import.meta.dir, "../src/runtime-paths.ts")).href
     const script = `
       import { resolveOpenCorvusRuntimePaths } from ${JSON.stringify(moduleURL)};
       import fs from "node:fs/promises";
       const paths = resolveOpenCorvusRuntimePaths({ env: process.env, platform: process.platform, home: process.env.HOME });
       await fs.mkdir(paths.data, { recursive: true });
-      console.log(JSON.stringify({ root: paths.root, data: (await fs.stat(paths.data)).isDirectory() }));
+      console.log(JSON.stringify({ root: paths.root, data: (await fs.stat(paths.data)).isDirectory(), browser: process.env.PLAYWRIGHT_BROWSERS_PATH }));
     `
     const child = Bun.spawn([process.execPath, "-e", script], {
-      env: { ...isolatedTestChildEnvironment(runtime), OPENCORVUS_HOME: childRoot },
+      env: { ...isolatedTestChildEnvironment(runtime, { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browserRoot }), OPENCORVUS_HOME: childRoot },
       stdout: "pipe", stderr: "pipe",
     })
     const [exit, stdout, stderr] = await Promise.all([
       child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
     ])
     expect(exit, stderr).toBe(0)
-    expect(JSON.parse(stdout)).toEqual({ root: childRoot, data: true })
+    expect(JSON.parse(stdout)).toEqual({ root: childRoot, data: true, browser: browserRoot })
   } finally {
     if (runtime) await removeIsolatedTestRuntime(runtime)
     for (const key of Object.keys(process.env)) if (!(key in originalEnvironment)) delete process.env[key]

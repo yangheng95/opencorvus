@@ -220,6 +220,16 @@ jobs:
         run: |
           node -e 'const fs=require("node:fs"),os=require("node:os"),path=require("node:path"); console.log("path="+fs.realpathSync(os.tmpdir()).split(path.sep).join("/"))' >> "$GITHUB_OUTPUT"
 
+      - name: Install pinned Office rendering browser
+        working-directory: packages/opencorvus
+        timeout-minutes: 10
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$(node -p "require('node:path').join(process.env.RUNNER_TEMP, 'opencorvus-office-browsers')")"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          playwright_cli="$(node -p "require('node:path').join(require('node:path').dirname(require.resolve('playwright/package.json')), 'cli.js')")"
+          node "$playwright_cli" install chromium
+          node -e 'const fs=require("node:fs"),browser=require("playwright").chromium.executablePath(); if(!fs.statSync(browser).isFile()) throw new Error("Pinned Office rendering browser is not a file"); console.log("Pinned Office rendering browser: "+browser)'
+
       - name: Verify runtime evidence archives
         id: evidence-contract
         env:

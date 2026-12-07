@@ -52,6 +52,19 @@ async function readWorkflow(file: string): Promise<Workflow> {
 }
 
 describe("GitHub Actions workflow contract", () => {
+  test("prepares the pinned Office browser before isolated backend checks in one job-owned directory", async () => {
+    const workflow = await readWorkflow("test.yml")
+    const steps = workflow.jobs?.unit?.steps ?? []
+    const preparation = steps.findIndex(({ name }) => name === "Install pinned Office rendering browser")
+    expect(preparation).toBeGreaterThan(steps.findIndex(({ name }) => name === "Select backend evidence root"))
+    expect(preparation).toBeLessThan(steps.findIndex(({ name }) => name === "Run unit tests"))
+    expect(steps[preparation]).toMatchObject({ "working-directory": "packages/opencorvus", "timeout-minutes": 10 })
+    expect(steps[preparation]?.run).toContain("require('node:path').join(process.env.RUNNER_TEMP, 'opencorvus-office-browsers')")
+    expect(steps[preparation]?.run).toContain('echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"')
+    expect(steps[preparation]?.run).toContain('node "$playwright_cli" install chromium')
+    expect(steps[preparation]?.run).toContain('require("playwright").chromium.executablePath()')
+  })
+
   test("budgets each complete native test matrix row for its measured host workload", async () => {
     const workflow = await readWorkflow("test.yml")
     const unit = workflow.jobs?.unit
@@ -1289,6 +1302,11 @@ describe("GitHub Actions workflow contract", () => {
         shell: "pwsh",
         run: "./script/install-windows-ripgrep.ps1\nbun packages/opencorvus/script/prepare-test-process-supervisor.ts\n",
       },
+      expect.objectContaining({
+        name: "Install pinned Office rendering browser",
+        "working-directory": "packages/opencorvus",
+        "timeout-minutes": 10,
+      }),
     ])
   })
 

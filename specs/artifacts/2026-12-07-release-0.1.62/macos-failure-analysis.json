@@ -1,0 +1,156 @@
+{
+  "runID": 47715827948,
+  "source": "7b9ef63ff4432f6bb7880a466f4042433b16f44b",
+  "jobID": 146294014084,
+  "totalFiles": 869,
+  "failedFiles": [
+    [
+      "583",
+      "869",
+      "test/work-artifact/office-spreadsheet-date-system.test.ts",
+      "1",
+      "242.01"
+    ],
+    [
+      "585",
+      "869",
+      "test/work-artifact/office-spreadsheet-native.test.ts",
+      "1",
+      "69.73"
+    ]
+  ],
+  "originalArtifactID": 16018353548,
+  "originalArtifactBytes": 1232419902,
+  "originalArtifactReadSeconds": 179.4,
+  "physicalOutputSettlementConfirmed": true,
+  "processContractFiles": [
+    [
+      "38",
+      "869",
+      "test/foreground-process-facade.test.ts",
+      "0",
+      "3.37"
+    ],
+    [
+      "74",
+      "869",
+      "test/process-shutdown-task-lifecycle.test.ts",
+      "0",
+      "2.76"
+    ],
+    [
+      "94",
+      "869",
+      "test/process-recovery-fact-contract.test.ts",
+      "0",
+      "0.39"
+    ],
+    [
+      "113",
+      "869",
+      "test/process-checkpoint-lifetime.test.ts",
+      "0",
+      "3.27"
+    ],
+    [
+      "157",
+      "869",
+      "test/process-authority-runtime.test.ts",
+      "0",
+      "13.07"
+    ],
+    [
+      "257",
+      "869",
+      "test/process-facade-settlement-barrier.test.ts",
+      "0",
+      "1.08"
+    ],
+    [
+      "265",
+      "869",
+      "test/process-streaming-input.test.ts",
+      "0",
+      "0.63"
+    ],
+    [
+      "374",
+      "869",
+      "test/process-owner-admission.test.ts",
+      "0",
+      "0.41"
+    ],
+    [
+      "411",
+      "869",
+      "test/task-process-deployment-bootstrap.test.ts",
+      "0",
+      "1.17"
+    ],
+    [
+      "425",
+      "869",
+      "test/process-physical-settlement-reuse.test.ts",
+      "0",
+      "0.42"
+    ],
+    [
+      "446",
+      "869",
+      "test/process-supervisor-control-plane.test.ts",
+      "0",
+      "0.70"
+    ],
+    [
+      "456",
+      "869",
+      "test/process-disposal-settlement.test.ts",
+      "0",
+      "1.85"
+    ],
+    [
+      "459",
+      "869",
+      "test/process-liveness-owner.test.ts",
+      "0",
+      "2.12"
+    ],
+    [
+      "504",
+      "869",
+      "test/task-process-file-boundary.test.ts",
+      "0",
+      "0.33"
+    ],
+    [
+      "512",
+      "869",
+      "test/plugin-process-facade.test.ts",
+      "0",
+      "0.41"
+    ]
+  ],
+  "browserFailure": {
+    "stage": "Installing pinned Chromium v1255, mac-arm64, 191.9 MiB",
+    "lastProgressPercent": 60,
+    "stderr": "",
+    "deadlineSeconds": 240,
+    "cause": "Per-file HOME caused each original fixture to cold-download the same immutable browser inside its business-check deadline."
+  },
+  "nativeColumnFailure": {
+    "command": [
+      "officecli",
+      "get",
+      "candidate.xlsx",
+      "/类型/col[C]",
+      "--depth",
+      "0",
+      "--json"
+    ],
+    "policy": "Unchanged 45000ms inactivity termination",
+    "retainedFailureJSON": true,
+    "observedHostLoop": "Database checkpoints continued each second during the interval. Original complete run physically settled and finished all 869 files.",
+    "underlyingNativeCause": "Unknown; no original native process stack or candidate working file was retained. Local Windows checker passed unchanged; target macOS qualification is still required."
+  },
+  "repair": "Prepare the locked browser once in each CI job-owned RUNNER_TEMP, propagate its official browser directory into isolated children, retain original fixture and operational deadlines. No production scheduler/process/Office policy change."
+}

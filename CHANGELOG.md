@@ -4,6 +4,96 @@
 
 ## 未发布
 
+## 0.1.62 - 2026-12-07
+
+### zh-CN
+
+#### 新增
+
+- 工作台首页提供品牌引导、带示例的工作起步卡片和模型连接入口，更清楚地区分开始对话、持续目标与服务商准备。
+- 专家团市场提供可搜索、按 Code/Work 筛选的卡片画廊和详情预览；服务商设置突出已连接与热门入口，保留完整目录。
+- 外观设置提供主题预览卡片，以及紧凑、标准、舒适三个界面比例快捷项（90%、100%、110%），沿用现有偏好保存机制。
+- 带动画的 3D 模型提供暂停和继续按钮，暂停时仍可旋转、缩放与重置镜头。
+- 原生工作簿提供撤销、重做和键盘可操作的缩放控件；工作表栏操作具有随界面语言切换的无障碍名称。
+- 时间线可定位当前所选活动，网络图可在保持当前倍率时居中所选节点或边。
+
+#### 调整
+
+- 统一七套主题下的工作台、设置、卡片、操作按钮、提示、选中标签和边框层次，改善深浅主题中的强调色可读性、路径截断和代码选择可见性。
+- 返回同一作品时，代码、双栏差异、图表、流程图、PDF 与 Notebook 保留各自适用的阅读状态；按真实服务、资源和发布内容隔离，复用现有有界内存来源。
+- 定时任务的手动运行入口、运行中工作链接、进度与后续计划提示更明确；运行时仍可查看当前工作，返回定义后继续观察真实结果。
+- 图表交付提示明确要求正数、负数与零值标签可读，避免文字与柱体同色，并为极值标签留出空间；保持作者数据与图表含义。
+
+#### 修复
+
+- 混合分组时间线为未分组的普通活动提供明确分组，背景区间保留原有语义，避免合法活动被原生视图遗漏。
+- 日期列保留数字占位值的真实类型，不再把数字强行解释为日期；地图命名跳过空白属性，继续选择实际有内容的标签。
+- 当前工作从运行转为静止时重新核对已打开文件；外部文本更新通过原生编辑事务映射阅读位置与选区，避免无关更新把阅读带回文件开头。
+- 代码与 Notebook 单元在真实工作切换后保留搜索、选区、滚动和换行意图；Notebook 正文具有可聚焦的命名阅读区域。
+- 双栏差异保留成对阅读状态，原生折叠上下文可共同展开；切换自动换行后，插入、删除、不等长内容和尾部仍按真实差异块对齐。
+- 项目首页及其它没有活动会话的表格也能保存当前资源的筛选、排序和页码；CSV 原文与表格切换保留各自阅读状态。
+- PDF 在预览对话框中正确适配可用高度，保留页码、缩放意图和旋转；交付物标题与操作在阅读正文时保持可用。
+- 嵌入式幻灯片调整宽度后继续使用幻灯片模式；导出 Markdown 时把讲者备注作为原文保留，避免 Markdown 标记改变内容。
+- 展开的音频使用完整工作区宽度定位播放位置，视频在可用工作区高度内完整呈现。
+- 图表通过真实 Blob 下载原生 PNG，并使用完整作者标题命名；作品、工作表及对话导出保留标题中各个路径样式片段，安全转换分隔符。
+- 恢复图表交互时读取实际原生输入数据和交互信号，保留筛选与选择，同时让新容器尺寸和当前主题继续决定布局。
+- 原生表格拖动控件在结束或取消后释放监听器；Office 工作簿静态预览保留真实标题，避免交互工作表栏遮挡末尾数据。
+- 离开并返回定时任务设置时保留尚未完成的手动操作归属，持续刷新真实运行结果；耗尽的计划明确显示后续运行状态。
+- 持续集成在每个作业的独立目录提前准备一次锁定的 Office 渲染浏览器，隔离业务测试复用同一依赖，避免重复冷下载占用单文件验收期限。
+
+#### 升级影响与已知限制
+
+- 数据库仍为版本 15，既有自动迁移保留用户数据。升级后刷新旧页面；旧版与新版混合编辑未单独验收。
+- 阅读状态与草稿是有界的进程内记忆，不保证刷新或重启恢复；双栏差异的跨宽度重排不保证任意源码内容锚点保持。
+- Office 保持声明的新建与检查范围；1904 日期系统可检查但预览不支持，新建报表使用 1900。部分 Linux 字体输出仍可能丢失 PDF 可提取文字。
+- 蜡烛图仍使用正整数 Unix 秒且最大为 8640000000000；ZIP 保持 64 MiB、2000 成员和单成员 4 MiB 预算，原件继续按声明字符集解码。
+- 本轮界面复核以桌面 Web 工作台和已记录交互为范围，不代表所有主题、比例与原生窗口组合均已验收；macOS 安装包仍为临时签名，尚未经过 Apple 公证。
+- 旧剪贴板值异常、桌面健康探测超时，以及一次 macOS 原生 OfficeCLI 列检查无输出的底层原因仍未定案；不因本轮界面改进或重新验收通过而宣称这些历史问题全部根治。
+
+### en-US
+
+#### Added
+
+- The workbench home presents branded onboarding, example-led starter cards and a model-connection entry, making chat, continuous goals and provider preparation easier to find.
+- Browse a searchable Expert Squad card gallery with Code/Work filters and detail previews. Provider settings highlight connected and popular entries while retaining the complete catalog.
+- Appearance settings offer theme preview cards and Compact, Standard and Comfortable scale presets at 90%, 100% and 110%, using the existing preference-saving mechanism.
+- Animated 3D models provide Pause and Resume controls; rotation, zoom and Reset camera remain available while paused.
+- Native workbooks expose Undo, Redo and keyboard-operable zoom controls. Worksheet-bar actions have accessible names in the current interface language.
+- Locate the currently selected timeline event, or center selected network nodes and edges while keeping the current zoom level.
+
+#### Changed
+
+- Align workbench and settings cards, actions, feedback, selected tabs and borders across seven themes, improving accent contrast, path truncation and code-selection visibility in light and dark appearances.
+- Returning to the same publication restores the applicable reading state for code, paired diffs, charts, diagrams, PDFs and Notebooks. Existing bounded memory remains scoped to the actual service, resource and published content.
+- Scheduled-task manual runs, links to running work, progress and future-run information are clearer. Open the current work during execution and return to its definition to continue observing the real result.
+- Chart-delivery guidance explicitly covers readable positive, negative and zero-value labels, contrasting text and bars, and space for extreme labels while retaining authored data and meaning.
+
+#### Fixed
+
+- Give ordinary ungrouped events a visible group in mixed-group timelines, retaining background-range semantics so valid events remain visible in the native view.
+- Preserve the actual type of numeric placeholders in date columns instead of coercing them to dates. Skip blank map properties when choosing a meaningful feature label.
+- Recheck open files when current work becomes inactive. Map reading positions and selections through native text updates so unrelated external changes preserve the current reading location.
+- Retain search, selections, scroll and wrapping intent for code and Notebook cells across actual work switches. Notebook body content has a named, focusable reading region.
+- Retain paired diff reading state and expand native collapsed context together. Wrapping changes preserve alignment for insertions, deletions, unequal source lengths and trailing content.
+- Keep filters, sorting and pages for the current table resource even on a project home without an active conversation. Preserve independent reading positions when switching between CSV source and table views.
+- Fit PDFs within preview-dialog height while retaining page, zoom intent and rotation. Keep delivery-preview titles and actions available while reading the body.
+- Keep embedded presentations in slide mode after width changes. Preserve speaker notes literally in Markdown exports so Markdown syntax cannot reinterpret their content.
+- Use the full expanded workspace width for audio seeking and fit video within the available workspace height.
+- Download native chart PNGs through real Blob resources and name them from complete authored titles. Artifact, worksheet and conversation exports retain every path-like title segment while safely converting separators.
+- Restore chart interactions from actual native input data and signals, retaining filters and selections while current container dimensions and theme determine layout.
+- Release native spreadsheet drag listeners after completion or cancellation. Keep real captions in static Office workbook previews while preventing the interactive worksheet bar from covering final rows.
+- Retain pending manual-run ownership when leaving and returning to scheduled-task settings, refresh actual progress, and clarify future-run status for exhausted schedules.
+- Prepare the pinned Office-rendering browser once in each CI job's own directory before isolated business checks, keeping repeated cold downloads outside individual acceptance deadlines.
+
+#### Upgrade impact and known limitations
+
+- The database remains at version 15 with data-preserving automatic migrations. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- Reading state and drafts use bounded process memory; restoration after refresh or restart is not guaranteed. Paired-diff reflow across different widths does not guarantee arbitrary source-content anchors.
+- Office support remains within its declared authoring and inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Some Linux font output may still lose extractable PDF text.
+- Candlesticks still use positive integer Unix-second timestamps up to 8640000000000. ZIP limits remain 64 MiB, 2000 members and 4 MiB per member; decode originals using their declared charset.
+- Interface qualification covers the desktop Web workbench and recorded interactions, not every combination of theme, scale and native window. macOS installers remain ad-hoc signed and are not Apple-notarized.
+- The underlying causes of older clipboard-value anomalies, desktop health-probe timeouts and one macOS native OfficeCLI column inspection producing no output remain undetermined. Interface improvements or a later passing check do not establish that all these historical issues are resolved.
+
 ## 0.1.61 - 2026-12-05
 
 ### zh-CN
