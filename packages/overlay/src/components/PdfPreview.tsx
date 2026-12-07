@@ -3,7 +3,7 @@ import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
 import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, fetchResourceAsObjectUrl, type ApiAuthority } from "../services/api"
-import { artifactPdfView, setArtifactPdfView } from "../store/conversation-ui"
+import { artifactPdfView, setArtifactPdfView, type ArtifactPdfView } from "../store/conversation-ui"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../utils/animation-frame"
@@ -149,6 +149,7 @@ export function PdfPreview(props: {
   const canZoomIn = () => zoom() < PDF_MAX_ZOOM
   let sourceGeneration = 0
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
+  let findRestore: ArtifactPdfView["find"]
   let navigationSequence = 0
   let pendingNavigation: {
     document: pdfjs.PDFDocumentProxy
@@ -206,6 +207,8 @@ export function PdfPreview(props: {
       if (!readingOwner || !currentDocument() || !pageCount()) return
       setArtifactPdfView(readingOwner.id, {
         page: page(), zoomIntent: zoomIntent(), rotation: rotation(),
+        find: { open: findOpen(), query: findQuery(), caseSensitive: findCaseSensitive(),
+          entireWord: findEntireWord(), matchDiacritics: findMatchDiacritics() },
       }, readingOwner.authority)
     })
   }
@@ -243,20 +246,27 @@ export function PdfPreview(props: {
   function openFind() {
     if (!currentDocument()) return
     setFindOpen(true)
+    rememberView()
     queueMicrotask(() => { findInput?.focus(); findInput?.select() })
   }
 
-  function find(value: string, again = false, previous = false) {
+  function find(value: string, again = false, previous = false, navigate = true) {
     setFindQuery(value)
     setFindError(undefined)
+    if (navigate) rememberView()
     const target = findDocument()
     if (!target) return
-    revealFindMatch = Boolean(value)
+    revealFindMatch = navigate && Boolean(value)
     target.events.dispatch("find", {
       source: target.controller, type: again ? "again" : "", query: value,
       caseSensitive: findCaseSensitive(), entireWord: findEntireWord(), highlightAll: true,
       findPrevious: previous, matchDiacritics: findMatchDiacritics(),
     })
+  }
+
+  function refreshFindOptions() {
+    if (findQuery()) find(findQuery())
+    else rememberView()
   }
 
   function closeFind() {
@@ -266,6 +276,7 @@ export function PdfPreview(props: {
     setFindCount({ current: 0, total: 0 })
     setFindError(undefined)
     revealFindMatch = false
+    rememberView()
     viewportHost?.focus({ preventScroll: true })
   }
 
@@ -297,11 +308,14 @@ export function PdfPreview(props: {
 
   createEffect(() => {
     const loaded = currentDocument()
-    setFindQuery("")
-    setFindOpen(false)
-    setFindCaseSensitive(false)
-    setFindEntireWord(false)
-    setFindMatchDiacritics(false)
+    const restore = loaded ? findRestore : undefined
+    if (loaded) findRestore = undefined
+    revealFindMatch = false
+    setFindQuery(restore?.query ?? "")
+    setFindOpen(restore?.open ?? false)
+    setFindCaseSensitive(restore?.caseSensitive ?? false)
+    setFindEntireWord(restore?.entireWord ?? false)
+    setFindMatchDiacritics(restore?.matchDiacritics ?? false)
     setFindState(FindState.FOUND)
     setFindCount({ current: 0, total: 0 })
     setFindError(undefined)
@@ -314,8 +328,7 @@ export function PdfPreview(props: {
     links.setViewer({
       get currentPageNumber() { return page() },
       set currentPageNumber(value: number) {
-        if (!owns()) return
-        revealFindMatch = true
+        if (!owns() || !revealFindMatch) return
         if (value !== page()) changePage(value)
       },
     })
@@ -335,6 +348,8 @@ export function PdfPreview(props: {
     events.on("updatetextlayermatches", updateMatches)
     controller.setDocument(loaded)
     setFindDocument({ controller, events })
+    // Recompute through PDF.js without navigating, focusing or rewriting intent.
+    if (restore?.query) untrack(() => find(restore.query, false, false, false))
     onCleanup(() => {
       active = false
       // PDF.js accepts null to reset/cancel the document; its generated type omits null.
@@ -526,9 +541,10 @@ export function PdfPreview(props: {
     const owner = stateKey ? { id: stateKey, authority: captureApiAuthority() } : undefined
     const savedView = owner && untrack(() => {
       const view = artifactPdfView(owner.id, owner.authority)
-      return view && { ...view }
+      return view && { ...view, find: view.find && { ...view.find } }
     })
     readingOwner = owner
+    findRestore = savedView?.find
     const generation = ++sourceGeneration
     navigationSequence += 1
     pendingNavigation = undefined
@@ -949,15 +965,15 @@ export function PdfPreview(props: {
               </TextField.Root>
               <Checkbox checked={findCaseSensitive()} onChange={value => {
                 setFindCaseSensitive(value)
-                if (findQuery()) find(findQuery())
+                refreshFindOptions()
               }}>{t("artifact.file.find_match_case")}</Checkbox>
               <Checkbox checked={findEntireWord()} onChange={value => {
                 setFindEntireWord(value)
-                if (findQuery()) find(findQuery())
+                refreshFindOptions()
               }}>{t("artifact.file.find_entire_word")}</Checkbox>
               <Checkbox checked={findMatchDiacritics()} onChange={value => {
                 setFindMatchDiacritics(value)
-                if (findQuery()) find(findQuery())
+                refreshFindOptions()
               }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
               <Button variant="outline" size="sm" tone="neutral" disabled={!findQuery()}
                 title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}

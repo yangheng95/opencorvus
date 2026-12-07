@@ -719,6 +719,14 @@ reader-local values through that same PDF.js find event and immediately
 recalculate the current query while retaining the control's focus. Their default
 values are false. Closing/reopening find retains the options for that document,
 while source replacement resets them with the existing controller lifecycle.
+Canonical PDF readers retain the query, options and find-bar visibility in the
+same bounded reading record as page, zoom intent and rotation. Explicit reader
+actions publish this complete intent; default mounts and cleanup do not replace
+it. A returning controller recomputes matches through the same PDF.js find event
+without changing the saved page, scrolling or taking focus. User find commands
+retain their normal cross-page navigation. Match counts, text and selected-match
+ordinals remain owned by the current controller, not the reading cache. Ordinary
+unscoped file, editor and archive readers retain their source-reset contract.
 The library owns word boundaries and diacritic normalization; no second matcher
 or modified document text is introduced.
 Each reader owns its controller, event bus and highlight registrations; source

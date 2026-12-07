@@ -201,12 +201,15 @@ test("retired transcripts retain native geometry, logical row and bottom intent 
   ]).toEqual([updated, second, other])
 })
 
-test("PDF views retain page, zoom intent and rotation by canonical publication and API authority across conversation selection", () => {
+test("PDF views retain page, zoom, rotation and explicit find intent by canonical reader and authority", () => {
   const id = JSON.stringify(["artifact-reader", "interactive", "session-pdf", "publication-one"])
   const otherID = JSON.stringify(["artifact-reader", "interactive", "session-pdf", "publication-two"])
-  const first = { page: 4, zoomIntent: "page" as const, rotation: 90 }
-  const second = { page: 3, zoomIntent: 1.25, rotation: 0 }
-  const otherAuthority = { page: 2, zoomIntent: 2.5, rotation: 270 }
+  const first = { page: 5, zoomIntent: "page" as const, rotation: 90,
+    find: { open: true, query: "cafe", caseSensitive: false, entireWord: true, matchDiacritics: true } }
+  const second = { page: 4, zoomIntent: 1.25, rotation: 0,
+    find: { open: true, query: "gear", caseSensitive: true, entireWord: false, matchDiacritics: false } }
+  const otherAuthority = { page: 2, zoomIntent: 2.5, rotation: 270,
+    find: { open: true, query: "Café", caseSensitive: true, entireWord: true, matchDiacritics: true } }
   ui.setArtifactPdfView(id, first, { revision: 1001 })
   ui.setArtifactPdfView(otherID, second, { revision: 1001 })
   ui.setArtifactPdfView(id, otherAuthority, { revision: 1002 })
@@ -217,7 +220,8 @@ test("PDF views retain page, zoom intent and rotation by canonical publication a
     ui.artifactPdfView(otherID, { revision: 1001 }),
     ui.artifactPdfView(id, { revision: 1002 }),
   ]).toEqual([first, second, otherAuthority])
-  const updated = { page: 5, zoomIntent: 0.75, rotation: 180 }
+  const updated = { page: 4, zoomIntent: 0.75, rotation: 180,
+    find: { open: false, query: "", caseSensitive: false, entireWord: true, matchDiacritics: true } }
   ui.setArtifactPdfView(id, updated, { revision: 1001 })
   expect([
     ui.artifactPdfView(id, { revision: 1001 }),

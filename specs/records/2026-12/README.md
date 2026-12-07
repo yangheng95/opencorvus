@@ -372,3 +372,5 @@
 - [媒体作品跨项目返回与真实仓库提示音](2026-12-07-media-reading-return.md)
 
 - [视频作品跨项目返回与真实巡检分镜](2026-12-08-video-reading-return.md)
+
+- [PDF查找意图跨项目返回与真实复核文档](2026-12-08-pdf-find-return.md)

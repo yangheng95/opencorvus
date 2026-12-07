@@ -41,7 +41,12 @@ export type DiffReadingPosition = {
   scroll: { left: number; top: number }
   expanded: Record<"original" | "modified", number[]>
 }
-export type ArtifactPdfView = { page: number; zoomIntent: number | "page"; rotation: number }
+export type ArtifactPdfView = {
+  page: number
+  zoomIntent: number | "page"
+  rotation: number
+  find?: { open: boolean; query: string; caseSensitive: boolean; entireWord: boolean; matchDiacritics: boolean }
+}
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {
   positions: Record<string, Position>
@@ -269,7 +274,7 @@ export function setArtifactTerminalPosition(id: string, position: TerminalReadin
   setStore("artifactTerminalPositions", remember(key, position))
 }
 
-/** The latest explicit PDF navigation seeds the next canonical artifact reader. */
+/** The latest explicit PDF reading intent seeds the next canonical artifact reader. */
 export function artifactPdfView(id: string, authority: ApiAuthority): ArtifactPdfView | undefined {
   return store.artifactPdfViews[JSON.stringify([authority.revision, id])]
 }
