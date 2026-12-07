@@ -681,6 +681,15 @@ export function FileEditorPane(props: {
     </>
   ) : undefined
 
+  const fileFeedbackMessage = () => (
+    <>
+      {currentErrorMessage()}
+      <Show when={canSaveDraftCopy() && savedDraftCopyPath()}>
+        {(path) => <p>{t("file_editor.draft_copy_saved", { path: path() })}</p>}
+      </Show>
+    </>
+  )
+
   const retireDownload = () => {
     downloadController?.abort()
     downloadController = undefined
@@ -1403,10 +1412,7 @@ export function FileEditorPane(props: {
             details={fileErrorDetails(failure())}
             actions={fileFeedbackAction()}
           >
-            {currentErrorMessage()}
-            <Show when={canSaveDraftCopy() && savedDraftCopyPath()}>
-              {(path) => <p>{t("file_editor.draft_copy_saved", { path: path() })}</p>}
-            </Show>
+            {fileFeedbackMessage()}
           </Feedback>
         }
         </Show>
@@ -1485,8 +1491,8 @@ export function FileEditorPane(props: {
         </p>
         <Show when={error()}>{(failure) =>
             <Feedback class="file-editor-compare-feedback" tone={isUnconfirmedSave(failure().messageKey) ? "warning" : "error"}
-              details={fileErrorDetails(failure())} actions={saveComparisonAction()}>
-            {currentErrorMessage()}
+              details={fileErrorDetails(failure())} actions={fileFeedbackAction()}>
+            {fileFeedbackMessage()}
           </Feedback>
         }
         </Show>

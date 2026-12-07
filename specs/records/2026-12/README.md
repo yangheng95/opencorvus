@@ -382,3 +382,5 @@
 - [运行中追加消息与包裹清单双份交付](2026-12-08-work-live-append.md)
 
 - [排队输入的可见反馈与接纳后消退](2026-12-08-work-queued-feedback.md)
+
+- [关闭冲突决策中的草稿副本](2026-12-08-work-review-navigation.md)

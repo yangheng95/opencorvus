@@ -2286,6 +2286,12 @@ contracts. After a successful create, the feedback names the receipt path for
 that draft. The original editor retains its own path and unsaved changes.
 Saving a copy leaves the original file and the editor's accepted base intact;
 later edits retire the earlier copy receipt through the existing draft revision.
+The unsaved close or reload decision uses the same applicable file-feedback
+actions and copy receipt as the editor. A conflict can therefore save a draft
+copy directly inside that decision, through the existing app dialog and create
+operation. Cancelling or completing that nested copy leaves the original
+unsaved decision, draft and editing base in place; the copy does not approve
+leaving the file. Its recorded destination remains visible in either feedback.
 
 The same file owner offers a read-only disk comparison in its header and named
 save-conflict feedback, including its unsaved decision. One cancellable read of
