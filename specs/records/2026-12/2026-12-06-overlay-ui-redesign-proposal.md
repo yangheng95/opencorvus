@@ -1787,6 +1787,44 @@
 3. **P1 —— 专家团生成器（`Generate Expert Squads`）与本地/市场专家团安装更新流程实屏巡检**：实际跑通专家团包详情、版本演进（`Evolution`）子标签与本地安装/卸载弹窗的多主题一致性。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中实测顶部窗口拖拽区、原生窗口按钮、系统托盘与系统通知衔接。
 
+---
+
+## 六十、Phase 54 托管多工作树、真实子代理面板、`Side Chat`、`Mailbox` 与任务验收空态精修记录
+
+### 60.1 真实托管多工作树与深度工作区子视图实屏巡检
+
+1. **真实托管多工作树（Managed Worktree）实操验证**：
+   - 在隔离服务 `http://127.0.0.1:14946` 对真实 Git 仓库 `phase53-mission-repo` 调用 `POST /experimental/worktree` 创建 2 个受管工作树（`phase54-wt-alpha`、`phase54-wt-beta`），核验 `GET /project/current/worktrees` 投影出 1 个主工作区 + 2 个可删除受管工作树，并在顶栏环境浮层（`TaskDirBar` / `ProjectRuntimePanel`）中逐项巡检工作树列表、批量删除确认弹窗（`Delete all 2 worktrees?`）与单行删除控件。
+2. **深度工作区与右侧停靠栏子视图全覆盖巡检**：
+   - 在已完成的真实 `gpt-6.1-sol` 子任务 `Repair slug behavior and report` 中逐屏走查：真实子代理详情与 `All agents (2)` 列表（`dynamic-builder`、`dynamic-generalist`）、`Side chat` 空态与建议卡片、`Create a continuous goal` 弹窗、右侧停靠栏 `Explorer`（含内联 `src/slug.ts` 代码预览）、`Requirements`、`Task acceptance` 以及左侧 `Mailbox` 收件箱卡片。
+
+### 60.2 实测发现的 4 项视觉与可用性缺陷及根因修复
+
+1. **`Mailbox` 侧栏卡片时间戳截断与底部元数据挤扁修复**（`surfaces/mailbox.css`）：
+   - **现象与根因**：窄侧栏中 `.mailbox-item__time` 使用 `flex: 0 1 auto; max-width: 40%`，导致 `1h ago` 被截断为 `1h...`；`.mailbox-item__meta` 未开启换行，导致 `Status`、来源标识与任务标题强行挤在一行，`state.task` 被压扁成不可辨识的 `st...`；同时空收件箱图标 `.mailbox-panel__empty > svg` 在暗色主题仍使用原始 `var(--accent)`。
+   - **修复方案**：将 `.mailbox-item__time` 调整为 `flex: 0 0 auto; max-width: none` 保障相对时间完整可读；为 `.mailbox-item__meta` 开启 `flex-wrap: wrap` 与紧凑行距（`row-gap: var(--ui-gap-3xs)`），让状态、来源与任务名优雅折行；空态图标同步升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`。
+2. **右侧停靠栏 `Task acceptance` 等 `.empty-hint--card` 宽度不足与孤立圆点排版修复**（`surfaces/empty-state.css`）：
+   - **现象与根因**：`.empty-hint--card` 旧规则写死 `width: min(100%, calc(320px * var(--ui-scale)))` 且使用单列 `display: grid`，导致在约 370px 宽的右侧栏中卡片右侧空出一截（与同栏全宽的 `Requirements` 卡片不齐），且 `::before` 强调色圆点独自占满第一行悬在文案上方。
+   - **修复方案**：将 `.sidebar-list-cluster > .empty-hint` 与 `.empty-hint--card` 升级为 `display: flex; align-items: center; width: 100%; box-sizing: border-box`（仅保留 `.diff-preview-empty .empty-hint` 居中定宽），并将圆点色值升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`，使圆点与文案水平同行且卡片铺满容器宽度。
+3. **`Side Chat` 空态图标块与建议项悬停箭头暗色对比度修复**（`surfaces/side-chat.css`）：
+   - **现象与根因**：`.side-chat-panel__empty-icon`、`.side-chat-panel__empty-icon .oc-icon` 与 `.side-chat-suggestions > .side-chat-suggestion.oc-button:is(:hover, :focus-visible) .oc-icon` 直接使用原始 `var(--accent)`，在 `vscode-dark` 暗色表面发暗。
+   - **修复方案**：统一升级为 `color-mix(in srgb, var(--accent) 68%, var(--text-strong))`。
+4. **托管工作树单行删除图标静息态可见性修复**（`surfaces/conversation.css`）：
+   - **现象与根因**：`.project-worktree-row .oc-button[data-ui="project-worktree-remove"]:not(:hover):not(:focus-visible)` 设 `opacity: var(--ui-opacity-hidden)`（全透明），但网格列仍为该按钮保留 28px 宽度，导致工作树名称右侧留白却看不到操作入口。
+   - **修复方案**：将可用状态下的静息不透明度改为与右侧栏标签关闭按钮一致的 `var(--ui-opacity-dim)`（悬停/聚焦升至 `var(--ui-opacity-full)` 与危险色 `--bad`），与标题行 `Delete all` 垃圾桶图标垂直对齐，消除空白断层。
+
+### 60.3 边测边修与验证结果
+
+- **静态门禁与构建**：一次全量通过——`check:css-tokens`（11,024 条引用、277 个全局 Token、60 个样式表、448 个 TS/TSX 文件）、`check:i18n`（2 语言、3,632 顶层 key 对齐）、`typecheck`、`build`（`main-DJoOdtFW.js` + `check:renderer-surface`）、31 项聚焦非 UI 契约测试以及 `check:architecture-index` / `docs:check` 全部通过。
+- **真实页面实屏视觉核验（最新产物 `main-DJoOdtFW.js`、中英文均 0 页面错误）**：重启隔离服务确认命中 `main-DJoOdtFW.js` 后，人工逐张审阅 `light`、`dark`、`vscode-dark` 与 `zh-CN` 下的托管工作树静息删除按钮、`Side Chat` 亮蓝图标块、全宽同行圆点的 `Task acceptance / 任务验收` 空态卡片与无截断/整齐折行的 `Mailbox / 收件箱` 卡片，全部视觉达标，隔离进程已关闭。
+
+### 60.4 下一步优化建议（Phase 55 实时审批交互、专家团包演进与桌面壳走查路线）
+
+1. **P0 —— 真实 `InteractionCard`（权限审批 + 多选问答表单）流式触发实屏精修**：使用 `Ask me` 授权模式接入真实模型触发待审批命令卡、风险标签与多选提问交互，复核卡片层级、按钮对比度与中文文案排版。
+2. **P1 —— 专家团生成器（`Generate Expert Squads`）与本地/市场包安装演进（`Evolution`）流程实屏巡检**：实操安装测试专家团包并检查 `Evolution` 版本演进子标签、配置字段编辑器（含布尔开关、密钥字段）及卸载确认交互。
+3. **P1 —— 全局命令面板（`Command Palette`）与快速搜索（`Cmd/Ctrl+K`）全键盘导航与视觉精修**：检查多项目/多任务/多命令分组结果列表、快捷键徽章与空匹配提示在 3 大主题与 `zh-CN` 下的表现。
+4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中验证窗口拖拽区、原生控制按钮与系统托盘/通知衔接。
+
 
 
 

@@ -22,9 +22,11 @@
 .diff-preview-empty .empty-hint,
 .empty-hint--card {
   position: relative;
-  display: grid;
+  display: flex;
+  align-items: center;
   gap: var(--ui-gap-sm);
-  width: min(100%, calc(320px * var(--ui-scale)));
+  width: 100%;
+  box-sizing: border-box;
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 82%, transparent);
@@ -37,18 +39,15 @@
 .diff-preview-empty .empty-hint::before,
 .empty-hint--card::before {
   content: "";
+  flex: 0 0 auto;
   width: calc(7px * var(--ui-scale));
   height: calc(7px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: var(--accent);
-}
-
-.sidebar-list-cluster > .empty-hint,
-.empty-hint--card {
-  max-width: calc(420px * var(--ui-scale));
+  background: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
 }
 
 .diff-preview-empty .empty-hint {
-  justify-items: center;
+  width: min(100%, calc(320px * var(--ui-scale)));
+  justify-content: center;
   text-align: center;
 }

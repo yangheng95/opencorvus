@@ -393,9 +393,9 @@
 }
 
 .mailbox-item__time {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
-  max-width: 40%;
+  max-width: none;
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
@@ -488,8 +488,10 @@
 .mailbox-item__meta {
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-gap-xs);
+  column-gap: var(--ui-gap-xs);
+  row-gap: var(--ui-gap-3xs);
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
@@ -502,7 +504,9 @@
 
 .mailbox-item__agent,
 .mailbox-item__evidence {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -574,7 +578,7 @@
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: var(--oc-radius-large);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
   box-shadow: var(--shadow);
 }
 

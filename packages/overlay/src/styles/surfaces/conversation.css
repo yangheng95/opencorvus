@@ -2552,7 +2552,7 @@
 
 .project-worktree-row .oc-button[data-ui="project-worktree-remove"]:not(:hover):not(:focus-visible) {
   --oc-button-color: var(--text-muted);
-  opacity: var(--ui-opacity-hidden);
+  opacity: var(--ui-opacity-dim);
 }
 
 .project-worktree-row:hover .oc-button[data-ui="project-worktree-remove"],
