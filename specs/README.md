@@ -5703,3 +5703,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [树形档案跨字段多关键词搜索](records/2026-12/2026-12-07-tree-multi-term-search.md)
 
 - [关系图按原节点属性查找](records/2026-12/2026-12-07-network-node-field-search.md)
+
+- [关系图关系标签阅读](records/2026-12/2026-12-07-network-edge-label-reading.md)

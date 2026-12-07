@@ -2694,3 +2694,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-tree-multi-term-search：树形档案查找证据](2026-12-07-tree-multi-term-search/README.md)
 
 - [2026-12-07-network-node-field-search：关系图节点查找证据](2026-12-07-network-node-field-search/README.md)
+
+- [2026-12-07-network-edge-label-reading：关系标签阅读证据](2026-12-07-network-edge-label-reading/README.md)

@@ -6837,12 +6837,17 @@ forms retain their existing scroll owners.
 
 Native Network uses Cytoscape's label-inclusive node dimensions for every
 supported layout. The common layout baseline keeps its declared layout and
-native fitting behavior with a unit spacing factor, while the Compound Spring
+native fitting behavior with a unit spacing factor outside breadth-first layout,
+while the Compound Spring
 Embedder (CoSE) layout retains its existing force parameters.
 Spacing is calculated from the actual node labels rather than only the circles;
 the renderer does not rewrite labels, invent positions or select another layout
 to hide overlaps. Search context, theme, camera controls and complete node/edge
 exports retain their current ownership.
+Breadth-first Network uses the native spacing factor 1.4 to leave room between
+bottom-anchored node labels, midpoint relationship labels and target arrows.
+Native edge-label anchors, font sizes and authored text remain unchanged.
+Cytoscape owns layout, label bounds, rendering, fitting and selected-edge contrast.
 Network search derives one matching node-ID set from each published node's original
 ID, label, group and metadata keys and JSON scalar text. Every whitespace-separated
 query term must match literally within that same node through the shared all-terms

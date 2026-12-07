@@ -70,7 +70,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     fit: true,
     padding: 48,
     nodeDimensionsIncludeLabels: true,
-    spacingFactor: 1,
+    spacingFactor: props.payload.layout === "breadthfirst" ? 1.4 : 1,
     ...(props.payload.layout === "cose"
       ? {
           idealEdgeLength: 130,
