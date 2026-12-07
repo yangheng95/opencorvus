@@ -547,7 +547,7 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
           <Button
             type="button"
             class="msg-source-copy"
-            variant="outline"
+            variant="ghost"
             size="icon"
             tone="neutral"
             title={clipboard.label()}

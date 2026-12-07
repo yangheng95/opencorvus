@@ -1861,6 +1861,43 @@
 3. **P1 —— 真实多选问答 `InteractionCard`（`question` 工具）与单/多选+自定义输入交互实屏复核**：驱动真实问答卡片检查选项聚焦框、进度指示器、自定义回答输入框与提交按钮反馈。
 4. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生桌面壳中验证窗口拖拽区、原生控制按钮与系统托盘/通知衔接。
 
+---
+
+## 六十二、Phase 56 消息来源引用（`SourceParts`）与执行概览排版回归根治记录
+
+### 62.1 用户实机截图反馈与根因分析
+
+针对用户反馈的对话流来源引用视觉退化（单步 `Read file` 右侧悬空错位、`7 actions` 下方裸序号 + `Source excerpt` + 超大圆形复制框 + `Show N more sources` 阶梯式参差不齐），逐行追溯 `CardParts.tsx`、`SourceParts.tsx`、`surfaces/messages.css`、`primitives/button.css` 与历史提交，确认 4 项叠加根因：
+
+1. **回归引入的超大圆形线框复制按钮（`af639353c` → `SourceParts.tsx:550`）**：`msg-source-copy` 由 `variant="ghost"` 被批量改为 `variant="outline"`，叠合 `.oc-button[data-size="icon"]` 的 `width: var(--oc-density-icon-button)`（28px）与 `border-radius: var(--oc-radius-pill)`，在行内轻量化文本流中渲染为突兀的实心描边椭圆圆盘。
+2. **多处垂直基线错位（`messages.css:1384, 1517, 3429`）**：`.msg-execution-overview` 与 `.msg-source-entry__row` 使用 `align-items: flex-start`，而 `.msg-source-chip` 使用 `align-items: baseline` 且缺少垂直居中，导致文件名与图标整体上移约 5–6px，与 `Read file` 行、`Source excerpt` 按钮、复制图标及 `Show N more sources >` 胶囊形成三阶错位。
+3. **无容器归属与视觉层级倒挂（`messages.css:1381–1536`）**：次级来源文件名采用 `--ui-font-body`（13px）+ 静态下划线，反而比上方主执行行（`--ui-font-secondary` 12px）更显眼；且 `.msg-source-entry__row` 缺乏统一轻胶囊归属，导致 `1 📄 文件名`、`Source excerpt`、复制按钮与 `Show N more sources >` 呈 4 种不同形态零散拼贴。
+4. **单操作紧凑行 `flex: 0 1 40%` 悬空断层（`messages.css:3434–3451`）**：单步工具调用行中 `.msg-work-details` 使用 `flex: 1 1 0` 而 `.msg-sources` 使用 `flex: 0 1 40%`，在宽视口下把来源条悬空推至中右区间并留下大片空白；窄视口下则过早挤压工具路径或来源标签。
+
+### 62.2 收敛方案与实现落地
+
+在不改变任何 DOM（Document Object Model，文档对象模型）契约、`data-*` 标识、`aria-label`、键盘导航、文件打开或已保存摘录弹窗的前提下，完成最小化根治重构：
+
+1. **恢复轻量化复制图标按钮**（`packages/overlay/src/components/SourceParts.tsx`）：将 `.msg-source-copy` 恢复为 `variant="ghost"`，消除突兀的线框圆盘回归。
+2. **统一来源条目轻胶囊与像素级居中对齐**（`packages/overlay/src/styles/surfaces/messages.css`）：
+   - 将 `.msg-source-entry__row` 封装为紧凑轻胶囊（`inline-flex; align-items: center; min-height: var(--oc-density-chip-height); border: var(--oc-border-width) solid var(--divider-soft); border-radius: var(--oc-radius-soft); background: color-mix(in srgb, var(--surface-inset) 70%, transparent)`），使文件名、`Source excerpt` 与复制图标归属明确。
+   - `.msg-source-chip` 改用 `align-items: center` 与 `--ui-font-secondary`（12px，与工具行视觉层级一致），默认去除静态下划线并在 `:hover` / `:focus-visible` 时显现下划线；行号徽标（`.msg-source-chip__range` / `.msg-source-chip__whitespace`）在胶囊内采用 `--surface` + `--divider-soft` 细框保持清晰分层。
+   - `.msg-source-excerpt-open` 与 `.msg-source-copy` 统一缩放至 `calc(var(--oc-density-chip-height) - var(--ui-gap-xs))`（22px 高度、22×22px 方圆复制钮与 `--oc-radius-xs` 圆角），并通过 `::before` 细竖线分隔主文件链接与摘录操作，实现单行内部所有元素同高居中（`y + 2px, h: 22px`）。
+   - `.msg-sources` 统一为横向换行流，`.msg-sources__remaining[open]` 占满整行（`flex-basis: 100%`），`.msg-sources__remaining > .msg-sources__heading` 对齐相同高度、边线与浅底语言。
+3. **单步与多步执行概览自适应收敛**（`packages/overlay/src/styles/surfaces/messages.css`）：
+   - `.msg-execution-overview` 调整为 `align-items: center; justify-content: space-between`，`.msg-work-details` 设为 `flex: 1 1 calc(240px * var(--ui-scale))`，`.msg-sources` 设为 `flex: 0 1 auto`——遵守 `specs/current/architecture/07-panel.md` 单操作紧凑行与多操作独立成行契约，同时在宽/窄视口均保持齐平、自然换行且无悬空断层。
+
+### 62.3 验证结果
+
+- **静态门禁、构建与聚焦单测**：一次全量通过——`check:css-tokens`（11,074 条引用、277 个全局 Token、60 份应用样式表、448 个 TS/TSX 文件）、`check:i18n`（2 语言、3,632 个顶层 key 对齐）、`typecheck`、`build`（`main-DegghY9I.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约测试全部通过。
+- **真实多文件读取场景实屏视觉核验（最新产物 `main-DegghY9I.js`，0 页面错误）**：重启隔离服务 `http://127.0.0.1:14948/ui/` 验证命中 `main-DegghY9I.js`，在真实多步任务（`dynamic-builder` 8 来源含行号范围 + 单来源 `REPORT.md`、`dynamic-generalist` 单/多来源及主会话 `REPORT.md`）上人工逐张审阅 `dark`、`vscode-dark`、`light` 与 `zh-CN` 全部 4 组组合下的折叠态、展开态与 `Saved source excerpt` 弹窗，几何实测胶囊内 `chip` / `Source excerpt` / `copy` 垂直偏差 0px，视觉层级清晰、克制；隔离服务已关闭。
+
+### 62.4 下一步优化建议
+
+1. **P0 —— 剩余高可见表面暗色对比度系统性收口（`sidebar.css`、`work-ledger.css`、`automations.css`、`select-control.css`、`inspector.css`）**：继续完成剩余 41 处原始 `color: var(--accent)` 的暗色/VS Code Dark 对比度统一校准（优先修复已观测到的侧栏选中图标与定时任务建议卡图标偏暗项）。
+2. **P1 —— 专家团包安装、配置表单与演进历史实屏走查**：在多主题与中文环境下验收真实专家团包配置与版本记录。
+3. **P2 —— 桌面端（Tauri）原生窗口边框、标题栏与缩放倍率实机走查**：在 Windows / macOS 原生壳中核验原生窗口控制与通知衔接。
+
 
 
 
