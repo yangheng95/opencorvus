@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539c9a2779e 100644
+index a6db11429e764f772d263aa0936efad8895cf3a4..398d53346abf3fcdc4e619bb14a6101c3a1ea577 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -182,8 +182,6 @@ class RegExpCursor {
@@ -82,7 +82,14 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 -            if (match && !match[0] && match.index == off) {
 -                this.re.lastIndex = off + 1;
 -                match = this.re.exec(this.flat.text);
--            }
++        while (this.matchPos <= this.to) {
++            let start = this.re.lastIndex = this.matchPos;
++            let match = this.re.exec(this.source);
++            // Skip empty matches directly after the last match.
++            if (match && !match[0] && match.index == start) {
++                this.re.lastIndex = toCharEnd(this.text, start + 1);
++                match = this.re.exec(this.source);
+             }
 -            if (match) {
 -                let from = this.flat.from + match.index, to = from + match[0].length;
 -                // If a match goes almost to the end of a noncomplete chunk, try
@@ -93,14 +100,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 -                    this.matchPos = toCharEnd(this.text, to + (from == to ? 1 : 0));
 -                    return this;
 -                }
-+        while (this.matchPos <= this.to) {
-+            let start = this.re.lastIndex = this.matchPos;
-+            let match = this.re.exec(this.source);
-+            // Skip empty matches directly after the last match.
-+            if (match && !match[0] && match.index == start) {
-+                this.re.lastIndex = toCharEnd(this.text, start + 1);
-+                match = this.re.exec(this.source);
-             }
+-            }
 -            if (this.flat.to == this.to) {
 -                this.done = true;
 +            if (!match)
@@ -121,7 +121,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
      }
  }
  if (typeof Symbol != "undefined") {
-@@ -325,21 +301,67 @@ Supports line numbers, relative line offsets prefixed with `+` or
+@@ -325,21 +301,75 @@ Supports line numbers, relative line offsets prefixed with `+` or
  column position by adding `:` and a second number after the line
  number.
  */
@@ -134,12 +134,13 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 -        label: state$1.phrase("Go to line"),
 -        input: { type: "text", name: "line", value: line },
 +    const initialState = view$1.state;
-+    const line = String(initialState.doc.lineAt(initialState.selection.main.head).number);
++    let line = String(initialState.doc.lineAt(initialState.selection.main.head).number);
++    let invalid = false;
 +    let match;
 +    const { close, result } = view.showDialog(view$1, {
          focus: true,
 -        submitLabel: state$1.phrase("go"),
-+        content: () => {
++        content: currentView => {
 +            const document = view$1.dom.ownerDocument;
 +            const form = document.createElement("form");
 +            const label = document.createElement("label");
@@ -148,16 +149,20 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 +            input.name = "line";
 +            input.value = line;
 +            input.className = "cm-textfield";
-+            label.append(initialState.phrase("Go to line") + ": ", input);
++            label.append(currentView.state.phrase("Go to line") + ": ", input);
 +            const submit = document.createElement("button");
 +            submit.type = "submit";
 +            submit.className = "cm-button";
-+            submit.textContent = initialState.phrase("go");
++            submit.textContent = currentView.state.phrase("go");
 +            const notice = document.createElement("span");
 +            notice.id = `cm-goto-line-error-${++goToLineNoticeSequence}`;
 +            notice.className = "cm-goto-line-error";
 +            notice.setAttribute("role", "alert");
 +            input.setAttribute("aria-describedby", notice.id);
++            if (invalid) {
++                input.setAttribute("aria-invalid", "true");
++                notice.textContent = currentView.state.phrase("Enter a line number such as 42, +2, 50%, or 42:3.");
++            }
 +            form.append(label, " ", submit, notice);
 +            const validate = event => {
 +                match = goToLineSyntax.exec(input.value);
@@ -165,6 +170,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 +                    return;
 +                event.preventDefault();
 +                event.stopImmediatePropagation();
++                invalid = true;
 +                input.setAttribute("aria-invalid", "true");
 +                notice.textContent = view$1.state.phrase("Enter a line number such as 42, +2, 50%, or 42:3.");
 +                input.focus();
@@ -179,6 +185,8 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
 +            }, true);
 +            form.addEventListener("submit", validate, true);
 +            input.addEventListener("input", () => {
++                line = input.value;
++                invalid = false;
 +                input.removeAttribute("aria-invalid");
 +                notice.textContent = "";
 +            });
@@ -197,7 +205,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
          let startLine = state$1.doc.lineAt(state$1.selection.main.head);
          let [, sign, ln, cl, percent] = match;
          let col = cl ? +cl.slice(1) : 0;
-@@ -529,6 +551,7 @@ const searchConfigFacet = state.Facet.define({
+@@ -529,6 +559,7 @@ const searchConfigFacet = state.Facet.define({
              literal: false,
              regexp: false,
              wholeWord: false,
@@ -205,7 +213,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
              createPanel: view => new SearchPanel(view),
              scrollToMatch: range => view.EditorView.scrollIntoView(range)
          });
-@@ -614,7 +637,7 @@ function stringCursor(spec, state, from, to) {
+@@ -614,7 +645,7 @@ function stringCursor(spec, state, from, to) {
          test = stringWordTest(state.doc, state.charCategorizer(state.selection.main.head));
      if (spec.test)
          test = wrapStringTest(spec.test, state, test);
@@ -214,7 +222,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
  }
  function stringWordTest(doc, categorizer) {
      return (from, to, buf, bufPos) => {
-@@ -711,7 +734,7 @@ class RegExpQuery extends QueryType {
+@@ -711,7 +742,7 @@ class RegExpQuery extends QueryType {
          return cursor.done ? null : cursor.value;
      }
      prevMatchInRange(state, from, to) {
@@ -223,7 +231,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
              let start = Math.max(from, to - size * 10000 /* FindPrev.ChunkSize */);
              let cursor = regexpCursor(this.spec, state, start, to), range = null;
              while (!cursor.next().done)
-@@ -769,6 +792,8 @@ const searchState = state.StateField.define({
+@@ -769,6 +800,8 @@ const searchState = state.StateField.define({
          return new SearchState(defaultQuery(state).create(), null);
      },
      update(value, tr) {
@@ -232,7 +240,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
          for (let effect of tr.effects) {
              if (effect.is(setSearchQuery))
                  value = new SearchState(effect.value.create(), value.panel);
-@@ -844,8 +869,10 @@ end.
+@@ -844,8 +877,10 @@ end.
  const findNext = searchCommand((view, { query }) => {
      let { to } = view.state.selection.main;
      let next = query.nextMatch(view.state, to, to);
@@ -244,7 +252,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
      let selection = state.EditorSelection.single(next.from, next.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
-@@ -864,8 +891,10 @@ of the document to start searching at the end again.
+@@ -864,8 +899,10 @@ of the document to start searching at the end again.
  const findPrevious = searchCommand((view, { query }) => {
      let { state: state$1 } = view, { from } = state$1.selection.main;
      let prev = query.prevMatch(state$1, from, from);
@@ -256,7 +264,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
      let selection = state.EditorSelection.single(prev.from, prev.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
-@@ -1065,7 +1094,7 @@ class SearchPanel {
+@@ -1065,7 +1102,7 @@ class SearchPanel {
              form: "",
              "main-field": "true",
              onchange: this.commit,
@@ -265,7 +273,7 @@ index a6db11429e764f772d263aa0936efad8895cf3a4..9a6884bf8ce31c1361e44b3f213da539
          });
          this.replaceField = elt("input", {
              value: query.replace,
-@@ -1075,7 +1104,7 @@ class SearchPanel {
+@@ -1075,7 +1112,7 @@ class SearchPanel {
              name: "replace",
              form: "",
              onchange: this.commit,
@@ -333,7 +341,7 @@ index ffb693151c7f9b8e4ecc65875347902029303a7d..c0aa9607702981dd8bf42ace6b9b6579
  /**
  Add search state to the editor configuration, and optionally
 diff --git a/dist/index.js b/dist/index.js
-index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b8fb6e5cb 100644
+index 29bc38236170b060b810870e81805934611a5f06..2bf99d0ed0aae3149be6f60fd5a9646f795ad4ba 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -180,8 +180,6 @@ class RegExpCursor {
@@ -416,7 +424,14 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 -            if (match && !match[0] && match.index == off) {
 -                this.re.lastIndex = off + 1;
 -                match = this.re.exec(this.flat.text);
--            }
++        while (this.matchPos <= this.to) {
++            let start = this.re.lastIndex = this.matchPos;
++            let match = this.re.exec(this.source);
++            // Skip empty matches directly after the last match.
++            if (match && !match[0] && match.index == start) {
++                this.re.lastIndex = toCharEnd(this.text, start + 1);
++                match = this.re.exec(this.source);
+             }
 -            if (match) {
 -                let from = this.flat.from + match.index, to = from + match[0].length;
 -                // If a match goes almost to the end of a noncomplete chunk, try
@@ -427,14 +442,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 -                    this.matchPos = toCharEnd(this.text, to + (from == to ? 1 : 0));
 -                    return this;
 -                }
-+        while (this.matchPos <= this.to) {
-+            let start = this.re.lastIndex = this.matchPos;
-+            let match = this.re.exec(this.source);
-+            // Skip empty matches directly after the last match.
-+            if (match && !match[0] && match.index == start) {
-+                this.re.lastIndex = toCharEnd(this.text, start + 1);
-+                match = this.re.exec(this.source);
-             }
+-            }
 -            if (this.flat.to == this.to) {
 -                this.done = true;
 +            if (!match)
@@ -455,7 +463,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
      }
  }
  if (typeof Symbol != "undefined") {
-@@ -323,21 +299,67 @@ Supports line numbers, relative line offsets prefixed with `+` or
+@@ -323,21 +299,75 @@ Supports line numbers, relative line offsets prefixed with `+` or
  column position by adding `:` and a second number after the line
  number.
  */
@@ -468,12 +476,13 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 -        label: state.phrase("Go to line"),
 -        input: { type: "text", name: "line", value: line },
 +    const initialState = view.state;
-+    const line = String(initialState.doc.lineAt(initialState.selection.main.head).number);
++    let line = String(initialState.doc.lineAt(initialState.selection.main.head).number);
++    let invalid = false;
 +    let match;
 +    const { close, result } = showDialog(view, {
          focus: true,
 -        submitLabel: state.phrase("go"),
-+        content: () => {
++        content: currentView => {
 +            const document = view.dom.ownerDocument;
 +            const form = document.createElement("form");
 +            const label = document.createElement("label");
@@ -482,16 +491,20 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 +            input.name = "line";
 +            input.value = line;
 +            input.className = "cm-textfield";
-+            label.append(initialState.phrase("Go to line") + ": ", input);
++            label.append(currentView.state.phrase("Go to line") + ": ", input);
 +            const submit = document.createElement("button");
 +            submit.type = "submit";
 +            submit.className = "cm-button";
-+            submit.textContent = initialState.phrase("go");
++            submit.textContent = currentView.state.phrase("go");
 +            const notice = document.createElement("span");
 +            notice.id = `cm-goto-line-error-${++goToLineNoticeSequence}`;
 +            notice.className = "cm-goto-line-error";
 +            notice.setAttribute("role", "alert");
 +            input.setAttribute("aria-describedby", notice.id);
++            if (invalid) {
++                input.setAttribute("aria-invalid", "true");
++                notice.textContent = currentView.state.phrase("Enter a line number such as 42, +2, 50%, or 42:3.");
++            }
 +            form.append(label, " ", submit, notice);
 +            const validate = event => {
 +                match = goToLineSyntax.exec(input.value);
@@ -499,6 +512,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 +                    return;
 +                event.preventDefault();
 +                event.stopImmediatePropagation();
++                invalid = true;
 +                input.setAttribute("aria-invalid", "true");
 +                notice.textContent = view.state.phrase("Enter a line number such as 42, +2, 50%, or 42:3.");
 +                input.focus();
@@ -513,6 +527,8 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
 +            }, true);
 +            form.addEventListener("submit", validate, true);
 +            input.addEventListener("input", () => {
++                line = input.value;
++                invalid = false;
 +                input.removeAttribute("aria-invalid");
 +                notice.textContent = "";
 +            });
@@ -531,7 +547,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
          let startLine = state.doc.lineAt(state.selection.main.head);
          let [, sign, ln, cl, percent] = match;
          let col = cl ? +cl.slice(1) : 0;
-@@ -527,6 +549,7 @@ const searchConfigFacet = /*@__PURE__*/Facet.define({
+@@ -527,6 +557,7 @@ const searchConfigFacet = /*@__PURE__*/Facet.define({
              literal: false,
              regexp: false,
              wholeWord: false,
@@ -539,7 +555,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
              createPanel: view => new SearchPanel(view),
              scrollToMatch: range => EditorView.scrollIntoView(range)
          });
-@@ -612,7 +635,7 @@ function stringCursor(spec, state, from, to) {
+@@ -612,7 +643,7 @@ function stringCursor(spec, state, from, to) {
          test = stringWordTest(state.doc, state.charCategorizer(state.selection.main.head));
      if (spec.test)
          test = wrapStringTest(spec.test, state, test);
@@ -548,7 +564,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
  }
  function stringWordTest(doc, categorizer) {
      return (from, to, buf, bufPos) => {
-@@ -709,7 +732,7 @@ class RegExpQuery extends QueryType {
+@@ -709,7 +740,7 @@ class RegExpQuery extends QueryType {
          return cursor.done ? null : cursor.value;
      }
      prevMatchInRange(state, from, to) {
@@ -557,7 +573,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
              let start = Math.max(from, to - size * 10000 /* FindPrev.ChunkSize */);
              let cursor = regexpCursor(this.spec, state, start, to), range = null;
              while (!cursor.next().done)
-@@ -767,6 +790,8 @@ const searchState = /*@__PURE__*/StateField.define({
+@@ -767,6 +798,8 @@ const searchState = /*@__PURE__*/StateField.define({
          return new SearchState(defaultQuery(state).create(), null);
      },
      update(value, tr) {
@@ -566,7 +582,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
          for (let effect of tr.effects) {
              if (effect.is(setSearchQuery))
                  value = new SearchState(effect.value.create(), value.panel);
-@@ -842,8 +867,10 @@ end.
+@@ -842,8 +875,10 @@ end.
  const findNext = /*@__PURE__*/searchCommand((view, { query }) => {
      let { to } = view.state.selection.main;
      let next = query.nextMatch(view.state, to, to);
@@ -578,7 +594,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
      let selection = EditorSelection.single(next.from, next.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
-@@ -862,8 +889,10 @@ of the document to start searching at the end again.
+@@ -862,8 +897,10 @@ of the document to start searching at the end again.
  const findPrevious = /*@__PURE__*/searchCommand((view, { query }) => {
      let { state } = view, { from } = state.selection.main;
      let prev = query.prevMatch(state, from, from);
@@ -590,7 +606,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
      let selection = EditorSelection.single(prev.from, prev.to);
      let config = view.state.facet(searchConfigFacet);
      view.dispatch({
-@@ -1063,7 +1092,7 @@ class SearchPanel {
+@@ -1063,7 +1100,7 @@ class SearchPanel {
              form: "",
              "main-field": "true",
              onchange: this.commit,
@@ -599,7 +615,7 @@ index 29bc38236170b060b810870e81805934611a5f06..4e5a80ab2d1d26e3c88d07a803e0ad4b
          });
          this.replaceField = elt("input", {
              value: query.replace,
-@@ -1073,7 +1102,7 @@ class SearchPanel {
+@@ -1073,7 +1110,7 @@ class SearchPanel {
              name: "replace",
              form: "",
              onchange: this.commit,

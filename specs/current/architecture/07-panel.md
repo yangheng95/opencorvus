@@ -1719,6 +1719,10 @@ and selection, including after a reload in the same view.
 Invalid line syntax keeps the same prompt open with its typed value, focus and
 localized formatting guidance. Keyboard and pointer submissions share validation
 before the dialog settles.
+The native prompt owns its pending line value and submitted validation state for
+that open occurrence. A phrase-driven editor redraw projects those same values
+with the current language, including its label, submit action and error guidance;
+it does not reset the input to the line where the prompt was first opened.
 Both actions reveal Source from Markdown Preview first; the same draft, history
 and search state stay owned by that editor. The editor publishes these actions
 only for its live view and retires them on cleanup. Deferred focus verifies the

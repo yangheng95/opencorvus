@@ -2668,3 +2668,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-07-code-font-consistency：原生代码字体与真实原文导出证据](2026-12-07-code-font-consistency/README.md)
 
 - [2026-12-07-fetch-failure-facts：响应前异常与真实任务证据](2026-12-07-fetch-failure-facts/README.md)
+
+- [2026-12-07-native-line-prompt-locale：跳行面板语言与输入证据](2026-12-07-native-line-prompt-locale/README.md)
