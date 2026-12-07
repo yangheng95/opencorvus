@@ -8732,8 +8732,11 @@ links continue to require the original server and its normal access permissions;
 the export embeds no credentials or attachment bytes. Connection and selection
 ownership apply to the same export operation.
 
-Canonical stored File Parts also appear in the readable export in their original
-part order, as file links or image references with their original labels. Other
+Canonical stored File Parts, including `state.attachments` on a completed Tool
+Part, also appear in the readable export in their original part and attachment
+order, as file links or image references with their original labels. Image media
+classification uses the case-insensitive type/subtype independently of parameters;
+the original media declaration remains unchanged. Other
 File URL kinds remain in original records. The shared Markdown reference writer
 retains literal labels and serializes destinations; it also supplies existing
 artifact media exports.
@@ -8746,7 +8749,8 @@ Parts, JSON snapshot and canonical attachment metadata unchanged.
 The same menu can export a ZIP with `conversation.md`, `conversation.json`,
 `attachments.json` (schema version 1, exact Session and resource-to-member map),
 and stored attachments selected from readable message links, images and File
-Parts. The existing syntax reader selects these references once per canonical
+Parts, including completed Tool attachments through that same readable projection.
+The existing syntax reader selects these references once per canonical
 resource destination, including explicit named-download actions; raw diagnostic JSON, code examples and external websites are retained as
 content rather than fetched. The original JSON and message detail records retain
 their original values. A file's canonical attachment reference supplies its media,

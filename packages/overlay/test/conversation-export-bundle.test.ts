@@ -35,6 +35,44 @@ async function open(blob: Blob) {
   }
 }
 
+test("completed tool files produce readable images and an original-byte offline ZIP", async () => {
+  const image = resource("品牌封面 #1.asset", [...Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=", "base64")], "Image/PNG; profile=brand-original")
+  const report = resource("核验 [原件].csv", [...new TextEncoder().encode("file,bytes\r\noriginal,68\r\n")], "text/csv")
+  const resources = [image, report]
+  const original = snapshot([
+    { type: "text", text: "先读取原件。" },
+    { type: "tool", tool: "read", state: { status: "completed", output: "原始工具结果", metadata: { original: true },
+      attachments: resources.map(entry => ({ type: "file", ...entry.reference })),
+    } },
+    { type: "text", text: "原件已读取。" },
+  ])
+  const urls = resources.map(entry => attachmentDownloadUrl(entry.reference))
+  expect(conversationAttachmentUrls(original, options.sessionID)).toEqual(urls)
+  const markdown = conversationExport(original, { ...options, format: "markdown", attachmentDestination: { kind: "server", url: "https://example.test/corvus" } })
+  const readable: Array<{ type: string; href: string }> = []
+  marked.walkTokens(marked.lexer(markdown.text), token => {
+    if (token.type === "image" || token.type === "link") readable.push({ type: token.type, href: token.href })
+  })
+  expect(readable).toEqual(urls.map((url, index) => ({ type: index === 0 ? "image" : "link", href: `https://example.test/corvus${url}` })))
+  const result = await createConversationBundle(original, options, resources.map(entry => entry.reference),
+    async reference => resources.find(entry => entry.reference.url === reference.url)!.blob, new AbortController().signal)
+  const zip = await open(result.blob)
+  try {
+    const paths = resources.map(entry => `attachments/${entry.reference.filename}`)
+    expect(zip.names).toEqual(["conversation.md", "conversation.json", "attachments.json", ...paths])
+    expect(JSON.parse(await zip.text("conversation.json"))).toEqual(original)
+    expect(JSON.parse(await zip.text("attachments.json"))).toEqual({ schemaVersion: 1, sessionID: options.sessionID,
+      files: resources.map((entry, index) => ({ ...entry.reference, path: paths[index] })),
+    })
+    const references: Array<{ type: string; href: string }> = []
+    marked.walkTokens(marked.lexer(await zip.text("conversation.md")), token => {
+      if (token.type === "image" || token.type === "link") references.push({ type: token.type, href: decodeURIComponent(token.href) })
+    })
+    expect(references).toEqual(paths.map((href, index) => ({ type: index === 0 ? "image" : "link", href })))
+    for (const [index, path] of paths.entries()) expect(await zip.bytes(path)).toEqual(new Uint8Array(await resources[index]!.blob.arrayBuffer()))
+  } finally { await zip.close() }
+})
+
 test("two uploaded File Parts with shared bytes retain both original names in an offline ZIP", async () => {
   const entry = resource("甲方 #1 [原件].csv", [...new TextEncoder().encode("id,amount\r\nA01,12.30\r\n")], "text/csv")
   const names = [entry.reference.filename, "乙方 #2 (复核).csv"]

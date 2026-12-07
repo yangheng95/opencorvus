@@ -75,13 +75,24 @@ function storedAttachmentDestinations(text: string) {
   return destinations
 }
 
-function messageMarkdown(part: Record<string, unknown>): string | undefined {
-  if (part.type === "text") return part.text as string
-  if (part.type === "file" && isStoredAttachmentUrl(part.url as string)) {
+function fileMarkdown(part: Record<string, unknown>): string | undefined {
+  if (isStoredAttachmentUrl(part.url as string)) {
     const filename = typeof part.filename === "string" && part.filename.trim() ? part.filename : undefined
     const url = filename === undefined ? part.url as string : attachmentDownloadUrl({ url: part.url as string, filename })
     const reference = markdownResourceReference((part.filename ?? part.url) as string, url)
-    return part.mime && (part.mime as string).startsWith("image/") ? `!${reference}` : reference
+    return (part.mime as string).split(";")[0]!.trim().toLowerCase().startsWith("image/") ? `!${reference}` : reference
+  }
+  return undefined
+}
+
+function messageMarkdown(part: Record<string, unknown>): string | undefined {
+  if (part.type === "text") return part.text as string
+  if (part.type === "file") return fileMarkdown(part)
+  if (part.type === "tool" && part.state && typeof part.state === "object" && !Array.isArray(part.state)) {
+    const state = part.state as Record<string, unknown>
+    if (state.status === "completed" && Array.isArray(state.attachments)) {
+      return state.attachments.flatMap((attachment) => fileMarkdown(attachment) ?? []).join("\n\n")
+    }
   }
   return undefined
 }

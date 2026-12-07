@@ -11,6 +11,33 @@ const labels: ConversationExportLabels = {
 const now = Date.UTC(2026, 9, 28, 4)
 const options = { sessionID: "ses_export", attachmentDestination: { kind: "server" as const, url: "https://review.example.test/corvus" }, locale: "en-US", timeZone: "UTC", labels }
 
+test.each(["Image/PNG; profile=brand-original", " \tIMAGE/PNG ; profile=brand-original "])(
+  "an original image declaration projects a readable image: %s", mime => {
+    const file = { type: "file", url: "/attachment/project/original.asset", filename: "品牌封面 #1.asset", mime }
+    const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: [file] }] }
+    const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
+    const images = lexer(markdown.text).flatMap(token => token.type === "paragraph" ? token.tokens : [])
+      .filter(token => token.type === "image").map(token => token.href)
+    expect(images).toEqual([`https://review.example.test/corvus${attachmentDownloadUrl(file)}`])
+    expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
+  },
+)
+
+test.each([
+  [null, "messages[0].parts[0].state.attachments"],
+  [[null], "messages[0].parts[0].state.attachments[0]"],
+  [[{ type: "text" }], "messages[0].parts[0].state.attachments[0].type"],
+  [[{ type: "file", url: 42, mime: "image/png" }], "messages[0].parts[0].state.attachments[0].url"],
+  [[{ type: "file", url: "/attachment/project/pic.png", mime: 42 }], "messages[0].parts[0].state.attachments[0].mime"],
+  [[{ type: "file", url: "/attachment/project/pic.png", mime: "image/png", filename: 42 }], "messages[0].parts[0].state.attachments[0].filename"],
+])("a completed tool attachment returns its exact field error: %j", (attachments, field) => {
+  const snapshot = { session: original.session, messages: [{ ...original.messages[0],
+    parts: [{ type: "tool", tool: "read", state: { status: "completed", attachments } }],
+  }] }
+  expect(() => conversationAttachmentUrls(snapshot, options.sessionID))
+    .toThrow(expect.objectContaining({ name: "ConversationExportError", code: "INVALID_CONVERSATION_EXPORT", field }))
+})
+
 test("uploaded File Parts retain each caller filename in readable download destinations", () => {
   const url = "/attachment/project/shared.csv"
   const names = ["甲方 #1 [原件].csv", "乙方 #2 (复核).csv"]

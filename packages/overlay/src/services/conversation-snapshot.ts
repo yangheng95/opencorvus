@@ -54,6 +54,13 @@ function timestamp(value: unknown, field: string): number {
   return value
 }
 
+function readFilePart(part: Record<string, unknown>, field: string): void {
+  if (part.type !== "file") return invalid(`${field}.type`)
+  text(part.url, `${field}.url`)
+  text(part.mime, `${field}.mime`)
+  if (part.filename !== undefined && typeof part.filename !== "string") return invalid(`${field}.filename`)
+}
+
 export function readConversationSnapshot(exported: unknown, expectedSessionID: string) {
   const snapshot = record(exported, "export")
   const session = record(snapshot.session, "session")
@@ -94,10 +101,17 @@ function readSnapshotMessages(value: unknown, sessionID: string | null) {
       const part = record(value, `${field}.parts[${partIndex}]`)
       text(part.type, `${field}.parts[${partIndex}].type`)
       if (part.type === "text" && typeof part.text !== "string") return invalid(`${field}.parts[${partIndex}].text`)
-      if (part.type === "file") {
-        text(part.url, `${field}.parts[${partIndex}].url`)
-        text(part.mime, `${field}.parts[${partIndex}].mime`)
-        if (part.filename !== undefined && typeof part.filename !== "string") return invalid(`${field}.parts[${partIndex}].filename`)
+      if (part.type === "file") readFilePart(part, `${field}.parts[${partIndex}]`)
+      if (part.type === "tool" && part.state && typeof part.state === "object" && !Array.isArray(part.state)) {
+        const state = part.state as Record<string, unknown>
+        if (state.status === "completed" && state.attachments !== undefined) {
+          const attachmentsField = `${field}.parts[${partIndex}].state.attachments`
+          if (!Array.isArray(state.attachments)) return invalid(attachmentsField)
+          state.attachments.forEach((attachment, index) => {
+            const attachmentField = `${attachmentsField}[${index}]`
+            readFilePart(record(attachment, attachmentField), attachmentField)
+          })
+        }
       }
       if (isConversationSourcePart(part)) {
         const sourceField = `${field}.parts[${partIndex}]`
