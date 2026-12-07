@@ -1,4 +1,4 @@
-import { Compartment, EditorSelection, Prec } from "@codemirror/state"
+import { Compartment, EditorSelection } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { keymap, runScopeHandlers } from "@codemirror/view"
@@ -28,18 +28,7 @@ import {
   revealLinesEffect,
 } from "./code-editor-theme"
 
-function focusOrOpenLinePrompt(editor: EditorView): boolean {
-  const input = editor.dom.querySelector<HTMLInputElement>(".cm-dialog input[name='line']")
-  if (!input) return gotoLine(editor)
-  input.focus()
-  return true
-}
-
-// basicSetup binds gotoLine directly. Give that same shortcut the shared prompt behavior.
 const goToLineBindings = searchKeymap.filter((binding) => binding.run === gotoLine)
-const lineNavigationKeymap = Prec.high(keymap.of(
-  goToLineBindings.map((binding) => ({ ...binding, run: focusOrOpenLinePrompt })),
-))
 const filePaneLineScope = "file-pane-line-navigation"
 
 export interface CodeEditorNavigation {
@@ -205,7 +194,6 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       parent: host,
       extensions: [
         basicSetup,
-        lineNavigationKeymap,
         onGoToLineShortcut ? keymap.of(goToLineBindings.map((binding) => ({
           ...binding,
           scope: filePaneLineScope,
@@ -244,7 +232,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         if (view === editor) openSearchPanel(editor)
       },
       goToLine: () => {
-        if (view === editor) focusOrOpenLinePrompt(editor)
+        if (view === editor) gotoLine(editor)
       },
       handleGoToLineShortcut: (event) => view === editor && runScopeHandlers(editor, event, filePaneLineScope),
     })

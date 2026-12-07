@@ -333,3 +333,5 @@
 - [2026-12-07 Provider 响应前错误事实保留](2026-12-07-fetch-failure-facts.md)
 
 - [2026-12-07 原生跳行面板语言与输入调查](2026-12-07-native-line-prompt-locale.md)
+
+- [2026-12-07 原生跳行重复入口一致性调查](2026-12-07-native-line-prompt-reentry.md)

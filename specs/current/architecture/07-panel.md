@@ -1986,6 +1986,12 @@ The shared CodeMirror theme also owns its built-in panel fields and buttons:
 input surfaces, text, control sizing and focus use the existing design tokens,
 so library light defaults cannot mix with the application's dark text palette.
 The library retains its search layout, commands and keyboard behavior.
+The native Go to line command identifies its own dialog through the public
+dialog API on the current view. Repeated toolbar or keyboard entry focuses
+that same pending input, retaining its value and validation state. Ordinary
+editors and both MergeView sides use this single command; File's selected-tab
+keyboard scope retains its existing navigation handoff. Other dialog types
+and separate views keep their independent native lifetimes.
 Both CodeMirror creation sites share the current application catalog through
 one phrase mapping and a local configuration compartment. Locale changes
 reconfigure the existing views, retaining their document and search state;
