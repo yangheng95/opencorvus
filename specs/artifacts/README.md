@@ -2734,3 +2734,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-permission-once-delivery：允许一次真实授权](./2026-12-08-permission-once-delivery/README.md)
 
 - [2026-12-08-permission-history-operations：批准后的操作历史](./2026-12-08-permission-history-operations/README.md)
+
+- [2026-12-08-side-chat-roundtrip：侧边对话与主对话往返](./2026-12-08-side-chat-roundtrip/README.md)

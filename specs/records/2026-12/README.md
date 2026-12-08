@@ -398,3 +398,5 @@
 - [允许一次授权的真实交付与历史](2026-12-08-permission-once-delivery.md)
 
 - [批准后历史记录的原操作与执行结果](2026-12-08-permission-history-operations.md)
+
+- [侧边对话上下文、问答与引用闭环](2026-12-08-side-chat-roundtrip.md)
