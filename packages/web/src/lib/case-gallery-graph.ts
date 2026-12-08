@@ -37,6 +37,41 @@ export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): strin
   if (id === "tank") return executionGraph(locale, "gallery-tank")
   const zh = locale === "zh-cn"
 
+  if (id === "self-paper") {
+    return renderLinearGraph({
+      id: "self-paper-graph",
+      zh,
+      height: 360,
+      title: zh ? "OpenCorvus 自述论文三阶段双专家团协作图" : "OpenCorvus self-authored paper 3-stage dual-squad coordination graph",
+      desc: zh
+        ? "阶段 1 由 Research Studio 基于真实源码与 28,800 组实验数据撰写 18 页初稿、5 图与独立 HTML，并经 Fact-Checker 拦截修订；阶段 2 切换 8 角色 Academic Paper Review 独立完成文献、新颖性、逻辑、方法/事实、引文与呈现审计并汇总 13 项修订意见；阶段 3 由 Research Studio 逐条解决全部 R01-R13、撰写作者回复信并重编 21 页双栏 PDF 与 5.88 MB HTML 绿色封版。"
+        : "Stage 1 Research Studio drafts the 18-page v1 systems paper, 5 figures, and HTML report from pinned primary sources with fact-checker repair; Stage 2 switches to the 8-role Academic Paper Review squad to audit literature, novelty, logic, methods/facts, citations, and presentation into 13 prioritized findings; Stage 3 Research Studio resolves all 13/13 findings (R01-R13), authors the revision response, and seals the 21-page TeX Live PDF and 5.88 MB HTML after verification.",
+      nodes: [
+        { id: "inv", x: 26, y: 52, label: zh ? "主仓盘点 + 21 规范" : "Repo census + 21 specs" },
+        { id: "analyst", x: 280, y: 52, label: zh ? "脚本核算 + 主张账本" : "Metrics + claim ledger", highlight: true },
+        { id: "v1draft", x: 534, y: 52, label: zh ? "v1 论文 + 5 图 + HTML" : "v1 PDF + 5 figs + HTML" },
+        { id: "fc1", x: 788, y: 52, label: zh ? "Fact-Check 拦截返工" : "Fact-check repair loop" },
+        { id: "review7", x: 1044, y: 52, label: zh ? "7 专家并行独立审稿" : "7 parallel reviewers", highlight: true },
+        { id: "reg", x: 26, y: 224, label: zh ? "整合台账 (0C/8M/5m)" : "Register (0C/8M/5m)" },
+        { id: "revise", x: 280, y: 224, label: zh ? "v2 逐条落实 R01–R13" : "Resolve R01–R13 (v2)", highlight: true },
+        { id: "compile", x: 534, y: 224, label: zh ? "TeX 21页 + 5.88MB" : "21p PDF + 5.88MB HTML" },
+        { id: "fc2", x: 788, y: 224, label: zh ? "复核 + 浏览器视觉验收" : "Re-audit + visual gate" },
+        { id: "seal", x: 1044, y: 224, label: zh ? "Camera-Ready 封版" : "Camera-Ready Sealed", highlight: true },
+      ],
+      paths: [
+        ["inv", "analyst", "M232 91 H280"],
+        ["analyst", "v1draft", "M486 91 H534"],
+        ["v1draft", "fc1", "M740 91 H788"],
+        ["fc1", "review7", "M994 91 H1044"],
+        ["review7", "reg", "M1147 130 V168 H129 V224"],
+        ["reg", "revise", "M232 263 H280"],
+        ["revise", "compile", "M486 263 H534"],
+        ["compile", "fc2", "M740 263 H788"],
+        ["fc2", "seal", "M994 263 H1044"],
+      ],
+    })
+  }
+
   if (id === "compaction") {
     return renderLinearGraph({
       id: "compaction-graph",

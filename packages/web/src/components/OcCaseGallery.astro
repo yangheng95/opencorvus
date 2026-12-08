@@ -134,13 +134,29 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   }
   .case-tabs {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: var(--oc-space-3);
     margin-block: var(--oc-space-6);
+  }
+  .case-tabs button {
+    grid-column: span 2;
+  }
+  .case-tabs button[data-case-tab="self-paper"],
+  .case-tabs button[data-case-tab="compaction"],
+  .case-tabs button[data-case-tab="deberta"],
+  .case-tabs button[data-case-tab="tank"] {
+    grid-column: span 3;
   }
   @media (max-width: 960px) {
     .case-tabs {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .case-tabs button,
+    .case-tabs button[data-case-tab="self-paper"],
+    .case-tabs button[data-case-tab="compaction"],
+    .case-tabs button[data-case-tab="deberta"],
+    .case-tabs button[data-case-tab="tank"] {
+      grid-column: span 1;
     }
   }
   @media (max-width: 600px) {

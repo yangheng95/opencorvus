@@ -1,7 +1,7 @@
 import { squadCompositions, FEATURED_COMPOSITION_ID } from "./squad-compositions"
 import type { PublicLocale } from "./public-market"
 
-export type GalleryCaseID = "compaction" | "pulse" | "revenue" | "ledger" | "deberta" | "tank"
+export type GalleryCaseID = "self-paper" | "compaction" | "pulse" | "revenue" | "ledger" | "deberta" | "tank"
 
 export type GalleryCaseMediaView = {
   readonly id: string
@@ -33,6 +33,89 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
   const zh = locale === "zh-cn"
   const research = squadCompositions.find((entry) => entry.id === FEATURED_COMPOSITION_ID)!
   return [
+    {
+      id: "self-paper",
+      badge: zh ? "旗舰双专家团 · 自述论文 + 独立审稿 + v2 定稿" : "Flagship Dual-Squad · Self-Paper + Peer Review + v2",
+      title: zh ? "OpenCorvus 自述学术系统论文（撰写→审稿→定稿）" : "OpenCorvus writes, peer-reviews & revises its own systems paper",
+      model: "GPT-6.2 Sol",
+      inputLabel: zh ? "三阶段双专家团长程任务（Research Studio ↔ Academic Paper Review）" : "Three-stage dual-squad pipeline (Research Studio ↔ Academic Paper Review)",
+      query: zh
+        ? "【阶段 1 · Research Studio 撰写】基于主仓提交 ae772b1d5af8 的真实源码盘点（11 包 / 740,310 行源码 / 310,055 行测试 / 21 份架构规范）、冻结 AutomationBench 与经独立核验的 28,800 组压缩研究，从零编写可复现脚本、claim-ledger 溯源账本、5 张自研矢量出版图、TeX Live 2025 双栏编译 PDF 与零依赖交互式 HTML 论文，严禁虚构引文与数值。\n\n【阶段 2 · Academic Paper Review 独立同行审稿】由 8 角色独立审稿专家团对阶段 1 稿件开展文献、新颖性、逻辑、方法/统计、引文/幻觉与呈现六维审计，输出 review-register.md。\n\n【阶段 3 · Research Studio Camera-Ready v2 定稿】逐条解决全部 13 项审稿意见（0 CRITICAL / 8 MAJOR / 5 MINOR），交付点对点作者回复信、重绘 5 图并重新编译 21 页双栏 PDF 与 5.88 MB 交互式 HTML，经独立复核与浏览器视觉验收封版。"
+        : "[Stage 1 · Research Studio Authoring] Grounded strictly in the pinned HEAD snapshot (ae772b1d5af8: 11 packages, 740,310 source LOC, 310,055 test LOC, 21 architecture specs), frozen AutomationBench facts, and the verified 28,800-outcome compaction study, write a deterministic metrics pipeline, claim-ledger, 5 bespoke vector figures, a compiled TeX Live 2025 two-column PDF, and a standalone interactive HTML paper — zero fabricated numbers or citations.\n\n[Stage 2 · Academic Paper Review] Dispatch the 8-role independent peer-review squad across literature, novelty, logic, methods/facts, citation/hallucination, and presentation to produce review-register.md.\n\n[Stage 3 · Camera-Ready v2 Revision] Resolve all 13 peer-review findings (0 CRITICAL, 8 MAJOR R01–R08, 5 MINOR R09–R13), write a point-by-point author response, rebuild all 5 figures, recompile the 21-page two-column PDF and 5.88 MB HTML paper, and seal after independent fact-check and fresh browser visual review.",
+      outputs: zh
+        ? [
+            "累计运行 4 小时 34 分、跨 21 个 Agent 会话与 2 支内置专家团（Research Studio + 8 角色 Academic Paper Review）",
+            "TeX Live 2025 真实编译 21 页双栏学术 PDF（17 页密集正文、13,703 词、0 未定义引用、0 缺图）与 5.88 MB 独立 HTML",
+            "独立同行审稿产出 11 份审计报告，识别 0 CRITICAL / 8 MAJOR / 5 MINOR 并全部在 v2 逐条修复（附作者回复信）",
+            "真实经历 Fact-Checker 拦截返工、长程压缩溢出、网络 ECONNRESET 续跑恢复及最终绿色封版（42 项交付物）",
+          ]
+        : [
+            "4h 34m end-to-end dual-squad pipeline across 21 agent sessions (Research Studio + 8-role Academic Paper Review)",
+            "Real TeX Live 2025 compiled 21-page two-column PDF (17 substantive main-text pages, 13,703 words, 0 undefined citations) + 5.88 MB standalone HTML",
+            "Independent peer review produced 11 audit artifacts (0 CRITICAL, 8 MAJOR, 5 MINOR), all 13/13 resolved in v2 with a point-by-point author response",
+            "Authentic long-horizon resilience: real fact-check rejection/repair, mid-flight ECONNRESET recovery, and clean green v2 seal (42 deliverables)",
+          ],
+      evidence: zh ? "/zh-cn/cases/self-authored-paper/" : "/cases/self-authored-paper/",
+      evidenceLabel: zh ? "查看完整三阶段论文与审稿证据" : "Inspect full 3-stage paper & review evidence",
+      showcase: [
+        {
+          id: "pdf",
+          label: zh ? "21 页双栏 LaTeX PDF 成品" : "21-page compiled LaTeX PDF",
+          src: "/media/showcase/case-self-paper-pdf-spread.png",
+          alt: zh
+            ? "OpenCorvus 使用 TeX Live 2025 真实编译的 21 页双栏学术系统论文 PDF 跨页展示：左侧为第 1 页标题、摘要与引言（附行内主张编号），右侧为第 15 页嵌入自研矢量图 Figure 4 与有效性威胁章节"
+            : "Two-page spread of the real 21-page two-column LaTeX PDF compiled by OpenCorvus with TeX Live 2025: Page 1 title, abstract, and Section 1 with claim anchors on the left, and Page 15 with embedded vector Figure 4 and Section 8 Threats to Validity on the right",
+          caption: zh
+            ? "TeX Live 2025 真实编译的 Camera-Ready v2 双栏 PDF（17 页正文 / 共 21 页，零未定义引用）：左页呈现标题、摘要与行内主张溯源标号，右页嵌入重绘矢量 Figure 4 与自审有效性威胁披露。"
+            : "Real TeX Live 2025 compiled Camera-Ready v2 PDF (17 main-text pages, 21 total, 0 undefined citations): Page 1 title/abstract with inline claim anchors alongside Page 15 with embedded vector Figure 4 and Section 8 threats to validity.",
+        },
+        {
+          id: "workbench",
+          label: zh ? "v2 定稿工作台（42 交付物）" : "v2 Workbench (42 deliverables)",
+          src: zh ? "/media/showcase/case-self-paper-mission-dark-zh.png" : "/media/showcase/case-self-paper-mission-dark-en.png",
+          alt: zh
+            ? "OpenCorvus 极简暗色工作台展示 GPT-6.2 Sol 驱动的 Camera-Ready v2 修订任务绿色已完成状态（52 分 55 秒、54 条文件修改记录与右侧 42 项交付物清单）"
+            : "OpenCorvus minimalist Obsidian dark workbench showing the completed GPT-6.2 Sol Camera-Ready v2 Revision Mission (52m 55s, 54 file change records, and Right Dock Deliverables (42))",
+          caption: zh
+            ? "OpenCorvus 极简暗色工作台（openai/gpt-6.2-sol）：Camera-Ready v2 任务绿色封版，左侧完整保留三阶段任务谱系，中央记录 54 条文件修改，右侧交付栏列出全部 42 项 PDF/HTML/矢量图/账本文件。"
+            : "OpenCorvus minimalist dark workbench (openai/gpt-6.2-sol): Camera-Ready v2 sealed green with full 3-stage task history on the left, 54 file change records in the center, and all 42 deliverables in the Right Dock.",
+        },
+        {
+          id: "review",
+          label: zh ? "8 角色独立同行审稿（11 审计）" : "8-role Peer Review (11 audits)",
+          src: "/media/showcase/case-self-paper-review-dark-zh.png",
+          alt: zh
+            ? "OpenCorvus 暗色工作台展示 Academic Paper Review 专家团完成的独立同行审稿任务，右侧交付栏列出 review-register.md、citation-audit.md、methods-fact-audit.md 等全部 11 份审计文件"
+            : "OpenCorvus dark workbench showing the completed Academic Paper Review Mission with all 11 audit deliverables (review-register.md, citation-audit.md, methods-fact-audit.md, novelty-matrix.md, presentation-audit.md) in the Right Dock",
+          caption: zh
+            ? "阶段 2 独立同行审稿（builtin/academic-paper-review，openai/gpt-6.2-sol）：8 位审稿专家从文献、新颖性、逻辑、统计、引文与呈现六维独立审计，汇总交付 11 份审计文件（0 CRITICAL / 8 MAJOR / 5 MINOR）。"
+            : "Stage 2 Independent Peer Review (builtin/academic-paper-review, openai/gpt-6.2-sol): 8 specialist roles audited literature, novelty, logic, methods/facts, citations, and presentation, delivering 11 audit artifacts (0 CRITICAL, 8 MAJOR, 5 MINOR).",
+        },
+        {
+          id: "html",
+          label: zh ? "5.88 MB 交互式 HTML 论文" : "5.88 MB standalone HTML paper",
+          src: "/media/showcase/case-self-paper-html-hero.png",
+          alt: zh
+            ? "OpenCorvus 交付的 5.88 MB 零外部依赖独立 HTML 论文首页：深蓝学术刊头、透明自述与同模型审稿声明、固定章节导航与带可点击主张链接的摘要"
+            : "Hero view of the 5.88 MB zero-dependency standalone HTML academic paper delivered by OpenCorvus with editorial header, transparent self-authorship disclosure, sticky table of contents, and claim-linked abstract",
+          caption: zh
+            ? "零外部依赖的 5.88 MB 独立 HTML 学术阅读版：首页直白披露自述与同模型审稿边界，支持章节导航与一键跳转 Claim-Ledger 主张核验抽屉。"
+            : "Zero-dependency 5.88 MB standalone HTML paper edition featuring upfront self-authorship disclosure, sticky section navigation, and clickable inline claim-ledger anchors.",
+        },
+        {
+          id: "fig4",
+          label: zh ? "v2 重绘矢量实证图（Fig 4）" : "Rebuilt v2 Figure 4 (SVG)",
+          src: "/media/showcase/case-self-paper-fig4.png",
+          alt: zh
+            ? "经审稿意见 R02/R08/R10 精修重绘后的 Figure 4 矢量图：显式 0-1 与 0-6 刻度锚点、80 轨迹/单元 × 5 种子样本标注、完整无障碍长描述与表格交叉链接"
+            : "Rebuilt v2 Figure 4 vector graphic addressing peer-review findings R02, R08, and R10 with explicit 0-1 and 0-6 scale anchors, 80 trajectories/cell x 5 seeds annotations, NR markings, and accessible long description",
+          caption: zh
+            ? "按审稿意见 R02 / R08 / R10 精修后的 v2 Figure 4：补齐 0–1 / 0–6 刻度锚点、清晰区分 4/6/8 策略口径与 NR 缺失项，并在图注下方附带完整无障碍长描述。"
+            : "v2 Figure 4 refined directly from peer-review findings R02, R08, and R10: adds explicit 0–1 and 0–6 scale anchors, clarifies 4/6/8 policy scopes and NR markers, and includes an accessible long description.",
+        },
+      ],
+      image: null,
+    },
     {
       id: "compaction",
       badge: zh ? "旗舰长程 · Research Studio · v1→v2 重开" : "Flagship · Research Studio · v1→v2 Reopen",
