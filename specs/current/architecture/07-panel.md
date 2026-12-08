@@ -756,6 +756,11 @@ filenames receive a localized position prefix derived from the current attachmen
 list; unique names retain the original filename. Removal recomputes these labels
 from that same list. Display positions do not rename stored attachments, original
 downloads or submitted file parts, and do not claim file-picker selection order.
+The shared attachment Dialog retains the supplied draft reference's display label
+in its heading, reading controls and download action names. Its accepted reference
+still supplies the original download filename and media identity. URL-only
+Markdown previews instead derive their loaded heading from verified metadata;
+authored link text does not replace that original filename.
 Keyboard removal keeps focus on the next surviving removal action (or the
 previous one when removing the tail); an empty strip returns to its composer.
 This handoff retains the current selection, API authority and draft scope, and

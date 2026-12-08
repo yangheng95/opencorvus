@@ -62,7 +62,10 @@ export function AttachmentPreviewHost() {
     })
   })
   const open = () => !!attachmentPreviewState()?.open && current()
-  const label = () => reference()?.filename ?? attachmentPreviewState()?.label ?? ""
+  const label = () => {
+    const entry = attachmentPreviewState()
+    return entry?.reference ? entry.label : reference()?.filename ?? entry?.label ?? ""
+  }
   const text = () => {
     const value = reference()
     return !!value && !isImageFilePart({ type: "file", ...value }) && isDecodableText(value.mime, value.filename)
@@ -108,7 +111,7 @@ export function AttachmentPreviewHost() {
             }>{t("file.load_failed", { name: label() })}</Feedback>
           }>
             <Show when={reference()} fallback={<div role="status">{t("common.loading")}</div>}>
-              {(value) => <Show when={text()} fallback={<FilePart part={{ type: "file", ...value() }} />}>
+              {(value) => <Show when={text()} fallback={<FilePart part={{ type: "file", ...value() }} displayLabel={label()} />}>
                 <ResourceTextPreview read={textRead} filename={value().filename} label={label()} />
               </Show>}
             </Show>

@@ -5764,3 +5764,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [库存核对与多文件交接](records/2026-12/2026-12-08-inventory-handoff.md)
 
 - [附件命名下载链接直达交付](records/2026-12/2026-12-08-attachment-download-intent.md)
+
+- [同名库存附件输入到比较交付](records/2026-12/2026-12-08-stock-upload-comparison.md)
