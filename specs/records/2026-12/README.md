@@ -410,3 +410,5 @@
 - [授权记录断线状态说明](2026-12-08-permission-records-disconnected.md)
 
 - [报名文件交付、预览与下载往返](2026-12-08-file-delivery-roundtrip.md)
+
+- [活动安排重命名与修改审阅往返](2026-12-08-review-rename-roundtrip.md)

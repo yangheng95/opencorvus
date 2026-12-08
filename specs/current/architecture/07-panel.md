@@ -1335,6 +1335,12 @@ presentation and recorded endpoints remain the comparison authority. The
 reader loads the existing editor on demand, shares its Find/Go to line,
 localization and search feedback, and retires when its endpoints or path change.
 The shared Dialog owns nested focus and return to the original reading action.
+For a named version, this same reader can download its complete selected text
+as UTF-8 through the shared file downloader. The selected before/after value
+and version path are the sole export source, including the original name before
+a rename and the destination name after it. This is recorded-text export, not
+a claim about an unknown original byte encoding, and does not read current disk
+content or change the recorded comparison.
 
 One current diff service and Tool reducer project recorded comparisons. FileChange
 declares complete evidence or a typed incomplete reason, original source receipts,

@@ -7,6 +7,7 @@ import { diffLines } from "diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { localeTag, t, tc } from "../utils/i18n"
+import { downloadBlob } from "../services/file-download"
 import { compareLineEndings, splitComparisonLines } from "../utils/text-comparison"
 import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
@@ -278,6 +279,7 @@ export function TextDiffView(props: {
   const afterLabel = () => props.afterLabel ?? t("artifact.diff.modified")
   const versionLabel = () => version() === "before" ? beforeLabel() : afterLabel()
   const versionPath = () => version() === "before" ? (props.beforePath ?? props.path) : props.path
+  const versionText = () => version() === "before" ? props.before : props.after
   const comparisonLabel = () => t("diff.text_comparison", { before: beforeLabel(), after: afterLabel() })
   const openReader = () => {
     setVersion("after")
@@ -379,9 +381,18 @@ export function TextDiffView(props: {
               onClick={() => navigation()?.find()}>{t("code_editor.find")}</Button>
             <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!navigation()}
               onClick={() => navigation()?.goToLine()}>{t("code_editor.go_to_line")}</Button>
+            <Show when={versionPath()}>{(path) => (
+              <Button type="button" variant="outline" size="sm" tone="neutral"
+                title={t("diff.download_version_text_hint")}
+                aria-label={t("diff.download_version_text_named", { version: versionLabel(), name: filePathLabel(path()) })}
+                onClick={() => downloadBlob(new Blob([versionText()], { type: "text/plain;charset=utf-8" }), path())}>
+                <Icon name="download" size="compact" decorative />
+                {t("diff.download_version_text")}
+              </Button>
+            )}</Show>
           </div>
           <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
-            <ComparisonCodeEditor class="diff-version-reader__editor" value={version() === "before" ? props.before : props.after}
+            <ComparisonCodeEditor class="diff-version-reader__editor" value={versionText()}
               path={versionPath() ?? ""} ariaLabel={[versionPath() ? filePathLabel(versionPath()!) : "", versionLabel()].filter(Boolean).join(" · ")}
               readOnly onValueChange={() => {}} onNavigationReady={setNavigation} />
           </Suspense>
