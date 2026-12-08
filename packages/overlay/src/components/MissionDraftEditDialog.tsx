@@ -36,6 +36,7 @@ function saveError(error: unknown): string {
 
 export function MissionDraftEditDialog(props: {
   target: MissionDraftEditTarget | null
+  projectLabel: string
   onClose: () => void
   onSave: (input: MissionDraftEditInput) => Promise<void>
 }) {
@@ -234,7 +235,7 @@ export function MissionDraftEditDialog(props: {
         </Show>
         <div class="mission-draft-edit__context">
           <strong>{props.target?.title}</strong>
-          <span title={props.target?.directory}>{props.target?.directory}</span>
+          <span title={props.target?.directory}>{props.projectLabel}</span>
           <p>{t("mission_board.edit.help")}</p>
         </div>
         <TextField.Root as="label" class="mission-create-form__request">

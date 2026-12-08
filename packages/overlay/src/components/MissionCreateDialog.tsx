@@ -11,7 +11,7 @@ import {
   type ExpertSquadOption,
 } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
-import { projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
+import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
@@ -190,6 +190,9 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       }
     }),
   )
+  const projectHints = createMemo(() => projectDirectoryHints(
+    projectOptions().map((option) => ({ directory: option.value, name: option.label })),
+  ))
   const selectedProject = createMemo(
     () => projectOptions().find((option) => option.value === projectDirectory()) ?? null,
   )
@@ -726,7 +729,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 }}
                 optionValue="value"
                 optionTextValue={(option) => `${option.label} ${option.description ?? ""}`}
-                optionLabel="label"
+                optionLabel={(option) => projectNameWithDirectoryHint(option.label, projectHints().get(option.value))}
                 placeholder={t("project_picker.search_placeholder")}
                 defaultFilter={(option, query) =>
                   matchesSearchTerms(query, [

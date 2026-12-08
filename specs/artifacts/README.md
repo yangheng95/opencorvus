@@ -2756,3 +2756,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [同名附件预览编号：Browser Use 复验证据](2026-12-08-stock-upload-comparison.zip)
 
 - [同名 PDF 上传与真实模型读取证据](2026-12-08-same-name-pdf-review.zip)
+
+- [同名项目中的任务草稿创建与编辑证据](2026-12-08-mission-draft-project-review.zip)

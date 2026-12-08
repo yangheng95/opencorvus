@@ -5360,6 +5360,10 @@ label as well as its visible second line. The selected directory remains visible
 the filter or project field and is associated with its control. Cards retain
 parent-directory context; implicit project names use the existing ledger suffix.
 Canonical directory values continue to own filtering and creation targets.
+Closed creation and board-filter controls retain the same shortest distinct
+directory hint when current project names collide. Draft editing shows the
+current ledger name with that shared hint and keeps the full directory in its
+title; a clipped absolute path does not substitute for the selected identity.
 The board offers the existing creation projects alongside directories from its
 accepted Mission records. A project with no active Missions remains selectable.
 When its last Mission leaves the active board, that project keeps its selected

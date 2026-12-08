@@ -427,3 +427,5 @@
 - [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](2026-12-08-long-horizon-research-mission-case.md)
 
 - [同名 PDF 上传、跨页读取与原件交付](2026-12-08-same-name-pdf-review.md)
+
+- [同名项目中的任务草稿创建与编辑](2026-12-08-mission-draft-project-review.md)

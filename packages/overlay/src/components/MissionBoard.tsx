@@ -10,7 +10,7 @@ import {
 import { missionBoardStore, reloadMissionBoard } from "../services/mission-board"
 import { formatErrorDetails } from "../services/diagnostics"
 import { workLedgerProject } from "../services/work-ledger"
-import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
+import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { taskLifecycleStatusLabel } from "../utils/status-labels"
@@ -398,6 +398,15 @@ export function MissionBoard(props: MissionBoardProps) {
       }),
     )
   })
+  const editingDraftProjectLabel = createMemo(() => {
+    const target = editingDraft()
+    if (!target) return ""
+    const project = projectContexts().get(target.directory)
+    return projectNameWithDirectoryHint(
+      missionDirectoryLabel(target.directory),
+      project?.distinctPath ? project.parent : undefined,
+    )
+  })
   const projectOptions = createMemo<ProjectOption[]>(() => [
     { value: "", label: t("mission_board.all_projects") },
     ...[...projectContexts().values()].sort((left, right) => left.label.localeCompare(right.label)),
@@ -614,7 +623,7 @@ export function MissionBoard(props: MissionBoardProps) {
           }}
           optionValue="value"
           optionTextValue={(option) => `${option.label} ${option.parent ?? ""}`}
-          optionLabel="label"
+          optionLabel={(option) => projectNameWithDirectoryHint(option.label, option.distinctPath ? option.parent : undefined)}
           placeholder={t("project_picker.search_placeholder")}
           defaultFilter={(option, query) =>
             matchesSearchTerms(query, [option.label, option.parent, option.value, option.value.replaceAll("\\", "/")])
@@ -899,6 +908,7 @@ export function MissionBoard(props: MissionBoardProps) {
       </Show>
       <MissionDraftEditDialog
         target={editingDraft()}
+        projectLabel={editingDraftProjectLabel()}
         onClose={() => setEditingDraft(null)}
         onSave={saveDraftEdit}
       />
