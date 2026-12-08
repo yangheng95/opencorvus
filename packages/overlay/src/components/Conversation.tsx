@@ -30,8 +30,6 @@ import { DropdownMenu } from "./ui/DropdownMenu"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { showAppDialog } from "../services/app-dialog"
-import { openConfigDialog } from "../services/config-dialog-control"
-import { connectedModelOptions } from "../services/llm"
 import { formatErrorDetails } from "../utils/error-details"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../utils/project-directory"
@@ -52,7 +50,6 @@ import { ConversationCard } from "./ConversationCard"
 import { ConversationArtifactSummary } from "./ConversationArtifactSummary"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
-import { BrandLogo } from "./BrandLogo"
 
 const ESTIMATED_CARD_HEIGHT = 320
 const VIRTUAL_BUFFER_PIXELS = ESTIMATED_CARD_HEIGHT * 4
@@ -675,14 +672,6 @@ export function Conversation(props: {
   const [scrollButtonMount, setScrollButtonMount] = createSignal<HTMLElement | null>(null)
   const [homePromptMount, setHomePromptMount] = createSignal<HTMLElement | null>(null)
   const [homeAfterMount, setHomeAfterMount] = createSignal<HTMLElement | null>(null)
-  const [providerOnboardingDismissed, setProviderOnboardingDismissed] = createSignal(false)
-  const showHomeProviderOnboarding = createMemo(
-    () =>
-      !providerOnboardingDismissed() &&
-      appStore.connected &&
-      Boolean(appStore.providerCatalog) &&
-      connectedModelOptions().length === 0,
-  )
   const isSessionSource = () => boardStore.selectedSource?.kind === "session"
   const sessionBoard = () => (isSessionSource() ? (boardStore.board as any) : null)
   const emptyMissionSource = createMemo(() => {
@@ -1155,9 +1144,6 @@ export function Conversation(props: {
         {(mount) => (
           <Portal mount={mount}>
             <div class="chat-home-prompt">
-              <div class="chat-home-prompt__mark" aria-hidden="true">
-                <BrandLogo />
-              </div>
               <h1 class="chat-home-prompt__title">
                 {homeProjectDirectory()
                   ? t("chat.home_prompt", { project: homeProjectLabel() })
@@ -1223,34 +1209,6 @@ export function Conversation(props: {
                   </div>
                 </div>
               </Show>
-              <Show when={showHomeProviderOnboarding()}>
-                <div class="chat-home-onboarding" data-ui="home-provider-onboarding">
-                  <span class="chat-home-onboarding__icon" aria-hidden="true">
-                    <Icon name="config-providers" size="medium" />
-                  </span>
-                  <span class="chat-home-onboarding__copy">{t("chat.home_onboarding_title")}</span>
-                  <Button
-                    type="button"
-                    variant="solid"
-                    size="sm"
-                    tone="accent"
-                    onClick={() => openConfigDialog("providers")}
-                  >
-                    {t("chat.home_onboarding_action")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    tone="neutral"
-                    aria-label={t("common.dismiss")}
-                    title={t("common.dismiss")}
-                    onClick={() => setProviderOnboardingDismissed(true)}
-                  >
-                    <Icon name="close" size="compact" />
-                  </Button>
-                </div>
-              </Show>
               <div class="chat-home-suggestions">
                 <For each={homeSuggestions().slice(0, 3)}>
                   {(item) => (
@@ -1260,17 +1218,13 @@ export function Conversation(props: {
                       size="sm"
                       tone="neutral"
                       class="chat-home-suggestion"
-                      data-tone={item.tone}
                       data-suggestion-example={item.id}
                       onClick={() => fillHomeSuggestionPrompt(item.prompt)}
                     >
-                      <span class="chat-home-suggestion-icon" data-tone={item.tone}>
+                      <span class="chat-home-suggestion-icon">
                         <Icon name={item.icon} size="medium" />
                       </span>
-                      <span class="chat-home-suggestion-copy">
-                        <strong class="chat-home-suggestion-title">{item.label}</strong>
-                        <span class="chat-home-suggestion-hint">{item.prompt}</span>
-                      </span>
+                      <span>{item.label}</span>
                     </Button>
                   )}
                 </For>
@@ -1280,12 +1234,12 @@ export function Conversation(props: {
                     variant="ghost"
                     size="sm"
                     tone="neutral"
-                    class="chat-home-suggestion chat-home-suggestion--more"
+                    class="chat-home-suggestion"
                   >
                     <span class="chat-home-suggestion-icon">
                       <Icon name="more-horizontal" size="medium" />
                     </span>
-                    <span class="chat-home-suggestion-more-label">{t("common.more")}</span>
+                    <span>{t("common.more")}</span>
                     <Icon name="chevron-down" size="compact" />
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Portal>

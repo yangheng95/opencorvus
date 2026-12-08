@@ -225,11 +225,9 @@ body .sidebar-header.oc-surface-header {
   --oc-button-color: inherit;
   --oc-button-shadow: none;
 
-  display: grid;
+  display: inline-flex;
   width: auto;
   max-width: 100%;
-  grid-template-columns: calc(24px * var(--ui-scale)) minmax(0, 1fr);
-  column-gap: var(--ui-gap-sm);
   align-items: center;
   min-width: 0;
   text-align: start;
@@ -242,39 +240,14 @@ body .sidebar-header.oc-surface-header {
   --oc-button-color: var(--text-strong);
 }
 
-.chat-version-avatar {
-  grid-row: 1 / span 2;
-  justify-self: center;
-  display: inline-flex;
-  width: calc(24px * var(--ui-scale));
-  height: calc(24px * var(--ui-scale));
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--oc-radius-xs);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent-fg);
-}
-
-.chat-version-avatar .brand-logo {
-  width: calc(15px * var(--ui-scale));
-  height: calc(15px * var(--ui-scale));
-}
-
-:is(.chat-version-name, .chat-version-plan) {
+.chat-version-plan {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat-version-name {
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-}
-
-.chat-version-plan {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-connection {

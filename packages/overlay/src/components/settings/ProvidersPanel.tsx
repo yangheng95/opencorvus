@@ -1176,77 +1176,6 @@ export default function ProvidersPanel() {
   const totalProviderCount = createMemo(() => unfilteredProviderEntries().length + unfilteredCatalogEntries().length)
   const visibleProviderCount = createMemo(() => providerEntries().size + catalogEntries().size)
   const hasProviderSearch = createMemo(() => providerSearch().trim().length > 0)
-  const POPULAR_PROVIDER_IDS = ["openai", "anthropic", "google", "deepseek", "openrouter", "moonshotai"] as const
-  const connectedOverviewProviders = createMemo(() => {
-    const custom = unfilteredProviderEntries()
-      .filter((row) => row.status?.tone === "active" || configuredProviderIDs().has(row.id))
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        modelCountText: row.modelCountText,
-        connected: row.status?.tone === "active",
-        kind: "custom" as const,
-      }))
-    const catalog = unfilteredCatalogEntries()
-      .filter((row) => row.status?.tone === "active")
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        modelCountText: row.modelCountText,
-        connected: true,
-        kind: "catalog" as const,
-      }))
-    return [...custom, ...catalog]
-  })
-  const popularOverviewProviders = createMemo(() => {
-    const byId = new Map(unfilteredCatalogEntries().map((row) => [row.id, row]))
-    return POPULAR_PROVIDER_IDS.map((id) => byId.get(id))
-      .filter((row): row is NonNullable<typeof row> => Boolean(row))
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        modelCountText: row.modelCountText,
-        connected: row.status?.tone === "active",
-        kind: "catalog" as const,
-      }))
-  })
-  const quickOverviewSection = createMemo(() => {
-    if (hasProviderSearch() || showAdd()) return null
-    const connected = connectedOverviewProviders()
-    if (connected.length > 0) {
-      return {
-        mode: "connected" as const,
-        title: t("provider.section.connected"),
-        description: t("provider.section.connected_hint"),
-        items: connected.slice(0, 6),
-      }
-    }
-    const popular = popularOverviewProviders()
-    if (popular.length > 0) {
-      return {
-        mode: "popular" as const,
-        title: t("provider.section.popular"),
-        description: t("provider.section.popular_hint"),
-        items: popular.slice(0, 6),
-      }
-    }
-    return null
-  })
-
-  function openQuickProviderCard(item: { id: string; kind: "custom" | "catalog" }) {
-    if (item.kind === "catalog") {
-      setExpandedCatalogProviderID(item.id)
-      queueMicrotask(() => {
-        const row = panel?.querySelector<HTMLElement>(`[data-testid="provider-catalog-row-${CSS.escape(item.id)}"]`)
-        row?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-        row?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true })
-      })
-      return
-    }
-    const row = panel?.querySelector<HTMLElement>(`[data-testid="provider-custom-row-${CSS.escape(item.id)}"]`)
-    row?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    row?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true })
-  }
   const canBrowseProviders = () => visibleProviderCount() > 0
   const searchKeyboardHintID = "provider-search-keyboard-hint"
   const providerNavigation = createSearchResultNavigation(() => {
@@ -1465,51 +1394,6 @@ export default function ProvidersPanel() {
         </Show>
 
         <Show when={!showAdd() ? formError() : null}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
-
-        <Show when={quickOverviewSection()} keyed>
-          {(section) => (
-            <SettingsDetailSection
-              class="provider-quick-section"
-              title={section.title}
-              description={section.description}
-            >
-              <div class="provider-quick-grid" data-mode={section.mode}>
-                <For each={section.items}>
-                  {(item) => (
-                    <button
-                      type="button"
-                      class="provider-quick-card"
-                      data-connected={item.connected ? "true" : "false"}
-                      data-ui="provider-quick-card"
-                      onClick={() => openQuickProviderCard(item)}
-                    >
-                      <div class="provider-quick-card__head">
-                        <span
-                          class="provider-row-mark"
-                          data-tone={item.connected ? "ok" : "warn"}
-                          aria-hidden="true"
-                        >
-                          {(item.name || item.id).slice(0, 1).toUpperCase()}
-                        </span>
-                        <Show when={item.connected}>
-                          <Badge class="provider-quick-card__status" tone="ok">
-                            {t("llm.status.connected")}
-                          </Badge>
-                        </Show>
-                      </div>
-                      <strong class="provider-quick-card__name">{item.name}</strong>
-                      <span class="provider-quick-card__meta">
-                        <span>{item.id}</span>
-                        <span>·</span>
-                        <span>{item.modelCountText}</span>
-                      </span>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </SettingsDetailSection>
-          )}
-        </Show>
 
         <Show when={providerEntries().size > 0 && providerScope()} keyed>
           <SettingsDetailSection

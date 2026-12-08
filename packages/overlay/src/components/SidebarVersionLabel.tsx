@@ -2,7 +2,6 @@ import { createSignal } from "solid-js"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
-import { BrandLogo } from "./BrandLogo"
 
 import { OPENCORVUS_VERSION_LABEL } from "../utils/version"
 import { openConfigDialog } from "../services/config-dialog-control"
@@ -45,10 +44,6 @@ export function SidebarVersionLabel() {
         aria-label={t("sidebar.account_menu")}
         title={PROJECT_URL}
       >
-        <span class="chat-version-avatar" aria-hidden="true">
-          <BrandLogo />
-        </span>
-        <span class="chat-version-name">OpenCorvus</span>
         <span class="chat-version-plan">{OPENCORVUS_VERSION_LABEL}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
