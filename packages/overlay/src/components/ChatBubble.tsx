@@ -281,6 +281,9 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     return Object.keys(style).length > 0 ? style : undefined
   })
 
+  const showIdentityRow = () =>
+    !(isUser() && !messageParticipant(props.node) && !errorReason() && !(props.node.pendingInputCount ?? 0))
+
   return (
     <article
       class="chat-bubble-row"
@@ -302,44 +305,46 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           data-status={props.node.status || "none"}
           data-expanded={expanded() ? "true" : "false"}
         >
-          <div class="chat-bubble__identity-row">
-            <Show
-              when={collapsible()}
-              fallback={
-                <div class="chat-bubble__head-static" data-ui="chat-bubble-head-static">
+          <Show when={showIdentityRow()}>
+            <div class="chat-bubble__identity-row">
+              <Show
+                when={collapsible()}
+                fallback={
+                  <div class="chat-bubble__head-static" data-ui="chat-bubble-head-static">
+                    <span class="chat-bubble__head-content">
+                      <ChatBubbleIdentity node={props.node} hideDuration={!!errorReason()} />
+                    </span>
+                  </div>
+                }
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="mini"
+                  tone="neutral"
+                  class="chat-bubble__head-main"
+                  data-chrome="text-disclosure"
+                  data-ui="chat-bubble-head-main"
+                  aria-expanded={expanded()}
+                  onClick={toggleExpanded}
+                >
+                  <span class="chat-bubble__disclosure-icon" aria-hidden="true">
+                    <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
+                  </span>
                   <span class="chat-bubble__head-content">
                     <ChatBubbleIdentity node={props.node} hideDuration={!!errorReason()} />
+                    <Show when={collapsedPreview()}>
+                      {(preview) => <span class="chat-bubble__collapsed-preview">{preview()}</span>}
+                    </Show>
                   </span>
-                </div>
-              }
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="mini"
-                tone="neutral"
-                class="chat-bubble__head-main"
-                data-chrome="text-disclosure"
-                data-ui="chat-bubble-head-main"
-                aria-expanded={expanded()}
-                onClick={toggleExpanded}
-              >
-                <span class="chat-bubble__disclosure-icon" aria-hidden="true">
-                  <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
-                </span>
-                <span class="chat-bubble__head-content">
-                  <ChatBubbleIdentity node={props.node} hideDuration={!!errorReason()} />
-                  <Show when={collapsedPreview()}>
-                    {(preview) => <span class="chat-bubble__collapsed-preview">{preview()}</span>}
-                  </Show>
-                </span>
-              </Button>
-            </Show>
-            <Show when={errorReason()}>{(reason) => <CardErrorReasonIndicator reason={reason()} details={props.node.errorDetails} />}</Show>
-            <Show when={errorReason()}>
-              <CardDurationChip node={props.node} />
-            </Show>
-          </div>
+                </Button>
+              </Show>
+              <Show when={errorReason()}>{(reason) => <CardErrorReasonIndicator reason={reason()} details={props.node.errorDetails} />}</Show>
+              <Show when={errorReason()}>
+                <CardDurationChip node={props.node} />
+              </Show>
+            </div>
+          </Show>
           <Show when={expanded()}>
             <div class="chat-bubble__body">
               <div class="chat-bubble__body-inner">

@@ -218,7 +218,7 @@ function SourceTooltipContent(props: { source: ConversationSourcePart; attachmen
   )
 }
 
-function SourceChip(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
+function SourceChip(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string; iconOnly?: boolean }) {
   const label = () => sourceLabel(props.source)
   const fileTitle = () => sourceFileTitle(props.source) || label()
   const fileRange = () => {
@@ -280,34 +280,36 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
           <Tooltip.Trigger
             as="button"
             type="button"
-            class="msg-source-chip"
+            class={props.iconOnly ? "msg-source-chip msg-source-chip--icon-only" : "msg-source-chip"}
             onClick={(event) => {
               pauseAutoScrollForReading(event.currentTarget)
               void openSourceFile(props.source)
             }}
             aria-label={`${t("chat.source_open_file")}: ${[detail(), props.attachmentCaption, whitespacePath() && t("chat.source_whitespace_details", { path: whitespacePath() })].filter(Boolean).join(" · ")}`}
           >
-            <Show when={props.showIndex}>
+            <Show when={props.showIndex && !props.iconOnly}>
               <span class="msg-source-chip__index">{props.index + 1}</span>
             </Show>
             <Icon name={icon()} size="compact" />
-            <span class="msg-source-chip__content">
-              <span class="msg-source-chip__file-title">
-                <span class="msg-source-chip__label msg-source-chip__filename">{fileTitle()}</span>
-                <Show when={fileRange()}>{(range) => <span class="msg-source-chip__range">{range()}</span>}</Show>
-                <Show when={whitespacePath()}>
-                  <span class="msg-source-chip__whitespace" aria-hidden="true">{t("chat.source_whitespace_badge")}</span>
+            <Show when={!props.iconOnly}>
+              <span class="msg-source-chip__content">
+                <span class="msg-source-chip__file-title">
+                  <span class="msg-source-chip__label msg-source-chip__filename">{fileTitle()}</span>
+                  <Show when={fileRange()}>{(range) => <span class="msg-source-chip__range">{range()}</span>}</Show>
+                  <Show when={whitespacePath()}>
+                    <span class="msg-source-chip__whitespace" aria-hidden="true">{t("chat.source_whitespace_badge")}</span>
+                  </Show>
+                </span>
+                <Show when={fileCaption()}>
+                  <span class="msg-source-chip__detail msg-source-chip__file-location">
+                    <Show when={fileCaptionParts().prefix}>
+                      {(prefix) => <span class="msg-source-chip__path-prefix">{prefix()}</span>}
+                    </Show>
+                    <span class="msg-source-chip__path-tail">{fileCaptionParts().tail}</span>
+                  </span>
                 </Show>
               </span>
-              <Show when={fileCaption()}>
-                <span class="msg-source-chip__detail msg-source-chip__file-location">
-                  <Show when={fileCaptionParts().prefix}>
-                    {(prefix) => <span class="msg-source-chip__path-prefix">{prefix()}</span>}
-                  </Show>
-                  <span class="msg-source-chip__path-tail">{fileCaptionParts().tail}</span>
-                </span>
-              </Show>
-            </span>
+            </Show>
           </Tooltip.Trigger>
         </Match>
         <Match when={true}>
@@ -399,7 +401,7 @@ function SourceExcerptBody(props: { source: ConversationSourcePart }) {
   )
 }
 
-function SourceEntry(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
+function SourceEntry(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string; iconOnly?: boolean }) {
   const [fileExcerptOpen, setFileExcerptOpen] = createSignal(false)
   let pendingExcerptFileOpen: (() => void) | undefined
   onCleanup(() => { pendingExcerptFileOpen = undefined })
@@ -457,13 +459,13 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
         data-source-identity={sourceIdentity(props.source)}
         data-source-message-id={props.source.messageID}
       >
-        <SourceChip source={props.source} index={props.index} showIndex={props.showIndex} omitDirectoryCaption={props.omitDirectoryCaption} attachmentCaption={props.attachmentCaption} />
+        <SourceChip source={props.source} index={props.index} showIndex={props.showIndex} omitDirectoryCaption={props.omitDirectoryCaption} attachmentCaption={props.attachmentCaption} iconOnly={props.iconOnly} />
         <Show when={props.source.type === "source-file" && props.source.snippet}>
           <Button
             type="button"
             class="msg-source-excerpt-open"
             variant="ghost"
-            size="mini"
+            size="icon"
             tone="neutral"
             title={t("chat.source_open_excerpt", { source: displayLabel() })}
             aria-label={t("chat.source_open_excerpt", { source: displayLabel() })}
@@ -475,7 +477,6 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
             }}
           >
             <Icon name="quotation" size="compact" />
-            {t("chat.source_excerpt")}
           </Button>
           <Dialog
             open={fileExcerptOpen()}
@@ -598,7 +599,7 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
   )
 }
 
-export function SourceParts(props: { sources: ConversationSourcePart[]; contextSources: ConversationSourcePart[] }) {
+export function SourceParts(props: { sources: ConversationSourcePart[]; contextSources: ConversationSourcePart[]; compactSingleFile?: boolean }) {
   let group!: HTMLDivElement
   let trigger!: HTMLElement
   const attachmentCaption = (source: ConversationSourcePart) => {
@@ -632,9 +633,10 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
   }
   return (
     <div ref={group} class="msg-sources" role="group" aria-label={t("chat.sources")} data-ui="message-sources"
+      data-compact-single={props.compactSingleFile ? "true" : undefined}
       data-source-group-key={key()} data-source-identities={JSON.stringify(props.sources.map(sourceIdentity))}>
       <Key each={props.sources.slice(0, 1)} by={sourceIdentity}>
-        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} />}
+        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} iconOnly={props.compactSingleFile} />}
       </Key>
       <Show when={props.sources.length > 1}>
         <Disclosure.Root

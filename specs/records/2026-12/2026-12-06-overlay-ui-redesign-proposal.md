@@ -1900,6 +1900,40 @@
 
 ---
 
+## 六十四、Phase 58 极简克制流全页视觉系统级重塑方案与实施记录
+
+### 64.1 Recall（用户原始诉求、授权方向与硬约束）
+
+- **用户原始反馈**：用户对真实端到端截图（`media_1796690674750_39224a41.jpg`）明确批评「改了这么久为什么还是这么丑」，核心痛点为整体仍停留在蓝灰套框的工程师工具观感，缺少现代产品审美。
+- **用户已确认的两项架构级视觉选择**：
+  1. **整体视觉气质**：极简克制流（对标 Claude Desktop / Codex Desktop：纯中性炭黑/暖白、无边框轻柔底色气泡、隐藏冗余标签、极简横线表格）。
+  2. **来源引用（`SourceParts`）收敛策略**：极简收敛——单步读取不再在右侧重复文件名，来源精简为紧凑行内图标（悬停显示完整信息，点击可打开文件/摘录/复制），去掉满屏重复的 `Source excerpt` / `来源摘录` 文字，并将多来源路径收紧为单行齐平轻胶囊。
+- **硬约束与保留契约**：
+  - 严格保留全部 DOM 标识（`data-ui="message-sources"`、`data-source-identity`、`data-source-message-id`）、无障碍名称（`aria-label` / `title`）、键盘导航、`Saved source excerpt` 弹窗、文件打开与多语言契约；
+  - 遵守 `specs/current/architecture/07-panel.md` 单/多操作来源时序契约与 `check:css-tokens` 调色板对称性约束；
+  - 严禁编写或运行 UI 自动化测试，必须通过新编译产物实屏人工审阅 `dark`、`light`、`vscode-dark` 与 `zh-CN` 截图并对比原截图验证视觉跃升。
+
+### 64.2 六大系统级改版要点
+
+1. **中性炭黑暗色色板与去套框画布**（`cascade/dark.css`、`surfaces/workspace.css`）：去除 `dark` 主题蓝紫偏色，切换为纯净炭黑层级（`--bg: #111113`、`--chat-canvas: #171719`、`--surface: #1f1f22`、`--surface-strong: #232327`、`--surface-inset: #1b1b1e`、中性纯白透明细边线与中性锌灰文字梯队），弱化 `.workspace-main` 外层描边与阴影。
+2. **无边框轻柔底色用户气泡并隐藏冗余 `User` 标题**（`ChatBubble.tsx`、`surfaces/chat-bubble.css`）：普通用户消息隐藏 `👤 User` 头部行（保留参与者、异常与待处理计数场景），改用无边框无阴影的中性柔底胶囊（`var(--subtle-3)`），并降低气泡下方时间戳操作条静息视觉噪音。
+3. **工具行与来源引用极简收敛**（`CardParts.tsx`、`SourceParts.tsx`、`surfaces/messages.css`）：
+   - `.msg-source-excerpt-open` 改为纯图标轻按钮（保留完整本地化 `title` / `aria-label` 与摘录弹窗），彻底消除满屏 `Source excerpt / 来源摘录` 文字重复；
+   - 单操作 `Read file` 若唯一 `source-file` 与当前工具文件一致，不再在右侧远端重复打印文件名，改为紧贴工具行尾的静息轻图标簇（打开文件 / 查看摘录 / 复制路径），消除 250px 空洞与双倍文件名；
+   - 多来源文件胶囊改为单行排布（文件名 + 柔和同行目录前缀），使来源胶囊与 `Show N more sources >` 严格保持同高单行（`24px`）。
+4. **杂志级正文排版、柔和行内代码与无竖线现代表格**（`surfaces/markdown.css`）：弱化行内代码为无框柔和底色（`--subtle-2`），将 Markdown 表格重构为无竖线、无斑马纹、仅保留清晰水平分割线与舒展留白的现代排布。
+5. **左侧栏去噪与消除双蓝高亮冲突**（`surfaces/sidebar.css`、`surfaces/work-ledger.css`）：移除 `New chat` 硬边框阴影盒；将侧栏选中态收口为克制中性高亮（`var(--subtle-4)`），并取消 `RECENTS` 对已在 `PROJECTS` 选中的同项重复叠加高亮底色。
+6. **顶栏隐藏冗余 `Idle / 空闲` 徽标与轻盈悬浮输入框**（`TaskStatusHeader.tsx`、`surfaces/composer.css`）：空闲普通对话不再在顶栏渲染无意义的 `Idle / 空闲` 胶囊（运行中、已完成任务与耗时仍正常展示）；收紧 `.chat-composer-stack` 静息高度与内边距，采用轻盈悬浮质感。
+
+### 64.3 边测边修与验证结果
+
+- **静态门禁、编译与契约单测**：一次全量通过——`check:css-tokens`（11,038 条引用、278 个全局 Token 无环、60 份样式表、449 个 TS/TSX 文件）、`check:i18n`（2 语言、3,649 个顶层 key 对齐）、`typecheck`、`build`（`main-DEH0CCWs.js` + `check:renderer-surface`）及 31 项聚焦非 UI 契约单测全部通过。
+- **同会话 1:1 实屏前后对比与边测边修（`ses_hCsmcs8Au0O24xVkvxYw`，0 页面错误）**：
+  - 首轮实屏审阅立即发现并修复 3 项细节：单步紧凑行负左边距导致 `29 lines` / `5 lines` 末尾轻微截断、`Show 5 more sources`（26px）与单行来源胶囊（24px）存在 2px 高度差、以及 `.oc-navigation-row` 残留的 `Chats` 激活蓝底；
+  - 复编 `main-DEH0CCWs.js` 重启隔离服务 `14951` 后，复核 `dark (en-US)`、`dark (zh-CN)`、`light (en-US)` 与 `vscode-dark (en-US)` 4 组截图：单步 `Read file invoice_totals.mjs · 29 lines` 与 `核对口径.md · 5 lines` 完整展示不截断且右侧紧贴 68px 静息三图标簇，多来源行胶囊与 `Show 5 more sources` 严格 `y: 456, h: 24px` 齐平，用户气泡、横线表格、无双高亮侧栏与无 `Idle` 顶栏全面达到极简克制流标准；隔离服务已关闭。
+
+---
+
 ## 六十三、Phase 57 单一前景强调色 Token `--accent-fg` 全仓收口、`ToolPayload` 工具栏对齐与端到端实屏验收记录
 
 ### 63.1 根因分析与单一事实源收敛

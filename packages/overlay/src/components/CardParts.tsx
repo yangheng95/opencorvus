@@ -39,7 +39,7 @@ import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import { messageIDsForCardRuns, partitionCardMessageRuns } from "../utils/card-message-run"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
-import { SourceParts } from "./SourceParts"
+import { SourceParts, sourceLabel } from "./SourceParts"
 import { isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
@@ -458,11 +458,25 @@ function ExecutionEventRun(props: PartCollectionProps) {
 }
 
 function ExecutionOverview(props: PartCollectionProps) {
+  const sources = createMemo(() => sourceParts(props.parts))
+  const tools = createMemo(() =>
+    props.parts.map((part) => describeToolPart(part, selectedConversationDirectory())).filter((tool) => tool !== null),
+  )
+  const compactSingleFile = createMemo(() => {
+    const srcList = sources()
+    const toolList = tools()
+    if (toolList.length !== 1 || srcList.length !== 1) return false
+    const src = srcList[0]
+    if (!src || src.type !== "source-file") return false
+    const title = sourceLabel(src)
+    const detail = toolList[0]?.detail || ""
+    return Boolean(title && detail && detail.includes(title))
+  })
   return (
     <div class="msg-execution-overview">
       <ExecutionEventRun {...props} />
-      <Show when={sourceParts(props.parts).length > 0 && !cardExpanded(executionDisclosureKey(props.parts), false)}>
-        <SourceParts sources={sourceParts(props.parts)} contextSources={props.contextSources} />
+      <Show when={sources().length > 0 && !cardExpanded(executionDisclosureKey(props.parts), false)}>
+        <SourceParts sources={sources()} contextSources={props.contextSources} compactSingleFile={compactSingleFile()} />
       </Show>
     </div>
   )

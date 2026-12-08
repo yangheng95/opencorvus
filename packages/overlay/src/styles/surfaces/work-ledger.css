@@ -199,16 +199,30 @@
 }
 
 .work-row[data-active="true"] {
-  background-color: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
+  background-color: var(--subtle-4);
 }
 
 .work-row[data-active="true"]:is(:hover, :focus-within) {
-  background-color: color-mix(in srgb, var(--accent) 13%, var(--ui-list-selected-hover-bg));
+  background-color: var(--subtle-5);
 }
 
 .work-row[data-active="true"] .oc-button[data-ui="ledger-row-main"] .work-row-title {
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
+}
+
+/* Prevent duplicate active highlight in RECENTS when the exact same session
+ * is already highlighted in PROJECTS above it. */
+.work-ledger-recents .work-row[data-active="true"] {
+  background-color: transparent;
+}
+
+.work-ledger-recents .work-row[data-active="true"]:is(:hover, :focus-within) {
+  background-color: var(--hover-wash);
+}
+
+.work-ledger-recents .work-row[data-active="true"] .work-row-kind-mark {
+  color: var(--text-soft);
 }
 
 .work-row .oc-button[data-ui="ledger-row-main"] {

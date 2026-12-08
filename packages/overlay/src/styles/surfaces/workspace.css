@@ -119,14 +119,14 @@ code .file-link:focus-visible {
   min-height: 0;
   display: flex;
   gap: 0;
-  margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
+  margin: 0 var(--ui-gap-sm) var(--ui-gap-sm) 0;
   padding: 0;
   position: relative;
   z-index: var(--ui-z-raised);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-large);
   background: var(--chat-canvas);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: none;
   overflow: hidden;
   isolation: isolate;
 }

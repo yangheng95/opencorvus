@@ -20,8 +20,8 @@
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) {
-  --conversation-card-background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-  --conversation-card-edge: color-mix(in srgb, var(--accent) 18%, var(--border));
+  --conversation-card-background: var(--subtle-3);
+  --conversation-card-edge: transparent;
 }
 
 .chat-bubble-shell {
@@ -75,11 +75,20 @@
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .chat-bubble {
   overflow: hidden;
-  padding: var(--ui-gap-md) var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--conversation-card-edge);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: 0 solid transparent;
   border-radius: var(--oc-radius-xl);
   background: var(--conversation-card-background);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: none;
+}
+
+.chat-bubble-row[data-role="user"]:not([data-participant-author]) .conversation-turn-control {
+  opacity: 0.55;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.chat-bubble-row[data-role="user"]:not([data-participant-author]):is(:hover, :focus-within) .conversation-turn-control {
+  opacity: 1;
 }
 
 .chat-bubble__identity-row {

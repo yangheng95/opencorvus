@@ -46,7 +46,11 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
   })
   const visible = createMemo(() => {
     const current = execution()
-    return Boolean(current) && workLedgerStatusVisible(status()) && !(current?.kind === "mission" && outcome() && !isActive())
+    if (!current || !workLedgerStatusVisible(status())) return false
+    if (current.kind === "mission" && outcome() && !isActive()) return false
+    // Omit redundant "Idle" pill on inactive chats; retain running indicator and timed task records.
+    if (!isActive() && !outcome() && current.kind !== "task") return false
+    return true
   })
   const timedTaskVisible = createMemo(() => execution()?.kind === "task")
   const elapsedKey = createMemo(() => {

@@ -172,17 +172,14 @@
 
 .msg-text code,
 .md-content code {
-  /* Neutral chip, no border. This used to be an inline text-derived wash,
-   * written that way because --subtle-* was accent-mixed on light and every
-   * inline code span read as a blue-tinted pill — loud at transcript
-   * frequency. The ladder is neutral on all three themes now, so the chip
-   * takes its rung directly. */
-  background: var(--subtle-3);
-  border-radius: var(--oc-radius-soft);
+  /* Soft neutral inline code chip — integrates smoothly into prose without
+   * loud sticker-like contrast or hard borders. */
+  background: var(--subtle-2);
+  border-radius: var(--oc-radius-xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-xs);
   font-family: var(--mono);
   font-size: var(--ui-font-code);
-  color: var(--text-strong);
+  color: var(--text);
 }
 .msg-text pre code,
 .md-content pre code {
@@ -322,13 +319,14 @@
 .msg-text table {
   display: block;
   width: max-content;
+  min-width: min(100%, calc(360px * var(--ui-scale)));
   max-width: 100%;
   overflow-x: auto;
   word-break: normal;
   overflow-wrap: normal;
   border-collapse: collapse;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border: 0;
+  border-radius: 0;
   margin: var(--ui-gap-md) 0;
   font-size: var(--ui-font-body);
 }
@@ -337,9 +335,14 @@
 .msg-text th,
 .msg-text td {
   min-inline-size: 12ch;
-  border: var(--oc-border-width) solid var(--border);
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border: 0;
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md) 0;
   vertical-align: top;
+}
+.md-content :is(th, td):last-child,
+.msg-text :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 .md-content :is(th, td):is([align="right"], [align="center"]),
 .msg-text :is(th, td):is([align="right"], [align="center"]) {
@@ -365,12 +368,20 @@
 .md-content th,
 .msg-text th {
   word-break: keep-all;
-  background: var(--surface-strong);
-  font-weight: var(--ui-font-weight-strong);
+  background: transparent;
+  border-bottom: var(--oc-border-width) solid var(--border-strong);
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-medium);
+  padding-block: var(--ui-gap-sm);
 }
-.md-content tr:nth-child(even),
-.msg-text tr:nth-child(even) {
-  background: var(--surface-inset);
+.md-content tbody tr:hover,
+.msg-text tbody tr:hover {
+  background: var(--subtle-1);
+}
+.md-content tbody tr:last-child td,
+.msg-text tbody tr:last-child td {
+  border-bottom-color: transparent;
 }
 .md-content blockquote,
 .msg-text blockquote {

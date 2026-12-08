@@ -1,9 +1,9 @@
 /* Composer stack: one geometry owner for the outside attachment strip and
    the rounded input shell. */
 .chat-composer-stack {
-  --chat-composer-min-height: calc(108px * var(--ui-scale));
-  --chat-textarea-height: calc(44px * var(--ui-scale));
-  --chat-composer-action-size: calc(32px * var(--ui-scale));
+  --chat-composer-min-height: calc(88px * var(--ui-scale));
+  --chat-textarea-height: calc(36px * var(--ui-scale));
+  --chat-composer-action-size: calc(30px * var(--ui-scale));
   --chat-compose-scale: 1;
 
   display: flex;
@@ -11,7 +11,7 @@
   gap: var(--ui-gap-sm);
   width: min(100%, var(--conversation-message-content-width));
   max-width: 100%;
-  margin: var(--ui-gap-lg) auto var(--ui-gap-xl);
+  margin: var(--ui-gap-md) auto var(--ui-gap-lg);
   flex-shrink: 0;
   container-type: inline-size;
 }
@@ -192,16 +192,16 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   width: 100%;
   max-width: 100%;
   min-height: var(--chat-composer-min-height);
   margin: 0;
-  padding: var(--ui-gap-xl) var(--ui-composer-content-inset) var(--ui-gap-lg);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl) var(--ui-gap-md);
   box-sizing: border-box;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xl);
-  background: var(--surface-strong);
+  background: var(--surface);
   box-shadow: var(--shadow-composer);
   flex-shrink: 0;
   transition:
@@ -210,10 +210,8 @@
 }
 
 .chat-input:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hover));
-  box-shadow:
-    var(--shadow-composer),
-    0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-composer);
 }
 
 .chat-resize-handle {
