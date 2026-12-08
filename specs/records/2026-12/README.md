@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 自述系统论文旗舰案例（GPT-6.2 Sol 双专家团：撰写 + 独立同行审稿 + Camera-Ready 修订）](2026-12-08-opencorvus-self-paper-case.md)
 - [0.1.63：阅读与导出增量、执行诊断及新版发布](2026-12-08-release-0.1.63.md)
 
 - [恢复顶部菜单栏常驻展开显示](2026-12-08-titlebar-menubar-restore.md)
