@@ -400,3 +400,5 @@
 - [批准后历史记录的原操作与执行结果](2026-12-08-permission-history-operations.md)
 
 - [侧边对话上下文、问答与引用闭环](2026-12-08-side-chat-roundtrip.md)
+
+- [Task交接文件、问答与逐次授权](2026-12-08-task-question-delivery.md)
