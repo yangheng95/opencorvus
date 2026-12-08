@@ -3350,9 +3350,15 @@ The canonical ledger Request supplies Tool identity, effect, exact scope and
 available decisions; Task live/history projections use one helper, and standalone
 Session snapshots/live events retain those same fields. Request body is the
 original summary rather than embedded diagnostic JSON. Pending review shows the
-requested resource in a bounded, selectable region; the complete original scope
-remains in native Details. History defaults to a compact request and the original
-decision label. These permission facts use direct text and structured rendering,
+original Tool input in a bounded, selectable region, including full shell commands
+and patch text. This read uses the Request's original Session, Message and call
+identity under its project directory and connection authority; the returned
+Message and Tool identities must match. It reads the existing Message, without
+copying input into the ledger or reconstructing arguments from scope hashes.
+Read failures remain explicit and offer a read-only retry. The complete original
+scope remains in native Details. History defaults to a compact request and the
+original decision label, loading that same original input when expanded.
+These permission facts use direct text and structured rendering,
 while Question and participant messages retain their Markdown contract. Product
 labels follow the current locale; technical identifiers and source values stay
 unchanged. This presentation does not change authorization, reply ownership or

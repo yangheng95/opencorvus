@@ -1724,6 +1724,7 @@
   "permission.effect.credential_release": "Release credentials",
   "permission.effect.destructive": "Delete or replace data",
   "permission.review_hint": "Review the requested operation before choosing how to allow it.",
+  "permission.operation_unavailable": "Could not read the original operation. Retry to review it before deciding.",
   "permission.requested_operation": "Requested operation",
   "permission.exact_scope": "Exact scope and technical details",
   "interaction.allow_once_title": "Allow this action only this time.",

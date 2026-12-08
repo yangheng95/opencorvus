@@ -45,10 +45,12 @@ export interface InteractionData {
   title?: string
   body?: string
   status: string
+  sessionID?: string
   payload?: {
     toolName?: string
     effectClass?: string
     scope?: Record<string, unknown>
+    tool?: { messageID: string; callID: string }
     choices?: Array<PermissionDecision | "deny">
     questions?: InteractionQuestion[]
     automatic?: {

@@ -1723,6 +1723,7 @@
   "permission.effect.credential_release": "提供凭据",
   "permission.effect.destructive": "删除或替换数据",
   "permission.review_hint": "先核对请求的操作，再选择允许范围。",
+  "permission.operation_unavailable": "无法读取原始操作。请重试并审阅后再作出决定。",
   "permission.requested_operation": "请求的操作",
   "permission.exact_scope": "精确范围与技术详情",
   "interaction.allow_once_title": "仅本次允许此操作。",

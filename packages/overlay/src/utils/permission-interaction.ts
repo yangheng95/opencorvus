@@ -63,6 +63,10 @@ export function permissionInteraction(request: unknown, directory: string): Perm
       toolName: title,
       effectClass: requiredText(value.effectClass, `${label} effectClass`),
       scope: value.scope as Record<string, unknown>,
+      tool: {
+        messageID: requiredText(value.messageID, `${label} messageID`),
+        callID: requiredText(value.toolCallID, `${label} toolCallID`),
+      },
       choices: value.choices as Array<PermissionDecision | "deny">,
     },
     replyEndpoint: "permission",

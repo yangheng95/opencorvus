@@ -394,3 +394,5 @@
 - [自定义回答保留首尾空白](2026-12-08-question-custom-whitespace.md)
 
 - [当前改版的紧凑来源身份与真实交付](2026-12-08-compact-source-identity.md)
+
+- [允许一次授权的真实交付与历史](2026-12-08-permission-once-delivery.md)
