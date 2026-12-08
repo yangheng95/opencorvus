@@ -8474,6 +8474,8 @@ authorization or create a second permission policy.
 Permission records load on demand under one disclosure. The presentation joins
 the project-scoped ledger by request_id, derives identity from its requested row,
 and shows one expandable operation summary with a localized execution result.
+Operation counts use the locale catalog's singular/plural forms and localized
+numbers through the existing translation formatter.
 Request retirement never overrides a known execution outcome. Saved approvals
 resolve their owner from that same ledger; revocation still uses the canonical
 grant endpoint. Full chronological evidence and exact scopes remain expandable.

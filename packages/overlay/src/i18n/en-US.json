@@ -1949,7 +1949,7 @@
   "permissions.refresh_records_failed": "Could not refresh permission records. Showing the last successful read.",
   "permissions.no_history": "No permission activity in this project yet.",
   "permissions.unknown_operation": "Operation details unavailable",
-  "permissions.operation_count": "{{count}} operations",
+  "permissions.operation_count": { "one": "{{count}} operation", "other": "{{count}} operations" },
   "permissions.show_more": "Show more ({{count}} remaining)",
   "permissions.revoking": "Revoking…",
   "permissions.exact_scope": "Approved scope",

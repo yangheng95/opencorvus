@@ -404,3 +404,5 @@
 - [Task交接文件、问答与逐次授权](2026-12-08-task-question-delivery.md)
 
 - [最新极简桌面工作台旗舰案例制作与官网文档更新方案](2026-12-08-showcase-cases-and-website-update.md)
+
+- [授权记录计数与断线体验复核](2026-12-08-permission-operation-retry.md)

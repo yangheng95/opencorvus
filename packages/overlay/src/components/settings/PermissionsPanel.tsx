@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
-import { localeTag, t } from "../../utils/i18n"
+import { localeTag, t, tc } from "../../utils/i18n"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { loadConfigInfo } from "../../services/config-load"
@@ -468,7 +468,7 @@ export function PermissionsSettingsGroup() {
               </Disclosure.Root>
               <div class="permission-history-heading">
                 <strong>{t("permissions.recent_history")}</strong>
-                <span>{t("permissions.operation_count", { count: operations().length })}</span>
+                <span>{tc("permissions.operation_count", operations().length, { count: operations().length.toLocaleString(localeTag()) })}</span>
               </div>
               <p class="permission-record-hint">{t("permissions.recent_history_desc")}</p>
               <Show when={operations().length} fallback={<SettingsEmpty>{t("permissions.no_history")}</SettingsEmpty>}>
