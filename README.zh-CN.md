@@ -44,18 +44,27 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 
 - **接力推进**：调研、实现与独立复核按职责衔接。
 - **保留进度**：任务状态与上下文支持持续工作和中断后的恢复。
-- **结果可核对**：工具调用、产物与复核证据留在工作记录中。
+- **结果可核对**：工具调用、交互图表、交付卡片与代码差异全部留在工作记录中。
+
+<p align="center">
+  <img src="packages/web/public/media/showcase/case-webapp-workbench-dark-zh.png" alt="OpenCorvus 最新极简暗色桌面工作台中文界面与右侧审阅面板" width="960" />
+</p>
 
 ## 任务案例
 
-[查看任务输入、模型与执行关系图](https://opencorvus.com/zh-cn/#gallery)：**GPT-5.6 Sol** 执行 CUDA 训练与论文任务，**DeepSeek V4 Flash** 执行坦克大战网页游戏任务。
+[查看最新桌面工作台实拍、任务输入、模型与协作关系图](https://opencorvus.com/zh-cn/#gallery)：
 
-坦克大战案例涉及 19 项验收要求、35 关来源数据和两轮修正。
+| 案例 | 模式与模型 | 可核验结果与证据 |
+| --- | --- | --- |
+| **Pulse Studio 网页应用与浏览器自检** | `Code · Chat` · **GPT-6.1 Sol** | 从零生成 4 份零外部依赖文件（`index.html`、`styles.css`、`app.js`、`server.mjs`），自主通过内置浏览器完成 12 组筛选与双端实测并修复移动端溢出，右侧审阅面板保留全部差异。[查看交付与实拍](https://opencorvus.com/zh-cn/cases/webapp-browser-preview/) |
+| **多区域 Q4 营收对账与交互看板** | `Work · Chat` · **GPT-6.1 Sol** | 按书面口径交叉审计 4 份区域账单 CSV（13 条原始记录），独立验证 `$402,350.00` 净营收零误差并发布交互式图表产物，原始数据全程只读。[查看对账与证据](https://opencorvus.com/zh-cn/cases/revenue-audit/) |
+| **复式账本缺陷修复与独立审阅** | `Code · Mission`（`base` 专家团）· **GPT-6.1 Sol** | 修复负数分摊与幂等冲正两处缺陷（`+68 / −6` 行），回归测试扩充至 `9/9` 通过（`2,075` 次断言），独立验证角色覆盖 `14,014` 组边界用例。[查看差异与审阅](https://opencorvus.com/zh-cn/cases/mission-code-review/) |
+| **CUDA 训练、实时网页与论文** | 长程组合 Mission · **GPT-5.6 Sol** | 多专家团接力完成 CUDA 实验、架构与实验图表、ACL 格式论文及公开可核查仓库。[查看公开产物](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
+| **坦克大战网页游戏** | 多轮回流 Mission · **DeepSeek V4 Flash** | 19 项验收要求、35 关来源数据与两轮修正（计分修复与数据替换）。[查看案例证据](https://opencorvus.com/zh-cn/cases/tank-battle/) |
 
-![坦克大战执行关系图](packages/web/public/media/task-coordination-zh.svg)
+![OpenCorvus 从零构建并在本地实际运行的 Pulse Studio 监控界面](packages/web/public/media/showcase/case-webapp-live-preview.png)
 
-角色与修正主题来自任务记录；连线为工作流示意，返工起点不代表事件归因。
-这次任务含人工决策，测试报告与还原程度仍有边界：[查看案例证据](https://opencorvus.com/zh-cn/cases/tank-battle/)。
+> 每则案例均记录特定模型、输入与工作区下的真实运行事实，而非对未知需求的普适承诺；点击各证据页可查看完整工具统计、差异与诚实边界。
 
 ## 快速开始
 

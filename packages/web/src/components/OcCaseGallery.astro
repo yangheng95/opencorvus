@@ -9,71 +9,360 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 ---
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
-    <p class="oc-eyebrow">Case Gallery</p>
-    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "任务输入与执行结果" : "Task inputs and outcomes"}</h2>
+    <p class="oc-eyebrow">{zh ? "实拍案例画廊" : "Case Gallery"}</p>
+    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "最新极简工作台与真实交付" : "Real workbench runs and verified deliverables"}</h2>
+    <p class="oc-text-body oc-text-description case-lead">
+      {zh
+        ? "每则案例均使用真实模型在隔离项目中端到端运行并保留产物、测试结果与源码差异；切换标签可查看桌面端实景截图与任务编排链路。"
+        : "Every case was executed end-to-end with a live model in an isolated project, keeping its artifacts, test records, and diffs inspectable."}
+    </p>
     <div class="case-tabs" role="tablist" aria-label={zh ? "选择案例" : "Choose a case"}>
-      {cases.map((entry,index)=><button type="button" role="tab" id={`tab-${entry.id}`} aria-controls={`case-${entry.id}`} aria-selected={index===0 ? "true" : "false"} tabindex={index===0 ? 0 : -1} data-case-tab={entry.id}>
-        <span>{entry.title}</span><small>{entry.model}</small>
-      </button>)}
+      {cases.map((entry, index) => (
+        <button
+          type="button"
+          role="tab"
+          id={`tab-${entry.id}`}
+          aria-controls={`case-${entry.id}`}
+          aria-selected={index === 0 ? "true" : "false"}
+          tabindex={index === 0 ? 0 : -1}
+          data-case-tab={entry.id}
+        >
+          <em class="case-badge">{entry.badge}</em>
+          <span>{entry.title}</span>
+          <small>{entry.model}</small>
+        </button>
+      ))}
     </div>
-    {cases.map((entry,index)=><article id={`case-${entry.id}`} role="tabpanel" aria-labelledby={`tab-${entry.id}`} tabindex="0" data-case-panel={entry.id} data-active={index===0 ? "true" : "false"}>
-      <div class="case-top">
-        <div class="case-query">
-          <p class="oc-eyebrow">{entry.inputLabel}</p>
-          <blockquote>{entry.query}</blockquote>
+    {cases.map((entry, index) => (
+      <article
+        id={`case-${entry.id}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${entry.id}`}
+        tabindex="0"
+        data-case-panel={entry.id}
+        data-active={index === 0 ? "true" : "false"}
+      >
+        {entry.showcase.length > 0 && (
+          <div class="case-stage" data-case-stage>
+            {entry.showcase.length > 1 && (
+              <div class="case-stage-bar" role="tablist" aria-label={zh ? "切换实拍视角" : "Switch capture view"}>
+                {entry.showcase.map((view, vIdx) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    class="case-stage-pill"
+                    data-stage-tab={view.id}
+                    aria-selected={vIdx === 0 ? "true" : "false"}
+                  >
+                    {view.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {entry.showcase.map((view, vIdx) => (
+              <figure
+                class="case-stage-figure"
+                data-stage-view={view.id}
+                data-active={vIdx === 0 ? "true" : "false"}
+              >
+                <a class="case-stage-link" href={`${base}${view.src}`} target="_blank" rel="noopener">
+                  <img
+                    src={`${base}${view.src}`}
+                    alt={view.alt}
+                    width="1440"
+                    height="900"
+                    loading={index === 0 && vIdx === 0 ? "eager" : "lazy"}
+                    decoding="async"
+                  />
+                </a>
+                <figcaption>
+                  <span>{view.caption}</span>
+                  <a class="oc-link" href={`${base}${view.src}`} target="_blank" rel="noopener">
+                    {zh ? "查看原图" : "Full resolution"} ↗
+                  </a>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+
+        <div class="case-top">
+          <div class="case-query">
+            <p class="oc-eyebrow">{entry.inputLabel}</p>
+            <blockquote>{entry.query}</blockquote>
+          </div>
+          <aside class="case-meta">
+            <p class="oc-eyebrow">{zh ? "调用模型" : "Model"}</p>
+            <p class="oc-text-subtitle">{entry.model}</p>
+            <p class="oc-eyebrow outputs-label">{zh ? "产物与记录" : "Outputs & records"}</p>
+            <ul>{entry.outputs.map((item) => <li>{item}</li>)}</ul>
+            {entry.image && (
+              <img
+                src={`${base}${entry.image}`}
+                alt={entry.imageAlt ?? (zh ? "案例交付画面" : "Delivered case output")}
+                width="720"
+                height="624"
+                loading="lazy"
+              />
+            )}
+            <a class="oc-link" href={entry.evidence.startsWith("/") ? `${base}${entry.evidence}` : entry.evidence}>
+              {entry.evidenceLabel} ↗
+            </a>
+          </aside>
         </div>
-        <aside class="case-meta">
-          <p class="oc-eyebrow">{zh ? "调用模型" : "Model"}</p>
-          <p class="oc-text-subtitle">{entry.model}</p>
-          <p class="oc-eyebrow outputs-label">{zh ? "产物与记录" : "Outputs & records"}</p>
-          <ul>{entry.outputs.map((item)=><li>{item}</li>)}</ul>
-          {entry.image && <img src={`${base}${entry.image}`} alt={zh ? "案例交付的坦克大战游戏画面" : "The delivered tank game"} width="720" height="624" loading="lazy" />}
-          <a class="oc-link" href={entry.evidence.startsWith("/") ? `${base}${entry.evidence}` : entry.evidence}>{entry.evidenceLabel} ↗</a>
-        </aside>
-      </div>
-      <div class="case-graph-head"><h3 class="oc-text-title">{zh ? "任务分解与协作关系" : "Task decomposition and coordination"}</h3></div>
-      <div class="case-graph"><Fragment set:html={caseGalleryGraph(entry.id,locale)} /></div>
-    </article>)}
-    <p class="case-more"><a class="oc-link" href={publicPath(locale,"/blog/")}>{zh ? "案例详解与研究记录" : "Case details and research notes"} ↗</a></p>
+        <div class="case-graph-head">
+          <h3 class="oc-text-title">{zh ? "任务分解与协作关系" : "Task decomposition and coordination"}</h3>
+        </div>
+        <div class="case-graph"><Fragment set:html={caseGalleryGraph(entry.id, locale)} /></div>
+      </article>
+    ))}
+    <p class="case-more">
+      <a class="oc-link" href={publicPath(locale, "/overlay/overview/")}>
+        {zh ? "了解极简桌面工作台" : "Explore the desktop workbench"} ↗
+      </a>
+      <span class="case-more-sep" aria-hidden="true">·</span>
+      <a class="oc-link" href={publicPath(locale, "/blog/")}>
+        {zh ? "更多案例详解与研究记录" : "More case details and research notes"} ↗
+      </a>
+    </p>
   </div>
 </section>
 <style>
-  .case-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--oc-space-4); margin-block:var(--oc-space-6); }
-  .case-tabs button { text-align:left; padding:var(--oc-space-5); border:1px solid var(--oc-color-border-default); border-radius:var(--oc-radius-panel); background:var(--oc-color-bg-surface-raised); color:var(--oc-color-text-primary); cursor:pointer; font:inherit; }
-  .case-tabs button[aria-selected="true"] { border-color:var(--oc-color-brand); box-shadow:inset 0 0 0 1px var(--oc-color-brand); }
-  .case-tabs span,.case-tabs small { display:block; }
-  .case-tabs span { font-weight:600; }
-  .case-tabs small { margin-top:var(--oc-space-2); color:var(--oc-color-text-description); }
-  [data-gallery-ready] [data-case-panel][data-active="false"] { display:none; }
-  article { border:1px solid var(--oc-color-border-default); border-radius:var(--oc-radius-card); padding:var(--oc-space-6); }
-  .case-top { display:grid; grid-template-columns:minmax(0,1fr) 275px; gap:var(--oc-space-6); }
-  blockquote { margin:var(--oc-space-4) 0; white-space:pre-wrap; font-size:16px; line-height:1.8; }
-  .case-meta { padding-left:var(--oc-space-5); border-left:1px solid var(--oc-color-border-default); }
-  .case-meta p { margin-bottom:var(--oc-space-3); }
-  .outputs-label { margin-top:var(--oc-space-6); }
-  .case-meta ul { padding-left:var(--oc-space-4); font-size:14px; line-height:1.8; }
-  .case-meta img { display:block; width:100%; height:auto; max-height:230px; object-fit:contain; margin-block:var(--oc-space-4); border-radius:var(--oc-radius-sm); background:#000; }
-  .case-graph-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--oc-space-3); margin-block:var(--oc-space-6) var(--oc-space-3); }
-  .case-graph { overflow-x:auto; }
-  .case-graph :global(svg) { display:block; width:100%; min-width:840px; height:auto; }
-  .case-more { margin-top:var(--oc-space-4); }
-  @media(max-width:760px) { .case-top { grid-template-columns:1fr; } .case-meta { border-left:0; padding-left:0; } .case-tabs { grid-template-columns:1fr; } }
+  .case-lead {
+    margin-top: var(--oc-space-3);
+    max-width: 64ch;
+  }
+  .case-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--oc-space-3);
+    margin-block: var(--oc-space-6);
+  }
+  .case-tabs button {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    padding: var(--oc-space-4);
+    border: 1px solid var(--oc-color-border-default);
+    border-radius: var(--oc-radius-panel);
+    background: var(--oc-color-bg-surface-raised);
+    color: var(--oc-color-text-primary);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  }
+  .case-tabs button:hover {
+    border-color: var(--oc-color-border-strong, var(--oc-color-brand));
+  }
+  .case-tabs button[aria-selected="true"] {
+    border-color: var(--oc-color-brand);
+    box-shadow: inset 0 0 0 1px var(--oc-color-brand);
+  }
+  .case-badge {
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--oc-color-text-description);
+  }
+  .case-tabs span {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .case-tabs small {
+    margin-top: auto;
+    padding-top: 4px;
+    font-size: 12px;
+    color: var(--oc-color-text-description);
+  }
+  [data-gallery-ready] [data-case-panel][data-active="false"] {
+    display: none;
+  }
+  article {
+    border: 1px solid var(--oc-color-border-default);
+    border-radius: var(--oc-radius-card);
+    padding: var(--oc-space-6);
+    background: var(--oc-color-bg-surface-raised);
+  }
+  .case-stage {
+    margin-bottom: var(--oc-space-6);
+    padding-bottom: var(--oc-space-6);
+    border-bottom: 1px solid var(--oc-color-border-subtle, var(--oc-color-border-default));
+  }
+  .case-stage-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    margin-bottom: var(--oc-space-4);
+    border: 1px solid var(--oc-color-border-default);
+    border-radius: 999px;
+    background: var(--oc-color-bg-surface-1, transparent);
+  }
+  .case-stage-pill {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--oc-color-text-description);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .case-stage-pill[aria-selected="true"] {
+    background: var(--oc-color-brand);
+    color: #fff;
+  }
+  .case-stage-figure {
+    margin: 0;
+  }
+  [data-gallery-ready] .case-stage-figure[data-active="false"] {
+    display: none;
+  }
+  .case-stage-link {
+    display: block;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 1px solid rgba(128, 128, 140, 0.28);
+    background: #111113;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.22);
+  }
+  .case-stage-figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .case-stage-figure figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--oc-space-3);
+    margin-top: var(--oc-space-3);
+    font-size: 13.5px;
+    color: var(--oc-color-text-description);
+  }
+  .case-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: var(--oc-space-6);
+  }
+  blockquote {
+    margin: var(--oc-space-4) 0;
+    white-space: pre-wrap;
+    font-size: 15.5px;
+    line-height: 1.75;
+  }
+  .case-meta {
+    padding-left: var(--oc-space-5);
+    border-left: 1px solid var(--oc-color-border-default);
+  }
+  .case-meta p {
+    margin-bottom: var(--oc-space-3);
+  }
+  .outputs-label {
+    margin-top: var(--oc-space-5);
+  }
+  .case-meta ul {
+    padding-left: var(--oc-space-4);
+    font-size: 14px;
+    line-height: 1.75;
+    margin-bottom: var(--oc-space-4);
+  }
+  .case-meta img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 230px;
+    object-fit: contain;
+    margin-block: var(--oc-space-4);
+    border-radius: var(--oc-radius-sm);
+    background: #000;
+  }
+  .case-graph-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--oc-space-3);
+    margin-block: var(--oc-space-6) var(--oc-space-3);
+  }
+  .case-graph {
+    overflow-x: auto;
+  }
+  .case-graph :global(svg) {
+    display: block;
+    width: 100%;
+    min-width: 840px;
+    height: auto;
+  }
+  .case-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--oc-space-3);
+    margin-top: var(--oc-space-5);
+  }
+  .case-more-sep {
+    color: var(--oc-color-text-description);
+  }
+  @media (max-width: 820px) {
+    .case-top {
+      grid-template-columns: 1fr;
+    }
+    .case-meta {
+      border-left: 0;
+      padding-left: 0;
+    }
+  }
 </style>
 <script>
-  document.querySelectorAll<HTMLElement>("[data-case-gallery]").forEach((gallery)=>{
-    const tabs=[...gallery.querySelectorAll<HTMLButtonElement>("[data-case-tab]")]
-    const panels=[...gallery.querySelectorAll<HTMLElement>("[data-case-panel]")]
-    const activate=(id:string)=>{
-      for(const tab of tabs){const active=tab.dataset.caseTab===id;tab.setAttribute("aria-selected",String(active));tab.tabIndex=active?0:-1}
-      for(const panel of panels)panel.dataset.active=String(panel.dataset.casePanel===id)
+  document.querySelectorAll<HTMLElement>("[data-case-gallery]").forEach((gallery) => {
+    const tabs = [...gallery.querySelectorAll<HTMLButtonElement>("[data-case-tab]")]
+    const panels = [...gallery.querySelectorAll<HTMLElement>("[data-case-panel]")]
+    const activate = (id: string) => {
+      for (const tab of tabs) {
+        const active = tab.dataset.caseTab === id
+        tab.setAttribute("aria-selected", String(active))
+        tab.tabIndex = active ? 0 : -1
+      }
+      for (const panel of panels) panel.dataset.active = String(panel.dataset.casePanel === id)
     }
-    tabs.forEach((tab,index)=>{
-      tab.addEventListener("click",()=>activate(tab.dataset.caseTab!))
-      tab.addEventListener("keydown",(event)=>{
-        const next=event.key==="ArrowRight"?(index+1)%tabs.length:event.key==="ArrowLeft"?(index+tabs.length-1)%tabs.length:event.key==="Home"?0:event.key==="End"?tabs.length-1:-1
-        if(next<0)return;event.preventDefault();tabs[next].focus();tabs[next].click()
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activate(tab.dataset.caseTab!))
+      tab.addEventListener("keydown", (event) => {
+        const next =
+          event.key === "ArrowRight"
+            ? (index + 1) % tabs.length
+            : event.key === "ArrowLeft"
+              ? (index + tabs.length - 1) % tabs.length
+              : event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? tabs.length - 1
+                  : -1
+        if (next < 0) return
+        event.preventDefault()
+        tabs[next].focus()
+        tabs[next].click()
       })
     })
-    activate(tabs[0].dataset.caseTab!);gallery.dataset.galleryReady="true"
+
+    gallery.querySelectorAll<HTMLElement>("[data-case-stage]").forEach((stage) => {
+      const stageTabs = [...stage.querySelectorAll<HTMLButtonElement>("[data-stage-tab]")]
+      const views = [...stage.querySelectorAll<HTMLElement>("[data-stage-view]")]
+      if (stageTabs.length < 2) return
+      const setView = (viewId: string) => {
+        for (const btn of stageTabs) btn.setAttribute("aria-selected", String(btn.dataset.stageTab === viewId))
+        for (const fig of views) fig.dataset.active = String(fig.dataset.stageView === viewId)
+      }
+      stageTabs.forEach((btn) => btn.addEventListener("click", () => setView(btn.dataset.stageTab!)))
+    })
+
+    activate(tabs[0].dataset.caseTab!)
+    gallery.dataset.galleryReady = "true"
   })
 </script>

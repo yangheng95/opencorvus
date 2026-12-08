@@ -1,0 +1,35 @@
+---
+title: "Case: Ledger bug fix & independent review (Mission)"
+description: "A live Code · Mission run using the built-in Base Expert Squad on GPT-6.1 Sol that fixed two financial ledger defects, expanded regression coverage to 9 tests (2,075 assertions), and ran independent review."
+---
+
+This case records a live **Code · Mission** execution submitted via `POST /task` with the built-in **Base** Expert Squad on `openai/gpt-6.1-sol`. Starting from a TypeScript double-entry ledger repository with failing baseline tests, the squad reproduced the failures, repaired both defects across `src/rounding.ts` and `src/ledger.ts`, expanded the unit test suite, delegated independent verification to `base-tester`, and delivered an inline-previewable file bundle while keeping all Git changes unstaged for human review.
+
+![OpenCorvus Code Mission dark workbench showing Completed status, 9-test verification summary, Agent delivery card, and inline src/ledger.ts preview](/media/showcase/case-mission-review-dark-en.png)
+
+## Original Mission request
+
+> Run `bun test` to reproduce the failing double-entry ledger tests, inspect `src/rounding.ts`, `src/ledger.ts`, and `test/ledger.test.ts`, fix both defects (negative cent allocation symmetry/sum and idempotent reversal deduplication plus rejecting duplicate reversals under different keys), add regression tests for boundary cases, and run independent code review before finishing. Keep all edits uncommitted in the working tree so the Git diff can be reviewed in the Review panel.
+
+## Run provenance & facts
+
+| Field | Recorded value |
+| --- | --- |
+| Experience & squad | `Code · Mission` · built-in `base` Expert Squad (`orchestrator` + `base-tester`) |
+| Model | `openai/gpt-6.1-sol` |
+| Wall-clock duration | `5m 40s` (`completed`) |
+| Git working tree diff | `3 files changed, 68 insertions(+), 6 deletions(-)` (`src/rounding.ts`, `src/ledger.ts`, `test/ledger.test.ts`) |
+| Automated test result | `bun test`: **9 pass, 0 fail, 2,075 `expect()` calls** (up from 5 baseline tests with 3 failures) |
+| Independent review scope | `base-tester` additionally verified **14,014 allocation cases** and **21 reversal scenarios** |
+
+## What changed and what review reported
+
+1. **`src/rounding.ts` (`+5 / −4` lines)**: Replaced `Math.floor` bias on negative totals with symmetric truncation toward zero and signed remainder distribution so `allocateCents(-100, [1, 1, 1])` returns `[-34, -33, -33]` and always sums exactly to `totalCents`.
+2. **`src/ledger.ts` (`+5 / −2` lines)**: Added idempotency lookup so repeating `reverseEntry(originalId, idempotencyKey)` with the same key returns the existing reversal entry without mutating the ledger, while calling `reverseEntry` with a different key on an already-reversed entry throws before mutation.
+3. **`test/ledger.test.ts` (`+58` lines)**: Added boundary regression tests covering zero/sub-share totals, exact divisions, single targets, unequal and fractional weights, retries after unrelated entries, and zero-value reversal deduplication.
+4. **Honest limitations surfaced by independent review**: Rather than claiming perfection, the reviewer explicitly documented two preexisting out-of-scope limitations—lack of non-finite weight validation and externally mutable entry references—so a human maintainer can decide whether to address them in a follow-up change.
+
+## Honest boundaries
+
+- `ledger-core` is a compact three-file TypeScript showcase repository designed to validate multi-agent repair, test verification, and independent review without relying on external services.
+- Passing `bun test` and independent review covers the requested defects and tested boundaries, not production accounting compliance or concurrency locking.

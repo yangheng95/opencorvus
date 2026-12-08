@@ -402,3 +402,5 @@
 - [侧边对话上下文、问答与引用闭环](2026-12-08-side-chat-roundtrip.md)
 
 - [Task交接文件、问答与逐次授权](2026-12-08-task-question-delivery.md)
+
+- [最新极简桌面工作台旗舰案例制作与官网文档更新方案](2026-12-08-showcase-cases-and-website-update.md)

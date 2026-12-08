@@ -1,0 +1,45 @@
+---
+title: "Case: Multi-region Q4 revenue audit & interactive chart"
+description: "A live Work · Chat run on GPT-6.1 Sol that audited four regional CSV ledgers against written rules, cross-checked script output independently, and published an interactive executive chart."
+---
+
+This case records a live **Work · Chat** run on `openai/gpt-6.1-sol` inside the redesigned OpenCorvus workspace. Given four regional billing CSV files, a written reconciliation rulebook, and an aggregation script, OpenCorvus read every source file, ran the script, independently re-verified all 13 raw records using decimal arithmetic, left every source CSV untouched, and published an interactive executive chart right above the reconciled table.
+
+![OpenCorvus Work mode dark workbench showing the published interactive chart artifact above the reconciled revenue summary](/media/showcase/case-revenue-chart-dark-en.png)
+
+## Original request
+
+> Read `reconciliation-rules.md`, `reconcile.mjs`, and all four regional CSV files under `regions/`. Run `node reconcile.mjs` to generate `reports/q4-summary.csv`, read the generated summary back to cross-check every region against the raw records, present a clean regional net-revenue breakdown table (with billable invoices, credits, and zero-value adjustments), and publish an interactive chart or dashboard artifact for executive review. Keep all source CSV files unchanged.
+
+## Run provenance & facts
+
+| Field | Recorded value |
+| --- | --- |
+| Experience & mode | `Work · Chat` (isolated project `q4-revenue-audit`) |
+| Model | `openai/gpt-6.1-sol` |
+| Wall-clock duration | `131 s` across 20 recorded messages |
+| Tool trail | `10` file reads, `6` shell executions, `1` `publish_interactive_artifact` call |
+| Reconciled total | **$402,350.00** net (`$408,700.00` gross, `−$6,350.00` credits, `11` billable invoices, `2` zero-value adjustments) |
+
+## Complete reconciled table & source provenance
+
+![OpenCorvus Work mode dark workbench showing the complete borderless Q4 reconciliation table and source provenance pill](/media/showcase/case-revenue-audit-dark-en.png)
+
+| Region | Billable invoices | Gross revenue (USD) | Credits (USD) | Net revenue (USD) | Zero-value adjustments |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Americas | 3 | $142,100.00 | −$1,850.00 | **$140,250.00** | `AM-403` |
+| APAC | 3 | $120,000.00 | −$1,150.00 | **$118,850.00** | `AP-203` |
+| EMEA | 3 | $106,200.00 | −$2,400.00 | **$103,800.00** | None |
+| LATAM | 2 | $40,400.00 | −$950.00 | **$39,450.00** | None |
+| **Total** | **11** | **$408,700.00** | **−$6,350.00** | **$402,350.00** | **2 records** |
+
+## What makes this verifiable
+
+1. **Read-only source discipline**: All four raw regional CSV files (`regions/americas.csv`, `regions/apac.csv`, `regions/emea.csv`, `regions/latam.csv`) remained unmodified throughout the run.
+2. **Independent cross-check**: Rather than blindly trusting `reconcile.mjs`, OpenCorvus parsed all 13 raw CSV rows independently using exact decimal arithmetic and verified every regional total, credit memo (`AM-402`, `AP-202`, `EU-302`, `LA-102`), and zero-value audit ID (`AM-403`, `AP-203`) with zero discrepancies.
+3. **Direct artifact & provenance links**: The conversation pairs an interactive bar chart deliverable (with hover details, download, and full-window expand) with a clickable `reports/q4-summary.csv` provenance capsule and direct download link.
+
+## Honest boundaries
+
+- The four regional CSV files are synthetic showcase data structured to exercise real business rules (billable invoice filtering, negative credit memos, and zero-value audit rows).
+- Financial audit teams should still inspect the generated `reports/q4-summary.csv` and underlying script logic before using automated summaries for external reporting.

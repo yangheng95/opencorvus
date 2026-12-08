@@ -1,0 +1,41 @@
+---
+title: "Case: Pulse Studio web app & live browser checks"
+description: "An end-to-end Code · Chat run on GPT-6.1 Sol that built a zero-dependency observability web app, ran autonomous desktop and mobile browser checks, fixed a mobile overflow, and left reviewable diffs."
+---
+
+This case records a live **Code · Chat** run on `openai/gpt-6.1-sol` inside the redesigned OpenCorvus desktop workbench. Starting from a short `README.md` specification and an empty `package.json`, OpenCorvus implemented a zero-dependency observability web application, verified rendered behavior across desktop and mobile viewports using its built-in browser tools, repaired a responsive layout overflow it caught during inspection, and kept every file addition inspectable in the Right Dock **Review** panel.
+
+![OpenCorvus minimalist desktop workbench showing Pulse Studio completion summary, File changes card, and Right Dock Review diff](/media/showcase/case-webapp-workbench-dark-en.png)
+
+## Original request
+
+> Read `README.md` and build the complete Pulse Studio web application (`index.html`, `styles.css`, `app.js`, and `server.mjs` listening on `process.env.PORT || 4179` with zero external CDN dependencies). Use a crisp Obsidian dark palette (`#0f1115` / `#16181e`), hairline borders, interactive region filter pills (All Regions, US-East, EU-West, AP-South), time window switcher (1h, 24h, 7d), an SVG multi-series latency percentile chart (p50 / p95 / p99), an SLO error-budget ring gauge, and a clickable endpoint latency table with an inline trace detail panel. Run `node --check app.js && node --check server.mjs` to verify syntax, and leave files ready to preview.
+
+## Run provenance & facts
+
+| Field | Recorded value |
+| --- | --- |
+| Experience & mode | `Code · Chat` (isolated project `pulse-studio`) |
+| Model | `openai/gpt-6.1-sol` |
+| Wall-clock duration | `716 s` across 56 recorded messages |
+| Generated files | `index.html` (9.1 KB), `styles.css` (18.6 KB), `app.js` (15.4 KB), `server.mjs` (1.6 KB) |
+| Browser & shell checks | `11` shell runs, `4` browser navigations, `3` browser screenshots, `6` clicks, `11` DOM evaluations, `2` viewport changes |
+
+## Delivered live application
+
+Below is the actual finished application served locally from `node server.mjs` at `http://localhost:4179` with zero external network or CDN dependencies:
+
+![Live running Pulse Studio observability dashboard built by OpenCorvus](/media/showcase/case-webapp-live-preview.png)
+
+## What OpenCorvus caught and verified
+
+1. **Zero-dependency implementation**: All KPI sparklines, the multi-series `p50 / p95 / p99` latency SVG chart with a `300 ms` threshold line, the `84.7%` Service Level Objective (SLO) error-budget ring, and the expandable endpoint trace waterfall are rendered with plain HTML, CSS, and vanilla JavaScript.
+2. **Autonomous visual and responsive self-checks**: After syntax checks passed (`node --check app.js && node --check server.mjs`), the agent launched the local server, exercised all 12 region × time-window filter combinations and all 6 endpoint trace panels in the built-in browser, and switched viewports to inspect mobile layout.
+3. **Caught and fixed horizontal overflow**: Mobile inspection flagged a horizontal overflow; the agent patched `styles.css`, re-verified both mobile and desktop viewports, confirmed clean scrolling inside the endpoint table panel, and stopped the temporary test server so port `4179` stayed free.
+4. **Inspectable Right Dock Review**: Every created file remains visible in both the inline **File changes** summary card and the Right Dock **Review** diff viewer.
+
+## Honest boundaries
+
+- Telemetry numbers displayed inside Pulse Studio are clearly labeled simulated demo data, not live production metrics.
+- In browser-served Web UI mode (`/ui/`), the Right Dock Browser tab opens external addresses in your system browser; embedded live WebView preview requires the native OpenCorvus desktop application.
+- This page documents one recorded run on `openai/gpt-6.1-sol`; timing and visual polish vary with model choice, prompt detail, and project constraints.

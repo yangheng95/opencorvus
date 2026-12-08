@@ -184,6 +184,16 @@ export default defineConfig({
           items: ["overlay/overview"],
         },
         {
+          label: "Cases",
+          translations: { en: "Cases", "zh-CN": "案例实录" },
+          items: [
+            "cases/webapp-browser-preview",
+            "cases/revenue-audit",
+            "cases/mission-code-review",
+            "cases/tank-battle",
+          ],
+        },
+        {
           label: "Operations",
           translations: { en: "Operations", "zh-CN": "运维" },
           items: ["operations/benchmark", "operations/github-action"],

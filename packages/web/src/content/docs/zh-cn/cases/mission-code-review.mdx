@@ -1,0 +1,35 @@
+---
+title: "案例：复式账本缺陷修复与独立审阅（Mission）"
+description: "一次基于内置 Base 专家团与 GPT-6.1 Sol 的真实 Code · Mission 执行记录：定位并修复两处财务账本缺陷，将测试扩充至 9 项（2,075 次断言）并通过独立角色验证。"
+---
+
+本案例记录一次经由 `POST /task` 提交、由内置 **Base** 专家团驱动 `openai/gpt-6.1-sol` 完成的真实 **Code · Mission** 任务。面对存在基线测试失败的 TypeScript 复式账本仓库，专家团编排器先复现失败用例、定位并修复 `src/rounding.ts` 与 `src/ledger.ts` 中的两处核心缺陷、扩充边界回归测试，再委派独立验证角色 `base-tester` 完成额外边界核验，最终在工作台呈现可内联预览源码的 **交付内容（Agent delivery）** 卡片，并保留干净未提交的 Git 差异供人工审阅。
+
+![OpenCorvus Code Mission 中文暗色界面：展示已完成状态、5 分 40 秒耗时、9 项测试通过汇总、交付内容卡片与 src/ledger.ts 内联代码预览](/media/showcase/case-mission-review-dark-zh.png)
+
+## 原始 Mission 请求
+
+> 运行 `bun test` 复现复式账本失败用例，检查 `src/rounding.ts`、`src/ledger.ts` 与 `test/ledger.test.ts`，修复两处缺陷（负数分摊对称性与总和守恒、同一幂等键冲正去重以及拒绝以不同键重复冲正已冲正分录），补充边界情况回归测试，并在完成前执行独立代码审阅；保留工作树中的未提交改动以便在审阅面板查看 Git 差异。
+
+## 真实运行记录与事实
+
+| 字段 | 实测记录 |
+| --- | --- |
+| 模式与专家团 | `Code · Mission` · 内置 `base` 专家团（`orchestrator` + 独立验证 `base-tester`） |
+| 实际调用模型 | `openai/gpt-6.1-sol` |
+| 总耗时与终态 | `5 分 40 秒`（`completed`） |
+| Git 工作树差异 | `3 files changed, 68 insertions(+), 6 deletions(-)`（`src/rounding.ts`、`src/ledger.ts`、`test/ledger.test.ts`） |
+| 自动化测试结果 | `bun test`：**9 项通过、0 失败、2,075 次 `expect()` 断言**（基线为 5 项测试含 3 处失败） |
+| 独立审阅覆盖 | `base-tester` 额外验证 **14,014 组金额分摊用例**与 **21 组冲正场景** |
+
+## 修复内容与独立审阅结论
+
+1. **`src/rounding.ts`（`+5 / −4` 行）**：消除 `Math.floor` 对负总额的向下偏置，改用向零截断与带符号余数分配，确保 `allocateCents(-100, [1, 1, 1])` 返回 `[-34, -33, -33]` 且分摊之和恒等于 `totalCents`。
+2. **`src/ledger.ts`（`+5 / −2` 行）**：补充冲正幂等检索逻辑——同一 `originalId` 与 `idempotencyKey` 重试直接返回已有冲正分录而不重复记账；若对已冲正分录传入不同键，则在变更状态前抛出明确异常。
+3. **`test/ledger.test.ts`（`+58` 行）**：新增零金额、极小金额、整除、单目标、不等权与小数权重、插入无关分录后的重试冲正及零值冲正去重等回归测试。
+4. **独立审阅如实暴露既有局限**：独立验证角色不仅确认修改无误，还明确指出两项未在本次范围内改动的原有局限（非有限权重校验与外部可变引用），帮助维护者清晰判断是否需要后续立项处理。
+
+## 诚实边界说明
+
+- `ledger-core` 为精简的三文件 TypeScript 演示仓库，旨在验证多专家修复、回归测试与独立审阅闭环，不依赖外部数据库或网关。
+- `bun test` 与独立边界测试证明了本次两项缺陷的修复与回归稳定性，不构成生产级财务合规或并发锁担保。

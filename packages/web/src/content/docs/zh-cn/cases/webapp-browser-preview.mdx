@@ -1,0 +1,41 @@
+---
+title: "案例：Pulse Studio 网页应用构建与浏览器自检"
+description: "一次基于 GPT-6.1 Sol 的真实 Code · Chat 执行记录：从零构建零外部依赖的可观测性网页应用，自主完成桌面与移动端浏览器实测、修复溢出并保留逐行审阅差异。"
+---
+
+本案例记录一次在最新极简 OpenCorvus 桌面工作台中由 `openai/gpt-6.1-sol` 端到端执行的真实 **Code · Chat** 任务。从一份简短的 `README.md` 需求说明与空 `package.json` 出发，OpenCorvus 完整实现了零外部内容分发网络（Content Delivery Network，CDN）依赖的服务延迟与服务等级目标（Service Level Objective，SLO）监控网页应用，主动调用内置浏览器工具完成桌面与移动端实测、修复自行发现的移动端横向溢出问题，并在右侧栏 **审阅（Review）** 面板中完整保留四份新增文件的逐行差异。
+
+![OpenCorvus 最新极简暗色工作台中文界面：展示 Pulse Studio 交付总结、文件修改卡片与右侧栏 index.html 差异审阅](/media/showcase/case-webapp-workbench-dark-zh.png)
+
+## 原始任务请求
+
+> 阅读 `README.md` 并构建完整的 Pulse Studio 网页应用（`index.html`、`styles.css`、`app.js` 与监听 `process.env.PORT || 4179` 的 `server.mjs`，不依赖任何外部 CDN）：采用 Obsidian 暗色极简配色（`#0f1115` / `#16181e`）与细线边框，支持区域筛选（All Regions、US-East、EU-West、AP-South）、时间窗口切换（1h、24h、7d）、多系列 SVG 延迟分位曲线（p50 / p95 / p99）、SLO 错误预算环形仪表盘以及可点击展开追踪详情的接口表。执行 `node --check app.js && node --check server.mjs` 校验语法，并保留可直接预览的文件。
+
+## 真实运行记录与事实
+
+| 字段 | 实测记录 |
+| --- | --- |
+| 模式与隔离项目 | `Code · Chat`（隔离目录 `pulse-studio`） |
+| 实际调用模型 | `openai/gpt-6.1-sol` |
+| 总耗时与轮次 | `716 秒`，共 56 条消息记录 |
+| 交付源码文件 | `index.html`（9.1 KB）、`styles.css`（18.6 KB）、`app.js`（15.4 KB）、`server.mjs`（1.6 KB） |
+| 命令与浏览器实测 | `11` 次命令执行、`4` 次页面导航、`3` 次浏览器截图、`6` 次交互点击、`11` 次 DOM 断言、`2` 次视口切换 |
+
+## 实际运行的成品画面
+
+以下为本地运行 `node server.mjs` 后在 `http://localhost:4179` 呈现的真实成品界面（完全离线零外部资源请求）：
+
+![OpenCorvus 从零构建并在本地实际运行的 Pulse Studio 服务延迟与 SLO 监控界面](/media/showcase/case-webapp-live-preview.png)
+
+## 执行过程与核验要点
+
+1. **零外部依赖构建**：全部关键指标迷你折线、带 `300 ms` 阈值线的 `p50 / p95 / p99` 多系列 SVG 延迟曲线、`84.7%` SLO 预算环及可点击展开的接口链路瀑布图，均由原生 HTML、CSS 与 JavaScript 完成。
+2. **自主双端浏览器核验**：在通过 `node --check` 语法检查后，Agent 主动启动本地服务并打开内置浏览器工具，逐一验证 12 组“区域 × 时间窗口”筛选组合、6 个接口追踪详情面板及 CSV 导出数据一致性。
+3. **自行捕获并修复响应式问题**：切换至移动端视口时发现页面存在横向溢出，随后自主修订 `styles.css` 并复测通过，使表格在容器内平稳滚动；收尾时关闭临时测试进程，释放 `4179` 端口。
+4. **右侧栏实时审阅闭环**：会话底部自动生成 **文件修改 · 4 条记录** 卡片，点击 **查看修改** 即可在右侧栏 **审阅** 面板中检索并逐行审阅新增代码。
+
+## 诚实边界说明
+
+- Pulse Studio 界面中展示的延迟与可用性指标明确标注为演示模拟遥测数据，并非线上真实生产流量。
+- 在浏览器访问的本地 Web 工作台模式（`/ui/`）下，右侧栏浏览器标签会引导通过系统外部浏览器打开页面；嵌入式原生 WebView 实时预览仅在 OpenCorvus 桌面客户端中提供。
+- 本页记录的是 `openai/gpt-6.1-sol` 的单次实测结果，不代表所有模型或未测试需求的统一耗时与视觉表现。

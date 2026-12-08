@@ -4,9 +4,120 @@ import type { PublicLocale } from "../content/public-market"
 
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;")
 
+type NodeSpec = { id: string; x: number; y: number; label: string; highlight?: boolean }
+type EdgeSpec = readonly [from: string, to: string, d: string]
+
+function renderLinearGraph(input: {
+  id: string
+  title: string
+  desc: string
+  zh: boolean
+  nodes: readonly NodeSpec[]
+  paths: readonly EdgeSpec[]
+  height?: number
+}): string {
+  const h = input.height ?? 290
+  const arrowId = `${input.id}-arrow`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1290 ${h}" role="img" aria-labelledby="${input.id}-title ${input.id}-desc">
+    <title id="${input.id}-title">${escape(input.title)}</title>
+    <desc id="${input.id}-desc">${escape(input.desc)}</desc>
+    <defs><marker id="${arrowId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="#8193ba" stroke-width="1.5"/></marker></defs>
+    <rect width="1290" height="${h}" rx="24" fill="#f7f9fd"/>
+    <g fill="none" stroke="#8193ba" stroke-width="2">${input.paths.map(([from, to, d]) => `<path data-from="${from}" data-to="${to}" d="${d}" marker-end="url(#${arrowId})"/>`).join("")}</g>
+    <g font-family="Arial, Microsoft YaHei, sans-serif">${input.nodes
+      .map(
+        (node) =>
+          `<g data-node="${node.id}" transform="translate(${node.x} ${node.y})"><rect width="206" height="78" rx="16" fill="${node.highlight ? "#365bed" : "#fff"}" stroke="#dbe0e9"/><text x="103" y="46" text-anchor="middle" font-size="${input.zh ? 19 : 16}" font-weight="600" fill="${node.highlight ? "#fff" : "#273247"}">${escape(node.label)}</text></g>`,
+      )
+      .join("")}</g>
+  </svg>`
+}
+
 export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): string {
   if (id === "tank") return executionGraph(locale, "gallery-tank")
   const zh = locale === "zh-cn"
+
+  if (id === "pulse") {
+    return renderLinearGraph({
+      id: "pulse-graph",
+      zh,
+      height: 280,
+      title: zh ? "Pulse Studio 构建与浏览器实测流程" : "Pulse Studio build and live browser verification flow",
+      desc: zh
+        ? "读取需求规范后编写四个零依赖应用文件，先过语法检查，再由内置浏览器实测桌面与移动端交互并修复溢出，最后形成可审阅的变更记录。"
+        : "Reads the specification, generates four zero-dependency files, runs syntax checks, verifies desktop and mobile interactions in the built-in browser, repairs a mobile overflow, and leaves reviewable file diffs.",
+      nodes: [
+        { id: "spec", x: 26, y: 101, label: zh ? "读取 README 规范" : "Read README spec" },
+        { id: "build", x: 284, y: 101, label: zh ? "构建四份应用源码" : "Build 4 app files", highlight: true },
+        { id: "syntax", x: 542, y: 38, label: zh ? "Node 语法与端口校验" : "Syntax & PORT checks" },
+        { id: "browser", x: 542, y: 164, label: zh ? "内置浏览器双端实测" : "Live browser checks" },
+        { id: "fix", x: 800, y: 164, label: zh ? "修复移动端溢出" : "Fix mobile overflow" },
+        { id: "review", x: 1054, y: 101, label: zh ? "Review 差异与交付" : "Review diff & deliver" },
+      ],
+      paths: [
+        ["spec", "build", "M232 140 H284"],
+        ["build", "syntax", "M490 140 C516 140 516 77 542 77"],
+        ["build", "browser", "M490 140 C516 140 516 203 542 203"],
+        ["browser", "fix", "M748 203 H800"],
+        ["syntax", "review", "M748 77 H1008 C1030 77 1030 140 1054 140"],
+        ["fix", "review", "M1006 203 C1030 203 1030 140 1054 140"],
+      ],
+    })
+  }
+
+  if (id === "revenue") {
+    return renderLinearGraph({
+      id: "revenue-graph",
+      zh,
+      height: 280,
+      title: zh ? "Q4 多区域营收对账与图表交付流程" : "Q4 multi-region revenue audit and chart delivery flow",
+      desc: zh
+        ? "并行读取核对口径、脚本与四份区域 CSV，运行脚本生成汇总 CSV，独立逐条交叉校验全部 13 条原始记录，再输出交互式图表产物与汇总表。"
+        : "Reads reconciliation rules, script, and four regional CSVs, runs the script to write the summary CSV, cross-checks all 13 raw rows independently, and publishes an interactive chart artifact plus summary table.",
+      nodes: [
+        { id: "inputs", x: 26, y: 101, label: zh ? "口径 + 四区域 CSV" : "Rules + 4 region CSVs" },
+        { id: "run", x: 284, y: 101, label: zh ? "运行 reconcile.mjs" : "Run reconcile.mjs", highlight: true },
+        { id: "verify", x: 542, y: 101, label: zh ? "独立交叉核对 13 条" : "Cross-check 13 rows" },
+        { id: "chart", x: 800, y: 38, label: zh ? "发布交互图表产物" : "Interactive chart" },
+        { id: "table", x: 800, y: 164, label: zh ? "输出汇总表与 CSV" : "Summary table & CSV" },
+        { id: "audit", x: 1054, y: 101, label: zh ? "原件只读可溯源" : "Source-bound audit" },
+      ],
+      paths: [
+        ["inputs", "run", "M232 140 H284"],
+        ["run", "verify", "M490 140 H542"],
+        ["verify", "chart", "M748 140 C774 140 774 77 800 77"],
+        ["verify", "table", "M748 140 C774 140 774 203 800 203"],
+        ["chart", "audit", "M1006 77 C1030 77 1030 140 1054 140"],
+        ["table", "audit", "M1006 203 C1030 203 1030 140 1054 140"],
+      ],
+    })
+  }
+
+  if (id === "ledger") {
+    return renderLinearGraph({
+      id: "ledger-graph",
+      zh,
+      height: 280,
+      title: zh ? "复式账本 Mission 多专家协作与独立审阅流程" : "Ledger Mission multi-agent repair and independent review flow",
+      desc: zh
+        ? "编排器先复现基线失败测试并定位两处核心缺陷，修复源码并扩充边界回归测试，随后交由独立验证角色执行 14,014 组边界检查并交付可审阅工作树。"
+        : "The orchestrator reproduces baseline test failures, repairs both modules, expands regression coverage, hands off to an independent base-tester for 14,014 edge checks, and delivers an unstaged diff for review.",
+      nodes: [
+        { id: "repro", x: 26, y: 101, label: zh ? "复现 bun test 失败" : "Reproduce test fails" },
+        { id: "fix", x: 284, y: 101, label: zh ? "修复分摊与冲正逻辑" : "Fix rounding & ledger", highlight: true },
+        { id: "tests", x: 542, y: 101, label: zh ? "扩充至 9 项回归测试" : "Expand to 9 tests" },
+        { id: "reviewer", x: 800, y: 101, label: zh ? "base-tester 独立审阅" : "Independent review" },
+        { id: "deliver", x: 1054, y: 101, label: zh ? "交付卡片与 Git 差异" : "Delivery & Git diff" },
+      ],
+      paths: [
+        ["repro", "fix", "M232 140 H284"],
+        ["fix", "tests", "M490 140 H542"],
+        ["tests", "reviewer", "M748 140 H800"],
+        ["reviewer", "deliver", "M1006 140 H1054"],
+      ],
+    })
+  }
+
   const nodes = [
     { id: "sources", x: 30, y: 182, label: zh ? "资料与数据" : "Sources & data" },
     { id: "train", x: 274, y: 182, label: zh ? "CUDA 训练" : "CUDA training" },
@@ -30,7 +141,7 @@ export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): strin
     <desc id="research-graph-desc">${zh ? "资料与数据进入 CUDA 训练，分支到网页和图表，图表支撑论文，网页与论文汇入审校后交付仓库。依据任务要求整理，非运行时间线。" : "Sources feed training, which branches into a live site and figures; figures support the paper, and the work joins at review before repository delivery. A requirements-based illustration, not a runtime timeline."}</desc>
     <defs><marker id="research-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="#8193ba" stroke-width="1.5"/></marker></defs>
     <rect width="1290" height="535" rx="24" fill="#f7f9fd"/>
-    <g fill="none" stroke="#8193ba" stroke-width="2">${paths.map(([from,to,d])=>`<path data-from="${from}" data-to="${to}" d="${d}" marker-end="url(#research-arrow)"/>`).join("")}</g>
-    <g font-family="Arial, Microsoft YaHei, sans-serif">${nodes.map((node)=>`<g data-node="${node.id}" transform="translate(${node.x} ${node.y})"><rect width="200" height="80" rx="16" fill="${node.id === "train" ? "#365bed" : "#fff"}" stroke="#dbe0e9"/><text x="100" y="47" text-anchor="middle" font-size="${zh ? 21 : 17}" font-weight="600" fill="${node.id === "train" ? "#fff" : "#273247"}">${escape(node.label)}</text></g>`).join("")}</g>
+    <g fill="none" stroke="#8193ba" stroke-width="2">${paths.map(([from, to, d]) => `<path data-from="${from}" data-to="${to}" d="${d}" marker-end="url(#research-arrow)"/>`).join("")}</g>
+    <g font-family="Arial, Microsoft YaHei, sans-serif">${nodes.map((node) => `<g data-node="${node.id}" transform="translate(${node.x} ${node.y})"><rect width="200" height="80" rx="16" fill="${node.id === "train" ? "#365bed" : "#fff"}" stroke="#dbe0e9"/><text x="100" y="47" text-anchor="middle" font-size="${zh ? 21 : 17}" font-weight="600" fill="${node.id === "train" ? "#fff" : "#273247"}">${escape(node.label)}</text></g>`).join("")}</g>
   </svg>`
 }

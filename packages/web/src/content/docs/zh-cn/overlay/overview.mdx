@@ -1,9 +1,17 @@
 ---
 title: Overlay 桌面端
-description: OpenCorvus 的 Tauri 2 桌面面板——半透明浮层接管本机 opencorvus serve。
+description: OpenCorvus 的 Tauri 2 极简桌面工作台——托管本机 opencorvus serve，集成项目台账、流式对话、交互式产物与右侧栏代码审阅。
 ---
 
-Overlay 是 OpenCorvus 的 **Tauri 2 桌面面板**：半透明浮层驻留在屏幕右下角，接管本机 `opencorvus serve`，把 agent 工作流以图形化方式呈现给你。
+Overlay 是 OpenCorvus 的 **Tauri 2 桌面工作台**（运行 `opencorvus serve` 时同样直接提供 `http://127.0.0.1:<port>/ui/` 本地网页工作台）。它负责托管本机 `opencorvus serve` 进程，并将左侧项目与工作台账、中央流式对话与交互图表产物、交付预览卡片，以及右侧栏工具（**审阅 / Review**、**资源管理器 / Explorer**、**浏览器 / Browser**、**交付物 / Deliverables**）整合在克制无边框的单一界面中。
+
+![OpenCorvus Obsidian Carbon 暗色极简桌面工作台中文界面：展示项目台账、Pulse Studio 验证结论、文件修改卡片与右侧栏 index.html 差异审阅](/media/showcase/case-webapp-workbench-dark-zh.png)
+
+## 暗色与浅色主题
+
+工作台提供中性深炭暗色（`dark`）与暖白纸感浅色（`light`）两套高对比主题，并可在 **设置 → 外观** 中切换更多配色预设：
+
+![OpenCorvus 暖白浅色主题界面：展示 Q4 营收对账无框线汇总表与文件来源胶囊](/media/showcase/workbench-light-en.png)
 
 ## 技术栈
 
