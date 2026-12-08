@@ -5760,3 +5760,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [活动安排重命名与修改审阅往返](records/2026-12/2026-12-08-review-rename-roundtrip.md)
 
 - [2026-12-08 文件批量替换的可见结果反馈](records/2026-12/2026-12-08-replacement-feedback.md)
+
+- [库存核对与多文件交接](records/2026-12/2026-12-08-inventory-handoff.md)

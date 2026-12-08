@@ -414,3 +414,5 @@
 - [活动安排重命名与修改审阅往返](2026-12-08-review-rename-roundtrip.md)
 
 - [2026-12-08 文件批量替换的可见结果反馈](2026-12-08-replacement-feedback.md)
+
+- [库存核对与多文件交接](2026-12-08-inventory-handoff.md)

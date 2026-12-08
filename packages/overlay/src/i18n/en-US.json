@@ -3223,6 +3223,7 @@
   "artifact.actions.copy_name": "Copy filename",
   "artifact.actions.copy_result": "Copy tool result",
   "artifact.actions.download": "Download",
+  "artifact.actions.download_started": "Download started",
   "artifact.actions.failed": "Action failed",
   "artifact.actions.failure_details": "Review the details, then try again.",
   "artifact.actions.preview": "Preview",

@@ -3222,6 +3222,7 @@
   "artifact.actions.copy_name": "复制文件名",
   "artifact.actions.copy_result": "复制工具结果",
   "artifact.actions.download": "下载",
+  "artifact.actions.download_started": "下载已开始",
   "artifact.actions.failed": "操作未完成",
   "artifact.actions.failure_details": "请查看详细信息后重试。",
   "artifact.actions.preview": "预览",

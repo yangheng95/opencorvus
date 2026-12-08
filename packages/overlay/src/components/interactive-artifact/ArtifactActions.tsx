@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup } from "solid-js"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { decodeText } from "@opencorvus-ai/util/text-decoding"
 import type { ArtifactExport } from "../../services/artifact-export"
@@ -29,8 +29,9 @@ export function ArtifactActions(props: {
     authority?: ApiAuthority
     selection: number
   }
+  type ActionFeedback = { entry: Action; kind: "copied" | "download-started" }
   const [operation, setOperation] = createSignal<Action>()
-  const [copied, setCopied] = createSignal<Action>()
+  const [feedback, setFeedback] = createSignal<ActionFeedback>()
   const [files, setFiles] = createSignal<ArtifactExport[]>([])
   const downloads = useDisclosure()
   let reset: ReturnType<typeof setTimeout> | undefined
@@ -53,13 +54,22 @@ export function ArtifactActions(props: {
     props.onActionError(error)
   }
   const owns = (entry: Action) => operation() === entry && !entry.controller.signal.aborted && matchesCurrent(entry)
-  const showsCopied = () => {
-    const entry = copied()
+  const currentFeedback = createMemo(() => {
+    const value = feedback()
     try {
-      return Boolean(entry && matchesCurrent(entry))
+      return value && matchesCurrent(value.entry) ? value : undefined
     } catch {
-      return false
+      return undefined
     }
+  })
+  const showsCopied = () => currentFeedback()?.kind === "copied"
+  const showFeedback = (entry: Action, kind: ActionFeedback["kind"]) => {
+    const value = { entry, kind }
+    setFeedback(value)
+    clearTimeout(reset)
+    reset = setTimeout(() => {
+      if (feedback() === value) setFeedback(undefined)
+    }, 2000)
   }
   const retire = (entry: Action) => {
     entry.controller.abort()
@@ -83,6 +93,8 @@ export function ArtifactActions(props: {
   })
   async function run(action: (entry: Action) => Promise<void>, selected?: ArtifactExport) {
     if (operation() || props.disabled) return
+    clearTimeout(reset)
+    setFeedback(undefined)
     props.onActionStart()
     let entry: Action | undefined
     try {
@@ -128,11 +140,7 @@ export function ArtifactActions(props: {
       if (!owns(entry)) return
       await copyText(value)
       if (!owns(entry)) return
-      setCopied(entry)
-      clearTimeout(reset)
-      reset = setTimeout(() => {
-        if (copied() === entry) setCopied(undefined)
-      }, 2000)
+      showFeedback(entry, "copied")
     })
   const prepareDownloads = (open: boolean) => {
     if (!open) {
@@ -177,7 +185,7 @@ export function ArtifactActions(props: {
           title={t("artifact.actions.download")}
           aria-label={t("artifact.actions.download")}
         >
-          <Icon name={operation() ? "loading" : "download"} size="compact" />
+          <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
           <span>{t("artifact.actions.download")}</span>
           <Icon name="chevron-down" size="compact" />
         </DropdownMenu.Trigger>
@@ -188,7 +196,9 @@ export function ArtifactActions(props: {
                 <DropdownMenu.Item
                   onSelect={() => void run(async entry => {
                     const blob = await artifactExportBlob(file, { authority: entry.authority, signal: entry.controller.signal })
-                    if (owns(entry)) downloadBlob(blob, file.filename)
+                    if (!owns(entry)) return
+                    downloadBlob(blob, file.filename)
+                    if (owns(entry)) showFeedback(entry, "download-started")
                   }, file)}
                 >
                   <Icon name="file-document" size="compact" />
@@ -200,7 +210,8 @@ export function ArtifactActions(props: {
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       <span class="msg-artifact__action-status" role="status">
-        {showsCopied() ? t("artifact.actions.copied") : ""}
+        {currentFeedback()?.kind === "copied" ? t("artifact.actions.copied")
+          : currentFeedback()?.kind === "download-started" ? t("artifact.actions.download_started") : ""}
       </span>
     </div>
   )
