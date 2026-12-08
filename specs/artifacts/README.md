@@ -2750,3 +2750,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08 文件替换结果反馈：真实验收证据](2026-12-08-replacement-feedback/README.md)
 
 - [库存核对与多文件交接证据](2026-12-08-inventory-handoff/README.md)
+
+- [附件命名下载链接直达交付证据](2026-12-08-attachment-download-intent/README.md)

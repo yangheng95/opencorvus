@@ -784,6 +784,14 @@ API authority changes retire the preview and its pending metadata read. Original
 downloads retain exact bytes and filenames; directory manifests share the existing
 `.directory.json` filename projection with directory cards. Ordinary external links
 retain their existing capability admission. Sources continues to use the read-only workbench.
+Explicit named `downloadUrl` links instead activate the existing
+OriginalFileDownload owner directly. The shared Markdown resource slots retain
+the authored anchor label, rich content and title, and mount its adjacent local
+status. The same authorized byte reader, filename, selection and connection
+ownership serve ordinary download buttons and these links. Enter and pointer
+activation retain the original anchor and focus; remounting retires its listener
+and pending action. Busy and initiated feedback are localized, and initiation
+does not claim filesystem completion. Query-free canonical links remain previews.
 The file workbench prioritizes the exact filename in its compact heading and
 text editor's accessible name; a long parent directory cannot consume the space
 before the filename. Explicit displayName values remain authored presentation

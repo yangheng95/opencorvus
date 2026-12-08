@@ -416,3 +416,5 @@
 - [2026-12-08 文件批量替换的可见结果反馈](2026-12-08-replacement-feedback.md)
 
 - [库存核对与多文件交接](2026-12-08-inventory-handoff.md)
+
+- [附件命名下载链接直达交付](2026-12-08-attachment-download-intent.md)

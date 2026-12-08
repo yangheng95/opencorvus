@@ -20,6 +20,7 @@ export function OriginalFileDownload(props: {
   displayLabel?: string
   authority?: ApiAuthority
   actionLabel?: DownloadActionLabel
+  trigger?: HTMLAnchorElement
 }) {
   type Action = {
     url: string
@@ -28,12 +29,20 @@ export function OriginalFileDownload(props: {
     suppliedAuthority?: ApiAuthority
     selection: number
     controller: AbortController
+    trigger?: HTMLAnchorElement
   }
+  type Result = { action: Action; kind: "started" } | { action: Action; kind: "failed"; cause: unknown }
   const authed = () => props.url.startsWith("/")
   const [operation, setOperation] = createSignal<Action>()
-  const [failure, setFailure] = createSignal<{ action: Action; cause: unknown }>()
+  const [result, setResult] = createSignal<Result>()
+  const failure = () => {
+    const value = result()
+    return value?.kind === "failed" ? value : undefined
+  }
+  let reset: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   const matchesCurrent = (action: Action) => !disposed && props.url === action.url && props.name === action.name &&
+    props.trigger === action.trigger && (!action.trigger || action.trigger.isConnected) &&
     props.authority === action.suppliedAuthority && boardStore.selectEpoch === action.selection &&
     isApiAuthorityCurrent(action.authority)
   const owns = (action: Action) => operation() === action && !action.controller.signal.aborted && matchesCurrent(action)
@@ -44,19 +53,53 @@ export function OriginalFileDownload(props: {
   createEffect(() => {
     const action = operation()
     if (action && !matchesCurrent(action)) retire(action)
-    const error = failure()
-    if (error && !matchesCurrent(error.action)) setFailure(undefined)
+    const value = result()
+    if (value && !matchesCurrent(value.action)) {
+      clearTimeout(reset)
+      setResult(undefined)
+    }
+  })
+  createEffect(() => {
+    const trigger = props.trigger
+    if (!trigger) return
+    const click = (event: MouseEvent) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      void download()
+    }
+    trigger.addEventListener("click", click)
+    onCleanup(() => trigger.removeEventListener("click", click))
+  })
+  createEffect(() => {
+    const trigger = props.trigger
+    const busy = Boolean(operation())
+    if (!trigger) return
+    if (busy) {
+      trigger.setAttribute("aria-busy", "true")
+      trigger.setAttribute("aria-disabled", "true")
+    } else {
+      trigger.removeAttribute("aria-busy")
+      trigger.removeAttribute("aria-disabled")
+    }
+    onCleanup(() => {
+      trigger.removeAttribute("aria-busy")
+      trigger.removeAttribute("aria-disabled")
+    })
   })
   onCleanup(() => {
     disposed = true
+    clearTimeout(reset)
     const action = operation()
     if (action) retire(action)
   })
   async function download() {
     if (operation() || !authed() || !props.url) return
+    clearTimeout(reset)
+    if (result()?.kind === "started") setResult(undefined)
     const action: Action = {
       url: props.url, name: props.name, authority: props.authority ?? captureApiAuthority(),
       suppliedAuthority: props.authority, selection: boardStore.selectEpoch, controller: new AbortController(),
+      trigger: props.trigger,
     }
     setOperation(action)
     try {
@@ -66,13 +109,20 @@ export function OriginalFileDownload(props: {
       )
       if (!owns(action)) return
       downloadBlob(blob, action.name)
-      setFailure(undefined)
+      const value: Result = { action, kind: "started" }
+      setResult(value)
+      reset = setTimeout(() => {
+        if (result() === value) setResult(undefined)
+      }, 2000)
     } catch (cause) {
-      if (owns(action)) setFailure({ action, cause })
+      if (owns(action)) setResult({ action, kind: "failed", cause })
     } finally {
       if (operation() === action) setOperation(undefined)
     }
   }
+  const errorFeedback = () => <Show when={failure()}>
+    {(error) => <Feedback tone="error" details={formatErrorDetails(error().cause)}>{t("file.download_failed")}</Feedback>}
+  </Show>
 
   return (
     <Show when={props.url}>
@@ -80,24 +130,31 @@ export function OriginalFileDownload(props: {
         <DownloadLink href={props.url} name={props.name} displayLabel={props.displayLabel ?? props.name}
           actionLabel={props.actionLabel} />
       }>
-        <div class="original-file-download" data-failed={Boolean(failure()) || undefined}>
-          <Button
-            type="button" class="msg-file-download" variant="outline" size="sm" tone="neutral"
-            aria-disabled={Boolean(operation()) || undefined}
-            aria-busy={Boolean(operation()) || undefined}
-            aria-label={failure()
-              ? `${t("file.retry_download")}: ${props.displayLabel ?? props.name}`
-              : props.actionLabel?.accessibleName ?? t("file.download_named", { name: props.displayLabel ?? props.name })}
-            onClick={() => void download()}
-          >
-            {operation()
-              ? t(failure() ? "common.retrying" : "file.downloading")
-              : failure() ? t("file.retry_download") : props.actionLabel?.text ?? t("file.download")}
-          </Button>
-          <Show when={failure()}>
-            {(error) => <Feedback tone="error" details={formatErrorDetails(error().cause)}>{t("file.download_failed")}</Feedback>}
-          </Show>
-        </div>
+        <Show when={props.trigger} fallback={
+          <div class="original-file-download" data-failed={Boolean(failure()) || undefined}>
+            <Button
+              type="button" class="msg-file-download" variant="outline" size="sm" tone="neutral"
+              aria-disabled={Boolean(operation()) || undefined}
+              aria-busy={Boolean(operation()) || undefined}
+              aria-label={failure()
+                ? `${t("file.retry_download")}: ${props.displayLabel ?? props.name}`
+                : props.actionLabel?.accessibleName ?? t("file.download_named", { name: props.displayLabel ?? props.name })}
+              onClick={() => void download()}
+            >
+              {operation()
+                ? t(failure() ? "common.retrying" : "file.downloading")
+                : failure() ? t("file.retry_download") : props.actionLabel?.text ?? t("file.download")}
+            </Button>
+            {errorFeedback()}
+          </div>
+        }>
+          <span class="original-file-download original-file-download--inline" data-failed={Boolean(failure()) || undefined}>
+            <span class="md-original-download-status" role="status" aria-atomic="true">
+              {operation() ? t("file.downloading") : result()?.kind === "started" ? t("artifact.actions.download_started") : ""}
+            </span>
+            {errorFeedback()}
+          </span>
+        </Show>
       </Show>
     </Show>
   )

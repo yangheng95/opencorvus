@@ -1291,6 +1291,20 @@
   max-width: 100%;
 }
 
+.original-file-download--inline {
+  display: inline;
+}
+
+.md-original-download-status {
+  margin-inline-start: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.md-original-download-status:empty {
+  display: none;
+}
+
 .msg-file-chip:has(> .original-file-download[data-failed]) {
   flex-wrap: wrap;
 }

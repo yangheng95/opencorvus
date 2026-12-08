@@ -9,6 +9,7 @@ import { PreviewableImage } from "./ImagePreview"
 import { FilePart } from "./FilePart"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
+import { OriginalFileDownload } from "./OriginalFileDownload"
 
 export interface MarkdownImageReader {
   read: (path: string, signal: AbortSignal) => Promise<string>
@@ -22,8 +23,8 @@ type DocumentImageContent = (
   | { kind: "attachment"; reference: StoredAttachmentReference }
 ) & { focusOrigin?: HTMLButtonElement }
 
-/** Stored attachments and document-relative images share the owned image slots. */
-function documentImageMarkup(html: string, documentImages: boolean): string {
+/** Images and explicit original downloads use owned resource slots. */
+function documentResourceMarkup(html: string, documentImages: boolean): string {
   const template = document.createElement("template")
   template.innerHTML = html
   for (const trigger of template.content.querySelectorAll("button[data-image-preview-trigger]")) {
@@ -36,6 +37,17 @@ function documentImageMarkup(html: string, documentImages: boolean): string {
     slot.dataset.documentImagePath = src
     slot.dataset.documentImageAlt = image?.getAttribute("alt") ?? ""
     trigger.replaceWith(slot)
+  }
+  for (const anchor of template.content.querySelectorAll<HTMLAnchorElement>("a[data-api-resource-url]")) {
+    const resource = parseAttachmentResourceUrl(anchor.getAttribute("data-api-resource-url") ?? "")
+    if (resource?.downloadFilename === undefined) continue
+    const slot = document.createElement("span")
+    slot.className = "md-document-download-slot"
+    slot.dataset.documentDownloadUrl = resource.url
+    slot.dataset.documentDownloadName = resource.downloadFilename
+    anchor.removeAttribute("data-api-resource-url")
+    anchor.replaceWith(slot)
+    slot.append(anchor)
   }
   return template.innerHTML
 }
@@ -111,16 +123,22 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
 
 export function MarkdownBlock(props: { html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
-  const markup = createMemo(() => documentImageMarkup(props.html, !!props.images))
+  const markup = createMemo(() => documentResourceMarkup(props.html, !!props.images))
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
+  const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
   createEffect(() => {
     markup()
     setSlots(Array.from(host.querySelectorAll<HTMLElement>("[data-document-image-path]")))
+    setDownloads(Array.from(host.querySelectorAll<HTMLElement>(".md-document-download-slot")))
   })
   return <>
     <div ref={host} class={props.class} innerHTML={markup()} />
     <For each={slots()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
       <DocumentImage path={slot.dataset.documentImagePath!} alt={slot.dataset.documentImageAlt ?? ""} reader={props.images} />
+    </Portal>}</For>
+    <For each={downloads()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
+      <OriginalFileDownload url={slot.dataset.documentDownloadUrl!} name={slot.dataset.documentDownloadName!}
+        trigger={slot.querySelector("a")!} />
     </Portal>}</For>
   </>
 }
