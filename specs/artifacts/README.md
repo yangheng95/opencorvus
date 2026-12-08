@@ -2740,3 +2740,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-task-question-delivery：Task交接与授权](./2026-12-08-task-question-delivery/README.md)
 
 - [2026-12-08-permission-operation-retry：授权计数与断线复核](./2026-12-08-permission-operation-retry/README.md)
+
+- [2026-12-08-permission-records-disconnected：授权记录断线说明](./2026-12-08-permission-records-disconnected/README.md)

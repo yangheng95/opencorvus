@@ -406,3 +406,5 @@
 - [最新极简桌面工作台旗舰案例制作与官网文档更新方案](2026-12-08-showcase-cases-and-website-update.md)
 
 - [授权记录计数与断线体验复核](2026-12-08-permission-operation-retry.md)
+
+- [授权记录断线状态说明](2026-12-08-permission-records-disconnected.md)

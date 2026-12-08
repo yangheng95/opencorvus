@@ -1942,6 +1942,7 @@
   "permissions.records": "批准与操作记录",
   "permissions.records_hint": "查看当前项目已保存的批准和操作结果。",
   "permissions.select_project": "打开项目后，可查看该项目的批准与操作记录。",
+  "permissions.records_disconnected": "连接 OpenCorvus 后，即可查看当前项目已保存的批准和操作记录。",
   "permissions.loading": "正在加载权限记录…",
   "permissions.refreshing_records": "正在刷新权限记录，现显示上次成功读取的结果。",
   "permissions.load_failed": "无法加载权限记录，请重试。",

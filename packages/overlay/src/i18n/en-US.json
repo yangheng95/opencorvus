@@ -1943,6 +1943,7 @@
   "permissions.records": "Approvals & history",
   "permissions.records_hint": "Review this project's saved approvals and recent operations.",
   "permissions.select_project": "Open a project to view its approvals and history.",
+  "permissions.records_disconnected": "Connect to OpenCorvus to view this project's saved approvals and operation history.",
   "permissions.loading": "Loading permission records…",
   "permissions.refreshing_records": "Refreshing permission records. Showing the last successful read.",
   "permissions.load_failed": "Permission records could not be loaded. Try again.",

@@ -406,6 +406,9 @@ export function PermissionsSettingsGroup() {
                   : recordFailure() ? "common.retry" : "common.refresh")}
               </Button>
             </div>
+            <Show when={!recordsScope()}>
+              <Feedback tone="info">{t("permissions.records_disconnected")}</Feedback>
+            </Show>
             <Show when={recordsBusy() && !recordFailure()}>
               <Feedback>{t(currentRecords() ? "permissions.refreshing_records" : "permissions.loading")}</Feedback>
             </Show>
