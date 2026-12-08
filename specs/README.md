@@ -5771,3 +5771,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [同名附件预览编号：Browser Use 复验证据](artifacts/2026-12-08-stock-upload-comparison.zip)
 
 - [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](records/2026-12/2026-12-08-long-horizon-research-mission-case.md)
+
+- [同名 PDF 上传、跨页读取与原件交付](records/2026-12/2026-12-08-same-name-pdf-review.md)
