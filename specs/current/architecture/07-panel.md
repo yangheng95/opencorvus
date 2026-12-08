@@ -4047,7 +4047,10 @@ filename whitespace; an untitled source uses its exact filesystem basename.
 The shared Source presentation marks nonordinary filename/path whitespace with a
 compact localized metadata badge. Its existing tooltip and open/copy accessible
 names show each such character as an explicit Unicode code point and position;
-ordinary ASCII spaces retain their original presentation. The annotation uses
+ordinary ASCII spaces retain their original presentation. The compact single-file
+source presentation keeps that independent identity metadata visible: sources
+with nonordinary whitespace retain their full source chip and localized badge,
+while ordinary single-file sources can use icon actions. The annotation uses
 the displayed project-relative path, or only the original attachment display
 name for attachments. Raw labels, resource keys, open targets, clipboard payloads
 and line/column ranges continue to use the original Source values.

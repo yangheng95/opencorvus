@@ -2728,3 +2728,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-question-answer-linebreaks：提问回答原文换行](./2026-12-08-question-answer-linebreaks/README.md)
 
 - [2026-12-08-question-custom-whitespace：自定义回答边界空白](./2026-12-08-question-custom-whitespace/README.md)
+
+- [2026-12-08-compact-source-identity：当前紧凑来源身份](./2026-12-08-compact-source-identity/README.md)

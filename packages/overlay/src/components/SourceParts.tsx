@@ -602,6 +602,8 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
 export function SourceParts(props: { sources: ConversationSourcePart[]; contextSources: ConversationSourcePart[]; compactSingleFile?: boolean }) {
   let group!: HTMLDivElement
   let trigger!: HTMLElement
+  const compactSingleFile = () =>
+    props.compactSingleFile && props.sources.length === 1 && !sourceWhitespacePath(props.sources[0]!)
   const attachmentCaption = (source: ConversationSourcePart) => {
     if (source.type !== "source-file" || source.origin !== "attachment" || !source.path) return ""
     const paths = [...new Set(props.contextSources
@@ -633,10 +635,10 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
   }
   return (
     <div ref={group} class="msg-sources" role="group" aria-label={t("chat.sources")} data-ui="message-sources"
-      data-compact-single={props.compactSingleFile ? "true" : undefined}
+      data-compact-single={compactSingleFile() ? "true" : undefined}
       data-source-group-key={key()} data-source-identities={JSON.stringify(props.sources.map(sourceIdentity))}>
       <Key each={props.sources.slice(0, 1)} by={sourceIdentity}>
-        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} iconOnly={props.compactSingleFile} />}
+        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} iconOnly={compactSingleFile()} />}
       </Key>
       <Show when={props.sources.length > 1}>
         <Disclosure.Root

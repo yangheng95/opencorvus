@@ -392,3 +392,5 @@
 - [提问回答历史保留原文换行](2026-12-08-question-answer-linebreaks.md)
 
 - [自定义回答保留首尾空白](2026-12-08-question-custom-whitespace.md)
+
+- [当前改版的紧凑来源身份与真实交付](2026-12-08-compact-source-identity.md)

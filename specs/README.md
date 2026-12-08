@@ -5738,3 +5738,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [提问回答历史保留原文换行](records/2026-12/2026-12-08-question-answer-linebreaks.md)
 
 - [自定义回答保留首尾空白](records/2026-12/2026-12-08-question-custom-whitespace.md)
+
+- [当前改版的紧凑来源身份与真实交付](records/2026-12/2026-12-08-compact-source-identity.md)
