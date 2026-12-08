@@ -2764,3 +2764,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [定时查询权限与真实页面证据](2026-12-08-schedule-query-permission-review.zip)
 
 - [自动化触发创建与开始时间证据](2026-12-08-automation-fire-time-review.zip)
+
+- [定时日历表单与模型搜索证据](2026-12-08-scheduled-calendar-form-review.zip)

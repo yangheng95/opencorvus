@@ -597,6 +597,12 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
       modelOptions().find((option) => option.providerID === providerID() && option.modelID === modelID()) ??
       modelOptions()[0],
   )
+  const modelOptionLabel = (option: AutomationModelOption): string =>
+    option.defaultModel
+      ? option.modelLabel
+      : option.retained
+        ? `${option.modelLabel} · ${t("automations.saved_value")}`
+        : `${option.providerLabel} · ${option.modelLabel}`
   const reasoningOptions = createMemo<SelectOption<string>[]>(() => {
     const variants = selectedModelOption()?.variants ?? []
     const stored = reasoningEffort()
@@ -2176,28 +2182,34 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
 
                   <TextField.Root>
                     <TextField.Label>{t("automations.model")}</TextField.Label>
-                    <SelectControl
+                    <ComboboxControl<AutomationModelOption>
+                      presentation="popup"
                       options={modelOptions()}
                       value={selectedModelOption()}
-                      onChange={selectModel}
+                      onChange={(option) => {
+                        if (option) selectModel(option)
+                      }}
                       optionValue={(option) => `model:${option.value}`}
-                      optionTextValue="modelLabel"
-                      disallowEmptySelection
-                      triggerDataUI="automation-model"
-                      ariaLabel={t("automations.model")}
-                      renderValue={(option) => (
-                        <span>
-                          {option?.modelLabel}
-                          {option?.retained ? ` · ${t("automations.saved_value")}` : ""}
-                        </span>
-                      )}
-                      renderOptionLabel={(option) =>
-                        option.defaultModel
-                          ? option.modelLabel
-                          : option.retained
-                            ? `${option.modelLabel} · ${t("automations.saved_value")}`
-                            : `${option.providerLabel} · ${option.modelLabel}`
+                      optionTextValue={modelOptionLabel}
+                      optionLabel={modelOptionLabel}
+                      placeholder={t("model_selector.search_placeholder")}
+                      defaultFilter={(option, query) =>
+                        matchesSearchTerms(query, [
+                          modelOptionLabel(option),
+                          option.value,
+                          option.providerID,
+                          option.providerLabel,
+                          option.modelID,
+                          option.modelLabel,
+                        ])
                       }
+                      allowsEmptyCollection
+                      disallowEmptySelection
+                      closeOnSelection
+                      emptyContent={t("model_selector.no_matches")}
+                      inputDataUI="automation-model"
+                      ariaLabel={t("automations.model")}
+                      renderOptionLabel={modelOptionLabel}
                     />
                     <TextField.Description>
                       {selectedModelOption().retained

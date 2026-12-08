@@ -3088,6 +3088,14 @@ identifier list. The time-zone search accepts city and region words as well as
 the technical identifier, retains the exact selected identifier, and provides a
 localized empty result while the authored search text remains editable.
 
+The scheduled model field searches the same connected-model options used for
+selection, including provider/model identifiers and display names. Whitespace
+terms can match across those fields. The chosen value identifies both provider
+and model; default and retained saved values keep their existing meaning.
+Editing search text preserves the chosen model until an option is confirmed.
+The shared popup combobox owns keyboard selection, reset and localized empty
+results without introducing a separate model catalog or selection state.
+
 The localized clock supports direct segmented entry and a pointer picker for
 every hour and minute. Applying the picker replaces the entire keyboard draft
 with one canonical wall-clock value. Closing the picker discards its draft.

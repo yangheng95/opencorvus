@@ -5781,3 +5781,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [定时能力查询的权限与事实读取](records/2026-12/2026-12-08-schedule-query-permission-review.md)
 
 - [自动化触发的创建与开始时间](records/2026-12/2026-12-08-automation-fire-time-review.md)
+
+- [定时日历表单的实际创建与编辑](records/2026-12/2026-12-08-scheduled-calendar-form-review.md)
