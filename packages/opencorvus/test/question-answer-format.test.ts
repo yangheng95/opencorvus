@@ -1,0 +1,66 @@
+import { afterEach, expect, test } from "bun:test"
+import { Bus } from "../src/bus"
+import { Question } from "../src/question"
+import { Session } from "../src/session"
+import { Instance } from "../src/project/instance"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+test("answered questions preserve stable values, selection order and custom text in the formatted result", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Stable Question answers" })
+      let resolveRequest!: (request: Question.Request) => void
+      const requested = new Promise<Question.Request>((resolve) => {
+        resolveRequest = resolve
+      })
+      const stop = Bus.subscribe(Question.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === session.id) resolveRequest(properties)
+      })
+      const note = "接收备注：Café Ω # + %20\n保留前导零 0007"
+      const answers = [["WH-S02", "WH-N01"], ["json_and_brief"], [note]]
+      const result = Question.askAndFormat({
+        sessionID: session.id,
+        questions: [
+          {
+            header: "范围",
+            question: "核对哪些仓库？",
+            options: [
+              { value: "WH-N01", label: "北仓 01", description: "北仓原记录" },
+              { value: "WH-S02", label: "南仓 02", description: "南仓原记录" },
+            ],
+            multiple: true,
+            custom: false,
+          },
+          {
+            header: "格式",
+            question: "如何交付？",
+            options: [{ value: "json_and_brief", label: "JSON和中文简报", description: "两份文件" }],
+            custom: false,
+          },
+          { header: "备注", question: "保留什么备注？", options: [], custom: true },
+        ],
+      })
+      try {
+        const request = await requested
+        await Question.reply({ requestID: request.id, answers })
+        expect(await result).toEqual({
+          status: "answered",
+          answers,
+          output:
+            'User answered:\n"核对哪些仓库？" -> 南仓 02 [WH-S02], 北仓 01 [WH-N01]\n' +
+            '"如何交付？" -> JSON和中文简报 [json_and_brief]\n' +
+            `"保留什么备注？" -> ${note}`,
+        })
+      } finally {
+        stop()
+      }
+    },
+  })
+}, 30_000)

@@ -5732,3 +5732,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [关闭冲突决策中的草稿副本](records/2026-12/2026-12-08-work-review-navigation.md)
 
 - [跨项目文件归属与编辑器完整路径复制](records/2026-12/2026-12-08-work-project-file-admission.md)
+
+- [真实交互提问、选项值和任务续写](records/2026-12/2026-12-08-work-question-roundtrip.md)
