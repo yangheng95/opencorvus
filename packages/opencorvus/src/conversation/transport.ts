@@ -123,7 +123,9 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
 
 function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<string, unknown> {
   const value = part.state.status === "completed" || part.state.status === "error" ? (part.state.metadata ?? {}) : {}
-  const identity = conversationToolIdentity(part.tool, part.state.input, value)
+  const identity = conversationToolIdentity(
+    part.tool, part.state.input, value, part.state.status === "completed" ? part.state.output : undefined,
+  )
   const changes = observedFileChanges(part)
   let projected: Record<string, unknown> = identity ? { [CONVERSATION_TOOL_IDENTITY_METADATA_KEY]: identity } : {}
   const mcpResult = mcpToolResultMetadata(value)

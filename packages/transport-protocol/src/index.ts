@@ -693,11 +693,29 @@ export const CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES = 4 * 1024
 export const CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY = "opencorvus_tool_file_changes" as const
 export const CONVERSATION_TOOL_IDENTITY_METADATA_KEY = "opencorvus_tool_identity" as const
 
-/** Finite identity facts survive omission of large question and comparison bodies. */
+const scheduleToolActions = [
+  "create", "list", "update", "pause", "resume", "run", "history", "delete",
+  "create_event", "list_event", "cancel_event",
+] as const
+
+export type ConversationScheduleAction = (typeof scheduleToolActions)[number]
+
+const scheduleResultCollections: Partial<Record<ConversationScheduleAction, string>> = {
+  list: "automations",
+  history: "fires",
+  list_event: "jobs",
+}
+
+function scheduleToolAction(value: unknown): value is ConversationScheduleAction {
+  return typeof value === "string" && (scheduleToolActions as readonly string[]).includes(value)
+}
+
+/** Finite identity facts survive omission of large Tool result bodies. */
 export type ConversationToolIdentity =
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
   | { kind: "mcp"; ref: string }
+  | { kind: "schedule"; action: ConversationScheduleAction; count?: number; name?: string; id?: string }
 
 function toolIdentityRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
@@ -714,12 +732,27 @@ export function conversationToolIdentity(
   tool: string,
   input: unknown,
   metadata: unknown,
+  output?: unknown,
 ): ConversationToolIdentity | undefined {
   const meta = toolIdentityRecord(metadata) ? metadata : {}
   if (conversationDeferredToolState(meta)) {
     const value = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
     if (!toolIdentityRecord(value)) return undefined
     if (value.kind === "mcp" && boundedIdentityText(value.ref)) return { kind: "mcp", ref: value.ref }
+    if (tool === "schedule" && value.kind === "schedule" && scheduleToolAction(value.action)) {
+      if (value.count !== undefined && (
+        !Number.isSafeInteger(value.count) || Number(value.count) < 0 || !scheduleResultCollections[value.action]
+      )) return undefined
+      if (value.name !== undefined && !boundedIdentityText(value.name)) return undefined
+      if (value.id !== undefined && !boundedIdentityText(value.id)) return undefined
+      return {
+        kind: "schedule",
+        action: value.action,
+        ...(typeof value.count === "number" ? { count: value.count } : {}),
+        ...(typeof value.name === "string" ? { name: value.name } : {}),
+        ...(typeof value.id === "string" ? { id: value.id } : {}),
+      }
+    }
     if (!Number.isSafeInteger(value.count) || Number(value.count) < 1) return undefined
     if (tool === "question" && value.kind === "question" && Number(value.count) <= 4) {
       const status = value.status
@@ -744,6 +777,30 @@ export function conversationToolIdentity(
     const keys = ["default_mcp_tool_ref", "package_mcp_tool_ref"].filter((key) => meta[key] !== undefined)
     const ref = keys.length === 1 ? meta[keys[0]!] : undefined
     if (boundedIdentityText(ref)) return { kind: "mcp", ref }
+  }
+  if (tool === "schedule" && toolIdentityRecord(input) && scheduleToolAction(input.action)) {
+    const action = input.action
+    let result: Record<string, unknown> | undefined
+    if (typeof output === "string") {
+      try {
+        const parsed: unknown = JSON.parse(output)
+        if (toolIdentityRecord(parsed)) result = parsed
+      } catch {}
+    }
+    const collectionKey = scheduleResultCollections[action]
+    const collection = collectionKey ? result?.[collectionKey] : undefined
+    const name = result ? result.name : input.name
+    const id = action === "create" ? result?.automationId
+      : action === "create_event" ? result?.jobId
+      : action === "cancel_event" ? input.jobId
+      : input.automationId
+    return {
+      kind: "schedule",
+      action,
+      ...(Array.isArray(collection) ? { count: collection.length } : {}),
+      ...(boundedIdentityText(name) ? { name } : {}),
+      ...(boundedIdentityText(id) ? { id } : {}),
+    }
   }
   if (tool === "question" && toolIdentityRecord(input) && Array.isArray(input.questions)) {
     const count = input.questions.length

@@ -568,6 +568,17 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       .filter(Boolean)
       .join(t("card.meta_separator"))
   }
+  if (n === "schedule") {
+    const identity = conversationToolIdentity(name, safeInput, safeState.metadata, safeState.output)
+    if (identity?.kind !== "schedule") return statusLabel
+    const countKey = identity.action === "list" ? "tool.schedule.automation_count"
+      : identity.action === "history" ? "tool.schedule.fire_count"
+      : identity.action === "list_event" ? "tool.schedule.event_count" : undefined
+    const label = countKey && identity.count !== undefined
+      ? tc(countKey, identity.count, { count: identity.count.toLocaleString(localeTag()) })
+      : t(`tool.schedule.action.${identity.action}`)
+    return [label, identity.name ?? identity.id].filter(Boolean).join(t("card.meta_separator"))
+  }
   if (n === "question") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     const detail = [

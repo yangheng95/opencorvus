@@ -1117,6 +1117,15 @@ contracts and canonical completed Tool state for localized result summaries.
 The same formatter handles bounded and full Parts without requiring a body read.
 The original immutable receipt, summary and evidence stay in the Tool disclosure;
 failure text and Mission/Task lifecycle projections remain unchanged.
+Scheduled-work summaries use the same bounded Tool identity for full and deferred
+Parts. Its action, authored name/ID and optional result count derive from the
+canonical input and structured output; list, history and event-list counts
+include zero. The current interface language owns action/count presentation and
+number formatting. Trigger records describe Fire history, including future
+planned records, without claiming executions. Original arguments and results
+stay unchanged in the disclosure; producer titles remain in the canonical Part.
+This identity is a read projection,
+not new persisted state, and keeps the existing MCP origin distinction.
 Task creation summaries identify the original requested task title. Mission state
 summaries identify snapshot or file-save actions, with file counts only from
 completed Tool metadata. Scheduler communication summaries identify the original
