@@ -4,7 +4,9 @@ import OcLayout from "./OcLayout.astro"
 import { publicPath, type PublicLocale } from "../content/public-market"
 const { locale } = Astro.props as { locale: PublicLocale }
 const zh = locale === "zh-cn"
+const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 const posts = (await getCollection("blog", ({ data }) => data.locale === locale)).sort((a, b) => a.data.order - b.data.order)
+const featured = posts.find((post) => post.data.featured)
 const categories = [
   { id: "cases", title: zh ? "案例" : "Cases" },
   { id: "mechanisms", title: zh ? "机制" : "Mechanisms" },
@@ -16,7 +18,7 @@ const categories = [
   description={zh ? "长程任务的案例、机制、研究与实践。" : "Cases, mechanisms, research and practice for long-running work."}
   languageHref={publicPath(zh ? "root" : "zh-cn", "/blog/")}>
   <div class="oc-container blog-index">
-    <header>
+    <header class="blog-index-head">
       <p class="oc-eyebrow">OpenCorvus</p>
       <h1 class="oc-text-hero">{zh ? "博客" : "Blog"}</h1>
       <p class="oc-text-body oc-text-description">{zh ? "从一次交付，到背后的工作方式。" : "From a delivery to the way it works."}</p>
@@ -24,10 +26,39 @@ const categories = [
         {categories.map((category) => <a class="oc-link" href={`#${category.id}`}>{category.title}</a>)}
       </nav>
     </header>
+
+    {featured && (
+      <a class="featured-story" href={publicPath(locale, `/blog/${featured.data.key}/`)}>
+        <div class="featured-copy">
+          <div class="featured-meta">
+            <span class="featured-kicker">{featured.data.eyebrow ?? (zh ? "封面故事" : "Featured Story")}</span>
+            {featured.data.publishedAt && <span>{featured.data.publishedAt}</span>}
+            {featured.data.readingTime && <span>{featured.data.readingTime}</span>}
+          </div>
+          <h2 class="featured-title">{featured.data.title}</h2>
+          <p class="featured-desc">{featured.data.description}</p>
+          <span class="featured-cta">{zh ? "阅读完整故事" : "Read the full story"} →</span>
+        </div>
+        {featured.data.heroImage && (
+          <div class="featured-media">
+            <img
+              src={`${base}${featured.data.heroImage}`}
+              alt={featured.data.heroAlt ?? featured.data.title}
+              width="1440"
+              height="900"
+              loading="eager"
+              decoding="async"
+            />
+          </div>
+        )}
+      </a>
+    )}
+
     {categories.map((category) => <section id={category.id} class="oc-anchor">
       <h2 class="oc-text-subtitle">{category.title}</h2>
       <div class="post-grid">
         {posts.filter((post) => post.data.category === category.id).map((post) => <a class="oc-card post" href={publicPath(locale, `/blog/${post.data.key}/`)}>
+          {post.data.publishedAt && <p class="post-meta">{post.data.publishedAt}{post.data.readingTime ? ` · ${post.data.readingTime}` : ""}</p>}
           <h3 class="oc-text-title">{post.data.title}</h3>
           <p class="oc-text-caption oc-text-description">{post.data.description}</p>
           <span class="oc-link">{zh ? "阅读全文" : "Read article"} ↗</span>
@@ -38,12 +69,93 @@ const categories = [
 </OcLayout>
 <style>
   .blog-index { padding-block: var(--oc-space-9); }
-  header { padding-block: var(--oc-space-7); max-width: 760px; }
-  header p { margin-block: var(--oc-space-4); }
+  .blog-index-head { padding-block: var(--oc-space-7) var(--oc-space-5); max-width: 760px; }
+  .blog-index-head p { margin-block: var(--oc-space-4); }
   nav { display: flex; flex-wrap: wrap; gap: var(--oc-space-5); margin-top: var(--oc-space-6); }
+
+  /* Anthropic-inspired warm editorial Featured Story card */
+  .featured-story {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+    gap: clamp(24px, 3vw, 44px);
+    align-items: center;
+    padding: clamp(24px, 3vw, 40px);
+    margin-top: var(--oc-space-4);
+    border-radius: 24px;
+    background: color-mix(in srgb, #f5f1e8 84%, var(--oc-color-bg-surface-raised));
+    border: 1px solid color-mix(in srgb, #c85a32 18%, var(--oc-color-border-default));
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  :global([data-theme="dark"]) .featured-story {
+    background: color-mix(in srgb, #1b1d24 90%, var(--oc-color-bg-surface-raised));
+    border-color: color-mix(in srgb, #e07a52 28%, var(--oc-color-border-default));
+  }
+  .featured-story:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, #c85a32 45%, var(--oc-color-border-default));
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.08);
+  }
+  .featured-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    font-size: 13px;
+    color: var(--oc-color-text-description);
+    margin-bottom: 14px;
+  }
+  .featured-kicker {
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #b84a24;
+  }
+  :global([data-theme="dark"]) .featured-kicker { color: #f08a62; }
+  .featured-title {
+    font-family: "Iowan Old Style", Georgia, "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(1.65rem, 2.5vw, 2.25rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin: 0 0 14px;
+    color: var(--oc-color-text-primary);
+  }
+  .featured-desc {
+    font-size: 15.5px;
+    line-height: 1.68;
+    color: var(--oc-color-text-description);
+    margin: 0 0 22px;
+  }
+  .featured-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: var(--oc-color-text-primary);
+    color: var(--oc-color-bg-page);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .featured-media {
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--oc-color-border-default);
+    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+    background: #0f1218;
+  }
+  .featured-media img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
   section { margin-top: var(--oc-space-9); }
   .post-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--oc-space-4); margin-top: var(--oc-space-4); }
   .post { display: block; padding: var(--oc-space-6); color: inherit; text-decoration: none; }
+  .post-meta { font-size: 12.5px; color: var(--oc-color-text-description); margin: 0 0 8px; }
   .post p { margin-block: var(--oc-space-4); }
+  @media (max-width: 900px) { .featured-story { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .post-grid { grid-template-columns: 1fr; } }
 </style>

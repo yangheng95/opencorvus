@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 485" width="1080" height="485">
+  <defs>
+    <filter id="softCard" x="-5%" y="-5%" width="110%" height="116%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#18181B" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+  <rect width="1080" height="485" rx="20" fill="#F7F4ED"/>
+  <rect x="0.75" y="0.75" width="1078.5" height="483.5" rx="19.5" fill="none" stroke="#E6E1D6" stroke-width="1.5"/>
+  <text x="32" y="38" font-family="JetBrains Mono, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.07em" fill="#C85A32">4H 34M LIVE DUAL-SQUAD EXPERIMENT TIMELINE · 21 AGENT SESSIONS · COMMIT AE772B1D</text>
+  <text x="32" y="68" font-family="Iowan Old Style, Georgia, Times New Roman, serif" font-size="23.5" font-weight="700" fill="#18181B">How a self-authored systems paper survived rejection, peer review, and a redesign</text>
+  <line x1="159" y1="116" x2="923" y2="116" stroke="#D6CFC2" stroke-width="2"/>
+  
+      <circle cx="151" cy="116" r="7.5" fill="#F7F4ED" stroke="#C85A32" stroke-width="3"/>
+      <text x="151" y="100" font-family="JetBrains Mono, Consolas, monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#C85A32">00:00 — 02:59</text>
+      <line x1="151" y1="124" x2="151" y2="148" stroke="#C85A32" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.6"/>
+      <g filter="url(#softCard)">
+        <rect x="32" y="148" width="238" height="282" rx="14" fill="#FFFFFF" stroke="#E6E1D6" stroke-width="1.1"/>
+        <path d="M46 148 H256 Q270 148 270 162 V153 H32 V162 Q32 148 46 148 Z" fill="#C85A32"/>
+        <rect x="48" y="166" width="78" height="21" rx="6" fill="#FDF6F2"/>
+        <text x="87" y="180.5" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle" fill="#C85A32">ACT I</text>
+        <text x="48" y="210" font-family="Iowan Old Style, Georgia, Times New Roman, serif" font-size="15" font-weight="700" fill="#18181B">First Draft &amp; Saying “No”</text>
+        <text x="48" y="229" font-family="JetBrains Mono, Consolas, monospace" font-size="9.5" fill="#64748B">Research Studio · GPT-6.2 Sol</text>
+        <line x1="48" y1="241" x2="254" y2="241" stroke="#EFECE4" stroke-width="1"/>
+        
+            <circle cx="53" cy="260" r="2.6" fill="#C85A32"/>
+            <text x="63" y="263" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="63" dy="0">Audits 740,310 source LOC &amp;</tspan>
+              <tspan x="63" dy="15">28,800 empirical replay outcomes</tspan>
+            </text>
+            <circle cx="53" cy="300" r="2.6" fill="#C85A32"/>
+            <text x="63" y="303" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="63" dy="0">Fact-Checker rejects rev. 68</tspan>
+              <tspan x="63" dy="15">and routes writer back to repair</tspan>
+            </text>
+            <circle cx="53" cy="340" r="2.6" fill="#C85A32"/>
+            <text x="63" y="343" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="63" dy="0">Both workers settle; orchestrator</tspan>
+              <tspan x="63" dy="15">hits same-source compaction limit</tspan>
+            </text>
+        <rect x="46" y="390" width="210" height="26" rx="8" fill="#FDF6F2"/>
+        <text x="151" y="407" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#C85A32">18p v1 draft · real repair loop</text>
+      </g>
+      <circle cx="411" cy="116" r="7.5" fill="#F7F4ED" stroke="#1D4ED8" stroke-width="3"/>
+      <text x="411" y="100" font-family="JetBrains Mono, Consolas, monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#1D4ED8">02:59 — 03:41</text>
+      <line x1="411" y1="124" x2="411" y2="148" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.6"/>
+      <g filter="url(#softCard)">
+        <rect x="292" y="148" width="238" height="282" rx="14" fill="#FFFFFF" stroke="#E6E1D6" stroke-width="1.1"/>
+        <path d="M306 148 H516 Q530 148 530 162 V153 H292 V162 Q292 148 306 148 Z" fill="#1D4ED8"/>
+        <rect x="308" y="166" width="78" height="21" rx="6" fill="#EFF6FF"/>
+        <text x="347" y="180.5" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle" fill="#1D4ED8">ACT II</text>
+        <text x="308" y="210" font-family="Iowan Old Style, Georgia, Times New Roman, serif" font-size="15" font-weight="700" fill="#18181B">Putting Our Paper on Trial</text>
+        <text x="308" y="229" font-family="JetBrains Mono, Consolas, monospace" font-size="9.5" fill="#64748B">Academic Paper Review · 8 Roles</text>
+        <line x1="308" y1="241" x2="514" y2="241" stroke="#EFECE4" stroke-width="1"/>
+        
+            <circle cx="313" cy="260" r="2.6" fill="#1D4ED8"/>
+            <text x="323" y="263" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="323" dy="0">7 specialist reviewers run in</tspan>
+              <tspan x="323" dy="15">parallel across 6 audit dimensions</tspan>
+            </text>
+            <circle cx="313" cy="300" r="2.6" fill="#1D4ED8"/>
+            <text x="323" y="303" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="323" dy="0">Recovers cleanly from mid-flight</tspan>
+              <tspan x="323" dy="15">TCP ECONNRESET in Epoch 2</tspan>
+            </text>
+            <circle cx="313" cy="340" r="2.6" fill="#1D4ED8"/>
+            <text x="323" y="343" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="323" dy="0">Delivers 11 audit artifacts &amp;</tspan>
+              <tspan x="323" dy="15">line-pinned review-register.md</tspan>
+            </text>
+        <rect x="306" y="390" width="210" height="26" rx="8" fill="#EFF6FF"/>
+        <text x="411" y="407" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#1D4ED8">0 Critical · 8 Major · 5 Minor</text>
+      </g>
+      <circle cx="671" cy="116" r="7.5" fill="#F7F4ED" stroke="#0F766E" stroke-width="3"/>
+      <text x="671" y="100" font-family="JetBrains Mono, Consolas, monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#0F766E">03:41 — 04:34</text>
+      <line x1="671" y1="124" x2="671" y2="148" stroke="#0F766E" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.6"/>
+      <g filter="url(#softCard)">
+        <rect x="552" y="148" width="238" height="282" rx="14" fill="#FFFFFF" stroke="#E6E1D6" stroke-width="1.1"/>
+        <path d="M566 148 H776 Q790 148 790 162 V153 H552 V162 Q552 148 566 148 Z" fill="#0F766E"/>
+        <rect x="568" y="166" width="78" height="21" rx="6" fill="#ECFDF5"/>
+        <text x="607" y="180.5" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle" fill="#0F766E">ACT III</text>
+        <text x="568" y="210" font-family="Iowan Old Style, Georgia, Times New Roman, serif" font-size="15" font-weight="700" fill="#18181B">Point-by-Point Revision</text>
+        <text x="568" y="229" font-family="JetBrains Mono, Consolas, monospace" font-size="9.5" fill="#64748B">Research Studio · Camera-Ready v2</text>
+        <line x1="568" y1="241" x2="774" y2="241" stroke="#EFECE4" stroke-width="1"/>
+        
+            <circle cx="573" cy="260" r="2.6" fill="#0F766E"/>
+            <text x="583" y="263" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="583" dy="0">Resolves all 13/13 findings</tspan>
+              <tspan x="583" dy="15">(R01–R13) with author response</tspan>
+            </text>
+            <circle cx="573" cy="300" r="2.6" fill="#0F766E"/>
+            <text x="583" y="303" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="583" dy="0">Passes independent re-audit &amp;</tspan>
+              <tspan x="583" dy="15">fresh desktop/mobile browser checks</tspan>
+            </text>
+            <circle cx="573" cy="340" r="2.6" fill="#0F766E"/>
+            <text x="583" y="343" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="583" dy="0">Seals green in 52m 55s with</tspan>
+              <tspan x="583" dy="15">42 downloadable deliverables</tspan>
+            </text>
+        <rect x="566" y="390" width="210" height="26" rx="8" fill="#ECFDF5"/>
+        <text x="671" y="407" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#0F766E">52m 55s · 13/13 resolved</text>
+      </g>
+      <circle cx="931" cy="116" r="7.5" fill="#F7F4ED" stroke="#334155" stroke-width="3"/>
+      <text x="931" y="100" font-family="JetBrains Mono, Consolas, monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#334155">Editorial Rescue</text>
+      <line x1="931" y1="124" x2="931" y2="148" stroke="#334155" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.6"/>
+      <g filter="url(#softCard)">
+        <rect x="812" y="148" width="238" height="282" rx="14" fill="#FFFFFF" stroke="#E6E1D6" stroke-width="1.1"/>
+        <path d="M826 148 H1036 Q1050 148 1050 162 V153 H812 V162 Q812 148 826 148 Z" fill="#334155"/>
+        <rect x="828" y="166" width="78" height="21" rx="6" fill="#F1F5F9"/>
+        <text x="867" y="180.5" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle" fill="#334155">POSTSCRIPT</text>
+        <text x="828" y="210" font-family="Iowan Old Style, Georgia, Times New Roman, serif" font-size="15" font-weight="700" fill="#18181B">Making Rigor Beautiful</text>
+        <text x="828" y="229" font-family="JetBrains Mono, Consolas, monospace" font-size="9.5" fill="#64748B">Zero Number Changes · Full Redesign</text>
+        <line x1="828" y1="241" x2="1034" y2="241" stroke="#EFECE4" stroke-width="1"/>
+        
+            <circle cx="833" cy="260" r="2.6" fill="#334155"/>
+            <text x="843" y="263" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="843" dy="0">Re-typesets 19-page PDF in</tspan>
+              <tspan x="843" dy="15">Libertinus + Inconsolata editorial</tspan>
+            </text>
+            <circle cx="833" cy="300" r="2.6" fill="#334155"/>
+            <text x="843" y="303" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="843" dy="0">Redraws 5 Nature-grade vector</tspan>
+              <tspan x="843" dy="15">curves &amp; 150-turn failure heatmaps</tspan>
+            </text>
+            <circle cx="833" cy="340" r="2.6" fill="#334155"/>
+            <text x="843" y="343" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.3" fill="#334155">
+              <tspan x="843" dy="0">Ships 6.39 MB Distill-style</tspan>
+              <tspan x="843" dy="15">interactive HTML companion</tspan>
+            </text>
+        <rect x="826" y="390" width="210" height="26" rx="8" fill="#F1F5F9"/>
+        <text x="931" y="407" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#334155">0 undefined cites · print-ready</text>
+      </g>
+  <text x="32" y="463" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.2" fill="#64748B">Executed end-to-end on openai/gpt-6.2-sol in an isolated workspace; every act preserves exact task IDs, audit artifacts, and real runtime friction.</text>
+</svg>
