@@ -2214,7 +2214,8 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   color: var(--text);
   font-size: var(--ui-font-body);

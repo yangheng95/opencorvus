@@ -4659,6 +4659,10 @@ workspace actions. Standalone tables and preview hosts without that file frame
 retain the complete table frame; all views use the same table model and controls.
 Table cells retain visible whitespace and line breaks, wrapping long values
 within the shared bounded column width rather than truncating their contents.
+The shared table takes its content width, filling at least its container; wider
+column sets scroll inside the existing table reader instead of compressing short
+values into character-by-character lines. The same layout serves inline,
+expanded and original-file table views.
 Shared read-only text attachment and file previews offer Source/Table views for those same explicit
 types; opening or replacing the accepted source starts in Source view, preserving
 raw-text navigation and retry focus. Their Table exports use the accepted original

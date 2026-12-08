@@ -2768,3 +2768,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [定时日历表单与模型搜索证据](2026-12-08-scheduled-calendar-form-review.zip)
 
 - [定时工具本地化摘要与真实结果证据](2026-12-08-scheduled-tool-summary-review.zip)
+
+- [共享表格列宽与真实阅读证据](2026-12-09-table-column-reading.zip)
