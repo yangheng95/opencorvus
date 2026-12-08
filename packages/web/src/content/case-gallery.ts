@@ -45,13 +45,13 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
       outputs: zh
         ? [
             "累计运行 4 小时 34 分、跨 21 个 Agent 会话与 2 支内置专家团（Research Studio + 8 角色 Academic Paper Review）",
-            "TeX Live 2025 真实编译 21 页双栏学术 PDF（17 页密集正文、13,703 词、0 未定义引用、0 缺图）与 5.88 MB 独立 HTML",
+            "TeX Live 2025 真实编译 19 页双栏学术 PDF（Libertinus + Inconsolata 出版级排版、13,703 词、0 未定义引用）与 6.39 MB 独立 HTML",
             "独立同行审稿产出 11 份审计报告，识别 0 CRITICAL / 8 MAJOR / 5 MINOR 并全部在 v2 逐条修复（附作者回复信）",
             "真实经历 Fact-Checker 拦截返工、长程压缩溢出、网络 ECONNRESET 续跑恢复及最终绿色封版（42 项交付物）",
           ]
         : [
             "4h 34m end-to-end dual-squad pipeline across 21 agent sessions (Research Studio + 8-role Academic Paper Review)",
-            "Real TeX Live 2025 compiled 21-page two-column PDF (17 substantive main-text pages, 13,703 words, 0 undefined citations) + 5.88 MB standalone HTML",
+            "Real TeX Live 2025 compiled 19-page two-column PDF (Libertinus + Inconsolata editorial typography, 13,703 words, 0 undefined citations) + 6.39 MB standalone HTML",
             "Independent peer review produced 11 audit artifacts (0 CRITICAL, 8 MAJOR, 5 MINOR), all 13/13 resolved in v2 with a point-by-point author response",
             "Authentic long-horizon resilience: real fact-check rejection/repair, mid-flight ECONNRESET recovery, and clean green v2 seal (42 deliverables)",
           ],
@@ -60,14 +60,25 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
       showcase: [
         {
           id: "pdf",
-          label: zh ? "21 页双栏 LaTeX PDF 成品" : "21-page compiled LaTeX PDF",
+          label: zh ? "19 页出版级 LaTeX PDF（封面与实证）" : "19-page editorial LaTeX PDF (Cover & Fig 4)",
           src: "/media/showcase/case-self-paper-pdf-spread.png",
           alt: zh
-            ? "OpenCorvus 使用 TeX Live 2025 真实编译的 21 页双栏学术系统论文 PDF 跨页展示：左侧为第 1 页标题、摘要与引言（附行内主张编号），右侧为第 15 页嵌入自研矢量图 Figure 4 与有效性威胁章节"
-            : "Two-page spread of the real 21-page two-column LaTeX PDF compiled by OpenCorvus with TeX Live 2025: Page 1 title, abstract, and Section 1 with claim anchors on the left, and Page 15 with embedded vector Figure 4 and Section 8 Threats to Validity on the right",
+            ? "OpenCorvus 使用 TeX Live 2025（Libertinus + Inconsolata）编译的 19 页双栏出版级 PDF 跨页展示：左页为双色刊头、摘要卡片与 4 指标概览条，右页为嵌入重绘矢量 Figure 4 与着色 Table 4a"
+            : "Two-page spread of the 19-page two-column LaTeX PDF compiled with TeX Live 2025 (Libertinus + Inconsolata): Page 1 title masthead, tinted abstract card, and 4-KPI strip alongside Page 14 embedded vector Figure 4 and Table 4a",
           caption: zh
-            ? "TeX Live 2025 真实编译的 Camera-Ready v2 双栏 PDF（17 页正文 / 共 21 页，零未定义引用）：左页呈现标题、摘要与行内主张溯源标号，右页嵌入重绘矢量 Figure 4 与自审有效性威胁披露。"
-            : "Real TeX Live 2025 compiled Camera-Ready v2 PDF (17 main-text pages, 21 total, 0 undefined citations): Page 1 title/abstract with inline claim anchors alongside Page 15 with embedded vector Figure 4 and Section 8 threats to validity.",
+            ? "TeX Live 2025（Libertinus + Inconsolata）编译的出版级 Camera-Ready v2 双栏 PDF（19 页、零未定义引用）：左页呈现双色刊头、摘要卡片与 4 项核心指标条，右页嵌入重绘矢量 Figure 4 与着色数据表。"
+            : "Publication-grade Camera-Ready v2 PDF compiled via TeX Live 2025 (Libertinus + Inconsolata, 19 pages, 0 undefined citations): Page 1 masthead and tinted abstract card alongside Page 14 embedded vector Figure 4 and styled Table 4a.",
+        },
+        {
+          id: "pdf-arch",
+          label: zh ? "PDF 架构图与基准对比页" : "PDF Architecture & Benchmark Spread",
+          src: "/media/showcase/case-self-paper-pdf-arch.png",
+          alt: zh
+            ? "编译版 PDF 第 5 页（自研矢量系统架构图 Figure 1 与代码库量化剖析图 Figure 2）与第 17 页（AutomationBench 与生产案例实证图 Figure 5）跨页实拍"
+            : "Compiled PDF Page 5 (embedded vector Figure 1 System Architecture and Figure 2 Monorepo Census) alongside Page 17 (Figure 5 Frozen AutomationBench and Live Showcases)",
+          caption: zh
+            ? "PDF 内嵌矢量图表跨页实拍：第 5 页并排展示双平面系统架构图（Figure 1）与主仓子系统/能力面量化图（Figure 2），第 17 页呈现隔离样本口径的 AutomationBench 与生产案例总览（Figure 5）。"
+            : "Embedded vector figures inside the compiled PDF: Page 5 pairs the two-plane System Architecture (Figure 1) and Monorepo Census (Figure 2), while Page 17 presents the isolated AutomationBench and Live Showcase summary (Figure 5).",
         },
         {
           id: "workbench",
@@ -93,14 +104,14 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         },
         {
           id: "html",
-          label: zh ? "5.88 MB 交互式 HTML 论文" : "5.88 MB standalone HTML paper",
+          label: zh ? "6.39 MB Distill 风格交互 HTML 论文" : "6.39 MB Distill-style HTML paper",
           src: "/media/showcase/case-self-paper-html-hero.png",
           alt: zh
-            ? "OpenCorvus 交付的 5.88 MB 零外部依赖独立 HTML 论文首页：深蓝学术刊头、透明自述与同模型审稿声明、固定章节导航与带可点击主张链接的摘要"
-            : "Hero view of the 5.88 MB zero-dependency standalone HTML academic paper delivered by OpenCorvus with editorial header, transparent self-authorship disclosure, sticky table of contents, and claim-linked abstract",
+            ? "OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格独立 HTML 论文首页：浅色出版刊头、4 张核心证据卡片、固定章节导航与带主张标签芯片的摘要卡片"
+            : "Hero view of the 6.39 MB zero-dependency Distill-style standalone HTML paper with light editorial masthead, 4 evidence-tier KPI cards, sticky contents rail, and claim-linked abstract card",
           caption: zh
-            ? "零外部依赖的 5.88 MB 独立 HTML 学术阅读版：首页直白披露自述与同模型审稿边界，支持章节导航与一键跳转 Claim-Ledger 主张核验抽屉。"
-            : "Zero-dependency 5.88 MB standalone HTML paper edition featuring upfront self-authorship disclosure, sticky section navigation, and clickable inline claim-ledger anchors.",
+            ? "零外部依赖的 6.39 MB Distill 风格交互 HTML 论文：顶部呈现 4 项核心证据卡片与透明自述声明，正文中全部主张芯片均可一键跳转 Claim Ledger 交互检索。"
+            : "Zero-dependency 6.39 MB Distill-style interactive HTML paper featuring 4 top-line evidence cards, transparent self-authorship disclosure, and clickable claim chips wired to the embedded Claim Ledger.",
         },
         {
           id: "fig4",
