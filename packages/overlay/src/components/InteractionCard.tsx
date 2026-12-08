@@ -240,8 +240,8 @@ export function InteractionCard(props: InteractionCardProps) {
     runAction((target, endpoint) => {
       const answers = questions().map((_, idx) => {
         const picked = getSelected(idx)
-        const custom = (customText()[idx] ?? "").trim()
-        return custom ? [...picked, custom] : picked
+        const custom = customText()[idx] ?? ""
+        return custom.trim() ? [...picked, custom] : picked
       })
       return replyInteraction(
         target,

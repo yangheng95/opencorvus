@@ -787,7 +787,7 @@ export namespace Question {
         .map((question, index) => {
           const renderedAnswers = (answers[index] ?? []).map((answer) => {
             const option = question.options.find((candidate) => candidate.value === answer)
-            return option ? `${option.label} [${option.value}]` : answer
+            return option ? `${option.label} [${option.value}]` : JSON.stringify(answer)
           })
           return `"${question.question}" -> ${renderedAnswers.join(", ") || "(no answer)"}`
         })

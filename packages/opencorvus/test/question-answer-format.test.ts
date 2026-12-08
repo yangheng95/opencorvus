@@ -23,7 +23,7 @@ test("answered questions preserve stable values, selection order and custom text
       const stop = Bus.subscribe(Question.Event.Asked, ({ properties }) => {
         if (properties.sessionID === session.id) resolveRequest(properties)
       })
-      const note = "接收备注：Café Ω # + %20\n保留前导零 0007"
+      const note = "  接收备注：Café Ω # + %20  \n保留前导零 0007  \n"
       const answers = [["WH-S02", "WH-N01"], ["json_and_brief"], [note]]
       const result = Question.askAndFormat({
         sessionID: session.id,
@@ -56,7 +56,7 @@ test("answered questions preserve stable values, selection order and custom text
           output:
             'User answered:\n"核对哪些仓库？" -> 南仓 02 [WH-S02], 北仓 01 [WH-N01]\n' +
             '"如何交付？" -> JSON和中文简报 [json_and_brief]\n' +
-            `"保留什么备注？" -> ${note}`,
+            '"保留什么备注？" -> "  接收备注：Café Ω # + %20  \\n保留前导零 0007  \\n"',
         })
       } finally {
         stop()

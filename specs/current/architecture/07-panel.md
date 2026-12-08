@@ -3315,8 +3315,14 @@ other questions, creating a reply or resetting the whole form.
 The action row derives its filled count from that same shared draft: one question
 counts once when it has a selected option or nonempty custom text. The count
 describes the current draft, including existing selections, rather than a sent
-reply; sending and skipping keep their original contracts. Retained Question
-requests use the shared native Disclosure in a compact default state. Opening
+reply; sending and skipping keep their original contracts. Custom answers with
+nonblank content are submitted verbatim, including leading and trailing whitespace
+and line breaks. Trimming determines whether custom text is blank; it does not
+normalize a submitted answer's original value. The shared Question formatter renders
+custom answers as JSON string literals for the model, making whitespace and line
+break boundaries explicit; raw answer arrays and displayed answers keep the original
+text. Selected options retain their `label [value]` representation. Retained Question requests use the
+shared native Disclosure in a compact default state. Opening
 mounts read-only groups from the original questions array: localized position,
 original header and Markdown question, ordered option labels and Markdown
 descriptions, original choice mode, unavailable-option flags and custom-answer

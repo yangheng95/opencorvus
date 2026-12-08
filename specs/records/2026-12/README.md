@@ -390,3 +390,5 @@
 - [真实交互提问、选项值和任务续写](2026-12-08-work-question-roundtrip.md)
 
 - [提问回答历史保留原文换行](2026-12-08-question-answer-linebreaks.md)
+
+- [自定义回答保留首尾空白](2026-12-08-question-custom-whitespace.md)

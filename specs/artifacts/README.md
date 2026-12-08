@@ -2726,3 +2726,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-work-question-roundtrip：真实交互提问与回答](./2026-12-08-work-question-roundtrip/README.md)
 
 - [2026-12-08-question-answer-linebreaks：提问回答原文换行](./2026-12-08-question-answer-linebreaks/README.md)
+
+- [2026-12-08-question-custom-whitespace：自定义回答边界空白](./2026-12-08-question-custom-whitespace/README.md)
