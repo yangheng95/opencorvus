@@ -8477,6 +8477,14 @@ and shows one expandable operation summary with a localized execution result.
 Request retirement never overrides a known execution outcome. Saved approvals
 resolve their owner from that same ledger; revocation still uses the canonical
 grant endpoint. Full chronological evidence and exact scopes remain expandable.
+Expanding an operation reads its original Tool input through the same
+`PermissionOperation` component used by approval and retained request cards.
+The requested row supplies Session, Message, call and Tool identities; the
+accepted record read supplies its original project directory and connection
+authority. Full commands and patch text remain selectable beside the execution
+timeline, with an explicit read error and read-only retry when unavailable.
+The input remains owned by its original Message, without a ledger copy or
+reconstruction from normalized scope hashes.
 Permission record reads accept grants and history together for the same project
 and connection. The disclosure keeps its last successful read and focusable
 refresh action during retries, labels retained data, and exposes the original

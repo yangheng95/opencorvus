@@ -396,3 +396,5 @@
 - [当前改版的紧凑来源身份与真实交付](2026-12-08-compact-source-identity.md)
 
 - [允许一次授权的真实交付与历史](2026-12-08-permission-once-delivery.md)
+
+- [批准后历史记录的原操作与执行结果](2026-12-08-permission-history-operations.md)

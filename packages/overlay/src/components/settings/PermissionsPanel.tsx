@@ -13,6 +13,7 @@ import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
 import { Feedback } from "../ui/Feedback"
+import { PermissionOperation } from "../PermissionOperation"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
@@ -28,6 +29,8 @@ type PermissionLedgerEvent = {
   provider_id: string | null
   provider_kind: string | null
   session_id: string | null
+  message_id: string | null
+  tool_call_id: string | null
   task_id: string | null
   mode: PermissionMode | null
   scope: Record<string, unknown> | null
@@ -471,6 +474,8 @@ export function PermissionsSettingsGroup() {
               <Show when={operations().length} fallback={<SettingsEmpty>{t("permissions.no_history")}</SettingsEmpty>}>
                 <For each={operations().slice(0, visibleCount())}>
                   {(operation) => {
+                    const [operationOpen, setOperationOpen] = createSignal(false)
+                    const originalScope = currentRecordRead()!.scope
                     const status = () => operationStatus(operation.events)
                     const approval = () => {
                       const retiredGrant = operation.events.find(
@@ -486,7 +491,7 @@ export function PermissionsSettingsGroup() {
                           )
                     }
                     return (
-                      <Disclosure.Root class="permission-operation">
+                      <Disclosure.Root class="permission-operation" onOpenChange={setOperationOpen}>
                         <Disclosure.Trigger indicatorPosition="end" class="permission-operation-trigger">
                           <span class="permission-record-copy">
                             <strong>{title(operation.owner)}</strong>
@@ -508,8 +513,17 @@ export function PermissionsSettingsGroup() {
                           </span>
                         </Disclosure.Trigger>
                         <Disclosure.Content class="permission-operation-details">
-                          <Show when={operation.owner?.summary}>
-                            <p class="permission-record-hint">{operation.owner?.summary}</p>
+                          <Show when={operationOpen()}>
+                            <div class="permission-request">
+                              <PermissionOperation source={{
+                                authority: originalScope.authority,
+                                directory: originalScope.directory,
+                                sessionID: operation.owner?.session_id,
+                                messageID: operation.owner?.message_id,
+                                callID: operation.owner?.tool_call_id,
+                                toolName: operation.owner?.tool_name,
+                              }} />
+                            </div>
                           </Show>
                           <ol class="permission-timeline">
                             <For each={[...operation.events].reverse()}>
