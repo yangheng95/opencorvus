@@ -463,6 +463,16 @@ Mailbox Protocol events follow the same envelope/body boundary. `mailbox.message
 
 Automation and Event configuration changes append immutable definition revisions or tombstones. Execution is immutable and references the exact definition revision:
 
+Automation Fire history distinguishes its immutable identity creation from
+execution. `createdAt` is the Fire fact's creation time. `startedAt` is nullable:
+an unattempted planned Fire returns `null`; execution returns the earliest real
+attempt or target Run start. Each target Run retains its own `startedAt`.
+Retries retain the same logical Fire's first execution time. Single-Fire reads,
+current Automation views and the batched scheduler frontier use the same reducer
+and equivalent execution facts. Ordering uses scheduled due time, immutable
+creation time and identity, independently of nullable execution time.
+This derived public contract does not rewrite historical facts or migrate data.
+
 Recurring Automation public views and creation receipts expose the current
 physical revisionId. Configuration update, pause/resume and deletion require
 the caller-observed expectedRevisionId through HTTP and the Schedule Tool.

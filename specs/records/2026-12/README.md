@@ -433,3 +433,5 @@
 - [项目记忆笔记与只读操作权限](2026-12-08-memory-note-refresh-review.md)
 
 - [定时能力查询的权限与事实读取](2026-12-08-schedule-query-permission-review.md)
+
+- [自动化触发的创建与开始时间](2026-12-08-automation-fire-time-review.md)

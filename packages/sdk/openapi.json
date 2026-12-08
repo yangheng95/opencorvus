@@ -81932,6 +81932,9 @@
                           "null"
                         ]
                       },
+                      "createdAt": {
+                        "type": "number"
+                      },
                       "error": {
                         "type": [
                           "string",
@@ -82050,7 +82053,10 @@
                         "type": "number"
                       },
                       "startedAt": {
-                        "type": "number"
+                        "type": [
+                          "number",
+                          "null"
+                        ]
                       },
                       "state": {
                         "enum": [
@@ -82071,6 +82077,7 @@
                       "automationRevisionId",
                       "origin",
                       "scheduledDueAt",
+                      "createdAt",
                       "startedAt",
                       "completedAt",
                       "state",

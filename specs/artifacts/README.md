@@ -2762,3 +2762,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [项目记忆笔记与只读操作权限证据](2026-12-08-memory-note-refresh-review.zip)
 
 - [定时查询权限与真实页面证据](2026-12-08-schedule-query-permission-review.zip)
+
+- [自动化触发创建与开始时间证据](2026-12-08-automation-fire-time-review.zip)

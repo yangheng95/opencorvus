@@ -239,7 +239,8 @@ export type AutomationFireHistoryView = {
   automationRevisionId: string
   origin: "scheduled" | "manual_api" | "manual_tool"
   scheduledDueAt: number
-  startedAt: number
+  createdAt: number
+  startedAt: number | null
   completedAt: number | null
   state: AutomationFireProjection["state"]
   attemptCount: number
@@ -518,6 +519,7 @@ export namespace AutomationService {
       automationRevisionId: fire.automationRevisionID,
       origin: fire.origin,
       scheduledDueAt: fire.scheduledDueAt,
+      createdAt: fire.createdAt,
       startedAt: fire.startedAt,
       completedAt: fire.completedAt,
       state: fire.state,

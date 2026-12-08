@@ -208,7 +208,8 @@ export type AutomationFireProjection = {
   automationID: string
   origin: "scheduled" | "manual_api" | "manual_tool"
   scheduledDueAt: number
-  startedAt: number
+  createdAt: number
+  startedAt: number | null
   completedAt: number | null
   state: "scheduled" | "running" | "retry_wait" | "succeeded" | "failed" | "partial" | "disposition"
   attemptCount: number
@@ -229,6 +230,7 @@ type AutomationFireRunState = {
 
 type AutomationFireAttemptSummary = {
   count: number
+  firstStartedAt: number | null
   failureCount: number
   latest: {
     outcome: "reserved" | "retry_wait" | "failed" | null
@@ -247,7 +249,6 @@ type AutomationFireReducedState = Pick<
  * callers differ only in how they load facts; neither owns a second state
  * interpretation. */
 function reduceAutomationFireState(input: {
-  fire: typeof AutomationFireTable.$inferSelect
   runs: readonly AutomationFireRunState[]
   attempts: AutomationFireAttemptSummary
 }): AutomationFireReducedState {
@@ -290,8 +291,10 @@ function reduceAutomationFireState(input: {
       : (latestAttempt?.completedAt ?? null)
     : null
   const runErrors = input.runs.flatMap((run) => (run.error ? [run.error] : []))
+  const executionStarts = input.runs.map((run) => run.startedAt)
+  if (input.attempts.firstStartedAt !== null) executionStarts.push(input.attempts.firstStartedAt)
   return {
-    startedAt: input.runs.length > 0 ? Math.min(...input.runs.map((run) => run.startedAt)) : input.fire.time_created,
+    startedAt: executionStarts.length > 0 ? Math.min(...executionStarts) : null,
     completedAt,
     state,
     attemptCount: input.attempts.count,
@@ -352,7 +355,6 @@ export function projectAutomationFireInTransaction(
           .all()
   const receiptByAttempt = new Map(attemptReceipts.map((receipt) => [receipt.attempt_id, receipt]))
   const reduced = reduceAutomationFireState({
-    fire,
     runs: runs.map((run) => ({
       id: run.id,
       startedAt: run.started_at,
@@ -363,6 +365,7 @@ export function projectAutomationFireInTransaction(
     })),
     attempts: {
       count: attempts.length,
+      firstStartedAt: attempts.length > 0 ? Math.min(...attempts.map((attempt) => attempt.time_created)) : null,
       failureCount: attempts.filter((attempt) => {
         const receipt = receiptByAttempt.get(attempt.id)
         return receipt?.outcome === "retry_wait" || receipt?.outcome === "failed"
@@ -386,6 +389,7 @@ export function projectAutomationFireInTransaction(
     automationID: definition.definitionID,
     origin: fire.origin,
     scheduledDueAt: fire.scheduled_due_at,
+    createdAt: fire.time_created,
     ...reduced,
     runs,
   }
@@ -433,7 +437,7 @@ export function projectAutomationInTransaction(
     .sort(
       (left, right) =>
         left.scheduledDueAt - right.scheduledDueAt ||
-        left.startedAt - right.startedAt ||
+        left.createdAt - right.createdAt ||
         left.id.localeCompare(right.id),
     )
   const latestFire = fires.filter((fire) => fire.state !== "scheduled").at(-1)
@@ -685,6 +689,7 @@ type AutomationFrontierAttemptFact = {
   error: string | null
   time_created: number | null
   attempt_count: number
+  first_started_at: number | null
   failure_count: number
 }
 
@@ -881,6 +886,10 @@ function automationFrontierAttemptFactsInTransaction(
         WHERE candidate.fire_id=requested.fire_id
       ) AS attempt_count,
       (
+        SELECT min(candidate.time_created) FROM automation_fire_attempt AS candidate
+        WHERE candidate.fire_id=requested.fire_id
+      ) AS first_started_at,
+      (
         SELECT count(*)
         FROM automation_fire_attempt AS candidate
         JOIN automation_fire_attempt_receipt AS candidate_receipt
@@ -965,7 +974,6 @@ function batchedAutomationFireStatesInTransaction(
     const fireRuns = runsByFire.get(fire.id) ?? []
     const attempt = attemptByFire.get(fire.id)
     const reduced = reduceAutomationFireState({
-      fire,
       runs: fireRuns.map((run) => {
         return {
           id: run.id,
@@ -978,6 +986,7 @@ function batchedAutomationFireStatesInTransaction(
       }),
       attempts: {
         count: attempt?.attempt_count ?? 0,
+        firstStartedAt: attempt?.first_started_at ?? null,
         failureCount: attempt?.failure_count ?? 0,
         latest: attempt?.attempt_id
           ? {

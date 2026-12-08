@@ -22062,6 +22062,7 @@ export type GlobalAutomationsFiresResponses = {
     automationId: string
     automationRevisionId: string
     completedAt: number | null
+    createdAt: number
     error: string | null
     fireId: string
     origin: "scheduled" | "manual_api" | "manual_tool"
@@ -22079,7 +22080,7 @@ export type GlobalAutomationsFiresResponses = {
       targetScope: "session" | "project" | "global"
     }>
     scheduledDueAt: number
-    startedAt: number
+    startedAt: number | null
     state: "scheduled" | "running" | "retry_wait" | "succeeded" | "failed" | "partial" | "disposition"
   }>
 }
