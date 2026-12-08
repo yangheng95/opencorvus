@@ -309,6 +309,12 @@ behavior; no parallel search panel or state is introduced.
 The native search and replacement fields commit their current values to that
 same query on input and change, so pasting or other value edits are available
 to the first subsequent search or replacement command rather than a later keyup.
+After a native replacement changes the document, CodeEditor also displays the
+command's existing localized announcements, including the actual replacement
+count. The same transaction owns that result; the UI does not recount matches.
+Query changes, further edits or selection changes, closing search and editor
+reconfiguration retire this feedback. CodeMirror retains the single screen-reader
+announcement; its visible copy does not announce the result a second time.
 Code views offer a localized, pressed-state line-wrap control, enabled by default
 for the lifetime of the mounted reader. Shared CodeEditor surfaces and both sides
 of DiffArtifact's MergeView use one wrapping primitive. It reconfigures only the

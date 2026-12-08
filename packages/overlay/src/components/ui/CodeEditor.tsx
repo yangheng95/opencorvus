@@ -329,6 +329,9 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       />
       <div class="file-editor-language">
         <CodeEditorWrappingButton wrapping={wrapping} />
+        <Show when={searchFeedback.replacementAnnouncement()}>
+          {(announcement) => <span class="file-editor-search-feedback" aria-hidden="true">{announcement()}</span>}
+        </Show>
         <Show when={searchFeedback.message()}>
           {(message) => <span class="file-editor-search-feedback" role="status" aria-live="polite">{t(message())}</span>}
         </Show>

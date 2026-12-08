@@ -2746,3 +2746,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-08-file-delivery-roundtrip：报名文件交付往返](./2026-12-08-file-delivery-roundtrip/README.md)
 
 - [2026-12-08-review-rename-roundtrip：活动安排重命名审阅](./2026-12-08-review-rename-roundtrip/README.md)
+
+- [2026-12-08 文件替换结果反馈：真实验收证据](2026-12-08-replacement-feedback/README.md)
