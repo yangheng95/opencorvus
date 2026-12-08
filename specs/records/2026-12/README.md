@@ -388,3 +388,5 @@
 - [跨项目文件归属与编辑器完整路径复制](2026-12-08-work-project-file-admission.md)
 
 - [真实交互提问、选项值和任务续写](2026-12-08-work-question-roundtrip.md)
+
+- [提问回答历史保留原文换行](2026-12-08-question-answer-linebreaks.md)

@@ -1219,6 +1219,11 @@ body {
 .question-request-history {
   margin-block: var(--ui-gap-xs);
 }
+.question-response .msg-text p,
+.question-response .msg-text li:not(:has(> p)) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .question-request-history__count {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);

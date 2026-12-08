@@ -154,7 +154,9 @@ function RenderableCardPart(props: {
           part().interaction
         }
       >
-        <Show when={part().phase === "request"} fallback={<TextPart text={interactionHistoryResponseText(part())} />}>
+        <Show when={part().phase === "request"} fallback={
+          <div class="question-response"><TextPart text={interactionHistoryResponseText(part())} /></div>
+        }>
           <QuestionRequestContent interaction={part().interaction} />
         </Show>
       </Match>
