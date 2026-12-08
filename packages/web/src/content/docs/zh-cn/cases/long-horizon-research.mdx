@@ -1,0 +1,59 @@
+---
+title: "旗舰案例：5 小时多专家上下文压缩实证研究（v1 → v2 终态重开）"
+description: "一次在 GPT-6.1 Sol 上连续运行 5 小时 08 分的真实 Research Studio 长程 Mission：28,800 组评测、4 类具名专家、140 项引擎产物、真实打回修复与 v1→v2 终态重开。"
+---
+
+与几分钟即可完成的单轮编程演示不同，本旗舰案例完整检验了 OpenCorvus 面向长程复杂任务的核心护城河：**多专家角色接力**、**大规模可复现实验工程**、**独立 Fact-Checker 逐数核验**、**真实浏览器视觉验收**、**编排器打回修复回路**、**长程上下文压缩无损续跑**，以及**向已完成 Mission 追加需求触发 `v1 → v2` 终态重开**并完整保留历史产物。
+
+![OpenCorvus 最新极简暗色工作台中文界面：展示 5 小时 Research Studio 长程 Mission 已完成态、91 条文件修改记录与右侧 150 项交付物列表](/media/showcase/case-long-horizon-mission-dark-zh.png)
+
+## 为什么这项任务必须依靠长程 Harness
+
+从包含 240 条多轮 Agent 轨迹（覆盖 `20 / 60 / 150` 轮共 `18,400` 回合）的基准语料与书面方法论出发，OpenCorvus 调度内置 **`research-studio`** 专家团驱动 `openai/gpt-6.1-sol` 持续推进 **5 小时 08 分**，完整跑完两阶段闭环：
+
+| 维度 | 真实运行证据 |
+| --- | --- |
+| 专家团与模型 | 内置 `research-studio`（`planner`、`analyst`、`fact-checker`、`writer`、`orchestrator`）· `openai/gpt-6.1-sol` |
+| 端到端持续时长 | `5 小时 08 分`（`2026-12-08 14:33 → 19:41`） |
+| 多专家调度与接力 | 共 **29 次执行轮次**（`planner ×2`、`analyst ×3`、`fact-checker ×4`、`writer ×4` 与 `orchestrator` 全程编排） |
+| 引擎溯源与交付规模 | **140 项带密码学摘要的引擎产物**、**150 项可下载交付物**、**91 条文件修改记录** |
+| 实验评测总量 | **28,800 组**（v1 7 策略 × 240 轨迹 × 3 预算 × 5 种子 = `25,200` 组 + v2 混合策略增量 `3,600` 组） |
+| 独立核验精度 | `research-studio-fact-checker` 复算全部 3,600 组 v2 回放、144 项均值、474 个 95% 置信区间、216 组 Holm-Bonferroni Wilcoxon 检验与 872 条主张映射，**零数值误差**（CI 最大偏差 `9.09e-13`，原始 p 值偏差 `0`） |
+| 最终研究成品 | **962.6 KB** 零外部依赖独立交互式 `report.html`、**109.8 KB** `report.md` 与 **12 张桌面/窄屏自研 SVG 矢量图** |
+
+## 阶段 1（v1）：25,200 组实验、编排器打回修复与首轮封版
+
+1. **`research-studio-planner`（×2）**：在不改动任何原始语料的前提下产出并精修研究章程 `charter.md` 与语料审计 `audit.md`。
+2. **`research-studio-analyst`（v1）**：实现 5 种策略（`sliding-window`、`head-tail`、`salience-extractive`、`hierarchical-summary`、`artifact-pointer`）与 2 组消融（去掉覆盖台账 / 去掉首轮钉选），在 5 组随机种子与 3 档 Token 预算下完整跑完 `25,200` 组评测，并计算成对 Bootstrap 95% 置信区间（`B = 2,000`）与 Holm-Bonferroni 校正 Wilcoxon 符号秩检验。
+3. **发现非平凡的预算反转规律**：在 150 轮长程区间，低预算（`2,000` tokens）下 `artifact-pointer` 领先，而在宽松预算（`4,000` / `8,000` tokens）下 `salience-extractive` 实现反超——原因是纯指针策略未覆盖非结构化对话细节。
+4. **原生上下文压缩续跑与编排器打回修复**：`research-studio-writer` 在 42+ 轮长程写作中真实触发并平稳跨过原生上下文压缩，通过 `browser_preview_capture` 自主发现并修复窄屏图表横向滚动与长证据编号问题；随后 `orchestrator` 在独立验收中捕捉到帕累托分类缺失，主动将任务回流 `analyst → fact-checker → writer` 完成定向补齐，最终封版 **Epoch 1（`completed`，75 项引擎产物，437.1 KB HTML）**。
+
+## 阶段 2（v2）：终态 Mission 重开、混合策略突破与诚实验收闸门
+
+在 v1 收敛至 `completed` 后，我们直接向已完成任务发送二期变更消息（`POST /task/:id/message`）：要求**逐字节保留全部 82 份 v1 文件不变**，新增第 6 种策略 `hybrid-salience-pointer`（结合类型化指针、覆盖台账、首轮钉选与剩余预算的显著性排序填充），增补 **150 轮失效模式三分类剖析**，经 `fact-checker` 重新核验并在报告中追加 **`v1 → v2` 修订日志**。
+
+OpenCorvus 立即将终态 Mission 重开为 `active` 并无缝续接原有具名专家会话：
+
+![OpenCorvus 交付的 962.6 KB 独立交互式 HTML v2 研究报告首页：展示研究问题、决策置信度标识、执行摘要与 v1→v2 修订日志](/media/showcase/case-long-horizon-report-hero.png)
+
+### 经独立核验的核心 v2 发现
+
+- **八策略帕累托前沿整体上移**：在 `150 轮` 长程区间，`hybrid-salience-pointer` 在 `2,000` 建模 Token 下综合得分达 **`0.942875`**（95% CI `[0.9313, 0.9531]`），在 `4,000` 与 `8,000` Token 下均达到 **`1.000000`**（CI `[1, 1]`），显著超越 `artifact-pointer`（2K/4K 均值 `0.7623`）与 `salience-extractive`（`0.7236`），所有配对检验在全局 `H216` 校正后均拒绝原假设。
+
+![OpenCorvus 自研生成的 4 面板帕累托前沿散点图（总体 / 短程 / 中程 / 长程）对比全部八种压缩策略](/media/showcase/case-long-horizon-report-charts.png)
+
+- **150 轮失效模式三分类剖析**：在全部 400 组 `long-2000` 原始种子结果中，`hybrid-salience-pointer` 将过期覆盖错误清零至 **`0`**（每轨迹 `0.0`，显著优于 `SE`/`HS` 的 `0.6–1.3`），同时将数值约束丢失压低至每轨迹 `0.435`（原始 `174` 次）、前置依赖断裂压低至 `0.4475`（原始 `179` 次），并在 `4,000` / `8,000` 预算下将三类失效计数全部清零。
+
+![OpenCorvus 生成的三面板 150 轮失效模式 95% Bootstrap 置信区间森林图，对比六种策略在过期覆盖、数值约束丢失与前置依赖断裂上的表现](/media/showcase/case-long-horizon-report-failures.png)
+
+## 真实中断记录与“无图不放行”的诚实验收机制
+
+本次 5 小时实跑同样真实记录了两次极具参考价值的长程运行边界事件：
+
+1. **超长上下文溢出中断（`Epoch 2`）**：在持续运行逾 4 小时、沉淀 130+ 项产物后的预览恢复阶段，编排器遭遇上游上下文溢出，系统未伪造完成，而是诚实收敛为 `failed (interrupted)` 并保留全部已核验产物。
+2. **拒绝无图盲签与恢复封版（`Epoch 3 → Epoch 4`）**：恢复检查时因原预览端口 `64714` 已停止，编排器严格遵守视觉验收契约、明确拒绝在无截图情况下标记完成；在静态预览端口恢复后，编排器重新抓取桌面实景图并核对 v2 图表与修订日志，最终在 **Epoch 4 封版 `completed`（140 项引擎产物）**。
+
+## 诚实边界说明
+
+- 全部 28,800 组结果均运行于结构化离线合成轨迹与显式标注语料之上，用于可控策略对比，不等同于线上实时大语言模型（Large Language Model，LLM）生成评测。
+- 正如报告顶部醒目标注（*Decision confidence: medium · high numerical confidence within the benchmark*），离线基准表现可作为真机验证的强候选依据，不构成对所有生产模型家族的普适承诺。

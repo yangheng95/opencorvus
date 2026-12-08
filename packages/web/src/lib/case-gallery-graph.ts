@@ -37,6 +37,41 @@ export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): strin
   if (id === "tank") return executionGraph(locale, "gallery-tank")
   const zh = locale === "zh-cn"
 
+  if (id === "compaction") {
+    return renderLinearGraph({
+      id: "compaction-graph",
+      zh,
+      height: 360,
+      title: zh ? "5 小时多专家科研与 v1→v2 终态重开协作图" : "5-hour multi-expert research and v1-to-v2 terminal reopen graph",
+      desc: zh
+        ? "Planner 制定章程后交由 Analyst 完成 25,200 组 v1 实验，Fact-Checker 独立复核并由 Writer 产出报告与视觉验收，期间触发一轮真实打回修复收敛至 v1 终态；随后向终态 Mission 追加 v2 需求并完整保留 82 份 v1 文件，增补 3,600 组混合策略与 150 轮失效剖析，经 Fact-Checker 零误差复核及二次复图封版。"
+        : "Planner authors the charter, Analyst runs 25,200 v1 outcomes, Fact-Checker independently verifies numbers, Writer publishes the HTML report with real browser visual checks, and an orchestrator-triggered repair closes v1; reopening the terminal Mission preserves all 82 v1 files, adds 3,600 hybrid outcomes and a 150-turn failure taxonomy, passes zero-error fact-checking, and seals v2 after fresh visual review.",
+      nodes: [
+        { id: "planner", x: 26, y: 52, label: zh ? "Planner 章程 ×2" : "Planner charter ×2" },
+        { id: "analyst1", x: 280, y: 52, label: zh ? "Analyst 25,200 实验" : "Analyst 25.2K runs", highlight: true },
+        { id: "fc1", x: 534, y: 52, label: zh ? "Fact-Checker 复核 ×3" : "Fact-Checker ×3" },
+        { id: "writer1", x: 788, y: 52, label: zh ? "Writer HTML + 视觉修" : "Writer HTML & fixes" },
+        { id: "v1seal", x: 1044, y: 52, label: zh ? "v1 终态封版 (75产物)" : "v1 Completed (75)" },
+        { id: "reopen", x: 26, y: 224, label: zh ? "v2 终态重开 (留v1)" : "v2 Terminal Reopen", highlight: true },
+        { id: "analyst2", x: 280, y: 224, label: zh ? "Hybrid +3,600 评测" : "Hybrid +3,600 runs" },
+        { id: "fc2", x: 534, y: 224, label: zh ? "零误差核验 (9e-13)" : "0-error check (9e-13)" },
+        { id: "writer2", x: 788, y: 224, label: zh ? "12 SVG + 962KB 报告" : "12 SVGs + 962KB HTML" },
+        { id: "v2seal", x: 1044, y: 224, label: zh ? "v2 复图封版 (140产物)" : "v2 Completed (140)", highlight: true },
+      ],
+      paths: [
+        ["planner", "analyst1", "M232 91 H280"],
+        ["analyst1", "fc1", "M486 91 H534"],
+        ["fc1", "writer1", "M740 91 H788"],
+        ["writer1", "v1seal", "M994 91 H1044"],
+        ["v1seal", "reopen", "M1147 130 V168 H129 V224"],
+        ["reopen", "analyst2", "M232 263 H280"],
+        ["analyst2", "fc2", "M486 263 H534"],
+        ["fc2", "writer2", "M740 263 H788"],
+        ["writer2", "v2seal", "M994 263 H1044"],
+      ],
+    })
+  }
+
   if (id === "pulse") {
     return renderLinearGraph({
       id: "pulse-graph",

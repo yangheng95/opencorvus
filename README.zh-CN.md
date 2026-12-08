@@ -47,7 +47,7 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 - **结果可核对**：工具调用、交互图表、交付卡片与代码差异全部留在工作记录中。
 
 <p align="center">
-  <img src="packages/web/public/media/showcase/case-webapp-workbench-dark-zh.png" alt="OpenCorvus 最新极简暗色桌面工作台中文界面与右侧审阅面板" width="960" />
+  <img src="packages/web/public/media/showcase/case-long-horizon-mission-dark-zh.png" alt="OpenCorvus 最新极简暗色工作台展示 5 小时多专家 Research Studio 长程 Mission 与 150 项交付物" width="960" />
 </p>
 
 ## 任务案例
@@ -56,13 +56,14 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 
 | 案例 | 模式与模型 | 可核验结果与证据 |
 | --- | --- | --- |
+| **5 小时多专家上下文压缩实证研究（v1 → v2 终态重开）** | `Research Studio` 长程 Mission · **GPT-6.1 Sol** | 连续运行 **5 小时 08 分**（`planner`、`analyst`、`fact-checker`、`writer`、`orchestrator` · 29 次专家接力 · 140 项引擎产物 · 150 项交付物）：完成 **28,800 组五种子评测**、独立 Fact-Checker 零数值误差核验（CI 最大偏差 `9.09e-13`）、真实打回修复、`v1 → v2` 终态重开（82 份 v1 文件零篡改）并交付 **962.6 KB** 独立交互式 HTML 研究报告与 12 张自研 SVG 图表。[查看完整 5 小时证据](https://opencorvus.com/zh-cn/cases/long-horizon-research/) |
 | **Pulse Studio 网页应用与浏览器自检** | `Code · Chat` · **GPT-6.1 Sol** | 从零生成 4 份零外部依赖文件（`index.html`、`styles.css`、`app.js`、`server.mjs`），自主通过内置浏览器完成 12 组筛选与双端实测并修复移动端溢出，右侧审阅面板保留全部差异。[查看交付与实拍](https://opencorvus.com/zh-cn/cases/webapp-browser-preview/) |
 | **多区域 Q4 营收对账与交互看板** | `Work · Chat` · **GPT-6.1 Sol** | 按书面口径交叉审计 4 份区域账单 CSV（13 条原始记录），独立验证 `$402,350.00` 净营收零误差并发布交互式图表产物，原始数据全程只读。[查看对账与证据](https://opencorvus.com/zh-cn/cases/revenue-audit/) |
 | **复式账本缺陷修复与独立审阅** | `Code · Mission`（`base` 专家团）· **GPT-6.1 Sol** | 修复负数分摊与幂等冲正两处缺陷（`+68 / −6` 行），回归测试扩充至 `9/9` 通过（`2,075` 次断言），独立验证角色覆盖 `14,014` 组边界用例。[查看差异与审阅](https://opencorvus.com/zh-cn/cases/mission-code-review/) |
 | **CUDA 训练、实时网页与论文** | 长程组合 Mission · **GPT-5.6 Sol** | 多专家团接力完成 CUDA 实验、架构与实验图表、ACL 格式论文及公开可核查仓库。[查看公开产物](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **坦克大战网页游戏** | 多轮回流 Mission · **DeepSeek V4 Flash** | 19 项验收要求、35 关来源数据与两轮修正（计分修复与数据替换）。[查看案例证据](https://opencorvus.com/zh-cn/cases/tank-battle/) |
 
-![OpenCorvus 从零构建并在本地实际运行的 Pulse Studio 监控界面](packages/web/public/media/showcase/case-webapp-live-preview.png)
+![OpenCorvus Research Studio 生成并经独立核验的 150 轮失效模式 95% 置信区间三面板森林图](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 
 > 每则案例均记录特定模型、输入与工作区下的真实运行事实，而非对未知需求的普适承诺；点击各证据页可查看完整工具统计、差异与诚实边界。
 

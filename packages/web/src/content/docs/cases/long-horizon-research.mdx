@@ -1,0 +1,59 @@
+---
+title: "Flagship Case: 5-hour multi-expert compaction study (v1 → v2 reopen)"
+description: "A live 5-hour Research Studio Mission on GPT-6.1 Sol across 28,800 evaluated outcomes, 4 specialist roles, 140 cryptographic engine artifacts, real self-correction, and terminal v1→v2 reopen."
+---
+
+Unlike single-turn coding demos, this flagship case exercises every long-horizon guarantee OpenCorvus was built for: **multi-expert role handoffs**, **reproducible large-scale empirical experimentation**, **independent numerical fact-checking**, **real visual browser inspection**, **orchestrator-triggered repair loops**, **live context compaction survival**, and **reopening a completed Mission (`v1 → v2`)** while keeping earlier artifacts intact.
+
+![OpenCorvus minimalist Obsidian dark workbench showing the completed 5-hour Research Studio Mission, 91 file change records, and Right Dock Deliverables (150)](/media/showcase/case-long-horizon-mission-dark-en.png)
+
+## Why this case needs a long-horizon harness
+
+Starting from a 240-trajectory corpus (`18,400` turns across `short` 20-turn, `medium` 60-turn, and `long` 150-turn regimes) and a written methodology specification, OpenCorvus ran its built-in **`research-studio`** Expert Squad on `openai/gpt-6.1-sol` for **5 hours and 8 minutes** across two operator-driven stages:
+
+| Metric | Recorded run evidence |
+| --- | --- |
+| Squad & model | Built-in `research-studio` (`planner`, `analyst`, `fact-checker`, `writer`, `orchestrator`) · `openai/gpt-6.1-sol` |
+| Total wall-clock runtime | `5h 08m` (`14:33` → `19:41`, `2026-12-08`) |
+| Multi-expert execution | **29 execution occurrences** across 4 bound specialist sessions + orchestrator (`planner ×2`, `analyst ×3`, `fact-checker ×4`, `writer ×4`) |
+| Engine provenance | **140 typed engine artifacts**, **150 downloadable deliverables**, **91 file change records** |
+| Evaluated outcomes | **28,800** total (`25,200` v1 outcomes across 7 policies + `3,600` additive v2 outcomes across 5 random seeds) |
+| Fact-checker precision | **Zero numerical discrepancies** across 3,600 v2 replays, 144 means, 474 bootstrap 95% CIs, 216 Holm-Bonferroni Wilcoxon tests, 872 claim mappings (`max CI error = 9.09e-13`, `raw-p error = 0`) |
+| Final report artifacts | **962.6 KB** zero-dependency standalone `report.html`, **109.8 KB** `report.md`, and **12 bespoke desktop + narrow-screen SVG figures** |
+
+## Stage 1 (v1): 25,200 outcomes, repair loop & first terminal seal
+
+1. **`research-studio-planner` (×2)**: Authored and refined `charter.md` and `audit.md` without modifying immutable corpus inputs.
+2. **`research-studio-analyst` (v1)**: Implemented 5 strategies (`sliding-window`, `head-tail`, `salience-extractive`, `hierarchical-summary`, `artifact-pointer`) plus 2 ablations (`artifact-pointer-no-ledger`, `artifact-pointer-no-pin`), executing `7 × 240 × 3 × 5 = 25,200` evaluations with paired bootstrap 95% CIs (`B = 2,000`) and Holm-Bonferroni corrected Wilcoxon signed-rank tests.
+3. **Real empirical crossover discovered**: `artifact-pointer` led on tight budgets (`2,000` tokens) in the 150-turn long regime, while `salience-extractive` overtook it at generous budgets (`4,000` / `8,000` tokens) because `artifact-pointer` left un-indexed conversational nuance unprotected.
+4. **Orchestrator-triggered repair loop & live compaction**: During first-pass visual review, `research-studio-writer` survived a real live context compaction event, caught narrow-screen chart horizontal scrolling and long evidence IDs, and fixed them. The `orchestrator` then spotted missing Pareto classifications during independent review, routed work back to `analyst` → `fact-checker` → `writer`, captured fresh desktop/tablet/mobile renders, and sealed **Epoch 1 (`completed`, 75 engine artifacts, 437.1 KB HTML)**.
+
+## Stage 2 (v2): Terminal Mission reopen, additive hybrid strategy & honest integrity gate
+
+After v1 reached `completed`, we sent a follow-up request directly to the terminal Task (`POST /task/:id/message`) asking the squad to preserve all **82 v1 files byte-for-byte unchanged**, add a 6th strategy (`hybrid-salience-pointer`, combining typed pointers + override ledger + turn-0 pin with salience-ranked packing of remaining budget), add a **150-turn failure-mode taxonomy**, re-verify via `research-studio-fact-checker`, and append a **`v1 → v2 Revision Log`**.
+
+OpenCorvus immediately reopened the terminal Mission (`completed → active`) while resuming the exact bound specialist sessions:
+
+![Standalone 962.6 KB HTML v2 research report hero showing decision confidence callout, executive answer, and v1-to-v2 revision log](/media/showcase/case-long-horizon-report-hero.png)
+
+### Key v2 empirical results (independently fact-checked)
+
+- **Frontier shift across all four panels**: On the `long (150-turn)` regime, `hybrid-salience-pointer` reached **`0.942875`** composite at `2,000` modeled tokens (95% CI `[0.9313, 0.9531]`) and **`1.000000`** at `4,000` and `8,000` tokens (CI `[1, 1]`), outperforming both `artifact-pointer` (`0.7623` equal-weight 2K/4K mean) and `salience-extractive` (`0.7236`), with all paired comparisons rejecting after global `H216` Holm-Bonferroni correction.
+
+![Four-panel Pareto frontier plot generated by OpenCorvus across Overall, Short, Medium, and Long regimes for all eight policies](/media/showcase/case-long-horizon-report-charts.png)
+
+- **150-turn failure-mode taxonomy**: Across all 400 raw `long-2000` seed outcomes, `hybrid-salience-pointer` drove stale-override errors to **`0`** (`0.0` per trajectory, vs `0.6–1.3` for `SE` and `HS`), reduced dropped numeric constraints to `0.435` per trajectory (`174` raw) and broken prerequisites to `0.4475` (`179` raw), and drove all three failure counters to **`0`** at `4,000` and `8,000` tokens.
+
+![Three-panel 150-turn failure-mode 95% trajectory-bootstrap CI forest plot comparing six strategies across stale overrides, dropped numeric facts, and broken prerequisites](/media/showcase/case-long-horizon-report-failures.png)
+
+## Real interruption & honest visual-gate refusal
+
+This run also surfaced two authentic long-horizon operational events worth highlighting:
+
+1. **Context-overflow interruption (`Epoch 2`)**: Near the end of v2 after more than four hours and 130+ artifacts, the orchestrator hit a provider context overflow during repeated preview-recovery captures and transitioned cleanly to `failed (interrupted)` instead of fabricating a completion.
+2. **Honest refusal without a screenshot (`Epoch 3` → `Epoch 4`)**: When resumed while the local preview port (`64714`) was no longer listening, the orchestrator explicitly refused to mark the visual check passed (*"No screenshot was produced, so I cannot honestly mark the final visual check as passed"*). Once the static preview server was restored on port `64714`, it captured a fresh desktop render, verified the v2 charts and revision log, and sealed **Epoch 4 (`completed`, 140 engine artifacts)**.
+
+## Honest boundaries
+
+- All 28,800 outcomes evaluate deterministic/stochastic compaction policies over a synthetic offline corpus with explicit salience and fact tags, not live LLM token generation.
+- As the report itself prominently discloses (*"Decision confidence: medium · high numerical confidence within the benchmark"*), offline benchmark superiority is a strong candidate signal for live validation, not proof of universal superiority across production models.

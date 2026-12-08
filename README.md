@@ -47,7 +47,7 @@ OpenCorvus is an open-source harness for long, complex agent tasks. It brings mo
 - **Check the result:** tool calls, artifacts, interactive charts and review diffs stay in the work record.
 
 <p align="center">
-  <img src="packages/web/public/media/showcase/case-webapp-workbench-dark-en.png" alt="OpenCorvus minimalist desktop workbench with live Right Dock Review diff" width="960" />
+  <img src="packages/web/public/media/showcase/case-long-horizon-mission-dark-en.png" alt="OpenCorvus minimalist desktop workbench showing a completed 5-hour multi-expert Research Studio Mission with 150 deliverables and 91 file changes" width="960" />
 </p>
 
 ## Task gallery
@@ -56,13 +56,14 @@ OpenCorvus is an open-source harness for long, complex agent tasks. It brings mo
 
 | Case | Mode & Model | Verified outcome & evidence |
 | --- | --- | --- |
+| **5-Hour Context Compaction Study (v1 → v2 Reopen)** | `Research Studio` Mission · **GPT-6.1 Sol** | **5h 08m** continuous multi-expert run (`planner`, `analyst`, `fact-checker`, `writer`, `orchestrator` · 29 occurrences · 140 artifacts · 150 deliverables): **28,800 evaluated outcomes** across 5 seeds, zero-error independent fact-check (`max CI error 9.09e-13`), real repair loop, terminal `v1 → v2` reopen preserving all 82 v1 files, and a **962.6 KB** standalone HTML report with 12 bespoke SVG figures. [Inspect full 5-hour evidence](https://opencorvus.com/cases/long-horizon-research/) |
 | **Pulse Studio Web App** | `Code · Chat` · **GPT-6.1 Sol** | Built 4 zero-dependency files (`index.html`, `styles.css`, `app.js`, `server.mjs`), verified 12 filter states and desktop/mobile rendering via built-in browser tools, repaired a mobile overflow, and left reviewable diffs. [Inspect delivery & screenshots](https://opencorvus.com/cases/webapp-browser-preview/) |
 | **Q4 Revenue Audit & Interactive Chart** | `Work · Chat` · **GPT-6.1 Sol** | Audited 4 regional CSVs (`13` raw records) against written rules, cross-checked `$402,350.00` net revenue independently with zero discrepancy, and published an interactive chart artifact while keeping sources read-only. [Inspect audit & evidence](https://opencorvus.com/cases/revenue-audit/) |
 | **Ledger Bug Fix & Independent Review** | `Code · Mission` (`base` squad) · **GPT-6.1 Sol** | Fixed negative cent allocation and idempotent reversal defects (`+68 / −6` lines), expanded tests to `9/9` passing (`2,075` assertions), and ran independent review across `14,014` edge cases. [Inspect diff & review](https://opencorvus.com/cases/mission-code-review/) |
 | **CUDA Training, Live Site & Paper** | Long-horizon Mission · **GPT-5.6 Sol** | Multi-squad research engineering run with CUDA experiments, figures, ACL-style paper and public repository. [Inspect public artifacts](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **Browser Tank-Battle Game** | Multi-round Mission · **DeepSeek V4 Flash** | 19 acceptance requirements, source data for 35 stages, and two repair rounds (scoring and data replacement). [Read the evidence](https://opencorvus.com/cases/tank-battle/) |
 
-![Pulse Studio live web app built from scratch by OpenCorvus](packages/web/public/media/showcase/case-webapp-live-preview.png)
+![Three-panel 150-turn failure-mode 95% bootstrap CI figure generated and independently verified by OpenCorvus Research Studio](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 
 > Each case records a specific run, model, and workspace snapshot rather than a guarantee on unseen prompts. See the linked evidence pages for exact tool counts, diffs, and honest limits.
 

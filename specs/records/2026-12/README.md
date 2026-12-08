@@ -423,3 +423,5 @@
 - [同名库存附件输入到比较交付](2026-12-08-stock-upload-comparison.md)
 
 - [同名附件预览编号：Browser Use 复验证据](../../artifacts/2026-12-08-stock-upload-comparison.zip)
+
+- [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](2026-12-08-long-horizon-research-mission-case.md)
