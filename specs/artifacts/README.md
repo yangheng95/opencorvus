@@ -2758,3 +2758,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [同名 PDF 上传与真实模型读取证据](2026-12-08-same-name-pdf-review.zip)
 
 - [同名项目中的任务草稿创建与编辑证据](2026-12-08-mission-draft-project-review.zip)
+
+- [项目记忆笔记与只读操作权限证据](2026-12-08-memory-note-refresh-review.zip)

@@ -429,3 +429,5 @@
 - [同名 PDF 上传、跨页读取与原件交付](2026-12-08-same-name-pdf-review.md)
 
 - [同名项目中的任务草稿创建与编辑](2026-12-08-mission-draft-project-review.md)
+
+- [项目记忆笔记与只读操作权限](2026-12-08-memory-note-refresh-review.md)

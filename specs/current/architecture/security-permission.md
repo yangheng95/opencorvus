@@ -10,6 +10,14 @@
 6. Host-native non-effectful stage Tools use the explicit `internal` provider kind. They still cross the shared persisted Tool invocation wrapper and receive exact project/Session/Message/call/part/Tool authority, but `PermissionAuthority` returns no permission descriptor and therefore never turns an internal collector/read operation into an operator authorization request. Effectful materialized stage Tools retain their projected provider binding and ordinary permission classification.
 7. Core Task scheduler factories retain an immutable native Task/Session/Tool origin through exact materialization. Global Core Tools use the canonical built-in effect classification; private `read_task_message` and `read_context` readers use `internal`. Session invocation validates that origin against the current runtime owner before permission authorization. Package and MCP Tools keep their own provider origin even when their names match a Core reader. Native provenance does not bypass Task lineage, exact capability authority, or mutation approval, and is rebuilt from the same Core factory on recovery rather than rewriting recorded permission requests.
 
+The built-in `memory` Tool classifies its declared action: `session_read`,
+`project_read` (including scoped recovery evidence), `search`, `get` and `list`
+are ordinary observations of the current Session or Project. `write` and
+`project_organize` retain local-write authorization; `delete` is destructive.
+This distinction uses the built-in provider identity and leaves external Tools
+named `memory` under their own provider authorization. Existing recorded requests
+retain their original scope and the normal changed-classification recovery rule.
+
 ## Exact scope and decisions
 
 The invocation descriptor binds provider kind and identity, provider/config digest, Tool identity, effect class, redacted normalized arguments, an exact argument hash, and a scope-schema version. Any material change produces a new fingerprint and therefore a new request.

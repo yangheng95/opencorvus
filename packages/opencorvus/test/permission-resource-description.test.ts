@@ -9,7 +9,7 @@ afterEach(resetMemoryDatabase)
 test.each([
   { toolName: "artifact_snapshot", args: { files: [{ path: "docs/goal.md", media_type: "text/markdown" }] } },
   { toolName: "artifact_snapshot", args: { source_commit: "a".repeat(40), files: [{ path: "docs/result.md" }] } },
-  { toolName: "memory", args: { action: "update", content: "Remember the actual result" } },
+  { toolName: "memory", args: { action: "write", title: "Actual result", content: "Remember the actual result" } },
   { toolName: "work_artifact_validate", args: { artifact_id: "artifact_actual" } },
 ])("describes the complete structured local operation: %j", async ({ toolName, args }) => {
   await using project = await memoryProject()
