@@ -23,7 +23,7 @@ export function FilePreviewArtifact(props: {
         <Match when={props.payload.kind === "text"}>
           <ResourceTextPreview
             read={textRead}
-            embeddedTable
+            embedded
             filename={props.payload.source.filename ?? "artifact.txt"}
             label={props.payload.title}
           />

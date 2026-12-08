@@ -9,6 +9,7 @@
   "startup.view_log": "View log",
   "file.source_view": "Source",
   "file.table_view": "Table",
+  "file.tree_view": "Tree",
   "file.preview_view_named": "View of {{name}}",
   "artifact.file.outline": "Contents",
   "artifact.file.outline_named": "Document contents of {{name}}",

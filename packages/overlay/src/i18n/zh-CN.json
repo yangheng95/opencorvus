@@ -9,6 +9,7 @@
   "startup.view_log": "查看日志",
   "file.source_view": "原文",
   "file.table_view": "表格",
+  "file.tree_view": "树状",
   "file.preview_view_named": "{{name}}的阅读视图",
   "artifact.file.outline": "目录",
   "artifact.file.outline_named": "{{name}}的文档目录",

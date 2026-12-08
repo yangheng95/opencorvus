@@ -5754,3 +5754,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [授权记录计数与断线体验复核](records/2026-12/2026-12-08-permission-operation-retry.md)
 
 - [授权记录断线状态说明](records/2026-12/2026-12-08-permission-records-disconnected.md)
+
+- [报名文件交付、预览与下载往返](records/2026-12/2026-12-08-file-delivery-roundtrip.md)

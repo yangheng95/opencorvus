@@ -1,5 +1,6 @@
-import { Show, Suspense, createEffect, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
+import { ErrorBoundary, Match, Show, Suspense, Switch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import {
   assertApiAuthorityCurrent,
   captureApiAuthority,
@@ -9,6 +10,7 @@ import {
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
+import { jsonArtifactTree } from "../services/json-artifact"
 import { artifactCodeReadingPosition, setArtifactCodeReadingPosition } from "../store/conversation-ui"
 import { CodeEditor, type CodeEditorNavigation } from "./ui/CodeEditor"
 import { Feedback } from "./ui/Feedback"
@@ -19,6 +21,9 @@ import { SegmentedControl } from "./ui/SegmentedControl"
 
 const TableArtifact = lazy(async () => ({
   default: (await import("./interactive-artifact/TableArtifact")).TableArtifact,
+}))
+const TreeArtifact = lazy(async () => ({
+  default: (await import("./interactive-artifact/TreeArtifact")).TreeArtifact,
 }))
 
 type TextSource = { mime: string } & (
@@ -97,9 +102,9 @@ export function ResourceTextDownload(props: { read: TextRead; filename: string; 
   )
 }
 
-export function ResourceTextPreview(props: { read: TextRead; filename: string; label: string; embeddedTable?: boolean }) {
+export function ResourceTextPreview(props: { read: TextRead; filename: string; label: string; embedded?: boolean }) {
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
-  const [view, setView] = createSignal<"source" | "table">("source")
+  const [view, setView] = createSignal<"source" | "table" | "tree">("source")
   createEffect(() => {
     props.read.content()?.href
     setView("source")
@@ -123,6 +128,10 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
       : undefined
   })
   const compareCells = createMemo(() => delimitedCellComparator(localeTag()))
+  const jsonSource = () => {
+    const mime = props.read.mime()
+    return Boolean(mime) && baseMediaType(mime!) === "application/json"
+  }
   return (
     <Show
       when={!props.read.error() && !decodingError()}
@@ -164,8 +173,9 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
       >
         {(content) => {
           const owner = { id: JSON.stringify(["resource-text-code", content.readingKey]), authority: captureApiAuthority() }
+          const originalExport = () => [{ filename: props.filename, mime: props.read.mime()!, url: content.href }]
           return <>
-            <Show when={table()}>
+            <Show when={table() || jsonSource()}>
               <SegmentedControl
                 size="sm"
                 value={view()}
@@ -173,13 +183,13 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                 ariaLabel={t("file.preview_view_named", { name: props.label })}
                 options={[
                   { value: "source", label: t("file.source_view") },
-                  { value: "table", label: t("file.table_view") },
+                  jsonSource()
+                    ? { value: "tree", label: t("file.tree_view") }
+                    : { value: "table", label: t("file.table_view") },
                 ]}
               />
             </Show>
-            <Show
-              keyed
-              when={view() === "table" && table()}
+            <Switch
               fallback={
                 <>
                   <div class="resource-text-preview__toolbar">
@@ -231,18 +241,34 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                 </>
               }
             >
-              {(payload) => (
+              <Match when={view() === "table" && table()}>{(payload) => (
                 <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
                   <TableArtifact
-                    payload={payload}
-                    embedded={props.embeddedTable}
+                    payload={payload()}
+                    embedded={props.embedded}
                     compareCells={compareCells()}
                     stateKey={JSON.stringify(["resource-text-table", content.readingKey])}
-                    exportFiles={() => [{ filename: props.filename, mime: props.read.mime()!, url: content.href }]}
+                    exportFiles={originalExport}
                   />
                 </Suspense>
-              )}
-            </Show>
+              )}</Match>
+              <Match when={view() === "tree" && jsonSource()}>
+                <ErrorBoundary fallback={(error) => (
+                  <Feedback tone="error" title={t("chat.artifacts.render_failed")} details={formatErrorDetails(error)}>
+                    {t("chat.artifacts.render_failed_hint")}
+                  </Feedback>
+                )}>
+                  <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
+                    <TreeArtifact
+                      payload={jsonArtifactTree(props.label, content.value)}
+                      embedded={props.embedded}
+                      stateKey={JSON.stringify(["resource-text-tree", content.readingKey])}
+                      exportFiles={originalExport}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
+              </Match>
+            </Switch>
           </>
         }}
       </Show>

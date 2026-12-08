@@ -4593,6 +4593,14 @@ commas and incomplete values report SyntaxError with the parser diagnostic and
 the original UTF-16 position. Authored keys and string values, including literal
 U+FEFF, retain their values. This format projection does not change the accepted source
 text, byte identity or original copy/download, and does not affect JSON Lines.
+The shared read-only attachment, file-preview and ZIP-member text reader also
+offers Source and Tree views for an explicit application/json media essence.
+Source remains the initial view; Tree uses this same source-span parser and
+searchable tree renderer. Its local format-error boundary keeps the view switch,
+original Source and raw download available. Tree search and branch state use
+the accepted resource reading identity; returning to Source restores the
+existing editor reading position. Inline file previews embed the tree body in
+their existing artifact frame, with one original-file copy/download authority.
 The shared artifact download Blob encodes its given text exactly; MIME type does
 not add a BOM or any other content. An explicitly authored signature remains part
 of the source, including for generated CSV exports.

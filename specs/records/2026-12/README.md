@@ -408,3 +408,5 @@
 - [授权记录计数与断线体验复核](2026-12-08-permission-operation-retry.md)
 
 - [授权记录断线状态说明](2026-12-08-permission-records-disconnected.md)
+
+- [报名文件交付、预览与下载往返](2026-12-08-file-delivery-roundtrip.md)

@@ -158,7 +158,7 @@ function TreeBranch(props: {
   )
 }
 
-export function TreeArtifact(props: { payload: TreePayload; stateKey: string; exportFiles?: () => ArtifactExport[] }) {
+export function TreeArtifact(props: { payload: TreePayload; stateKey: string; exportFiles?: () => ArtifactExport[]; embedded?: boolean }) {
   const keyboardHintID = createUniqueId()
   const nodeFocus = new Map<string, () => void>()
   const registerNode = (nodeID: string, focus: (() => void) | undefined) => {
@@ -234,8 +234,8 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
     })
   }
 
-  return (
-    <ArtifactFrame payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Tree">
+  const body = (
+    <>
       <div>
         <div class="msg-artifact-tree__toolbar">
           <SearchField
@@ -270,6 +270,15 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
           </For>
         </ul>
       </div>
-    </ArtifactFrame>
+    </>
+  )
+  return (
+    <Show when={props.embedded} fallback={
+      <ArtifactFrame payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Tree">
+        {body}
+      </ArtifactFrame>
+    }>
+      {body}
+    </Show>
   )
 }
