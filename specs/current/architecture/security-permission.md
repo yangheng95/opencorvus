@@ -18,6 +18,13 @@ This distinction uses the built-in provider identity and leaves external Tools
 named `memory` under their own provider authorization. Existing recorded requests
 retain their original scope and the normal changed-classification recovery rule.
 
+The same built-in action classification treats `schedule.list`,
+`schedule.history` and `schedule.list_event` as control-plane observations.
+The public Automation list and Fire history retain their service-level scope;
+the Event list retains the exact current Project scope. Definition changes and
+execution retain their existing effect authorization, including destructive Event
+cancellation. External Tools named `schedule` retain their own provider authority.
+
 ## Exact scope and decisions
 
 The invocation descriptor binds provider kind and identity, provider/config digest, Tool identity, effect class, redacted normalized arguments, an exact argument hash, and a scope-schema version. Any material change produces a new fingerprint and therefore a new request.

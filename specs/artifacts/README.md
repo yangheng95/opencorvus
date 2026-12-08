@@ -2760,3 +2760,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [同名项目中的任务草稿创建与编辑证据](2026-12-08-mission-draft-project-review.zip)
 
 - [项目记忆笔记与只读操作权限证据](2026-12-08-memory-note-refresh-review.zip)
+
+- [定时查询权限与真实页面证据](2026-12-08-schedule-query-permission-review.zip)

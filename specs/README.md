@@ -5777,3 +5777,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [同名项目中的任务草稿创建与编辑](records/2026-12/2026-12-08-mission-draft-project-review.md)
 
 - [项目记忆笔记与只读操作权限](records/2026-12/2026-12-08-memory-note-refresh-review.md)
+
+- [定时能力查询的权限与事实读取](records/2026-12/2026-12-08-schedule-query-permission-review.md)

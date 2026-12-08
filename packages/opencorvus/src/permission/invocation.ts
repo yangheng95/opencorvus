@@ -48,8 +48,9 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "request_orchestrator_decision",
 ])
 
-const OBSERVATION_ONLY_MEMORY_ACTIONS = new Set<unknown>([
-  "session_read", "project_read", "search", "get", "list",
+const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
+  ["memory", new Set(["session_read", "project_read", "search", "get", "list"])],
+  ["schedule", new Set(["list", "history", "list_event"])],
 ])
 
 const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
@@ -343,7 +344,7 @@ export async function permissionDescriptor(input: {
       : providerEffect(input.providerKind)
   if (input.providerKind === "builtin" && input.args && typeof input.args === "object" && !Array.isArray(input.args)) {
     const action = (input.args as Record<string, unknown>).action
-    if (input.toolName === "memory" && OBSERVATION_ONLY_MEMORY_ACTIONS.has(action)) return undefined
+    if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(input.toolName)?.has(action)) return undefined
     if (
       (input.toolName === "memory" && action === "delete") ||
       (input.toolName === "schedule" && action === "cancel_event")
