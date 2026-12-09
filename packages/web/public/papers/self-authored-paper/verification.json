@@ -1,0 +1,246 @@
+{
+  "tool_versions": {
+    "pdflatex": "pdfTeX 3.141592653-2.6-1.40.27 (TeX Live 2025)",
+    "bibtex": "BibTeX 0.99d (TeX Live 2025)"
+  },
+  "commands": [
+    [
+      "pdflatex",
+      "-halt-on-error",
+      "-interaction=nonstopmode",
+      "opencorvus-systems-paper.tex"
+    ],
+    [
+      "bibtex",
+      "opencorvus-systems-paper"
+    ],
+    [
+      "pdflatex",
+      "-halt-on-error",
+      "-interaction=nonstopmode",
+      "opencorvus-systems-paper.tex"
+    ],
+    [
+      "pdflatex",
+      "-halt-on-error",
+      "-interaction=nonstopmode",
+      "opencorvus-systems-paper.tex"
+    ]
+  ],
+  "warnings": [],
+  "references_start": 21,
+  "main_text_pages": 20,
+  "pages": [
+    {
+      "page": 1,
+      "text_words": 632,
+      "column_local_words": [
+        253,
+        366
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "OpenCorvus: Durable Execution and Evidence Lineage for Multi-Agent Work OpenCorvus Research Studio Camera-Ready v2 \u00b7 OpenCorvus"
+    },
+    {
+      "page": 2,
+      "text_words": 836,
+      "column_local_words": [
+        402,
+        433
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "1.2 Research questions and contribu- tions RQ1 asks whether the documented control plane sepa- rates repeat"
+    },
+    {
+      "page": 3,
+      "text_words": 856,
+      "column_local_words": [
+        437,
+        418
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "Conversely, the reopen contract is no substitute for an effect-level proof of transactional behavior. It concerns"
+    },
+    {
+      "page": 4,
+      "text_words": 553,
+      "column_local_words": [
+        217,
+        213
+      ],
+      "vector_paths": 6,
+      "opening_excerpt": "Table 1. Published analogues are not feature-equivalence claims. Dimension OpenCorvus (Tier A) SWE-agent AutoGen STORM Beldi"
+    },
+    {
+      "page": 5,
+      "text_words": 876,
+      "column_local_words": [
+        401,
+        474
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "report. Recovery needs its own authority rather than deriving success from the last emitted chunk. C02"
+    },
+    {
+      "page": 6,
+      "text_words": 573,
+      "column_local_words": [
+        208,
+        253
+      ],
+      "vector_paths": 9,
+      "opening_excerpt": "Durable facts outlive the execution path Tier A \u00b7 Conceptual groups, not routes; counts are declarations"
+    },
+    {
+      "page": 7,
+      "text_words": 572,
+      "column_local_words": [
+        205,
+        237
+      ],
+      "vector_paths": 26,
+      "opening_excerpt": "Core code and surface counts answer different questions Tier A \u00b7 Top subsystem census (lines of"
+    },
+    {
+      "page": 8,
+      "text_words": 783,
+      "column_local_words": [
+        380,
+        402
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "evidence, and a previously completed Task may still need an explicitly authorized repair. An independent check"
+    },
+    {
+      "page": 9,
+      "text_words": 658,
+      "column_local_words": [
+        253,
+        229
+      ],
+      "vector_paths": 12,
+      "opening_excerpt": "A new occurrence does not erase the old one Tier A \u00b7 Task control; amber routes"
+    },
+    {
+      "page": 10,
+      "text_words": 738,
+      "column_local_words": [
+        404,
+        333
+      ],
+      "vector_paths": 3,
+      "opening_excerpt": "comes from testing a named output and reporting the discrepancy rather than silently altering it. C03"
+    },
+    {
+      "page": 11,
+      "text_words": 555,
+      "column_local_words": [
+        236,
+        174
+      ],
+      "vector_paths": 6,
+      "opening_excerpt": "Table 2b. Package census; LOC classes are source and tests. Package Version Source files Source LOC"
+    },
+    {
+      "page": 12,
+      "text_words": 857,
+      "column_local_words": [
+        429,
+        427
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "7.2 Tier B: Frozen automation strict pass The outcome can be used as a frozen descriptive"
+    },
+    {
+      "page": 13,
+      "text_words": 771,
+      "column_local_words": [
+        350,
+        350
+      ],
+      "vector_paths": 3,
+      "opening_excerpt": "Table 3. Reported strict-pass rates; held-out values are scale references only. Sample Run or model Reported"
+    },
+    {
+      "page": 14,
+      "text_words": 874,
+      "column_local_words": [
+        440,
+        433
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "ters track stale selection, lost numeric facts and broken prerequisite representation. A policy can avoid stale"
+    },
+    {
+      "page": 15,
+      "text_words": 509,
+      "column_local_words": [
+        78,
+        106
+      ],
+      "vector_paths": 199,
+      "opening_excerpt": "Hybrid has the highest of four long point means Tier C \u00b7 Conditional export reconciliation, not"
+    },
+    {
+      "page": 16,
+      "text_words": 561,
+      "column_local_words": [
+        170,
+        149
+      ],
+      "vector_paths": 6,
+      "opening_excerpt": "Table 4a. Long composite means; bounds are reported marginal 95% CIs. Policy Budget (tokens) Mean CI"
+    },
+    {
+      "page": 17,
+      "text_words": 431,
+      "column_local_words": [
+        42,
+        33
+      ],
+      "vector_paths": 9,
+      "opening_excerpt": "Table 4b. Long taxonomy cell means and reported marginal 95% CI (events per trajectory). (continued) Budget"
+    },
+    {
+      "page": 18,
+      "text_words": 587,
+      "column_local_words": [
+        186,
+        197
+      ],
+      "vector_paths": 7,
+      "opening_excerpt": "Reported rates and case traces are separate evidence Tier B \u00b7 Reported strict-pass rates; Tier D"
+    },
+    {
+      "page": 19,
+      "text_words": 844,
+      "column_local_words": [
+        387,
+        456
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "external services, installed packages, or credentials. C03 C11 C12 C14 C16 C8966 Permission and capability projection"
+    },
+    {
+      "page": 20,
+      "text_words": 141,
+      "column_local_words": [
+        140,
+        0
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "strict-pass rate, the replay favors the hybrid on available long composite means, and the selected live"
+    },
+    {
+      "page": 21,
+      "text_words": 305,
+      "column_local_words": [
+        259,
+        45
+      ],
+      "vector_paths": 0,
+      "opening_excerpt": "References [1] John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan, and"
+    }
+  ],
+  "proof_scope": "Page extraction from the clean final PDF; column-local counts exclude blocks spanning the midline. Counts include labels and tables."
+}

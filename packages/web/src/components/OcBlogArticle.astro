@@ -24,10 +24,15 @@ const {
   heroCaption,
   caseHref,
   caseLabel,
+  paperHtmlHref,
+  paperPdfHref,
+  paperReviewHref,
 } = post.data
 const zh = locale === "zh-cn"
 const copy = landingCopy[locale]
 const base = import.meta.env.BASE_URL.replace(/\/$/, "")
+const withBase = (href?: string) => (href && href.startsWith("/") ? `${base}${href}` : href)
+const heroLinkHref = withBase(paperPdfHref ?? heroImage)
 ---
 <OcLayout {locale} current="blog" title={`${title} · OpenCorvus`} {description}
   languageHref={publicPath(zh ? "root" : "zh-cn", `/blog/${key}/`)}>
@@ -45,11 +50,30 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
       </div>
       <h1 class:list={[editorial ? "editorial-title" : "oc-text-h1"]}>{title}</h1>
       <p class:list={[editorial ? "editorial-deck" : "oc-text-body oc-text-description"]}>{description}</p>
+      {(paperHtmlHref || paperPdfHref || paperReviewHref) && (
+        <div class="paper-actions" aria-label={zh ? "直接阅读论文全文" : "Read the full paper"}>
+          {paperHtmlHref && (
+            <a class="paper-btn paper-btn--primary" href={withBase(paperHtmlHref)} target="_blank" rel="noopener">
+              {zh ? "在线阅读交互式论文（HTML）" : "Read Interactive Paper (HTML)"} ↗
+            </a>
+          )}
+          {paperPdfHref && (
+            <a class="paper-btn paper-btn--secondary" href={withBase(paperPdfHref)} type="application/pdf" target="_blank" rel="noopener">
+              {zh ? "打开 19 页 LaTeX 论文（PDF）" : "Open 19-Page LaTeX PDF"} ↗
+            </a>
+          )}
+          {paperReviewHref && (
+            <a class="paper-btn paper-btn--ghost" href={withBase(paperReviewHref)} target="_blank" rel="noopener">
+              {zh ? "8 角色审稿台账" : "Peer-Review Register"} ↗
+            </a>
+          )}
+        </div>
+      )}
     </header>
 
     {heroImage && (
       <figure class="article-hero-figure">
-        <a href={`${base}${heroImage}`} target="_blank" rel="noopener">
+        <a href={heroLinkHref} target="_blank" rel="noopener">
           <img
             src={`${base}${heroImage}`}
             alt={heroAlt ?? title}
@@ -76,19 +100,33 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
       {visual === "research" && <><OcResearchPaper {locale} /><OcMissionCase study={selfPaperComposition(locale)} caseLabel={copy.compose.paperCaseLabel} copy={copy.compose} /></>}
     </div>
 
-    {caseHref && (
+    {(caseHref || paperPdfHref || paperHtmlHref) && (
       <aside class="editorial-cta-box">
         <div>
-          <p class="editorial-cta-kicker">{zh ? "完整一手实证档案" : "Full Primary Evidence Archive"}</p>
+          <p class="editorial-cta-kicker">{zh ? "阅读原版论文与完整实证档案" : "Read the Paper & Primary Evidence Archive"}</p>
           <p class="editorial-cta-text">
             {zh
-              ? "查看本案例的全部三阶段任务编号、耗时统计、6 张 2x Retina 实拍截图与诚实局限声明。"
-              : "Inspect every task ID, wall-clock duration, 2x Retina workbench & PDF capture, and explicit limitation from this run."}
+              ? "直接打开 19 页编译版 LaTeX 论文 PDF、6.39 MB 交互式 HTML 论文，或查看三阶段任务编号、耗时统计与完整实拍档案。"
+              : "Open the compiled 19-page LaTeX PDF, explore the 6.39 MB interactive HTML edition, or inspect every task ID and capture."}
           </p>
         </div>
-        <a class="editorial-cta-btn" href={caseHref.startsWith("/") ? `${base}${caseHref}` : caseHref}>
-          {caseLabel ?? (zh ? "查看案例证据" : "Inspect case evidence")} →
-        </a>
+        <div class="editorial-cta-actions">
+          {paperHtmlHref && (
+            <a class="paper-btn paper-btn--primary" href={withBase(paperHtmlHref)} target="_blank" rel="noopener">
+              {zh ? "交互式论文" : "Interactive HTML"} ↗
+            </a>
+          )}
+          {paperPdfHref && (
+            <a class="paper-btn paper-btn--secondary" href={withBase(paperPdfHref)} type="application/pdf" target="_blank" rel="noopener">
+              {zh ? "下载 PDF" : "19-Page PDF"} ↗
+            </a>
+          )}
+          {caseHref && (
+            <a class="editorial-cta-btn" href={withBase(caseHref)}>
+              {caseLabel ?? (zh ? "查看案例证据" : "Inspect case evidence")} →
+            </a>
+          )}
+        </div>
       </aside>
     )}
 
@@ -122,6 +160,59 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     line-height: 1.65;
     color: var(--oc-color-text-description);
     margin: 0;
+  }
+
+  .paper-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    margin-top: 22px;
+  }
+  .paper-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .paper-btn:hover { transform: translateY(-1px); }
+  .paper-btn--primary {
+    background: #b84a24;
+    color: #fff;
+    border: 1px solid #b84a24;
+  }
+  .paper-btn--primary:hover { background: #9f3e1d; border-color: #9f3e1d; }
+  :global([data-theme="dark"]) .paper-btn--primary {
+    background: #d96b43;
+    border-color: #d96b43;
+    color: #141210;
+  }
+  .paper-btn--secondary {
+    background: color-mix(in srgb, #f5f1e8 80%, var(--oc-color-bg-surface-raised));
+    color: var(--oc-color-text-primary);
+    border: 1px solid color-mix(in srgb, #c85a32 28%, var(--oc-color-border-default));
+  }
+  :global([data-theme="dark"]) .paper-btn--secondary {
+    background: color-mix(in srgb, #232229 90%, var(--oc-color-bg-surface-raised));
+    border-color: color-mix(in srgb, #e07a52 34%, var(--oc-color-border-default));
+  }
+  .paper-btn--ghost {
+    padding-inline: 12px;
+    color: var(--oc-color-text-description);
+    border: 1px solid transparent;
+  }
+  .paper-btn--ghost:hover { color: var(--oc-color-text-primary); }
+  .editorial-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
   }
 
   .article-hero-figure {

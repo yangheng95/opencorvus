@@ -15,6 +15,9 @@ heroAlt: "OpenCorvus 在 GPT-6.2 Sol 上自述撰写、经 8 角色独立同行�
 heroCaption: "最终 Camera-Ready v2 双栏系统论文（TeX Live 2025 · Libertinus + Inconsolata · 19 页 · 零未定义引用）：左页为双色刊头、摘要卡与四维证据 KPI 条，右页嵌入重绘矢量 Figure 4 与 Table 4a。"
 caseHref: "/zh-cn/cases/self-authored-paper/"
 caseLabel: "查看完整一手实证档案"
+paperHtmlHref: "/papers/self-authored-paper/"
+paperPdfHref: "/papers/self-authored-paper/opencorvus-systems-paper.pdf"
+paperReviewHref: "/papers/self-authored-paper/review-register.md"
 ---
 
 大多数 AI Agent 演示都被精心设计成九十秒内收尾：输入一句漂亮的提示词，看侧边栏顺滑地跑完三次工具调用，截一张赏心悦目的代码图，趁复杂问题还没冒头就合上电脑。

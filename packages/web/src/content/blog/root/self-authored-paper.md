@@ -15,6 +15,9 @@ heroAlt: "Two-page editorial spread of the 19-page two-column LaTeX systems pape
 heroCaption: "The final Camera-Ready v2 systems paper compiled via TeX Live 2025 (Libertinus + Inconsolata, 19 pages, 0 undefined citations): Page 1 masthead and abstract card alongside Page 14 embedded vector Figure 4 and Table 4a."
 caseHref: "/cases/self-authored-paper/"
 caseLabel: "Inspect the full primary evidence archive"
+paperHtmlHref: "/papers/self-authored-paper/"
+paperPdfHref: "/papers/self-authored-paper/opencorvus-systems-paper.pdf"
+paperReviewHref: "/papers/self-authored-paper/review-register.md"
 ---
 
 Most demos of AI agents are designed to end in ninety seconds. You type a crisp prompt, watch a streaming sidebar tick through three tool calls, admire a clean snippet of code, and close the tab before anything complicated happens.
