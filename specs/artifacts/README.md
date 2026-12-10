@@ -2785,3 +2785,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [能力查找摘要、完整原件披露与重载验收](2026-12-10-capability-result-reading-review.zip)
 
 - [run_script 完整原件、历史压缩与真实退出码验收](2026-12-10-run-script-integrity-review.zip)
+
+- [工具历史压缩量的真实披露与多轮原件核对](2026-12-11-tool-context-pruning-disclosure-review.zip)

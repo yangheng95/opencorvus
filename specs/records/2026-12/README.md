@@ -463,3 +463,5 @@
 - [run_script 原件完整性与真实子进程终态](2026-12-10-run-script-result-integrity.md)
 
 - [run_script 调用契约调查与偏离方案撤回记录](2026-12-11-run-script-call-contract.md)
+
+- [工具历史压缩量的真实披露](2026-12-11-tool-context-pruning-disclosure.md)

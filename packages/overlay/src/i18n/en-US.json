@@ -1374,7 +1374,7 @@
   "tool.read_requested_window": "requested from {{offset}}, up to {{limit}}",
   "tool.read_requested_offset": "requested from {{offset}}",
   "tool.no_arguments": "No arguments",
-  "tool.context_pruned": "This result was shortened in the model's historical context. The original tool result is shown here.",
+  "tool.context_pruned": "Model history text: {{before}} → {{after}} characters. The original tool result is shown here.",
   "tool.receiving_input": "Receiving arguments…",
   "tool.awaiting_result": "Running · waiting for result…",
   "tool.live_output": "Live output",

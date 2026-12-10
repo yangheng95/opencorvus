@@ -32,7 +32,7 @@ import { PreviewableImage } from "./ImagePreview"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
-import { t, tc } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { ComputerControlSurface } from "./ComputerControlSurface"
 import { ToolPayload } from "./ToolPayload"
 import { conversationDeferredToolState, conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
@@ -493,7 +493,17 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
         </Show>
         <Show when={bodyReady()}>
           <Show when={props.part?.contextPruning}>
-            <div class="msg-tool-state" role="status">{t("tool.context_pruned")}</div>
+            {(pruning) => {
+              const numbers = createMemo(() => new Intl.NumberFormat(localeTag()))
+              return (
+                <div class="msg-tool-state" role="status">
+                  {t("tool.context_pruned", {
+                    before: numbers().format(pruning().charsBefore),
+                    after: numbers().format(pruning().charsAfter),
+                  })}
+                </div>
+              )
+            }}
           </Show>
           <Show
             when={hasToolPayloadValue(state().input) || raw()}
