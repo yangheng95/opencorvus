@@ -963,7 +963,13 @@ export namespace ProviderTransform {
       }
     }
 
-    if (input.model.providerID === "openai" || input.providerOptions?.setCacheKey) {
+    if (
+      input.providerOptions?.setCacheKey !== false &&
+      (input.model.providerID === "openai" ||
+        input.model.providerID.startsWith("opencorvus") ||
+        input.model.api.npm === "@ai-sdk/azure" ||
+        input.providerOptions?.setCacheKey)
+    ) {
       result["promptCacheKey"] = input.sessionID
     }
 

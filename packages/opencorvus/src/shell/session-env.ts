@@ -1,0 +1,218 @@
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { Filesystem } from "@/util/filesystem"
+import { forbiddenShellEnvironmentKeys } from "./environment"
+
+export interface SessionShellSnapshot {
+  cwd?: string
+  env: Record<string, string>
+  updatedAt: number
+}
+
+const MAX_SESSIONS = 128
+const MAX_ENV_VARS_PER_SESSION = 64
+const MAX_ENV_VALUE_LENGTH = 4_096
+
+const SECRET_ENV_KEY_PATTERN =
+  /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|PRIVATE|BEARER|API_KEY|ACCESS_ID|SESSION_ID)/i
+
+const VOLATILE_SHELL_KEYS = new Set([
+  "PWD",
+  "OLDPWD",
+  "SHLVL",
+  "_",
+  "RANDOM",
+  "LINENO",
+  "SECONDS",
+  "EPOCHSECONDS",
+  "EPOCHREALTIME",
+  "PROMPT_COMMAND",
+  "PS1",
+  "PS2",
+  "PS4",
+  "IFS",
+  "OPTIND",
+  "OPTARG",
+  "PPID",
+  "BASHPID",
+  "BASH_EXECUTION_STRING",
+  "OPENCORVUS_PID_GUARD",
+  "GIT_CEILING_DIRECTORIES",
+])
+
+const snapshots = new Map<string, SessionShellSnapshot>()
+
+function normalizeKey(name: string): string {
+  return process.platform === "win32" ? name.toUpperCase() : name
+}
+
+export function isPersistableEnvKey(name: string): boolean {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return false
+  const upper = name.toUpperCase()
+  if (VOLATILE_SHELL_KEYS.has(upper)) return false
+  if (SECRET_ENV_KEY_PATTERN.test(name)) return false
+  for (const forbidden of forbiddenShellEnvironmentKeys()) {
+    if (upper === forbidden.toUpperCase()) return false
+  }
+  return true
+}
+
+function evictOldestIfNeeded() {
+  while (snapshots.size > MAX_SESSIONS) {
+    const oldest = snapshots.keys().next().value
+    if (!oldest) break
+    snapshots.delete(oldest)
+  }
+}
+
+export function get(sessionID: string): SessionShellSnapshot | undefined {
+  return snapshots.get(sessionID)
+}
+
+export function getEnv(sessionID: string): Record<string, string> {
+  return { ...(snapshots.get(sessionID)?.env ?? {}) }
+}
+
+export function resolveCwd(sessionID: string, projectRoot: string): string {
+  const saved = snapshots.get(sessionID)?.cwd
+  if (!saved) return projectRoot
+  const nativeSaved = process.platform === "win32" ? Filesystem.windowsPath(saved) : saved
+  if (!Filesystem.contains(projectRoot, nativeSaved)) return projectRoot
+  try {
+    if (fs.statSync(nativeSaved).isDirectory()) return nativeSaved
+  } catch {
+    return projectRoot
+  }
+  return projectRoot
+}
+
+export function update(
+  sessionID: string,
+  input: {
+    cwd?: string
+    envDelta?: Record<string, string>
+    projectRoot: string
+  },
+): SessionShellSnapshot {
+  const existing = snapshots.get(sessionID) ?? { env: {}, updatedAt: Date.now() }
+  let nextCwd = existing.cwd
+  if (input.cwd) {
+    const candidate = path.resolve(process.platform === "win32" ? Filesystem.windowsPath(input.cwd) : input.cwd)
+    if (Filesystem.contains(input.projectRoot, candidate)) {
+      try {
+        if (fs.statSync(candidate).isDirectory()) nextCwd = candidate
+      } catch {}
+    }
+  }
+
+  const nextEnv: Record<string, string> = { ...existing.env }
+  for (const [key, value] of Object.entries(input.envDelta ?? {})) {
+    if (!isPersistableEnvKey(key)) continue
+    if (value.length > MAX_ENV_VALUE_LENGTH) continue
+    if (Object.keys(nextEnv).length >= MAX_ENV_VARS_PER_SESSION && !(key in nextEnv)) continue
+    nextEnv[key] = value
+  }
+
+  const snapshot: SessionShellSnapshot = {
+    ...(nextCwd ? { cwd: nextCwd } : {}),
+    env: nextEnv,
+    updatedAt: Date.now(),
+  }
+  snapshots.delete(sessionID)
+  snapshots.set(sessionID, snapshot)
+  evictOldestIfNeeded()
+  return snapshot
+}
+
+export function clear(sessionID: string): void {
+  snapshots.delete(sessionID)
+}
+
+export function createCaptureMarker(): string {
+  return randomUUID().replace(/-/g, "")
+}
+
+export function wrapCommandForCapture(command: string, marker: string): string {
+  const startTag = `___OC_SHELL_STATE_${marker}_START___`
+  const endTag = `___OC_SHELL_STATE_${marker}_END___`
+  return [
+    command,
+    `__oc_rc=$?`,
+    `printf '\\n%s\\n' '${startTag}'`,
+    `printf 'CWD=%s\\n' "$(pwd)"`,
+    `env`,
+    `printf '%s\\n' '${endTag}'`,
+    `exit $__oc_rc`,
+  ].join("\n")
+}
+
+export function extractAndApply(input: {
+  sessionID: string
+  stdout: string
+  marker: string
+  baselineEnv: NodeJS.ProcessEnv
+  projectRoot: string
+}): { cleanStdout: string; capturedCwd?: string; envDeltaCount: number } {
+  const startTag = `___OC_SHELL_STATE_${input.marker}_START___`
+  const endTag = `___OC_SHELL_STATE_${input.marker}_END___`
+  const startIdx = input.stdout.lastIndexOf(startTag)
+  if (startIdx === -1) {
+    return { cleanStdout: input.stdout, envDeltaCount: 0 }
+  }
+  const endIdx = input.stdout.indexOf(endTag, startIdx + startTag.length)
+  if (endIdx === -1) {
+    return { cleanStdout: input.stdout, envDeltaCount: 0 }
+  }
+
+  const block = input.stdout.slice(startIdx + startTag.length, endIdx)
+  const before = input.stdout.slice(0, startIdx).replace(/\r?\n$/, "")
+  const after = input.stdout.slice(endIdx + endTag.length).replace(/^\r?\n/, "")
+  const cleanStdout = after ? (before ? `${before}\n${after}` : after) : before
+
+  const baselineByNorm = new Map<string, string>()
+  for (const [key, value] of Object.entries(input.baselineEnv)) {
+    if (value !== undefined) baselineByNorm.set(normalizeKey(key), value)
+  }
+
+  let capturedCwd: string | undefined
+  const envDelta: Record<string, string> = {}
+  for (const rawLine of block.split(/\r?\n/)) {
+    const line = rawLine.trimEnd()
+    if (!line) continue
+    if (line.startsWith("CWD=") && capturedCwd === undefined) {
+      capturedCwd = line.slice(4)
+      continue
+    }
+    const eqIdx = line.indexOf("=")
+    if (eqIdx <= 0) continue
+    const key = line.slice(0, eqIdx)
+    const value = line.slice(eqIdx + 1)
+    if (!isPersistableEnvKey(key)) continue
+    if (baselineByNorm.get(normalizeKey(key)) === value) continue
+    envDelta[key] = value
+  }
+
+  const saved = update(input.sessionID, {
+    cwd: capturedCwd,
+    envDelta,
+    projectRoot: input.projectRoot,
+  })
+  return {
+    cleanStdout,
+    capturedCwd: saved.cwd,
+    envDeltaCount: Object.keys(envDelta).length,
+  }
+}
+
+export const ShellSessionState = {
+  isPersistableEnvKey,
+  get,
+  getEnv,
+  resolveCwd,
+  update,
+  clear,
+  createCaptureMarker,
+  wrapCommandForCapture,
+  extractAndApply,
+}

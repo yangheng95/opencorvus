@@ -14,7 +14,14 @@ const MAX_TIMEOUT_MS = 120_000
 const MAX_CAPTURE_BYTES = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 
-export const DeclarativeHookEventSchema = z.enum(["PreToolUse", "PostToolUse", "PreCompact", "Stop"])
+export const DeclarativeHookEventSchema = z.enum([
+  "PreToolUse",
+  "PostToolUse",
+  "PreCompact",
+  "Stop",
+  "SubagentStop",
+  "Notification",
+])
 export type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
 
 export const DeclarativeHookEntrySchema = z
@@ -127,7 +134,9 @@ export async function loadHooksForDirectory(
   for (const filePath of candidates) {
     const config = await readHooksFile(filePath)
     if (!config) continue
-    const events: DeclarativeHookEvent[] = event ? [event] : ["PreToolUse", "PostToolUse", "PreCompact", "Stop"]
+    const events: DeclarativeHookEvent[] = event
+      ? [event]
+      : ["PreToolUse", "PostToolUse", "PreCompact", "Stop", "SubagentStop", "Notification"]
     for (const ev of events) {
       for (const entry of config.hooks[ev] ?? []) {
         if (entry.enabled === false) continue
@@ -188,7 +197,11 @@ export async function executeHookCommand(input: {
     const timer = setTimeout(() => {
       timedOut = true
       try {
-        child.kill("SIGKILL")
+        if (process.platform === "win32" && child.pid) {
+          spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
+        } else {
+          child.kill("SIGKILL")
+        }
       } catch {}
       finish(null)
     }, timeoutMs)
@@ -243,6 +256,8 @@ const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
   "tool.execute.after": "PostToolUse",
   "experimental.session.compacting": "PreCompact",
   "experimental.text.complete": "Stop",
+  "subagent.stop": "SubagentStop",
+  notification: "Notification",
 }
 
 export async function dispatchPluginLifecycle(input: {

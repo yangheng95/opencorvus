@@ -19,6 +19,7 @@ import { ServeCommand } from "./cli/cmd/serve"
 import { DebugCommand } from "./cli/cmd/debug"
 import { StatsCommand } from "./cli/cmd/stats"
 import { DoctorCommand } from "./cli/cmd/doctor"
+import { SandboxCommand } from "./cli/cmd/sandbox"
 import { McpCommand } from "./cli/cmd/mcp"
 import { GithubCommand } from "./cli/cmd/github"
 import { ExportCommand } from "./cli/cmd/export"
@@ -106,6 +107,7 @@ let cli = yargs(hideBin(process.argv))
   .command(ServeCommand)
   .command(ModelsCommand)
   .command(DoctorCommand)
+  .command(SandboxCommand)
   .command(StatsCommand)
   .command(ExportCommand)
   .command(ImportCommand)

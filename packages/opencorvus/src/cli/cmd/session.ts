@@ -1,6 +1,8 @@
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import { Session } from "../../session"
+import { SessionContextDiagnostics } from "../../session/context-diagnostics"
+import { SessionRewind } from "../../session/rewind"
 import { bootstrap } from "../bootstrap"
 import { UI } from "../ui"
 import { Locale } from "../../util/locale"
@@ -45,8 +47,91 @@ function pagerCmd(): string[] {
 export const SessionCommand = cmd({
   command: "session",
   describe: "manage sessions",
-  builder: (yargs: Argv) => yargs.command(SessionListCommand).command(SessionDeleteCommand).demandCommand(),
+  builder: (yargs: Argv) =>
+    yargs
+      .command(SessionListCommand)
+      .command(SessionDeleteCommand)
+      .command(SessionContextCommand)
+      .command(SessionRewindCommand)
+      .demandCommand(),
   async handler() {},
+})
+
+export const SessionContextCommand = cmd({
+  command: "context <sessionID>",
+  describe: "inspect token budget, cache hit rate, and tool output breakdown for a session",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "session ID to inspect",
+        type: "string",
+        demandOption: true,
+      })
+      .option("json", {
+        type: "boolean",
+        describe: "output diagnostics as JSON",
+        default: false,
+      }),
+  handler: async (args) => {
+    await bootstrap(process.cwd(), async () => {
+      const report = await SessionContextDiagnostics.inspect(args.sessionID)
+      if (args.json) {
+        process.stdout.write(JSON.stringify(report, null, 2) + EOL)
+      } else {
+        process.stdout.write(SessionContextDiagnostics.formatReport(report) + EOL)
+      }
+    })
+  },
+})
+
+export const SessionRewindCommand = cmd({
+  command: "rewind <sessionID>",
+  describe: "preview or revert workspace file snapshots made after a target message",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "session ID to rewind",
+        type: "string",
+        demandOption: true,
+      })
+      .option("to", {
+        type: "string",
+        describe: "target message ID whose post-turn file patches should be reverted",
+        demandOption: true,
+      })
+      .option("apply", {
+        type: "boolean",
+        describe: "apply file rewind (omit for dry-run preview)",
+        default: false,
+      })
+      .option("json", {
+        type: "boolean",
+        describe: "output rewind plan as JSON",
+        default: false,
+      }),
+  handler: async (args) => {
+    await bootstrap(process.cwd(), async () => {
+      const result = args.apply
+        ? await SessionRewind.rewindFiles(args.sessionID, args.to)
+        : { ...(await SessionRewind.preview(args.sessionID, args.to)), applied: false }
+      if (args.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + EOL)
+        return
+      }
+      process.stdout.write(
+        `Session Rewind (${result.applied ? "APPLIED" : "DRY-RUN PREVIEW"}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`,
+      )
+      process.stdout.write(
+        `Messages after target: ${result.messagesAfterTarget} | Patches: ${result.patchCount} | Files: ${result.affectedFiles.length}${EOL}`,
+      )
+      for (const file of result.affectedFiles) {
+        process.stdout.write(`  - ${file}${EOL}`)
+      }
+      if (!result.applied && result.patchCount > 0) {
+        process.stdout.write(`Re-run with --apply to restore these files from durable Snapshot history.${EOL}`)
+      }
+    })
+  },
 })
 
 export function assertSessionDeleteTargets(targets: Session.Info[]): void {

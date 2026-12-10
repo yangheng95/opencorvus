@@ -30,6 +30,7 @@ import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { assertBuildWriteDirectory } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
+import { ShellSessionState } from "@/shell/session-env"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { ShellOutputAccumulator } from "@/shell/output"
@@ -268,6 +269,12 @@ export const BashTool = Tool.define("bash", async () => {
           "Optional background process lease in milliseconds. Only applies with background: true. Defaults to 3600000ms (1 hour). Use this only when you intentionally need a shorter or longer lease; timeout controls the tool/readiness wait, not the background process lifetime.",
         )
         .optional(),
+      persist_env: z
+        .boolean()
+        .describe(
+          "When true on a foreground command, capture post-command working directory (within the project root) and newly exported non-secret environment variables for subsequent bash calls in this Session.",
+        )
+        .optional(),
     }),
     async execute(params, ctx) {
       // Workdir from the LLM can arrive in Git Bash / Cygwin / WSL form
@@ -277,7 +284,7 @@ export const BashTool = Tool.define("bash", async () => {
       // canonical shape. Without this, containsPath silently mismatches the
       // project root and an external_directory permission ask is raised for
       // workdirs that are actually inside the project.
-      const rawCwd = params.workdir || Instance.directory
+      const rawCwd = params.workdir || ShellSessionState.resolveCwd(ctx.sessionID, Instance.directory)
       const cwd = resolveWorkdir(rawCwd)
       await assertBuildWriteDirectory(ctx, cwd)
       if (params.timeout !== undefined && params.timeout < 0) {
@@ -359,9 +366,11 @@ export const BashTool = Tool.define("bash", async () => {
       )
       const localEnvironment = await LocalEnvironment.projectShellCommand(params.command)
       const guardEnv = await PidGuard.env(shell)
-      const commandEnvironment = { ...process.env, ...shellEnv.env, ...localEnvironment.variables }
+      const sessionSavedEnv = ShellSessionState.getEnv(ctx.sessionID)
+      const commandEnvironment = { ...process.env, ...sessionSavedEnv, ...shellEnv.env, ...localEnvironment.variables }
       const childEnv = sanitizeShellEnvironment(
         process.env,
+        sessionSavedEnv,
         shellEnv.env,
         localEnvironment.variables,
         gitCeilingEnvForWorktree(cwd, commandEnvironment),
@@ -374,16 +383,27 @@ export const BashTool = Tool.define("bash", async () => {
         guardEnv,
         childEnv,
       })
+      const executionAuthority = Tool.requireExecutionAuthority(ctx)
+      const executionCapsuleActive =
+        executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
       const sandboxPolicy = Sandbox.resolveEnvPolicy(Instance.directory, childEnv, cwd)
+      const captureMarker = params.persist_env === true && !params.background ? ShellSessionState.createCaptureMarker() : undefined
+      const runnableCommand = captureMarker
+        ? ShellSessionState.wrapCommandForCapture(localEnvironment.command, captureMarker)
+        : localEnvironment.command
       const sandboxWrapped =
         sandboxPolicy.mode === "full-access"
           ? undefined
           : Sandbox.wrapShellCommand({
               shell,
-              command: localEnvironment.command,
+              command: runnableCommand,
               policy: sandboxPolicy,
+              executionCapsuleActive,
             })
-      const effectiveCommand = sandboxWrapped ? Sandbox.toPosixShellCommand(sandboxWrapped) : localEnvironment.command
+      const effectiveCommand =
+        sandboxWrapped && sandboxWrapped.backend !== "execution-capsule"
+          ? Sandbox.toPosixShellCommand(sandboxWrapped)
+          : runnableCommand
       log.info("spawning shell", {
         ...spawnDiagnostics,
         sandboxMode: sandboxPolicy.mode,
@@ -395,7 +415,6 @@ export const BashTool = Tool.define("bash", async () => {
         env: childEnv,
         terminateChildrenOnRootExit: !params.background,
       }
-      const executionAuthority = Tool.requireExecutionAuthority(ctx)
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
         : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch((error) => {
@@ -666,7 +685,17 @@ export const BashTool = Tool.define("bash", async () => {
         resultMetadata.push("User aborted the command")
       }
 
-      output = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
+      const finalResult = captureMarker
+        ? ShellSessionState.extractAndApply({
+            sessionID: ctx.sessionID,
+            stdout: liveOutput.result,
+            marker: captureMarker,
+            baselineEnv: childEnv,
+            projectRoot: Instance.directory,
+          }).cleanStdout
+        : liveOutput.result
+
+      output = shellResultOutput(finalResult, exitCode, resultMetadata)
 
       return {
         title: params.description,

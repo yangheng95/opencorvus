@@ -20,7 +20,7 @@ export const SandboxPolicySchema = z
 
 export type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
 
-export type SandboxBackendKind = "seatbelt" | "bubblewrap" | "windows-process-tree-only" | "none"
+export type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
 
 export type SandboxBackendInfo = Readonly<{
   platform: NodeJS.Platform
@@ -245,6 +245,7 @@ export function wrapShellCommand(input: {
   command: string
   policy: SandboxPolicy
   backend?: SandboxBackendInfo
+  executionCapsuleActive?: boolean
   homeDir?: string
   tmpDir?: string
   existsSync?: (p: string) => boolean
@@ -256,6 +257,15 @@ export function wrapShellCommand(input: {
       args: ["-c", input.command],
       sandboxed: false,
       backend: "none",
+    }
+  }
+
+  if (input.executionCapsuleActive) {
+    return {
+      executable: input.shell,
+      args: ["-c", input.command],
+      sandboxed: true,
+      backend: "execution-capsule",
     }
   }
 
