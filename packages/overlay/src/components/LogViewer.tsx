@@ -230,7 +230,7 @@ function LogLine(props: { entry: LogEntry; timestamp: string }) {
         <span class="log-source" data-source={props.entry.source}>
           {logSourceLabel(props.entry.source)}
         </span>
-        <span class={`log-level log-level-${props.entry.level}`}>[{props.entry.level.toUpperCase()}]</span>
+        <span class={`log-level log-level-${props.entry.level}`}>{props.entry.level.toUpperCase()}</span>
         <Show when={!!props.entry.delta}>
           <span class="log-delta">{props.entry.delta}</span>
         </Show>
@@ -490,6 +490,7 @@ export function LogViewer(props: LogViewerProps) {
             aria-disabled={refreshPending() || undefined}
             aria-busy={refreshPending() || undefined}
           >
+            <Icon name={refreshPending() ? "loading" : "refresh"} size="compact" />
             {t(refreshPending() ? "log.refreshing" : "common.refresh")}
           </Button>
           <Button
@@ -503,6 +504,7 @@ export function LogViewer(props: LogViewerProps) {
             onClick={handleOpenLogFile}
             disabled={refreshPending() || openFileAction.pending() || !currentServerLogPath()}
           >
+            <Icon name="folder-open" size="compact" />
             {t(pathRevealLabelKey())}
           </Button>
           <Button
@@ -515,9 +517,11 @@ export function LogViewer(props: LogViewerProps) {
             disabled={refreshPending() || copyPending() || entries().length === 0}
             aria-busy={copyPending()}
           >
+            <Icon name="copy" size="compact" />
             {copyPending() ? t("log.copying") : t("common.copy")}
           </Button>
           <Button type="button" id="btnLogClear" variant="ghost" size="sm" tone="danger" onClick={handleClear}>
+            <Icon name="delete" size="compact" />
             {t("common.clear")}
           </Button>
           <Button type="button" id="btnCloseLog" variant="outline" size="sm" tone="neutral" onClick={handleClose}>

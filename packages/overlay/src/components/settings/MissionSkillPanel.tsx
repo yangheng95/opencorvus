@@ -395,19 +395,19 @@ export default function MissionSkillPanel() {
         </Feedback>
       </Show>
 
-      <SettingsGroup
-        title={!detailOpen() ? t("mission_skill.catalog_title") : undefined}
-        contentInset={!detailOpen()}
-        actions={
-          !detailOpen() && scopedCatalog() ? (
-            <Badge tone={filteredSkills().length > 0 ? "accent" : "neutral"}>
-              {t("mission_skill.count", { count: filteredSkills().length })}
-            </Badge>
-          ) : undefined
-        }
-      >
-        <SettingsSurface class="mission-skill-catalog-surface">
-          <Show when={!detailOpen()}>
+      <Show when={!detailOpen()}>
+        <SettingsGroup
+          title={t("mission_skill.catalog_title")}
+          contentInset
+          actions={
+            scopedCatalog() ? (
+              <Badge tone={filteredSkills().length > 0 ? "accent" : "neutral"}>
+                {t("mission_skill.count", { count: filteredSkills().length })}
+              </Badge>
+            ) : undefined
+          }
+        >
+          <SettingsSurface class="mission-skill-catalog-surface">
             <SettingsToolbar>
               <SearchField
                 clearable
@@ -502,22 +502,27 @@ export default function MissionSkillPanel() {
                 </Show>
               </Show>
             </Show>
-          </Show>
+          </SettingsSurface>
+        </SettingsGroup>
+      </Show>
 
-          <Show when={selectedName()}>
-            {(name) => (
-              <SettingsSurface ref={detailSurface} class="mission-skill-detail" data-ui="mission-skill-detail">
-                <Button
-                  class="s-detail-back"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  onClick={returnToCatalog}
-                >
-                  <Icon name="nav-back" />
-                  {t("settings.back_to_list")}
-                </Button>
+      <Show when={selectedName()}>
+        {(name) => (
+          <>
+            <div class="settings-detail-toolbar">
+              <Button
+                class="s-detail-back"
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                onClick={returnToCatalog}
+              >
+                <Icon name="nav-back" />
+                {t("settings.back_to_list")}
+              </Button>
+            </div>
+            <SettingsSurface ref={detailSurface} class="mission-skill-detail" data-ui="mission-skill-detail">
                 <header class="mission-skill-detail-head">
                   <div>
                     <span>{t("mission_skill.detail_eyebrow")}</span>
@@ -581,11 +586,10 @@ export default function MissionSkillPanel() {
                     </>
                   )}
                 </Show>
-              </SettingsSurface>
-            )}
-          </Show>
-        </SettingsSurface>
-      </SettingsGroup>
+            </SettingsSurface>
+          </>
+        )}
+      </Show>
 
       <Show when={!detailOpen() ? scopedCatalog() : null}>
         {(current) => (

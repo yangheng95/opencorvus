@@ -572,8 +572,8 @@ button.mission-skill-item:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .mission-skill-detail-head {
@@ -1400,8 +1400,7 @@ button.mission-skill-item:focus-visible {
   height: min(calc(720px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(48px * var(--ui-scale))));
   min-height: min(calc(520px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(48px * var(--ui-scale))));
   max-height: calc(var(--ui-overlay-shell-height) - calc(24px * var(--ui-scale)));
-  overflow: auto;
-  resize: both;
+  overflow: hidden;
 }
 
 /* Log viewer container — scrollable mono-font region that holds
@@ -1508,27 +1507,36 @@ button.mission-skill-item:focus-visible {
   gap: var(--ui-gap-sm);
 }
 
-/* Log level tone tokens — drop the dead `var(--good, #hex)` /
-   `var(--accent, #hex)` / `var(--warn, #hex)` / `var(--bad,
-   #hex)` fallback hexes (tokens are always defined at :root). */
+/* Log level tone pills — matched with .log-source pill rhythm. */
 .log-level {
+  --log-level-tone: var(--text-soft);
+
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--log-level-tone) 24%, var(--divider-soft));
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--log-level-tone) 10%, var(--surface));
+  color: var(--log-level-tone);
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-flat);
 }
 
 .log-level-debug {
-  color: var(--text-soft);
+  --log-level-tone: var(--text-soft);
 }
 
 .log-level-info {
-  color: var(--accent-fg);
+  --log-level-tone: var(--accent-fg);
 }
 
 .log-level-warn {
-  color: var(--warn);
+  --log-level-tone: var(--warn);
 }
 
 .log-level-error {
-  color: var(--bad);
+  --log-level-tone: var(--bad);
 }
 
 .log-ts {
@@ -1559,11 +1567,12 @@ button.mission-skill-item:focus-visible {
 .log-chip {
   display: inline-flex;
   max-width: 100%;
-  padding: var(--ui-gap-3xs) var(--ui-gap-md);
-  border-radius: var(--oc-radius-pill);
-  background: var(--settings-surface-hover);
-  border: var(--oc-border-width) solid var(--subtle-4);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  border: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-soft);
+  font-size: var(--ui-font-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2073,6 +2082,12 @@ button.mission-skill-item:focus-visible {
   border-radius: var(--oc-radius-large);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface:has(> #mcpList > .empty-hint:only-child) {
+  border-style: dashed;
+  background: var(--surface-inset);
+  box-shadow: none;
 }
 
 .extension-list > .s-surface > #mcpList > .empty-hint {
@@ -2983,26 +2998,47 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-detail-tablist {
-  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
   height: auto;
   flex-wrap: wrap;
-  row-gap: var(--ui-gap-xs);
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
 }
 
 .expert-squad-detail-tablist > [role="tab"] {
   height: auto;
+  min-height: calc(28px * var(--ui-scale));
   max-inline-size: 100%;
   padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid transparent;
   border-radius: var(--oc-radius-pill);
+  color: var(--text-soft);
   font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
   white-space: normal;
   overflow-wrap: anywhere;
+  transition:
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.expert-squad-detail-tablist > [role="tab"]:hover:not([aria-selected="true"]) {
+  background: var(--hover-wash);
+  color: var(--text-strong);
 }
 
 .expert-squad-detail-tablist > [role="tab"][aria-selected="true"] {
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent-fg);
+  border-color: var(--divider-soft);
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
   font-weight: var(--ui-font-weight-strong);
 }
 
@@ -3024,9 +3060,9 @@ button.release-notes-row:focus-visible {
 .expert-squad-overview-list > div {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(calc(150px * var(--ui-scale)), 0.45fr) minmax(0, 1fr);
+  grid-template-columns: minmax(calc(160px * var(--ui-scale)), auto) minmax(0, 1fr);
   gap: var(--ui-gap-lg);
-  align-items: baseline;
+  align-items: center;
   padding: var(--ui-gap-lg) 0;
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
@@ -3037,17 +3073,31 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-overview-list dt {
   color: var(--text-muted);
-  font-size: var(--ui-font-caption);
+  font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
 }
 
 .expert-squad-overview-list dd {
   min-width: 0;
+  justify-self: end;
   margin: 0;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
+  text-align: right;
   overflow-wrap: anywhere;
+}
+
+.expert-squad-overview-list dd > code {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .expert-squad-overview-note {
@@ -3498,6 +3548,8 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-agent-icon {
+  --agent-icon-accent: var(--text-soft);
+
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3507,6 +3559,12 @@ button.release-notes-row:focus-visible {
   border: var(--oc-border-width) solid var(--divider-soft);
   background: var(--settings-surface-muted);
   color: var(--text-soft);
+}
+
+.expert-squad-market-preview__agent-row .expert-squad-agent-icon {
+  border-color: color-mix(in srgb, var(--agent-icon-accent) 26%, var(--border));
+  background: color-mix(in srgb, var(--agent-icon-accent) 13%, var(--surface));
+  color: color-mix(in srgb, var(--agent-icon-accent) 84%, var(--text-strong));
 }
 
 .expert-squad-agent-identity > div {
@@ -4595,6 +4653,19 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-large);
   background: var(--surface-satin);
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+:is(
+  .s-group:has(> .s-section-head),
+  .general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat)
+) > .s-group-body:is(
+  :has(> .s-empty:only-child),
+  :has(> .s-surface:only-child > .s-empty:only-child),
+  :has(> :only-child > .empty-hint:only-child)
+) {
+  border-style: dashed;
+  background: var(--surface-inset);
+  box-shadow: none;
 }
 
 .general-panel .s-row {

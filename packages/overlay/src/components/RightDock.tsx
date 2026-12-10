@@ -578,6 +578,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
         <Show when={props.open()}>
           <div class="right-dock-empty" data-active={String(props.tabs().length === 0)}>
             <div class="right-dock-empty__list" aria-label={t("right_dock.open_tools")}>
+              <div class="right-dock-empty__head oc-section-heading">{t("right_dock.open_tools")}</div>
               <For each={RIGHT_DOCK_CATALOG}>
                 {(meta) => (
                   <Button
@@ -595,8 +596,11 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       scheduleReflow()
                     }}
                   >
-                    <Icon name={meta.icon} />
-                    <span>{t(meta.labelKey)}</span>
+                    <span class="right-dock-empty__icon" aria-hidden="true">
+                      <Icon name={meta.icon} size="compact" />
+                    </span>
+                    <span class="right-dock-empty__label">{t(meta.labelKey)}</span>
+                    <Icon class="right-dock-empty__chevron" name="chevron" size="compact" />
                   </Button>
                 )}
               </For>

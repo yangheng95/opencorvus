@@ -104,10 +104,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
-  padding: var(--ui-gap-lg);
-  text-align: center;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  text-align: left;
 }
 
 .usage-metric + .usage-metric::before {

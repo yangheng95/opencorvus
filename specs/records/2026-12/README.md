@@ -4,6 +4,7 @@
 
 - [工具完整原件的只读入口](2026-12-11-tool-original-navigation.md)
 
+- [多 Agent 详情视图、任务面板与次级弹层第七轮深度对比改进方案（Corvus Satin Round 7）](2026-12-11-multiagent-corners-round7-audit.md)
 - [多 Agent 角落与工作台次级表面第六轮深度对比改进方案（Corvus Satin Round 6）](2026-12-11-multiagent-corners-round6-audit.md)
 - [多 Agent 扩展面板与全仓角落深度排查及第五轮对比改进方案（Corvus Satin Round 5）](2026-12-11-multiagent-corners-round5-audit.md)
 - [多 Agent 面板与各角落深度排查及第四轮对比改进方案（Corvus Satin Round 4）](2026-12-11-multiagent-corners-round4-audit.md)

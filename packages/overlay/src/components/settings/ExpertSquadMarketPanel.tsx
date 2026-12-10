@@ -33,7 +33,10 @@ import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
 import { LinkButton } from "../ui/LinkButton"
-import { Icon } from "../ui/Icon"
+import { Icon, type IconName } from "../ui/Icon"
+import { avatarIconName } from "../Avatar"
+import { normalizeAgentRole } from "../../utils/message"
+import { stageAccent } from "../../utils/card-color"
 import { SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
@@ -99,6 +102,20 @@ function squadMonogram(label: string): string {
   }
   const single = words[0] || label.trim()
   return single.slice(0, 2).toUpperCase()
+}
+
+function previewAgentVisual(agent: { id: string; base_role?: string }): { icon: IconName; accent: string } {
+  const normalized = normalizeAgentRole(agent.base_role || "")
+  if (normalized !== "assistant" && normalized !== "user") {
+    return {
+      icon: avatarIconName(normalized),
+      accent: stageAccent(normalized) ?? squadMarkAccent(agent.id),
+    }
+  }
+  return {
+    icon: "config-agent-models",
+    accent: squadMarkAccent(agent.id),
+  }
 }
 
 export default function ExpertSquadMarketPanel() {
@@ -788,8 +805,12 @@ export default function ExpertSquadMarketPanel() {
               onClose={closeMarketPreview}
               title={
                 <div class="expert-squad-market-preview__head">
-                  <span class="expert-squad-market-card__mark" aria-hidden="true">
-                    {(entry.name || entry.label || entry.id).slice(0, 1).toUpperCase()}
+                  <span
+                    class="expert-squad-market-card__mark"
+                    style={{ "--squad-mark-accent": squadMarkAccent(entry.id) }}
+                    aria-hidden="true"
+                  >
+                    {squadMonogram(entry.name || entry.label || entry.id)}
                   </span>
                   <div class="expert-squad-market-preview__identity">
                     <span>{entry.name || entry.label}</span>
@@ -913,22 +934,29 @@ export default function ExpertSquadMarketPanel() {
                           <h3>{t("expert_squad.market_preview_agents")}</h3>
                           <div class="expert-squad-market-preview__agent-list">
                             <For each={detail.agents}>
-                              {(agent) => (
-                                <div class="expert-squad-market-preview__agent-row">
-                                  <span class="expert-squad-agent-icon" aria-hidden="true">
-                                    <Icon name="config-agent-models" size="compact" />
-                                  </span>
-                                  <div class="expert-squad-market-preview__agent-copy">
-                                    <div class="expert-squad-market-preview__agent-title">
-                                      <strong>{agent.label || agent.id}</strong>
-                                      <Badge tone="muted">{agent.base_role}</Badge>
+                              {(agent) => {
+                                const visual = previewAgentVisual(agent)
+                                return (
+                                  <div class="expert-squad-market-preview__agent-row">
+                                    <span
+                                      class="expert-squad-agent-icon"
+                                      style={{ "--agent-icon-accent": visual.accent }}
+                                      aria-hidden="true"
+                                    >
+                                      <Icon name={visual.icon} size="compact" />
+                                    </span>
+                                    <div class="expert-squad-market-preview__agent-copy">
+                                      <div class="expert-squad-market-preview__agent-title">
+                                        <strong>{agent.label || agent.id}</strong>
+                                        <Badge tone="neutral">{agent.base_role}</Badge>
+                                      </div>
+                                      <Show when={agent.description}>
+                                        <p>{agent.description}</p>
+                                      </Show>
                                     </div>
-                                    <Show when={agent.description}>
-                                      <p>{agent.description}</p>
-                                    </Show>
                                   </div>
-                                </div>
-                              )}
+                                )
+                              }}
                             </For>
                           </div>
                         </div>

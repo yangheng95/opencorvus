@@ -1187,9 +1187,14 @@
 }
 
 .composer-reference-empty {
-  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  margin: var(--ui-gap-md);
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) dashed var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
   color: var(--text-muted);
   font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
   text-align: center;
 }
 

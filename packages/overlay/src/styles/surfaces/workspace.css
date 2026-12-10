@@ -1165,14 +1165,19 @@ body[data-resizing="true"] .pane-resizer::after {
 .right-dock-empty__list {
   display: grid;
   gap: var(--ui-gap-xs);
-  min-width: min(100%, calc(224px * var(--ui-scale)));
+  min-width: min(100%, calc(256px * var(--ui-scale)));
   width: max-content;
   max-width: 100%;
-  padding: var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) dashed var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+}
+
+.right-dock-empty__head {
+  padding: 0 var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  color: var(--text-muted);
 }
 
 .right-dock-empty__item {
@@ -1181,12 +1186,53 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-empty__item.oc-button {
-  justify-content: start;
-  font-weight: var(--ui-font-weight-body);
+  --oc-button-height: calc(38px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-sm);
+
+  justify-content: flex-start;
+  gap: var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  font-weight: var(--ui-font-weight-medium);
 }
 
-.right-dock-empty__item > span {
+.right-dock-empty__item.oc-button:is(:hover, :focus-visible) {
+  --oc-button-bg: var(--surface-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.right-dock-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(26px * var(--ui-scale));
+  height: calc(26px * var(--ui-scale));
+  flex: 0 0 auto;
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.right-dock-empty__item.oc-button:is(:hover, :focus-visible) .right-dock-empty__icon {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent-fg);
+}
+
+.right-dock-empty__label {
+  flex: 1 1 auto;
+  min-width: 0;
   text-align: left;
+}
+
+.right-dock-empty__chevron {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  transition: color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.right-dock-empty__item.oc-button:is(:hover, :focus-visible) .right-dock-empty__chevron {
+  color: var(--text-strong);
 }
 
 .right-dock-body .center-workbench-view {
