@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [工具完整原件只读入口、双语言重载及真实续读核对](2026-12-11-tool-original-navigation-review.zip)
+
 - [Corvus Satin UI/UX 重构设计稿与高分辨率视觉稿](2026-12-10-corvus-satin-ui-redesign/README.md)
 - [0.1.64 发布证据](2026-12-10-release-0.1.64/README.md)
 

@@ -1,4 +1,4 @@
-import { createMemo, createResource, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import stripAnsi from "strip-ansi"
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
 import { ChangeLineStats, DiffView, changeStatusLabel } from "./DiffView"
@@ -14,7 +14,7 @@ import {
   toolPayloadText,
 } from "../utils/tool"
 import { extToLang, renderCodeBlock } from "../utils/markdown"
-import { selectedConversationDirectory } from "../store/board"
+import { boardStore, selectedConversationDirectory } from "../store/board"
 import { TodoListPart, extractTodos } from "./TodoListPart"
 import { StaticTextPart } from "./TextPart"
 import { FilePart } from "./FilePart"
@@ -22,11 +22,13 @@ import { toolFileChangesFromState, type ToolFileChange } from "../utils/tool-fil
 import { STREAMING_ACTIVE_TEXT_LIMIT, visibleStreamingText } from "./text-part-model"
 import {
   captureApiAuthority,
+  isApiAuthorityCurrent,
   fetchResourceAsObjectUrl,
   peekResourceObjectUrl,
   resolveResourceUrl,
 } from "../services/api"
 import { readToolPart } from "../services/tool-part"
+import { fileEditorReserved, openSourceFileEditor } from "../services/file-workbench"
 import { formatErrorDetails } from "../services/diagnostics"
 import { PreviewableImage } from "./ImagePreview"
 import { Icon } from "./ui/Icon"
@@ -292,6 +294,14 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   // Result availability follows the original call lifecycle. MCP can return a
   // completed protocol result whose execution is displayed as an error.
   const status = () => normalizeToolStatus(state().status) || "pending"
+  const savedOutputPath = createMemo(() => {
+    if (status() !== "completed" || !selectedConversationDirectory()) return undefined
+    const metadata = state().metadata
+    return isRecord(metadata) && metadata.truncated === true &&
+      typeof metadata.outputPath === "string" && metadata.outputPath.trim()
+      ? metadata.outputPath
+      : undefined
+  })
   const icon = () => display().icon
   const detail = () => {
     const raw = display().detail
@@ -502,6 +512,59 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     after: numbers().format(pruning().charsAfter),
                   })}
                 </div>
+              )
+            }}
+          </Show>
+          <Show when={savedOutputPath()}>
+            {(outputPath) => {
+              const [opening, setOpening] = createSignal(false)
+              const [failure, setFailure] = createSignal<{ path: string; epoch: number; cause: unknown }>()
+              const currentFailure = () => {
+                const value = failure()
+                return value?.path === outputPath() && value.epoch === boardStore.selectEpoch ? value : undefined
+              }
+              async function open() {
+                const directory = selectedConversationDirectory()
+                if (!directory || opening() || fileEditorReserved()) return
+                const authority = captureApiAuthority()
+                const epoch = boardStore.selectEpoch
+                const path = outputPath()
+                setFailure(undefined)
+                setOpening(true)
+                try {
+                  await openSourceFileEditor(path, { directory, authority })
+                } catch (cause) {
+                  if (isApiAuthorityCurrent(authority) && boardStore.selectEpoch === epoch && outputPath() === path) {
+                    setFailure({ path, epoch, cause })
+                  }
+                } finally {
+                  setOpening(false)
+                }
+              }
+              return (
+                <>
+                  <div class="msg-tool-state">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      title={outputPath()}
+                      disabled={opening() || fileEditorReserved()}
+                      aria-busy={opening() || undefined}
+                      onClick={() => void open()}
+                    >
+                      {t("tool.open_complete_output")}
+                    </Button>
+                  </div>
+                  <Show when={currentFailure()}>
+                    {(error) => (
+                      <Feedback tone="error" details={formatErrorDetails(error().cause)}>
+                        {t("explorer.open_failed")}
+                      </Feedback>
+                    )}
+                  </Show>
+                </>
               )
             }}
           </Show>
