@@ -530,4 +530,70 @@ describe("createOpenCorvusServer", () => {
       await removeTempDir(tempDir)
     }
   })
+
+  test.serial("rejects invalid launcher options with RangeError and preserves defaults for explicit undefined fields", async () => {
+    const invalidCases = [
+      { hostname: "   " },
+      { port: -1 },
+      { port: 65536 },
+      { port: Number.NaN },
+      { port: 1.5 },
+      { timeout: 0 },
+      { timeout: -10 },
+      { timeout: Number.NaN },
+      { timeout: Number.POSITIVE_INFINITY },
+    ]
+    const rejected: string[] = []
+    for (const options of invalidCases) {
+      const outcome = await createOpenCorvusServer(options).then(
+        async (server) => {
+          await server.close()
+          return "resolved"
+        },
+        (error) => (error instanceof RangeError ? "RangeError" : String(error)),
+      )
+      rejected.push(outcome)
+    }
+    expect(rejected).toEqual(Array.from({ length: invalidCases.length }, () => "RangeError"))
+
+    const tempDir = mkdtempSync(path.join(tmpdir(), "opencorvus-sdk-server-defaults-"))
+    const argsFile = path.join(tempDir, "argv.json")
+    const previousCwd = process.cwd()
+    const previousBinPath = process.env.OPENCORVUS_BIN_PATH
+    let server: Awaited<ReturnType<typeof createOpenCorvusServer>> | undefined
+    writeFileSync(
+      path.join(tempDir, "serve"),
+      [
+        'const fs = require("node:fs")',
+        `fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)))`,
+        'const receiptArg = process.argv.find((value) => value.startsWith("--startup-receipt="))',
+        'const occurrenceArg = process.argv.find((value) => value.startsWith("--startup-occurrence="))',
+        "if (receiptArg && occurrenceArg) {",
+        '  const target = receiptArg.slice("--startup-receipt=".length)',
+        '  const occurrenceID = occurrenceArg.slice("--startup-occurrence=".length)',
+        '  fs.writeFileSync(target + ".tmp", JSON.stringify({ schemaVersion: 1, occurrenceID, outcome: "listening", url: "http://127.0.0.1:43211", pid: process.pid }))',
+        '  fs.renameSync(target + ".tmp", target)',
+        "}",
+        "setInterval(() => {}, 10_000)",
+        "",
+      ].join("\n"),
+    )
+    process.chdir(tempDir)
+    process.env.OPENCORVUS_BIN_PATH = "node"
+    try {
+      server = await createOpenCorvusServer({ hostname: undefined, port: undefined, timeout: undefined })
+      expect(server.url).toBe("http://127.0.0.1:43211")
+      const spawnedArgs = JSON.parse(readFileSync(argsFile, "utf8")) as string[]
+      expect(spawnedArgs).toContain("--hostname=127.0.0.1")
+      expect(spawnedArgs).toContain("--port=7878")
+      await server.close()
+      server = undefined
+    } finally {
+      await server?.close().catch(() => undefined)
+      process.chdir(previousCwd)
+      if (previousBinPath === undefined) delete process.env.OPENCORVUS_BIN_PATH
+      else process.env.OPENCORVUS_BIN_PATH = previousBinPath
+      await removeTempDir(tempDir)
+    }
+  })
 })

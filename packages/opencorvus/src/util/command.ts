@@ -4,7 +4,9 @@ export function unwrapCommandQuotes(value: string): string {
     const first = next[0]
     const last = next[next.length - 1]
     if (!((first === "'" && last === "'") || (first === '"' && last === '"'))) break
-    next = next.slice(1, -1).trim()
+    const inner = next.slice(1, -1)
+    if (inner.includes(first)) break
+    next = inner.trim()
   }
   return next
 }

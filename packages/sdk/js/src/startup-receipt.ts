@@ -26,7 +26,7 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
     // A partially written file is not a receipt yet.
     return undefined
   }
-  if (!value || typeof value !== "object") return undefined
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const candidate = value as Record<string, unknown>
   if (candidate.schemaVersion !== 1) {
     throw new Error(`Unsupported server startup receipt schema: ${String(candidate.schemaVersion)}`)
@@ -37,8 +37,17 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
     )
   }
   if (candidate.outcome === "listening") {
-    if (typeof candidate.url !== "string" || !candidate.url) {
+    if (typeof candidate.url !== "string" || !candidate.url.trim()) {
       throw new Error("Server startup receipt reports listening without a url")
+    }
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(candidate.url)
+    } catch {
+      throw new Error(`Server startup receipt reports invalid listening url: ${candidate.url}`)
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error(`Server startup receipt reports unsupported listening url protocol: ${parsedUrl.protocol}`)
     }
     if (!Number.isSafeInteger(candidate.pid) || (candidate.pid as number) <= 0) {
       throw new Error("Server startup receipt reports listening without a positive safe-integer pid")
@@ -86,6 +95,9 @@ export async function createStartupReceiptChannel(occurrenceID: string): Promise
     path: file,
     read,
     async wait(signal) {
+      if (signal.aborted) {
+        throw signal.reason ?? new DOMException("The operation was aborted", "AbortError")
+      }
       return new Promise<StartupReceipt>((resolve, reject) => {
         let settled = false
         let reading = false

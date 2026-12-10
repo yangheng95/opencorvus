@@ -13,3 +13,18 @@ test("canonical identities and named actions round-trip caller filenames without
   }
   expect(parseAttachmentResourceUrl(attachmentDownloadUrl({ url }))).toEqual({ url, downloadFilename: "012345.zip" })
 })
+
+test("rejects traversal segments and control characters in attachment resource URLs", () => {
+  for (const invalid of [
+    "/attachment/project/..",
+    "/attachment/project/.",
+    "/attachment/../secret.txt",
+    "/attachment/./secret.txt",
+    "/attachment/project/name\nwith-newline.txt",
+    "/attachment/project/name\0nul.txt",
+  ]) {
+    expect(attachmentNameFromUrl(invalid)).toBeUndefined()
+    expect(parseAttachmentResourceUrl(invalid)).toBeUndefined()
+    expect(() => attachmentDownloadUrl({ url: invalid })).toThrow(TypeError)
+  }
+})

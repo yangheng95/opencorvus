@@ -34,20 +34,31 @@ function resolveCommand() {
 }
 
 export async function createOpenCorvusServer(options?: ServerOptions): Promise<OpenCorvusServer> {
-  options = Object.assign(
-    {
-      hostname: DEFAULT_SERVER_HOST,
-      port: DEFAULT_SERVER_PORT,
-      timeout: 5000,
-    },
-    options ?? {},
-  )
+  const hostname = options?.hostname === undefined ? DEFAULT_SERVER_HOST : options.hostname.trim()
+  const port = options?.port ?? DEFAULT_SERVER_PORT
+  const startupTimeoutMs = options?.timeout ?? 5_000
+  if (!hostname) {
+    throw new RangeError("createOpenCorvusServer requires a non-empty hostname")
+  }
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new RangeError(`createOpenCorvusServer requires port to be an integer in [0, 65535], got ${port}`)
+  }
+  if (!Number.isFinite(startupTimeoutMs) || startupTimeoutMs <= 0) {
+    throw new RangeError(
+      `createOpenCorvusServer requires timeout to be a positive finite number, got ${startupTimeoutMs}`,
+    )
+  }
+  options = {
+    ...options,
+    hostname,
+    port,
+    timeout: startupTimeoutMs,
+  }
 
   // Readiness is a framed receipt this launcher owns, never a line of the
   // server's human output.
   const startupOccurrenceID = randomUUID()
   const receipt = await createStartupReceiptChannel(startupOccurrenceID)
-  const startupTimeoutMs = options.timeout ?? 5_000
   const startupDeadlineAt = Date.now() + startupTimeoutMs
   let openedServer: OpenCorvusServer | undefined
   let cleanupAdmittedProcess: (() => Promise<void>) | undefined

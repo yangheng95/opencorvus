@@ -48,6 +48,41 @@ test("Tool failure transport preserves and renders the complete canonical cause"
   )
 })
 
+test("renderToolFailureCause safely serializes BigInt, shared DAG objects, cycles, and throwing toJSON values", () => {
+  const shared = { tag: "shared" }
+  const cyclic: Record<string, unknown> = { count: 42n, first: shared, second: shared }
+  cyclic.self = cyclic
+  const unserializable = {
+    toJSON() {
+      throw new Error("toJSON boom")
+    },
+  }
+
+  expect(
+    renderToolFailureCause({
+      kind: "tool-error",
+      name: "CyclicData",
+      message: "failed",
+      originSite: "tool.exec",
+      classification: "tool-execution",
+      data: cyclic,
+    }),
+  ).toBe(
+    'tool-error/CyclicData at tool.exec: failed; data={"count":"42n","first":{"tag":"shared"},"second":{"tag":"shared"},"self":"[Circular]"}',
+  )
+
+  expect(
+    renderToolFailureCause({
+      kind: "tool-error",
+      name: "UnserializableData",
+      message: "failed",
+      originSite: "tool.exec",
+      classification: "tool-execution",
+      data: unserializable,
+    }),
+  ).toBe("tool-error/UnserializableData at tool.exec: failed; data=[Unserializable]")
+})
+
 describe("canonical Server-Sent Events payload contracts", () => {
   test("parses each canonical Pseudo Terminal event branch", () => {
     expect(PtyOutputStreamEvent.parse({ type: "data", data: "hello" })).toEqual({ type: "data", data: "hello" })

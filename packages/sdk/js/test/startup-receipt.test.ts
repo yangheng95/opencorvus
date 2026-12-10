@@ -203,4 +203,39 @@ describe("server startup readiness is a framed receipt", () => {
       await channel.dispose()
     }
   })
+
+  test("ignores JSON array receipts and rejects blank, malformed, or non-HTTP(S) listening URLs", () => {
+    expect(parseStartupReceipt("[]", "launch-1")).toBeUndefined()
+    expect(
+      parseStartupReceipt(
+        JSON.stringify({
+          schemaVersion: 1,
+          occurrenceID: "launch-1",
+          outcome: "listening",
+          url: "https://127.0.0.1:4443",
+          pid: 321,
+        }),
+        "launch-1",
+      ),
+    ).toEqual({
+      schemaVersion: 1,
+      occurrenceID: "launch-1",
+      outcome: "listening",
+      url: "https://127.0.0.1:4443",
+      pid: 321,
+    })
+
+    for (const [url, expected] of [
+      ["   ", "listening without a url"],
+      ["not-a-url", "invalid listening url"],
+      ["file:///tmp/server.sock", "unsupported listening url protocol"],
+    ] as const) {
+      expect(() =>
+        parseStartupReceipt(
+          JSON.stringify({ schemaVersion: 1, occurrenceID: "launch-1", outcome: "listening", url, pid: 321 }),
+          "launch-1",
+        ),
+      ).toThrow(expected)
+    }
+  })
 })

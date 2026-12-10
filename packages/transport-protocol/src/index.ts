@@ -45,9 +45,29 @@ export const ToolFailureCause = z
   .meta({ ref: "ToolFailureCause" })
 export type ToolFailureCause = z.infer<typeof ToolFailureCause>
 
+function safeRenderFailureData(data: Record<string, unknown>): string {
+  const ancestors: object[] = []
+  try {
+    return (
+      JSON.stringify(data, function (_key, value) {
+        if (typeof value === "bigint") return `${value.toString()}n`
+        if (typeof value !== "object" || value === null) return value
+        while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+          ancestors.pop()
+        }
+        if (ancestors.includes(value)) return "[Circular]"
+        ancestors.push(value)
+        return value
+      }) ?? "{}"
+    )
+  } catch {
+    return "[Unserializable]"
+  }
+}
+
 export function renderToolFailureCause(cause: ToolFailureCause): string {
   const prefix = `${cause.kind}/${cause.name}`
-  const data = cause.data ? `; data=${JSON.stringify(cause.data)}` : ""
+  const data = cause.data ? `; data=${safeRenderFailureData(cause.data)}` : ""
   return `${prefix} at ${cause.originSite}: ${cause.message}${data}`
 }
 

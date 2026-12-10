@@ -3,10 +3,18 @@ import { z } from "zod"
 export const ATTACHMENT_ROUTE_PREFIX = "/attachment"
 export const AttachmentDownloadFilenameSchema = z.string().min(1).max(1024)
 
+function isSafeAttachmentSegment(segment: string): boolean {
+  return segment !== "." && segment !== ".." && !/[\u0000-\u001f\u007f]/.test(segment)
+}
+
 /** A byte identity is always the query-free canonical resource. */
 export function attachmentNameFromUrl(url: string): { projectID: string; name: string } | undefined {
   const match = /^\/attachment\/([^/\\?#]+)\/([^/\\?#]+)$/.exec(url)
-  return match ? { projectID: match[1]!, name: match[2]! } : undefined
+  if (!match) return undefined
+  const projectID = match[1]!
+  const name = match[2]!
+  if (!isSafeAttachmentSegment(projectID) || !isSafeAttachmentSegment(name)) return undefined
+  return { projectID, name }
 }
 
 /** A named download changes the response's suggested name, never its byte identity. */

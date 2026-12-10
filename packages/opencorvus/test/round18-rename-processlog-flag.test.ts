@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { Flag } from "../src/flag/flag"
 import { decodeRawBase64Payload } from "../src/util/base64"
+import { normalizeExecutableArgv, unwrapCommandQuotes } from "../src/util/command"
 import {
   renameNoReplace,
   renameNoReplaceWriteThrough,
@@ -71,6 +72,28 @@ describe("Round 29: util/base64 strict padding contract", () => {
     for (const invalid of ["AA=", "A=", "A==", "AQ=A", "AR"]) {
       expect(() => decodeRawBase64Payload(invalid, "test")).toThrow("test: invalid base64 payload")
     }
+  })
+})
+
+describe("Round 30: util/command quote unwrapping contract", () => {
+  test("unwraps single and nested alternating outer quotes while keeping multi-quoted strings intact", () => {
+    expect({
+      doubleQuoted: unwrapCommandQuotes('  "C:\\Program Files\\tool\\bin.exe"  '),
+      singleQuoted: unwrapCommandQuotes("'/opt/my tool/bin'"),
+      nestedAlternating: unwrapCommandQuotes('"\'/opt/my tool/bin\'"'),
+      emptyQuoted: unwrapCommandQuotes('""'),
+      multiSingleQuoted: unwrapCommandQuotes("'foo' 'bar'"),
+      multiDoubleQuoted: unwrapCommandQuotes('"C:\\bin\\a.exe" "arg"'),
+      argv: normalizeExecutableArgv(['"C:\\Program Files\\node.exe"', "--version"]),
+    }).toEqual({
+      doubleQuoted: "C:\\Program Files\\tool\\bin.exe",
+      singleQuoted: "/opt/my tool/bin",
+      nestedAlternating: "/opt/my tool/bin",
+      emptyQuoted: "",
+      multiSingleQuoted: "'foo' 'bar'",
+      multiDoubleQuoted: '"C:\\bin\\a.exe" "arg"',
+      argv: ["C:\\Program Files\\node.exe", "--version"],
+    })
   })
 })
 
