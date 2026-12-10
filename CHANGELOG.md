@@ -10,6 +10,12 @@
 
 #### 新增
 
+- 上下文压力过高时先裁剪历史长工具结果并重新计量，再决定是否摘要；原始结果完整保留，可查看裁剪事实与原文。
+- 提供可配置的操作系统沙箱、域名访问策略和 allow/ask/deny 权限规则；复合 Shell 命令按实际语法解析，拒绝规则优先。
+- 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。
+- 新增会话所属后台进程的查看、输出与停止工具，支持显式保留 Shell 环境；可配置语言服务器提供代码查询和编辑后诊断。
+- 提供短生命周期脚本工具，通过原权限系统组合只读代码与文件查询。
+- 文件编辑支持有界增量检查点，可回退文件并从对应对话处分叉；项目可配置工作区记忆写回。新增会话上下文与回退 API，并同步 SDK 和文档。
 - 文件编辑器提供完整路径复制；未保存文件的离开与比较决策可直接保存草稿副本，并显示实际副本位置。
 - 文件预览支持 JSON 树阅读，在保留原始文件内容的同时展开结构。
 - 文件比较可下载当前选中的前后版本文本；带原名的附件链接可直接发起下载，作品下载提供已发起反馈。
@@ -21,10 +27,16 @@
 - 深色工作台采用更克制的中性色、紧凑来源与表格排版，减少用户消息和面板的装饰；菜单栏保持常驻可见。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
-- 官网补充长时研究与双专家团自写论文案例，提供19页论文 PDF、交互 HTML、导航及阅读入口；修正静态论文和媒体的缓存加载。
+- 官网补充长时研究、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
+- 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。
+- 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。
 
 #### 修复
 
+- 流式会话在可恢复的中断后按已有工具事实继续，保留取消及重试上限；脱离当前唤醒的工作进程不再误继承该唤醒的中止。
+- 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
+- 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
+- 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
 - 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
 - 定时触发历史区分不可变创建时间 createdAt 与实际首次执行 startedAt；尚未执行时 startedAt 为 null，重试保留首次尝试时间，多个目标保留各自运行时间。
 - 内建记忆读取、搜索和列表以及定时任务列表、历史和事件查询按只读观察分类；修改和破坏性操作继续使用各自实际权限。
@@ -39,18 +51,26 @@
 
 #### 升级影响与已知限制
 
-- 数据库仍为版本15，既有自动迁移保留用户数据。升级后刷新旧页面；混合版本编辑未单独验收。
+- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。
+- 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
+- 数据库自动升级至版本16，保留用户数据并新增工具上下文裁剪事实；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
 - 使用定时触发历史 API 的外部客户端须接收新增 createdAt 和 nullable startedAt；未开始不再借用创建时间表示已执行，Run 自身时间语义保持。
 - 阅读状态继续使用按真实服务、资源与发布内容隔离的有界进程内记忆，不保证页面刷新或进程重启恢复；下载已发起提示不等于已证明浏览器落盘完成。
 - 调度中止仍是协作式，忽略信号的物理执行保留所有权直至结清；本版时间投影修正不代表新增执行调度或强制终止能力。
 - Office 保持既有新建与检查范围；1904日期系统可检查但不能预览，新建使用1900。既有 Linux 字体、蜡烛图和 ZIP 资源预算限制保持。
 - 界面证据限定已记录的桌面交互，不代表所有主题、读屏器、比例或原生窗口组合；macOS 安装包仍为临时签名，未经 Apple 公证。官网案例是有范围的研究记录，不是所有任务的性能保证。
-- 旧剪贴板异常、桌面健康探测超时及一次 macOS 原生 OfficeCLI 检查无输出的底层原因仍未定案；新的安全修复和后续验收通过不能代替这些根因调查。
+- 旧剪贴板异常、桌面健康探测超时及 macOS 原生 OfficeCLI、Windows HTML 渲染无输出超时的底层原因仍未定案；新的安全修复和后续验收通过不能代替这些根因调查。
 
 ### en-US
 
 #### Added
 
+- Under context pressure, prune long historical tool results and remeasure the full request before deciding whether to summarize. Preserve original results and expose the pruning facts and original text.
+- Configure OS sandboxing, domain-access policies and allow/ask/deny permission rules. Parse compound shell syntax and give denial rules precedence.
+- Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output.
+- Inspect, read and stop session-owned background processes, and explicitly persist shell environments. Configured language servers provide code queries and diagnostics after edits.
+- Run short-lived scripts that combine read-only code and file queries through existing permissions.
+- Use bounded incremental file checkpoints to rewind files and fork the corresponding conversation. Configure workspace-memory writeback. Add session context and rewind APIs with matching SDK and documentation.
 - Copy full paths from file editors. Unsaved-file departure and comparison decisions can save draft copies directly and show the actual saved location.
 - Read JSON file previews as expandable trees while retaining the original file content.
 - Download the selected before/after comparison text. Named attachment links initiate downloads directly, and artifact downloads report initiation.
@@ -62,10 +82,16 @@
 - Use a restrained neutral dark palette, compact source references and editorial tables, reducing decoration around user messages and panels. Keep the menubar continuously visible.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
-- The website adds long-horizon research and dual-squad self-authored paper cases, with a 19-page PDF, interactive HTML and reading/navigation links. Correct static paper and media cache loading.
+- The website adds long-horizon research, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
+- Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics.
+- Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs.
 
 #### Fixed
 
+- Resume recoverable streaming-session interruptions from existing tool facts, honoring cancellation and bounded retries. Detached workers no longer inherit cancellation from the wake they have left.
+- Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
+- Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.
+- Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.
 - Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.
 - Separate immutable Fire creation time, createdAt, from its first actual execution, startedAt. Unstarted fires return null; retries retain the first attempt, and target runs retain their own timestamps.
 - Classify built-in memory reads, search and lists, plus scheduled-task lists, history and event queries, as observations. Mutations and destructive actions retain their concrete permission effects.
@@ -80,13 +106,15 @@
 
 #### Upgrade impact and known limitations
 
-- The database remains at version 15 with data-preserving automatic migrations. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation.
+- Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
+- The database automatically migrates to version 16, preserving user data and adding tool-context pruning facts. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
 - External Fire-history API clients must accept added createdAt and nullable startedAt. Unstarted fires no longer report creation as execution; individual Run timestamps keep their existing meaning.
 - Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh/restart restoration is not guaranteed. Download initiation feedback does not prove completion on the browser's filesystem.
 - Scheduler cancellation remains cooperative. Physical work ignoring cancellation retains ownership until settlement; corrected time projection adds neither a new scheduler nor forced termination.
 - Office retains its declared authoring/inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Existing Linux-font, candlestick and ZIP resource-budget limitations remain.
 - Interface evidence covers recorded desktop interactions, not every theme, screen reader, scale or native-window combination. macOS installers remain ad-hoc signed without Apple notarization. Website cases are scoped research records, not performance guarantees for every task.
-- The underlying causes of older clipboard anomalies, desktop health-probe timeouts and one macOS native OfficeCLI inspection producing no output remain undetermined. New security fixes and later passing checks do not replace those investigations.
+- The underlying causes of older clipboard anomalies, desktop health-probe timeouts and macOS native OfficeCLI / Windows HTML-renderer inactivity timeouts remain undetermined. New security fixes and later passing checks do not replace those investigations.
 
 ## 0.1.63 - 2026-12-08
 

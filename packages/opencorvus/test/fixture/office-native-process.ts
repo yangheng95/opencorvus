@@ -67,10 +67,17 @@ export function observedNativeOfficeCli(executable: string): OfficeCliRunner {
         },
       })
       try {
+        if (input.args[0] === "view" && input.args[2] === "html") {
+          await snapshot()
+          await fs.writeFile(path.join(target, "render-input.html"), result.stdout)
+        }
         await fs.appendFile(path.join(await directory(), "commands.jsonl"), JSON.stringify({ id, pid, occurrenceID,
           executable, args: input.args, cwd: input.cwd, startedAt, elapsedMs: Date.now() - startedAt,
           exitCode: result.code, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length }) + "\n")
       } catch (captureError) { console.error("Native Office command observation failed", captureError) }
+      console.error(`[native-office-command] ${JSON.stringify({ id, pid, command: input.args[0],
+        elapsedMs: Date.now() - startedAt, exitCode: result.code,
+        stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length })}`)
       return result
     } catch (error) {
       try {

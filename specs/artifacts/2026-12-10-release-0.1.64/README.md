@@ -10,3 +10,7 @@
 - [原生 Mac 两次失败调查](mac-first-attempt-investigation.json)：同源完整失败、实际命令/共享进程事实和未知边界，保留原失败；当前诊断中，尚未发布。
 
 - [生成漂移修复](generation-repair.json)：Advanced说明与不可变包修订同步，canonical生成和真实ZIP/安装导出合同；下一次CI仍须真实通过固定点。
+
+- [原生定向调查](native-focused-investigation.json)：Mac/Linux成功、Windows已完成52条Office命令后渲染超时、实际失败原件及尚未知边界。
+
+- [当前来源修复准备](final-source-preparation.json)：实际列宽批量读取、967条原生断言、136项聚焦合同、最终类型/文档/审计，以及补齐DB16的双语日志；最终完整CI和发布继续进行。

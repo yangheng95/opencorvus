@@ -1,0 +1,92 @@
+{
+  "runID": 48562609963,
+  "source": "0ed21bb7c1e5e0d3481db1f8163b2c9f3fbe73e1",
+  "conclusion": "failure",
+  "selectedFiles": [
+    "test/work-artifact/office-spreadsheet-native.test.ts",
+    "test/process-streaming-input.test.ts"
+  ],
+  "jobs": [
+    {
+      "id": 149208755264,
+      "name": "changes",
+      "conclusion": "success"
+    },
+    {
+      "id": 149208758293,
+      "name": "dependency review",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 149210042924,
+      "name": "dependency audit",
+      "conclusion": "success"
+    },
+    {
+      "id": 149210043002,
+      "name": "verify",
+      "conclusion": "success"
+    },
+    {
+      "id": 149212733621,
+      "name": "selected unit (windows)",
+      "conclusion": "failure"
+    },
+    {
+      "id": 149212733632,
+      "name": "selected unit (linux)",
+      "conclusion": "success"
+    },
+    {
+      "id": 149212733683,
+      "name": "service tests",
+      "conclusion": "success"
+    },
+    {
+      "id": 149212733754,
+      "name": "selected unit (macos)",
+      "conclusion": "success"
+    },
+    {
+      "id": 149224878038,
+      "name": "Selected CI passed",
+      "conclusion": "failure"
+    }
+  ],
+  "windowsFailure": {
+    "stage": "Work Artifact Office HTML renderer",
+    "inactivityMs": 45000,
+    "lastOutput": "start",
+    "stdoutBytes": 0,
+    "stderrBytes": 0,
+    "completedOfficeCommands": 52,
+    "officeCommandMilliseconds": 57292,
+    "lastOfficeCommand": {
+      "command": "view html",
+      "durationMs": 1585,
+      "stdoutBytes": 176469,
+      "exitCode": 0
+    },
+    "retainedArtifactID": 16414128988,
+    "artifactBytes": 391102509,
+    "originalWorkbookBytes": 21107
+  },
+  "macos": {
+    "nativeLifecycleMs": 181373.49,
+    "fileSeconds": 199.24,
+    "conclusion": "success"
+  },
+  "localAggregateBudgetOriginalQualification": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "test",
+      "test/work-artifact/office-spreadsheet-native.test.ts"
+    ],
+    "cwd": "packages\\opencorvus",
+    "exitCode": 0,
+    "elapsedSeconds": 393.38,
+    "log": "native-lifecycle-budget-retry.log"
+  },
+  "nativeRootCause": "Unknown. A later successful macOS execution does not resolve the original inactivity cause. Renderer stage visibility and original-input retention are repaired separately; final exact-source full CI is pending."
+}

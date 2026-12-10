@@ -839,7 +839,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   可选 column_number_formats 与列标题等长，每项 null/0/0.00/0.00;[Red]-0.00;0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
   三节格式保留正数两位小数、红色带负号的负数及零0.00，格式由同一原生作者写入/读回，预览读取同一源；不改变数值或公式精度。
   可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；
-  唯一作者在autofit之后写显式列宽，再用原生get核对width/customWidth。默认原生测量可能低估格式化金额，
+  唯一作者在autofit之后写显式列宽，再以每表一个原生batch执行有界get，完整核对各列path/width/customWidth及批次顺序/成功状态；
+  同表回查复用一次文档打开，避免逐列冷启动耗尽原操作期限。默认原生测量可能低估格式化金额，
   不声称已修复该上游算法；模型可根据真实溢出报告重新author指定宽度的完整计划，原校验保持。
   表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者用原生 get 工作表深度1稀疏读回，
   核对完整字面值、非空格类型及数值格式，公式格核对formula身份、evaluated、有限computedValue及同一原生view结果；

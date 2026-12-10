@@ -15,16 +15,23 @@ const { chromium } = require(process.argv[3]);
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'));
+const startedAt = Date.now();
+const completed = (stage, detail = {}) => process.stderr.write(JSON.stringify({
+  renderer: 'office-html', stage, elapsedMs: Date.now() - startedAt, ...detail,
+}) + '\n');
+completed('modules-loaded');
 (async () => {
   let browser;
   try {
     browser = await chromium.launch({ executablePath: input.executablePath, headless: true,
       args: input.launchArgs, timeout: input.timeoutMs,
       handleSIGHUP: false, handleSIGINT: false, handleSIGTERM: false });
+    completed('browser-launched');
     const context = await browser.newContext({ viewport: { width: 1600, height: 1200 },
       acceptDownloads: false, serviceWorkers: 'block' });
     await context.route('**/*', route => route.abort('blockedbyclient'));
     const page = await context.newPage();
+    completed('page-created');
     page.setDefaultTimeout(input.timeoutMs);
     const html = await fs.readFile(input.htmlPath, 'utf8');
     // DOCX uses a single paged-media engine. Parse without executing OfficeCLI's
@@ -44,6 +51,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     }, {html,format:input.format}) : html;
     await page.setContent(content, { waitUntil: 'load', timeout: input.timeoutMs });
     await page.evaluate(async () => { await document.fonts.ready; });
+    completed('content-loaded');
     await page.addStyleTag({ content: '* { animation: none !important; transition: none !important; } .page { transform: none !important; } .sheet-content { display:block !important; overflow:visible !important; flex:none !important; width:max-content; } .table-wrapper { overflow:visible !important; max-height:none !important; flex:none !important; } .sheet-content caption { position:static; clip:auto; width:auto; height:auto; padding:10px; text-align:left; font-size:16px; font-weight:600; }' });
     if (input.format === 'pptx') await page.addStyleTag({ content:
       'html,body {margin:0!important;padding:0!important;background:white!important;overflow:visible!important;}' +
@@ -192,6 +200,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
     const units = page.locator(selector);
     const count = await units.count();
     if (count < 1 || count > input.maxUnits) throw new Error('Office render unit count exceeds profile limits: ' + count);
+    completed('layout-ready', { units: count });
     const renders = [];
     const printPages = [];
     let outputBytes = 0;
@@ -205,6 +214,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       outputBytes += bytes.length;
       if (outputBytes > input.maxBytes) throw new Error('Office render output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, name), bytes, { flag:'wx', mode:0o600 });
+      completed('unit-written', { unit: i + 1, bytes: bytes.length });
       renders.push({ name, width: Math.ceil(box.width), height: Math.ceil(box.height) });
       if (input.format === 'xlsx') {
         const pageName = 'office-sheet-' + (i + 1);
@@ -221,6 +231,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
       outputBytes += pdf.length;
       if (outputBytes > input.maxBytes) throw new Error('Office preview output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
+      completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
       (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@4' : input.format === 'xlsx' ? '; xlsx-layout@6' : '; pptx-layout@1'),
@@ -229,7 +240,7 @@ const input = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8')
   } catch (error) {
     process.stdout.write(JSON.stringify({ok:false,error:error instanceof Error ? error.message : String(error)}));
     process.exitCode = 1;
-  } finally { if (browser) await browser.close(); }
+  } finally { if (browser) { await browser.close(); completed('browser-closed'); } }
 })();
 `
 

@@ -1066,10 +1066,21 @@ export async function authorOfficeArtifact(input: Operation) {
             )
               throw new Error(`Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`)
           }
-          for (const [column, expectedWidth] of (sheet.column_widths ?? []).entries()) {
-            if (expectedWidth === null) continue
-            const columnPath = `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`
-            const read = await native.json(["get", output, columnPath, "--depth", "0", "--json"])
+          const columns = (sheet.column_widths ?? []).flatMap((width, column) => width === null ? [] : [{
+            column, width, path: `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`,
+          }])
+          // Read the bounded column set from one opened workbook. Repeated
+          // native cold starts otherwise consume the operation's total budget.
+          const columnBatch = columns.length ? await native.json([
+            "batch", output, "--commands", JSON.stringify(columns.map(column => ({
+              command: "get", path: column.path, depth: 0,
+            }))), "--stop-on-error", "--json",
+          ]) : undefined
+          if (columnBatch) assertCompleteWorkArtifactBatch(columnBatch, columns.length)
+          const columnResults = columnBatch
+            ? z.object({ results: z.array(z.object({ output: z.unknown() })) }).parse(columnBatch.data).results
+            : []
+          for (const [position, { column, width: expectedWidth, path: columnPath }] of columns.entries()) {
             const actualColumn = z
               .object({
                 results: z
@@ -1082,7 +1093,7 @@ export async function authorOfficeArtifact(input: Operation) {
                   )
                   .length(1),
               })
-              .parse(read.data).results[0]!
+              .parse(columnResults[position]!.output).results[0]!
             if (
               actualColumn.path !== columnPath ||
               actualColumn.format.width !== expectedWidth ||

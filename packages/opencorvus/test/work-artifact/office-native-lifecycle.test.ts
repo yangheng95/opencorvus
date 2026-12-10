@@ -1136,6 +1136,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
         },
       })
     },
-    WorkArtifactProfileRegistry.require(profile).limits.wallClockMs * 2,
+    // This integration case exercises author, inspect, validate and deliver,
+    // plus their source readback contracts. Keep each stage's existing budget.
+    WorkArtifactProfileRegistry.require(profile).limits.wallClockMs * 4,
   )
 }

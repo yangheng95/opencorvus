@@ -1,0 +1,160 @@
+{
+  "version": "0.1.64",
+  "reviewedBase": "e6e520b2735da24f47ed8831f3a5c5df8257cba8",
+  "commands": {
+    "native-column-batch-native": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 562.136,
+      "log": "native-column-batch-native.log"
+    },
+    "column-batch-contracts": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/work-artifact/office-spreadsheet-plan.test.ts",
+        "test/work-artifact/batch-result.test.ts",
+        "test/browser-node-progress.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 19.347,
+      "log": "column-batch-contracts.log"
+    },
+    "column-batch-types": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 194.827,
+      "log": "column-batch-types.log"
+    },
+    "completed-stage-contract": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/browser-node-progress.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 16.034,
+      "log": "completed-stage-contract.log"
+    },
+    "current-security-audit": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.672,
+      "log": "current-security-audit.log"
+    },
+    "final-docs-check": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 17.075,
+      "log": "final-docs-check.log"
+    },
+    "revised-notes-check": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.974,
+      "log": "revised-notes-check.log"
+    },
+    "current-version-check": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.412,
+      "log": "current-version-check.log"
+    }
+  },
+  "native": {
+    "beforeNativeCommands": 97,
+    "afterNativeCommands": 80,
+    "allObservedNativeExitCodes": 0,
+    "nativeLifecycleMilliseconds": 374487.62,
+    "assertions": 967,
+    "physicalQualification": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 562.136,
+      "log": "native-column-batch-native.log"
+    },
+    "originalPerOperationLimitMs": 120000,
+    "originalInactivityMs": 45000,
+    "rootFix": "Per-worksheet batch get replaces repeated native column-width cold starts; exact column readback and source/validation/delivery assertions retained. Actual renderer milestones preserve the existing inactivity boundary.",
+    "unknownBoundary": "Earlier macOS OfficeCLI and Windows renderer no-output causes remain undetermined; a successful run is not proof of their resolution."
+  },
+  "focusedContracts": {
+    "pass": 136,
+    "assertions": 152,
+    "fail": 0,
+    "finalNodeStageContract": {
+      "pass": 1,
+      "assertions": 2,
+      "actualMs": 5569.3,
+      "inactivityMs": 3000,
+      "scope": "Positive real supervised Node stderr and final-result contract; five one-second stages exceed a single inactivity interval. Production 45000ms unchanged."
+    }
+  },
+  "changelog": {
+    "version": "0.1.64",
+    "date": "2026-12-10",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        11,
+        6,
+        15,
+        9
+      ],
+      "en-US": [
+        11,
+        6,
+        15,
+        9
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "unmet": [
+    "Exact new source full three-platform CI",
+    "Canonical native and exact paired website publication",
+    "Public assets/updater/notes verification",
+    "Visible bilingual published GUI manual review"
+  ],
+  "scope": "Additional current-source preparation; original b3 preparation and all failures are retained separately. This receipt does not claim release completion."
+}
