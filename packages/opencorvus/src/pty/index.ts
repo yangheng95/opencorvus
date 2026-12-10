@@ -109,6 +109,7 @@ export namespace Pty {
     const cwd = projectCwd(input.cwd)
     let command: PtyPreparedCommand | undefined
     let created = false
+    let startedID: string | undefined
     let pendingExit: { id: string; exitCode: number | null } | undefined
     try {
       const profile = await TerminalProfile.resolve(input.profileID)
@@ -131,6 +132,7 @@ export namespace Pty {
           Bus.publishOwned(Event.Exited, payload)
         },
       })
+      startedID = info.id ?? undefined
       const mapped = fromHost(info)
       if (!mapped) throw new Error("PTY session was not created")
       await Bus.publish(Event.Created, { info: mapped })
@@ -138,9 +140,17 @@ export namespace Pty {
       if (pendingExit) await Bus.publish(Event.Exited, pendingExit)
       return mapped
     } catch (error) {
-      if (error instanceof CreateFailedError) throw error
+      let cleanupMessage = ""
+      if (!created && startedID) {
+        try {
+          await PtyHost.remove({ id: startedID })
+        } catch (cleanupError) {
+          cleanupMessage = ` (cleanup failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)})`
+        }
+      }
+      if (error instanceof CreateFailedError && !cleanupMessage) throw error
       throw new CreateFailedError({
-        message: error instanceof Error ? error.message : String(error),
+        message: `${error instanceof Error ? error.message : String(error)}${cleanupMessage}`,
         cwd,
         command: command?.command,
         args: command?.args,

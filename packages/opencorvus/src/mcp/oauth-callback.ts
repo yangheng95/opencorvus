@@ -301,8 +301,9 @@ export namespace McpOAuthCallback {
       }
     }
 
-    if (error) {
-      const abandonment = await abandonDurableOwner(durableOwner, state, "provider_rejected", correlationID)
+    if (error || !code) {
+      const outcome = error ? "provider_rejected" : "missing_code"
+      const abandonment = await abandonDurableOwner(durableOwner, state, outcome, correlationID)
       if (abandonment instanceof Error) {
         settleLocally(state, callbackOwner, (pending) => pending.reject(abandonment))
         return page(abandonment.message, 500)
@@ -314,25 +315,7 @@ export namespace McpOAuthCallback {
       if (abandonment.outcome === "terminal") {
         return projectTerminalResponse(state, callbackOwner, abandonment.terminal, page)
       }
-      const terminalError = McpAuth.oauthCallbackTerminalMessage("provider_rejected")
-      settleLocally(state, callbackOwner, (pending) => pending.reject(new Error(terminalError)))
-      return page(terminalError)
-    }
-
-    if (!code) {
-      const abandonment = await abandonDurableOwner(durableOwner, state, "missing_code", correlationID)
-      if (abandonment instanceof Error) {
-        settleLocally(state, callbackOwner, (pending) => pending.reject(abandonment))
-        return page(abandonment.message, 500)
-      }
-      if (abandonment.outcome === "joined") {
-        settleLocally(state, callbackOwner, (pending) => pending.resolve(abandonment.status))
-        return page()
-      }
-      if (abandonment.outcome === "terminal") {
-        return projectTerminalResponse(state, callbackOwner, abandonment.terminal, page)
-      }
-      const terminalError = McpAuth.oauthCallbackTerminalMessage("missing_code")
+      const terminalError = McpAuth.oauthCallbackTerminalMessage(outcome)
       settleLocally(state, callbackOwner, (pending) => pending.reject(new Error(terminalError)))
       return page(terminalError)
     }
@@ -422,6 +405,7 @@ export namespace McpOAuthCallback {
     // runtime. Only a completed probe can establish a foreign identity.
     if (signal.aborted) return "unreachable"
     if (!response.ok) {
+      await response.body?.cancel?.().catch(() => undefined)
       log.debug("oauth callback broker proof rejected", {
         port: identity.port,
         reason: "http_status",
@@ -455,6 +439,15 @@ export namespace McpOAuthCallback {
         reason: "identity_shape",
         generationMatches: body.generation === identity.generation,
         proofType: typeof body.proof,
+        aborted: signal.aborted,
+      })
+      return "foreign"
+    }
+    if (!/^[0-9a-f]{64}$/i.test(body.proof)) {
+      log.debug("oauth callback broker proof rejected", {
+        port: identity.port,
+        reason: "proof_format",
+        proofLength: body.proof.length,
         aborted: signal.aborted,
       })
       return "foreign"
@@ -735,6 +728,7 @@ export namespace McpOAuthCallback {
           reject(new Error("OAuth callback timeout - authorization took too long"))
         }
       }, CALLBACK_TIMEOUT_MS)
+      ;(timeout as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
 
       const observeTerminal = async () => {
         const pending = pendingAuths.get(stateKey)

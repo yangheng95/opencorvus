@@ -41,7 +41,7 @@ export type BrowserEvidenceManifestSummary = {
   }>
 }
 
-export type BrowserPreviewEvidenceRunnerResult = {
+type BrowserPreviewEvidenceRunnerResult = {
   manifest: BrowserEvidenceManifestSummary
   captures: Record<string, RuntimeCaptureResult>
 }
@@ -174,13 +174,12 @@ const SidecarCaptureResultSchema = z.discriminatedUnion("captured", [
     })
     .strict(),
 ])
-export type SidecarCaptureResult = z.infer<typeof SidecarCaptureResultSchema>
 const BrowserPreviewEvidenceSidecarResultSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), captures: z.array(SidecarCaptureResultSchema) }).strict(),
   z.object({ ok: z.literal(false), message: z.string().min(1), stack: z.string().optional() }).strict(),
 ])
 
-export type BrowserPreviewFinalizedSidecarCapture = {
+type BrowserPreviewFinalizedSidecarCapture = {
   capture: RuntimeCaptureResult
   artifactPath?: string
   diagnostic: string
@@ -229,7 +228,7 @@ export const BrowserPreviewRegionRouteDiagnosticsSchema = z
     screenshot_path: z.string().min(1),
   })
   .strict()
-export type BrowserPreviewRegionRouteDiagnostics = z.infer<typeof BrowserPreviewRegionRouteDiagnosticsSchema>
+type BrowserPreviewRegionRouteDiagnostics = z.infer<typeof BrowserPreviewRegionRouteDiagnosticsSchema>
 
 const BrowserPreviewRegionSidecarIdentity = {
   regionID: z.string().min(1),
@@ -263,13 +262,13 @@ const BrowserPreviewRegionSidecarResultSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), regions: z.array(BrowserPreviewRegionSidecarCapture) }).strict(),
   z.object({ ok: z.literal(false), message: z.string().min(1), stack: z.string().optional() }).strict(),
 ])
-export type BrowserPreviewRegionComparisonCaptureResult = {
+type BrowserPreviewRegionComparisonCaptureResult = {
   jobID: string
   outDir: string
   regions: Array<z.infer<typeof BrowserPreviewRegionSidecarCapture> & { screenshotBytes: Buffer }>
 }
 
-export class BrowserPreviewEvidenceTargetNotFoundError extends Error {
+class BrowserPreviewEvidenceTargetNotFoundError extends Error {
   constructor(readonly targetID: string) {
     super(`Browser preview target not found: ${targetID}`)
     this.name = "BrowserPreviewEvidenceTargetNotFoundError"
@@ -467,7 +466,7 @@ export async function runBrowserPreviewRegionComparisonCapture(
   }
 }
 
-export function requireExactBrowserPreviewRegionCaptureSet(input: {
+function requireExactBrowserPreviewRegionCaptureSet(input: {
   bindings: BrowserPreviewRegionSidecarBinding[]
   regions: unknown
 }): z.infer<typeof BrowserPreviewRegionSidecarCapture>[] {
@@ -579,7 +578,7 @@ function regionCaptureKey(input: { regionID: string; stateID: string; viewportID
   })
 }
 
-export async function writeBrowserEvidenceManifest(input: {
+async function writeBrowserEvidenceManifest(input: {
   outDir: string
   jobID: string
   taskID: string
@@ -681,7 +680,7 @@ function requireBrowserPreviewPreparationRoot(input: {
   return actual
 }
 
-export async function finalizeBrowserPreviewSidecarCapture(input: {
+async function finalizeBrowserPreviewSidecarCapture(input: {
   capture: unknown
   url: string
   outDir: string

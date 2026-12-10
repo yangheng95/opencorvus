@@ -14,7 +14,7 @@ type State = {
   first_used_at: number
 }
 
-export type BundledEnvResult = {
+type BundledEnvResult = {
   enabled: boolean
   expired: boolean
   applied: number
@@ -59,7 +59,7 @@ function parseValue(input: string) {
   return value
 }
 
-export type ParsedBundle =
+type ParsedBundle =
   | { valid: true; env: Record<string, string> }
   | { valid: false; invalidLines: Array<{ line: number; text: string }> }
 

@@ -57,7 +57,7 @@ import {
   type AgentCoordinationRedispatchBinding,
 } from "./agent-coordination-redispatch"
 
-export type AgentCoordinationSeverity = "info" | "blocked" | "failure"
+type AgentCoordinationSeverity = "info" | "blocked" | "failure"
 
 export function agentCoordinationQuestionID(actionID: string): string {
   return Identifier.ascending("question", `que_agent_coordination_${actionID}`)
@@ -65,24 +65,23 @@ export function agentCoordinationQuestionID(actionID: string): string {
 export function agentCoordinationQuestionAskedOccurrenceID(actionID: string): string {
   return `bus-occurrence:agent-coordination-question:${actionID}`
 }
-export type AgentCoordinationRequestStatus = "pending" | "responded" | "superseded"
-export type AgentCoordinationRequestOrigin = "worker_handoff" | "operator_steer"
-export type AgentCoordinationActionKind =
+type AgentCoordinationRequestStatus = "pending" | "responded" | "superseded"
+type AgentCoordinationActionKind =
   | "cancel_worker"
   | "redispatch_worker"
   | "fail_task"
   | "ask_user"
   | "acknowledge_terminal"
-export type AgentCoordinationActionStatus = "pending" | "completed" | "failed" | "superseded"
+type AgentCoordinationActionStatus = "pending" | "completed" | "failed" | "superseded"
 export type AgentCoordinationSessionLineageSource = "task_session_tree" | "dispatch_lineage"
 
-export interface AgentCoordinationSessionLineage {
+interface AgentCoordinationSessionLineage {
   source: AgentCoordinationSessionLineageSource
   executionEpoch: number
   dispatchLineageID?: string
 }
 
-export type AgentCoordinationRequestPayload = AgentCoordinationRequestFact & {
+type AgentCoordinationRequestPayload = AgentCoordinationRequestFact & {
   status: AgentCoordinationRequestStatus
   responded_at?: number
   response_id?: string
@@ -94,9 +93,9 @@ export type AgentCoordinationRequestPayload = AgentCoordinationRequestFact & {
   cancel_reason?: string
 }
 
-export type AgentCoordinationResponsePayload = AgentCoordinationResponseFact
+type AgentCoordinationResponsePayload = AgentCoordinationResponseFact
 
-export type AgentCoordinationActionPayload = AgentCoordinationActionFact & {
+type AgentCoordinationActionPayload = AgentCoordinationActionFact & {
   status: AgentCoordinationActionStatus
   completed_at?: number
   failed_at?: number
@@ -113,7 +112,7 @@ export interface AgentCoordinationRequestRow {
   createdNow: boolean
 }
 
-export interface AgentCoordinationResponseRow {
+interface AgentCoordinationResponseRow {
   artifactID: string
   taskID: string
   payload: AgentCoordinationResponsePayload
@@ -122,7 +121,7 @@ export interface AgentCoordinationResponseRow {
   createdNow?: boolean
 }
 
-export class AgentCoordinationLineagePendingConflictError extends Error {
+class AgentCoordinationLineagePendingConflictError extends Error {
   readonly taskID: string
   readonly dispatchLineageID: string
   readonly requestIDs: string[]

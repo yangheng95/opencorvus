@@ -10,8 +10,8 @@ const SHA256 = /^[a-f0-9]{64}$/
 export const CAPABILITY_REVEAL_RECEIPT_METADATA_KEY = "opencorvus_capability_reveal_v2"
 export const CAPABILITY_SEARCH_INITIAL_MAX_CHARS = 4_000
 export const CAPABILITY_SEARCH_INITIAL_MAX_TOKENS = 1_000
-export const CAPABILITY_REVEAL_MAX_RESULTS = 5
-export const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 10
+const CAPABILITY_REVEAL_MAX_RESULTS = 5
+const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 10
 export const CAPABILITY_REVEAL_MAX_ACTIVE_CHARS = 32_000
 export const CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS = 8_000
 
@@ -42,7 +42,7 @@ export function providerToolDefinitionTokens(definition: NormalizedProviderToolD
   )
 }
 
-export class CapabilityToolDefinitionBudgetError extends Error {
+class CapabilityToolDefinitionBudgetError extends Error {
   readonly code = "capability_tool_definition_budget_exceeded"
   constructor(
     readonly capabilityRef: string,
@@ -186,7 +186,7 @@ export const ActivatedCapability = z
   })
 export type ActivatedCapability = z.infer<typeof ActivatedCapability>
 
-export const CapabilityRevealReceiptV2 = z
+const CapabilityRevealReceiptV2 = z
   .object({
     schema_version: z.literal(2),
     occurrence_id: z.string().min(1),
@@ -229,7 +229,7 @@ export const CapabilityRevealReceiptV2 = z
       context.addIssue({ code: "custom", path: ["activated"], message: "Activated references must be unique." })
     }
   })
-export type CapabilityRevealReceiptV2 = z.infer<typeof CapabilityRevealReceiptV2>
+type CapabilityRevealReceiptV2 = z.infer<typeof CapabilityRevealReceiptV2>
 
 export class CorruptCapabilityRevealError extends Error {
   override readonly name = "CorruptCapabilityRevealError"
@@ -380,7 +380,7 @@ export function createCapabilityRevealReceipt(input: Omit<CapabilityRevealReceip
   })
 }
 
-export type CapabilityRevealState = Readonly<{
+type CapabilityRevealState = Readonly<{
   revision: number
   active: ReadonlyMap<string, ActivatedCapability>
   definitions: readonly ActivatedCapability[]

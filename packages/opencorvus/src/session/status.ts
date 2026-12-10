@@ -119,6 +119,13 @@ export namespace SessionStatus {
   const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
   const executionOccurrences: Record<string, { inputMessageID: string; owner?: AbortSignal }> = {}
   const publications: Record<string, { status: Info; completion: Promise<void> }> = {}
+  const settlementWaiters = new Map<string, Set<() => void>>()
+
+  function notifySettlementWaiters(sessionID: string): void {
+    const waiters = settlementWaiters.get(sessionID)
+    if (!waiters || waiters.size === 0) return
+    for (const check of [...waiters]) check()
+  }
 
   function occurrenceKey(sessionID: string, inputMessageID: string): string {
     return `${sessionID}:${inputMessageID}`
@@ -158,6 +165,7 @@ export namespace SessionStatus {
     executionOccurrences[sessionID] = { inputMessageID, owner }
     if (executionStates[sessionID]?.inputMessageID !== inputMessageID) delete executionStates[sessionID]
     delete activityMonitors[sessionID]
+    notifySettlementWaiters(sessionID)
   }
 
   export function executionOccurrence(sessionID: string) {
@@ -185,15 +193,29 @@ export namespace SessionStatus {
     }
     if (settled()) return
     await new Promise<void>((resolve) => {
-      const unsubscribe = Bus.subscribe(Event.Status, (event) => {
-        if (event.properties.sessionID !== input.sessionID || !settled()) return
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
         unsubscribe()
-        resolve()
-      })
-      if (settled()) {
-        unsubscribe()
+        const waiters = settlementWaiters.get(input.sessionID)
+        if (waiters) {
+          waiters.delete(check)
+          if (waiters.size === 0) settlementWaiters.delete(input.sessionID)
+        }
         resolve()
       }
+      const check = () => {
+        if (settled()) finish()
+      }
+      const waiters = settlementWaiters.get(input.sessionID) ?? new Set<() => void>()
+      waiters.add(check)
+      settlementWaiters.set(input.sessionID, waiters)
+      const unsubscribe = Bus.subscribe(Event.Status, (event) => {
+        if (event.properties.sessionID !== input.sessionID) return
+        check()
+      })
+      check()
     })
   }
 
@@ -268,6 +290,7 @@ export namespace SessionStatus {
     for (const key of Object.keys(publications)) {
       if (key.startsWith(`${sessionID}:`)) delete publications[key]
     }
+    notifySettlementWaiters(sessionID)
     if (!monitor) return
     try {
       monitor.abort(new DOMException("session deleted", "AbortError"))

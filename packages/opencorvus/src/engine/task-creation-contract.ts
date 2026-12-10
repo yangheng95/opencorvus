@@ -66,7 +66,7 @@ export const TaskCreationIdentityConflictError = NamedError.create(
 )
 
 
-export type TaskCreationRequestFact = Readonly<{
+type TaskCreationRequestFact = Readonly<{
   request: Record<string, CanonicalJSON>
   fingerprint: string
   creatorToolPartID?: string

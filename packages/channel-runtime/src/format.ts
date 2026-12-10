@@ -5,10 +5,29 @@ import { channelRuntimePaths } from "./runtime-paths"
 
 const MAX_LENGTH = 3000
 
-export interface ImageAttachment {
+interface ImageAttachment {
   buffer: Buffer
   filename: string
   title: string
+}
+
+function extractToolImages(part: ToolPart): ImageAttachment[] {
+  if (part.state.status !== "completed") return []
+  const images: ImageAttachment[] = []
+  for (const att of part.state.attachments ?? []) {
+    if (att.type === "file" && att.mime?.startsWith("image/")) {
+      const buffer = dataUrlToBuffer(att.url)
+      if (buffer) {
+        const ext = att.mime === "image/png" ? "png" : att.mime === "image/jpeg" ? "jpg" : "png"
+        images.push({
+          buffer,
+          filename: att.filename ?? `screenshot.${ext}`,
+          title: part.state.title,
+        })
+      }
+    }
+  }
+  return images
 }
 
 export function formatResponse(parts: Part[]): { text: string; images: ImageAttachment[] } {
@@ -21,20 +40,7 @@ export function formatResponse(parts: Part[]): { text: string; images: ImageAtta
       textLines.push(part.text)
     } else if (part.type === "tool" && part.state.status === "completed") {
       toolLines.push(`*${part.tool}* - ${part.state.title}`)
-      // Extract image attachments from tool results
-      for (const att of part.state.attachments ?? []) {
-        if (att.type === "file" && att.mime?.startsWith("image/")) {
-          const buffer = dataUrlToBuffer(att.url)
-          if (buffer) {
-            const ext = att.mime === "image/png" ? "png" : att.mime === "image/jpeg" ? "jpg" : "png"
-            images.push({
-              buffer,
-              filename: att.filename ?? `screenshot.${ext}`,
-              title: part.state.title,
-            })
-          }
-        }
-      }
+      images.push(...extractToolImages(part))
     }
   }
 
@@ -53,21 +59,7 @@ export function formatResponse(parts: Part[]): { text: string; images: ImageAtta
 
 export function formatToolUpdate(part: ToolPart): { text?: string; images: ImageAttachment[] } {
   if (part.state.status !== "completed") return { images: [] }
-  const images: ImageAttachment[] = []
-  for (const att of part.state.attachments ?? []) {
-    if (att.type === "file" && att.mime?.startsWith("image/")) {
-      const buffer = dataUrlToBuffer(att.url)
-      if (buffer) {
-        const ext = att.mime === "image/png" ? "png" : att.mime === "image/jpeg" ? "jpg" : "png"
-        images.push({
-          buffer,
-          filename: att.filename ?? `screenshot.${ext}`,
-          title: part.state.title,
-        })
-      }
-    }
-  }
-  return { text: `*${part.tool}* - ${part.state.title}`, images }
+  return { text: `*${part.tool}* - ${part.state.title}`, images: extractToolImages(part) }
 }
 
 function dataUrlToBuffer(url: string): Buffer | null {
@@ -75,9 +67,15 @@ function dataUrlToBuffer(url: string): Buffer | null {
   if (url.startsWith("opencorvus://screenshot/")) {
     try {
       const rel = url.slice("opencorvus://screenshot/".length)
-      // Guard against path traversal (e.g. "../../etc/passwd")
-      if (rel.includes("..")) return null
-      const filepath = path.join(channelRuntimePaths().data, "screenshots", rel)
+      if (!rel || rel.includes("\0") || path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel) || rel.startsWith("\\")) {
+        return null
+      }
+      const screenshotsDir = path.resolve(channelRuntimePaths().data, "screenshots")
+      const filepath = path.resolve(screenshotsDir, rel)
+      const relative = path.relative(screenshotsDir, filepath)
+      if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        return null
+      }
       return fs.readFileSync(filepath)
     } catch {
       // A missing or unreadable screenshot produces the attachment parser's null result.

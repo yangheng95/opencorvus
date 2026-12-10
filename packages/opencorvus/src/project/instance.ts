@@ -561,6 +561,7 @@ function acquireEntryTurnWithin(
       expired = true
       reject(new InstanceSettlementInactivityError([label], inactivityTimeoutMilliseconds))
     }, inactivityTimeoutMilliseconds)
+    ;(timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
     void acquireEntryTurn(entry).then((release) => {
       if (expired) {
         release()
@@ -742,16 +743,6 @@ async function runLeasePreparation<T>(lease: Lease, run: () => Promise<T>): Prom
 
 function assertInheritedLeaseOpen(lease: Lease | undefined, operation: string) {
   if (!lease) return
-  if (lease.closed) throw new Error(`Cannot ${operation} through a closed instance cache lease: ${lease.key}`)
-  if (!lease.closing) return
-  const active = lifecycleContext.tryUse()
-  if (active?.lease === lease && !active.closed) return
-  const activity = activityContext.tryUse()
-  if (activity?.lease === lease && !activity.closed) return
-  throw new Error(`Cannot ${operation} through a closing instance cache lease: ${lease.key}`)
-}
-
-function assertSameKeyReentryAllowed(lease: Lease, operation: string) {
   if (lease.closed) throw new Error(`Cannot ${operation} through a closed instance cache lease: ${lease.key}`)
   if (!lease.closing) return
   const active = lifecycleContext.tryUse()
@@ -1428,7 +1419,7 @@ export const Instance: InstanceApi = {
       !activeLifecycle.closed &&
       ProjectInstanceContext.tryUse() !== undefined
     ) {
-      assertSameKeyReentryAllowed(inheritedLease, "provide an instance")
+      assertInheritedLeaseOpen(inheritedLease, "provide an instance")
       if (cache.get(key) !== inheritedLease.entry) {
         throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
       }
@@ -1441,7 +1432,7 @@ export const Instance: InstanceApi = {
       // valid while closeLease waits for that activity to settle. Detached
       // fire-and-forget callbacks still fail this assertion because they have
       // neither an active lifecycle nor an active activity scope.
-      assertSameKeyReentryAllowed(inheritedLease, "provide an instance")
+      assertInheritedLeaseOpen(inheritedLease, "provide an instance")
       return await startLeaseActivity(inheritedLease, async () => {
         const ctx = await runLeasePreparation(inheritedLease, async () => {
           const entry = cache.get(key)

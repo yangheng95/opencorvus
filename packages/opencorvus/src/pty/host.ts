@@ -415,26 +415,6 @@ async function waitForBridgeExit(child: ChildProcess, timeoutMs: number): Promis
   })
 }
 
-async function waitForChildProcessIDExit(processID: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (!processIDIsRunning(processID)) return true
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-  return !processIDIsRunning(processID)
-}
-
-function processIDIsRunning(processID: number): boolean {
-  try {
-    process.kill(processID, 0)
-    return true
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === "ESRCH") return false
-    return code === "EPERM"
-  }
-}
-
 async function forceKillBridgeChild(child: ChildProcess) {
   if (bridgeExited(child) || !child.pid) return
   if (process.platform === "win32") {
@@ -563,12 +543,26 @@ async function nodeBridgePtyProcess(input: {
 
   const reader = createInterface({ input: child.stdout!, crlfDelay: Infinity })
   reader.on("line", (line) => {
-    const message = JSON.parse(line) as
+    let message:
       | { type: "ready" }
       | { type: "startup_error"; error: string }
       | { type: "data"; data: string }
       | { type: "exit"; exitCode: number | null }
       | { type: "error"; error: string }
+    try {
+      message = JSON.parse(line) as typeof message
+    } catch (error) {
+      const parseError = new Error(
+        `PTY bridge emitted invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      log.warn("PTY bridge emitted non-JSON stdout line", { line: line.slice(0, 200), error: parseError.message })
+      if (!bridgeReadySettled) {
+        rejectBridgeReady?.(parseError)
+      } else {
+        emitError(parseError)
+      }
+      return
+    }
     if (message.type === "ready") {
       resolveBridgeReady?.()
       return

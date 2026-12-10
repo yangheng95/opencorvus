@@ -164,7 +164,7 @@ export function describeProcessRecoveryFact(taskID: string, factID: string) {
 // Structured description types (exported for tests / UI)
 // ---------------------------------------------------------------------------
 
-export interface CurrentProcessPromptOwnerDesc {
+interface CurrentProcessPromptOwnerDesc {
   session_id: string
   session_kind: string
   /** Current process-local lifecycle observation. An idle owner is retained
@@ -172,7 +172,7 @@ export interface CurrentProcessPromptOwnerDesc {
   lifecycle_status: SessionStatus.Info["type"]
 }
 
-export function currentProcessPromptOwnersForTask(taskID: string): CurrentProcessPromptOwnerDesc[] {
+function currentProcessPromptOwnersForTask(taskID: string): CurrentProcessPromptOwnerDesc[] {
   return listOwnedPromptSessionsForTask(taskID).map((owner) => ({
     session_id: owner.sessionID,
     session_kind: owner.kind,
@@ -180,7 +180,7 @@ export function currentProcessPromptOwnersForTask(taskID: string): CurrentProces
   }))
 }
 
-export interface GoalDesc {
+interface GoalDesc {
   id: string
   delivery_slice_id: string
   delivery_slice_revision_id: string
@@ -201,7 +201,7 @@ export interface GoalDesc {
   contract_graph_artifact_sha256?: string
 }
 
-export interface StreamFailureDesc {
+interface StreamFailureDesc {
   artifact_id: string
   time_created: number
   /** Free-text reason recorded by `recordOrchestratorStreamError` —
@@ -215,7 +215,7 @@ export interface StreamFailureDesc {
   session_id?: string
 }
 
-export interface InfrastructureFailureDesc {
+interface InfrastructureFailureDesc {
   artifact_id: string
   time_created: number
   component: string
@@ -226,7 +226,7 @@ export interface InfrastructureFailureDesc {
   recovery?: import("./process-recovery-fact").ProcessRecoveryFactContext
 }
 
-export interface ToolExecuteFailureDesc {
+interface ToolExecuteFailureDesc {
   artifact_id: string
   time_created: number
   session_id?: string
@@ -237,7 +237,7 @@ export interface ToolExecuteFailureDesc {
   reason: string
 }
 
-export interface AgentFailureDesc {
+interface AgentFailureDesc {
   decision_id: string
   time_created: number
   key: string
@@ -245,7 +245,7 @@ export interface AgentFailureDesc {
   goal_id?: string
 }
 
-export interface AgentCoordinationRequestDesc {
+interface AgentCoordinationRequestDesc {
   request_id: string
   time_created: number
   session_id: string
@@ -267,7 +267,7 @@ export interface AgentCoordinationRequestDesc {
   last_action_failed_at?: number
 }
 
-export interface OpenToolCallDesc {
+interface OpenToolCallDesc {
   time_created: number
   session_id: string
   session_kind: string
@@ -278,7 +278,7 @@ export interface OpenToolCallDesc {
   status: string
 }
 
-export interface CompletedToolCallRefDesc {
+interface CompletedToolCallRefDesc {
   time_created: number
   session_id: string
   session_kind: string
@@ -288,7 +288,7 @@ export interface CompletedToolCallRefDesc {
   call_id: string
 }
 
-export interface AgentMessageRefDesc {
+interface AgentMessageRefDesc {
   time_completed: number
   finish: string | null
   session_id: string
@@ -300,7 +300,7 @@ export interface AgentMessageRefDesc {
   worker_turn_descriptor_error?: string
 }
 
-export interface TaskWorkflowDispatchDesc {
+interface TaskWorkflowDispatchDesc {
   artifact_id: string
   dispatch_id: string
   workflow_occurrence_id: string
@@ -318,13 +318,13 @@ export interface TaskWorkflowDispatchDesc {
   terminal_success: boolean
 }
 
-export interface TaskDispatchExecutionDesc {
+interface TaskDispatchExecutionDesc {
   /** Optional provenance snapshots, never an execution plan or readiness projection. */
   references: SelectedWorkflowBinding[]
   dispatches: (TaskWorkflowDispatchDesc & { reference: SelectedWorkflowBinding; reference_node_id: string | null })[]
 }
 
-export interface TaskScheduledWaitDesc {
+interface TaskScheduledWaitDesc {
   job_id: string
   name: string
   reason: string
@@ -684,7 +684,7 @@ function describeTaskDispatchExecution(task: TaskRow): TaskDispatchExecutionDesc
 // Goal description
 // ---------------------------------------------------------------------------
 
-export function describeGoal(
+function describeGoal(
   goal: GoalRow,
   identity: Pick<
     import("./delivery-slice").DeliverySliceRevisionIdentity,
@@ -892,7 +892,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
 // Markdown rendering — the orchestrator prompt consumes this directly.
 // ---------------------------------------------------------------------------
 
-export function renderGoal(g: GoalDesc): string[] {
+function renderGoal(g: GoalDesc): string[] {
   const lines: string[] = []
   lines.push(`### Goal ${g.id}: ${g.title} [${g.priority}, ${g.kind}]`)
   lines.push(`Objective: ${g.objective}`)
@@ -938,7 +938,7 @@ function renderTaskDispatchExecution(execution: TaskDispatchExecutionDesc | unde
   return lines
 }
 
-export function renderTaskScheduledWaits(waits: TaskScheduledWaitDesc[] | undefined): string[] {
+function renderTaskScheduledWaits(waits: TaskScheduledWaitDesc[] | undefined): string[] {
   if (!waits || waits.length === 0) return []
   const lines: string[] = []
   lines.push(`## Scheduled task waits (${waits.length})`)

@@ -1,7 +1,7 @@
 import { assertSTTAudioSize, DEFAULT_STT_MAX_FILE_SIZE_BYTES } from "../stt/limits"
 import type { AudioSource } from "../stt/types"
 
-export type AudioDownloadOptions = {
+type AudioDownloadOptions = {
   url: string
   headers?: HeadersInit
   metadataSize?: number
@@ -9,7 +9,7 @@ export type AudioDownloadOptions = {
   timeoutMs?: number
 }
 
-export type HttpAudioSourceOptions = Omit<AudioDownloadOptions, "maxFileSizeBytes" | "metadataSize"> & {
+type HttpAudioSourceOptions = Omit<AudioDownloadOptions, "maxFileSizeBytes" | "metadataSize"> & {
   mime: string
   filename?: string
   size?: number

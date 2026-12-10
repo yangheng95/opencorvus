@@ -1,7 +1,7 @@
 import z from "zod"
 import { ContractIRSchema } from "./contract-ir"
 
-export const ArchitectContractKindSchema = z.enum([
+const ArchitectContractKindSchema = z.enum([
   "type",
   "function",
   "enum",
@@ -11,17 +11,15 @@ export const ArchitectContractKindSchema = z.enum([
   "render_surface",
   "behavior_inventory",
 ])
-export type ArchitectContractKind = z.infer<typeof ArchitectContractKindSchema>
 
-export const RouteContractSchema = z.object({
+const RouteContractSchema = z.object({
   method: z.string().min(1),
   path: z.string().min(1),
   request: z.string().min(1).optional(),
   response: z.string().min(1).optional(),
 }).strict()
-export type RouteContract = z.infer<typeof RouteContractSchema>
 
-export const ComponentContractSchema = z.object({
+const ComponentContractSchema = z.object({
   props: z
     .string()
     .min(1)
@@ -30,7 +28,6 @@ export const ComponentContractSchema = z.object({
   events: z.array(z.string().min(1)).describe("Event names emitted by the component.").default([]),
   slots: z.array(z.string().min(1)).describe("Named content slots exposed by the component.").default([]),
 }).strict()
-export type ComponentContract = z.infer<typeof ComponentContractSchema>
 
 export const ArchitectContractRefSchema = z
   .object({
