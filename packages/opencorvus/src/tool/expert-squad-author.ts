@@ -26,7 +26,7 @@ const AuthoringCapabilityRefs = ExpertSquadProjectionCapabilitiesSchema.shape.ca
     "Canonical encoded leaf or one-level capability-set refs granted to this projection. base_role is only a runtime upper bound and grants nothing; include the exact matching platform base CapabilitySet ref when its members are required. Package files referenced by a package capability must be supplied in extra_files.",
   )
 
-export const ExpertSquadAuthorDefinitionSchema = ExpertSquadTextPackageDefinitionSchema
+const ExpertSquadAuthorDefinitionSchema = ExpertSquadTextPackageDefinitionSchema
 
 const AuthoringSchedulerInputSchema = z
   .object({

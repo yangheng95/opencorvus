@@ -90,7 +90,7 @@ function assertTestRuntimeIsolation(input: OpenCorvusRuntimePathInput, root: str
   }
   const normalizedProcessRoot = paths.normalize(processRoot)
   const relative = paths.relative(normalizedProcessRoot, root)
-  if (!relative || relative.startsWith("..") || paths.isAbsolute(relative)) {
+  if (!relative || relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) {
     throw new OpenCorvusTestRuntimeIsolationError(
       `Test runtime root ${root} must be a child of OPENCORVUS_TEST_PROCESS_ROOT ${normalizedProcessRoot}`,
     )

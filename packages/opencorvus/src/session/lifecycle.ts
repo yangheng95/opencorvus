@@ -26,7 +26,7 @@ export function resolveSessionLifecycleSnapshot(sessionID: string): SessionLifec
   return { status: SessionStatus.get(sessionID), observedAt: sessionUpdatedAt(sessionID) }
 }
 
-export function resolveSessionLifecycle(sessionID: string): SessionStatus.Info {
+function resolveSessionLifecycle(sessionID: string): SessionStatus.Info {
   return resolveSessionLifecycleSnapshot(sessionID).status
 }
 

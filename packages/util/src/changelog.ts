@@ -47,18 +47,36 @@ export function compareChangelogVersions(a: string, b: string) {
   return 0
 }
 
+type CodeFence = { marker: string; length: number }
+
+function updateCodeFence(
+  fence: CodeFence | undefined,
+  line: string,
+): { fence: CodeFence | undefined; isBoundary: boolean } {
+  const boundary = line.match(/^ {0,3}(`{3,}|~{3,})/)
+  if (!boundary) return { fence, isBoundary: false }
+  const marker = boundary[1]![0]!
+  const length = boundary[1]!.length
+  const rest = line.slice(boundary[0].length)
+  if (!fence) {
+    // CommonMark forbids backticks in the info string of a backtick code fence.
+    if (marker === "`" && rest.includes("`")) return { fence, isBoundary: false }
+    return { fence: { marker, length }, isBoundary: true }
+  }
+  if (fence.marker === marker && length >= fence.length && /^[ \t]*$/.test(rest)) {
+    return { fence: undefined, isBoundary: true }
+  }
+  return { fence, isBoundary: false }
+}
+
 function localizedNotes(body: string, version: string): Record<ChangelogLocale, string> {
   const sections = new Map<ChangelogLocale, string[]>()
   let current: string[] | undefined
-  let fence: { marker: string; length: number } | undefined
+  let fence: CodeFence | undefined
   for (const line of body.split("\n")) {
-    const boundary = line.match(/^ {0,3}(`{3,}|~{3,})/)
-    if (boundary) {
-      const marker = boundary[1]![0]!
-      const length = boundary[1]!.length
-      if (!fence) fence = { marker, length }
-      else if (fence.marker === marker && length >= fence.length) fence = undefined
-    } else if (!fence && line.startsWith("### ")) {
+    const next = updateCodeFence(fence, line)
+    fence = next.fence
+    if (!next.isBoundary && !fence && line.startsWith("### ")) {
       const locale = line.slice(4).trim() as ChangelogLocale
       if (!CHANGELOG_LOCALES.includes(locale) || sections.has(locale))
         throw new ChangelogError("changelog_invalid", `Invalid or duplicate changelog language for ${version}: ${locale}`)
@@ -86,14 +104,11 @@ function localizedNotes(body: string, version: string): Record<ChangelogLocale, 
 export function parseChangelog(markdown: string): ChangelogEntry[] {
   const sections: string[] = []
   let section: string[] | undefined
-  let fence: { marker: string; length: number } | undefined
+  let fence: CodeFence | undefined
   for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
-    const boundary = line.match(/^ {0,3}(`{3,}|~{3,})/)
-    if (boundary) {
-      const marker = boundary[1]![0]!
-      const length = boundary[1]!.length
-      if (!fence) fence = { marker, length }
-      else if (fence.marker === marker && length >= fence.length) fence = undefined
+    const next = updateCodeFence(fence, line)
+    fence = next.fence
+    if (next.isBoundary) {
       section?.push(line)
       continue
     }
@@ -133,15 +148,11 @@ export function requireReleaseNotes(entries: readonly ChangelogEntry[], version:
 /** Project the language body beneath a standalone version heading, preserving
  * literal code examples. The source and bilingual publication keep their full hierarchy. */
 export function standaloneReleaseNotes(entry: ChangelogEntry, locale: ChangelogLocale): string {
-  let fence: { marker: string; length: number } | undefined
+  let fence: CodeFence | undefined
   return entry.notes[locale].split("\n").map((line) => {
-    const boundary = line.match(/^ {0,3}(`{3,}|~{3,})/)
-    if (boundary) {
-      const marker = boundary[1]![0]!
-      const length = boundary[1]!.length
-      if (!fence) fence = { marker, length }
-      else if (fence.marker === marker && length >= fence.length) fence = undefined
-    } else if (!fence && /^#{4,6} /.test(line)) return line.slice(1)
+    const next = updateCodeFence(fence, line)
+    fence = next.fence
+    if (!next.isBoundary && !fence && /^#{4,6} /.test(line)) return line.slice(1)
     return line
   }).join("\n")
 }

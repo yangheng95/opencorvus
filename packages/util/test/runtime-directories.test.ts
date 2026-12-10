@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import {
   createManagedTemporaryDirectory,
+  createManagedTemporaryDirectorySync,
   removeManagedDirectoryTree,
   removeManagedDirectoryTreeSync,
 } from "../src/runtime-directories"
@@ -58,6 +59,22 @@ test("managed synchronous removal clears nested read-only files for a new occurr
     await fs.mkdir(target)
     await fs.writeFile(path.join(target, "receipt"), "replacement occurrence")
     expect(await fs.readFile(path.join(target, "receipt"), "utf8")).toBe("replacement occurrence")
+  } finally {
+    await removeManagedDirectoryTree(root)
+  }
+})
+
+test("managed temporary directory creation rejects dot, parent, and NUL prefixes with explicit single-segment errors", async () => {
+  const root = await createManagedTemporaryDirectory(os.tmpdir(), "opencorvus-prefix-test-")
+  try {
+    for (const invalid of [".", "..", "bad\0prefix", "nested/prefix", "nested\\prefix"]) {
+      await expect(createManagedTemporaryDirectory(root, invalid)).rejects.toThrow(
+        "OpenCorvus temporary-directory prefix must be one path segment",
+      )
+      expect(() => createManagedTemporaryDirectorySync(root, invalid)).toThrow(
+        "OpenCorvus temporary-directory prefix must be one path segment",
+      )
+    }
   } finally {
     await removeManagedDirectoryTree(root)
   }

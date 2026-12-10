@@ -31,7 +31,7 @@ export const VisualRegionBindingInputRegionSchema = z
   })
   .strict()
 
-export const VisualRegionBindingManifestRegionSchema = VisualRegionBindingInputRegionSchema.extend({
+const VisualRegionBindingManifestRegionSchema = VisualRegionBindingInputRegionSchema.extend({
   reference_region_key: z.string().min(1),
   source_reference_artifact: z.string().min(1),
   source_crop_filename: z.string().min(1),

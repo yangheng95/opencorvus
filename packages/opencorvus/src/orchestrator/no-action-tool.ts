@@ -4,7 +4,7 @@ import { tool } from "ai"
 import z from "zod"
 import { taskLifecycleProjection, type TaskLifecycleProjection } from "@/engine/task-lifecycle"
 
-export const NoActionTaskObservationSchema = z.object({
+const NoActionTaskObservationSchema = z.object({
   epoch: z.number().int().positive(),
   status: z.enum(["active", "cancelling", "completed", "failed", "cancelled"]),
   openedEventID: z.string().min(1),

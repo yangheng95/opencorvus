@@ -16,7 +16,7 @@ import { materializeBrowserPreviewCaptureResult } from "./browser-preview-captur
 import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
 
-export const BrowserPreviewCaptureInteractionStateToolParameters = BrowserPreviewInteractionCaptureRequest
+const BrowserPreviewCaptureInteractionStateToolParameters = BrowserPreviewInteractionCaptureRequest
 
 export function resolveBrowserInteractionScreenshot(input: {
   sessionID: string

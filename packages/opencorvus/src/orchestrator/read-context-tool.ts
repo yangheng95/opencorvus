@@ -3,7 +3,7 @@ import z from "zod"
 import { requireTask } from "@/engine/store"
 import { PromptProjectionObservation } from "@/prompt/projection-observation"
 
-export const READ_CONTEXT_OUTPUT_CHAR_BUDGET = PromptProjectionObservation.CHARACTER_TARGET
+const READ_CONTEXT_OUTPUT_CHAR_BUDGET = PromptProjectionObservation.CHARACTER_TARGET
 const READ_CONTEXT_DECISION_GENERAL_CHAR_CAP = 5_500
 
 type ReadContextAddOptions = {

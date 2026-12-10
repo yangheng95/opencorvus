@@ -50,7 +50,7 @@ export const DeleteGoalInputSchema = z
   })
   .strict()
 
-export function computeContractFieldChanges(
+function computeContractFieldChanges(
   updates: Record<string, unknown>,
   goal: Record<string, unknown>,
 ): Record<string, unknown> {

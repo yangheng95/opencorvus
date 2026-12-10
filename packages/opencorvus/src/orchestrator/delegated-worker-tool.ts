@@ -13,7 +13,7 @@ import { projectedAdapterError } from "./projected-adapter-error"
 
 const DelegatedWorkerInputSchema = DispatchAdapterContractRegistry.inputSchema("delegated_worker")
 
-export function delegatedWorkerSessionTitle(agentID: string, instruction: string) {
+function delegatedWorkerSessionTitle(agentID: string, instruction: string) {
   return `${agentID}: ${instruction.slice(0, 80)}`
 }
 

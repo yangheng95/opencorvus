@@ -15,7 +15,7 @@ type RenderHtml = (input: {
   captureMode: "full_page"
 }) => Promise<Buffer>
 
-export function isRenderableDesignSource(entry: DesignResourceEntry): boolean {
+function isRenderableDesignSource(entry: DesignResourceEntry): boolean {
   return entry.kind === "html" && (entry.intent === "design_source" || entry.intent === "interaction_reference")
 }
 

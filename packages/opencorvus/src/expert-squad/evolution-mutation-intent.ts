@@ -17,7 +17,7 @@ import { Database } from "@/storage/db"
 import { readCurrentEvolutionArtifactContext } from "./evolution-artifact-context"
 import { FEEDBACK_REVISION_COMPONENT_ID } from "./feedback-revision"
 
-export const EVOLUTION_LAB_EXPERT_SQUAD_ID = "evolution-lab"
+const EVOLUTION_LAB_EXPERT_SQUAD_ID = "evolution-lab"
 
 const CampaignMutationFactsSchema = z.object({
   target: EvolutionInstallableTargetSchema,

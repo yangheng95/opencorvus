@@ -14,7 +14,7 @@ import { requireTaskOrchestratorToolExecutionContext } from "./tool-execution-co
 
 const log = Log.create({ service: "task-tools" })
 
-export const ORCHESTRATOR_QUESTION_DESCRIPTION =
+const ORCHESTRATOR_QUESTION_DESCRIPTION =
   "Ask the user only for authority or facts that exclusively belong to the operator and block the accepted Task contract: credentials or inaccessible external facts only the operator can provide, explicit approval for an irreversible or destructive operation, or an irreducible externally meaningful product choice that current Task evidence cannot decide. " +
   "A local runtime, process, provider, projected-worker, repository, or Tool failure is recovery evidence, never a user decision and never authority to ask whether work should continue or stop; use the exact dispatch, named wait, recovery, or lifecycle action instead. " +
   "The questions appear in the Task Interaction panel. Each question may provide options for click-selection; omit options for free text. Set multiple=true to allow multi-select. Returns a model-visible answered, operator-rejected, or automatic-deadline-expired outcome. " +

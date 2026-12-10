@@ -33,7 +33,7 @@ export function conversationItemID(item: any): string {
   return String(item?.info?.id || item?.id || "")
 }
 
-export function conversationItemOrderKey(item: any): string {
+function conversationItemOrderKey(item: any): string {
   const key =
     typeof item?.orderKey === "string"
       ? item.orderKey

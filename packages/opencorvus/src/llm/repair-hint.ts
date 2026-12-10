@@ -27,7 +27,7 @@ export type JsonSchemaNode = Record<string, any>
 /** Walk the error `cause` chain to the first object exposing Zod `issues[]`.
  *  Chain-shape tolerant (InvalidToolInputError → TypeValidationError →
  *  ZodError) so it survives AI-SDK minor-version drift. */
-export function zodIssuesFromError(err: unknown): any[] | undefined {
+function zodIssuesFromError(err: unknown): any[] | undefined {
   let e: any = err
   const seen = new Set<unknown>()
   while (e && typeof e === "object" && !seen.has(e)) {

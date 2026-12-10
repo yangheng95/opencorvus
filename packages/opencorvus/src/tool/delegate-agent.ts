@@ -18,7 +18,7 @@ import {
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 
-export const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
+const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
 
 const LOCAL_DELEGATE_DISABLED_TOOLS = [
   DELEGATE_AGENT_TOOL_ID,

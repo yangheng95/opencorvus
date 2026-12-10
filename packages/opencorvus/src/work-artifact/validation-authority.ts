@@ -35,7 +35,7 @@ const AuthorityOutput = z.object({
  * Reading the same facts through the Session's own API is the pattern
  * `build/merge-back-publication-authority.ts` already uses.
  */
-export function requireWorkArtifactValidationAuthorityFromFacts(input: {
+function requireWorkArtifactValidationAuthorityFromFacts(input: {
   messages: readonly Message.WithParts[]
   receiptUrl: string
   receiptSha: string

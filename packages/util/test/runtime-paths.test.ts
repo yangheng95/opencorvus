@@ -43,4 +43,20 @@ describe("OpenCorvus test runtime paths", () => {
       }),
     ).toThrow(OpenCorvusTestRuntimeIsolationError)
   })
+
+  test("permits a child directory whose basename starts with double dots inside the test process root", () => {
+    const processRoot = path.resolve("test-runtime-process")
+    const dottedChild = path.join(processRoot, "..runtime")
+    expect(
+      resolveOpenCorvusRuntimePaths({
+        env: {
+          OPENCORVUS_HOME: dottedChild,
+          OPENCORVUS_TEST_HOME: path.join(processRoot, "home"),
+          OPENCORVUS_TEST_PROCESS_ROOT: processRoot,
+        },
+        platform: process.platform,
+        home: path.join(processRoot, "home"),
+      }).root,
+    ).toBe(dottedChild)
+  })
 })

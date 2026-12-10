@@ -121,4 +121,32 @@ describe("authored release history", () => {
       expect.objectContaining({ code: "changelog_invalid", message: "Invalid or duplicate changelog language for 0.1.22: en-US" }),
     )
   })
+  test("follows CommonMark fence rules for inline triple-backtick spans and closing lines with info strings", () => {
+    const text = [
+      "## 0.1.25 - 2026-10-01",
+      "",
+      "### zh-CN",
+      "",
+      "#### 新增",
+      "",
+      "```inline``` 行内示例。",
+      "",
+      "```md",
+      "```ts",
+      "#### Literal inside fence",
+      "```",
+      "",
+      "### en-US",
+      "",
+      "#### Added",
+      "",
+      "```inline``` example.",
+    ].join("\n")
+    const entries = parseChangelog(text)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]!.notes["en-US"]).toBe("#### Added\n\n```inline``` example.")
+    expect(standaloneReleaseNotes(entries[0]!, "zh-CN")).toBe(
+      "### 新增\n\n```inline``` 行内示例。\n\n```md\n```ts\n#### Literal inside fence\n```",
+    )
+  })
 })

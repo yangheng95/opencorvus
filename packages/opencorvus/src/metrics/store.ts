@@ -21,7 +21,7 @@ import z from "zod"
 import type { TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { canonicalMetricJSON } from "./canonical-json"
 
-export const MetricWriteError = NamedError.create(
+const MetricWriteError = NamedError.create(
   "MetricWriteError",
   z.object({ message: z.string(), code: z.string() }),
 )

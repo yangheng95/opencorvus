@@ -1,7 +1,7 @@
 // Upstream source: anomalyco/opencode packages/core/src/github-copilot/openai-compatible-error.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 import { z, type ZodType } from "zod/v4"
 
-export const openaiCompatibleErrorDataSchema = z.object({
+const openaiCompatibleErrorDataSchema = z.object({
   error: z.object({
     message: z.string(),
 

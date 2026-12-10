@@ -56,7 +56,7 @@ export const FeedbackRevisionEditError = NamedError.create(
 const MANIFEST = "expert-squad.jsonc"
 const VERSION_FIELD = /("version"\s*:\s*)"(\d{4}\.\d{2}\.\d{2}\.[1-9]\d*)"/
 
-export const ExpertSquadFeedbackRevisionEditSchema = z
+const ExpertSquadFeedbackRevisionEditSchema = z
   .object({
     path: z
       .string()

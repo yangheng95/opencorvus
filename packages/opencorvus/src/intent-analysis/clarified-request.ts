@@ -34,7 +34,7 @@ export function clarificationAnswers(input: {
   })
 }
 
-export function renderClarificationAnswers(rows: ClarificationAnswer[]): string {
+function renderClarificationAnswers(rows: ClarificationAnswer[]): string {
   return rows
     .map((row, index) => {
       const answers =

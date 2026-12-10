@@ -27,7 +27,15 @@ function userHome() {
 
 function temporaryPrefix(prefix: string) {
   const value = prefix.trim()
-  if (!value || value !== path.basename(value) || value.includes("/") || value.includes("\\")) {
+  if (
+    !value ||
+    value === "." ||
+    value === ".." ||
+    value !== path.basename(value) ||
+    value.includes("/") ||
+    value.includes("\\") ||
+    value.includes("\0")
+  ) {
     throw new Error(`OpenCorvus temporary-directory prefix must be one path segment: ${prefix}`)
   }
   return value

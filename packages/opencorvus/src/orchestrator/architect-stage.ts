@@ -34,7 +34,7 @@ export type ArchitectRequirementSetProvenance =
   | { status: "selected" }
   | { status: "conflict"; conflict: GoalGraphProjectionConflict }
 
-export function classifyArchitectRequirementSetProvenance(input: {
+function classifyArchitectRequirementSetProvenance(input: {
   requirementSetSelected: boolean
   observedRequirementSetCount: number
 }): ArchitectRequirementSetProvenance {

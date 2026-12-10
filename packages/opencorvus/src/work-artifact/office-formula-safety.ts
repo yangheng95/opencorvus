@@ -40,7 +40,7 @@ const BLOCKED_EXCEL_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }>
   { pattern: /\\\\/, reason: "UNC filesystem paths are outside this profile" },
 ]
 
-export function normalizeExcelExpression(raw: string): string {
+function normalizeExcelExpression(raw: string): string {
   const trimmed = raw.trim()
   return trimmed.startsWith("=") ? trimmed.slice(1).trim() : trimmed
 }

@@ -36,7 +36,7 @@ const NO_BINDING_RESULT = {
   message: "No task is bound to this channel thread. Start a new thread to create a task.",
 }
 
-export const MessageAttachmentInput = z.object({
+const MessageAttachmentInput = z.object({
   filename: z.string().trim().min(1),
   mime: z.string().trim().min(1),
   url: z.string().optional(),

@@ -20,7 +20,7 @@ import { taskInputAttachmentRefs } from "@/agent/prompt-projection"
 
 const log = Log.create({ service: "build-tool" })
 
-export async function failBuildAdapterExecution(input: {
+async function failBuildAdapterExecution(input: {
   taskID: string
   agentID: string
   failure: unknown

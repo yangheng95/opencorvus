@@ -276,7 +276,7 @@ async function run(
   }
 }
 
-export function controlPromptContextForMessage(input: z.infer<typeof ControlMessageInput>) {
+function controlPromptContextForMessage(input: z.infer<typeof ControlMessageInput>) {
   serverChannelBinding(input)
   return ControlPromptContext.parse({
     surface: input.surface,

@@ -64,7 +64,7 @@ export function emitReviewStreamStarted(input: {
   )
 }
 
-export function emitReviewStreamChunk(input: {
+function emitReviewStreamChunk(input: {
   taskID?: string
   reviewID?: string
   phase: ReviewStreamPhase

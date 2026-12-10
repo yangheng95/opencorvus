@@ -22,7 +22,7 @@ export const BrowserPreviewInteractionCaptureRequest = z
   .strict()
 export type BrowserPreviewInteractionCaptureRequest = z.infer<typeof BrowserPreviewInteractionCaptureRequest>
 
-export function assertBrowserInteractionSourceMatchesTarget(input: {
+function assertBrowserInteractionSourceMatchesTarget(input: {
   sourceUrl: string
   targetUrl: string
 }): void {

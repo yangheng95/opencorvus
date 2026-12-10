@@ -75,7 +75,7 @@ export namespace DelegatedWorkerAgent {
   }
 }
 
-export function buildDelegatedWorkerUserPrompt(
+function buildDelegatedWorkerUserPrompt(
   instruction: string,
   contextSections?: readonly string[],
 ): string {

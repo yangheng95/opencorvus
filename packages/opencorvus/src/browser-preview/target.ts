@@ -117,7 +117,7 @@ export function missingBrowserPreviewTarget(input: {
   }
 }
 
-export function failedBrowserPreviewTarget(input: {
+function failedBrowserPreviewTarget(input: {
   projectRoot: string
   taskID: string
   id?: string

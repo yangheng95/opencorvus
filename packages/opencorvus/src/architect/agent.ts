@@ -255,7 +255,7 @@ export namespace ArchitectAgent {
 // Prompt construction
 // ---------------------------------------------------------------------------
 
-export function buildArchitectUserPrompt(input: ArchitectPromptProjection, agentID: string): string {
+function buildArchitectUserPrompt(input: ArchitectPromptProjection, agentID: string): string {
   const sections: string[] = []
 
   sections.push(

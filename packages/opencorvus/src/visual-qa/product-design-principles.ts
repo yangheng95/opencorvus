@@ -1,4 +1,4 @@
-export const VISUAL_QA_PRODUCT_DESIGN_PRINCIPLES = [
+const VISUAL_QA_PRODUCT_DESIGN_PRINCIPLES = [
   {
     id: "component-truth",
     title: "Component truth",
