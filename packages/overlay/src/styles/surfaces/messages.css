@@ -1878,6 +1878,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact__kind {
   flex-shrink: 0;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -1986,6 +1987,12 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__header {
   min-height: calc(48px * var(--ui-scale));
   padding-inline: var(--ui-gap-xl);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-satin);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Chart"] .msg-artifact-vega {
+  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__body {

@@ -9,8 +9,8 @@
 // Primary variant ("composer") sits centered directly beneath the floating
 // composer card inside `.chat-composer-stack` (exact `dsh` `InputBar.tsx`
 // `.dock` geometry). Secondary variant ("floating") renders centered at the
-// bottom only on non-composer pages (Mission Board / Settings) so KV cache
-// telemetry remains globally observable without corner clutter.
+// bottom only on non-composer workspace surfaces (e.g. Mission Board) and hides
+// whenever Settings is open so it never overlaps scrolling configuration lists.
 
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { appStore } from "../store/app"

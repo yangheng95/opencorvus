@@ -1025,11 +1025,11 @@ body[data-resizing="true"] .pane-resizer::after {
 
   position: relative;
   justify-content: flex-start;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-xs);
   width: max-content;
   min-width: 100%;
   max-width: 100%;
-  padding: 0 calc(var(--right-dock-control-height) + var(--ui-gap-3xs)) 0 var(--ui-gap-lg);
+  padding: 0 calc(var(--ui-gap-2xl) + var(--ui-gap-sm)) 0 var(--ui-gap-md);
   border-radius: var(--oc-radius-soft);
   background: transparent;
   font: var(--ui-font-weight-body) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);

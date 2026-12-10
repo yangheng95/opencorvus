@@ -529,7 +529,7 @@ function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.E
                       >
                         <div class="composer-parallelism-slider-header">
                           <Slider.Label>{t("chat.parallelism")}</Slider.Label>
-                          <Slider.ValueLabel />
+                          <Slider.ValueLabel class="composer-runtime-menu-value" />
                         </div>
                         <Slider.Track>
                           <Slider.Fill />

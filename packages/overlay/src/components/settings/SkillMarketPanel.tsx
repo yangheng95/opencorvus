@@ -1706,9 +1706,21 @@ function SharedResourceManagementPanel(props: {
               </Show>
               <For each={currentSkillRead()?.discovery.issues}>
                 {(issue) => (
-                  <Feedback tone="warning" data-ui="skill-load-issue">
+                  <Feedback
+                    tone="warning"
+                    class="skill-load-issue"
+                    data-ui="skill-load-issue"
+                    title={
+                      <span class="skill-load-issue__head">
+                        <code class="skill-load-issue__kind">{issue.kind}</code>
+                        <Show when={issue.path}>
+                          <code class="skill-load-issue__path" title={issue.path}>{issue.path}</code>
+                        </Show>
+                      </span>
+                    }
+                  >
                     {t("skill.load_issue", {
-                      owner: `${issue.kind} · ${issue.path}`,
+                      owner: issue.kind,
                       error: issue.message,
                     })}
                   </Feedback>

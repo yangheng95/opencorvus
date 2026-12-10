@@ -354,6 +354,7 @@ function ChatViewTitle(props: {
                   <Icon name="search" size="medium" />
                   <span>{t("chat.search_action")}</span>
                 </DropdownMenu.Item>
+                <DropdownMenu.Separator />
                 <Show when={item().kind === "chat"}>
                   <For each={["markdown", "json", "bundle"] as const}>
                     {(format) => (
@@ -381,6 +382,7 @@ function ChatViewTitle(props: {
                   <Icon name="copy" size="medium" />
                   <span>{t(copyingDebug() ? "chat.debug_copying" : "chat.debug_copy_action")}</span>
                 </DropdownMenu.Item>
+                <DropdownMenu.Separator />
                 <DropdownMenu.Item
                   as="button"
                   type="button"
@@ -998,7 +1000,7 @@ export function App(props: AppProps) {
               onOpenAutomationSession={props.onOpenAutomationSession}
               onOpenArchivedItem={props.onOpenArchivedItem}
             />
-            <Show when={props.primarySurface() !== "conversation" || dialogStore.config.open}>
+            <Show when={props.primarySurface() !== "conversation" && !dialogStore.config.open}>
               <FloatingStatusHud variant="floating" />
             </Show>
           </div>

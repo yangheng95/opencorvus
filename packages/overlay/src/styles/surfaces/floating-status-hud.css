@@ -26,8 +26,8 @@
   display: none;
 }
 
-/* Global dock (rendered ONLY on non-composer pages like Mission Board / Settings):
-   centered cleanly at the bottom — never orphaned in a far corner. */
+/* Global dock (rendered ONLY on non-composer workspace surfaces like Mission Board,
+   never overlapping Settings): centered cleanly at the bottom. */
 .oc-global-dock-layer {
   grid-area: 1 / 1;
   align-self: end;

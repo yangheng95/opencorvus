@@ -466,6 +466,7 @@ export function SubagentConversationPanel(props: {
           variant="outline"
           size="sm"
           tone="neutral"
+          class="subagent-conversation-panel__back-btn"
           onClick={(event) => {
             const origin = event.currentTarget
             setShowAgentList(true)
@@ -483,6 +484,10 @@ export function SubagentConversationPanel(props: {
           ariaLabel={t("right_dock.tool.subagent")}
           triggerTitle={selectedOption()?.sessionID}
           class="subagent-conversation-panel__select"
+          optionData={(option) => ({
+            "data-ui": "subagent-switcher-option",
+            "data-status": option.activity.status,
+          })}
           onChange={(record) => {
             if (record) selectAgent(record.sessionID)
           }}
@@ -499,7 +504,9 @@ export function SubagentConversationPanel(props: {
                   role={role}
                   class="subagent-conversation-panel__avatar subagent-conversation-panel__avatar--compact"
                 />
-                <SubagentSessionIdentity identity={record} />
+                <span class="subagent-conversation-panel__select-name">
+                  <SubagentSessionIdentity identity={record} />
+                </span>
                 <StatusIndicator
                   status={status}
                   label={t(`agent_rail.status.${status}`)}
@@ -511,6 +518,8 @@ export function SubagentConversationPanel(props: {
           }}
           renderOptionLabel={(record) => {
             const role = subagentDisplayRole(record.activity)
+            const status = record.activity.status
+            const statusLabel = t(`agent_rail.status.${status}`)
             return (
               <span
                 class="subagent-conversation-panel__select-option"
@@ -520,13 +529,24 @@ export function SubagentConversationPanel(props: {
                   role={role}
                   class="subagent-conversation-panel__avatar subagent-conversation-panel__avatar--compact"
                 />
-                <SubagentSessionIdentity identity={record} />
+                <span class="subagent-conversation-panel__select-name">
+                  <SubagentSessionIdentity identity={record} />
+                </span>
+                <span
+                  class="subagent-conversation-panel__agent-status subagent-conversation-panel__agent-status--compact"
+                  data-status={status}
+                >
+                  <StatusIndicator
+                    status={status}
+                    label={statusLabel}
+                    appearance="dot"
+                    aria-hidden="true"
+                  />
+                  <span>{statusLabel}</span>
+                </span>
               </span>
             )
           }}
-          renderOptionDescription={(option) =>
-            t(`agent_rail.status.${option.activity.status}`)
-          }
         />
       </div>
       <div class="subagent-conversation-panel__selected-agent" data-ui="subagent-selected-agent" hidden={showingList()}>
