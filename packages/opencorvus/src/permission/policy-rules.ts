@@ -2,6 +2,7 @@ import os from "node:os"
 import path from "node:path"
 import z from "zod"
 import { resolveCanonicalPathSync } from "@/sandbox"
+import { safeStringify } from "@/util/log-safety"
 import { shellCommandAnalysis } from "./shell-scope"
 
 const PermissionRulesConfigSchema = z
@@ -51,7 +52,7 @@ const TOOL_ALIASES: Readonly<Record<string, string>> = {
 function normalizeToolPattern(rawTool: string): string {
   const trimmed = rawTool.trim()
   const lower = trimmed.toLowerCase()
-  return TOOL_ALIASES[lower] ?? lower
+  return Object.hasOwn(TOOL_ALIASES, lower) ? TOOL_ALIASES[lower]! : lower
 }
 
 function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
@@ -79,18 +80,25 @@ function globToRegExp(pattern: string, options?: { pathMode?: boolean }): RegExp
   while (i < pattern.length) {
     const ch = pattern[i]!
     if (ch === "*") {
-      if (pathMode && pattern[i + 1] === "*") {
-        if (pattern[i + 2] === "/") {
-          out += "(?:.*/)?"
-          i += 3
-          continue
-        }
-        out += ".*"
-        i += 2
-        continue
+      let stars = 0
+      while (pattern[i] === "*") {
+        stars += 1
+        i += 1
       }
-      out += pathMode ? "[^/]*" : ".*"
-      i += 1
+      if (pathMode) {
+        if (stars >= 2) {
+          if (pattern[i] === "/") {
+            out += "(?:.*/)?"
+            i += 1
+          } else {
+            out += ".*"
+          }
+        } else {
+          out += "[^/]*"
+        }
+      } else {
+        out += ".*"
+      }
       continue
     }
     if (ch === "?") {
@@ -186,12 +194,13 @@ function matchesWebFetchRule(specifier: string, urlValue: string): boolean {
   if (!spec) return true
   try {
     const parsed = new URL(urlValue)
-    const host = parsed.hostname.toLowerCase()
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "")
     if (spec.toLowerCase().startsWith("domain:")) {
-      const pattern = spec.slice("domain:".length).trim().toLowerCase()
+      const pattern = spec.slice("domain:".length).trim().toLowerCase().replace(/\.+$/, "")
       if (!pattern) return false
       if (pattern.startsWith("*.")) {
         const suffix = pattern.slice(2)
+        if (!suffix) return false
         return host.length > suffix.length + 1 && host.endsWith(`.${suffix}`)
       }
       return host === pattern
@@ -230,7 +239,7 @@ function extractPaths(input: PermissionRuleEvaluationInput): string[] {
       if (typeof value === "string" && value.trim()) paths.push(value)
     }
     if (typeof args.patchText === "string") {
-      for (const match of args.patchText.matchAll(/^\*\*\* (?:Add|Update|Delete|Move to) File: (.+)$/gm)) {
+      for (const match of args.patchText.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)) {
         const matched = match[1]?.trim()
         if (matched) paths.push(matched)
       }
@@ -293,7 +302,7 @@ function matchNonBashRule(
     if (!url) return false
     return matchesWebFetchRule(rule.specifier, url)
   }
-  const serialized = JSON.stringify(input.args ?? {}) ?? ""
+  const serialized = safeStringify(input.args ?? {})
   return globToRegExp(rule.specifier).test(serialized)
 }
 

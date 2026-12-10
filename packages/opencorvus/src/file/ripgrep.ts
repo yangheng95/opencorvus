@@ -1,17 +1,13 @@
-import path from "path"
 import z from "zod"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "../util/lazy"
 import { Process } from "../util/process"
 import { Filesystem } from "../util/filesystem"
-import { Log } from "@/util/log"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
 
 export namespace Ripgrep {
-  const log = Log.create({ service: "ripgrep" })
   const Stats = z.object({
     elapsed: z.object({
       secs: z.number(),
@@ -178,6 +174,9 @@ export namespace Ripgrep {
 
   async function* files(input: FilesRequest) {
     input.signal?.throwIfAborted()
+    if (input.maxDepth !== undefined && (!Number.isInteger(input.maxDepth) || input.maxDepth < 0)) {
+      throw new RangeError(`Ripgrep maxDepth must be a non-negative integer, got ${input.maxDepth}`)
+    }
 
     const executable = input.owner === "task"
       ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath ?? (await filepath())
@@ -270,6 +269,9 @@ export namespace Ripgrep {
     limit?: number
     follow?: boolean
   }) {
+    if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
+      throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
+    }
     const args = [`${await filepath()}`, "--json", "--line-number", "--hidden", "--glob=!.git/*"]
     if (input.follow) args.push("--follow")
 
@@ -279,7 +281,7 @@ export namespace Ripgrep {
       }
     }
 
-    if (input.limit) {
+    if (input.limit !== undefined) {
       args.push(`--max-count=${input.limit}`)
     }
 

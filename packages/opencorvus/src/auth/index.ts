@@ -78,10 +78,18 @@ export namespace Auth {
 
   const filepath = path.join(Global.Path.data, "auth.json")
   const mutationLocks = new Map<string, Promise<unknown>>()
+  const UNSAFE_PROVIDER_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
+  function assertSafeProviderKey(key: string): void {
+    if (!key || UNSAFE_PROVIDER_KEYS.has(key)) {
+      throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)}`)
+    }
+  }
 
   export async function get(providerID: string) {
+    if (!providerID || UNSAFE_PROVIDER_KEYS.has(providerID)) return undefined
     const auth = await all()
-    return auth[providerID]
+    return Object.hasOwn(auth, providerID) ? auth[providerID] : undefined
   }
 
   async function readEntries(): Promise<{ entries: Record<string, Entry>; legacyKeys: Set<string> }> {
@@ -118,6 +126,13 @@ export namespace Auth {
     const legacyKeys = new Set<string>()
     const entries = Object.entries(file.data).reduce(
       (acc, [key, value]) => {
+        if (UNSAFE_PROVIDER_KEYS.has(key)) {
+          throw new ReadError({
+            operation: "read_saved_credentials",
+            reason: "invalid_credential",
+            message: "Saved Provider credentials do not satisfy the credential schema",
+          })
+        }
         const entry = Entry.safeParse(value)
         if (entry.success) {
           acc[key] = entry.data
@@ -138,7 +153,7 @@ export namespace Auth {
         acc[key] = { generation: crypto.randomUUID(), info: legacy.data }
         return acc
       },
-      {} as Record<string, Entry>,
+      Object.create(null) as Record<string, Entry>,
     )
     return { entries, legacyKeys }
   }
@@ -169,6 +184,7 @@ export namespace Auth {
   }
 
   export async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
+    assertSafeProviderKey(key)
     await mutate(async () => {
       const { entries } = await readEntries()
       entries[key] = Entry.parse({ generation, info })
@@ -182,9 +198,10 @@ export namespace Auth {
    * absent -> value -> absent ABA cannot make a stale exchange look current.
    */
   export async function observe(key: string): Promise<Observation> {
+    assertSafeProviderKey(key)
     return mutate(async () => {
       const { entries, legacyKeys } = await readEntries()
-      let entry = entries[key]
+      let entry = Object.hasOwn(entries, key) ? entries[key] : undefined
       if (!entry) {
         entry = { generation: crypto.randomUUID() }
         entries[key] = entry
@@ -196,9 +213,10 @@ export namespace Auth {
 
   /** Read the current durable generation without creating or migrating one. */
   export async function inspect(key: string): Promise<Observation | undefined> {
+    if (!key || UNSAFE_PROVIDER_KEYS.has(key)) return undefined
     const { entries, legacyKeys } = await readEntries()
     if (legacyKeys.has(key)) return undefined
-    const entry = entries[key]
+    const entry = Object.hasOwn(entries, key) ? entries[key] : undefined
     return entry ? { generation: entry.generation, info: entry.info } : undefined
   }
 
@@ -209,9 +227,11 @@ export namespace Auth {
     info: Info,
     generation: string,
   ): Promise<boolean> {
+    assertSafeProviderKey(key)
     return mutate(async () => {
       const { entries } = await readEntries()
-      if (entries[key]?.generation !== expectedGeneration) return false
+      const current = Object.hasOwn(entries, key) ? entries[key] : undefined
+      if (current?.generation !== expectedGeneration) return false
       entries[key] = Entry.parse({ generation, info })
       await writeEntries(entries)
       return true
@@ -228,9 +248,10 @@ export namespace Auth {
     current: Extract<Info, { type: "api" }>,
     metadata: Record<string, string>,
   ): Promise<void> {
+    assertSafeProviderKey(key)
     await mutate(async () => {
       const { entries } = await readEntries()
-      const latest = entries[key]?.info
+      const latest = Object.hasOwn(entries, key) ? entries[key]?.info : undefined
       if (latest?.type !== "api" || latest.key !== current.key) return
       const updated: Extract<Info, { type: "api" }> = {
         type: "api",
@@ -243,6 +264,7 @@ export namespace Auth {
   }
 
   export async function remove(key: string) {
+    assertSafeProviderKey(key)
     await mutate(async () => {
       const { entries } = await readEntries()
       entries[key] = { generation: crypto.randomUUID() }

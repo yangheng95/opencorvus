@@ -1,4 +1,3 @@
-import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { Log } from "../util/log"
 import { Flag } from "../flag/flag"
@@ -16,11 +15,7 @@ export namespace FileTime {
   // so concurrent writes to the same file are serialized.
   export const state = createInstanceState(
     () => {
-      const read: {
-        [sessionID: string]: {
-          [path: string]: string | undefined
-        }
-      } = {}
+      const read = new Map<string, Map<string, string>>()
       const locks = new Map<string, Promise<void>>()
       return {
         read,
@@ -34,13 +29,17 @@ export namespace FileTime {
   export function read(sessionID: string, file: string, bytes: Uint8Array) {
     log.info("read", { sessionID, file })
     const { read } = state()
-    read[sessionID] = read[sessionID] || {}
+    let sessionFiles = read.get(sessionID)
+    if (!sessionFiles) {
+      sessionFiles = new Map<string, string>()
+      read.set(sessionID, sessionFiles)
+    }
     const key = fileKey(file)
-    read[sessionID][key] = contentRevision(key, bytes)
+    sessionFiles.set(key, contentRevision(key, bytes))
   }
 
   export function get(sessionID: string, file: string) {
-    return state().read[sessionID]?.[fileKey(file)]
+    return state().read.get(sessionID)?.get(fileKey(file))
   }
 
   export async function withLock<T>(filepath: string, fn: () => Promise<T>): Promise<T> {

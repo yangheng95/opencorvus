@@ -122,10 +122,14 @@ export namespace Patch {
         let isEndOfFile = false
 
         // Parse change lines
-        while (i < lines.length && !lines[i].startsWith("@@") && !lines[i].startsWith("***")) {
+        while (
+          i < lines.length &&
+          !lines[i].startsWith("@@") &&
+          (!lines[i].startsWith("***") || lines[i].trim() === "*** End of File")
+        ) {
           const changeLine = lines[i]
 
-          if (changeLine === "*** End of File") {
+          if (changeLine.trim() === "*** End of File") {
             isEndOfFile = true
             i++
             break
@@ -190,7 +194,7 @@ export namespace Patch {
   }
 
   export function parsePatch(patchText: string): { hunks: Hunk[] } {
-    const cleaned = stripHeredoc(patchText.trim())
+    const cleaned = stripHeredoc(patchText.replace(/\r\n/g, "\n").trim())
     const lines = cleaned.split("\n")
     const hunks: Hunk[] = []
     let i = 0
@@ -200,7 +204,15 @@ export namespace Patch {
     const endMarker = "*** End Patch"
 
     const beginIdx = lines.findIndex((line) => line.trim() === beginMarker)
-    const endIdx = lines.findIndex((line) => line.trim() === endMarker)
+    let endIdx = -1
+    if (beginIdx !== -1) {
+      for (let idx = lines.length - 1; idx > beginIdx; idx -= 1) {
+        if (lines[idx].trim() === endMarker) {
+          endIdx = idx
+          break
+        }
+      }
+    }
 
     if (beginIdx === -1 || endIdx === -1 || beginIdx >= endIdx) {
       throw new Error("Invalid patch format: missing Begin/End markers")
@@ -278,7 +290,7 @@ export namespace Patch {
     // Bash heredoc form: bash -lc 'apply_patch <<"EOF" ...'
     if (argv.length === 3 && argv[0] === "bash" && argv[1] === "-lc") {
       // Simple extraction - in real implementation would need proper bash parsing
-      const script = argv[2]
+      const script = argv[2].replace(/\r\n/g, "\n")
       const heredocMatch = script.match(/apply_patch\s*<<['"](\w+)['"]\s*\n([\s\S]*?)\n\1/)
 
       if (heredocMatch) {

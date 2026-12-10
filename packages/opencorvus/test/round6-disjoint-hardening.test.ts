@@ -329,4 +329,52 @@ describe("Round 6 disjoint hardening contracts", () => {
     expect(parsed.payloadChars.toolInputChars).toBeGreaterThan(0)
     expect(parsed.payloadChars.toolOutputChars).toBe(6)
   })
+
+  test("PermissionPolicyRules enforces ApplyPatch Move to targets, trailing-dot FQDN domains, prototype tool names, and cyclic/BigInt args", async () => {
+    const moveRules: PermissionRulesConfig = {
+      deny: ["ApplyPatch(.env)", "WebFetch(domain:evil.example.com)", "WebFetch(domain:*.corp.local)"],
+      allow: ["custom_tool(*9n*)"],
+    }
+
+    const moveDenied = await PermissionPolicyRules.evaluatePermissionRules(moveRules, {
+      toolName: "apply_patch",
+      workspaceRoot: process.cwd(),
+      args: {
+        patchText: "*** Begin Patch\n*** Update File: safe.txt\n*** Move to: .env\n@@\n-a\n+b\n*** End Patch",
+      },
+    })
+    expect(moveDenied.decision).toBe("deny")
+
+    const fqdnExact = await PermissionPolicyRules.evaluatePermissionRules(moveRules, {
+      toolName: "webfetch",
+      args: { url: "https://evil.example.com./secret" },
+    })
+    expect(fqdnExact.decision).toBe("deny")
+
+    const fqdnSubdomain = await PermissionPolicyRules.evaluatePermissionRules(moveRules, {
+      toolName: "webfetch",
+      args: { url: "https://api.corp.local./v1" },
+    })
+    expect(fqdnSubdomain.decision).toBe("deny")
+
+    const protoTool = await PermissionPolicyRules.evaluatePermissionRules(moveRules, {
+      toolName: "constructor",
+      args: {},
+    })
+    expect(protoTool.decision).toBe("none")
+
+    const cyclicArgs: Record<string, unknown> = { count: 9n }
+    cyclicArgs.self = cyclicArgs
+    const customAllowed = await PermissionPolicyRules.evaluatePermissionRules(moveRules, {
+      toolName: "custom_tool",
+      args: cyclicArgs,
+    })
+    expect(customAllowed.decision).toBe("allow")
+
+    const repeatedStars = await PermissionPolicyRules.evaluatePermissionRules(
+      { deny: ["Read(a/***b***c)"] },
+      { toolName: "read", workspaceRoot: process.cwd(), args: { filePath: "a/x/b/y/c" } },
+    )
+    expect(repeatedStars.decision).toBe("deny")
+  })
 })

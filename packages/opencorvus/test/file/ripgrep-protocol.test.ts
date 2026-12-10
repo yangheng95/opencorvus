@@ -100,3 +100,12 @@ test("an unrepresentable file identity produces a UTF-8 decode error", () => {
   } }
   expect(() => Ripgrep.parseSearchOutput(JSON.stringify(record))).toThrow(TypeError)
 })
+
+test("invalid numeric maxDepth and limit values fail closed with RangeError before spawning rg", async () => {
+  for (const maxDepth of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await expect(Array.fromAsync(Ripgrep.filesForHost({ cwd: process.cwd(), maxDepth }))).rejects.toThrow(RangeError)
+  }
+  for (const limit of [0, -5, 1.25, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await expect(Ripgrep.searchHost({ cwd: process.cwd(), pattern: "needle", limit })).rejects.toThrow(RangeError)
+  }
+})

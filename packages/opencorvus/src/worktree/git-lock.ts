@@ -96,7 +96,10 @@ export namespace ProjectGitLock {
     const inherited = leaseContext.getStore()
     if (inherited) {
       const requestedLockPath = path.resolve(ProjectRuntimePaths.projectGitLock(input.primaryWorktreeDir))
-      if (inherited.owner.projectID !== input.projectID || path.resolve(inherited.lockPath) !== requestedLockPath) {
+      if (
+        inherited.owner.projectID !== input.projectID ||
+        Filesystem.normalizeForCompare(inherited.lockPath) !== Filesystem.normalizeForCompare(requestedLockPath)
+      ) {
         throw new Error(
           `Cannot reuse project Git lock ${inherited.lockPath} for ${requestedLockPath}; nested lock authority differs`,
         )
@@ -116,29 +119,33 @@ export namespace ProjectGitLock {
       try {
         lease = await acquire(lockPath, input.projectID)
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
+        const code =
+          error && typeof error === "object" && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
+        if (code === "ELOCKED") {
           const owner = await readOwner(lockPath)
           throw new Error(`Timed out waiting for project git lock ${lockPath} held by pid ${owner?.pid ?? "unknown"}`)
         }
         throw error
       }
       let result: T | undefined
+      let hasOperationError = false
       let operationError: unknown
       try {
         result = await leaseContext.run(lease, () => fn(lease))
         lease.assertOwned()
       } catch (error) {
+        hasOperationError = true
         operationError = error
       }
       try {
         await lease.release()
       } catch (releaseError) {
-        if (operationError) {
+        if (hasOperationError) {
           throw new AggregateError([operationError, releaseError], "Project Git operation and lock release both failed")
         }
         throw releaseError
       }
-      if (operationError) throw operationError
+      if (hasOperationError) throw operationError
       return result as T
     } finally {
       finishLifecycle()
