@@ -1,6 +1,6 @@
 ---
 title: "旗舰案例：OpenCorvus 自述学术系统论文（撰写 → 独立同行审稿 → Camera-Ready v2 定稿）"
-description: "GPT-6.2 Sol 驱动 4 小时 34 分三阶段双专家团闭环：Research Studio 撰写 21 页 TeX Live 2025 系统论文，8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR），Camera-Ready v2 逐条修复全部 13 项意见并封版。"
+description: "GPT-6.2 Sol 驱动 4 小时 34 分三阶段双专家团闭环：Research Studio 撰写系统论文，8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR），Camera-Ready v2 逐条修复全部 13 项意见并重排版交付 19 页出版级 PDF 与 6.39 MB 交互式 HTML。"
 ---
 
 本旗舰案例完整展示了由 **`openai/gpt-6.2-sol`** 驱动的**三阶段、双专家团学术出版闭环**，全部运行在锚定主仓提交 `ae772b1d5af8`（`v0.1.63`）的隔离 OpenCorvus 项目中。
@@ -9,7 +9,7 @@ description: "GPT-6.2 Sol 驱动 4 小时 34 分三阶段双专家团闭环：Re
 >
 > **幕后故事特稿：** 想以叙事视角阅读这场 4 小时 34 分的完整实验——看 OpenCorvus 如何被自己的 Fact-Checker 拦截返工、跨越断网重连完成 8 角色独立审稿并重构 19 页出版级论文？[阅读完整工程故事博客 →](/zh-cn/blog/self-authored-paper/)
 
-OpenCorvus 并非凭记忆撰写自我介绍，而是直接盘点真实代码库（`11` 个包、`740,310` 行源码、`310,055` 行测试、`21` 份架构规格、`71` 个内置工具、`87` 个 Provider / `2,579` 个模型、`13` 个就绪渠道 / `14` 个规划渠道、`119` 个打包目录专家团与 `677` 个专业角色），严格隔离四层实证口径，使用本机 **TeX Live 2025 真实编译 21 页双栏学术 PDF**，再由独立的 **8 角色 Academic Paper Review 专家团**完成同行审稿，最后在 **Camera-Ready v2** 中逐条修复全部 **13 项审稿意见**并绿色封版。
+OpenCorvus 并非凭记忆撰写自我介绍，而是直接盘点真实代码库（`11` 个包、`740,310` 行源码、`310,055` 行测试、`21` 份架构规格、`71` 个内置工具、`87` 个 Provider / `2,579` 个模型、`13` 个就绪渠道 / `14` 个规划渠道、`119` 个打包目录专家团与 `677` 个专业角色），严格隔离四层实证口径，使用本机 **TeX Live 2025 真实编译双栏学术 PDF**，再由独立的 **8 角色 Academic Paper Review 专家团**完成同行审稿，最后在 **Camera-Ready v2** 中逐条修复全部 **13 项审稿意见**并经出版级视觉重构定稿为 **19 页 Libertinus + Inconsolata 双栏 PDF 与 6.39 MB 交互式 HTML**。
 
 ![TeX Live 2025 真实编译的 19 页出版级双栏学术 PDF 跨页展示（第 1 页与第 14 页）](/media/showcase/case-self-paper-pdf-spread.png)
 
@@ -54,15 +54,15 @@ OpenCorvus 并非凭记忆撰写自我介绍，而是直接盘点真实代码库
 ![OpenCorvus 暗色工作台展示阶段 2 Academic Paper Review 独立审稿完成态与 11 份审计交付物](/media/showcase/case-self-paper-review-dark-zh.png)
 
 ### 3. 阶段 3（`builtin/research-studio`）：Camera-Ready v2 定稿与绿色封版
-阶段 3 在干净上下文中逐条落实全部 **`R01–R13`**，同步更新 Markdown、LaTeX、BibTeX 与 HTML 四份版本，撰写正式点对点作者回复信（`paper/revision-response.md`），重绘全部 5 张矢量图，重新编译 **`paper/opencorvus-systems-paper.pdf`（17 页密集双栏正文、总计 21 页、0 未定义引用）** 与 **`report.html`（5.88 MB）**，经 `research-studio-fact-checker` 复核无回归并完成桌面/移动端新鲜截图视觉验收，**耗时 52 分 55 秒绿色封版（`completed`）**，右侧栏留存全部 **42 项交付物**。
+阶段 3 在干净上下文中逐条落实全部 **`R01–R13`**，同步更新 Markdown、LaTeX、BibTeX 与 HTML 四份版本，撰写正式点对点作者回复信（`paper/revision-response.md`），经 `research-studio-fact-checker` 复核无回归并完成桌面/移动端新鲜截图视觉验收，**耗时 52 分 55 秒绿色封版（`completed`）**，右侧栏留存全部 **42 项交付物**；随后在零改动核验文字与数值的前提下完成出版级排版重构，最终交付 **`paper/opencorvus-systems-paper.pdf`（19 页 Libertinus + Inconsolata 出版级双栏 PDF、13,703 词、0 未定义引用）** 与 **`6.39 MB` 零外部依赖 Distill 风格交互式 HTML 论文**。
 
 ![OpenCorvus 极简暗色工作台展示 GPT-6.2 Sol Camera-Ready v2 绿色封版与 42 项交付物](/media/showcase/case-self-paper-mission-dark-zh.png)
 
 ## 零外部依赖独立 HTML 论文与 v2 精修矢量图
 
-5.88 MB 零外部依赖独立 HTML 论文在刊头即直白声明自述与同模型审稿边界，提供左侧固定目录与正文中可点击的 `C01..CN` 主张核验链接：
+6.39 MB 零外部依赖 Distill 风格独立 HTML 论文在刊头即直白声明自述与同模型审稿边界，提供左侧固定目录与正文中可点击的 `C01..CN` 主张核验链接（[点击直接在线阅读 ↗](/papers/self-authored-paper/)）：
 
-![OpenCorvus 交付的 5.88 MB 独立交互式 HTML 论文首页](/media/showcase/case-self-paper-html-hero.png)
+![OpenCorvus 交付的 6.39 MB Distill 风格独立交互式 HTML 论文首页](/media/showcase/case-self-paper-html-hero.png)
 
 下图为按审稿意见 `R02 / R08 / R10` 精修重绘后的 **Figure 4** 实拍：明确标注 `0–1` 与 `0–6` 刻度锚点、`80 trajectories/cell × 5 seeds` 样本口径、`NR` 缺失标记及图注下方无障碍长描述：
 

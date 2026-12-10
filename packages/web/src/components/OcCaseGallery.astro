@@ -59,30 +59,47 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
                 ))}
               </div>
             )}
-            {entry.showcase.map((view, vIdx) => (
-              <figure
-                class="case-stage-figure"
-                data-stage-view={view.id}
-                data-active={vIdx === 0 ? "true" : "false"}
-              >
-                <a class="case-stage-link" href={`${base}${view.src}`} target="_blank" rel="noopener">
-                  <img
-                    src={`${base}${view.src}`}
-                    alt={view.alt}
-                    width="1440"
-                    height="900"
-                    loading={index === 0 && vIdx === 0 ? "eager" : "lazy"}
-                    decoding="async"
-                  />
-                </a>
-                <figcaption>
-                  <span>{view.caption}</span>
-                  <a class="oc-link" href={`${base}${view.src}`} target="_blank" rel="noopener">
-                    {zh ? "查看原图" : "Full resolution"} ↗
+            {entry.actions && entry.actions.length > 0 && (
+              <div class="case-stage-actions">
+                {entry.actions.map((action) => (
+                  <a
+                    class:list={["case-action-btn", action.primary ? "case-action-btn--primary" : "case-action-btn--secondary"]}
+                    href={action.href.startsWith("/") ? `${base}${action.href}` : action.href}
+                    target={action.external ? "_blank" : undefined}
+                    rel={action.external ? "noopener" : undefined}
+                  >
+                    {action.label} {action.external ? "↗" : "→"}
                   </a>
-                </figcaption>
-              </figure>
-            ))}
+                ))}
+              </div>
+            )}
+            {entry.showcase.map((view, vIdx) => {
+              const targetHref = view.href ? (view.href.startsWith("/") ? `${base}${view.href}` : view.href) : `${base}${view.src}`
+              return (
+                <figure
+                  class="case-stage-figure"
+                  data-stage-view={view.id}
+                  data-active={vIdx === 0 ? "true" : "false"}
+                >
+                  <a class="case-stage-link" href={targetHref} target="_blank" rel="noopener">
+                    <img
+                      src={`${base}${view.src}`}
+                      alt={view.alt}
+                      width="1440"
+                      height="900"
+                      loading={index === 0 ? "eager" : "lazy"}
+                      decoding="async"
+                    />
+                  </a>
+                  <figcaption>
+                    <span>{view.caption}</span>
+                    <a class="oc-link" href={targetHref} target="_blank" rel="noopener">
+                      {view.hrefLabel ?? (zh ? "查看原图" : "Full resolution")} ↗
+                    </a>
+                  </figcaption>
+                </figure>
+              )
+            })}
           </div>
         )}
 
@@ -249,9 +266,54 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   [data-gallery-ready] .case-stage-figure[data-active="false"] {
     display: none;
   }
+  .case-stage-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: var(--oc-space-4);
+  }
+  .case-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .case-action-btn:hover {
+    transform: translateY(-1px);
+  }
+  .case-action-btn--primary {
+    background: #b84a24;
+    color: #fff;
+    border: 1px solid #b84a24;
+  }
+  .case-action-btn--primary:hover {
+    background: #9f3e1d;
+    border-color: #9f3e1d;
+  }
+  :global([data-theme="dark"]) .case-action-btn--primary {
+    background: #d96b43;
+    border-color: #d96b43;
+    color: #141210;
+  }
+  .case-action-btn--secondary {
+    background: var(--oc-color-bg-surface-1, transparent);
+    color: var(--oc-color-text-primary);
+    border: 1px solid var(--oc-color-border-default);
+  }
+  .case-action-btn--secondary:hover {
+    border-color: var(--oc-color-brand);
+  }
   .case-stage-link {
     display: block;
     overflow: hidden;
+    aspect-ratio: 16 / 10;
     border-radius: 14px;
     border: 1px solid rgba(128, 128, 140, 0.28);
     background: #111113;
@@ -355,7 +417,15 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         tab.setAttribute("aria-selected", String(active))
         tab.tabIndex = active ? 0 : -1
       }
-      for (const panel of panels) panel.dataset.active = String(panel.dataset.casePanel === id)
+      for (const panel of panels) {
+        const active = panel.dataset.casePanel === id
+        panel.dataset.active = String(active)
+        if (active) {
+          panel.querySelectorAll<HTMLImageElement>("img[loading='lazy']").forEach((img) => {
+            img.loading = "eager"
+          })
+        }
+      }
     }
     tabs.forEach((tab, index) => {
       tab.addEventListener("click", () => activate(tab.dataset.caseTab!))

@@ -30,12 +30,12 @@
 
 <p align="center">
   <a href="https://opencorvus.com/zh-cn/">官方网站</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">自述系统论文（HTML）</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf">论文 PDF（19 页）</a> ·
+  <a href="https://opencorvus.com/zh-cn/blog/self-authored-paper/">论文幕后博客</a> ·
   <a href="https://opencorvus.com/zh-cn/start/quickstart/">快速开始</a> ·
   <a href="https://opencorvus.com/zh-cn/download/">下载</a> ·
-  <a href="https://opencorvus.com/zh-cn/market/">专家团</a> ·
-  <a href="https://opencorvus.com/zh-cn/concepts/long-horizon/">长程</a> ·
-  <a href="https://opencorvus.com/zh-cn/concepts/squad-composition/">组合</a> ·
-  <a href="https://opencorvus.com/zh-cn/expert-squads/evolution/">进化</a>
+  <a href="https://opencorvus.com/zh-cn/market/">专家团</a>
 </p>
 
 ---
@@ -56,7 +56,7 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 
 | 案例 | 模式与模型 | 可核验结果与证据 |
 | --- | --- | --- |
-| **OpenCorvus 自述学术系统论文（撰写 → 独立审稿 → v2 定稿）** | 双专家团（`Research Studio` + 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol** | 累计 **4 小时 34 分**、跨 21 个 Agent 会话、锚定主仓提交 `ae772b1d5af8`：**TeX Live 2025 真实编译 19 页出版级双栏 PDF**（Libertinus + Inconsolata 排版、13,703 词、0 未定义引用）、**6.39 MB Distill 风格独立交互式 HTML 论文**、5 张出版级矢量图；经 8 角色独立同行审稿产出 **11 份审计文件**（`0` Critical / `8` Major / `5` Minor），并在 Camera-Ready v2 逐条修复全部 **13/13 意见**（附作者回复信、**42 项交付物**）。[查看完整三阶段论文与审稿证据](https://opencorvus.com/zh-cn/cases/self-authored-paper/) |
+| **OpenCorvus 自述学术系统论文（撰写 → 独立审稿 → v2 定稿）** | 双专家团（`Research Studio` + 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol** | 累计 **4 小时 34 分**、跨 21 个 Agent 会话、锚定主仓提交 `ae772b1d5af8`：**TeX Live 2025 真实编译 19 页出版级双栏 PDF**（Libertinus + Inconsolata 排版、13,703 词、0 未定义引用）、**6.39 MB Distill 风格独立交互式 HTML 论文**、5 张出版级矢量图；经 8 角色独立同行审稿产出 **11 份审计文件**（`0` Critical / `8` Major / `5` Minor），并在 Camera-Ready v2 逐条修复全部 **13/13 意见**（附作者回复信、**42 项交付物**）。[在线阅读交互式论文](https://opencorvus.com/papers/self-authored-paper/) · [打开 19 页 PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [工程故事博客](https://opencorvus.com/zh-cn/blog/self-authored-paper/) · [三阶段实证档案](https://opencorvus.com/zh-cn/cases/self-authored-paper/) |
 | **5 小时多专家上下文压缩实证研究（v1 → v2 终态重开）** | `Research Studio` 长程 Mission · **GPT-6.1 Sol** | 连续运行 **5 小时 08 分**（`planner`、`analyst`、`fact-checker`、`writer`、`orchestrator` · 29 次专家接力 · 140 项引擎产物 · 150 项交付物）：完成 **28,800 组五种子评测**、独立 Fact-Checker 零数值误差核验（CI 最大偏差 `9.09e-13`）、真实打回修复、`v1 → v2` 终态重开（82 份 v1 文件零篡改）并交付 **962.6 KB** 独立交互式 HTML 研究报告与 12 张自研 SVG 图表。[查看完整 5 小时证据](https://opencorvus.com/zh-cn/cases/long-horizon-research/) |
 | **Pulse Studio 网页应用与浏览器自检** | `Code · Chat` · **GPT-6.1 Sol** | 从零生成 4 份零外部依赖文件（`index.html`、`styles.css`、`app.js`、`server.mjs`），自主通过内置浏览器完成 12 组筛选与双端实测并修复移动端溢出，右侧审阅面板保留全部差异。[查看交付与实拍](https://opencorvus.com/zh-cn/cases/webapp-browser-preview/) |
 | **多区域 Q4 营收对账与交互看板** | `Work · Chat` · **GPT-6.1 Sol** | 按书面口径交叉审计 4 份区域账单 CSV（13 条原始记录），独立验证 `$402,350.00` 净营收零误差并发布交互式图表产物，原始数据全程只读。[查看对账与证据](https://opencorvus.com/zh-cn/cases/revenue-audit/) |
@@ -64,7 +64,7 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 | **CUDA 训练、实时网页与论文** | 长程组合 Mission · **GPT-5.6 Sol** | 多专家团接力完成 CUDA 实验、架构与实验图表、ACL 格式论文及公开可核查仓库。[查看公开产物](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **坦克大战网页游戏** | 多轮回流 Mission · **DeepSeek V4 Flash** | 19 项验收要求、35 关来源数据与两轮修正（计分修复与数据替换）。[查看案例证据](https://opencorvus.com/zh-cn/cases/tank-battle/) |
 
-![OpenCorvus 在 GPT-6.2 Sol 上自述撰写、8 角色独立同行审稿并修订编译的 21 页双栏 LaTeX PDF 跨页展示](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
+![OpenCorvus 在 GPT-6.2 Sol 上自述撰写、8 角色独立同行审稿并重构排版的 19 页双栏 LaTeX PDF 跨页展示](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
 
 ![OpenCorvus Research Studio 生成并经独立核验的 150 轮失效模式 95% 置信区间三面板森林图](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 

@@ -9,6 +9,15 @@ export type GalleryCaseMediaView = {
   readonly src: string
   readonly alt: string
   readonly caption: string
+  readonly href?: string
+  readonly hrefLabel?: string
+}
+
+export type GalleryCaseAction = {
+  readonly label: string
+  readonly href: string
+  readonly primary?: boolean
+  readonly external?: boolean
 }
 
 export type GalleryCaseEntry = {
@@ -21,6 +30,7 @@ export type GalleryCaseEntry = {
   readonly outputs: readonly string[]
   readonly evidence: string
   readonly evidenceLabel: string
+  readonly actions?: readonly GalleryCaseAction[]
   /** Wide desktop workbench or deliverable frames rendered full-width at the top of the panel. */
   readonly showcase: readonly GalleryCaseMediaView[]
   /** Compact secondary image rendered inside the metadata rail (used by the Tank game case). */
@@ -40,8 +50,8 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
       model: "GPT-6.2 Sol",
       inputLabel: zh ? "三阶段双专家团长程任务（Research Studio ↔ Academic Paper Review）" : "Three-stage dual-squad pipeline (Research Studio ↔ Academic Paper Review)",
       query: zh
-        ? "【阶段 1 · Research Studio 撰写】基于主仓提交 ae772b1d5af8 的真实源码盘点（11 包 / 740,310 行源码 / 310,055 行测试 / 21 份架构规范）、冻结 AutomationBench 与经独立核验的 28,800 组压缩研究，从零编写可复现脚本、claim-ledger 溯源账本、5 张自研矢量出版图、TeX Live 2025 双栏编译 PDF 与零依赖交互式 HTML 论文，严禁虚构引文与数值。\n\n【阶段 2 · Academic Paper Review 独立同行审稿】由 8 角色独立审稿专家团对阶段 1 稿件开展文献、新颖性、逻辑、方法/统计、引文/幻觉与呈现六维审计，输出 review-register.md。\n\n【阶段 3 · Research Studio Camera-Ready v2 定稿】逐条解决全部 13 项审稿意见（0 CRITICAL / 8 MAJOR / 5 MINOR），交付点对点作者回复信、重绘 5 图并重新编译 21 页双栏 PDF 与 5.88 MB 交互式 HTML，经独立复核与浏览器视觉验收封版。"
-        : "[Stage 1 · Research Studio Authoring] Grounded strictly in the pinned HEAD snapshot (ae772b1d5af8: 11 packages, 740,310 source LOC, 310,055 test LOC, 21 architecture specs), frozen AutomationBench facts, and the verified 28,800-outcome compaction study, write a deterministic metrics pipeline, claim-ledger, 5 bespoke vector figures, a compiled TeX Live 2025 two-column PDF, and a standalone interactive HTML paper — zero fabricated numbers or citations.\n\n[Stage 2 · Academic Paper Review] Dispatch the 8-role independent peer-review squad across literature, novelty, logic, methods/facts, citation/hallucination, and presentation to produce review-register.md.\n\n[Stage 3 · Camera-Ready v2 Revision] Resolve all 13 peer-review findings (0 CRITICAL, 8 MAJOR R01–R08, 5 MINOR R09–R13), write a point-by-point author response, rebuild all 5 figures, recompile the 21-page two-column PDF and 5.88 MB HTML paper, and seal after independent fact-check and fresh browser visual review.",
+        ? "【阶段 1 · Research Studio 撰写】基于主仓提交 ae772b1d5af8 的真实源码盘点（11 包 / 740,310 行源码 / 310,055 行测试 / 21 份架构规范）、冻结 AutomationBench 与经独立核验的 28,800 组压缩研究，从零编写可复现脚本、claim-ledger 溯源账本、5 张自研矢量出版图、TeX Live 2025 双栏编译 PDF 与零依赖交互式 HTML 论文，严禁虚构引文与数值。\n\n【阶段 2 · Academic Paper Review 独立同行审稿】由 8 角色独立审稿专家团对阶段 1 稿件开展文献、新颖性、逻辑、方法/统计、引文/幻觉与呈现六维审计，输出 review-register.md。\n\n【阶段 3 · Research Studio Camera-Ready v2 定稿】逐条解决全部 13 项审稿意见（0 CRITICAL / 8 MAJOR / 5 MINOR），交付点对点作者回复信、重绘 5 张出版级矢量图并重新编译 19 页双栏 PDF 与 6.39 MB 交互式 HTML，经独立复核与浏览器视觉验收封版。"
+        : "[Stage 1 · Research Studio Authoring] Grounded strictly in the pinned HEAD snapshot (ae772b1d5af8: 11 packages, 740,310 source LOC, 310,055 test LOC, 21 architecture specs), frozen AutomationBench facts, and the verified 28,800-outcome compaction study, write a deterministic metrics pipeline, claim-ledger, 5 bespoke vector figures, a compiled TeX Live 2025 two-column PDF, and a standalone interactive HTML paper — zero fabricated numbers or citations.\n\n[Stage 2 · Academic Paper Review] Dispatch the 8-role independent peer-review squad across literature, novelty, logic, methods/facts, citation/hallucination, and presentation to produce review-register.md.\n\n[Stage 3 · Camera-Ready v2 Revision] Resolve all 13 peer-review findings (0 CRITICAL, 8 MAJOR R01–R08, 5 MINOR R09–R13), write a point-by-point author response, rebuild all 5 publication-grade vector figures, recompile the 19-page editorial PDF and 6.39 MB interactive HTML paper, and seal after independent fact-check and fresh browser visual review.",
       outputs: zh
         ? [
             "累计运行 4 小时 34 分、跨 21 个 Agent 会话与 2 支内置专家团（Research Studio + 8 角色 Academic Paper Review）",
@@ -57,11 +67,35 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
           ],
       evidence: zh ? "/zh-cn/cases/self-authored-paper/" : "/cases/self-authored-paper/",
       evidenceLabel: zh ? "查看完整三阶段论文与审稿证据" : "Inspect full 3-stage paper & review evidence",
+      actions: [
+        {
+          label: zh ? "在线阅读交互式论文（HTML）" : "Read Interactive Paper (HTML)",
+          href: "/papers/self-authored-paper/",
+          primary: true,
+          external: true,
+        },
+        {
+          label: zh ? "打开 19 页 LaTeX 论文（PDF）" : "Open 19-Page LaTeX PDF",
+          href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
+          external: true,
+        },
+        {
+          label: zh ? "阅读完整工程故事博客" : "Read the Engineering Story",
+          href: zh ? "/zh-cn/blog/self-authored-paper/" : "/blog/self-authored-paper/",
+        },
+        {
+          label: zh ? "8 角色审稿台账" : "Peer-Review Register",
+          href: "/papers/self-authored-paper/review-register.md",
+          external: true,
+        },
+      ],
       showcase: [
         {
           id: "pdf",
           label: zh ? "19 页出版级 LaTeX PDF（封面与实证）" : "19-page editorial LaTeX PDF (Cover & Fig 4)",
           src: "/media/showcase/case-self-paper-pdf-spread.png",
+          href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
+          hrefLabel: zh ? "打开完整 19 页 PDF" : "Open full 19-page PDF",
           alt: zh
             ? "OpenCorvus 使用 TeX Live 2025（Libertinus + Inconsolata）编译的 19 页双栏出版级 PDF 跨页展示：左页为双色刊头、摘要卡片与 4 指标概览条，右页为嵌入重绘矢量 Figure 4 与着色 Table 4a"
             : "Two-page spread of the 19-page two-column LaTeX PDF compiled with TeX Live 2025 (Libertinus + Inconsolata): Page 1 title masthead, tinted abstract card, and 4-KPI strip alongside Page 14 embedded vector Figure 4 and Table 4a",
@@ -73,6 +107,8 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
           id: "pdf-arch",
           label: zh ? "PDF 架构图与基准对比页" : "PDF Architecture & Benchmark Spread",
           src: "/media/showcase/case-self-paper-pdf-arch.png",
+          href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
+          hrefLabel: zh ? "打开完整 19 页 PDF" : "Open full 19-page PDF",
           alt: zh
             ? "编译版 PDF 第 5 页（自研矢量系统架构图 Figure 1 与代码库量化剖析图 Figure 2）与第 17 页（AutomationBench 与生产案例实证图 Figure 5）跨页实拍"
             : "Compiled PDF Page 5 (embedded vector Figure 1 System Architecture and Figure 2 Monorepo Census) alongside Page 17 (Figure 5 Frozen AutomationBench and Live Showcases)",
@@ -93,19 +129,23 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         },
         {
           id: "review",
-          label: zh ? "8 角色独立同行审稿（11 审计）" : "8-role Peer Review (11 audits)",
+          label: zh ? "8 角色独立同行审稿（11 审计）" : "8-role Peer Review (11 audits · ZH UI)",
           src: "/media/showcase/case-self-paper-review-dark-zh.png",
+          href: "/papers/self-authored-paper/review-register.md",
+          hrefLabel: zh ? "打开审稿总台账" : "Open review register",
           alt: zh
             ? "OpenCorvus 暗色工作台展示 Academic Paper Review 专家团完成的独立同行审稿任务，右侧交付栏列出 review-register.md、citation-audit.md、methods-fact-audit.md 等全部 11 份审计文件"
-            : "OpenCorvus dark workbench showing the completed Academic Paper Review Mission with all 11 audit deliverables (review-register.md, citation-audit.md, methods-fact-audit.md, novelty-matrix.md, presentation-audit.md) in the Right Dock",
+            : "OpenCorvus dark workbench (Chinese UI capture) showing the completed Academic Paper Review Mission with all 11 English audit deliverables in the Right Dock",
           caption: zh
             ? "阶段 2 独立同行审稿（builtin/academic-paper-review，openai/gpt-6.2-sol）：8 位审稿专家从文献、新颖性、逻辑、统计、引文与呈现六维独立审计，汇总交付 11 份审计文件（0 CRITICAL / 8 MAJOR / 5 MINOR）。"
-            : "Stage 2 Independent Peer Review (builtin/academic-paper-review, openai/gpt-6.2-sol): 8 specialist roles audited literature, novelty, logic, methods/facts, citations, and presentation, delivering 11 audit artifacts (0 CRITICAL, 8 MAJOR, 5 MINOR).",
+            : "Stage 2 Independent Peer Review (builtin/academic-paper-review, openai/gpt-6.2-sol, captured in Chinese UI): 8 specialist roles audited literature, novelty, logic, methods/facts, citations, and presentation, delivering 11 audit artifacts (0 CRITICAL, 8 MAJOR, 5 MINOR).",
         },
         {
           id: "html",
           label: zh ? "6.39 MB Distill 风格交互 HTML 论文" : "6.39 MB Distill-style HTML paper",
           src: "/media/showcase/case-self-paper-html-hero.png",
+          href: "/papers/self-authored-paper/",
+          hrefLabel: zh ? "在线打开交互式论文" : "Open interactive HTML paper",
           alt: zh
             ? "OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格独立 HTML 论文首页：浅色出版刊头、4 张核心证据卡片、固定章节导航与带主张标签芯片的摘要卡片"
             : "Hero view of the 6.39 MB zero-dependency Distill-style standalone HTML paper with light editorial masthead, 4 evidence-tier KPI cards, sticky contents rail, and claim-linked abstract card",
@@ -117,6 +157,8 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
           id: "fig4",
           label: zh ? "v2 重绘矢量实证图（Fig 4）" : "Rebuilt v2 Figure 4 (SVG)",
           src: "/media/showcase/case-self-paper-fig4.png",
+          href: "/papers/self-authored-paper/#fig4_compaction_empirical",
+          hrefLabel: zh ? "在交互式论文中查看 Figure 4" : "Inspect Figure 4 in HTML paper",
           alt: zh
             ? "经审稿意见 R02/R08/R10 精修重绘后的 Figure 4 矢量图：显式 0-1 与 0-6 刻度锚点、80 轨迹/单元 × 5 种子样本标注、完整无障碍长描述与表格交叉链接"
             : "Rebuilt v2 Figure 4 vector graphic addressing peer-review findings R02, R08, and R10 with explicit 0-1 and 0-6 scale anchors, 80 trajectories/cell x 5 seeds annotations, NR markings, and accessible long description",

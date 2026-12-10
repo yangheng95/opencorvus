@@ -44,8 +44,8 @@ export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): strin
       height: 360,
       title: zh ? "OpenCorvus 自述论文三阶段双专家团协作图" : "OpenCorvus self-authored paper 3-stage dual-squad coordination graph",
       desc: zh
-        ? "阶段 1 由 Research Studio 基于真实源码与 28,800 组实验数据撰写 18 页初稿、5 图与独立 HTML，并经 Fact-Checker 拦截修订；阶段 2 切换 8 角色 Academic Paper Review 独立完成文献、新颖性、逻辑、方法/事实、引文与呈现审计并汇总 13 项修订意见；阶段 3 由 Research Studio 逐条解决全部 R01-R13、撰写作者回复信并重编 21 页双栏 PDF 与 5.88 MB HTML 绿色封版。"
-        : "Stage 1 Research Studio drafts the 18-page v1 systems paper, 5 figures, and HTML report from pinned primary sources with fact-checker repair; Stage 2 switches to the 8-role Academic Paper Review squad to audit literature, novelty, logic, methods/facts, citations, and presentation into 13 prioritized findings; Stage 3 Research Studio resolves all 13/13 findings (R01-R13), authors the revision response, and seals the 21-page TeX Live PDF and 5.88 MB HTML after verification.",
+        ? "阶段 1 由 Research Studio 基于真实源码与 28,800 组实验数据撰写 18 页初稿、5 图与独立 HTML，并经 Fact-Checker 拦截修订；阶段 2 切换 8 角色 Academic Paper Review 独立完成文献、新颖性、逻辑、方法/事实、引文与呈现审计并汇总 13 项修订意见；阶段 3 由 Research Studio 逐条解决全部 R01-R13、撰写作者回复信并重编 19 页出版级双栏 PDF 与 6.39 MB Distill HTML 绿色封版。"
+        : "Stage 1 Research Studio drafts the 18-page v1 systems paper, 5 figures, and HTML report from pinned primary sources with fact-checker repair; Stage 2 switches to the 8-role Academic Paper Review squad to audit literature, novelty, logic, methods/facts, citations, and presentation into 13 prioritized findings; Stage 3 Research Studio resolves all 13/13 findings (R01-R13), authors the revision response, and seals the 19-page editorial TeX Live PDF and 6.39 MB Distill HTML after verification.",
       nodes: [
         { id: "inv", x: 26, y: 52, label: zh ? "主仓盘点 + 21 规范" : "Repo census + 21 specs" },
         { id: "analyst", x: 280, y: 52, label: zh ? "脚本核算 + 主张账本" : "Metrics + claim ledger", highlight: true },

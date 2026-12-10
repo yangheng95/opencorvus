@@ -1,6 +1,6 @@
 ---
 title: "关于 OpenCorvus 的研究与论文"
-description: "概念验证工作稿，以及长篇系统论文的任务设计。"
+description: "最新 19 页自述系统论文（交互式 HTML 与 TeX Live 2025 PDF）、8 角色独立同行审稿记录，以及早期 PoC 工作稿。"
 locale: "zh-cn"
 key: "research"
 category: "research"
@@ -8,6 +8,6 @@ order: 5
 visual: "research"
 ---
 
-现有 PDF 是 16 页的概念验证工作稿，仍在完善。下方另一项长程任务提出的 30 页论文要求是任务目标，不代表这份 PDF 已完成该目标。
+下方主卡提供 **2026 年 12 月 8 日封版的 19 页 Camera-Ready v2 系统论文**（由 OpenCorvus 在 `openai/gpt-6.2-sol` 上锚定提交 `ae772b1d5af8` 自述撰写、经独立 8 角色 `academic-paper-review` 专家团同行审稿并逐条修复全部 13 项意见），可直接在线阅读交互式 HTML 版本或打开编译版 PDF。
 
-研究过程需要独立核验源码、材料、实验与引用。论文要求和工作流在下方展开；应以实际论文与证据包判断完成程度。
+早期 2026 年 9 月 11 日的 16 页 PoC 概念验证工作稿保留于第二张历史归档卡中，方便追溯研究演进脉络。

@@ -24,7 +24,7 @@ const anchorBase = current === "home" ? "" : home
 const anchors = [
   { href: `${anchorBase}#gallery`, label: zh ? "案例" : "Cases" },
   { href: `${anchorBase}#horizon`, label: zh ? "长程" : "Long-horizon" },
-  { href: `${anchorBase}#start`, label: zh ? "开始" : "Start" },
+  { href: publicPath(locale, "/blog/research/"), label: zh ? "论文" : "Paper" },
   { href: publicPath(locale, "/blog/"), label: zh ? "博客" : "Blog" },
   { href: publicPath(locale, "/changelog/"), label: zh ? "更新日志" : "Releases" },
 ]

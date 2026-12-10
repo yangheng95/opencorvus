@@ -30,12 +30,12 @@
 
 <p align="center">
   <a href="https://opencorvus.com">Website</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">Systems Paper (HTML)</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf">Paper PDF (19 pp.)</a> ·
+  <a href="https://opencorvus.com/blog/self-authored-paper/">Paper Story Blog</a> ·
   <a href="https://opencorvus.com/start/quickstart/">Quickstart</a> ·
   <a href="https://opencorvus.com/download/">Download</a> ·
-  <a href="https://opencorvus.com/market/">Expert Squads</a> ·
-  <a href="https://opencorvus.com/concepts/long-horizon/">Long-horizon</a> ·
-  <a href="https://opencorvus.com/concepts/squad-composition/">Composition</a> ·
-  <a href="https://opencorvus.com/expert-squads/evolution/">Evolution</a>
+  <a href="https://opencorvus.com/market/">Expert Squads</a>
 </p>
 
 ---
@@ -56,7 +56,7 @@ OpenCorvus is an open-source harness for long, complex agent tasks. It brings mo
 
 | Case | Mode & Model | Verified outcome & evidence |
 | --- | --- | --- |
-| **OpenCorvus Self-Authored Systems Paper (Write → Peer Review → v2)** | Dual-Squad (`Research Studio` + 8-role `Academic Paper Review`) · **GPT-6.2 Sol** | **4h 34m** three-stage pipeline across 21 agent sessions anchored to `HEAD` (`ae772b1d5af8`): real **TeX Live 2025 compiled 19-page editorial two-column PDF** (Libertinus + Inconsolata, 13,703 words, 0 undefined citations), **6.39 MB Distill-style interactive HTML paper**, 5 publication-grade vector figures, independent 8-role peer review (**11 audit files**, `0` Critical / `8` Major / `5` Minor), and **13/13 findings resolved** in Camera-Ready v2 with point-by-point author response (**42 deliverables**). [Inspect full 3-stage paper & review evidence](https://opencorvus.com/cases/self-authored-paper/) |
+| **OpenCorvus Self-Authored Systems Paper (Write → Peer Review → v2)** | Dual-Squad (`Research Studio` + 8-role `Academic Paper Review`) · **GPT-6.2 Sol** | **4h 34m** three-stage pipeline across 21 agent sessions anchored to `HEAD` (`ae772b1d5af8`): real **TeX Live 2025 compiled 19-page editorial two-column PDF** (Libertinus + Inconsolata, 13,703 words, 0 undefined citations), **6.39 MB Distill-style interactive HTML paper**, 5 publication-grade vector figures, independent 8-role peer review (**11 audit files**, `0` Critical / `8` Major / `5` Minor), and **13/13 findings resolved** in Camera-Ready v2 with point-by-point author response (**42 deliverables**). [Read Interactive Paper](https://opencorvus.com/papers/self-authored-paper/) · [Open 19-Page PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [Engineering Story](https://opencorvus.com/blog/self-authored-paper/) · [3-Stage Archive](https://opencorvus.com/cases/self-authored-paper/) |
 | **5-Hour Context Compaction Study (v1 → v2 Reopen)** | `Research Studio` Mission · **GPT-6.1 Sol** | **5h 08m** continuous multi-expert run (`planner`, `analyst`, `fact-checker`, `writer`, `orchestrator` · 29 occurrences · 140 artifacts · 150 deliverables): **28,800 evaluated outcomes** across 5 seeds, zero-error independent fact-check (`max CI error 9.09e-13`), real repair loop, terminal `v1 → v2` reopen preserving all 82 v1 files, and a **962.6 KB** standalone HTML report with 12 bespoke SVG figures. [Inspect full 5-hour evidence](https://opencorvus.com/cases/long-horizon-research/) |
 | **Pulse Studio Web App** | `Code · Chat` · **GPT-6.1 Sol** | Built 4 zero-dependency files (`index.html`, `styles.css`, `app.js`, `server.mjs`), verified 12 filter states and desktop/mobile rendering via built-in browser tools, repaired a mobile overflow, and left reviewable diffs. [Inspect delivery & screenshots](https://opencorvus.com/cases/webapp-browser-preview/) |
 | **Q4 Revenue Audit & Interactive Chart** | `Work · Chat` · **GPT-6.1 Sol** | Audited 4 regional CSVs (`13` raw records) against written rules, cross-checked `$402,350.00` net revenue independently with zero discrepancy, and published an interactive chart artifact while keeping sources read-only. [Inspect audit & evidence](https://opencorvus.com/cases/revenue-audit/) |
@@ -64,7 +64,7 @@ OpenCorvus is an open-source harness for long, complex agent tasks. It brings mo
 | **CUDA Training, Live Site & Paper** | Long-horizon Mission · **GPT-5.6 Sol** | Multi-squad research engineering run with CUDA experiments, figures, ACL-style paper and public repository. [Inspect public artifacts](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **Browser Tank-Battle Game** | Multi-round Mission · **DeepSeek V4 Flash** | 19 acceptance requirements, source data for 35 stages, and two repair rounds (scoring and data replacement). [Read the evidence](https://opencorvus.com/cases/tank-battle/) |
 
-![Two-page spread of the 21-page two-column LaTeX PDF self-authored, independently peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
+![Two-page spread of the 19-page editorial two-column LaTeX PDF self-authored, independently peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
 
 ![Three-panel 150-turn failure-mode 95% bootstrap CI figure generated and independently verified by OpenCorvus Research Studio](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 

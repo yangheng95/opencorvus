@@ -28,19 +28,40 @@ const categories = [
     </header>
 
     {featured && (
-      <a class="featured-story" href={publicPath(locale, `/blog/${featured.data.key}/`)}>
+      <article class="featured-story">
         <div class="featured-copy">
           <div class="featured-meta">
             <span class="featured-kicker">{featured.data.eyebrow ?? (zh ? "封面故事" : "Featured Story")}</span>
             {featured.data.publishedAt && <span>{featured.data.publishedAt}</span>}
             {featured.data.readingTime && <span>{featured.data.readingTime}</span>}
           </div>
-          <h2 class="featured-title">{featured.data.title}</h2>
+          <h2 class="featured-title">
+            <a href={publicPath(locale, `/blog/${featured.data.key}/`)}>{featured.data.title}</a>
+          </h2>
           <p class="featured-desc">{featured.data.description}</p>
-          <span class="featured-cta">{zh ? "阅读完整故事" : "Read the full story"} →</span>
+          <div class="featured-actions">
+            <a class="featured-cta" href={publicPath(locale, `/blog/${featured.data.key}/`)}>
+              {zh ? "阅读完整故事" : "Read the full story"} →
+            </a>
+            {featured.data.paperHtmlHref && (
+              <a class="featured-pill" href={`${base}${featured.data.paperHtmlHref}`} target="_blank" rel="noopener">
+                {zh ? "交互式论文（HTML）" : "Interactive Paper"} ↗
+              </a>
+            )}
+            {featured.data.paperPdfHref && (
+              <a class="featured-pill" href={`${base}${featured.data.paperPdfHref}`} type="application/pdf" target="_blank" rel="noopener">
+                {zh ? "19 页 PDF" : "19-Page PDF"} ↗
+              </a>
+            )}
+          </div>
         </div>
         {featured.data.heroImage && (
-          <div class="featured-media">
+          <a
+            class="featured-media"
+            href={featured.data.paperPdfHref ? `${base}${featured.data.paperPdfHref}` : publicPath(locale, `/blog/${featured.data.key}/`)}
+            target={featured.data.paperPdfHref ? "_blank" : undefined}
+            rel={featured.data.paperPdfHref ? "noopener" : undefined}
+          >
             <img
               src={`${base}${featured.data.heroImage}`}
               alt={featured.data.heroAlt ?? featured.data.title}
@@ -49,9 +70,9 @@ const categories = [
               loading="eager"
               decoding="async"
             />
-          </div>
+          </a>
         )}
-      </a>
+      </article>
     )}
 
     {categories.map((category) => <section id={category.id} class="oc-anchor">
@@ -121,11 +142,19 @@ const categories = [
     margin: 0 0 14px;
     color: var(--oc-color-text-primary);
   }
+  .featured-title a { color: inherit; text-decoration: none; }
+  .featured-title a:hover { text-decoration: underline; text-underline-offset: 4px; }
   .featured-desc {
     font-size: 15.5px;
     line-height: 1.68;
     color: var(--oc-color-text-description);
     margin: 0 0 22px;
+  }
+  .featured-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
   }
   .featured-cta {
     display: inline-flex;
@@ -137,7 +166,23 @@ const categories = [
     color: var(--oc-color-bg-page);
     font-size: 14px;
     font-weight: 600;
+    text-decoration: none;
   }
+  .featured-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 15px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, #c85a32 32%, var(--oc-color-border-default));
+    background: var(--oc-color-bg-surface-raised);
+    color: var(--oc-color-text-primary);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .featured-pill:hover { border-color: #b84a24; color: #b84a24; }
+  :global([data-theme="dark"]) .featured-pill:hover { border-color: #f08a62; color: #f08a62; }
   .featured-media {
     border-radius: 14px;
     overflow: hidden;
