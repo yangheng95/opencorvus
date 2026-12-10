@@ -1,0 +1,159 @@
+{
+  "reviewedParent": "ea3e4ec1e76d44a21fcfe2792ae66bb0c64380b1",
+  "version": "0.1.64",
+  "commands": {
+    "dual-project-ledger-original": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/server/work-ledger-event-fanout.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 215.38,
+      "log": "dual-project-ledger-original.log"
+    },
+    "hud-data-contract": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "test/floating-status-telemetry.test.ts"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 0.442,
+      "log": "hud-data-contract.log"
+    },
+    "current-ui-types": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 43.839,
+      "log": "current-ui-types.log"
+    },
+    "current-ui-locales": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:i18n"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 0.866,
+      "log": "current-ui-locales.log"
+    },
+    "current-ui-css": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:css-tokens"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 8.259,
+      "log": "current-ui-css.log"
+    },
+    "current-ui-build": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "build"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 113.768,
+      "log": "current-ui-build.log"
+    },
+    "pending-review-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 10.649,
+      "log": "pending-review-docs.log"
+    },
+    "current-ui-notes-check": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.081,
+      "log": "current-ui-notes-check.log"
+    }
+  },
+  "backendResults": {
+    "workLedger": {
+      "pass": 17,
+      "assertions": 220,
+      "originalCompleteFile": true,
+      "caseBudget": "Two real Project rounds, 30000ms each; each event delivery remains 5000ms."
+    },
+    "configPeer": {
+      "pass": 9,
+      "assertions": 10,
+      "completeFileExitCode": 0,
+      "originalCombinedRunnerExitCode": 1,
+      "originalCombinedRunnerFailure": "The other work-ledger file exceeded its old 30000ms testcase budget. Config file completed with exit0; see shared-pending-serial.log."
+    },
+    "otherReviewedPendingContracts": {
+      "pass": 19,
+      "fail": 0,
+      "files": [
+        "harness-round4-parity.test.ts",
+        "mission-message-origin-projection.test.ts",
+        "session/execution-actor-identity.test.ts"
+      ]
+    }
+  },
+  "uiLogic": {
+    "pass": 6,
+    "assertions": 47,
+    "scope": "Usage and telemetry data kernel only; no UI automation."
+  },
+  "authoredNotes": {
+    "version": "0.1.64",
+    "date": "2026-12-10",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        12,
+        6,
+        15,
+        9
+      ],
+      "en-US": [
+        12,
+        6,
+        15,
+        9
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "reviewedPendingScopes": [
+    "Authorized Satin design document and later implemented style system, with owner live GUI records",
+    "Authorized core cleanup, lifecycle fixes and message identity relocation",
+    "Owned native Office batch readback/progress repair",
+    "Authorized global floating cache/runtime status"
+  ],
+  "visualEvidence": {
+    "ownerLiveImagePersonallyRead": "specs/artifacts/2026-12-10-corvus-satin-ui-redesign/live-05-settings-appearance-dark.png",
+    "observation": "English dark Appearance page, full theme/language controls, persistent menubar and collapsed KV bar visible without clipping. This is owner source evidence; current published bundle manual review is pending."
+  },
+  "unmet": [
+    "Exact current source complete three-platform CI",
+    "Canonical native and paired website publication",
+    "Public and visible published bundle verification"
+  ]
+}

@@ -14,3 +14,5 @@
 - [原生定向调查](native-focused-investigation.json)：Mac/Linux成功、Windows已完成52条Office命令后渲染超时、实际失败原件及尚未知边界。
 
 - [当前来源修复准备](final-source-preparation.json)：实际列宽批量读取、967条原生断言、136项聚焦合同、最终类型/文档/审计，以及补齐DB16的双语日志；最终完整CI和发布继续进行。
+
+- [完整待推集合复核](pending-source-review.json)：后端45项、双项目原完整checker、HUD数据6项及当前3715语言key/类型/样式/build；含原失败与尚未发布的边界。

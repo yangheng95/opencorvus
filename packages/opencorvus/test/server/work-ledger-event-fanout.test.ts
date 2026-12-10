@@ -830,7 +830,9 @@ test("accepted branch switches announce their exact workspaces on the public str
   } finally {
     await close()
   }
-}, 30_000)
+// Include initialization and switching for both real Git projects. Event
+// delivery retains its own five-second deadline in next().
+}, 30_000 * 2)
 
 test("a saved global configuration announces settlement on the public stream", async () => {
   await using project = await memoryProject("ledger-config-global-control")

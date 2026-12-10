@@ -10,6 +10,7 @@
 
 #### 新增
 
+- 全局悬浮状态栏展示缓存命中、上下文占用、模型、活跃智能体与用量；可折叠，并按需展开当前会话或今日全局诊断。
 - 上下文压力过高时先裁剪历史长工具结果并重新计量，再决定是否摘要；原始结果完整保留，可查看裁剪事实与原文。
 - 提供可配置的操作系统沙箱、域名访问策略和 allow/ask/deny 权限规则；复合 Shell 命令按实际语法解析，拒绝规则优先。
 - 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。
@@ -24,7 +25,7 @@
 
 #### 调整
 
-- 深色工作台采用更克制的中性色、紧凑来源与表格排版，减少用户消息和面板的装饰；菜单栏保持常驻可见。
+- 全面应用 Corvus Satin 视觉样式：雾瓷白与曜石缎黑、圆润控件、配对工作画布，并同步其余主题的导航、对话、任务、设置与弹窗；菜单栏保持常驻可见。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
 - 官网补充长时研究、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
@@ -65,6 +66,7 @@
 
 #### Added
 
+- A global floating status bar shows cache hits, context usage, model, active agents and usage. Collapse it or open on-demand diagnostics for the current session or today across sessions.
 - Under context pressure, prune long historical tool results and remeasure the full request before deciding whether to summarize. Preserve original results and expose the pruning facts and original text.
 - Configure OS sandboxing, domain-access policies and allow/ask/deny permission rules. Parse compound shell syntax and give denial rules precedence.
 - Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output.
@@ -79,7 +81,7 @@
 
 #### Changed
 
-- Use a restrained neutral dark palette, compact source references and editorial tables, reducing decoration around user messages and panels. Keep the menubar continuously visible.
+- Apply Corvus Satin styling throughout the workbench: porcelain light and obsidian dark palettes, rounded controls and paired work surfaces, with matching navigation, conversations, tasks, settings and dialogs in the other themes. Keep the menubar continuously visible.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
 - The website adds long-horizon research, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
