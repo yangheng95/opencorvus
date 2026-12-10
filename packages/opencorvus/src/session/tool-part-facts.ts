@@ -9,6 +9,7 @@ import {
   ToolPartRequestTable,
   ToolPartProgressTable,
   ToolPartOutcomeTable,
+  ToolContextPruningTable,
   type ToolOutcomePartData,
   type ToolRequestPartData,
 } from "./session.sql"
@@ -78,6 +79,8 @@ export function projectToolPartInTransaction(
           ...(failureMetadata ? { metadata: failureMetadata } : {}),
           time: { start: request.time.start, end: outcome.data.time.end },
         }
+  const pruning = db.select().from(ToolContextPruningTable)
+    .where(eq(ToolContextPruningTable.request_part_id, row.id)).get()
   return Message.ToolPart.parse({
     id: row.id,
     sessionID: message.sessionID,
@@ -87,6 +90,7 @@ export function projectToolPartInTransaction(
     tool: request.tool,
     state,
     ...(request.metadata ? { metadata: request.metadata } : {}),
+    ...(pruning ? { contextPruning: { ...pruning.data, sourceMessageID: pruning.source_message_id, promptGeneration: pruning.prompt_generation } } : {}),
   })
 }
 

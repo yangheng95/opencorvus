@@ -15,6 +15,8 @@ import missionDraftCreation from "./0012-mission-draft-creation.sql" with { type
 import taskOperatorMessageRequest from "./0013-task-operator-request.sql" with { type: "text" }
 import { normalizeHistoricalMemorySearchText } from "./0014-memory-search-text"
 import memorySearchTitles from "./0015-memory-search-titles.sql" with { type: "text" }
+import toolContextPruning from "./0016-tool-context-pruning.sql" with { type: "text" }
+import toolContextPruningGuards from "./0016-tool-context-pruning-guards.sql" with { type: "text" }
 import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
 import type { SchemaMigration } from "../schema-migration"
 
@@ -41,4 +43,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 13, name: "Durable Task operator follow-up binding", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}` },
   { version: 14, name: "Unicode Han boundaries in the canonical memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}`, migrate: normalizeHistoricalMemorySearchText },
   { version: 15, name: "Canonical file titles in the single memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}`, migrate: indexHistoricalMemoryTitles },
+  { version: 16, name: "Immutable pressure-triggered tool context pruning decisions", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}` },
 ]

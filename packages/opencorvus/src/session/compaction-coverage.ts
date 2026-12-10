@@ -36,6 +36,8 @@ export namespace CompactionCoverage {
 
   export function digest(owner: Pick<Message.Info, "role" | "author">, part: Message.Part) {
     const { id: _id, sessionID: _sessionID, messageID: _messageID, orderKey: _orderKey, ...payload } = part
+    // Coverage identifies the original effect, not its later model-facing projection decision.
+    if (payload.type === "tool") delete payload.contextPruning
     return canonicalDigestSource(
       "compaction-covered-part-v1",
       JSON.parse(

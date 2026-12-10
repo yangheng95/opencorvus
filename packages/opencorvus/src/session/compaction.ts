@@ -35,7 +35,7 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionWorkingContext } from "./compaction-working-context"
 import { CompactionUserText } from "./compaction-user-text"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
+import { ToolContextPruning } from "./tool-context-pruning"
 
 type CompactionProcessRuntime = {
   prepareProviderTool(input: {
@@ -46,18 +46,6 @@ type CompactionProcessRuntime = {
   }): AITool
   [name: string]: unknown
 }
-
-const pruneMetrics = {
-  neverCompacted: 0,
-  noCoveredHistory: 0,
-  invalidBoundary: 0,
-  prunedParts: 0,
-}
-
-ServeRuntimeMemoryMetrics.register({
-  id: "session-compaction",
-  snapshot: () => ({ ...pruneMetrics }),
-})
 
 export namespace SessionCompaction {
   const log = Log.create({ service: "session.compaction" })
@@ -157,11 +145,6 @@ export namespace SessionCompaction {
     id: string
     text: string
   }
-
-  export const PRUNE_MINIMUM = 20_000
-  export const PRUNE_PROTECT = 40_000
-
-  const PRUNE_PROTECTED_TOOLS = ["skill"]
 
   function userText(message: Message.WithParts) {
     return message.parts
@@ -861,154 +844,6 @@ export namespace SessionCompaction {
       : { head: [] }
   }
 
-  function analyzeLatestCompactionPruneRange(messages: Message.WithParts[]):
-    | { status: "never_compacted" }
-    | { status: "no_covered_history" }
-    | { status: "invalid_boundary"; reason: string }
-    | {
-        status: "valid"
-        range: {
-          startIndex: number
-          endIndex: number
-          summaryID: string | undefined
-          markerID: string
-          tailID: string | undefined
-          anchorID: string | undefined
-        }
-      } {
-    const latest = completedCompactions(messages).at(-1)
-    if (!latest) return { status: "never_compacted" }
-    const marker = messages[latest.assistantIndex]
-    const markerPart = marker?.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
-    if (!marker || !markerPart) {
-      return { status: "invalid_boundary", reason: "completed compaction is missing its marker" }
-    }
-    const anchorIndex = markerPart.anchor_id
-      ? messages.findIndex((message) => message.info.id === markerPart.anchor_id)
-      : messages.findIndex((message) => message.info.role === "user")
-    if (anchorIndex < 0) {
-      return { status: "invalid_boundary", reason: "compaction anchor message is missing" }
-    }
-    const tailIndex = markerPart.tail_start_id
-      ? messages.findIndex((message) => message.info.id === markerPart.tail_start_id)
-      : -1
-    if (markerPart.tail_start_id) {
-      const tailMessage = tailIndex >= 0 ? messages[tailIndex] : undefined
-      if (!tailMessage || !Message.isCompactionTailBoundary(tailMessage)) {
-        return { status: "invalid_boundary", reason: "compaction tail boundary is missing or incomplete" }
-      }
-    }
-    const markerOnAnchor = marker.info.role === "assistant" && markerPart.anchor_id === marker.info.parentID
-    const endIndex = tailIndex >= 0 ? tailIndex : markerOnAnchor ? latest.assistantIndex : latest.userIndex
-    if (endIndex <= anchorIndex + 1) return { status: "no_covered_history" }
-    return {
-      status: "valid",
-      range: {
-        startIndex: anchorIndex + 1,
-        endIndex,
-        summaryID: messages[latest.assistantIndex]?.info.id,
-        markerID: marker.info.id,
-        tailID: markerPart.tail_start_id,
-        anchorID: markerPart.anchor_id,
-      },
-    }
-  }
-
-  function latestCompactionPruneRange(messages: Message.WithParts[]) {
-    const analysis = analyzeLatestCompactionPruneRange(messages)
-    return analysis.status === "valid" ? analysis.range : undefined
-  }
-
-  function prunableToolParts(messages: Message.WithParts[]): Message.ToolPart[] {
-    const range = latestCompactionPruneRange(messages)
-    if (!range) return []
-    const marker = messages
-      .find((message) => message.info.id === range.markerID)
-      ?.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
-    const covered = new Map(marker?.covered_parts?.map((entry) => [entry.messageID, entry]))
-    let total = 0
-    let pruned = 0
-    const toPrune: Message.ToolPart[] = []
-    for (let msgIndex = range.endIndex - 1; msgIndex >= range.startIndex; msgIndex--) {
-      const msg = messages[msgIndex]
-      const entry = covered.get(msg.info.id)
-      const matching = entry ? CompactionCoverage.matchingPartIDs(entry, msg) : undefined
-      for (let partIndex = msg.parts.length - 1; partIndex >= 0; partIndex--) {
-        const part = msg.parts[partIndex]
-        if (matching && !matching.has(part.id)) continue
-        if (part.type !== "tool") continue
-        if (part.state.status !== "completed") continue
-        if (PRUNE_PROTECTED_TOOLS.includes(part.tool)) continue
-        if (part.state.time.compacted) continue
-        const estimate = Token.estimate(part.state.output)
-        total += estimate
-        if (total > PRUNE_PROTECT) {
-          pruned += estimate
-          toPrune.push(part)
-        }
-      }
-    }
-    return pruned > PRUNE_MINIMUM ? toPrune : []
-  }
-
-  /** Disposable read projection of compaction coverage. The canonical Tool
-   * outcome remains immutable; only the provider-facing transcript sees the
-   * compacted marker derived from the existing compaction boundary. */
-  export function projectPrunedHistory(messages: Message.WithParts[]): Message.WithParts[] {
-    const pruned = new Set(prunableToolParts(messages).map((part) => part.id))
-    if (pruned.size === 0) return messages
-    return messages.map((message) => ({
-      ...message,
-      parts: message.parts.map((part) => {
-        if (part.type !== "tool" || part.state.status !== "completed" || !pruned.has(part.id)) return part
-        return {
-          ...part,
-          state: { ...part.state, time: { ...part.state.time, compacted: part.state.time.end } },
-        }
-      }),
-    }))
-  }
-
-  // Measure disposable Tool-output projections inside an accepted checkpoint's
-  // exact coverage. Original Tool facts remain intact; this is not pre-summary
-  // deletion of history that the compactor has yet to read.
-  export async function prune(input: { sessionID: string }) {
-    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
-    if (config.compaction?.prune === false) return
-    log.info("pruning")
-    const msgs = await Session.messages({ sessionID: input.sessionID })
-    const analysis = analyzeLatestCompactionPruneRange(msgs)
-    if (analysis.status === "never_compacted") {
-      pruneMetrics.neverCompacted++
-      return
-    }
-    if (analysis.status === "no_covered_history") {
-      pruneMetrics.noCoveredHistory++
-      return
-    }
-    if (analysis.status === "invalid_boundary") {
-      pruneMetrics.invalidBoundary++
-      log.warn("compaction prune boundary is invalid", {
-        sessionID: input.sessionID,
-        reason: analysis.reason,
-      })
-      return
-    }
-    const range = analysis.range
-    const toPrune = prunableToolParts(msgs)
-    log.info("found prunable compacted-history tool outputs", {
-      count: toPrune.length,
-      summaryID: range.summaryID,
-      markerID: range.markerID,
-      anchorID: range.anchorID,
-      tailID: range.tailID,
-    })
-    if (toPrune.length > 0) {
-      pruneMetrics.prunedParts += toPrune.length
-      log.info("projected pruned history", { count: toPrune.length })
-    }
-  }
-
   export async function process(
     input: {
       parentID: string
@@ -1215,7 +1050,10 @@ export namespace SessionCompaction {
       content: [{ type: "text", text: renderProviderProgress({ completedSteps, stepLimit }) }],
     })
     await CompactionEvidenceReader.assertSources(selected.head)
-    const transcript = createCompactionTranscript(selected.head, msg)
+    const projectedHead = await Message.toModelProjection(selected.head, model)
+    const prunedToolText = new Map([...projectedHead.toolResults].flatMap(([id, { part, result }]) =>
+      part.contextPruning ? [[id, ToolContextPruning.textBlocks(result.output).join("\n\n")] as const] : []))
+    const transcript = createCompactionTranscript(selected.head, msg, prunedToolText)
     const working = CompactionWorkingContext.create({
       render: (request, maxTokens, expandFields) =>
         transcript.render({ ...request, promptText: staticPromptText, maxTokens, expandFields }),
@@ -1362,9 +1200,6 @@ export namespace SessionCompaction {
     selectCompactionInput,
     runtimeContext,
     createCompactionTranscript,
-    analyzeLatestCompactionPruneRange,
-    latestCompactionPruneRange,
-    prunableToolParts,
     repeatedCompactionInput,
   }
 }

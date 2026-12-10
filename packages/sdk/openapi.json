@@ -2051,7 +2051,7 @@
                 "type": "integer"
               },
               "prune": {
-                "description": "Enable pruning of old tool outputs",
+                "description": "Prune historical tool-result text under context pressure before summary compaction",
                 "type": "boolean"
               },
               "reserved": {
@@ -2071,6 +2071,28 @@
                 "maximum": 1,
                 "minimum": 0.1,
                 "type": "number"
+              },
+              "tool_result": {
+                "additionalProperties": false,
+                "description": "Unicode code-point budgets for pressure-triggered tool-result context pruning",
+                "properties": {
+                  "head_chars": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "tail_chars": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "threshold_chars": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
               }
             },
             "type": "object"
@@ -21648,6 +21670,90 @@
         ],
         "type": "object"
       },
+      "ToolContextPruningReceipt": {
+        "additionalProperties": false,
+        "description": "Orchestrator context projection receipt; original Tool outcome remains intact.",
+        "properties": {
+          "actor": {
+            "const": "orchestrator",
+            "type": "string"
+          },
+          "charsAfter": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "charsBefore": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "modelID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "policy": {
+            "additionalProperties": false,
+            "properties": {
+              "head_chars": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tail_chars": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "threshold_chars": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "threshold_chars",
+              "head_chars",
+              "tail_chars"
+            ],
+            "type": "object"
+          },
+          "promptGeneration": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "providerID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sourceMessageID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeCreated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "const": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "actor",
+          "policy",
+          "providerID",
+          "modelID",
+          "charsBefore",
+          "charsAfter",
+          "timeCreated",
+          "sourceMessageID",
+          "promptGeneration"
+        ],
+        "type": "object"
+      },
       "ToolFailureCause": {
         "properties": {
           "classification": {
@@ -21725,6 +21831,9 @@
         "properties": {
           "callID": {
             "type": "string"
+          },
+          "contextPruning": {
+            "$ref": "#/components/schemas/ToolContextPruningReceipt"
           },
           "id": {
             "type": "string"
@@ -21848,9 +21957,6 @@
           },
           "time": {
             "properties": {
-              "compacted": {
-                "type": "number"
-              },
               "end": {
                 "type": "number"
               },
@@ -23396,6 +23502,9 @@
             "properties": {
               "callID": {
                 "type": "string"
+              },
+              "contextPruning": {
+                "$ref": "#/components/schemas/ToolContextPruningReceipt"
               },
               "id": {
                 "type": "string"

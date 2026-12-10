@@ -490,6 +490,9 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
           </Feedback>
         </Show>
         <Show when={bodyReady()}>
+          <Show when={props.part?.contextPruning}>
+            <div class="msg-tool-state" role="status">{t("tool.context_pruned")}</div>
+          </Show>
           <Show
             when={hasToolPayloadValue(state().input) || raw()}
             fallback={<div class="msg-tool-state">{t("tool.no_arguments")}</div>}

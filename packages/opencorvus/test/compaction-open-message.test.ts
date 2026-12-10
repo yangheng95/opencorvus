@@ -384,7 +384,7 @@ test("missing captured evidence returns its exact integrity error contract", () 
   }
 })
 
-test("prune coverage preserves a large late result while replacing the captured result", () => {
+test("checkpoint coverage identifies the captured result and retains independent late Source material", () => {
   const sessionID = Identifier.ascending("session")
   const userID = Identifier.ascending("message")
   const assistantID = Identifier.ascending("message")
@@ -422,7 +422,7 @@ test("prune coverage preserves a large late result while replacing the captured 
   const captured = part("captured", "Original evidence. ".repeat(20_000))
   const late = part("late", "TRACE-LARGE-LATE-937 " + "Later evidence. ".repeat(20_000))
   const coverage = CompactionCoverage.snapshot([{ info: base, parts: [captured] }])
-  const projected = SessionCompaction.projectPrunedHistory([
+  const projected: Message.WithParts[] = [
     {
       info: {
         id: userID,
@@ -458,11 +458,8 @@ test("prune coverage preserves a large late result while replacing the captured 
         },
       ],
     },
-  ])
-  expect(projected[1]!.parts).toEqual([
-    { ...captured, state: { ...captured.state, time: { ...captured.state.time, compacted: 3 } } },
-    late,
-  ])
+  ]
+  expect(CompactionCoverage.matchingPartIDs(coverage[0]!, projected[1]!)).toEqual(new Set([captured.id]))
   expect(
     SessionLoop.hasPostCompactionMaterialForSource(
       [

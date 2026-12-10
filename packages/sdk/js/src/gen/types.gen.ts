@@ -596,7 +596,7 @@ export type Config = {
      */
     preserve_recent_tokens?: number
     /**
-     * Enable pruning of old tool outputs
+     * Prune historical tool-result text under context pressure before summary compaction
      */
     prune?: boolean
     /**
@@ -611,6 +611,14 @@ export type Config = {
      * Fraction of usable context (after reserved buffer) that must be consumed before auto-compaction triggers. Defaults to 0.9 — compact late enough to use more of the available prompt window while still preserving reserved reply headroom.
      */
     threshold?: number
+    /**
+     * Unicode code-point budgets for pressure-triggered tool-result context pruning
+     */
+    tool_result?: {
+      head_chars?: number
+      tail_chars?: number
+      threshold_chars?: number
+    }
   }
   /**
    * Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.
@@ -6247,6 +6255,26 @@ export type TokenUsage = {
   total: number
 }
 
+/**
+ * Orchestrator context projection receipt; original Tool outcome remains intact.
+ */
+export type ToolContextPruningReceipt = {
+  actor: "orchestrator"
+  charsAfter: number
+  charsBefore: number
+  modelID: string
+  policy: {
+    head_chars: number
+    tail_chars: number
+    threshold_chars: number
+  }
+  promptGeneration: string
+  providerID: string
+  sourceMessageID: string
+  timeCreated: number
+  version: 1
+}
+
 export type ToolFailureCause = {
   classification: "tool-input-invalid" | "tool-execution" | "llm-activity" | "processor-contract"
   data?: {
@@ -6270,6 +6298,7 @@ export type ToolListItem = {
 
 export type ToolPart = {
   callID: string
+  contextPruning?: ToolContextPruningReceipt
   id: string
   messageID: string
   metadata?: {
@@ -6304,7 +6333,6 @@ export type ToolStateCompleted = {
   output: string
   status: "completed"
   time: {
-    compacted?: number
     end: number
     start: number
   }
@@ -6724,6 +6752,7 @@ export type VisibleMessagePart =
     }
   | {
       callID: string
+      contextPruning?: ToolContextPruningReceipt
       id: string
       messageID: string
       metadata?: {

@@ -1,0 +1,87 @@
+# 压力触发的工具历史压缩与原始事实保留
+
+## Recall
+
+用户要求“加入工具结果裁剪的功能并进行多次测试”，随后纠正“调查deepseek harness怎么做工具结果压缩的，你误解我的意思了”。目标是上下文层的历史结果压缩：达到完整请求压力后先缩短工具结果、重新计量，必要时再流式摘要。不能再把Tool出口50KB截断当作本功能。官方调查已以固定源码提交da0d9842537f4ce472691d53ad9467eaa5a0b0a8核对，记录见[调查](2026-12-10-tool-result-trimming.md)，本仓c39f94ccb已正常推送，旧出口代码与专用测试已精确撤回。
+
+本人继续原持续迭代目标，不使用Codex子agent、额外聊天、分支或工作树。只操作本人隔离服务的可见应用内浏览器，不操作桌面、用户进程或文件选择器；UI（User Interface，用户界面）只用真实原生网页交互、原始截图和本人视觉复核，不新增或运行UI自动化。已授权现有完整auth.json/models.json成对副本，准确openai/gpt-6.1-sol、全流式、不限请求；凭据不进入prompt、日志、spec或提交。旧2479规范消息及全部源均永久退役/冻结，不重开或覆盖。
+
+本批开始HEAD为32373766ae7cff99bb10111538dba3caa869b39f，180条工作区状态，保留171用户删除、五共享索引、三个未跟踪目录和并行发布记录修改。前一已授权任务新增compaction handoff/evidence与界面改动已提交，不回退其内容。当前scope无既有产品未提交差异。先完成下述根因与公共契约分析；若baseline显示不同现象，先修正规格再改产品。
+
+## 已读资料与全仓搜索
+
+已读根AGENTS、benchmark-debug-template技能、官方pruner/index/config和compaction-basic/index/config/region/summarizer、02-data（不可变Tool结果/事务/迁移）、06-provider（统一RequestBudget/ContextBudget、流式模型）、SessionLoop.processTurn与普通/Task入口、Message.toModelMessages/附件物化、tool-part-facts/MessageStore、SessionControl和迁移registry。
+
+全仓搜索toolOutputMaxChars、compactToolOutput、projectPrunedHistory、SessionCompaction.prune、prunableToolParts、time.compacted、pruneMetrics和所有调用。结果：可选70/30头尾函数只有定义及内部调用，没有生产方传预算；旧prune仅扫描已接受checkpoint覆盖范围，投影compacted标记，由standby/loop启动调用。它不写压缩事实，也不能在摘要前释放工具历史压力。Task/Work/Mission所有合法Session kind最终共用SessionLoop；不能为某角色另建策略。已确认普通和最终Provider/摘要请求共用RequestBudget，但早期“上次使用量过线即建摘要”入口需与新的完整请求压缩决策统一。
+
+## 根因、触发与影响
+
+可观察缺口是连续工具结果在下一次请求中累计，当前唯一主动降容动作是整个历史摘要；定义中的文本裁剪选项实际未接入。触发点为完整请求（system、实际工具schema、消息及媒体）达到ContextBudget阈值，或Provider确认上下文溢出。根因是旧工具裁剪处在结果生产边界，旧历史prune处在已接受摘要之后，缺少“压力触发→持久压缩决策→同一投影→重新计量”阶段。旧方案即使修长行预览，也不改变此数据流。
+
+生产入口影响：普通Chat/Work、Task root/编排/worker、Mission以及恢复/续聊、模型切换、reactive overflow和compaction摘要器。原始Tool request/outcome、Permission成功receipt、附件及Source仍是完整事实，禁止改写或伪造新Tool调用。公开Part、事件与SDK（Software Development Kit，软件开发工具包）需呈现真实压缩状态；当前工具原输出继续可查，不能做模型/界面两份伪消息。此阶段不选择LLM（Large Language Model，大语言模型）的工具或工作流。
+
+已读代码尚未发现调度/唤醒异常。本次统一入口修改仍需核对Task/Mission/Session执行轮次、正常/终态、重试重启、串并行与多项目；一旦出现异常，按共享机制横审，不能以单例通过或模型行为降级。
+
+## 当前实现方案
+
+1. 使用现有compaction.prune控制新的唯一工具历史压缩能力。移除无生产调用的toolOutputMaxChars及已覆盖历史清空投影、对应闲置metrics/调用，不保留第二条清空策略。保留原checkpoint覆盖与filterCompacted合同。原本仅为异步prune边界制造wake的测试改到真实standby观察边界，验证实际唤醒；其它过期测试按当前正向合同调整。
+2. 策略进入现有compaction配置面，提供Unicode（统一字符编码标准）码点阈值/头/尾预算；初始使用官方8192/4096/1024作为明确参考基线，省略标记也计入约束。它们只是文本剪枝预算；是否继续摘要由当前RequestBudget/ContextBudget的完整请求估算决定，不复制DeepSeek的窗口比例或65K余量。压缩只在有压力时运行，小历史保持原值。
+3. 单一纯投影在Message.toModelMessages转换出的真实tool-result输出上处理文本：一个结果的所有text块合计，保留头/一次省略标记/尾，完整码点切片，非文本块保持身份和顺序。包括附件解码后文本；不能只切part.state.output而让20万字节文本附件绕过。结构化非文本仍保留其真实类型。按tool name、call ID（Identifier，标识符）及原有顺序对应真实Part，支持不同Message重用call ID，不能以全局call ID猜来源。
+4. 新增唯一不可变工具上下文压缩receipt，绑定真实Session、Tool request Part及本轮真实输入Message（lastUser），明确actor为orchestrator，保存Prompt owner generation、解析后的策略、模型路由、真实前后文本计数和发生时间。不能绑定预先创建的空assistant：进入摘要前该空Message会被删除。原始Tool outcome/Permission原件不改。每个Tool Part首次接受的策略成为该结果后续重放的稳定合同；配置变化用于尚未压缩的结果，不隐式恢复已移除的模型上下文。reader从receipt派生contextPruning公开字段；writer不接受调用方伪造该字段。fork/import复制完整Tool事实，不伪装成原Session的压缩操作；新Session在自身压力下独立形成receipt。
+5. 数据registry当前实际版本15（02-data的版本13文字已过时）。追加版本16自动迁移及完整目标DDL（Data Definition Language，数据定义语言），保留旧数据/版本链/备份合同，不改1–15。typed table、当前DDL、迁移目标、外键与不可变触发器同步。receipt写入在真实Prompt owner下用同一事务验证Session/Message/Tool终态身份并发布更新；失败回滚整批新receipt，保留此前已接受事实。
+6. processTurn在构造完整模型请求后判断压力，先接受合格工具压缩receipt，再使用同一Message投影重新构造模型消息并重新估算。足够时继续原请求；仍超线时走现有可见流式checkpoint摘要。上次物理使用量过线的入口移入同一决策，不提前绕过剪枝；真实溢出也先尝试此阶段，再按现有恢复事务摘要。已压缩历史不重复产生receipt或摘要风暴，原retry安全围栏保持。
+7. 页面在原工具结果旁显示本地化的上下文压缩状态，完整原件仍在同一工具卡可查。该状态来自真实receipt的Part更新，重新加载也一致；不创建虚假聊天消息。所有API（Application Programming Interface，应用程序接口）/SDK/schema消费者同步当前可见Part合同。
+
+### 实施前补充调用链核对
+
+摘要器并非直接重放全部ModelMessage：它用createCompactionTranscript/CompactionCatalog生成带原件引用的历史目录，只有保留尾段走Message.toModelMessages。因此receipt对应的真实模型文本投影还必须进入摘要transcript的预览字段；CompactionEvidenceReader保持原始事实，按需读取原件。不能只修普通请求却让摘要器重新吞入相同大结果。为已压缩结果生成明确的上下文预览及完整原件reference，不能把预览标成完整inline事实。
+
+普通压力还包含上次真实物理请求的使用量：将该信号移入processTurn的同一决策。新receipt确实减少请求后可重新计量并继续；若没有新剪枝进展，上次真实过线事实仍应推动摘要，不能因较低估算静默忽略。Provider已确认overflow时也需保留其恢复语义及retry围栏，避免在相同状态反复重试。
+
+写入批次在一个事务中核对当前Prompt generation、真实输入Message的Session/role、原Tool request和终态outcome；新receipt与真实Part更新outbox原子提交，任一身份错误给出明确完整性错误。失败不覆盖先前接受的事实。whole Session删除时可级联清理，Session仍存在时receipt禁止改写或单独删除。UI懒加载原Part时须确认新receipt事件不被旧resource覆盖。
+
+receipt表以request_part_id唯一绑定原Tool，Session由不可变request的Message归属推导，避免另存第二份Session身份；source_message_id与prompt_generation列和data内策略/计数组成公开只读receipt，字段不双存。外键/插入约束核对同Session的真实输入与Tool终态，单独删除原件会受不可变receipt保护。
+
+新增只读字段还触及CompactionCoverage：现有digest对去身份后的全部Part字段计量，直接加入派生receipt会改变完整Tool事实的checkpoint身份。应对Tool Part仅从覆盖身份中剔除contextPruning，继续覆盖真实request/outcome；这对版本15及以前不存在该字段的payload保持同一表示，不改已交付基线。先用真实写入receipt后仍能识别既有覆盖Part的正向用例复现，再修公共coverage投影，并验证fork复制完整原件与旧覆盖/晚到证据合同。该分析不扩展调度策略。
+
+补充入口审计：SessionProcessor在step-finish实际usage过线和catch确认ContextOverflowError时都会返回compact。前者还可能刚产出大Tool结果，不能只剪枝本次请求发送前的旧projection，也不能统一标成overflow=true。处理器完成后从同一MessageStore重建当前可见历史；以真实canonical ContextOverflowError区分确认溢出，usage压力先剪枝、重新计量，减容足够才继续；无进展或仍有压力按普通摘要（overflow=false）处理。确认溢出保持单次有新事实的恢复机会及原retry围栏，不新增处理器平行状态、返回协议、调度或角色分支。正常/终态、Task保留assistant、Mission、串并行与项目隔离继续由现有Prompt owner、checkpoint和standby正向用例核对。
+
+官方pruneContent第110行会移除完整落在省略区的空文本块，保留非文本块原顺序。纯投影同步该合同，以完整富结果输出正向用例覆盖中间文本块被一次标记取代；当前Message附件转换本身合并为一个文本块，该修正不改变已取得的三地区真实wire结果。
+
+baseline已通过真实Send完成三地区2105行明细核对，九条指定记录和金额准确，连续工具后触发两次真实流式摘要。原句柄59540实际退出0（3e983f），freeze-baseline退出0；无产品代码修改时采集的证据保存在私有验收目录，当前普通请求没有预摘要工具剪枝。页面已人工查看摘要交接与最终表格。
+
+## 当前实施与验收进度
+
+已接入真实ModelMessage投影、版本16不可变receipt/公开Part、压力前后完整预算计量、step-finish新结果重读、确认溢出分类、摘要预览及英中工具卡说明；旧摘要后清空路径已删除。新增coverage正向用例先复现丢失原Part覆盖身份（pruning-coverage-repro实际1），修正后与fork原件复制、晚到事实六用例一起通过（pruning-coverage-fixed实际0）。当前新核心13例及版本15→16保留数据/备份一例通过，既有相关窗口/恢复/standby/Task/单次usage检查按改动重跑，未运行UI自动化。
+
+第一实现源fixed实际19次准确Sol流式完成、17次logical done，完整三地区业务通过；93表/158文件/288trace及19规范消息已冻结（原句柄89057实际0/bde66f，freeze-fixed实际0）。实际wire逐结果核对首次裁剪后的5159码点与固定策略完全一致，三份原件全字节相等；两次压力分别75091→56632、69958→60728，阈值66560。工具卡英文说明和原件同屏已截图人工复核，业务九条字段正确。
+
+final源仅预检因ECONNRESET终止（原句柄51813实际1/b9cc2e），授权副本已成对退役且原Auth/catalog相等，单独冻结为failed-preflight-only，不计业务验收。retry为新空源，真实可见中文界面已打开，准确Sol预检通过，三地区任务已通过原生Send启动；原句柄54625仍需正常收尾与join，不得重开已冻结源。
+
+后续真实补充方案：另建空的large验收源，使用现有单一配置compaction.max_context_tokens=128000、threshold=0.9。先在同一Work读取一份north完整登记；再由原生Send提交公开合成的大文本日报（约五万余码点，含三处确定检查点）。当前工具历史先被剪枝但完整请求仍过115200时，应继续真实流式摘要并正确回答新输入；该文档大于近期保留预算，不能靠保留整个新输入绕开验证。原始用户文本、工具原件、不可变receipt和后续实际wire必须共同核对。该配置只在独立验收源启动前设置，不改用户配置或在业务轮次中切换策略。
+
+retry已在中文界面重载会话，原工具卡仍显示真实压缩状态及原始预览；通过原生Send继续读取六处新抽样，六项id/amount正确，截图已人工复核。最后完整请求估算65274，仍在66560以内；先继续九处正常原件抽样（north 10/20/30、south 40/50/60、east 70/80/90），用真实续聊累积的剩余历史验证必要摘要。若该真实路径已覆盖剪枝后仍需摘要的指标，取消尚未启动、无模型请求的large样本准备，避免把额外大文档当作必要条件。现有一次失败Tool的实际输入为capability_search的queries=[]，符合现有min(1)校验返回tool-input-invalid；随后合法输入成功，该真实错误保留在页面与记录中。
+
+九处抽样已通过原生Send启动。真实完整请求依次65477、65965、66359、66752，最后超过66560；此前三个大结果均已接受稳定压缩策略，当前小read结果不能继续释放足够预算，因此同一普通路径触发predictive-compaction-triggered。页面实际显示compaction流式交接，完成后自动继续读取south/east原件，未伪造消息或重新提交业务。该自然续聊已进入所需摘要路径，large准备取消且未启动、无凭据副本和模型请求。
+
+聚焦后端检查共65个当前正向用例：核心13、版本迁移1、开放消息/晚到覆盖6、完整性21、standby唤醒10、用户权威投影2、Task真实流式入口9、单次usage计量3。最新核心/迁移检查pruning-final-contracts退出0，Task与usage检查pruning-task-usage-paths退出0；覆盖身份用例先取得真实失败再修复通过。核心/overlay/SDK类型检查、SDK生成构建、Node正式界面构建和数据库迁移checker均实际退出0。未新增或运行UI自动化测试。三个已退役源baseline/fixed/final分别经verify-*-delivery完整复核，数据库schema/全部行、文件/目录/Git/trace仍与冻结原件一致。
+
+## baseline、正向检查与真实验收
+
+准备当前Node正式UI构建与隔离开发服务/ui，可见页面先打开再做准确Sol预检。公开合成多行MCP（Model Context Protocol，模型上下文协议）结果经过真实工具、规范Part和下一Provider请求；通过现有配置降低压缩触发比例，仍为完整system/schema留下合法容量。baseline需取得当前无预摘要剪枝的实际预算/摘要证据，不能以静态标题或模型自述代替。旧空长行结果实验不用于本批压力样本。
+
+聚焦正向测试：准确小值/阈值、跨text块和Unicode码点、富内容顺序、error-text类型、同call ID多消息正确映射、完整原件、receipt身份/明确错误合同、自动版本15→16升级保留旧行、连续轮次/多项目、首次压缩与重启重放、已接受checkpoint后的晚到工具证据。禁止以“不发生、不存在、不调用”为核心断言。
+
+真实多轮至少覆盖：低压力完整结果；压力触发后有效剪枝、预算下降及实际下一请求；剪枝仍不足时真实流式摘要与继续；同Session后续轮次稳定重放；独立Session/Task执行与原件恢复。页面原生Send、展开工具、截图人工复核；不开UI自动化测试。只有真实Provider wire、规范数据、预算和业务字段都一致才通过。活动超时按180秒无活动诊断，不按总时长中止或重开源。
+
+## 交付与风险
+
+最终retry验收通过：同一Work先完成三地区各2105条及九处id/amount核对；刷新后六处新抽样正确；再次九处抽样在真实摘要前完成三次read，摘要完成后继续六次read，最终九行及金额原文格式全部正确。必要摘要前完整请求66752，摘要后首个请求49378，阈值66560。三条receipt在刷新、续聊和摘要后与首次策略/身份完全相等。实际41次物理请求均为准确gpt-6.1-sol流式完成，35次logical done，原句柄54625实际退出0（d66a59），授权副本成对退役且原Auth/catalog全字节相等。freeze-retry实际0，冻结93表、158文件、1037trace、39规范消息；保留链现为2559规范消息，所有旧源永久只读。
+
+本批baseline/fixed/retry共86次准确Sol流式完成；单独的final预检保留12次真实传输失败，不冒充业务通过。retry-wire-contract和retry-sample-contract均实际0：三份完整原件逐字节一致，真实下游请求中的21970码点预览按同一策略变为5159码点；既有50KB工具生产预览保持原合同。retry两次压力75361→56902、70228→60998；fixed对应75091→56632、69958→60728。测试没有仅凭模型自述或页面文案得出这些结论。
+
+可公开复核的三张原始截图及去凭据聚合证据见[工具历史剪枝与必要摘要验收](../../artifacts/2026-12-10-tool-context-pruning-review.zip)。截图分别展示中文原件卡与持久压缩说明、真实摘要后的原件续读、九行准确结果；无截图基线或像素断言。恢复工作时先核对本Recall及这些完成项，不重开旧验收源。最终docs:check及四源完整冻结复核均退出0；本记录随本批范围提交，Git交付以实际提交、上游普通合并和远端包含关系为准；不发布版本。
+
+修改前保存本批目标文件差异。当前无分支/工作树授权，不使用它们规避工作区。原始事实不清空，版本16失败需保留备份并明确错误；不增加批量/非流式LLM调用、旁路配置或影子计数。字符预算不保证精确token，重新计量必须使用实际模型消息；缓存前缀可能因历史投影改变失效。真实请求的custom formatter、文本附件和最终Provider变换是必须实测的边界。
+
+实现后完成局部正向检查、类型/迁移/文档等必要检查、真实可见GUI及多次准确Sol流式验收；正常退出并join原句柄，授权副本成对退役、原授权全字节核对，规范消息及全部数据库/文件/trace一次冻结。旧2479链只读保护。精确范围提交，fresh fetch/普通merge、审查完整待推集合、正常hooks/push及独立远端证据，然后进入下一批。未完成项如实保留，不标记目标完成。

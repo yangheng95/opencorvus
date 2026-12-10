@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
@@ -17,7 +17,6 @@ import { testRuntimeToolFactories } from "../fixture/runtime-tool-owner"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
-import { SessionCompaction } from "@/session/compaction"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 
@@ -26,7 +25,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test("the real standby prune boundary preserves a staged wake armed during maintenance", async () => {
+test("the registered standby boundary resumes a newly armed staged wake", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -112,12 +111,11 @@ test("the real standby prune boundary preserves a staged wake armed during maint
       )
       const observed = SessionRuntimeContractStore.hasPendingWake(session.id) ? contract : undefined
       const phases: string[] = []
-      const original = SessionCompaction.prune
-      const pruning = spyOn(SessionCompaction, "prune").mockImplementation(async (input) => {
-        phases.push("prune")
+      const boundary = SessionLoop.TestHooks.installStandbyObserver((sessionID) => {
+        expect(sessionID).toBe(session.id)
+        phases.push("standby")
         SessionRuntimeContractStore.armPendingWake(session.id, contract)
         phases.push("armed")
-        await original(input)
       })
       const controller = new AbortController()
       try {
@@ -135,11 +133,11 @@ test("the real standby prune boundary preserves a staged wake armed during maint
         ])
         phases.push("resumed")
         expect({ phases, pending: SessionRuntimeContractStore.hasPendingWake(session.id) }).toEqual({
-          phases: ["prune", "armed", "resumed"],
+          phases: ["standby", "armed", "resumed"],
           pending: true,
         })
       } finally {
-        pruning.mockRestore()
+        boundary[Symbol.dispose]()
         controller.abort()
         await SessionRuntimeContractStore.dispose(session.id)
       }

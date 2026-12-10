@@ -15,6 +15,12 @@
 
 ## Tool 完整结果与 Source 提交
 
+历史上下文压缩由独立的不可变`tool_context_pruning`回执记录，不能改写Tool request/outcome、
+Permission成功receipt或附件。每个Tool仅接受一次策略，绑定同Session真实输入与当时Prompt
+generation；reader将其派生为只读`contextPruning`，原始结果继续通过同一Tool Part读取。
+压缩记录与原Part更新outbox原子提交，Session仍存在时禁止改写或单独删除；整Session删除可级联。
+fork/import保留完整Tool事实，新Session在自身压力下形成自己的压缩事实。
+
 `persistMessageSources` 在同一 SQLite immediate transaction 内验证真实 Session/Message
 归属、读取该消息的规范 Source Parts，并按 `(type, sourceId)` 去重写入整批来源。
 `MessageStore.sourcePartsInTransaction` 复用规范 Part 校验，仅读取 Source 行；
@@ -97,7 +103,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 ## 数据库版本化迁移
 
-当前版本为 13，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
+当前版本为 16，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
 `src/storage/migrations/index.ts`，每版保存完整、不可改写的目标 SQL；后续结构或持久
 payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一已完成版本，当前
 `SCHEMA_DDL` 与 typed schema 继续定义唯一业务 reader/writer。`check:database-migrations`

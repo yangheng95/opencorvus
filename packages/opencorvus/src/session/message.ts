@@ -35,6 +35,9 @@ import { ModelImageInputTooLargeError, prepareModelImageInput } from "./model-im
 import { VISIBLE_PART_TYPE } from "./part-types"
 import { ExecutionCancellationError, ExecutionCancellationOrigin } from "./prompt/cancellation"
 import { ProcessExecutionInterruptedError as TypedProcessExecutionInterruptedError } from "./process-execution-interrupted-error"
+import { ToolContextPruning } from "./tool-context-pruning"
+import type { ToolResultPart } from "@ai-sdk/provider-utils"
+import { HostProcessingFaultError } from "@/llm/host-fault"
 
 function replayToolInput(raw: unknown): Record<string, unknown> {
   const normalized = normalizeToolInput(raw)
@@ -540,7 +543,6 @@ export namespace Message {
       time: z.object({
         start: z.number(),
         end: z.number(),
-        compacted: z.number().optional(),
       }),
       attachments: FilePart.array().optional(),
     })
@@ -585,6 +587,7 @@ export namespace Message {
     tool: z.string(),
     state: ToolState,
     metadata: z.record(z.string(), z.any()).optional(),
+    contextPruning: ToolContextPruning.Receipt.optional().describe("Orchestrator context projection receipt; original Tool outcome remains intact."),
   }).meta({
     ref: "ToolPart",
   })
@@ -900,19 +903,7 @@ export namespace Message {
 
   export interface ToModelMessagesOptions {
     stripMedia?: boolean
-    toolOutputMaxChars?: number
     omitAssistantReasoning?: boolean
-  }
-
-  function compactToolOutput(text: string, maxChars: number | undefined): string {
-    if (!maxChars || maxChars <= 0 || text.length <= maxChars) return text
-    const head = Math.max(0, Math.floor(maxChars * 0.7))
-    const tail = Math.max(0, maxChars - head)
-    return [
-      text.slice(0, head).trimEnd(),
-      `[Tool output truncated for compaction: ${text.length} chars total, ${text.length - maxChars} chars omitted]`,
-      text.slice(text.length - tail).trimStart(),
-    ].join("\n")
   }
 
   type ToolResultAttachment = {
@@ -1160,8 +1151,18 @@ export namespace Message {
     model: Provider.Model,
     options: ToModelMessagesOptions = {},
   ): Promise<ModelMessage[]> {
+    return (await toModelProjection(input, model, options)).messages
+  }
+
+  export async function toModelProjection(
+    input: WithParts[],
+    model: Provider.Model,
+    options: ToModelMessagesOptions = {},
+  ): Promise<{ messages: ModelMessage[]; toolResults: Map<string, { part: ToolPart; result: ToolResultPart }> }> {
     const result: UIMessage[] = []
     const toolNames = new Set<string>()
+    const toolSources = new Map<string, ToolPart[]>()
+    const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
 
     // AI SDK v6 invokes tool.toModelOutput with an args object
@@ -1366,15 +1367,15 @@ export namespace Message {
             // manufacture an unmatched provider tool_call_id.
             if (part.metadata?.origin === "mcp-app") continue
             toolNames.add(part.tool)
+            if (part.state.status === "completed" || part.state.status === "error") {
+              const key = sourceKey(part.tool, part.callID)
+              const queue = toolSources.get(key) ?? []
+              queue.push(part)
+              toolSources.set(key, queue)
+            }
             if (part.state.status === "completed") {
-              let outputText: string
-              if (part.state.time.compacted) {
-                outputText = "[Old tool result content cleared]"
-              } else {
-                outputText = compactToolOutput(part.state.output, options.toolOutputMaxChars)
-              }
-              const attachments =
-                part.state.time.compacted || options.stripMedia ? [] : (part.state.attachments ?? [])
+              const outputText = part.state.output
+              const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
 
               const output =
                 attachments.length > 0
@@ -1475,13 +1476,28 @@ export namespace Message {
     //      in our store may not coincide with that protocol position.
     // Net: pass-through wins on cost AND correctness. Don't strip.
 
-    return await convertToModelMessages(
+    const messages = await convertToModelMessages(
       result.filter((msg) => msg.parts.some((part) => part.type !== "step-start")),
       {
         //@ts-expect-error (convertToModelMessages expects a ToolSet but only actually needs tools[name]?.toModelOutput)
         tools,
       },
     )
+    const toolResults = new Map<string, { part: ToolPart; result: ToolResultPart }>()
+    for (const message of messages) {
+      if (!Array.isArray(message.content)) continue
+      for (const result of message.content) {
+        if (result.type !== "tool-result") continue
+        const part = toolSources.get(sourceKey(result.toolName, result.toolCallId))?.shift()
+        if (!part) throw new HostProcessingFaultError(`Tool result ${result.toolName}/${result.toolCallId} has no source Part`)
+        if (part.contextPruning) {
+          const projection = ToolContextPruning.project(result.output, part.contextPruning.policy)
+          result.output = projection.output
+        }
+        toolResults.set(part.id, { part, result })
+      }
+    }
+    return { messages, toolResults }
   }
 
   export function isCompactionTailBoundary(message: Message.WithParts): boolean {

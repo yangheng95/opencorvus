@@ -6,6 +6,7 @@ import type { CapabilityRules } from "@/capability/rules"
 import { Timestamps } from "@/storage/schema.sql"
 import type { InteractiveArtifactPayload } from "@/interactive-artifact/schema"
 import type { ToolFailureCause } from "./tool-failure-cause"
+import { ToolContextPruning } from "./tool-context-pruning"
 
 /**
  * SessionKind — the session's role/purpose, fixed at creation time.
@@ -317,6 +318,38 @@ export const ToolPartOutcomeTable = sqliteTable(
       )
     `,
     ),
+  ],
+)
+
+/** First accepted context projection, separate from the immutable original Tool outcome. */
+export const ToolContextPruningTable = sqliteTable(
+  "tool_context_pruning",
+  {
+    request_part_id: text().primaryKey().references(() => ToolPartRequestTable.id, { onDelete: "cascade" }),
+    source_message_id: text().notNull().references(() => MessageTable.id, { onDelete: "cascade" }),
+    prompt_generation: text().notNull(),
+    data: text({ mode: "json" }).notNull().$type<ToolContextPruning.Decision>(),
+  },
+  (table) => [
+    index("tool_context_pruning_source_idx").on(table.source_message_id),
+    check("tool_context_pruning_shape", sql`COALESCE(
+      json_extract(${table.data}, '$.version') = 1
+      AND json_extract(${table.data}, '$.actor') = 'orchestrator'
+      AND json_type(${table.data}, '$.policy') = 'object'
+      AND json_type(${table.data}, '$.providerID') = 'text'
+      AND json_type(${table.data}, '$.modelID') = 'text'
+      AND json_type(${table.data}, '$.charsBefore') = 'integer'
+      AND json_type(${table.data}, '$.charsAfter') = 'integer'
+      AND json_type(${table.data}, '$.timeCreated') IN ('integer', 'real')
+      AND json_type(${table.data}, '$.policy.threshold_chars') = 'integer'
+      AND json_type(${table.data}, '$.policy.head_chars') = 'integer'
+      AND json_type(${table.data}, '$.policy.tail_chars') = 'integer'
+      AND json_extract(${table.data}, '$.policy.head_chars') >= 0
+      AND json_extract(${table.data}, '$.policy.tail_chars') >= 0
+      AND json_extract(${table.data}, '$.charsBefore') > json_extract(${table.data}, '$.policy.threshold_chars')
+      AND json_extract(${table.data}, '$.charsAfter') = json_extract(${table.data}, '$.policy.head_chars') + ${sql.raw(String(ToolContextPruning.MARKER.length))} + json_extract(${table.data}, '$.policy.tail_chars')
+      AND json_extract(${table.data}, '$.charsAfter') <= json_extract(${table.data}, '$.policy.threshold_chars')
+    , 0)`),
   ],
 )
 

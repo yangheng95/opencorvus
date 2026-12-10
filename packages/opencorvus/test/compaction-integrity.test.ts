@@ -252,23 +252,11 @@ describe("compaction request and continuation contracts", () => {
           },
         })
         const fullHistory = await Session.messages({ sessionID: session.id })
-        for (const prune of [false, true]) {
-          const projection = await SessionLoop.TestHooks.providerInputProjection({
-            system: [],
-            systemLabels: [],
-            dynamicContextText: "",
-            msgs: fullHistory,
-            model,
-            prune,
-          })
-          const result = projection.modelMessages.flatMap((message) =>
-            message.role === "tool" ? message.content : [],
-          )[0]
-          expect(result).toMatchObject({
-            type: "tool-result",
-            output: { type: "text", value: prune ? "[Old tool result content cleared]" : oldOutput },
-          })
-        }
+        const projection = await SessionLoop.TestHooks.providerInputProjection({
+          system: [], systemLabels: [], dynamicContextText: "", msgs: fullHistory, model,
+        })
+        const result = projection.modelMessages.flatMap((message) => message.role === "tool" ? message.content : [])[0]
+        expect(result).toMatchObject({ type: "tool-result", output: { type: "text", value: oldOutput } })
         const projected = await Message.filterCompacted(MessageStore.stream(session.id))
         expect(projected.map((message) => message.info.id)).toEqual([source.id, summary.id, recent.id])
         expect(projected.at(-1)?.parts.find((part) => part.type === "text")).toMatchObject({

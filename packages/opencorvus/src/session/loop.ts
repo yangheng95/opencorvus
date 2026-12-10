@@ -22,7 +22,7 @@ import {
   InvalidToolInputError,
 } from "ai"
 import { SessionCompaction } from "./compaction"
-import { CompactionOverflow } from "./compaction-overflow"
+import { pruneToolContext } from "./tool-context-pruning-store"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
 import { acquireControlLease, currentControlLease, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
@@ -1869,7 +1869,6 @@ export namespace SessionLoop {
     observedRuntimeContract?: RuntimeContract
     wakeAt?: number
   }) {
-    await SessionCompaction.prune({ sessionID: input.sessionID })
     log.info("entering standby", { sessionID: input.sessionID })
     touch(input.sessionID)
     const waitForWake = waitForUserMessage(input.sessionID, input.abort, input.afterOrderKey, {
@@ -1934,21 +1933,19 @@ export namespace SessionLoop {
     dynamicContextText: string
     msgs: Message.WithParts[]
     model: Provider.Model
-    prune?: boolean
-  }): Promise<{ system: string[]; systemLabels: string[]; modelMessages: ModelMessage[] }> {
+  }) {
     const system = [...input.system]
     const systemLabels = [...input.systemLabels]
     if (input.dynamicContextText) {
       system.push(input.dynamicContextText)
       systemLabels.push("session-state")
     }
+    const projection = await Message.toModelProjection(input.msgs, input.model)
     return {
       system,
       systemLabels,
-      modelMessages: await Message.toModelMessages(
-        input.prune === false ? input.msgs : SessionCompaction.projectPrunedHistory(input.msgs),
-        input.model,
-      ),
+      modelMessages: projection.messages,
+      toolResults: projection.toolResults,
     }
   }
 
@@ -1976,6 +1973,7 @@ export namespace SessionLoop {
     msgs: Message.WithParts[]
     lastUser: Message.User
     lastFinished: Message.Assistant | undefined
+    lastFinishedRequestTokens?: Message.Assistant["tokens"]
     acceptedInputMessageIDs: readonly string[]
     model: Provider.Model
     config: Config.Info
@@ -2356,14 +2354,51 @@ export namespace SessionLoop {
       memoryToolAvailable: Object.prototype.hasOwnProperty.call(tools, "memory"),
     })
 
-    const { system, systemLabels, modelMessages } = await providerInputProjection({
+    const { system, systemLabels, ...projection } = await providerInputProjection({
       system: initialSystem,
       systemLabels: initialSystemLabels,
       dynamicContextText,
       msgs: input.msgs,
       model: input.model,
-      prune: config.compaction?.prune,
     })
+
+    let modelMessages = projection.modelMessages
+    const predictiveBudget = ContextBudget.predictiveLimit({ config, model: input.model })
+    const usagePressure = input.lastFinished && input.lastFinished.summary !== true && ContextBudget.isUsageOverflow({
+      config, model: input.model, tokens: input.lastFinishedRequestTokens ?? input.lastFinished.tokens,
+    })
+    const acceptToolPruning = async (
+      messages: Message.WithParts[],
+      toolResults: Awaited<ReturnType<typeof Message.toModelProjection>>["toolResults"],
+    ) => {
+      const accepted = await pruneToolContext({
+        sessionID: input.sessionID, sourceMessageID: input.lastUser.id,
+        toolResults, model: input.model, config, abort: input.abort,
+      })
+      if (accepted.length) {
+        const receipts = new Map(accepted.map((part) => [part.id, part.contextPruning!]))
+        for (const message of messages) {
+          message.parts = message.parts.map((part) => part.type === "tool" && receipts.has(part.id)
+            ? { ...part, contextPruning: receipts.get(part.id)! } : part)
+        }
+        return { accepted, projected: await Message.toModelProjection(messages, input.model) }
+      }
+      return { accepted, projected: undefined }
+    }
+    let prunedParts = 0
+    const beforePruning = RequestBudget.estimate({ system, messages: modelMessages, tools })
+    if (predictiveBudget && (usagePressure || beforePruning.totalTokensEst > predictiveBudget.limit)) {
+      const { accepted, projected } = await acceptToolPruning(input.msgs, projection.toolResults)
+      if (projected) modelMessages = projected.messages
+      prunedParts = accepted.length
+      if (prunedParts) log.info("tool-context-pruned", {
+        sessionID: input.sessionID, sourceMessageID: input.lastUser.id, step: input.step,
+        partIDs: accepted.map((part) => part.id),
+        tokensBefore: beforePruning.totalTokensEst,
+        tokensAfter: RequestBudget.estimate({ system, messages: modelMessages, tools }).totalTokensEst,
+        limit: predictiveBudget.limit,
+      })
+    }
 
     const systemChars = system.reduce((sum, s) => sum + s.length, 0)
     const systemTokensEst = system.reduce((sum, s) => sum + Token.estimate(s), 0)
@@ -2442,7 +2477,6 @@ export namespace SessionLoop {
     // processTurn — a turn is the unit of config snapshotting, so a second
     // EffectiveConfig.effective() call here would be redundant work + a
     // TS2451 redeclaration in the same function scope.
-    const predictiveBudget = ContextBudget.predictiveLimit({ config, model: input.model })
     if (!predictiveBudget) {
       log.warn("predictive-compaction-skipped-no-budget", {
         step: input.step,
@@ -2451,7 +2485,7 @@ export namespace SessionLoop {
       })
     } else {
       const ratio = toolSchemaBudgetRatio()
-      const decision = predictiveCompactionDecision({
+      let decision = predictiveCompactionDecision({
         totalTokensEst,
         limit: predictiveBudget.limit,
         usableBudget: predictiveBudget.usableBudget,
@@ -2461,6 +2495,13 @@ export namespace SessionLoop {
         mediaTokensEst,
         toolSchemaBudgetRatio: ratio,
       })
+      // Real previous-request usage remains evidence when pruning made no progress.
+      // A newly accepted projection is measured above before requesting a summary.
+      if (decision.kind === "skip" && usagePressure && prunedParts === 0 &&
+        !compactionThrashingOverflow({ messages: input.msgs, sourceUserMessageID: input.lastUser.id, overflowLimit: predictiveBudget.limit }).thrashing &&
+        (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) || hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))) {
+        decision = { kind: "compact" }
+      }
       const toolNames = Object.keys(tools).join(",")
       if (decision.kind === "fail-tool-schema") {
         log.error("predictive-compaction-fail-tool-schema", {
@@ -2607,22 +2648,37 @@ export namespace SessionLoop {
 
     if (result === "stop") return "stop" as const
     if (result === "compact") {
+      // The processor yields for both measured usage pressure and a canonical
+      // Provider overflow. Include the Tool results committed by this step.
+      const confirmedOverflow = Message.ContextOverflowError.isInstance(processor.message.error)
+      const currentMessages = await Message.filterCompacted(MessageStore.stream(input.sessionID))
+      const currentProjection = await Message.toModelProjection(currentMessages, input.model)
+      const { accepted, projected } = await acceptToolPruning(currentMessages, currentProjection.toolResults)
       const usableBudget = ContextBudget.usable({ config, model: input.model })
       const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config }))
+      if (accepted.length && projected) {
+        const tokensBefore = RequestBudget.estimate({ system, messages: currentProjection.messages, tools }).totalTokensEst
+        const tokensAfter = RequestBudget.estimate({ system, messages: projected.messages, tools }).totalTokensEst
+        log.info("tool-context-pruned-after-step", {
+          sessionID: input.sessionID, sourceMessageID: input.lastUser.id, confirmedOverflow,
+          partIDs: accepted.map((part) => part.id), tokensBefore, tokensAfter, limit: overflowLimit,
+        })
+        if (confirmedOverflow || tokensAfter <= overflowLimit) return "continue" as const
+      }
       const thrashingCheck = compactionThrashingOverflow({
-        messages: input.msgs,
+        messages: currentMessages,
         sourceUserMessageID: input.lastUser.id,
         overflowLimit,
         nonCompressibleTokensEst: systemTokensEst + toolSchemaTokensEst,
       })
       if (
-        (hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-          !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)) ||
+        (hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
+          !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id)) ||
         thrashingCheck.thrashing
       ) {
         const decision = alreadyCompactedPromptBudgetError({
           sourceUserID: input.lastUser.id,
-          reason: thrashingCheck.reason ?? "Provider reported context overflow",
+          reason: thrashingCheck.reason ?? (confirmedOverflow ? "Provider reported context overflow" : "Measured request usage exceeded the context threshold"),
           systemTokensEst,
           messagePayloadChars,
           toolSchemaChars,
@@ -2645,7 +2701,7 @@ export namespace SessionLoop {
         sessionID: input.sessionID,
         source: input.lastUser,
         auto: true,
-        overflow: true,
+        overflow: confirmedOverflow,
       })
     }
     return "continue" as const
@@ -3229,7 +3285,6 @@ export namespace SessionLoop {
       replyToMessageID?: string,
       summary?: { message: Message.WithParts; controlID: string },
     ): Promise<boolean> => {
-      await SessionCompaction.prune({ sessionID })
       await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
       if (summary) return publishTerminalResult(summary.message, "summary", summary.controlID)
       if (replyToMessageID) {
@@ -3546,48 +3601,6 @@ export namespace SessionLoop {
                   throw e
                 })
 
-                if (
-                  lastFinished &&
-                  lastFinished.summary !== true &&
-                  // Judge the threshold on the last single request's usage,
-                  // never on the turn's accumulated billing total; a legacy
-                  // Message without step-finish evidence keeps the old
-                  // message-level reading as its only available proxy.
-                  (await CompactionOverflow.isOverflow({
-                    tokens: lastFinishedRequestTokens ?? lastFinished.tokens,
-                    model,
-                    sessionID,
-                  }))
-                ) {
-                  // A same-source summary covers only history through its own
-                  // checkpoint. New tool/reasoning material after that checkpoint
-                  // is a fresh compactable epoch and must not be mistaken for a
-                  // duplicate control record.
-                  const preTurnConfig = await EffectiveConfig.effective({ sessionID })
-                  const preTurnLimit = Math.floor(
-                    ContextBudget.usable({ config: preTurnConfig, model }) *
-                      ContextBudget.threshold({ config: preTurnConfig }),
-                  )
-                  const preTurnThrashing = compactionThrashingOverflow({
-                    messages: msgs,
-                    sourceUserMessageID: lastUser.id,
-                    overflowLimit: preTurnLimit,
-                  })
-                  if (
-                    !preTurnThrashing.thrashing &&
-                    (!hasCompletedCompactionForSource(msgs, lastUser.id) ||
-                      hasPostCompactionMaterialForSource(msgs, lastUser.id))
-                  ) {
-                    await SessionCompaction.create({
-                      sessionID,
-                      source: lastUser,
-                      auto: true,
-                      overflow: false,
-                    })
-                    continue
-                  }
-                }
-
                 acceptedInputMessageIDs ??=
                   deliver.length > 0
                     ? currentUnacceptedInputBatch(msgs, lastUser, deliver)
@@ -3610,6 +3623,7 @@ export namespace SessionLoop {
                   msgs,
                   lastUser,
                   lastFinished,
+                  lastFinishedRequestTokens,
                   acceptedInputMessageIDs,
                   model,
                   config,
