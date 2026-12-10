@@ -10,7 +10,7 @@ publishedAt: "December 8, 2026"
 readingTime: "10 min read"
 featured: true
 editorial: true
-heroImage: "/media/showcase/case-self-paper-pdf-spread.png"
+heroImage: "/media/showcase/case-self-paper-pdf-spread-v2.png"
 heroAlt: "Two-page editorial spread of the 19-page two-column LaTeX systems paper self-authored, peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol"
 heroCaption: "The final Camera-Ready v2 systems paper compiled via TeX Live 2025 (Libertinus + Inconsolata, 19 pages, 0 undefined citations): Page 1 masthead and abstract card alongside Page 14 embedded vector Figure 4 and Table 4a."
 caseHref: "/cases/self-authored-paper/"
@@ -92,7 +92,7 @@ Stage 3 (`tsk_g00VdEAlEj00TaEbCJOl`) reopened the manuscript with a fresh contex
 Fifty-two minutes and fifty-five seconds later, Stage 3 settled **`completed`** with **42 downloadable deliverables**, 54 file change records, zero numeric or citation regressions, and fresh desktop and mobile browser captures confirming both companion links worked.
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-pdf-arch.png" alt="Compiled PDF Page 5 showing embedded vector Figure 1 System Architecture and Figure 2 Monorepo Census alongside Page 17 showing Figure 5 Frozen AutomationBench and Live Showcases" />
+  <img src="/media/showcase/case-self-paper-pdf-arch-v2.png" alt="Compiled PDF Page 5 showing embedded vector Figure 1 System Architecture and Figure 2 Monorepo Census alongside Page 17 showing Figure 5 Frozen AutomationBench and Live Showcases" />
   <figcaption>Pages 5 and 17 of the compiled TeX Live 2025 PDF: every architectural module, repository count, and empirical boundary stays strictly traceable to its underlying source tier.</figcaption>
 </figure>
 
@@ -105,12 +105,12 @@ So we ran a dedicated **editorial visual rescue** without touching a single veri
 - **A Distill-style interactive web edition**: Re-themed the zero-dependency standalone HTML paper (`6.39 MB`) with warm alabaster paper tones, four top-line evidence cards, sticky section navigation, clickable claim chips, and an embedded searchable Claim Ledger.
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-fig4.png" alt="Redesigned Figure 4 showing multi-series composite score curves across 2K, 4K, and 8K budgets paired with a color-encoded 150-turn failure heatmap matrix" />
+  <img src="/media/showcase/case-self-paper-fig4-v2.png" alt="Redesigned Figure 4 showing multi-series composite score curves across 2K, 4K, and 8K budgets paired with a color-encoded 150-turn failure heatmap matrix" />
   <figcaption>The redesigned Figure 4 inside the standalone HTML paper: zero-error emerald cells (<code>0.00</code>) contrast immediately against crimson baseline failures (<code>4.00–6.00</code>), while preserving every Stage 2 scope caveat (4/6/8 policy counts, 80 trajectories/cell, and <code>NR</code> comparator CIs).</figcaption>
 </figure>
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-html-hero.png" alt="Hero view of the redesigned 6.39 MB Distill-style zero-dependency standalone HTML academic paper" />
+  <img src="/media/showcase/case-self-paper-html-hero-v2.png" alt="Hero view of the redesigned 6.39 MB Distill-style zero-dependency standalone HTML academic paper" />
   <figcaption>The 6.39 MB zero-dependency standalone HTML companion: upfront self-authorship disclosure, four evidence-tier KPI cards, sticky table of contents, and clickable claim-ledger chips.</figcaption>
 </figure>
 

@@ -93,7 +93,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "pdf",
           label: zh ? "19 页出版级 LaTeX PDF（封面与实证）" : "19-page editorial LaTeX PDF (Cover & Fig 4)",
-          src: "/media/showcase/case-self-paper-pdf-spread.png",
+          src: "/media/showcase/case-self-paper-pdf-spread-v2.png",
           href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
           hrefLabel: zh ? "打开完整 19 页 PDF" : "Open full 19-page PDF",
           alt: zh
@@ -106,7 +106,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "pdf-arch",
           label: zh ? "PDF 架构图与基准对比页" : "PDF Architecture & Benchmark Spread",
-          src: "/media/showcase/case-self-paper-pdf-arch.png",
+          src: "/media/showcase/case-self-paper-pdf-arch-v2.png",
           href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
           hrefLabel: zh ? "打开完整 19 页 PDF" : "Open full 19-page PDF",
           alt: zh
@@ -143,7 +143,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "html",
           label: zh ? "6.39 MB Distill 风格交互 HTML 论文" : "6.39 MB Distill-style HTML paper",
-          src: "/media/showcase/case-self-paper-html-hero.png",
+          src: "/media/showcase/case-self-paper-html-hero-v2.png",
           href: "/papers/self-authored-paper/",
           hrefLabel: zh ? "在线打开交互式论文" : "Open interactive HTML paper",
           alt: zh
@@ -156,7 +156,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "fig4",
           label: zh ? "v2 重绘矢量实证图（Fig 4）" : "Rebuilt v2 Figure 4 (SVG)",
-          src: "/media/showcase/case-self-paper-fig4.png",
+          src: "/media/showcase/case-self-paper-fig4-v2.png",
           href: "/papers/self-authored-paper/#fig4_compaction_empirical",
           hrefLabel: zh ? "在交互式论文中查看 Figure 4" : "Inspect Figure 4 in HTML paper",
           alt: zh

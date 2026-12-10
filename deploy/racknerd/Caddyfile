@@ -25,6 +25,19 @@
 		-Last-Modified
 	}
 
+	# Unhashed media and papers also carry 1980-01-01 mtimes; prevent multi-year
+	# RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
+	@mutable_media {
+		method GET HEAD
+		path /media/* /papers/*
+		not path */ *.html
+	}
+	request_header @mutable_media -If-Modified-Since
+	header @mutable_media {
+		Cache-Control "public, no-cache, must-revalidate"
+		-Last-Modified
+	}
+
 	@expert_squad_immutable path /expert-squads/archives/* /expert-squads/catalogs/* /expert-squads/signatures/* /expert-squads/bundles/*
 	header @expert_squad_immutable Cache-Control "public, max-age=31536000, immutable"
 

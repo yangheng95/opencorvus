@@ -64,7 +64,7 @@ OpenCorvus is an open-source harness for long, complex agent tasks. It brings mo
 | **CUDA Training, Live Site & Paper** | Long-horizon Mission · **GPT-5.6 Sol** | Multi-squad research engineering run with CUDA experiments, figures, ACL-style paper and public repository. [Inspect public artifacts](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **Browser Tank-Battle Game** | Multi-round Mission · **DeepSeek V4 Flash** | 19 acceptance requirements, source data for 35 stages, and two repair rounds (scoring and data replacement). [Read the evidence](https://opencorvus.com/cases/tank-battle/) |
 
-![Two-page spread of the 19-page editorial two-column LaTeX PDF self-authored, independently peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
+![Two-page spread of the 19-page editorial two-column LaTeX PDF self-authored, independently peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol](packages/web/public/media/showcase/case-self-paper-pdf-spread-v2.png)
 
 ![Three-panel 150-turn failure-mode 95% bootstrap CI figure generated and independently verified by OpenCorvus Research Studio](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 

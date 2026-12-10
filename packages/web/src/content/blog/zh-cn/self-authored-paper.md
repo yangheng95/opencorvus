@@ -10,7 +10,7 @@ publishedAt: "2026 年 12 月 8 日"
 readingTime: "约 10 分钟阅读"
 featured: true
 editorial: true
-heroImage: "/media/showcase/case-self-paper-pdf-spread.png"
+heroImage: "/media/showcase/case-self-paper-pdf-spread-v2.png"
 heroAlt: "OpenCorvus 在 GPT-6.2 Sol 上自述撰写、经 8 角色独立同行审稿并重构排版的 19 页双栏 TeX Live 2025 学术论文跨页展示"
 heroCaption: "最终 Camera-Ready v2 双栏系统论文（TeX Live 2025 · Libertinus + Inconsolata · 19 页 · 零未定义引用）：左页为双色刊头、摘要卡与四维证据 KPI 条，右页嵌入重绘矢量 Figure 4 与 Table 4a。"
 caseHref: "/zh-cn/cases/self-authored-paper/"
@@ -92,7 +92,7 @@ paperReviewHref: "/papers/self-authored-paper/review-register.md"
 52 分 55 秒后，第三阶段绿色封版（`completed`）：54 条文件修改记录、右侧栏完整沉淀 **42 项可下载交付物**，独立复核确认零数值与引文回归。
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-pdf-arch.png" alt="编译版 PDF 第 5 页内嵌矢量 Figure 1 系统架构图与 Figure 2 主仓量化图，以及第 17 页 Figure 5 AutomationBench 隔离对比与实录案例" />
+  <img src="/media/showcase/case-self-paper-pdf-arch-v2.png" alt="编译版 PDF 第 5 页内嵌矢量 Figure 1 系统架构图与 Figure 2 主仓量化图，以及第 17 页 Figure 5 AutomationBench 隔离对比与实录案例" />
   <figcaption>TeX Live 2025 编译版 PDF 第 5 页与第 17 页：每一处架构分层、主仓统计与基准口径都与一手证据层精确对应。</figcaption>
 </figure>
 
@@ -105,12 +105,12 @@ paperReviewHref: "/papers/self-authored-paper/review-register.md"
 - **Distill 风格独立 HTML 论文**：将 6.39 MB 零外部依赖交互式 HTML 升级为暖白纸面（`#FAF9F6`）、极简出版刊头、4 张核心证据卡片、悬浮左侧目录与药丸式可点击 Claim Ledger 芯片。
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-fig4.png" alt="重绘后的 Nature 级 Figure 4：多系列收敛折线图配色彩编码 150 轮失效热力矩阵" />
+  <img src="/media/showcase/case-self-paper-fig4-v2.png" alt="重绘后的 Nature 级 Figure 4：多系列收敛折线图配色彩编码 150 轮失效热力矩阵" />
   <figcaption>独立 HTML 论文中的重绘 Figure 4：翠绿零误差格（<code>0.00</code>）与警示红基线失效（<code>4.00–6.00</code>）形成鲜明对比，同时完整保留第二阶段审稿要求的全部口径注解（4/6/8 策略范围、每格 80 条轨迹与 <code>NR</code> 标记）。</figcaption>
 </figure>
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-html-hero.png" alt="重构后的 6.39 MB Distill 风格零外部依赖独立交互式 HTML 论文首页" />
+  <img src="/media/showcase/case-self-paper-html-hero-v2.png" alt="重构后的 6.39 MB Distill 风格零外部依赖独立交互式 HTML 论文首页" />
   <figcaption>6.39 MB 零外部依赖独立 HTML 论文：刊头直白披露同模型自述边界，顶部呈现四维核心证据卡，正文主张芯片可一键跳转交互式 Claim Ledger。</figcaption>
 </figure>
 

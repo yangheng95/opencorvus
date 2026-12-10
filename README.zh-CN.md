@@ -64,7 +64,7 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 | **CUDA 训练、实时网页与论文** | 长程组合 Mission · **GPT-5.6 Sol** | 多专家团接力完成 CUDA 实验、架构与实验图表、ACL 格式论文及公开可核查仓库。[查看公开产物](https://github.com/yangheng95/deberta-v3-absa-public-evidence/tree/ee54b400efac03ed665d86c45653dc4239b4c285) |
 | **坦克大战网页游戏** | 多轮回流 Mission · **DeepSeek V4 Flash** | 19 项验收要求、35 关来源数据与两轮修正（计分修复与数据替换）。[查看案例证据](https://opencorvus.com/zh-cn/cases/tank-battle/) |
 
-![OpenCorvus 在 GPT-6.2 Sol 上自述撰写、8 角色独立同行审稿并重构排版的 19 页双栏 LaTeX PDF 跨页展示](packages/web/public/media/showcase/case-self-paper-pdf-spread.png)
+![OpenCorvus 在 GPT-6.2 Sol 上自述撰写、8 角色独立同行审稿并重构排版的 19 页双栏 LaTeX PDF 跨页展示](packages/web/public/media/showcase/case-self-paper-pdf-spread-v2.png)
 
 ![OpenCorvus Research Studio 生成并经独立核验的 150 轮失效模式 95% 置信区间三面板森林图](packages/web/public/media/showcase/case-long-horizon-report-failures.png)
 

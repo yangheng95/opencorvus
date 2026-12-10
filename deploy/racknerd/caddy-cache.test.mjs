@@ -39,6 +39,8 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
   }
   for (const file of mutableFiles) await put(file, initial)
   await put("asset.txt", initial)
+  await put("media/showcase/sample.png", initial)
+  await put("papers/sample.pdf", initial)
   await put("expert-squads/archives/aa.zip", initial)
 
   const adapted = spawnSync(caddy, ["adapt", "--config", configFile, "--adapter", "caddyfile"], {
@@ -135,6 +137,17 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
     })
     assert.equal(response.status, 304)
     assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable")
+  })
+  await t.test("unhashed media and papers require revalidation without 1980 Last-Modified", async () => {
+    for (const url of ["/media/showcase/sample.png", "/papers/sample.pdf"]) {
+      const first = await request(url)
+      assert.equal(first.status, 200)
+      assert.equal(first.headers.get("cache-control"), "public, no-cache, must-revalidate")
+      assert.equal(first.headers.get("last-modified"), null)
+      const range = await request(url, { headers: { Range: "bytes=0-6" } })
+      assert.equal(range.status, 206)
+      assert.equal(await range.text(), "version")
+    }
   })
   await t.test("ordinary assets retain range delivery", async () => {
     const response = await request("/asset.txt", { headers: { Range: "bytes=0-6" } })
