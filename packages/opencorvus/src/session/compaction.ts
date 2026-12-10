@@ -331,14 +331,26 @@ export namespace SessionCompaction {
     boundedCounts: ReturnType<typeof Token.countScripts>
     value: string
     counts: ReturnType<typeof Token.countScripts>
+    priority: number
   }
   type TranscriptSegment = string | TranscriptField
-  type TranscriptFieldRenderer = (full: string | undefined, reference: object, preview: unknown) => TranscriptSegment
+  type TranscriptFieldRenderer = (
+    full: string | undefined,
+    reference: object,
+    preview: unknown,
+    priority?: number,
+  ) => TranscriptSegment
 
-  function renderTranscriptPart(part: Message.Part, field: TranscriptFieldRenderer): TranscriptSegment[] | undefined {
+  function renderTranscriptPart(
+    part: Message.Part,
+    field: TranscriptFieldRenderer,
+    context: { role: Message.Info["role"]; recent: boolean },
+    prunedToolText?: string,
+  ): TranscriptSegment[] | undefined {
     switch (part.type) {
       case "text": {
         const excerpt = CompactionUserText.excerptSource(part)
+        const textPriority = context.role === "user" ? 0 : context.recent ? 1 : 2
         return [
           `<text part_id="${escapeTranscriptText(part.id)}">\n`,
           ...(excerpt ? [jsonForTranscript({ original_user_excerpt: excerpt }) + "\n"] : []),
@@ -356,6 +368,7 @@ export namespace SessionCompaction {
                 : {}),
             },
             largeTextProjection(part.text),
+            textPriority,
           ),
           "\n</text>",
         ]
@@ -392,6 +405,7 @@ export namespace SessionCompaction {
             jsonForTranscript(Message.ToolInput.parse(part.state.input)),
             CompactionEvidenceReader.reference(part, "input"),
             compactToolInputProjection(part.state.input),
+            3,
           ),
           "</input>\n",
         ]
@@ -406,6 +420,7 @@ export namespace SessionCompaction {
               jsonForTranscript(metadata),
               CompactionEvidenceReader.reference(part, "metadata"),
               compactJsonProjection(metadata),
+              3,
             ),
             "</metadata>\n",
           )
@@ -414,9 +429,10 @@ export namespace SessionCompaction {
           lines.push(
             "<output>",
             field(
-              part.state.metadata.truncated === true ? undefined : transcriptText(part.state.output),
+              prunedToolText !== undefined || part.state.metadata.truncated === true ? undefined : transcriptText(part.state.output),
               CompactionEvidenceReader.reference(part, "output"),
-              largeTextProjection(part.state.output),
+              prunedToolText === undefined ? largeTextProjection(part.state.output) : { kind: "tool_context_pruned", text: prunedToolText },
+              context.recent ? 1 : 2,
             ),
             "</output>\n",
           )
@@ -437,9 +453,10 @@ export namespace SessionCompaction {
           lines.push(
             "<error>",
             field(
-              jsonForTranscript(part.state.failure),
+              prunedToolText === undefined ? jsonForTranscript(part.state.failure) : undefined,
               CompactionEvidenceReader.reference(part, "failure"),
-              compactJsonProjection(part.state.failure),
+              prunedToolText === undefined ? compactJsonProjection(part.state.failure) : { kind: "tool_context_pruned", text: prunedToolText },
+              0,
             ),
             "</error>\n",
           )
@@ -471,9 +488,9 @@ export namespace SessionCompaction {
     }
   }
 
-  function createCompactionTranscript(messages: Message.WithParts[], owner: { id: string; sessionID: string }) {
+  function createCompactionTranscript(messages: Message.WithParts[], owner: { id: string; sessionID: string }, prunedToolText: ReadonlyMap<string, string> = new Map()) {
     const fields: TranscriptField[] = []
-    const field: TranscriptFieldRenderer = (full, reference, preview) => {
+    const field: TranscriptFieldRenderer = (full, reference, preview, priority = 2) => {
       // These strings will be embedded in ModelMessage JSON. Count the exact
       // escaped substitution once; do not rescan the entire history per field.
       const bounded = jsonForTranscript(reference)
@@ -490,6 +507,7 @@ export namespace SessionCompaction {
         boundedCounts: counts,
         preview: previewText,
         previewCounts: Token.countScripts(JSON.stringify(previewText)),
+        priority,
       }
       fields.push(value)
       return value
@@ -524,6 +542,7 @@ export namespace SessionCompaction {
             jsonForTranscript(diagnostics),
             CompactionEvidenceReader.diagnosticReference(info.id),
             largeTextProjection(serialized),
+            0,
           ),
           "</assistant-diagnostics>\n",
         ]
@@ -534,8 +553,9 @@ export namespace SessionCompaction {
         info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(info)
           ? Message.compactionContinuationTextParts(msg.parts)
           : msg.parts
+      const recent = messageIndex >= messages.length - 2
       for (const part of parts) {
-        const rendered = renderTranscriptPart(part, field)
+        const rendered = renderTranscriptPart(part, field, { role: info.role, recent }, prunedToolText.get(part.id))
         if (rendered) {
           lines.push(...rendered, "\n")
           record(rendered, part.type === "tool" ? { toolState: part.state.status } : {})
@@ -638,7 +658,7 @@ export namespace SessionCompaction {
               const delta = { dense: next.dense - field.counts.dense, latin: next.latin - field.counts.latin }
               return [{ field, next, value, delta, weight: Token.weightCounts(delta) }]
             })
-            .sort((a, b) => a.weight - b.weight)
+            .sort((a, b) => a.field.priority - b.field.priority || a.weight - b.weight)
           for (const candidate of candidates) {
             const expanded = { dense: counts.dense + candidate.delta.dense, latin: counts.latin + candidate.delta.latin }
             if (Token.estimateCounts(expanded) + overhead > input.maxTokens) continue

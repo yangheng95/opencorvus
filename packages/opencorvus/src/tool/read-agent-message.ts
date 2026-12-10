@@ -258,10 +258,31 @@ function evidenceOutputChunk(output: string, offset: number, limit: number) {
   }
 }
 
+const DIGEST_TEXT_MAX_CHARS = 1_600
+const DIGEST_TEXT_HEAD_CHARS = 1_100
+const DIGEST_TEXT_TAIL_CHARS = 450
+
+function compactDigestText(fullText: string): {
+  text: string
+  total_chars: number
+  truncated: boolean
+} {
+  if (fullText.length <= DIGEST_TEXT_MAX_CHARS) {
+    return { text: fullText, total_chars: fullText.length, truncated: false }
+  }
+  const omitted = fullText.length - DIGEST_TEXT_HEAD_CHARS - DIGEST_TEXT_TAIL_CHARS
+  return {
+    text: `${fullText.slice(0, DIGEST_TEXT_HEAD_CHARS)}\n\n...[${omitted} chars omitted; use evidence_reads or mode='full' for exact range]...\n\n${fullText.slice(fullText.length - DIGEST_TEXT_TAIL_CHARS)}`,
+    total_chars: fullText.length,
+    truncated: true,
+  }
+}
+
 export const ReadAgentMessageTestHooks = Object.freeze({
   orderedBeforeOrAt,
   safeInputPreview,
   safeTextPreview,
+  compactDigestText,
   causalInventoryPage,
   evidenceOutputChunk,
   compactCausalPartReferenceIndex,
@@ -343,6 +364,12 @@ export const ReadAgentMessageInputSchema = z
     sources: Sources.describe(
       "One to eight ordered Task evidence sources: an exact physically settled worker final report or the root Tool facts preceding an exact dispatch.",
     ),
+    mode: z
+      .enum(["full", "digest", "reads_only"])
+      .optional()
+      .describe(
+        "Response projection mode. 'digest' returns a compact structured summary (<= 2 KB per worker report with bounded text digest and tool-call/failure counts, omitting the 40 KB causal index); 'reads_only' returns only origins and requested evidence_reads chunks without repeating messages or causal inventories; 'full' (default) returns the complete messages, causal index, and inventory.",
+      ),
     inventory_before: z
       .array(InventoryCursor)
       .max(8)
@@ -395,14 +422,15 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "Read exact Task participant evidence. sources accepts {kind:'dispatch_result',message_id} for exact physically settled worker final reports, " +
   "or {kind:'dispatch_origin',dispatch_id} for the root's completed Tool facts strictly before that dispatch's Provider step. " +
   "Use current_dispatch_id from your real dispatch context for root evidence. Discover other exact dispatch/result identities in Task dispatch facts. " +
+  "Prefer mode='digest' for routine settlement inspection (compact <= 2 KB per worker with bounded text digest and tool-call/failure summary) and mode='reads_only' for follow-up evidence_reads pagination so you do not re-download the 40 KB causal index on every call; use mode='full' (default) when you need the complete causal Part index and inventory. " +
   "Origin facts are historical observations, not a final report or proof of current state. Same-step calls and outcomes at/after the boundary are outside that source; absence does not prove an operation never occurred. " +
-  "The result includes a compact redacted causal Part index plus pages of at most 16 Parts per source. Worker result sources include that worker's visible text and Tool facts from the exact accepted input occurrence through the final; intermediate prose remains attributed to its original Message and is not a final decision. Root origin sources contain only the bounded Tool facts. part_type distinguishes text from Tool Parts. If complete=false, follow the exact inventory_next_before Message/Part cursors. " +
+  "The full result includes a compact redacted causal Part index plus pages of at most 16 Parts per source. Worker result sources include that worker's visible text and Tool facts from the exact accepted input occurrence through the final; intermediate prose remains attributed to its original Message and is not a final decision. Root origin sources contain only the bounded Tool facts. part_type distinguishes text from Tool Parts. If complete=false, follow the exact inventory_next_before Message/Part cursors. " +
   EVIDENCE_READS_DESCRIPTION +
   " " +
   "This read-only projection preserves Task ownership and causal boundaries; it does not infer success or create artifacts."
 
 export async function readAgentMessages(taskID: string, rawInput: unknown) {
-  const { sources, inventory_before, evidence_reads } = ReadAgentMessageInputSchema.parse(rawInput)
+  const { sources, mode = "full", inventory_before, evidence_reads } = ReadAgentMessageInputSchema.parse(rawInput)
   for (const cursor of inventory_before ?? []) {
     if (!sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
       throw new TaskEvidenceSourceError(`Inventory cursor does not name a selected source: ${sourceKey(cursor.source)}`)
@@ -458,6 +486,16 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
   const causalPartReferences: CausalPartReference[] = []
   const inventoryNextBefore: Array<{ source: EvidenceSource; before_message_id: string; before_part_id: string }> = []
   const causalPartSessions = new Map<string, string>()
+  const toolSummaryBySource = new Map<
+    string,
+    {
+      total_calls: number
+      completed_calls: number
+      error_calls: number
+      tools_used: string[]
+      failed_tools: Array<{ message_id: string; part_id: string; tool_name: string }>
+    }
+  >()
   for (const selection of selections) {
     const occurrenceMessages = (await Session.messages({ sessionID: selection.session_id }))
       .filter(
@@ -478,30 +516,57 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
       .sort(
         (left, right) => left.info.time.created - right.info.time.created || left.info.id.localeCompare(right.info.id),
       )
-    const entries = occurrenceMessages.flatMap((candidate) =>
-      candidate.parts.map((part) => ({ message_id: candidate.info.id, part_id: part.id })),
-    )
-    const inventoryPage = causalInventoryPage(entries, cursorBySource.get(sourceKey(selection.source)))
-    const visibleParts = new Set(inventoryPage.page.map((entry) => `${entry.message_id}\0${entry.part_id}`))
+    const toolsUsed = new Set<string>()
+    const failedTools: Array<{ message_id: string; part_id: string; tool_name: string }> = []
+    let totalCalls = 0
+    let completedCalls = 0
+    let errorCalls = 0
     for (const candidate of occurrenceMessages) {
       for (const part of candidate.parts) {
         causalPartSessions.set(`${candidate.info.id}\0${part.id}`, selection.session_id)
-        causalPartReferences.push(causalPartReference(selection.source, candidate.info.id, causalPartFact(part)))
+        if (part.type === "tool") {
+          totalCalls += 1
+          toolsUsed.add(part.tool)
+          if (part.state.status === "completed") completedCalls += 1
+          else if (part.state.status === "error") {
+            errorCalls += 1
+            if (failedTools.length < 8) {
+              failedTools.push({ message_id: candidate.info.id, part_id: part.id, tool_name: part.tool })
+            }
+          }
+        }
+        if (mode === "full") {
+          causalPartReferences.push(causalPartReference(selection.source, candidate.info.id, causalPartFact(part)))
+        }
       }
     }
-    if (inventoryPage.next_before) inventoryNextBefore.push({ source: selection.source, ...inventoryPage.next_before })
-    for (const candidate of occurrenceMessages) {
-      const visibleCausalParts = candidate.parts.filter((part) => visibleParts.has(`${candidate.info.id}\0${part.id}`))
-      if (visibleCausalParts.length === 0) continue
-      const projected: CausalPartMessage = {
-        source: selection.source,
-        session_id: selection.session_id,
-        message_id: candidate.info.id,
-        author: candidate.info.agent,
-        time_created: candidate.info.time.created,
-        part_facts: visibleCausalParts.map(causalPartFact),
+    toolSummaryBySource.set(sourceKey(selection.source), {
+      total_calls: totalCalls,
+      completed_calls: completedCalls,
+      error_calls: errorCalls,
+      tools_used: [...toolsUsed].slice(0, 20),
+      failed_tools: failedTools,
+    })
+    if (mode === "full") {
+      const entries = occurrenceMessages.flatMap((candidate) =>
+        candidate.parts.map((part) => ({ message_id: candidate.info.id, part_id: part.id })),
+      )
+      const inventoryPage = causalInventoryPage(entries, cursorBySource.get(sourceKey(selection.source)))
+      const visibleParts = new Set(inventoryPage.page.map((entry) => `${entry.message_id}\0${entry.part_id}`))
+      if (inventoryPage.next_before) inventoryNextBefore.push({ source: selection.source, ...inventoryPage.next_before })
+      for (const candidate of occurrenceMessages) {
+        const visibleCausalParts = candidate.parts.filter((part) => visibleParts.has(`${candidate.info.id}\0${part.id}`))
+        if (visibleCausalParts.length === 0) continue
+        const projected: CausalPartMessage = {
+          source: selection.source,
+          session_id: selection.session_id,
+          message_id: candidate.info.id,
+          author: candidate.info.agent,
+          time_created: candidate.info.time.created,
+          part_facts: visibleCausalParts.map(causalPartFact),
+        }
+        causalPartMessageInventory.push(projected)
       }
-      causalPartMessageInventory.push(projected)
     }
   }
   const evidenceReads = await Promise.all(
@@ -558,25 +623,72 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
       }
     }),
   )
+  const origins = selections.flatMap((selection) =>
+    selection.origin
+      ? [
+          {
+            source: selection.source,
+            session_id: selection.session_id,
+            message_id: selection.message_id,
+            execution_epoch: selection.origin.origin.execution_epoch,
+            before_provider_step: {
+              part_id: selection.origin.boundary.partID,
+              time_created: selection.origin.boundary.timeCreated,
+            },
+          },
+        ]
+      : [],
+  )
+  if (mode === "reads_only") {
+    return JSON.stringify(
+      {
+        mode: "reads_only",
+        origins,
+        evidence_reads: evidenceReads,
+      },
+      null,
+      2,
+    )
+  }
+  if (mode === "digest") {
+    const digests = selections
+      .filter((selection) => !selection.origin)
+      .map(({ source, session_id, message_id, message }) => {
+        const joinedText = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n")
+        return {
+          source,
+          session_id,
+          message_id,
+          role: message.info.role,
+          author: message.info.author,
+          finish: message.info.finish ?? null,
+          time_completed: message.info.time.completed ?? null,
+          text_part_ids: message.parts.flatMap((part) => (part.type === "text" ? [part.id] : [])),
+          text_digest: compactDigestText(joinedText),
+          tool_summary: toolSummaryBySource.get(sourceKey(source)) ?? {
+            total_calls: 0,
+            completed_calls: 0,
+            error_calls: 0,
+            tools_used: [],
+            failed_tools: [],
+          },
+        }
+      })
+    return JSON.stringify(
+      {
+        mode: "digest",
+        digests,
+        origins,
+        evidence_reads: evidenceReads,
+      },
+      null,
+      2,
+    )
+  }
   return JSON.stringify(
     {
       messages,
-      origins: selections.flatMap((selection) =>
-        selection.origin
-          ? [
-              {
-                source: selection.source,
-                session_id: selection.session_id,
-                message_id: selection.message_id,
-                execution_epoch: selection.origin.origin.execution_epoch,
-                before_provider_step: {
-                  part_id: selection.origin.boundary.partID,
-                  time_created: selection.origin.boundary.timeCreated,
-                },
-              },
-            ]
-          : [],
-      ),
+      origins,
       causal_part_reference_index: compactCausalPartReferenceIndex(causalPartReferences),
       causal_part_message_inventory: causalPartMessageInventory,
       inventory_next_before: inventoryNextBefore,

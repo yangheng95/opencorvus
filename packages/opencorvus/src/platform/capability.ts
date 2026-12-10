@@ -1,4 +1,5 @@
 import { requireRuntimePackage } from "@/runtime/package-require"
+import { Sandbox } from "@/sandbox"
 
 declare const OPENCORVUS_LIBC: string | undefined
 
@@ -118,8 +119,19 @@ export namespace Capability {
     }
   }
 
+  function osSandbox() {
+    const info = Sandbox.detectBackend()
+    return line(
+      "os_sandbox",
+      "OS Sandbox backend",
+      info.kernelFilesystemIsolation ? "ok" : "warn",
+      info.detail,
+      info.hint,
+    )
+  }
+
   async function collectFresh() {
-    const checks = [winFfi(), screenCapture(), gitBash(), Promise.resolve(watcher())]
+    const checks = [winFfi(), screenCapture(), gitBash(), Promise.resolve(watcher()), Promise.resolve(osSandbox())]
     const nested = await Promise.all(checks)
     const items = nested.flatMap((item) => (Array.isArray(item) ? item : [item]))
     const total = items.reduce(

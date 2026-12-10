@@ -19,6 +19,7 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
 } from "@/shell/timeout"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { Sandbox } from "@/sandbox"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
 
 import { BashArity } from "@/permission/arity"
@@ -373,8 +374,27 @@ export const BashTool = Tool.define("bash", async () => {
         guardEnv,
         childEnv,
       })
-      log.info("spawning shell", spawnDiagnostics)
-      const processOptions = { command: localEnvironment.command, shell, env: childEnv, terminateChildrenOnRootExit: !params.background }
+      const sandboxPolicy = Sandbox.resolveEnvPolicy(Instance.directory, childEnv, cwd)
+      const sandboxWrapped =
+        sandboxPolicy.mode === "full-access"
+          ? undefined
+          : Sandbox.wrapShellCommand({
+              shell,
+              command: localEnvironment.command,
+              policy: sandboxPolicy,
+            })
+      const effectiveCommand = sandboxWrapped ? Sandbox.toPosixShellCommand(sandboxWrapped) : localEnvironment.command
+      log.info("spawning shell", {
+        ...spawnDiagnostics,
+        sandboxMode: sandboxPolicy.mode,
+        sandboxBackend: sandboxWrapped?.backend ?? "none",
+      })
+      const processOptions = {
+        command: effectiveCommand,
+        shell,
+        env: childEnv,
+        terminateChildrenOnRootExit: !params.background,
+      }
       const executionAuthority = Tool.requireExecutionAuthority(ctx)
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)

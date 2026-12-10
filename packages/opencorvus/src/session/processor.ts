@@ -149,6 +149,41 @@ export namespace SessionProcessor {
     repeatedCallRuns.delete(sessionID)
   }
 
+  const MAX_MID_STREAM_TOOL_CONTINUATIONS = 3
+  const midStreamToolContinuations = new Map<string, { userMessageID: string; count: number }>()
+
+  function consumeMidStreamToolContinuation(
+    sessionID: string,
+    userMessageID: string,
+  ): { allowed: boolean; count: number } {
+    const current = midStreamToolContinuations.get(sessionID)
+    const nextCount = current && current.userMessageID === userMessageID ? current.count + 1 : 1
+    if (nextCount > MAX_MID_STREAM_TOOL_CONTINUATIONS) {
+      return { allowed: false, count: current?.count ?? MAX_MID_STREAM_TOOL_CONTINUATIONS }
+    }
+    midStreamToolContinuations.set(sessionID, { userMessageID, count: nextCount })
+    return { allowed: true, count: nextCount }
+  }
+
+  function forgetMidStreamToolContinuations(sessionID: string): void {
+    midStreamToolContinuations.delete(sessionID)
+  }
+
+  function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+    if (ms <= 0 || signal.aborted) return Promise.resolve()
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort)
+        resolve()
+      }, ms)
+      signal.addEventListener("abort", onAbort, { once: true })
+    })
+  }
+
   /** The run counter is process-local and reachable only through a live stream,
    *  so its bound is asserted directly rather than by driving a provider. */
   export const RepeatedCallTestHooks = {
@@ -158,6 +193,11 @@ export namespace SessionProcessor {
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
     REPEATED_CALL_MAX_CYCLE_LENGTH,
     REPEATED_CALL_RUN_IDLE_MS,
+  }
+
+  export const MidStreamContinuationTestHooks = {
+    MAX_MID_STREAM_TOOL_CONTINUATIONS,
+    forgetMidStreamToolContinuations,
   }
 
   function continuationRetention(input: {
@@ -271,6 +311,11 @@ export namespace SessionProcessor {
      * assistant Message as their physical decision boundary, so starting a new
      * loop iteration after that completion would reopen the same identity. */
     stopAfterAssistantCompletion?: boolean
+    /** When owned by SessionLoop, a retryable transient stream failure after
+     * tool execution started cannot replay the stale pre-tool request in place,
+     * but can seal the persisted tool outcomes as finish="tool-calls" and return
+     * "continue" so the next loop step resumes safely from durable history. */
+    allowMidStreamToolContinuation?: boolean
   }) {
     const toolcalls: Record<string, Message.ToolPart> = {}
     const mcpAppToolLifecycles = new Map<string, McpAppToolLifecycleController>()
@@ -825,6 +870,16 @@ export namespace SessionProcessor {
               delete reasoningMap[reasoningID]
             }
           }
+          let midStreamTransientResume:
+            | {
+                attempt: number
+                cls: string
+                backoffMs: number
+                cause: unknown
+                partIDs: string[]
+                count: number
+              }
+            | undefined
           try {
             const attemptScopes = new Map<number, AttemptWriteScope>()
             const cloneTokens = (): Message.Assistant["tokens"] => ({
@@ -888,6 +943,22 @@ export namespace SessionProcessor {
               await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
               const createdPartIDs = [...scope.createdPartIDs]
               if (scope.toolExecutionStarted) {
+                if (input.allowMidStreamToolContinuation === true && !input.abort.aborted) {
+                  const budget = consumeMidStreamToolContinuation(
+                    input.sessionID,
+                    streamInput.user?.id ?? input.assistantMessage.parentID,
+                  )
+                  if (budget.allowed) {
+                    midStreamTransientResume = {
+                      attempt: failedAttempt,
+                      cls: event.cls,
+                      backoffMs: event.backoffMs,
+                      cause,
+                      partIDs: createdPartIDs,
+                      count: budget.count,
+                    }
+                  }
+                }
                 throw new ProcessorUnsafeRetryError(failedAttempt, createdPartIDs, cause)
               }
               if (Session.isTaskRootCausalMessage(input.assistantMessage.id)) {
@@ -1718,41 +1789,102 @@ export namespace SessionProcessor {
               ),
             )
             mcpAppCalls.clear()
-            log.error("process", {
-              error: original,
-              stack: JSON.stringify((original as { stack?: unknown })?.stack),
-            })
-            const error =
-              canonicalActivityErrors.get(original) ??
-              Message.fromError(original, { providerID: input.model.providerID })
-            failureOccurrence = failureOccurrenceAnchor({
-              sessionID: input.sessionID,
-              assistantMessageID: input.assistantMessage.id,
-              error,
-            })
-            input.assistantMessage.error = error
-            input.assistantMessage.failureOccurrence = failureOccurrence
-            input.assistantMessage.finish = "error"
-            const convergenceError = await convergeOpenToolParts(
-              toolFailureCauseFromMessageError({
+            let resumedFromMidStreamDrop = false
+            if (midStreamTransientResume && original instanceof ProcessorUnsafeRetryError && !input.abort.aborted) {
+              const transientError = Message.fromError(midStreamTransientResume.cause, {
+                providerID: input.model.providerID,
+              })
+              const transientOccurrence = failureOccurrenceAnchor({
+                sessionID: input.sessionID,
+                assistantMessageID: input.assistantMessage.id,
+                error: transientError,
+              })
+              const transientConvergenceError = await convergeOpenToolParts(
+                toolFailureCauseFromMessageError({
+                  error: transientError,
+                  occurrence: transientOccurrence,
+                  originSite: "session.processor.mid-stream-resume",
+                  classification: "llm-activity",
+                  data: {
+                    sessionID: input.sessionID,
+                    cls: midStreamTransientResume.cls,
+                    continuation: midStreamTransientResume.count,
+                  },
+                }),
+                transientOccurrence,
+              )
+              if (!transientConvergenceError) {
+                const persistedParts = await MessageStore.parts(input.assistantMessage.id)
+                const hasDurableToolPart = persistedParts.some(
+                  (part) => part.type === "tool" && (part.state.status === "completed" || part.state.status === "error"),
+                )
+                if (hasDurableToolPart) {
+                  log.warn("sealing partial tool step for safe mid-stream continuation", {
+                    sessionID: input.sessionID,
+                    assistantMessageID: input.assistantMessage.id,
+                    attempt: midStreamTransientResume.attempt,
+                    cls: midStreamTransientResume.cls,
+                    backoffMs: midStreamTransientResume.backoffMs,
+                    continuation: midStreamTransientResume.count,
+                    partIDs: midStreamTransientResume.partIDs,
+                  })
+                  SessionStatus.set(
+                    input.sessionID,
+                    {
+                      type: "retry",
+                      attempt: midStreamTransientResume.count,
+                      message: `${midStreamTransientResume.cls}: preserving completed tool results and continuing after ${midStreamTransientResume.backoffMs}ms`,
+                      next: Date.now() + midStreamTransientResume.backoffMs,
+                    },
+                    { promptGenerationOwner: input.abort },
+                  )
+                  await sleepAbortable(midStreamTransientResume.backoffMs, input.abort)
+                  if (!input.abort.aborted) {
+                    input.assistantMessage.finish = "tool-calls"
+                    resumedFromMidStreamDrop = true
+                  } else {
+                    original = input.abort.reason ?? original
+                  }
+                }
+              }
+            }
+            if (!resumedFromMidStreamDrop) {
+              log.error("process", {
+                error: original,
+                stack: JSON.stringify((original as { stack?: unknown })?.stack),
+              })
+              const error =
+                canonicalActivityErrors.get(original) ??
+                Message.fromError(original, { providerID: input.model.providerID })
+              failureOccurrence = failureOccurrenceAnchor({
+                sessionID: input.sessionID,
+                assistantMessageID: input.assistantMessage.id,
                 error,
-                occurrence: failureOccurrence,
-                originSite: "session.processor.catch",
-                classification: "llm-activity",
-                data: {
-                  sessionID: input.sessionID,
-                },
-              }),
-              failureOccurrence,
-            )
-            if (convergenceError) {
-              convergenceFailure = convergenceError.evidence
-              input.assistantMessage.convergenceFailure = convergenceFailure
-              SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
-            } else if (Message.ContextOverflowError.isInstance(error)) {
-              needsCompaction = true
-            } else {
-              SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+              })
+              input.assistantMessage.error = error
+              input.assistantMessage.failureOccurrence = failureOccurrence
+              input.assistantMessage.finish = "error"
+              const convergenceError = await convergeOpenToolParts(
+                toolFailureCauseFromMessageError({
+                  error,
+                  occurrence: failureOccurrence,
+                  originSite: "session.processor.catch",
+                  classification: "llm-activity",
+                  data: {
+                    sessionID: input.sessionID,
+                  },
+                }),
+                failureOccurrence,
+              )
+              if (convergenceError) {
+                convergenceFailure = convergenceError.evidence
+                input.assistantMessage.convergenceFailure = convergenceFailure
+                SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+              } else if (Message.ContextOverflowError.isInstance(error)) {
+                needsCompaction = true
+              } else {
+                SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+              }
             }
           }
           if (currentText) {
@@ -1873,7 +2005,12 @@ export namespace SessionProcessor {
             parkAfterToolResult ||
             coordinationHandoff ||
             !!input.assistantMessage.error
-          if (stopping) forgetRepeatedToolCalls(input.sessionID)
+          if (stopping) {
+            forgetRepeatedToolCalls(input.sessionID)
+            forgetMidStreamToolContinuations(input.sessionID)
+          } else if (!midStreamTransientResume) {
+            forgetMidStreamToolContinuations(input.sessionID)
+          }
           if (needsCompaction) return "compact"
           if (parkAfterToolResult) return "stop"
           if (coordinationHandoff) return "stop"

@@ -38,12 +38,80 @@ import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { WorkerTurnSettlementError } from "@/agent/runner"
 import { taskCancellationAuthorityExecutionError } from "@/engine/cancellation-projection"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
-import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
+import { listDispatchLineage, resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 import { Log } from "@/util/log"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
-import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
+import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
+import { Project } from "@/project/project"
+import { ToolPartRequestTable } from "@/session/session.sql"
+import { Database, eq } from "@/storage/db"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
+
+export function resolveConcurrentWriteWorktreeUsage(input: {
+  taskID: string
+  dispatchID: string
+  adapterID: string
+  requestedUseWorktree: boolean
+  isGitVcs: boolean
+  activeWriteLineages?: ReadonlyArray<{ dispatchID: string; adapterID: string; settled: boolean }>
+  frontierWriteMemberCount?: number
+}): { useWorktree: boolean; upgradedReason?: "concurrent_frontier_writes" | "active_task_write_dispatch" } {
+  if (input.requestedUseWorktree) return { useWorktree: true }
+  if (!input.isGitVcs) return { useWorktree: false }
+  if (!DispatchAdapterContractRegistry.ownsWorktreeUsage(input.adapterID)) return { useWorktree: false }
+  if ((input.frontierWriteMemberCount ?? 0) > 1) {
+    return { useWorktree: true, upgradedReason: "concurrent_frontier_writes" }
+  }
+  const hasOtherActiveWrite = (input.activeWriteLineages ?? []).some(
+    (row) =>
+      row.dispatchID !== input.dispatchID &&
+      !row.settled &&
+      DispatchAdapterContractRegistry.ownsWorktreeUsage(row.adapterID),
+  )
+  if (hasOtherActiveWrite) {
+    return { useWorktree: true, upgradedReason: "active_task_write_dispatch" }
+  }
+  return { useWorktree: false }
+}
+
+function countFrontierWriteMembers(input: {
+  options: unknown
+  agentsByID: ReadonlyMap<string, { identity: { dispatchAdapterID: string } }>
+}): number {
+  const oc =
+    input.options && typeof input.options === "object" && !Array.isArray(input.options)
+      ? (input.options as { opencorvus?: unknown }).opencorvus
+      : undefined
+  if (!oc || typeof oc !== "object" || Array.isArray(oc)) return 0
+  const meta = oc as {
+    visibleToolName?: unknown
+    toolPartID?: unknown
+    collectionMember?: { count?: unknown }
+  }
+  if (meta.visibleToolName !== "dispatch_agents" || typeof meta.toolPartID !== "string") return 0
+  if (typeof meta.collectionMember?.count !== "number" || meta.collectionMember.count <= 1) return 0
+  let row: { data?: { input?: unknown } } | undefined
+  try {
+    row = Database.use((db) =>
+      db.select({ data: ToolPartRequestTable.data }).from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, meta.toolPartID as string)).get(),
+    )
+  } catch {
+    return 0
+  }
+  const dispatches = (row?.data?.input as { dispatches?: unknown } | undefined)?.dispatches
+  if (!Array.isArray(dispatches)) return 0
+  let count = 0
+  for (const item of dispatches) {
+    const member = (item as { dispatch?: { target?: unknown; turn?: { kind?: unknown } } } | undefined)?.dispatch
+    if (!member || member.turn?.kind !== "initial" || typeof member.target !== "string") continue
+    const projected = input.agentsByID.get(member.target)
+    if (projected && DispatchAdapterContractRegistry.ownsWorktreeUsage(projected.identity.dispatchAdapterID)) {
+      count += 1
+    }
+  }
+  return count
+}
 
 export type DispatchAgentExecute = (
   args: unknown,
@@ -749,10 +817,55 @@ export function createDispatchAgentTool(input: {
         // BuildAgent refused with a directory mismatch it could not act on,
         // after which the caller issued a second initial dispatch and hit the
         // one-occurrence fence.
-        const useWorktree = dispatch.existingSessionID
+        const requestedUseWorktree = dispatch.existingSessionID
           ? path.resolve((await Session.get(dispatch.existingSessionID)).directory) !==
             path.resolve(taskPrimaryProjectRoot(input.taskID))
           : (dispatch.preparedUseWorktree ?? initialTurn?.use_worktree ?? false)
+        let useWorktree = requestedUseWorktree
+        if (
+          !dispatch.existingSessionID &&
+          !requestedUseWorktree &&
+          DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
+        ) {
+          let isGitVcs = false
+          try {
+            isGitVcs = Project.isGitRepo(taskPrimaryProjectRoot(input.taskID))
+          } catch {
+            isGitVcs = false
+          }
+          if (isGitVcs) {
+            const frontierWriteMemberCount = countFrontierWriteMembers({ options, agentsByID })
+            const activeWriteLineages =
+              frontierWriteMemberCount > 1
+                ? undefined
+                : listDispatchLineage(input.taskID).map((row) => ({
+                    dispatchID: row.dispatchID,
+                    adapterID: row.payload.projected_worker_identity.dispatchAdapterID,
+                    settled: Boolean(
+                      findDispatchSettlementByDispatchID({ taskID: input.taskID, dispatchID: row.dispatchID }),
+                    ),
+                  }))
+            const guarded = resolveConcurrentWriteWorktreeUsage({
+              taskID: input.taskID,
+              dispatchID: dispatch.dispatchID,
+              adapterID: projectedAgent.identity.dispatchAdapterID,
+              requestedUseWorktree,
+              isGitVcs,
+              frontierWriteMemberCount,
+              activeWriteLineages,
+            })
+            useWorktree = guarded.useWorktree
+            if (guarded.upgradedReason) {
+              log.info("upgrading concurrent write dispatch to managed_worktree", {
+                taskID: input.taskID,
+                dispatchID: dispatch.dispatchID,
+                target,
+                reason: guarded.upgradedReason,
+                frontierWriteMemberCount,
+              })
+            }
+          }
+        }
         const executorTargetInput = structuredClone(dispatch.adapterInput)
         const frozenTargetInput = DispatchAdapterContractRegistry.withDeliverySliceRevisionIDs(
           projectedAgent.identity.dispatchAdapterID,

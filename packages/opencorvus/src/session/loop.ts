@@ -2089,6 +2089,7 @@ export namespace SessionLoop {
       abort: input.abort,
       retainAssistantOnToolContinuation: Boolean(taskRootActivation),
       stopAfterAssistantCompletion: Boolean(taskRootActivation),
+      allowMidStreamToolContinuation: true,
       beforeAssistantCompletion(message) {
         if (structured === undefined) return
         message.structured = structured
