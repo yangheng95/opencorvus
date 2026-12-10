@@ -5806,3 +5806,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [能力查找结果的可读摘要与完整披露](records/2026-12/2026-12-10-capability-result-reading.md)
 
 - [run_script 原件完整性与真实子进程终态](records/2026-12/2026-12-10-run-script-result-integrity.md)
+
+- [run_script 调用契约调查与偏离方案撤回记录](records/2026-12/2026-12-11-run-script-call-contract.md)
