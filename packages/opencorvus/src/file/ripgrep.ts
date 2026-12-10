@@ -205,17 +205,21 @@ export namespace Ripgrep {
     const abort = () => void proc.terminate().catch(() => undefined)
     input.signal?.addEventListener("abort", abort, { once: true })
 
-    if (!proc.stdout || !proc.stderr) {
-      throw new Error("Process output not available")
-    }
-
-    const stderr = readStreamBuffer(proc.stderr)
-    void stderr.catch(() => undefined)
+    let stderr: Promise<Buffer> | undefined
     let buffer = ""
     const decoder = pathDecoder()
     let sawFile = false
     let completed = false
     try {
+      if (input.signal?.aborted) {
+        abort()
+        input.signal.throwIfAborted()
+      }
+      if (!proc.stdout || !proc.stderr) {
+        throw new Error("Process output not available")
+      }
+      stderr = readStreamBuffer(proc.stderr)
+      void stderr.catch(() => undefined)
       const stream = proc.stdout as AsyncIterable<Buffer | string>
       for await (const chunk of stream) {
         input.signal?.throwIfAborted()
@@ -250,7 +254,7 @@ export namespace Ripgrep {
       if (!completed) {
         await ProcessSupervisor.terminateAndWaitForExit(proc, "ripgrep files")
         await Promise.all([
-          stderr.catch(() => undefined),
+          stderr?.catch(() => undefined),
           proc.outputSettled.catch(() => undefined),
         ])
       } else {

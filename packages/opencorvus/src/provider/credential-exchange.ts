@@ -63,7 +63,10 @@ export namespace ProviderCredentialExchange {
         renewalRunning = true
         void ProviderOAuthFlowStore.renewExchange({ id: input.flowID, ownerID: input.ownerID })
           .then((renewed) => {
-            if (!renewed) ownerLost = true
+            if (!renewed) {
+              ownerLost = true
+              clearInterval(renewal)
+            }
           })
           // A thrown lock or I/O observation is not a durable owner-loss fact.
           // Keep retrying; the exact owner transition below remains decisive.

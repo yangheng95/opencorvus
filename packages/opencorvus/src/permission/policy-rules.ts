@@ -4,7 +4,7 @@ import z from "zod"
 import { resolveCanonicalPathSync } from "@/sandbox"
 import { shellCommandAnalysis } from "./shell-scope"
 
-export const PermissionRulesConfigSchema = z
+const PermissionRulesConfigSchema = z
   .object({
     allow: z.array(z.string().min(1)).optional(),
     ask: z.array(z.string().min(1)).optional(),
@@ -14,13 +14,13 @@ export const PermissionRulesConfigSchema = z
 
 export type PermissionRulesConfig = z.infer<typeof PermissionRulesConfigSchema>
 
-export type PermissionRuleOutcome =
+type PermissionRuleOutcome =
   | { decision: "deny"; rule: string; reason: string }
   | { decision: "ask"; rule: string; reason: string }
   | { decision: "allow"; rule: string; reason: string }
   | { decision: "none" }
 
-export interface ParsedPermissionRule {
+interface ParsedPermissionRule {
   raw: string
   toolPattern: string
   specifier?: string
@@ -54,7 +54,7 @@ function normalizeToolPattern(rawTool: string): string {
   return TOOL_ALIASES[lower] ?? lower
 }
 
-export function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
+function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   const openIdx = trimmed.indexOf("(")
@@ -169,11 +169,11 @@ function matchesBashCommandText(specifier: string, commandText: string): boolean
   if (spec === "*") return true
   // Claude Code / Codex prefix syntax: "git status:*" matches "git status" and "git status --short".
   if (spec.endsWith(":*")) {
-    const prefix = spec.slice(0, -2).trim()
+    const prefix = spec.slice(0, -2).trim().replace(/\s+/g, " ")
     if (!prefix) return true
-    const lowerCmd = cmd.toLowerCase()
+    const lowerCmd = cmd.replace(/\s+/g, " ").toLowerCase()
     const lowerPrefix = prefix.toLowerCase()
-    return lowerCmd === lowerPrefix || lowerCmd.startsWith(`${lowerPrefix} `) || lowerCmd.startsWith(`${lowerPrefix}\t`)
+    return lowerCmd === lowerPrefix || lowerCmd.startsWith(`${lowerPrefix} `)
   }
   if (spec.includes("*") || spec.includes("?")) {
     return globToRegExp(spec).test(cmd)
@@ -202,7 +202,7 @@ function matchesWebFetchRule(specifier: string, urlValue: string): boolean {
   }
 }
 
-export interface PermissionRuleEvaluationInput {
+interface PermissionRuleEvaluationInput {
   toolName: string
   args: unknown
   scope?: Record<string, unknown>
@@ -272,7 +272,16 @@ function matchNonBashRule(
   if (!matchesToolName(rule.toolPattern, input.toolName)) return false
   if (!rule.specifier) return true
   const tool = normalizeToolPattern(input.toolName)
-  if (tool === "read" || tool === "edit" || tool === "write" || tool === "apply_patch") {
+  if (
+    tool === "read" ||
+    tool === "edit" ||
+    tool === "write" ||
+    tool === "apply_patch" ||
+    tool === "glob" ||
+    tool === "search_code" ||
+    tool === "list" ||
+    tool === "code_intel"
+  ) {
     const paths = extractPaths(input)
     if (paths.length === 0) return false
     return mode === "all"

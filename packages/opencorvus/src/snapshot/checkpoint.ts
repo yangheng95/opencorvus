@@ -123,27 +123,28 @@ async function recordFileCheckpoint(input: {
   }>
 }): Promise<FileCheckpointRecord | undefined> {
   if (!input.sessionID || !input.messageID || input.files.length === 0) return undefined
-  const entries: FileCheckpointEntry[] = []
-  for (const file of input.files) {
-    const absPath = path.resolve(file.filePath)
-    const beforeHash = file.existedBefore && file.beforeBytes ? await storeBlob(input.sessionID, file.beforeBytes) : undefined
-    const afterHash = file.afterBytes ? await storeBlob(input.sessionID, file.afterBytes) : undefined
-    entries.push({
-      filePath: absPath,
-      existedBefore: file.existedBefore,
-      ...(beforeHash ? { beforeHash } : {}),
-      ...(afterHash ? { afterHash } : {}),
-    })
-  }
-  const record: FileCheckpointRecord = {
-    id: `chk_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`,
-    sessionID: input.sessionID,
-    messageID: input.messageID,
-    tool: input.tool,
-    createdAt: Date.now(),
-    files: entries,
-  }
   return withSessionWriteLock(input.sessionID, async () => {
+    const entries: FileCheckpointEntry[] = []
+    for (const file of input.files) {
+      const absPath = path.resolve(file.filePath)
+      const beforeHash =
+        file.existedBefore && file.beforeBytes ? await storeBlob(input.sessionID, file.beforeBytes) : undefined
+      const afterHash = file.afterBytes ? await storeBlob(input.sessionID, file.afterBytes) : undefined
+      entries.push({
+        filePath: absPath,
+        existedBefore: file.existedBefore,
+        ...(beforeHash ? { beforeHash } : {}),
+        ...(afterHash ? { afterHash } : {}),
+      })
+    }
+    const record: FileCheckpointRecord = {
+      id: `chk_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`,
+      sessionID: input.sessionID,
+      messageID: input.messageID,
+      tool: input.tool,
+      createdAt: Date.now(),
+      files: entries,
+    }
     const existing = await readManifest(input.sessionID)
     existing.push(record)
     const pruned = existing.length > MAX_CHECKPOINTS_PER_SESSION
@@ -181,7 +182,8 @@ async function revertCheckpoints(
     .map((item) => item.record)
   const earliestByFile = new Map<string, FileCheckpointEntry>()
   for (const record of ordered) {
-    for (const file of record.files) {
+    for (let i = record.files.length - 1; i >= 0; i -= 1) {
+      const file = record.files[i]!
       earliestByFile.set(file.filePath, file)
     }
   }

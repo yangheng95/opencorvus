@@ -128,7 +128,9 @@ export namespace FileWatcher {
       fail(error) {
         if (failure) return
         failure = error instanceof Error ? error : new Error(String(error))
-        for (const listener of listeners) listener(failure)
+        const pending = [...listeners]
+        listeners.clear()
+        for (const listener of pending) listener(failure)
       },
     }
   }
@@ -167,6 +169,7 @@ export namespace FileWatcher {
       }
       const onCloseError = (error: Error) => {
         releaseCloseListeners()
+        watcher.off("error", runtimeErrorListener)
         reject(normalizeError(error, "Native file watcher close failed"))
       }
       watcher.once("close", onClose)
@@ -175,6 +178,7 @@ export namespace FileWatcher {
         watcher.close()
       } catch (error) {
         releaseCloseListeners()
+        watcher.off("error", runtimeErrorListener)
         reject(thrownError(error, "Native file watcher close failed"))
       }
     })

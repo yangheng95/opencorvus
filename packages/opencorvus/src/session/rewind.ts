@@ -2,6 +2,7 @@ import path from "node:path"
 import z from "zod"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
+import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import type { Message } from "./message"
 
@@ -87,7 +88,7 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
     await Snapshot.revert(plan.patches)
     for (const patch of plan.patches) {
       for (const file of patch.files) {
-        gitCoveredFiles.add(path.resolve(file))
+        gitCoveredFiles.add(Filesystem.normalizeForCompare(path.resolve(file)))
       }
     }
     applied = true
@@ -101,7 +102,9 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
         : plan.checkpoints
             .map((record) => ({
               ...record,
-              files: record.files.filter((file) => !gitCoveredFiles.has(path.resolve(file.filePath))),
+              files: record.files.filter(
+                (file) => !gitCoveredFiles.has(Filesystem.normalizeForCompare(path.resolve(file.filePath))),
+              ),
             }))
             .filter((record) => record.files.length > 0)
     if (uncoveredCheckpoints.length > 0) {

@@ -54,27 +54,25 @@ export type FactCheckItem = z.infer<typeof FactCheckItemSchema>
  * A list of factual claims exposed by a domain artifact.
  */
 export const FactCheckItemListSchema = z.array(FactCheckItemSchema)
-export type FactCheckItemList = z.infer<typeof FactCheckItemListSchema>
 
 /** Evidence pointer for a verified or corrected claim. */
-export const FactCheckEvidenceSchema = z
+const FactCheckEvidenceSchema = z
   .object({
     kind: z.enum(["web", "code", "memory"]),
     pointer: z.string().min(1),
     excerpt: z.string().max(800),
   })
   .meta({ ref: "FactCheckEvidence" })
-export type FactCheckEvidence = z.infer<typeof FactCheckEvidenceSchema>
+type FactCheckEvidence = z.infer<typeof FactCheckEvidenceSchema>
 
 /** Verified item — claim was accurate; evidence supports it. */
-export const FactCheckVerifiedItemSchema = z.object({
+const FactCheckVerifiedItemSchema = z.object({
   claim: z.string(),
   evidence: z.array(FactCheckEvidenceSchema).min(1),
 })
-export type FactCheckVerifiedItem = z.infer<typeof FactCheckVerifiedItemSchema>
 
 /** Corrected item — claim was wrong; correction + evidence + affected surface. */
-export const FactCheckCorrectedItemSchema = z
+const FactCheckCorrectedItemSchema = z
   .object({
     claim: z.string(),
     correction: z.string(),
@@ -89,10 +87,10 @@ export const FactCheckCorrectedItemSchema = z
       ),
   })
   .strict()
-export type FactCheckCorrectedItem = z.infer<typeof FactCheckCorrectedItemSchema>
+type FactCheckCorrectedItem = z.infer<typeof FactCheckCorrectedItemSchema>
 
 /** Unresolved item — couldn't reach a confident verdict. */
-export const FactCheckUnresolvedItemSchema = z.object({
+const FactCheckUnresolvedItemSchema = z.object({
   claim: z.string(),
   why_unresolved: z
     .enum(["no_network", "rate_limited", "ambiguous", "out_of_scope", "tool_failed"])
@@ -105,7 +103,7 @@ export const FactCheckUnresolvedItemSchema = z.object({
       "Impact on the delivered contract if this claim is false or remains unproved; this is evidence for scheduler judgment, not a Task lifecycle command.",
     ),
 })
-export type FactCheckUnresolvedItem = z.infer<typeof FactCheckUnresolvedItemSchema>
+type FactCheckUnresolvedItem = z.infer<typeof FactCheckUnresolvedItemSchema>
 
 /**
  * Fact-check review. This is a domain artifact, not a session-completion
@@ -140,7 +138,6 @@ export const FactCheckReviewArtifactSchema = ArtifactConsumptionProvenanceSchema
   fact_check_session_id: z.string(),
   review: FactCheckReviewSchema,
 })
-export type FactCheckReviewArtifact = z.infer<typeof FactCheckReviewArtifactSchema>
 
 /** Durable evidence that a physical Fact Check Turn did not publish its required review. */
 export const FactCheckIncompleteArtifactSchema = ArtifactConsumptionProvenanceSchema.safeExtend({
@@ -153,14 +150,13 @@ export const FactCheckIncompleteArtifactSchema = ArtifactConsumptionProvenanceSc
   final_message_id: z.string(),
   reason: z.enum(["review_not_published", "review_scope_mismatch"]),
 })
-export type FactCheckIncompleteArtifact = z.infer<typeof FactCheckIncompleteArtifactSchema>
 
 /**
  * Apply the verdict decision tree from spec §3.3 to a partial report.
  * Pure function; lives here so worker code, fact-check tooling, and tests
  * share one implementation (rule 8 single source).
  */
-export function deriveFactCheckVerdict(input: {
+function deriveFactCheckVerdict(input: {
   items_total: number
   items_inspected: number
   corrected: FactCheckCorrectedItem[]

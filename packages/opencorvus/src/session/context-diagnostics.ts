@@ -2,7 +2,7 @@ import z from "zod"
 import { Session } from "./index"
 import type { Message } from "./message"
 
-export const ToolOutputBreakdownSchema = z.object({
+const ToolOutputBreakdownSchema = z.object({
   tool: z.string(),
   calls: z.number().int().nonnegative(),
   errors: z.number().int().nonnegative(),
@@ -10,7 +10,7 @@ export const ToolOutputBreakdownSchema = z.object({
   sharePct: z.number(),
 })
 
-export const SessionContextDiagnosticsReportSchema = z.object({
+const SessionContextDiagnosticsReportSchema = z.object({
   sessionID: z.string(),
   messageCount: z.number().int().nonnegative(),
   userMessages: z.number().int().nonnegative(),
@@ -53,54 +53,8 @@ export const SessionContextDiagnosticsReportSchema = z.object({
   topToolsByOutputChars: z.array(ToolOutputBreakdownSchema),
 })
 
-export interface ToolOutputBreakdown {
-  tool: string
-  calls: number
-  errors: number
-  outputChars: number
-  sharePct: number
-}
-
-export interface SessionContextDiagnosticsReport {
-  sessionID: string
-  messageCount: number
-  userMessages: number
-  assistantMessages: number
-  compactionCount: number
-  tokens: {
-    input: number
-    output: number
-    reasoning: number
-    cacheRead: number
-    cacheWrite: number
-    totalPromptTokens: number
-    cacheHitRatePct: number
-  }
-  latestStep?: {
-    messageID: string
-    providerID: string
-    modelID: string
-    finish: string | null
-    totalPromptTokens: number
-    cacheRead: number
-    cacheHitRatePct: number
-  }
-  payloadChars: {
-    userTextChars: number
-    assistantTextChars: number
-    toolInputChars: number
-    toolOutputChars: number
-    totalToolCalls: number
-    failedToolCalls: number
-  }
-  cacheHealth: {
-    status: "healthy" | "degraded" | "cold" | "insufficient_data"
-    multiTurnSteps: number
-    stalledCacheSteps: number
-    uncachedInputTokens: number
-  }
-  topToolsByOutputChars: ToolOutputBreakdown[]
-}
+type ToolOutputBreakdown = z.infer<typeof ToolOutputBreakdownSchema>
+export type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10

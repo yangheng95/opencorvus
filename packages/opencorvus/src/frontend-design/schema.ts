@@ -111,7 +111,7 @@ export const VisualSpecSchema = z.object({
 })
 export type VisualSpec = z.infer<typeof VisualSpecSchema>
 
-export const FlexibleStringListSchema = z.preprocess(
+const FlexibleStringListSchema = z.preprocess(
   (value) => {
     if (value == null || value === "") return []
     if (Array.isArray(value)) return value
@@ -124,7 +124,7 @@ export const FlexibleStringListSchema = z.preprocess(
   z.array(z.string().min(1)).default([]),
 )
 
-export const ComponentReusePlanItemSchema = z
+const ComponentReusePlanItemSchema = z
   .object({
     family_id: z
       .string()
@@ -183,7 +183,7 @@ export const ComponentReusePlanItemSchema = z
   })
   .strict()
 
-export const BaselineReplacementPlanItemSchema = z
+const BaselineReplacementPlanItemSchema = z
   .object({
     boundary_id: z
       .string()
@@ -244,7 +244,7 @@ export const BaselineReplacementPlanItemSchema = z
   })
   .strict()
 
-export const CompactTemplateItemSchema = z
+const CompactTemplateItemSchema = z
   .object({
     title: z.string().min(1).describe("Short stable heading for this template item."),
     detail: z
@@ -262,7 +262,7 @@ export const CompactTemplateItemSchema = z
   })
   .strict()
 
-export const MaterialInventoryItemSchema = z
+const MaterialInventoryItemSchema = z
   .object({
     title: z
       .string()
@@ -298,7 +298,6 @@ export const DesignDirectionSchema = z
     implementation_notes: z.string().min(1).describe("What a projected implementation consumer needs to implement this direction."),
   })
   .strict()
-export type DesignDirection = z.infer<typeof DesignDirectionSchema>
 
 export const AntiSlopReviewItemSchema = z
   .object({
@@ -311,18 +310,17 @@ export const AntiSlopReviewItemSchema = z
     correction: z.string().min(1).describe("The selected design or implementation correction."),
   })
   .strict()
-export type AntiSlopReviewItem = z.infer<typeof AntiSlopReviewItemSchema>
 
-export const ImplementationPhase = z.enum([
+const ImplementationPhase = z.enum([
   "evidence_lock",
   "implementation_scaffold",
   "data_component_transcription",
   "runtime_visual_verification",
   "source_quality_cleanup",
 ])
-export type ImplementationPhase = z.infer<typeof ImplementationPhase>
+type ImplementationPhase = z.infer<typeof ImplementationPhase>
 
-export const ImplementationPhaseOutcomeSchema = z
+const ImplementationPhaseOutcomeSchema = z
   .object({
     id: z.string().min(1).describe("Stable phase outcome id, e.g. phase-evidence-lock."),
     phase: ImplementationPhase.describe(
@@ -343,7 +341,6 @@ export const ImplementationPhaseOutcomeSchema = z
       .describe("Observable acceptance condition for this phase, not a component checklist item."),
   })
   .strict()
-export type ImplementationPhaseOutcome = z.infer<typeof ImplementationPhaseOutcomeSchema>
 
 const VisualValidationEvidenceBaseSchema = z
   .object({
@@ -395,7 +392,7 @@ const VisualValidationEvidenceBaseSchema = z
   })
   .strict()
 
-export const GreenfieldVisualValidationEvidenceSchema = VisualValidationEvidenceBaseSchema.extend({
+const GreenfieldVisualValidationEvidenceSchema = VisualValidationEvidenceBaseSchema.extend({
   kind: z
     .literal("render_review")
     .describe(
@@ -403,7 +400,7 @@ export const GreenfieldVisualValidationEvidenceSchema = VisualValidationEvidence
     ),
 }).strict()
 
-export const ReferenceVisualValidationEvidenceSchema = VisualValidationEvidenceBaseSchema.extend({
+const ReferenceVisualValidationEvidenceSchema = VisualValidationEvidenceBaseSchema.extend({
   kind: z
     .literal("reference_comparison")
     .describe(
@@ -422,7 +419,7 @@ export const ReferenceVisualValidationEvidenceSchema = VisualValidationEvidenceB
   ),
 }).strict()
 
-export const VisualValidationEvidenceSchema = z.discriminatedUnion("kind", [
+const VisualValidationEvidenceSchema = z.discriminatedUnion("kind", [
   GreenfieldVisualValidationEvidenceSchema,
   ReferenceVisualValidationEvidenceSchema,
 ])
@@ -468,7 +465,6 @@ export const CompetitorReferenceEvidenceSchema = z
     source_refs: SourceReferenceListSchema.min(1).describe("Durable evidence refs, briefs, screenshots, or bundles."),
   })
   .strict()
-export type CompetitorReferenceEvidence = z.infer<typeof CompetitorReferenceEvidenceSchema>
 
 const OptionalMarkdownField = (description: string) =>
   z
@@ -663,7 +659,7 @@ export const FrontendDesignPayloadSchema = z
   .strict()
 export type FrontendDesignPayload = z.infer<typeof FrontendDesignPayloadSchema>
 
-export const ToolCompactTemplateItemSchema = z
+const ToolCompactTemplateItemSchema = z
   .object({
     title: z.string().min(1),
     detail: z.string().min(1),
@@ -799,7 +795,7 @@ export const FrontendDesignBasicsToolInputSchema = z
   })
   .strict()
 
-export const FrontendDesignMarkdownSectionNameSchema = z.enum([
+const FrontendDesignMarkdownSectionNameSchema = z.enum([
   "frontend_template",
   "fillable_modules",
   "component_inventory",
@@ -817,7 +813,7 @@ export const FrontendDesignMarkdownSectionToolInputSchema = z
   })
   .strict()
 
-export const FrontendTemplateCompactItemTargetSchema = z.enum([
+const FrontendTemplateCompactItemTargetSchema = z.enum([
   "frontend_template_sections",
   "fillable_module_items",
   "quality_project_items",

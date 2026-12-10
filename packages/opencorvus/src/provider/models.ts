@@ -342,6 +342,7 @@ export namespace ModelsDev {
         signal: AbortSignal.timeout(10 * 1000),
       })
       if (!result.ok) {
+        await result.body?.cancel?.().catch(() => undefined)
         const error = `${result.status} ${result.statusText}`
         log.error("registry refresh non-2xx", { error })
         return { ok: false, error }

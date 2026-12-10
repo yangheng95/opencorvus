@@ -47,25 +47,89 @@ function canonicalNode(node: SyntaxNode): unknown {
   return [node.type, children]
 }
 
+const NON_ARGUMENT_NODE_TYPES = new Set([
+  "variable_assignment",
+  "file_redirect",
+  "heredoc_redirect",
+  "herestring_redirect",
+  "comment",
+])
+
 function commandTokens(node: SyntaxNode): string[] {
   const result: string[] = []
   for (let index = 0; index < node.childCount; index += 1) {
     const child = node.child(index)
-    if (!child || !["command_name", "word", "string", "raw_string", "concatenation"].includes(child.type)) continue
+    if (!child || !child.isNamed || NON_ARGUMENT_NODE_TYPES.has(child.type)) continue
     result.push(stripQuotes(child.text))
   }
   return result
 }
 
-function unwrapEnv(tokens: string[]): { executable: string; arguments: string[] } {
-  if (tokens[0] !== "env") return { executable: tokens[0]!, arguments: tokens.slice(1) }
-  let index = 1
-  while (index < tokens.length && (tokens[index]!.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index]!))) {
-    index += 1
+const ENV_VALUE_FLAGS = new Set([
+  "-u",
+  "--unset",
+  "-C",
+  "--chdir",
+  "-a",
+  "--argv0",
+  "-S",
+  "--split-string",
+  "--block-signal",
+  "--default-signal",
+  "--ignore-signal",
+])
+
+function unwrapCommandWrappers(tokens: string[]): { executable: string; arguments: string[] } {
+  let current = tokens
+  while (current.length > 0) {
+    if (current[0] === "env") {
+      let index = 1
+      while (index < current.length) {
+        const token = current[index]!
+        if (token === "--") {
+          index += 1
+          break
+        }
+        if (ENV_VALUE_FLAGS.has(token)) {
+          index += 2
+          continue
+        }
+        if (token.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+          index += 1
+          continue
+        }
+        break
+      }
+      if (index >= current.length) break
+      current = current.slice(index)
+      continue
+    }
+    if (current[0] === "command") {
+      let index = 1
+      let queryOnly = false
+      while (index < current.length) {
+        const token = current[index]!
+        if (token === "--") {
+          index += 1
+          break
+        }
+        if (token === "-v" || token === "-V" || /^-p*[vV][pvV]*$/.test(token)) {
+          queryOnly = true
+          break
+        }
+        if (token === "-p") {
+          index += 1
+          continue
+        }
+        break
+      }
+      if (queryOnly || index >= current.length) break
+      current = current.slice(index)
+      continue
+    }
+    break
   }
-  return index < tokens.length
-    ? { executable: tokens[index]!, arguments: tokens.slice(index + 1) }
-    : { executable: "env", arguments: tokens.slice(1) }
+  return { executable: current[0]!, arguments: current.slice(1) }
 }
 
 const WRITE_REDIRECT_OPERATORS = new Set([">", ">>", ">|", "&>", "&>>", "<>"])
@@ -81,7 +145,7 @@ export async function shellCommandAnalysis(command: string): Promise<{
     const invocations = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
-      return tokens.length > 0 ? [unwrapEnv(tokens)] : []
+      return tokens.length > 0 ? [unwrapCommandWrappers(tokens)] : []
     })
     const hasFileWriteRedirect = syntax.rootNode
       .descendantsOfType("file_redirect")
@@ -119,7 +183,7 @@ export async function canonicalShellScope(input: {
       if (!node) return []
       const tokens = commandTokens(node)
       if (tokens.length === 0) return []
-      const unwrapped = unwrapEnv(tokens)
+      const unwrapped = unwrapCommandWrappers(tokens)
       const semantic = [unwrapped.executable, ...unwrapped.arguments]
       const understood = BashArity.prefix(semantic.filter((token) => !token.startsWith("-")).slice(0, 4))
       return [{ executable: unwrapped.executable, subcommand: understood.slice(1), argument_sha256: digest(semantic.slice(understood.length)) }]

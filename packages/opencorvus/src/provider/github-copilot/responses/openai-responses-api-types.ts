@@ -3,7 +3,7 @@ import type { JSONSchema7 } from "@ai-sdk/provider"
 
 export type OpenAIResponsesInput = Array<OpenAIResponsesInputItem>
 
-export type OpenAIResponsesInputItem =
+type OpenAIResponsesInputItem =
   | OpenAIResponsesSystemMessage
   | OpenAIResponsesUserMessage
   | OpenAIResponsesAssistantMessage
@@ -27,12 +27,12 @@ export type OpenAIResponsesIncludeValue =
 
 export type OpenAIResponsesIncludeOptions = Array<OpenAIResponsesIncludeValue> | undefined | null
 
-export type OpenAIResponsesSystemMessage = {
+type OpenAIResponsesSystemMessage = {
   role: "system" | "developer"
   content: string
 }
 
-export type OpenAIResponsesUserMessage = {
+type OpenAIResponsesUserMessage = {
   role: "user"
   content: Array<
     | { type: "input_text"; text: string }
@@ -44,13 +44,13 @@ export type OpenAIResponsesUserMessage = {
   >
 }
 
-export type OpenAIResponsesAssistantMessage = {
+type OpenAIResponsesAssistantMessage = {
   role: "assistant"
   content: Array<{ type: "output_text"; text: string }>
   id?: string
 }
 
-export type OpenAIResponsesFunctionCall = {
+type OpenAIResponsesFunctionCall = {
   type: "function_call"
   call_id: string
   name: string
@@ -58,19 +58,19 @@ export type OpenAIResponsesFunctionCall = {
   id?: string
 }
 
-export type OpenAIResponsesFunctionCallOutput = {
+type OpenAIResponsesFunctionCallOutput = {
   type: "function_call_output"
   call_id: string
   output: string
 }
 
-export type OpenAIResponsesComputerCall = {
+type OpenAIResponsesComputerCall = {
   type: "computer_call"
   id: string
   status?: string
 }
 
-export type OpenAIResponsesLocalShellCall = {
+type OpenAIResponsesLocalShellCall = {
   type: "local_shell_call"
   id: string
   call_id: string
@@ -84,18 +84,18 @@ export type OpenAIResponsesLocalShellCall = {
   }
 }
 
-export type OpenAIResponsesLocalShellCallOutput = {
+type OpenAIResponsesLocalShellCallOutput = {
   type: "local_shell_call_output"
   call_id: string
   output: string
 }
 
-export type OpenAIResponsesItemReference = {
+type OpenAIResponsesItemReference = {
   type: "item_reference"
   id: string
 }
 
-export type OpenAIResponsesMcpApprovalResponse = {
+type OpenAIResponsesMcpApprovalResponse = {
   type: "mcp_approval_response"
   approval_request_id: string
   approve: boolean
@@ -104,7 +104,7 @@ export type OpenAIResponsesMcpApprovalResponse = {
 /**
  * A filter used to compare a specified attribute key to a given value using a defined comparison operation.
  */
-export type OpenAIResponsesFileSearchToolComparisonFilter = {
+type OpenAIResponsesFileSearchToolComparisonFilter = {
   /**
    * The key to compare against the value.
    */
@@ -124,7 +124,7 @@ export type OpenAIResponsesFileSearchToolComparisonFilter = {
 /**
  * Combine multiple filters using and or or.
  */
-export type OpenAIResponsesFileSearchToolCompoundFilter = {
+type OpenAIResponsesFileSearchToolCompoundFilter = {
   /**
    * Type of operation: and or or.
    */

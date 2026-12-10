@@ -10,7 +10,7 @@ import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import { ExpertSquadGenerationMetadataSchema } from "@/expert-squad/installation-metadata"
 
-export const ExpertSquadCatalogSourceSchema = z.discriminatedUnion("kind", [
+const ExpertSquadCatalogSourceSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("built_in"),
@@ -30,7 +30,7 @@ export const ExpertSquadCatalogSourceSchema = z.discriminatedUnion("kind", [
     .strict(),
 ])
 
-export const ExpertSquadCatalogIndexSourceSchema = z.discriminatedUnion("kind", [
+const ExpertSquadCatalogIndexSourceSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("built_in"),
@@ -45,7 +45,7 @@ export const ExpertSquadCatalogIndexSourceSchema = z.discriminatedUnion("kind", 
     .strict(),
 ])
 
-export const ExpertSquadCatalogReadmeSchema = z
+const ExpertSquadCatalogReadmeSchema = z
   .object({
     path: z.literal("README.md"),
     append_target: z.literal("orchestrator"),
@@ -53,7 +53,7 @@ export const ExpertSquadCatalogReadmeSchema = z
   })
   .strict()
 
-export const ExpertSquadCatalogSelectorSchema = z
+const ExpertSquadCatalogSelectorSchema = z
   .object({
     ref: z.string(),
     id: z.string(),
@@ -66,7 +66,7 @@ export const ExpertSquadCatalogSelectorSchema = z
   })
   .strict()
 
-export const ExpertSquadCatalogProfileSchema = z
+const ExpertSquadCatalogProfileSchema = z
   .object({
     id: z.string(),
     name: z.string(),
@@ -85,7 +85,7 @@ export const ExpertSquadCatalogProfileSchema = z
 
 export type ExpertSquadCatalogProfile = z.output<typeof ExpertSquadCatalogProfileSchema>
 
-export const ExpertSquadCatalogSummarySchema = ExpertSquadCatalogProfileSchema.extend({
+const ExpertSquadCatalogSummarySchema = ExpertSquadCatalogProfileSchema.extend({
   version: z.string(),
   package_digest: z.string().regex(/^[a-f0-9]{64}$/),
   display_label: z.string(),
@@ -187,7 +187,7 @@ export const ExpertSquadInventoryStatusSchema = z
   .strict()
   .meta({ ref: "ExpertSquadInventoryStatus" })
 
-export const ExpertSquadDiagnosticSchema = z.discriminatedUnion("kind", [
+const ExpertSquadDiagnosticSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("issue"), issue: ExpertSquadRegistry.DiscoveryIssue }).strict(),
   z.object({ kind: z.literal("warning"), warning: ExpertSquadRegistry.DiscoveryWarning }).strict(),
 ])
@@ -262,7 +262,7 @@ export const ExpertSquadSettingsDetailQuerySchema = z
     })
   })
 
-export const ExpertSquadCatalogActiveSchema = z
+const ExpertSquadCatalogActiveSchema = z
   .object({
     name: z.string().min(1),
     effective: z.string(),
@@ -272,7 +272,7 @@ export const ExpertSquadCatalogActiveSchema = z
   })
   .strict()
 
-export const ExpertSquadCatalogScopeSchema = z.discriminatedUnion("kind", [
+const ExpertSquadCatalogScopeSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("project"),
@@ -288,7 +288,7 @@ export const ExpertSquadCatalogScopeSchema = z.discriminatedUnion("kind", [
     .strict(),
 ])
 
-export const ExpertSquadCatalogSkillSummarySchema = z
+const ExpertSquadCatalogSkillSummarySchema = z
   .object({
     name: z.string(),
     description: z.string(),
@@ -298,7 +298,7 @@ export const ExpertSquadCatalogSkillSummarySchema = z
   })
   .strict()
 
-export const ExpertSquadCatalogProductionGrantSchema = z
+const ExpertSquadCatalogProductionGrantSchema = z
   .object({
     kind: z.literal("production"),
     authority: z.enum(["manifest", "operator"]),
@@ -309,7 +309,7 @@ export const ExpertSquadCatalogProductionGrantSchema = z
   })
   .strict()
 
-export const ExpertSquadActiveSkillProjectionSchema = z
+const ExpertSquadActiveSkillProjectionSchema = z
   .object({
     active_squad_id: z.string(),
     built_in: z.boolean(),
@@ -323,7 +323,7 @@ export const ExpertSquadActiveSkillProjectionSchema = z
   })
   .strict()
 
-export const ExpertSquadActiveAgentProjectionAgentSchema = z
+const ExpertSquadActiveAgentProjectionAgentSchema = z
   .object({
     agent_id: z.string(),
     base_role: z.string(),
@@ -336,7 +336,7 @@ export const ExpertSquadActiveAgentProjectionAgentSchema = z
   })
   .strict()
 
-export const ExpertSquadActiveAgentProjectionSchema = z
+const ExpertSquadActiveAgentProjectionSchema = z
   .object({
     source_expert_squad_id: z.string(),
     prompt_profile_active: z.string(),

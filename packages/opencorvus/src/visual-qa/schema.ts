@@ -3,14 +3,13 @@ import { ArtifactReadLocatorSchema, EngineArtifactLocatorSchema } from "@opencor
 import { FactCheckItemListSchema } from "@/fact-check/schema"
 import { VISUAL_QA_PRODUCT_DESIGN_PRINCIPLE_IDS } from "./product-design-principles"
 import { normalizeVisualQaReferenceRegionKey } from "./reference-region-key"
-import { ToolFailureCause } from "@/session/tool-failure-cause"
 
-export const VisualQaSeveritySchema = z.enum(["critical", "major", "minor"])
-export const VisualQaFindingStatusSchema = z.enum(["open", "repaired", "deferred"])
-export const VisualQaCheckItemStatusSchema = z.enum(["passed", "failed", "inconclusive"])
+const VisualQaSeveritySchema = z.enum(["critical", "major", "minor"])
+const VisualQaFindingStatusSchema = z.enum(["open", "repaired", "deferred"])
+const VisualQaCheckItemStatusSchema = z.enum(["passed", "failed", "inconclusive"])
 export const VISUAL_QA_MULTI_VIEWPORT_ALIGNMENT_CATEGORY = "multi-viewport-alignment"
 
-export const VisualQaViewportSchema = z
+const VisualQaViewportSchema = z
   .object({
     width: z.number().int().positive(),
     height: z.number().int().positive(),
@@ -18,7 +17,7 @@ export const VisualQaViewportSchema = z
   })
   .strict()
 
-export const VisualQaDomBoxSchema = z
+const VisualQaDomBoxSchema = z
   .object({
     x: z.number(),
     y: z.number(),
@@ -33,9 +32,9 @@ export const VisualQaDomBoxSchema = z
  * evidence identities because none of them prove current-Task ownership or
  * the bytes that were inspected.
  */
-export const VisualReviewEvidenceRefSchema = ArtifactReadLocatorSchema
+const VisualReviewEvidenceRefSchema = ArtifactReadLocatorSchema
 
-export const VisualQaReferenceRegionKeySchema = z
+const VisualQaReferenceRegionKeySchema = z
   .string()
   .min(1)
   .transform((key, ctx) => {
@@ -148,7 +147,7 @@ export const VisualQaProductionBlockerSchema = z
   })
   .strict()
 
-export const VisualQaCodeModuleReferenceSchema = z
+const VisualQaCodeModuleReferenceSchema = z
   .object({
     entity: z
       .string()
@@ -264,7 +263,7 @@ export const VisualQaEvidenceSchema = z
   })
   .strict()
 
-export const VisualQaReferenceComparisonEvidenceRefSchema = z
+const VisualQaReferenceComparisonEvidenceRefSchema = z
   .object(EngineArtifactLocatorSchema.shape)
   .strict()
   .describe("Exact Engine Artifact locator for a Browser Preview reference-comparison evidence envelope.")
@@ -315,50 +314,4 @@ export const VisualReviewSchema = z
   })
   .strict()
 
-export const VisualQaExecutionFailureToolSchema = z.discriminatedUnion("status", [
-  z
-    .object({
-      call_id: z.string().min(1),
-      tool: z.string().min(1),
-      tool_ref: z.string().min(1),
-      server_config_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      status: z.literal("completed_mcp_error"),
-      input: z.unknown(),
-      mcp_tool_result: z.object({ is_error: z.literal(true) }).strict(),
-    })
-    .strict(),
-  z
-    .object({
-      call_id: z.string().min(1),
-      tool: z.string().min(1),
-      tool_ref: z.string().min(1),
-      server_config_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      status: z.literal("thrown_error"),
-      input: z.unknown(),
-      failure: ToolFailureCause,
-    })
-    .strict(),
-])
-
-export const VisualQaExecutionFailureSchema = z
-  .object({
-    outcome: z.literal("execution_failed"),
-    summary: z.string().min(1),
-    failed_tool_calls: z.array(VisualQaExecutionFailureToolSchema).min(1),
-    production_blocker: z
-      .object({
-        id: z.literal("visual-qa-execution-failed"),
-        reason: z.string().min(1),
-        impact: z.string().min(1),
-        required_correction: z.string().min(1),
-      })
-      .strict(),
-    runtime_owner_id: z.string().min(1),
-    projection_hash: z.string().regex(/^[a-f0-9]{64}$/),
-    attempt_id: z.string().min(1).optional(),
-    failure_fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .strict()
-
 export type VisualReview = z.infer<typeof VisualReviewSchema>
-export type VisualQaExecutionFailure = z.infer<typeof VisualQaExecutionFailureSchema>

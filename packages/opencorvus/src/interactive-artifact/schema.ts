@@ -4,9 +4,9 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH } from "@opencorvus-ai/util/interactive-artifact-limits"
 import { CANDLESTICK_MAX_TIME } from "@opencorvus-ai/util/candlestick-series"
 
-export const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
-export const INTERACTIVE_ARTIFACT_MIN_HEIGHT = 180
-export const INTERACTIVE_ARTIFACT_MAX_HEIGHT = 720
+const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
+const INTERACTIVE_ARTIFACT_MIN_HEIGHT = 180
+const INTERACTIVE_ARTIFACT_MAX_HEIGHT = 720
 export const PRESENTATION_NOTES_MAX_CHARACTERS = 50_000
 
 const JsonScalar = z.union([z.string(), z.number().finite(), z.boolean(), z.null()])
@@ -38,7 +38,7 @@ const InteractiveArtifactCodeLanguage = z.enum([
   "typescript",
 ])
 
-export const InteractiveArtifactPresentationOptions = z
+const InteractiveArtifactPresentationOptions = z
   .object({
     height: z.number().int().min(INTERACTIVE_ARTIFACT_MIN_HEIGHT).max(INTERACTIVE_ARTIFACT_MAX_HEIGHT).optional(),
   })
@@ -50,7 +50,7 @@ const InteractiveArtifactBase = z.object({
   presentation: InteractiveArtifactPresentationOptions.optional(),
 })
 
-export const InteractiveArtifactDocument = InteractiveArtifactBase.extend({
+const InteractiveArtifactDocument = InteractiveArtifactBase.extend({
   renderer: z.literal("document@1"),
   markdown: z.string().min(1),
 }).strict()
@@ -84,7 +84,7 @@ function hasEmbeddedExternalData(value: unknown): boolean {
   return Object.values(record).some(hasEmbeddedExternalData)
 }
 
-export const InteractiveArtifactChart = InteractiveArtifactBase.extend({
+const InteractiveArtifactChart = InteractiveArtifactBase.extend({
   renderer: z.literal("chart@1"),
   spec: JsonObject.refine((spec) => !hasEmbeddedExternalData(spec), {
     message: "chart spec must not contain external data URLs",
@@ -92,14 +92,14 @@ export const InteractiveArtifactChart = InteractiveArtifactBase.extend({
   data: z.array(z.record(z.string(), JsonScalar)).min(1).max(20_000),
 }).strict()
 
-export const InteractiveArtifactDiagram = InteractiveArtifactBase.extend({
+const InteractiveArtifactDiagram = InteractiveArtifactBase.extend({
   renderer: z.literal("diagram@1"),
   source: z.string().min(1).max(INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH).refine((source) => source.trim().length > 0, {
     message: "diagram source must contain non-whitespace characters",
   }),
 }).strict()
 
-export const InteractiveArtifactCode = InteractiveArtifactBase.extend({
+const InteractiveArtifactCode = InteractiveArtifactBase.extend({
   renderer: z.literal("code@1"),
   language: InteractiveArtifactCodeLanguage,
   source: z.string().max(1_000_000),
@@ -107,7 +107,7 @@ export const InteractiveArtifactCode = InteractiveArtifactBase.extend({
   editable: z.boolean().default(false),
 }).strict()
 
-export const InteractiveArtifactDiff = InteractiveArtifactBase.extend({
+const InteractiveArtifactDiff = InteractiveArtifactBase.extend({
   renderer: z.literal("diff@1"),
   language: InteractiveArtifactCodeLanguage,
   original: z.string().max(1_000_000),
@@ -116,7 +116,7 @@ export const InteractiveArtifactDiff = InteractiveArtifactBase.extend({
   modifiedLabel: z.string().trim().min(1).max(120).optional(),
 }).strict()
 
-export const InteractiveArtifactCandlestickPoint = z
+const InteractiveArtifactCandlestickPoint = z
   .object({
     // UTC means Coordinated Universal Time; values use Unix seconds for Lightweight Charts.
     time: z.number().int().positive(),
@@ -137,14 +137,14 @@ export const InteractiveArtifactCandlestickPoint = z
     path: ["low"],
   })
 
-export const InteractiveArtifactCandlestick = InteractiveArtifactBase.extend({
+const InteractiveArtifactCandlestick = InteractiveArtifactBase.extend({
   renderer: z.literal("candlestick@1"),
   series: InteractiveArtifactCandlestickPoint.array().min(1).max(20_000).describe(
     `Intervals may arrive in any order, but each time must be distinct. Publication requires positive integer Unix-second timestamps no greater than ${CANDLESTICK_MAX_TIME}. The chart renders chronologically; copying and CSV export preserve source order.`,
   ),
 }).strict()
 
-export const InteractiveArtifactMedia = InteractiveArtifactBase.extend({
+const InteractiveArtifactMedia = InteractiveArtifactBase.extend({
   renderer: z.literal("media@1"),
   kind: z.enum(["image", "audio", "video"]),
   source: InteractiveArtifactAttachment,
@@ -188,7 +188,7 @@ const GeoJsonGeometry = z.discriminatedUnion("type", [
   z.object({ type: z.literal("MultiPolygon"), coordinates: GeoJsonPolygon.array() }).strict(),
 ])
 
-export const InteractiveArtifactMap = InteractiveArtifactBase.extend({
+const InteractiveArtifactMap = InteractiveArtifactBase.extend({
   renderer: z.literal("map@1"),
   geojson: z
     .object({
@@ -220,7 +220,7 @@ const NotebookOutput = z.discriminatedUnion("kind", [
     .strict(),
 ])
 
-export const InteractiveArtifactNotebook = InteractiveArtifactBase.extend({
+const InteractiveArtifactNotebook = InteractiveArtifactBase.extend({
   renderer: z.literal("notebook@1"),
   cells: z
     .array(
@@ -260,7 +260,7 @@ const PresentationSlide = z
     path: ["image", "mime"],
   })
 
-export const InteractiveArtifactPresentation = InteractiveArtifactBase.extend({
+const InteractiveArtifactPresentation = InteractiveArtifactBase.extend({
   renderer: z.literal("presentation@1"),
   aspectRatio: z.enum(["16:9", "4:3", "1:1"]).default("16:9"),
   slides: PresentationSlide.array()
@@ -341,7 +341,7 @@ const SpreadsheetSheet = z
     path: ["frozenRows"],
   })
 
-export const InteractiveArtifactSpreadsheet = InteractiveArtifactBase.extend({
+const InteractiveArtifactSpreadsheet = InteractiveArtifactBase.extend({
   renderer: z.literal("spreadsheet@1"),
   editable: z.boolean().default(false),
   sheets: SpreadsheetSheet.array()
@@ -387,7 +387,7 @@ const DashboardView = z
   })
   .strict()
 
-export const InteractiveArtifactDashboard = InteractiveArtifactBase.extend({
+const InteractiveArtifactDashboard = InteractiveArtifactBase.extend({
   renderer: z.literal("dashboard@1"),
   metrics: DashboardMetric.array().max(24).default([]),
   filters: DashboardFilter.array().max(12).default([]),
@@ -515,7 +515,7 @@ const NetworkEdge = z
   })
   .strict()
 
-export const InteractiveArtifactNetwork = InteractiveArtifactBase.extend({
+const InteractiveArtifactNetwork = InteractiveArtifactBase.extend({
   renderer: z.literal("network@1"),
   layout: z.enum(["breadthfirst", "circle", "concentric", "cose", "grid"]).default("cose"),
   nodes: NetworkNode.array().min(1).max(10_000),
@@ -565,7 +565,7 @@ function treeIsAcyclic(nodes: z.infer<typeof TreeNode>[]): boolean {
   return true
 }
 
-export const InteractiveArtifactTree = InteractiveArtifactBase.extend({
+const InteractiveArtifactTree = InteractiveArtifactBase.extend({
   renderer: z.literal("tree@1"),
   nodes: TreeNode.array().min(1).max(10_000),
   defaultExpandedDepth: z.number().int().min(0).max(20).default(1),
@@ -590,7 +590,7 @@ export const InteractiveArtifactTree = InteractiveArtifactBase.extend({
     path: ["nodes"],
   })
 
-export const InteractiveArtifactTerminal = InteractiveArtifactBase.extend({
+const InteractiveArtifactTerminal = InteractiveArtifactBase.extend({
   renderer: z.literal("terminal@1"),
   output: z.string().max(2_000_000),
   columns: z.number().int().min(20).max(500).default(100),
@@ -600,7 +600,7 @@ export const InteractiveArtifactTerminal = InteractiveArtifactBase.extend({
   exitCode: z.number().int().min(-255).max(255).optional(),
 }).strict()
 
-export const InteractiveArtifactModel3d = InteractiveArtifactBase.extend({
+const InteractiveArtifactModel3d = InteractiveArtifactBase.extend({
   renderer: z.literal("model-3d@1"),
   source: InteractiveArtifactAttachment,
   alt: z.string().trim().min(1).max(500),
@@ -711,7 +711,7 @@ const McpAppResourceMetadata = z
   })
   .strict()
 
-export const InteractiveArtifactMcpApp = InteractiveArtifactBase.extend({
+const InteractiveArtifactMcpApp = InteractiveArtifactBase.extend({
   renderer: z.literal("mcp-app@1"),
   // MCP means Model Context Protocol. This binding is produced only from one real MCP tool and its ui:// resource.
   server: z
