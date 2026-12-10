@@ -276,7 +276,8 @@ function normalizeOverlayReqPath(reqPath: string): string | null {
     return null
   }
   if (reqPath.includes("\0") || reqPath.includes("\\")) return null
-  const normalized = reqPath === "/" ? "/index.html" : reqPath
+  const collapsed = reqPath.replace(/\/+/g, "/")
+  const normalized = collapsed === "/" ? "/index.html" : collapsed
   if (normalized.split("/").includes("..")) return null
   return normalized
 }
@@ -284,7 +285,7 @@ function normalizeOverlayReqPath(reqPath: string): string | null {
 function normalizePublicPrefix(prefix: string | undefined): string {
   const firstPrefix = prefix?.split(",")[0]?.trim()
   if (!firstPrefix || firstPrefix === "/") return ""
-  if (/[<>"'\0]/.test(firstPrefix)) return ""
+  if (/[<>"'\\\x00-\x1f\x7f\s]/.test(firstPrefix)) return ""
   const withLeadingSlash = firstPrefix.startsWith("/") ? firstPrefix : `/${firstPrefix}`
   return withLeadingSlash.replace(/\/+/g, "/").replace(/\/$/, "")
 }
@@ -321,8 +322,13 @@ export namespace OverlayUI {
     // otherwise emit paths relative to the current `/ui/...` document
     // so `/opencorvus/ui/` works even when the proxy strips the prefix
     // without sending `X-Forwarded-Prefix`.
-    const rewriteHtmlAssets = (c: Context, html: string): string =>
-      html.replace(/(src|href)=(["'])(?:\.?\/)?(assets|i18n)\//g, `$1=$2${overlayPublicBase(c)}/$3/`)
+    const rewriteHtmlAssets = (c: Context, html: string): string => {
+      const base = overlayPublicBase(c)
+      return html.replace(
+        /(src|href)=(["'])(?:\.?\/)?(assets|i18n)\//g,
+        (_match, attr: string, quote: string, dir: string) => `${attr}=${quote}${base}/${dir}/`,
+      )
+    }
 
     const handle = async (c: Context) => {
       if (c.req.path.endsWith("/ui")) {

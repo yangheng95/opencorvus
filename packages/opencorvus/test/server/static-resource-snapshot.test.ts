@@ -144,3 +144,42 @@ test("a missing declared dependency returns the capture error contract", async (
   expect(() => freezeOverlayUiDirectory({ directory, manifestPath: ".manifest.json" }))
     .toThrow("Overlay UI manifest entry entry references missing chunk secondary")
 })
+
+test("duplicate slashes normalize static lookups and preserve 404 for missing assets", async () => {
+  const { directory, entries } = await resources()
+  const source = freezeOverlayUiDirectory({ directory })
+  const origin = listen(source)
+  const existing = await response(origin, "/assets/late.mjs")
+  const missing = await response(origin, "/assets/missing.bin")
+  expect({ status: existing.status, bytes: existing.bytes }).toEqual({ status: 200, bytes: entries[0][1] })
+  expect({ status: missing.status, bytes: missing.bytes }).toEqual({
+    status: 404,
+    bytes: new TextEncoder().encode("Not Found"),
+  })
+})
+
+test("X-Forwarded-Prefix rewrites asset links literally for dollar tokens and rejects backslash prefixes", async () => {
+  const { directory } = await resources()
+  await fs.writeFile(
+    path.join(directory, "index.html"),
+    '<link href="assets/late.mjs"><script src="i18n/en.json"></script>',
+  )
+  const origin = listen(freezeOverlayUiDirectory({ directory }))
+  const dollarRes = await fetch(new URL("/ui/", origin), {
+    headers: { "x-forwarded-prefix": "/app/$&/$1" },
+  })
+  const backslashRes = await fetch(new URL("/ui/", origin), {
+    headers: { "x-forwarded-prefix": "\\evil.com" },
+  })
+  expect({
+    dollarStatus: dollarRes.status,
+    dollarBody: await dollarRes.text(),
+    backslashStatus: backslashRes.status,
+    backslashBody: await backslashRes.text(),
+  }).toEqual({
+    dollarStatus: 200,
+    dollarBody: '<link href="/app/$&/$1/ui/assets/late.mjs"><script src="/app/$&/$1/ui/i18n/en.json"></script>',
+    backslashStatus: 200,
+    backslashBody: '<link href="./assets/late.mjs"><script src="./i18n/en.json"></script>',
+  })
+})

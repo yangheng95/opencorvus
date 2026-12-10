@@ -113,6 +113,38 @@ describe("Round 13: server/mdns publication lifecycle contract", () => {
       unpublishes: 2,
     })
   })
+
+  test("rejects out-of-range ports without disrupting an active publication and normalizes blank domain to default", () => {
+    const published: Array<{ host: string; port: number }> = []
+    let unpublishes = 0
+    const publisher = createMDNSPublisher(
+      () => ({
+        publish(options) {
+          published.push({ host: options.host, port: options.port })
+          return { on() {} }
+        },
+        unpublishAll() {
+          unpublishes += 1
+        },
+        destroy() {},
+      }),
+      silentLogger,
+    )
+
+    const initial = publisher.publish(7878, "   ")
+    const idempotent = publisher.publish(7878, undefined)
+    const invalidResults = [0, -1, 65536, Number.NaN, 1.5].map((port) => publisher.publish(port, "valid.local"))
+    const unpublished = publisher.unpublish()
+
+    expect({ initial, idempotent, invalidResults, unpublished, published, unpublishes }).toEqual({
+      initial: true,
+      idempotent: true,
+      invalidResults: [false, false, false, false, false],
+      unpublished: true,
+      published: [{ host: "opencorvus.local", port: 7878 }],
+      unpublishes: 1,
+    })
+  })
 })
 
 describe("Round 13: util/await-with-timeout bounded timeout contract", () => {

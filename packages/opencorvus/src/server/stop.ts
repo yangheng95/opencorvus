@@ -40,12 +40,23 @@ export async function settleRuntimeAndQuiesceListener<T extends RuntimeHandoff>(
   return runtime.value
 }
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 export async function stopServerWithTimeout(input: {
   stop: () => void | Promise<void>
   timeoutMilliseconds: number
   onStopError: (error: unknown) => void
   onTimeout: (error: Error) => void
 }): Promise<void> {
+  if (
+    !Number.isFinite(input.timeoutMilliseconds) ||
+    input.timeoutMilliseconds <= 0 ||
+    input.timeoutMilliseconds > MAX_TIMER_DELAY_MS
+  ) {
+    throw new RangeError(
+      `stopServerWithTimeout requires timeoutMilliseconds to be a finite number in (0, ${MAX_TIMER_DELAY_MS}], got ${input.timeoutMilliseconds}`,
+    )
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = Promise.resolve().then(input.stop).then(
     () => ({ status: "fulfilled" as const }),

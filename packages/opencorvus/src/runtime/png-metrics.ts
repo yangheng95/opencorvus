@@ -14,5 +14,5 @@ export function pngLuminanceVariance(png: PNG): number {
   }
   if (samples === 0) return 0
   const mean = sum / samples
-  return sumSq / samples - mean * mean
+  return Math.max(0, sumSq / samples - mean * mean)
 }

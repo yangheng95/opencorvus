@@ -74,7 +74,11 @@ export function createMDNSPublisher(
   }
 
   function publish(port: number, domain?: string) {
-    const host = domain ?? DEFAULT_MDNS_DOMAIN
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      logger.error("mDNS publish skipped: invalid port", { port })
+      return false
+    }
+    const host = domain?.trim() || DEFAULT_MDNS_DOMAIN
     if (publication?.port === port && publication.host === host && publication.healthy) return true
     if (publication && !unpublish()) return false
 

@@ -145,4 +145,27 @@ describe("runtime cancellation and listener quiescence", () => {
     expect(result.errors.map((error: Error) => error.message)).toEqual(["Server stop timed out after 10ms", callbackFailure.message])
     expect(phases).toEqual(["stop:joined"])
   })
+
+  test("rejects non-positive, non-finite, or overflowing stop timeouts with RangeError before calling stop", async () => {
+    let invocations = 0
+    const results: string[] = []
+    for (const timeoutMilliseconds of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      const outcome = await Lifecycle.stopServerWithTimeout({
+        stop() {
+          invocations += 1
+        },
+        timeoutMilliseconds,
+        onStopError() {},
+        onTimeout() {},
+      }).then(
+        () => "resolved",
+        (error) => (error instanceof RangeError ? "RangeError" : String(error)),
+      )
+      results.push(outcome)
+    }
+    expect({ invocations, results }).toEqual({
+      invocations: 0,
+      results: ["RangeError", "RangeError", "RangeError", "RangeError", "RangeError"],
+    })
+  })
 })

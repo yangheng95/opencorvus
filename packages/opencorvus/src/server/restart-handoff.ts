@@ -13,11 +13,11 @@ const TIMEOUT_MS = 15_000
 const POLL_MS = 25
 const Owner = z.object({ occurrenceID: z.string().min(1), pid: z.number().int().positive(), processInstanceID: z.string().min(1) }).strict()
 const Handoff = z.object({ protocol: z.literal(1), requestID: z.string().min(1), root: z.string(), owner: Owner,
-  hostname: z.string().min(1), port: z.number().int().positive() }).strict()
+  hostname: z.string().min(1), port: z.number().int().min(1).max(65535) }).strict()
 export type RestartHandoff = z.infer<typeof Handoff>
 const Base = z.object({ protocol: z.literal(1), request_id: z.string(), successor: Owner })
 const Waiting = Base.extend({ predecessor: Owner }).strict()
-const Bind = Base.extend({ hostname: z.string(), port: z.number().int() }).strict()
+const Bind = Base.extend({ hostname: z.string(), port: z.number().int().min(1).max(65535) }).strict()
 const Ready = Base.extend({ url: z.string() }).strict()
 const Failed = Base.extend({ error: z.string() }).strict()
 const SUPERVISOR_OWNED_RESTART_ENV = ["OPENCORVUS_PROCESS_OCCURRENCE_ID", "OPENCORVUS_PROCESS_OCCURRENCE_PATH",
@@ -31,16 +31,25 @@ export function restartReplacementEnvironment(base: Record<string, string>, over
 const sameOwner = (left: z.infer<typeof Owner>, right: z.infer<typeof Owner>) =>
   left.pid === right.pid && left.processInstanceID === right.processInstanceID && left.occurrenceID === right.occurrenceID
 
+function samePath(left: string, right: string): boolean {
+  const resolvedLeft = path.resolve(left)
+  const resolvedRight = path.resolve(right)
+  return process.platform === "win32"
+    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
+    : resolvedLeft === resolvedRight
+}
+
 export function childRestartHandoff(): RestartHandoff | undefined {
   const raw = Env.snapshot()[RESTART_HANDOFF_ENV]
   if (!raw) return
   const handoff = Handoff.parse(JSON.parse(raw))
-  if (!path.isAbsolute(handoff.root) || path.dirname(handoff.root) !== path.resolve(Global.Path.temporary)
-    || !path.basename(handoff.root).startsWith("supervisor-")) throw new Error("Restart handoff root is outside its runtime")
-  return handoff
+  const resolvedRoot = path.resolve(handoff.root)
+  if (!path.isAbsolute(handoff.root) || !samePath(path.dirname(resolvedRoot), Global.Path.temporary)
+    || !path.basename(resolvedRoot).startsWith("supervisor-")) throw new Error("Restart handoff root is outside its runtime")
+  return { ...handoff, root: resolvedRoot }
 }
 async function publish(handoff: RestartHandoff, name: string, value: unknown) {
-  if (path.dirname(await fs.realpath(handoff.root)) !== await fs.realpath(Global.Path.temporary)) throw new Error("Restart handoff physical root escaped its runtime")
+  if (!samePath(path.dirname(await fs.realpath(handoff.root)), await fs.realpath(Global.Path.temporary))) throw new Error("Restart handoff physical root escaped its runtime")
   const target = path.join(handoff.root, name)
   const text = JSON.stringify(value)
   await Filesystem.writeDurableAtomicIfAbsent(target, text)

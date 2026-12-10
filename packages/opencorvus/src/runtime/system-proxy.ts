@@ -29,11 +29,24 @@ export namespace SystemProxy {
     return value.includes("://") ? value : `${scheme}://${value}`
   }
 
+  function parsePort(raw: string | undefined): number | undefined {
+    const value = raw?.trim()
+    if (!value || !/^\d+$/.test(value)) return undefined
+    const port = Number(value)
+    return Number.isSafeInteger(port) && port >= 1 && port <= 65535 ? port : undefined
+  }
+
+  function bracketBareIpv6(host: string): string {
+    return !host.includes("://") && host.includes(":") && !host.startsWith("[") && !host.endsWith("]")
+      ? `[${host}]`
+      : host
+  }
+
   function hostPort(host: string | undefined, port: string | undefined, scheme = "http") {
     const normalizedHost = host?.trim()
-    const normalizedPort = port?.trim()
-    if (!normalizedHost || !normalizedPort || !/^\d+$/.test(normalizedPort)) return undefined
-    return proxyUrl(`${normalizedHost}:${normalizedPort}`, scheme)
+    const parsedPort = parsePort(port)
+    if (!normalizedHost || parsedPort === undefined) return undefined
+    return proxyUrl(`${bracketBareIpv6(normalizedHost)}:${parsedPort}`, scheme)
   }
 
   function expandLocalBypass(values: readonly string[]) {
@@ -90,7 +103,7 @@ export namespace SystemProxy {
       return match?.[1]?.trim() ?? ""
     }
     const enabledRaw = grab("ProxyEnable", "REG_DWORD")
-    const enabled = enabledRaw ? Number.parseInt(enabledRaw, 16) !== 0 : false
+    const enabled = /^(?:0x)?[0-9a-f]+$/i.test(enabledRaw) && Number.parseInt(enabledRaw, 16) !== 0
     const proxyServer = grab("ProxyServer", "REG_SZ")
     const pacUrl = grab("AutoConfigURL", "REG_SZ") || undefined
     if (!enabled || !proxyServer) return pacUrl ? { source: "windows", pacUrl } : undefined
@@ -113,6 +126,7 @@ export namespace SystemProxy {
       https = http
     }
 
+    if (!http && !https && !all) return pacUrl ? { source: "windows", pacUrl } : undefined
     return {
       source: "windows",
       http,
@@ -193,11 +207,14 @@ export namespace SystemProxy {
       hostPort(gvariantString(values.get(`${protocol}.host`)), values.get(`${protocol}.port`), scheme)
     const http = endpoint("http")
     const sameProxy = values.get("root.use-same-proxy")?.trim() === "true"
+    const https = sameProxy ? http : (endpoint("https") ?? http)
+    const all = endpoint("socks", "socks5")
+    if (!http && !https && !all) return undefined
     return {
       source: "gnome",
       http,
-      https: sameProxy ? http : (endpoint("https") ?? http),
-      all: endpoint("socks", "socks5"),
+      https,
+      all,
       noProxy: expandLocalBypass(gvariantList(values.get("root.ignore-hosts"))),
     }
   }
@@ -206,7 +223,12 @@ export namespace SystemProxy {
     const value = raw?.trim()
     if (!value) return undefined
     const separatedPort = /^(.*\S)\s+(\d+)$/.exec(value)
-    return proxyUrl(separatedPort ? `${separatedPort[1]}:${separatedPort[2]}` : value, scheme)
+    if (separatedPort) {
+      const parsedPort = parsePort(separatedPort[2])
+      if (parsedPort === undefined) return undefined
+      return proxyUrl(`${bracketBareIpv6(separatedPort[1]!)}:${parsedPort}`, scheme)
+    }
+    return proxyUrl(value, scheme)
   }
 
   export function parseKdeSettings(values: Readonly<Record<string, string>>): Projection | undefined {
@@ -214,11 +236,14 @@ export namespace SystemProxy {
     const pacUrl = proxyType === 2 ? values.ProxyConfigScript?.trim() || undefined : undefined
     if (proxyType !== 1) return pacUrl ? { source: "kde", pacUrl } : undefined
     const http = normalizeKdeProxy(values.httpProxy)
+    const https = normalizeKdeProxy(values.httpsProxy) ?? http
+    const all = normalizeKdeProxy(values.socksProxy, "socks5")
+    if (!http && !https && !all) return undefined
     return {
       source: "kde",
       http,
-      https: normalizeKdeProxy(values.httpsProxy) ?? http,
-      all: normalizeKdeProxy(values.socksProxy, "socks5"),
+      https,
+      all,
       noProxy: expandLocalBypass((values.NoProxyFor ?? "").split(/[;,]/)),
     }
   }
