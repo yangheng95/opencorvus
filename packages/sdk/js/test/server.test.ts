@@ -21,15 +21,38 @@ function isPidAlive(pid: number) {
   }
 }
 
+async function waitForFileText(file: string, timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(file)) {
+      const raw = readFileSync(file, "utf8")
+      if (raw.length > 0) return raw
+    }
+    await delay(10)
+  }
+  throw new Error(`Timed out waiting for file: ${file}`)
+}
+
 async function waitForPidFile(file: string, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (existsSync(file)) {
-      return Number(readFileSync(file, "utf8"))
+      const raw = readFileSync(file, "utf8").trim()
+      const pid = Number(raw)
+      if (raw && Number.isSafeInteger(pid) && pid > 0) return pid
     }
     await delay(10)
   }
   throw new Error(`Timed out waiting for pid file: ${file}`)
+}
+
+async function expectRejection(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+  throw new Error("Expected promise to reject")
 }
 
 async function waitForPidExit(pid: number, timeoutMs: number) {
@@ -99,8 +122,9 @@ describe("createOpenCorvusServer", () => {
       void startup.catch(() => undefined)
       pid = await waitForPidFile(pidFile, 2_000)
 
-      await expect(startup).rejects.toThrow("Timeout waiting for server to start after 1000ms")
-      await expect(startup).rejects.toThrow("Server output: startup-stage=waiting-for-runtime")
+      const failure = await expectRejection(startup)
+      expect(failure.message).toContain("Timeout waiting for server to start after 1000ms")
+      expect(failure.message).toContain("Server output: startup-stage=waiting-for-runtime")
       expect(await waitForPidExit(pid, 2_000)).toBe(true)
     } finally {
       await killIfAlive(pid)
@@ -144,7 +168,8 @@ describe("createOpenCorvusServer", () => {
       const startup = createOpenCorvusServer({ timeout: 2_000, port: 0 })
       void startup.catch(() => undefined)
       pid = await waitForPidFile(pidFile, 2_000)
-      await expect(startup).rejects.toThrow("does not match spawned process")
+      const failure = await expectRejection(startup)
+      expect(failure.message).toContain("does not match spawned process")
       expect(await waitForPidExit(pid, 2_000)).toBe(true)
     } finally {
       await killIfAlive(pid)
@@ -192,7 +217,8 @@ describe("createOpenCorvusServer", () => {
       void startup.catch(() => undefined)
       rootPid = await waitForPidFile(rootPidFile, 2_000)
       childPid = await waitForPidFile(childPidFile, 2_000)
-      await expect(startup).rejects.toThrow("Timeout waiting for server to start after 1000ms")
+      const failure = await expectRejection(startup)
+      expect(failure.message).toContain("Timeout waiting for server to start after 1000ms")
       expect(await waitForPidExit(rootPid, 4_000)).toBe(true)
       expect(await waitForPidExit(childPid, 4_000)).toBe(true)
     } finally {
@@ -239,7 +265,8 @@ describe("createOpenCorvusServer", () => {
       void startup.catch(() => undefined)
       childPid = await waitForPidFile(childPidFile, 2_000)
 
-      await expect(startup).rejects.toThrow("Server exited with code 7")
+      const failure = await expectRejection(startup)
+      expect(failure.message).toContain("Server exited with code 7")
       expect(await waitForPidExit(childPid, 4_000)).toBe(true)
     } finally {
       await killIfAlive(childPid)
@@ -337,7 +364,7 @@ describe("createOpenCorvusServer", () => {
     try {
       server = await createOpenCorvusServer({ timeout: 1_000, port: 0, signal: controller.signal })
       controller.abort()
-      await waitForPidFile(lifecycleFile, 2_000)
+      await waitForFileText(lifecycleFile, 2_000)
       expect(readFileSync(lifecycleFile, "utf8")).toBe("alive-after-startup-controls-released")
       await server.close()
       server = undefined
@@ -362,6 +389,54 @@ describe("createOpenCorvusServer", () => {
       text: "甲乙终点",
       truncated: true,
       retainedBytes: 12,
+    })
+  })
+
+  test("preserves non-truncated flag on exact-limit append and trims mid-character multi-byte UTF-8 boundaries cleanly", () => {
+    const exact = new BoundedDiagnosticTail(4)
+    exact.append("abcd")
+    expect(exact.snapshot()).toEqual({
+      text: "abcd",
+      truncated: false,
+      retainedBytes: 4,
+    })
+    exact.append("e")
+    expect(exact.snapshot()).toEqual({
+      text: "bcde",
+      truncated: true,
+      retainedBytes: 4,
+    })
+
+    const midThreeByte = new BoundedDiagnosticTail(4)
+    midThreeByte.append("a中cd")
+    expect(midThreeByte.snapshot()).toEqual({
+      text: "cd",
+      truncated: true,
+      retainedBytes: 2,
+    })
+
+    const midFourByte = new BoundedDiagnosticTail(3)
+    midFourByte.append("x😀y")
+    expect(midFourByte.snapshot()).toEqual({
+      text: "y",
+      truncated: true,
+      retainedBytes: 1,
+    })
+
+    const exactFourByte = new BoundedDiagnosticTail(4)
+    exactFourByte.append("x😀")
+    expect(exactFourByte.snapshot()).toEqual({
+      text: "😀",
+      truncated: true,
+      retainedBytes: 4,
+    })
+
+    const invalidExpanded = new BoundedDiagnosticTail(2)
+    invalidExpanded.append(Buffer.from([0xff, 0x61]))
+    expect(invalidExpanded.snapshot()).toEqual({
+      text: "a",
+      truncated: false,
+      retainedBytes: 1,
     })
   })
 
@@ -406,7 +481,7 @@ describe("createOpenCorvusServer", () => {
       server = await createOpenCorvusServer({ timeout: 2_000, port: 0 })
       // The receipt is the readiness fact; console output decides nothing.
       expect(server.url).toBe("http://127.0.0.1:43210")
-      await waitForPidFile(completionFile, 4_000)
+      await waitForFileText(completionFile, 4_000)
       expect(readFileSync(completionFile, "utf8")).toBe("drained")
       await server.close()
       server = undefined

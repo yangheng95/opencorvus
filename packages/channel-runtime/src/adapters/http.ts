@@ -27,17 +27,36 @@ export function base(raw: string) {
   return raw.endsWith("/") ? raw.slice(0, -1) : raw
 }
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve()
+  if (signal?.aborted || !Number.isFinite(ms) || ms <= 0) return Promise.resolve()
+  const deadline = Date.now() + ms
   return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let settled = false
     const done = () => {
-      clearTimeout(timer)
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
       signal?.removeEventListener("abort", done)
       resolve()
     }
-    const timer = setTimeout(done, ms)
-    timer.unref?.()
+    const arm = () => {
+      if (settled || signal?.aborted) {
+        done()
+        return
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        done()
+        return
+      }
+      timer = setTimeout(arm, Math.min(remaining, MAX_TIMER_DELAY_MS))
+      timer.unref?.()
+    }
     signal?.addEventListener("abort", done, { once: true })
+    arm()
   })
 }
 
@@ -52,11 +71,13 @@ export function createSingleFlightTokenCache(
   return async () => {
     if (cached && expires > Date.now()) return cached
     if (pending) return pending
-    const request = fetcher()
+    const request = Promise.resolve()
+      .then(() => fetcher())
       .then(({ token, ttlSeconds }) => {
         const ttl = typeof ttlSeconds === "number" && Number.isFinite(ttlSeconds) ? ttlSeconds : defaultTtlSeconds
+        const safeTtlSeconds = ttl <= 0 ? 0 : ttl > 60 ? ttl - 60 : ttl / 2
         cached = token
-        expires = Date.now() + Math.max(60, ttl - 60) * 1000
+        expires = safeTtlSeconds > 0 ? Date.now() + safeTtlSeconds * 1000 : 0
         return token
       })
       .finally(() => {

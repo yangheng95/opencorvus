@@ -35,7 +35,8 @@ type Cached<T> = {
 function bearer(req: Request) {
   const raw = req.headers.get("authorization")
   const match = raw?.match(/^Bearer\s+(.+)$/i)
-  return match?.[1]
+  const token = match?.[1]?.trim()
+  return token || undefined
 }
 
 export class MSTeamsActivityAuth {
@@ -44,6 +45,7 @@ export class MSTeamsActivityAuth {
   private now: () => number
   private metadataURL: string
   private metadata?: Cached<Metadata>
+  private metadataGeneration = 0
   private pendingMetadata?: Promise<Metadata>
   private keys?: Cached<Key[]>
   private pendingKeys?: Promise<Key[]>
@@ -106,7 +108,9 @@ export class MSTeamsActivityAuth {
       const value = (await res.json()) as Metadata
       if (!value.jwks_uri || !value.issuer) throw new Error("MS Teams OpenID metadata is invalid")
       this.metadata = { value, expires: this.now() + CACHE_TTL_MS }
+      this.metadataGeneration += 1
       this.keys = undefined
+      this.pendingKeys = undefined
       return value
     })().finally(() => {
       if (this.pendingMetadata === request) this.pendingMetadata = undefined
@@ -120,6 +124,7 @@ export class MSTeamsActivityAuth {
     if (this.pendingKeys) return this.pendingKeys
     if (!metadata.jwks_uri) throw new Error("MS Teams JWKS URI is missing")
     const jwksUri = metadata.jwks_uri
+    const generation = this.metadataGeneration
     const request = (async () => {
       const res = await this.fetchFn(jwksUri, { signal: AbortSignal.timeout(30_000) })
       if (!res.ok) {
@@ -128,7 +133,9 @@ export class MSTeamsActivityAuth {
       }
       const body = (await res.json()) as { keys?: Key[] }
       if (!body.keys || body.keys.length === 0) throw new Error("MS Teams JWKS is empty")
-      this.keys = { value: body.keys, expires: this.now() + CACHE_TTL_MS }
+      if (generation === this.metadataGeneration) {
+        this.keys = { value: body.keys, expires: this.now() + CACHE_TTL_MS }
+      }
       return body.keys
     })().finally(() => {
       if (this.pendingKeys === request) this.pendingKeys = undefined

@@ -852,6 +852,7 @@ export class ChannelRuntime {
       }
 
       const sharedFile = await this.prepareSharedSessionFile()
+      let compromised: unknown
       const release = await lockfile.lock(sharedFile, {
         realpath: false,
         stale: 30_000,
@@ -861,6 +862,9 @@ export class ChannelRuntime {
           factor: 1,
           minTimeout: 10,
           maxTimeout: 25,
+        },
+        onCompromised(error) {
+          compromised ??= error
         },
       })
       try {
@@ -882,12 +886,20 @@ export class ChannelRuntime {
           return undefined
         }
 
+        if (compromised) {
+          throw new Error(`Shared session lock was compromised: ${sharedFile}`, { cause: compromised })
+        }
         await this.writeSharedSessionFile(sharedFile, createResult.data.id)
+        if (compromised) {
+          throw new Error(`Shared session lock was compromised: ${sharedFile}`, { cause: compromised })
+        }
         this.sharedSessionId = createResult.data.id
         console.log(`[ChannelRuntime] Created shared session ${createResult.data.id}`)
         return createResult.data.id
       } finally {
-        await release()
+        await release().catch((error) => {
+          if (!compromised) throw error
+        })
       }
     } catch (error) {
       console.error("[ChannelRuntime] shared session claim failed:", error)

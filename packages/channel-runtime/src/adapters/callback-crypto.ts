@@ -70,11 +70,14 @@ export function decryptCallbackEnvelope(input: EnvelopeInput) {
   const messageEnd = messageStart + length
   if (messageEnd > decrypted.length) throw new Error("callback envelope length is invalid")
   const receiveId = decrypted.subarray(messageEnd).toString()
-  if (receiveId !== input.receiveId) throw new Error("callback receive id mismatch")
+  if (!safeEqual(receiveId, input.receiveId)) throw new Error("callback receive id mismatch")
   return decrypted.subarray(messageStart, messageEnd).toString()
 }
 
 export function encryptCallbackEnvelope(input: EncryptInput) {
+  if (input.random && input.random.length !== 16) {
+    throw new Error("callback random prefix must be 16 bytes")
+  }
   const key = aesKey(input.encodingAesKey)
   const message = Buffer.from(input.message)
   const length = Buffer.alloc(4)
@@ -88,7 +91,8 @@ export function encryptCallbackEnvelope(input: EncryptInput) {
 }
 
 export function encryptedXml(xml: string) {
-  const cdata = xml.match(/<Encrypt><!\[CDATA\[(.*?)\]\]><\/Encrypt>/)?.[1]
+  const cdata = xml.match(/<Encrypt>\s*<!\[CDATA\[(.*?)\]\]>\s*<\/Encrypt>/s)?.[1]?.trim()
   if (cdata) return cdata
-  return xml.match(/<Encrypt>(.*?)<\/Encrypt>/)?.[1]
+  const plain = xml.match(/<Encrypt>(.*?)<\/Encrypt>/s)?.[1]?.trim()
+  return plain || undefined
 }
