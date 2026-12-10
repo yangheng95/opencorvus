@@ -82,7 +82,7 @@ function buildSdkAccessorResolver(specs: Awaited<ReturnType<typeof Server.openap
   }
 }
 
-export function stableOpenApiJsonValue(value: unknown): unknown {
+function stableOpenApiJsonValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableOpenApiJsonValue)
   if (!value || typeof value !== "object") return value
   const sorted: Record<string, unknown> = {}

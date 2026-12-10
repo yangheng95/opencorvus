@@ -7,7 +7,7 @@ function positiveInteger(key: string) {
   const value = process.env[key]
   if (!value) return undefined
   const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
 export namespace Flag {

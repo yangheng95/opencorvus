@@ -22,7 +22,7 @@ const FrontendDesignPartialFactsSchema = z
   })
   .strict()
 
-export const FrontendDesignArtifactSchema = z.discriminatedUnion("status", [
+const FrontendDesignArtifactSchema = z.discriminatedUnion("status", [
   z
     .object({
       status: z.literal("partial"),
@@ -66,7 +66,7 @@ export const FrontendDesignArtifactSchema = z.discriminatedUnion("status", [
 })
 
 export type FrontendDesignArtifact = z.infer<typeof FrontendDesignArtifactSchema>
-export type FrontendDesignArtifactRecord = {
+type FrontendDesignArtifactRecord = {
   id: string
   payload: FrontendDesignArtifact
   timeCreated: number

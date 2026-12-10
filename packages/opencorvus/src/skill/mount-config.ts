@@ -17,6 +17,3 @@ const NullableAgentOverridesSchema = z.record(
 )
 
 export const SkillMountOverlaySchema = z.record(ExpertSquadIDSchema, z.union([NullableAgentOverridesSchema, z.null()]))
-
-export type SkillMountProjectConfig = z.infer<typeof SkillMountProjectConfigSchema>
-export type SkillMountOverlay = z.infer<typeof SkillMountOverlaySchema>

@@ -26,7 +26,7 @@ import { EvaluateError } from "./errors"
 
 // ─── Boundary schemas ────────────────────────────────────────────────────
 
-export const EvaluateInputSchema = z.object({
+const EvaluateInputSchema = z.object({
   /** Design reference — data URL or file path. */
   originalImage: z.string(),
   /** Rendered screenshot — data URL or file path. */
@@ -34,7 +34,7 @@ export const EvaluateInputSchema = z.object({
 })
 export type EvaluateInput = z.infer<typeof EvaluateInputSchema>
 
-export const EvaluationReportSchema = z.object({
+const EvaluationReportSchema = z.object({
   overallScore: z.number(),
   ssimScore: z.number(),
   pixelDiffPercent: z.number(),

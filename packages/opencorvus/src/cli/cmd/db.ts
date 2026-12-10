@@ -85,7 +85,7 @@ const PathCommand = cmd({
 })
 
 /** Strict DB and project scratch reset after all in-memory instances are disposed. */
-export const ResetCommand = cmd({
+const ResetCommand = cmd({
   command: "reset",
   describe:
     "wipe the global opencorvus SQLite DB and project scratch (worktrees, ownership markers, snapshots). DESTRUCTIVE — there is no undo.",

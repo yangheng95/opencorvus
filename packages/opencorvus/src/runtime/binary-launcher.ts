@@ -1,6 +1,6 @@
 import path from "path"
 
-export function prepareCompiledBinaryRuntime() {
+function prepareCompiledBinaryRuntime() {
   const binDir = path.dirname(process.execPath)
   const originalCwd = process.cwd()
 

@@ -110,8 +110,12 @@ async function renameWindows(source: string, target: string, writeThrough: boole
   }
 }
 
-async function replaceWindows(source: string, target: string, writeThrough: boolean): Promise<void> {
+function assertNoNul(source: string, target: string): void {
   if (source.includes("\0") || target.includes("\0")) throw nativeError("Invalid rename path", "EINVAL")
+}
+
+async function replaceWindows(source: string, target: string, writeThrough: boolean): Promise<void> {
+  assertNoNul(source, target)
   const { dlopen } = await import("bun:ffi")
   const library = dlopen("kernel32.dll", {
     CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" },
@@ -160,6 +164,7 @@ async function replaceWindows(source: string, target: string, writeThrough: bool
 
 /** Atomically replace a file while preserving existing readers of the old file. */
 export async function renameReplace(source: string, target: string): Promise<void> {
+  assertNoNul(source, target)
   if (process.platform === "win32") return replaceWindows(source, target, false)
   const { rename } = await import("node:fs/promises")
   await rename(source, target)
@@ -171,6 +176,7 @@ export async function renameReplace(source: string, target: string): Promise<voi
  * permitted here: callers depend on a single atomic namespace operation.
  */
 export async function renameNoReplace(source: string, target: string): Promise<void> {
+  assertNoNul(source, target)
   if (process.platform === "darwin") return renameDarwin(source, target)
   if (process.platform === "linux") return renameLinux(source, target)
   if (process.platform === "win32") return renameWindows(source, target, false)
@@ -183,6 +189,7 @@ export async function renameNoReplace(source: string, target: string): Promise<v
  * directories after the atomic rename.
  */
 export async function renameNoReplaceWriteThrough(source: string, target: string): Promise<void> {
+  assertNoNul(source, target)
   if (process.platform === "darwin") return renameDarwin(source, target)
   if (process.platform === "linux") return renameLinux(source, target)
   if (process.platform === "win32") return renameWindows(source, target, true)
@@ -192,6 +199,7 @@ export async function renameNoReplaceWriteThrough(source: string, target: string
 /** Atomically replace one same-volume target. Windows requests write-through;
  * POSIX callers fsync the affected directories after this namespace change. */
 export async function renameReplaceWriteThrough(source: string, target: string): Promise<void> {
+  assertNoNul(source, target)
   if (process.platform === "win32") return replaceWindows(source, target, true)
   if (process.platform === "darwin" || process.platform === "linux") {
     const { rename } = await import("node:fs/promises")

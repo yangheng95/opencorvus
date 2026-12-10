@@ -1,6 +1,6 @@
-export type DeliverySliceReviewJudgment = "accepted" | "rejected" | "inconclusive"
+type DeliverySliceReviewJudgment = "accepted" | "rejected" | "inconclusive"
 
-export interface DeliverySliceReviewAssociation {
+interface DeliverySliceReviewAssociation {
   /** ID means identifier. */
   artifactID: string
   /** ID means identifier. */

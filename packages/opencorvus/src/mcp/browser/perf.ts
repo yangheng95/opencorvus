@@ -4,7 +4,7 @@ type Page = any
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
-export type PerfIssue = {
+type PerfIssue = {
   kind: "net_fail" | "slow" | "long_task" | "lcp" | "cls" | "inp" | "ttfb" | "redirect"
   msg: string
   nearStep?: string
@@ -20,7 +20,7 @@ export type PerfResult = {
   issues: PerfIssue[]
 }
 
-export type PerfNetItem = {
+type PerfNetItem = {
   url: string
   type: string
   ttfb: number

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-export type IntegrityManifestSource = {
+type IntegrityManifestSource = {
   id?: string
   fingerprint?: string
   title?: string
@@ -18,12 +18,6 @@ export type IntegrityManifestSource = {
 
 export type IntegrityFingerprintSource = IntegrityManifestSource & {
   canonicalSymptom: string
-}
-
-export type IntegrityPriorManifestRef = {
-  id: string
-  fingerprint: string
-  reviewNumber?: number
 }
 
 const INTEGRITY_FINDING_FINGERPRINT_PATTERN = /^if_[a-f0-9]{16}$/

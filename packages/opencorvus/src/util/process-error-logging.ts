@@ -9,14 +9,27 @@ function rethrowAfterProcessError(event: "unhandledRejection" | "uncaughtExcepti
   throw reason
 }
 
+let installed = false
+
+function logFatalSafely(message: string, reason: unknown) {
+  try {
+    Log.Default.error(message, errorPayload(reason))
+  } catch {
+    // Logging must never mask the original fatal error before rethrow.
+  }
+}
+
 export function installProcessErrorLogging() {
+  if (installed) return
+  installed = true
+
   process.on("unhandledRejection", (reason) => {
-    Log.Default.error("unhandled rejection", errorPayload(reason))
+    logFatalSafely("unhandled rejection", reason)
     rethrowAfterProcessError("unhandledRejection", reason)
   })
 
   process.on("uncaughtException", (error) => {
-    Log.Default.error("uncaught exception", errorPayload(error))
+    logFatalSafely("uncaught exception", error)
     rethrowAfterProcessError("uncaughtException", error)
   })
 }

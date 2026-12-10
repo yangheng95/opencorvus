@@ -1,13 +1,13 @@
 import type { Tool } from "./tool"
 import type { Message } from "@/session/message"
 
-export type RecoveredControlPlaneToolResult = {
+type RecoveredControlPlaneToolResult = {
   title: string
   output: string
   metadata: Record<string, unknown>
 }
 
-export type ControlPlaneToolRecovery = (input: {
+type ControlPlaneToolRecovery = (input: {
   sessionID: string
   messageID: string
   agent: string

@@ -21,13 +21,13 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** Architect graph artifacts are persisted as task-scoped engine artifacts. */
-export type ArchitectDecisionKey = "architect_contract_graph"
+type ArchitectDecisionKey = "architect_contract_graph"
 
 // ---------------------------------------------------------------------------
 // ArchitectContract — one cross-goal consensus entry
 // ---------------------------------------------------------------------------
 
-export interface ArchitectContract {
+interface ArchitectContract {
   category: ArchitectDecisionKey
   title: string
   contractGraph: ArchitectContractGraph

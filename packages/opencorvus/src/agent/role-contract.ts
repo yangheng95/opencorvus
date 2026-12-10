@@ -14,8 +14,8 @@ const FIXED_AGENT_ROLE_IDS = Object.freeze([
 ] as const)
 
 export type AgentRoleID = (typeof FIXED_AGENT_ROLE_IDS)[number]
-export type AgentArchetype = "host" | "worker"
-export type AgentControlSurface = "host" | "primary" | "helper"
+type AgentArchetype = "host" | "worker"
+type AgentControlSurface = "host" | "primary" | "helper"
 
 export interface AgentRoleContract {
   readonly id: AgentRoleID

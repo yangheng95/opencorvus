@@ -8,7 +8,7 @@
 import { renderPromptSections } from "@/agent/prompt-projection"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 
-export interface GoalWorkloadGoalInput {
+interface GoalWorkloadGoalInput {
   id: string
   title: string
   objective: string
@@ -18,7 +18,7 @@ export interface GoalWorkloadGoalInput {
   kind: string
 }
 
-export interface ReferenceCoverageInput {
+interface ReferenceCoverageInput {
   id: string
   surface: string
   visual_spec_ids: string[]

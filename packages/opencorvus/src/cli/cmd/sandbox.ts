@@ -4,7 +4,7 @@ import path from "node:path"
 import { cmd } from "./cmd"
 import { Sandbox, type SandboxMode } from "../../sandbox"
 
-export const SandboxCheckCommand = cmd({
+const SandboxCheckCommand = cmd({
   command: "check",
   describe: "inspect local OS sandbox backend and preview generated isolation policy",
   builder: (yargs: Argv) =>

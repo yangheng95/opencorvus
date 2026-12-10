@@ -22,7 +22,7 @@ import {
 
 export const MissionBoardLane = z.enum(["backlog", "running", "attention", "review", "completed"])
 
-export const MissionBoardProjection = z.object({
+const MissionBoardProjection = z.object({
   lane: MissionBoardLane,
   pendingInteractions: z.number().int().nonnegative(),
   outcome: MissionOutcomeFact.optional(),
@@ -41,7 +41,7 @@ export type MissionBoardProjectionValue = z.infer<typeof MissionBoardProjection>
 
 const terminalTaskStatuses = new Set<MissionTaskLifecycleStatus>(["completed", "failed", "cancelled"])
 
-export function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typeof MissionBoardLane> {
+function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typeof MissionBoardLane> {
   const rules: Array<{ lane: z.infer<typeof MissionBoardLane>; matches: boolean }> = [
     { lane: "completed", matches: input.outcome?.kind === "accepted" },
     { lane: "attention", matches: input.outcome?.kind === "blocked" },

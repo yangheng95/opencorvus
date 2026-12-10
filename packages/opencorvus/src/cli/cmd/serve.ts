@@ -137,7 +137,7 @@ async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, err
   }
 }
 
-export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
+async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
   // A launcher waiting on the receipt must learn about EVERY terminal
   // outcome, including the ones that happen before a listener is attempted:
   // an invalid managed argument, network option resolution, the restart

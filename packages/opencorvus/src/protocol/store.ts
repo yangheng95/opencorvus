@@ -18,7 +18,7 @@ const eventLocks = new Map<string, Promise<void>>()
 const log = Log.create({ service: "protocol.store" })
 
 type Payload = Record<string, unknown>
-export type TaskLiveReplayResult = { expired: false; events: EventView[] } | { expired: true; event: EventView }
+type TaskLiveReplayResult = { expired: false; events: EventView[] } | { expired: true; event: EventView }
 
 export type EventInput = {
   id?: string
@@ -46,7 +46,7 @@ type EventRow = typeof ProtocolEventTable.$inferSelect
 export type ProtocolEventView = ReturnType<typeof eventView>
 type EventView = ProtocolEventView
 const physicalSessionDeletionAuthority = Symbol("physicalSessionDeletionAuthority")
-export type PhysicalSessionDeletionAuthority = {
+type PhysicalSessionDeletionAuthority = {
   readonly [physicalSessionDeletionAuthority]: true
   readonly sessionID: string
   readonly cleanupOperationID: string
