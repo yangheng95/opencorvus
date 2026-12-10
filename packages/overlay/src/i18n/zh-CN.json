@@ -3272,6 +3272,7 @@
   "artifact.workspace.open_label": "在应用内窗口展开 {{title}}",
   "artifact.workspace.close_label": "关闭 {{title}} 作品视图",
   "artifact.table.search": "搜索行：空格分隔多个词",
+  "artifact.table.reading_region": "{{title}}，表格阅读区域",
   "artifact.dashboard.all": "全部",
   "artifact.dashboard.empty_text": "（空文本）",
   "artifact.dashboard.typed_value": "{{type}}：{{value}}",

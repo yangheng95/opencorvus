@@ -5788,3 +5788,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [定时工具摘要的当前语言与真实结果身份](records/2026-12/2026-12-08-scheduled-tool-summary-review.md)
 
 - [共享表格的内容列宽与完整阅读](records/2026-12/2026-12-09-table-column-reading.md)
+
+- [共享表格的具名阅读焦点](records/2026-12/2026-12-10-table-keyboard-reading.md)

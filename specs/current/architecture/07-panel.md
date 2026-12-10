@@ -4663,6 +4663,11 @@ The shared table takes its content width, filling at least its container; wider
 column sets scroll inside the existing table reader instead of compressing short
 values into character-by-character lines. The same layout serves inline,
 expanded and original-file table views.
+The existing table scroll owner is a named native reading region with its own
+keyboard focus and visible focus boundary. Its accessible name combines the
+original table title with the current interface language's reading-area label.
+Native scrolling keys remain browser-owned; Tab continues to the existing sort
+controls, and the same region serves native and embedded original-file tables.
 Shared read-only text attachment and file previews offer Source/Table views for those same explicit
 types; opening or replacing the accepted source starts in Source view, preserving
 raw-text navigation and retry focus. Their Table exports use the accepted original

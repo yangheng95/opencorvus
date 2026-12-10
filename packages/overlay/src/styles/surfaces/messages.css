@@ -2845,6 +2845,7 @@ button.msg-source-chip .msg-source-chip__filename {
   scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
 }
 
+.msg-artifact-table__scroll:focus-visible,
 .msg-artifact-notebook:focus-visible {
   outline: var(--oc-border-width) solid var(--accent);
   outline-offset: calc(-1 * var(--oc-border-width));

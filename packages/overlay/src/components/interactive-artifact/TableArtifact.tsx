@@ -170,7 +170,12 @@ export function TableArtifact(props: TableArtifactProps) {
           </p>
         </Show>
       </div>
-      <div class="msg-artifact-table__scroll">
+      <div
+        class="msg-artifact-table__scroll"
+        role="region"
+        tabIndex={0}
+        aria-label={t("artifact.table.reading_region", { title: props.payload.title })}
+      >
         <table class="msg-artifact-table">
           <thead>
             <For each={table.getHeaderGroups()}>
