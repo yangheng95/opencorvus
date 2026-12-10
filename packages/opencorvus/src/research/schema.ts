@@ -3,7 +3,7 @@ import { z } from "zod"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 
 export const RESEARCH_VOLATILE_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-export const RESEARCH_BUNDLE_LIMITS = {
+const RESEARCH_BUNDLE_LIMITS = {
   fullMarkdownChars: 200_000,
   evidenceJsonChars: 100_000,
   citationMapJsonChars: 100_000,
@@ -134,7 +134,7 @@ export const ResearchWebpageContractSchema = z.object({
   fidelity_acceptance: z.array(ResearchWebpageAcceptanceCriterionSchema).min(1),
   fidelity_risks: z.array(ResearchWebpageFidelityRiskSchema).default([]),
 })
-export type ResearchWebpageContract = z.infer<typeof ResearchWebpageContractSchema>
+type ResearchWebpageContract = z.infer<typeof ResearchWebpageContractSchema>
 
 export const ResearchSubpageTaskSchema = z.object({
   id: z.string().min(1),
@@ -213,14 +213,12 @@ export const ResearchBundleMarkdownSectionSchema = z.object({
   evidence_ids: z.array(z.string().min(1)).default([]),
   points: z.array(ResearchBundleLine(1200)).min(1).max(80),
 })
-export type ResearchBundleMarkdownSection = z.infer<typeof ResearchBundleMarkdownSectionSchema>
 
 export const ResearchBundleEvidenceNoteSchema = z.object({
   evidence_id: z.string().min(1),
   observations: z.array(ResearchBundleLine(1200)).min(1).max(80),
   artifact_refs: z.array(ResearchBundleLine(500)).default([]),
 })
-export type ResearchBundleEvidenceNote = z.infer<typeof ResearchBundleEvidenceNoteSchema>
 
 export const ResearchBundleCitationEntrySchema = z.object({
   claim_id: ResearchBundleLine(160).describe(
@@ -230,7 +228,6 @@ export const ResearchBundleCitationEntrySchema = z.object({
   pointer: ResearchBundleLine(500),
   usage: ResearchBundleLine(1200),
 })
-export type ResearchBundleCitationEntry = z.infer<typeof ResearchBundleCitationEntrySchema>
 
 export const ResearchBundleInputSchema = z.object({
   full_markdown_sections: z.array(ResearchBundleMarkdownSectionSchema).min(1).max(80),

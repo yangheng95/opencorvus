@@ -25,7 +25,7 @@ export const PermissionCommand = cmd({
   async handler() {},
 })
 
-export const PermissionListCommand = cmd({
+const PermissionListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list durable pending permission requests",
@@ -57,7 +57,7 @@ export const PermissionListCommand = cmd({
   },
 })
 
-export const PermissionReplyCommand = cmd({
+const PermissionReplyCommand = cmd({
   command: "reply <requestID>",
   describe: "decide a pending permission request",
   builder: (yargs: Argv) =>
@@ -100,7 +100,7 @@ export const PermissionReplyCommand = cmd({
   },
 })
 
-export const PermissionGrantsCommand = cmd({
+const PermissionGrantsCommand = cmd({
   command: "grants",
   describe: "list active permission grants",
   builder: (yargs: Argv) => withAttachOptions(yargs),
@@ -126,7 +126,7 @@ export const PermissionGrantsCommand = cmd({
   },
 })
 
-export const PermissionRevokeCommand = cmd({
+const PermissionRevokeCommand = cmd({
   command: "revoke <grantID>",
   describe: "revoke an active permission grant",
   builder: (yargs: Argv) =>

@@ -1,0 +1,227 @@
+import { describe, expect, spyOn, test } from "bun:test"
+import { createMDNSPublisher, type MDNSBackend } from "../src/server/mdns"
+import { AwaitTimeoutError, withTimeout } from "../src/util/await-with-timeout"
+import { LruCache } from "../src/util/lru-cache"
+import { isHttpWebpageUrl } from "../src/util/web-url"
+
+const silentLogger = {
+  info() {},
+  error() {},
+}
+
+describe("Round 13: server/mdns publication lifecycle contract", () => {
+  test("rolls back publication if listener registration throws so the next publish succeeds", () => {
+    const events: string[] = []
+    let attempt = 0
+    const publisher = createMDNSPublisher(() => {
+      attempt += 1
+      const id = attempt
+      const backend: MDNSBackend = {
+        publish(options) {
+          events.push(`publish#${id}:${options.host}:${options.port}`)
+          return {
+            on(event) {
+              if (id === 1 && event === "up") {
+                throw new Error("listener registration boom")
+              }
+              events.push(`on#${id}:${event}`)
+            },
+          }
+        },
+        unpublishAll() {
+          events.push(`unpublishAll#${id}`)
+        },
+        destroy() {
+          events.push(`destroy#${id}`)
+        },
+      }
+      return backend
+    }, silentLogger)
+
+    const first = publisher.publish(7878, "first.local")
+    const second = publisher.publish(7878, "first.local")
+    const unpublished = publisher.unpublish()
+
+    expect({ first, second, unpublished, events }).toEqual({
+      first: false,
+      second: true,
+      unpublished: true,
+      events: [
+        "publish#1:first.local:7878",
+        "destroy#1",
+        "publish#2:first.local:7878",
+        "on#2:up",
+        "on#2:error",
+        "unpublishAll#2",
+        "destroy#2",
+      ],
+    })
+  })
+
+  test("retains unhealthy handle when destroy fails during rollback and recovers on later unpublish", () => {
+    let destroyAttempts = 0
+    const publisher = createMDNSPublisher(
+      () => ({
+        publish() {
+          return {
+            on() {
+              throw new Error("listener failure")
+            },
+          }
+        },
+        unpublishAll() {},
+        destroy() {
+          destroyAttempts += 1
+          if (destroyAttempts === 1) throw new Error("destroy busy")
+        },
+      }),
+      silentLogger,
+    )
+
+    expect(publisher.publish(7878, "retry.local")).toBe(false)
+    expect(publisher.unpublish()).toBe(true)
+    expect(destroyAttempts).toBe(2)
+  })
+
+  test("republishes when domain changes on the same port while staying idempotent for identical host and port", () => {
+    const published: Array<{ host: string; port: number }> = []
+    let unpublishes = 0
+    const publisher = createMDNSPublisher(
+      () => ({
+        publish(options) {
+          published.push({ host: options.host, port: options.port })
+          return { on() {} }
+        },
+        unpublishAll() {
+          unpublishes += 1
+        },
+        destroy() {},
+      }),
+      silentLogger,
+    )
+
+    expect(publisher.publish(7878, "alpha.local")).toBe(true)
+    expect(publisher.publish(7878, "alpha.local")).toBe(true)
+    expect(publisher.publish(7878, "beta.local")).toBe(true)
+    expect(publisher.unpublish()).toBe(true)
+
+    expect({ published, unpublishes }).toEqual({
+      published: [
+        { host: "alpha.local", port: 7878 },
+        { host: "beta.local", port: 7878 },
+      ],
+      unpublishes: 2,
+    })
+  })
+})
+
+describe("Round 13: util/await-with-timeout bounded timeout contract", () => {
+  test("resolves before deadline and rejects with AwaitTimeoutError when deadline expires", async () => {
+    const ok = await withTimeout(Promise.resolve("settled"), 50, "fast-op")
+    expect(ok).toBe("settled")
+
+    const never = new Promise<string>(() => {})
+    let caught: unknown
+    try {
+      await withTimeout(never, 15, "slow-op")
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(AwaitTimeoutError)
+    expect((caught as AwaitTimeoutError).label).toBe("slow-op")
+    expect((caught as AwaitTimeoutError).ms).toBe(15)
+  })
+
+  test("rejects non-finite and negative timeout durations with RangeError", async () => {
+    const cases: Array<number> = [-1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]
+    const errors: string[] = []
+    for (const ms of cases) {
+      const rejected = Promise.reject(new Error("wrapped failure"))
+      try {
+        await withTimeout(rejected, ms, "invalid-timeout")
+      } catch (error) {
+        errors.push(error instanceof RangeError ? "RangeError" : String(error))
+      }
+    }
+    expect(errors).toEqual(["RangeError", "RangeError", "RangeError", "RangeError"])
+  })
+
+  test("clamps timeout durations above 32-bit signed max instead of overflowing to immediate timeout", async () => {
+    const setTimeoutSpy = spyOn(globalThis, "setTimeout")
+    try {
+      const result = await withTimeout(
+        new Promise<string>((resolve) => setTimeout(() => resolve("completed-without-overflow"), 15)),
+        3_000_000_000,
+        "very-long-timeout",
+      )
+      const armedDelays = setTimeoutSpy.mock.calls.map((call) => call[1])
+      expect(result).toBe("completed-without-overflow")
+      expect(armedDelays).toContain(2_147_483_647)
+    } finally {
+      setTimeoutSpy.mockRestore()
+    }
+  })
+})
+
+describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
+  test("accepts valid HTTP(S) URLs and rejects malformed, untrimmed, control-char, and non-HTTP(S) strings", () => {
+    const cases = {
+      httpsStandard: isHttpWebpageUrl("https://example.com/docs?q=1#top"),
+      httpLocalhost: isHttpWebpageUrl("http://localhost:3000/app"),
+      httpsIpv4: isHttpWebpageUrl("https://127.0.0.1:8443"),
+      httpIpv6: isHttpWebpageUrl("http://[::1]:8080/health"),
+      uppercaseScheme: isHttpWebpageUrl("HTTPS://EXAMPLE.COM/path"),
+      bareHttp: isHttpWebpageUrl("http://"),
+      bareHttpsSpaces: isHttpWebpageUrl("https://   "),
+      unparseableHost: isHttpWebpageUrl("http://not a valid host"),
+      missingHostWithPort: isHttpWebpageUrl("http://:8080"),
+      leadingSpace: isHttpWebpageUrl(" https://example.com"),
+      trailingSpace: isHttpWebpageUrl("https://example.com "),
+      newlineSmuggling: isHttpWebpageUrl("https://example.com/\nfoo"),
+      ftpScheme: isHttpWebpageUrl("ftp://example.com/file"),
+      fileScheme: isHttpWebpageUrl("file:///etc/passwd"),
+      javascriptScheme: isHttpWebpageUrl("javascript:alert(1)"),
+      dataScheme: isHttpWebpageUrl("data:text/html,<h1>x</h1>"),
+    }
+
+    expect(cases).toEqual({
+      httpsStandard: true,
+      httpLocalhost: true,
+      httpsIpv4: true,
+      httpIpv6: true,
+      uppercaseScheme: true,
+      bareHttp: false,
+      bareHttpsSpaces: false,
+      unparseableHost: false,
+      missingHostWithPort: false,
+      leadingSpace: false,
+      trailingSpace: false,
+      newlineSmuggling: false,
+      ftpScheme: false,
+      fileScheme: false,
+      javascriptScheme: false,
+      dataScheme: false,
+    })
+  })
+})
+
+describe("Round 13: util/lru-cache eviction contract", () => {
+  test("evicts oldest entry cleanly even when the oldest key is undefined", () => {
+    const cache = new LruCache<string | undefined, number>(2)
+    cache.set(undefined, 1)
+    cache.set("a", 2)
+    cache.set("b", 3)
+
+    expect({
+      size: cache.size,
+      hasUndefined: cache.peek(undefined),
+      a: cache.peek("a"),
+      b: cache.peek("b"),
+    }).toEqual({
+      size: 2,
+      hasUndefined: undefined,
+      a: 2,
+      b: 3,
+    })
+  })
+})

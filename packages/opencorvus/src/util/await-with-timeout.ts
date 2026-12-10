@@ -19,14 +19,41 @@ export class AwaitTimeoutError extends Error {
   }
 }
 
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  if (!Number.isFinite(ms) || ms < 0) {
+    void p.catch(() => undefined)
+    return Promise.reject(new RangeError(`withTimeout(${label}) requires a finite non-negative timeout in ms, got ${ms}`))
+  }
+  const deadline = Date.now() + ms
   let timer: ReturnType<typeof setTimeout> | undefined
+  let settled = false
+  const clear = () => {
+    settled = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
   return Promise.race([
     p,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new AwaitTimeoutError(label, ms)), ms)
+      const arm = (delayMs: number) => {
+        if (settled) return
+        timer = setTimeout(() => {
+          timer = undefined
+          if (settled) return
+          const remaining = deadline - Date.now()
+          if (remaining <= 0) {
+            clear()
+            reject(new AwaitTimeoutError(label, ms))
+            return
+          }
+          arm(remaining)
+        }, Math.min(delayMs, MAX_TIMEOUT_MS))
+      }
+      arm(ms)
     }),
-  ]).finally(() => {
-    if (timer) clearTimeout(timer)
-  })
+  ]).finally(clear)
 }

@@ -28,9 +28,9 @@ const RepairActionParameters = z.record(z.string(), z.unknown()).superRefine((pa
   }
 })
 
-export const MissionAcceptanceCriterionDisposition = z.enum(["failed", "unresolved", "stale_evidence"])
+const MissionAcceptanceCriterionDisposition = z.enum(["failed", "unresolved", "stale_evidence"])
 
-export const MissionAcceptanceCriterionResponsibilitySchema = z.discriminatedUnion("kind", [
+const MissionAcceptanceCriterionResponsibilitySchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z
@@ -65,7 +65,7 @@ export const MissionAcceptanceCriterionResponsibilitySchema = z.discriminatedUni
     .strict(),
 ])
 
-export const MissionAcceptanceRepairActionInputSchema = z
+const MissionAcceptanceRepairActionInputSchema = z
   .object({
     operation: RepairActionField,
     target: RepairActionField,
@@ -74,7 +74,7 @@ export const MissionAcceptanceRepairActionInputSchema = z
   })
   .strict()
 
-export const MissionAcceptanceRepairActionSchema = MissionAcceptanceRepairActionInputSchema.extend({
+const MissionAcceptanceRepairActionSchema = MissionAcceptanceRepairActionInputSchema.extend({
   identity_sha256: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict()
 

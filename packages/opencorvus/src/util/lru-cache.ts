@@ -31,8 +31,8 @@ export class LruCache<K, V> {
     if (this.values.has(key)) {
       this.values.delete(key)
     } else if (this.values.size >= this.limit) {
-      const oldest = this.values.keys().next().value
-      if (oldest !== undefined) this.values.delete(oldest)
+      const oldest = this.values.keys().next()
+      if (!oldest.done) this.values.delete(oldest.value)
     }
     this.values.set(key, value)
   }

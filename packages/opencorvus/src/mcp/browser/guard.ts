@@ -1,5 +1,5 @@
-export type GuardAction = "click" | "double_click"
-export type GuardDecision = "allow" | "warn" | "block"
+type GuardAction = "click" | "double_click"
+type GuardDecision = "allow" | "warn" | "block"
 
 type Page = any
 
@@ -17,7 +17,7 @@ export type GuardPoint = {
   y: number
 }
 
-export type GuardElement = {
+type GuardElement = {
   tag: string
   id: string | null
   testId: string | null
@@ -31,7 +31,7 @@ export type GuardElement = {
   attrs: Record<string, string>
 }
 
-export type GuardCandidate = GuardElement & {
+type GuardCandidate = GuardElement & {
   confidence: number
   distance: number
   signals: string[]

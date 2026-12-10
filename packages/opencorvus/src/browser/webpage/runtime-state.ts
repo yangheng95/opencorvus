@@ -5,7 +5,7 @@ import { BrowserRuntime } from "@/browser/runtime"
 import { runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
 import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
 
-export interface RuntimeStateViewport {
+interface RuntimeStateViewport {
   width: number
   height: number
 }
@@ -19,7 +19,7 @@ export interface RuntimeStateCaptureInput {
   onProgress?: (message: string) => void
 }
 
-export interface RuntimeStateElement {
+interface RuntimeStateElement {
   index: number
   selector: string
   tag: string
@@ -44,7 +44,7 @@ export interface RuntimeStateElement {
   classes: string[]
 }
 
-export interface RuntimeStateSnapshot {
+interface RuntimeStateSnapshot {
   id: string
   label: string
   scrollY: number
@@ -62,7 +62,7 @@ export interface RuntimeStateSnapshot {
   }>
 }
 
-export interface RuntimeStateObservation {
+interface RuntimeStateObservation {
   kind: "persistent-viewport-position"
   description: string
   elementKey: string
@@ -602,7 +602,7 @@ async function main() {
 main();
 `
 
-export function deriveRuntimeStateObservations(snapshots: RuntimeStateSnapshot[]): RuntimeStateObservation[] {
+function deriveRuntimeStateObservations(snapshots: RuntimeStateSnapshot[]): RuntimeStateObservation[] {
   const rows = new Map<string, RuntimeStateElement[]>()
   for (const snapshot of snapshots) {
     for (const element of [...snapshot.persistentElements, ...snapshot.interactiveElements]) {

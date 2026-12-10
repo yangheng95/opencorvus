@@ -37,6 +37,7 @@ export function createMDNSPublisher(
   let publication:
     | {
         backend: MDNSBackend
+        host: string | undefined
         port: number | undefined
         healthy: boolean
       }
@@ -73,12 +74,20 @@ export function createMDNSPublisher(
   }
 
   function publish(port: number, domain?: string) {
-    if (publication?.port === port && publication.healthy) return true
+    const host = domain ?? DEFAULT_MDNS_DOMAIN
+    if (publication?.port === port && publication.host === host && publication.healthy) return true
     if (publication && !unpublish()) return false
 
-    const host = domain ?? DEFAULT_MDNS_DOMAIN
     const name = `opencorvus-${port}`
     let backend: MDNSBackend | undefined
+    let owned:
+      | {
+          backend: MDNSBackend
+          host: string
+          port: number
+          healthy: boolean
+        }
+      | undefined
     try {
       backend = createBackend()
       const service = backend.publish({
@@ -88,22 +97,25 @@ export function createMDNSPublisher(
         port,
         txt: { path: "/" },
       })
-      const owned = {
+      const current = {
         backend,
+        host,
         port,
         healthy: true,
       }
-      publication = owned
+      owned = current
+      publication = current
 
       service.on("up", () => {
-        if (publication === owned && owned.healthy) logger.info("mDNS service published", { name, port })
+        if (publication === current && current.healthy) logger.info("mDNS service published", { name, port })
       })
       service.on("error", (error) => {
-        if (publication === owned) owned.healthy = false
+        if (publication === current) current.healthy = false
         logger.error("mDNS service error", { error })
       })
       return true
     } catch (publishError) {
+      if (owned && publication === owned) publication = undefined
       const failures: unknown[] = [publishError]
       if (backend) {
         try {
@@ -112,6 +124,7 @@ export function createMDNSPublisher(
           failures.push(destroyError)
           publication = {
             backend,
+            host: undefined,
             port: undefined,
             healthy: false,
           }

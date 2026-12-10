@@ -2,7 +2,7 @@ import z from "zod"
 import { ArtifactReadLocatorSchema, ArtifactReadReferenceSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
 
-export const MissionCompletionTaskAcceptanceInput = z
+const MissionCompletionTaskAcceptanceInput = z
   .object({
     task_id: z.string().min(1).describe("Current child Task accepted by this Mission decision."),
     evidence_read_refs: z
@@ -57,7 +57,7 @@ export const MissionCompletionReceipt = z
   })
   .strict()
 
-export const MissionCompletionFact = z.object({
+const MissionCompletionFact = z.object({
   messageID: z.string().min(1),
   toolCallID: z.string().min(1),
   toolPartID: z.string().min(1),
@@ -65,9 +65,7 @@ export const MissionCompletionFact = z.object({
   timeRecorded: z.number().nonnegative(),
 })
 
-export type MissionCompletionFactValue = z.infer<typeof MissionCompletionFact>
-
-export const MissionBlockTaskReviewInput = z.object({
+const MissionBlockTaskReviewInput = z.object({
   task_id: z.string().min(1).describe("Current terminal child Task reviewed before blocking this Mission."),
   evidence_read_refs: MissionCompletionTaskAcceptanceInput.shape.evidence_read_refs,
 }).strict()

@@ -1,7 +1,6 @@
 import { z } from "zod"
 
-export const SourceCoverageActionSchema = z.enum(["reuse", "modify", "preserve", "replace"])
-export type SourceCoverageAction = z.infer<typeof SourceCoverageActionSchema>
+const SourceCoverageActionSchema = z.enum(["reuse", "modify", "preserve", "replace"])
 
 export const SourceCoverageEntrySchema = z.object({
   id: z.string().min(1).describe("Stable source coverage id, e.g. src-router-shell"),
@@ -34,7 +33,7 @@ const ReferenceRegionKeySchema = z
     },
   )
 
-export const ReferenceRegionBindingSchema = z
+const ReferenceRegionBindingSchema = z
   .object({
     reference_region_key: ReferenceRegionKeySchema.describe(
       "Stable region_id@viewport_id key from the Frontend Design VisualRegionBinding manifest",
@@ -52,7 +51,6 @@ export const ReferenceRegionBindingSchema = z
     crop_intent: z.string().min(1).optional().describe("Crop intent copied from the VisualRegionBinding row"),
   })
   .strict()
-export type ReferenceRegionBinding = z.infer<typeof ReferenceRegionBindingSchema>
 
 export const ReferenceCoverageEntrySchema = z.object({
   id: z.string().min(1).describe("Stable reference coverage id, e.g. ref-hero-shell"),
