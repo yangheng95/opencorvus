@@ -211,7 +211,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                             {outputMeta(output)}
                           </span>
                           <span class="conversation-artifact-summary__artifact-copy">
-                            <strong>{title.split(/[\\/]/).at(-1)}</strong>
+                            <strong>{title}</strong>
                             <span>
                               {outputSecondaryLabel(output)} ·{" "}
                               {output.resource.bytes < 1024

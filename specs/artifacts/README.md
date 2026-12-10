@@ -2772,3 +2772,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [共享表格列宽与真实阅读证据](2026-12-09-table-column-reading.zip)
 
 - [共享表格具名阅读焦点证据](2026-12-10-table-keyboard-reading.zip)
+
+- [Task 应收交付与原文件路径显示证据](2026-12-10-task-receivable-review.zip)

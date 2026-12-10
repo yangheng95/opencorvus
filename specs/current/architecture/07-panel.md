@@ -6955,6 +6955,12 @@ interactive publications share this same close lifecycle. The shared Dialog
 retains its connected, visible and current-focus checks; nested source previews
 keep their own opener within the still-open delivery preview.
 
+Both message delivery rows and the Right Dock inventory label resources with
+their original relative paths, so an input and an output sharing a filename
+remain distinguishable before opening them. Interactive publications retain their
+complete authored titles. Existing bounded text layout, metadata, exact locators,
+original-byte downloads and preview focus ownership remain unchanged.
+
 Delivery previews and their nested source-snapshot Dialog share one bounded
 scrolling body below the existing Dialog header. The form itself is not a scroll
 container; keyboard navigation and native focus reveal scroll the owned body

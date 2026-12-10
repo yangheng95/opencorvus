@@ -444,3 +444,5 @@
 - [共享表格的内容列宽与完整阅读](2026-12-09-table-column-reading.md)
 
 - [共享表格的具名阅读焦点](2026-12-10-table-keyboard-reading.md)
+
+- [Task 应收交付与原文件路径显示](2026-12-10-task-receivable-review.md)

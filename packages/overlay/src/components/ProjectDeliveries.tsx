@@ -154,7 +154,7 @@ export function ProjectDeliveriesPanel() {
                   >
                     <Icon name="file-document" size="compact" />
                     <span>
-                      <strong>{title().split(/[\\/]/).at(-1)}</strong>
+                      <strong>{title()}</strong>
                       <small>{delivery.description}</small>
                     </span>
                   </Button>
