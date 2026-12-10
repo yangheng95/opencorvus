@@ -21,9 +21,12 @@ export namespace Locale {
   }
 
   export function truncate(str: string, len: number): string {
-    if (len <= 0) return ""
-    if (str.length <= len) return str
-    if (len === 1) return "…"
-    return str.slice(0, len - 1) + "…"
+    if (!Number.isFinite(len)) return len === Number.POSITIVE_INFINITY ? str : ""
+    const max = Math.floor(len)
+    if (max <= 0) return ""
+    const chars = Array.from(str)
+    if (chars.length <= max) return str
+    if (max === 1) return "…"
+    return chars.slice(0, max - 1).join("") + "…"
   }
 }

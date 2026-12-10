@@ -31,12 +31,18 @@ export class RuntimeExecutionSettlementInactivityError extends Error {
   }
 }
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 export async function waitForRuntimeSettlementIdle(input: {
   snapshot(): Array<{ label: string; settled: Promise<void> }>
   inactivityTimeoutMilliseconds: number
   inactivityError(labels: string[]): Error
 }): Promise<void> {
-  if (!Number.isInteger(input.inactivityTimeoutMilliseconds) || input.inactivityTimeoutMilliseconds <= 0) {
+  if (
+    !Number.isInteger(input.inactivityTimeoutMilliseconds) ||
+    input.inactivityTimeoutMilliseconds <= 0 ||
+    input.inactivityTimeoutMilliseconds > MAX_TIMER_DELAY_MS
+  ) {
     throw new Error(`Invalid runtime settlement inactivity timeout ${input.inactivityTimeoutMilliseconds}`)
   }
   for (;;) {
@@ -100,9 +106,11 @@ export namespace RuntimeExecutionSettlement {
     })
     let attached = false
     let finished = false
+    let cancellationDispatched = false
     const complete = () => {
       if (finished) return
       finished = true
+      cancellationCallbacks.clear()
       entries.delete(entry)
       finish()
     }
@@ -113,8 +121,12 @@ export namespace RuntimeExecutionSettlement {
       finish: complete,
       requestCancellation(reason) {
         if (!controller.signal.aborted) controller.abort(reason)
+        if (cancellationDispatched) return
+        cancellationDispatched = true
+        const callbacks = [...cancellationCallbacks]
+        cancellationCallbacks.clear()
         const failures: unknown[] = []
-        for (const cancel of cancellationCallbacks) {
+        for (const cancel of callbacks) {
           try {
             cancel(reason)
           } catch (error) {
@@ -136,8 +148,11 @@ export namespace RuntimeExecutionSettlement {
       },
       onCancel(cancel) {
         if (finished) return
+        if (controller.signal.aborted) {
+          cancel(controller.signal.reason)
+          return
+        }
         cancellationCallbacks.add(cancel)
-        if (controller.signal.aborted) cancel(controller.signal.reason)
       },
       settleWith(operation) {
         if (attached || finished) throw new Error(`Runtime execution reservation ${label} was already settled`)
@@ -185,7 +200,9 @@ export namespace RuntimeExecutionSettlement {
       async waitForIdle(kinds, inactivityTimeoutMilliseconds) {
         if (
           inactivityTimeoutMilliseconds !== undefined &&
-          (!Number.isInteger(inactivityTimeoutMilliseconds) || inactivityTimeoutMilliseconds <= 0)
+          (!Number.isInteger(inactivityTimeoutMilliseconds) ||
+            inactivityTimeoutMilliseconds <= 0 ||
+            inactivityTimeoutMilliseconds > MAX_TIMER_DELAY_MS)
         ) {
           throw new Error(`Invalid runtime execution settlement inactivity timeout ${inactivityTimeoutMilliseconds}`)
         }
@@ -223,7 +240,7 @@ export namespace RuntimeExecutionSettlement {
         if (committed) return
         const failures: unknown[] = []
         for (const kind of reopened) {
-          for (const listener of admissionReopenedListeners.get(kind) ?? []) {
+          for (const listener of [...(admissionReopenedListeners.get(kind) ?? [])]) {
             try {
               listener()
             } catch (error) {

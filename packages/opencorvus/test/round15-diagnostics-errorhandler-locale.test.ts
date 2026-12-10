@@ -64,6 +64,39 @@ describe("Round 15: util/error-diagnostics DAG and non-Error safety contract", (
       message: "broken aggregate",
     })
   })
+
+  test("preserves plain error-like messages and isolates throwing getters on hostile objects", () => {
+    const plainErrorLike = { name: "ProviderTimeout", message: "upstream timed out", code: "ETIMEDOUT" }
+    const hostile = {}
+    for (const key of ["name", "message", "stack", "code", "cause"]) {
+      Object.defineProperty(hostile, key, {
+        enumerable: true,
+        get() {
+          throw new Error(`getter ${key} boom`)
+        },
+      })
+    }
+    const hostileAggregate = new AggregateError([], "hostile aggregate")
+    Object.defineProperty(hostileAggregate, "errors", {
+      get() {
+        throw new Error("errors getter boom")
+      },
+    })
+
+    expect(errorDiagnostic(plainErrorLike)).toEqual({
+      name: "ProviderTimeout",
+      message: "upstream timed out",
+      code: "ETIMEDOUT",
+    })
+    expect(errorDiagnostic(hostile)).toEqual({
+      name: "NonError",
+      message: "[object Object]",
+    })
+    expect(errorDiagnostic(hostileAggregate)).toMatchObject({
+      name: "AggregateError",
+      message: "hostile aggregate",
+    })
+  })
 })
 
 describe("Round 15: server/error-handler immutable response headers and status map contract", () => {
@@ -137,5 +170,23 @@ describe("Round 15: util/locale truncate and timestamp formatting contract", () 
     const pastFormatted = Locale.todayTimeOrDateTime(Date.UTC(2020, 0, 15, 12, 0, 0))
     expect(todayFormatted.length).toBeGreaterThan(0)
     expect(pastFormatted).toContain(" · ")
+  })
+
+  test("handles non-finite lengths and preserves whole UTF-16 surrogate pairs when truncating", () => {
+    expect({
+      nan: Locale.truncate("abcdef", Number.NaN),
+      negInf: Locale.truncate("abcdef", Number.NEGATIVE_INFINITY),
+      posInf: Locale.truncate("abcdef", Number.POSITIVE_INFINITY),
+      emojiFit: Locale.truncate("a🌐b", 3),
+      emojiTruncate: Locale.truncate("🌐🚀✨", 2),
+      extBTruncate: Locale.truncate("𠀀𠀁𠀂", 2),
+    }).toEqual({
+      nan: "",
+      negInf: "",
+      posInf: "abcdef",
+      emojiFit: "a🌐b",
+      emojiTruncate: "🌐…",
+      extBTruncate: "𠀀…",
+    })
   })
 })

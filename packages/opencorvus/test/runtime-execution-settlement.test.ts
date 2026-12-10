@@ -6,6 +6,7 @@ import {
   RuntimeExecutionAdmissionClosedError,
   RuntimeExecutionSettlement,
   RuntimeExecutionSettlementInactivityError,
+  waitForRuntimeSettlementIdle,
 } from "@/runtime/execution-settlement"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Server } from "@/server/server"
@@ -597,5 +598,38 @@ describe("runtime execution settlement authority", () => {
       await trackedBridge.catch(() => undefined)
       await awaitTaskMessageProtocolBridgeIdle().catch(() => undefined)
     }
+  })
+
+  test("dispatches onCancel callbacks once across repeated cancellation requests and rejects overflowing timeouts", async () => {
+    const calls: string[] = []
+    const reservation = RuntimeExecutionSettlement.reserve("task_control_activation", "idempotent-cancel")
+    try {
+      reservation.onCancel((reason) => {
+        calls.push(`initial:${reason instanceof Error ? reason.message : String(reason)}`)
+      })
+      const firstReason = new Error("first cancel")
+      reservation.cancel(firstReason)
+      reservation.cancel(new Error("second cancel"))
+      using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+      gate.requestCancellation(["task_control_activation"], new Error("gate cancel"))
+      reservation.onCancel((reason) => {
+        calls.push(`late:${reason instanceof Error ? reason.message : String(reason)}`)
+      })
+
+      await expect(gate.waitForIdle(["task_control_activation"], 2_147_483_648)).rejects.toThrow(
+        "Invalid runtime execution settlement inactivity timeout 2147483648",
+      )
+      await expect(
+        waitForRuntimeSettlementIdle({
+          snapshot: () => [],
+          inactivityTimeoutMilliseconds: 2_147_483_648,
+          inactivityError: () => new Error("timeout"),
+        }),
+      ).rejects.toThrow("Invalid runtime settlement inactivity timeout 2147483648")
+    } finally {
+      reservation.settle()
+    }
+
+    expect(calls).toEqual(["initial:first cancel", "late:first cancel"])
   })
 })

@@ -13,17 +13,30 @@ export type ErrorDiagnostic = {
   truncatedErrors?: number
 }
 
-function errorName(value: unknown): string {
-  if (value && typeof value === "object" && typeof (value as { name?: unknown }).name === "string") {
-    return (value as { name: string }).name
+function readProperty(target: unknown, key: string): unknown {
+  if (!target || typeof target !== "object") return undefined
+  try {
+    return (target as Record<string, unknown>)[key]
+  } catch {
+    return undefined
   }
+}
+
+function errorName(value: unknown): string {
+  const name = readProperty(value, "name")
+  if (typeof name === "string" && name.length > 0) return name
   return value instanceof Error ? value.constructor.name : "NonError"
 }
 
 function errorMessage(value: unknown): string {
-  if (value instanceof Error) return value.message
+  if (value instanceof Error) {
+    const message = readProperty(value, "message")
+    if (typeof message === "string") return message
+  }
   if (typeof value === "string") return value
   if (typeof value === "symbol") return value.toString()
+  const message = readProperty(value, "message")
+  if (typeof message === "string") return message
   try {
     return String(value)
   } catch {
@@ -36,19 +49,28 @@ export function errorDiagnostic(value: unknown, depth = 0, seen = new Set<unknow
   if (!value || typeof value !== "object" || depth >= MAX_ERROR_DEPTH || seen.has(value)) return diagnostic
   seen.add(value)
   try {
-    const source = value as { stack?: unknown; code?: unknown; cause?: unknown }
-    if (typeof source.stack === "string") diagnostic.stack = source.stack
-    if (typeof source.code === "string" || typeof source.code === "number") diagnostic.code = source.code
-    if (source.cause !== undefined && source.cause !== value) {
-      diagnostic.cause = errorDiagnostic(source.cause, depth + 1, seen)
+    const stack = readProperty(value, "stack")
+    const code = readProperty(value, "code")
+    const cause = readProperty(value, "cause")
+    if (typeof stack === "string") diagnostic.stack = stack
+    if (typeof code === "string" || typeof code === "number") diagnostic.code = code
+    if (cause !== undefined && cause !== value) {
+      diagnostic.cause = errorDiagnostic(cause, depth + 1, seen)
     }
-    if (value instanceof AggregateError && value.errors && typeof value.errors[Symbol.iterator] === "function") {
-      const children = Array.from(value.errors)
-      diagnostic.errors = children
-        .slice(0, MAX_AGGREGATE_CHILDREN)
-        .map((child) => errorDiagnostic(child, depth + 1, seen))
-      if (children.length > MAX_AGGREGATE_CHILDREN) {
-        diagnostic.truncatedErrors = children.length - MAX_AGGREGATE_CHILDREN
+    if (value instanceof AggregateError) {
+      const rawErrors = readProperty(value, "errors")
+      if (rawErrors && typeof (rawErrors as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
+        try {
+          const children = Array.from(rawErrors as Iterable<unknown>)
+          diagnostic.errors = children
+            .slice(0, MAX_AGGREGATE_CHILDREN)
+            .map((child) => errorDiagnostic(child, depth + 1, seen))
+          if (children.length > MAX_AGGREGATE_CHILDREN) {
+            diagnostic.truncatedErrors = children.length - MAX_AGGREGATE_CHILDREN
+          }
+        } catch {
+          // Hostile iterable must never crash fatal error diagnostics.
+        }
       }
     }
   } finally {

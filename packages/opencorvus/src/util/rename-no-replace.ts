@@ -102,7 +102,15 @@ async function renameWindows(source: string, target: string, writeThrough: boole
     GetLastError: { args: [], returns: "u32" },
   })
   try {
-    if (library.symbols.MoveFileExW(wideString(source), wideString(target), writeThrough ? 0x00000008 : 0)) return
+    if (
+      library.symbols.MoveFileExW(
+        wideString(toNamespacedPath(resolve(source))),
+        wideString(toNamespacedPath(resolve(target))),
+        writeThrough ? 0x00000008 : 0,
+      )
+    ) {
+      return
+    }
     const error = library.symbols.GetLastError()
     throw nativeError(`MoveFileExW failed for ${source} -> ${target}`, windowsCode(error), error)
   } finally {

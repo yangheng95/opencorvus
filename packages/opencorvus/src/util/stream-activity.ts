@@ -197,7 +197,11 @@ export function settlementTrackedReadableStream<T>(
         if (result.done) {
           if (!beginSettlement()) return
           finishSettlement("eof")
-          streamController.close()
+          try {
+            streamController.close()
+          } catch {
+            // The consumer may already have closed its side of the stream.
+          }
           return
         }
         origin = "on_chunk"
@@ -206,8 +210,15 @@ export function settlementTrackedReadableStream<T>(
         streamController.enqueue(result.value)
       } catch (error) {
         if (!beginSettlement()) return
+        if (origin !== "read") {
+          void cancelUnderlying(error).catch(() => undefined)
+        }
         finishSettlement("error", { origin, ...transportErrorFacts(error) })
-        streamController.error(error)
+        try {
+          streamController.error(error)
+        } catch {
+          // The consumer may already have closed its side of the stream.
+        }
       }
     },
     async cancel(reason) {
@@ -274,6 +285,10 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
     while (true) {
       if (signal.aborted) throw signal.reason
       const nextPromise = iter.next()
+      if (signal.aborted) {
+        void nextPromise.catch(() => undefined)
+        throw signal.reason
+      }
       let onAbort: (() => void) | null = null
       let result: IteratorResult<T>
       const abortPromise = new Promise<never>((_, reject) => {

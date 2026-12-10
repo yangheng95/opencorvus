@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { Flag } from "../src/flag/flag"
+import { decodeRawBase64Payload } from "../src/util/base64"
 import {
   renameNoReplace,
   renameNoReplaceWriteThrough,
@@ -26,6 +29,47 @@ describe("Round 18: util/rename-no-replace NUL-byte path safety contract", () =>
         code: "EINVAL",
         message: "Invalid rename path",
       })
+    }
+  })
+
+  test("renames across long paths exceeding 260 characters without replacing existing targets", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-long-rename-"))
+    try {
+      const deep = path.join(root, "segment-".repeat(12), "nested-".repeat(12), "leaf-".repeat(10))
+      await fs.mkdir(deep, { recursive: true })
+      const source = path.join(deep, "source-payload.txt")
+      const target = path.join(deep, "target-payload.txt")
+      const second = path.join(deep, "second-payload.txt")
+      expect(target.length).toBeGreaterThan(260)
+      await fs.writeFile(source, "atomic-long-path", "utf8")
+      await renameNoReplace(source, target)
+      expect(await fs.readFile(target, "utf8")).toBe("atomic-long-path")
+
+      await fs.writeFile(second, "collision", "utf8")
+      await expect(renameNoReplace(second, target)).rejects.toMatchObject({ code: "EEXIST" })
+      expect(await fs.readFile(target, "utf8")).toBe("atomic-long-path")
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("Round 29: util/base64 strict padding contract", () => {
+  test("decodes canonical padded and unpadded base64 and rejects malformed partial padding", () => {
+    expect({
+      paddedOne: Array.from(decodeRawBase64Payload("AQ==", "test")),
+      unpaddedOne: Array.from(decodeRawBase64Payload("AQ", "test")),
+      paddedTwo: Array.from(decodeRawBase64Payload("AQI=", "test")),
+      unpaddedTwo: Array.from(decodeRawBase64Payload("AQI", "test")),
+    }).toEqual({
+      paddedOne: [1],
+      unpaddedOne: [1],
+      paddedTwo: [1, 2],
+      unpaddedTwo: [1, 2],
+    })
+
+    for (const invalid of ["AA=", "A=", "A==", "AQ=A", "AR"]) {
+      expect(() => decodeRawBase64Payload(invalid, "test")).toThrow("test: invalid base64 payload")
     }
   })
 })

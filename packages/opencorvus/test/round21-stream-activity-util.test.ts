@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { abortableIterable, withStreamActivity } from "../src/util/stream-activity"
+import { abortableIterable, settlementTrackedReadableStream, withStreamActivity } from "../src/util/stream-activity"
 
 describe("Round 21: stream-activity watchdog isolation and abortableIterable sync failure contract", () => {
   test("abortableIterable propagates synchronous iter.next() throws and leaves AbortSignal clean", async () => {
@@ -79,5 +79,64 @@ describe("Round 21: stream-activity watchdog isolation and abortableIterable syn
     } finally {
       monitor.dispose()
     }
+  })
+
+  test("settlementTrackedReadableStream cancels upstream reader when onChunk throws", async () => {
+    const cancelReasons: unknown[] = []
+    const settlements: Array<{ settlement: string; origin?: string; type?: string }> = []
+    const source = new ReadableStream<string>({
+      pull(controller) {
+        controller.enqueue("chunk-1")
+      },
+      cancel(reason) {
+        cancelReasons.push(reason)
+      },
+    })
+    const tracked = settlementTrackedReadableStream({
+      source,
+      onChunk() {
+        throw new Error("chunk consumer boom")
+      },
+      onSettlement(settlement, error) {
+        settlements.push({ settlement, origin: error?.origin, type: error?.type })
+      },
+    })
+    const reader = tracked.getReader()
+    const readError = await reader.read().then(
+      () => "unexpected-resolve",
+      (error) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect({
+      readError,
+      settlements,
+      cancelReasonMessage: cancelReasons[0] instanceof Error ? cancelReasons[0].message : String(cancelReasons[0]),
+    }).toEqual({
+      readError: "chunk consumer boom",
+      settlements: [{ settlement: "error", origin: "on_chunk", type: "Error" }],
+      cancelReasonMessage: "chunk consumer boom",
+    })
+  })
+
+  test("abortableIterable exits immediately when iter.next() synchronously aborts the signal", async () => {
+    const controller = new AbortController()
+    const abortReason = new DOMException("sync abort inside next", "AbortError")
+    const source: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            controller.abort(abortReason)
+            return new Promise<IteratorResult<string>>(() => {})
+          },
+        }
+      },
+    }
+    const caught = await (async () => {
+      for await (const _item of abortableIterable(source, controller.signal)) {
+        return "unexpected-chunk"
+      }
+      return "unexpected-eof"
+    })().catch((error) => error)
+
+    expect(caught).toBe(abortReason)
   })
 })
