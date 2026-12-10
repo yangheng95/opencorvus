@@ -5199,6 +5199,10 @@ export class Control extends HeyApiClient {
                   }
             }>
             /**
+             * Response projection mode. 'digest' returns a compact structured summary (<= 2 KB per worker report with bounded text digest and tool-call/failure counts, omitting the 40 KB causal index); 'reads_only' returns only origins and requested evidence_reads chunks without repeating messages or causal inventories; 'full' (default) returns the complete messages, causal index, and inventory.
+             */
+            mode?: "full" | "digest" | "reads_only"
+            /**
              * One to eight ordered Task evidence sources: an exact physically settled worker final report or the root Tool facts preceding an exact dispatch.
              */
             sources: Array<
