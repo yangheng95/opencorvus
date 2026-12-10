@@ -309,6 +309,9 @@ test("ticket admission reports exact target, origin, consumption and expiry cont
     const invalid = await prepare("//remote.example/events")
     expect(invalid.status).toBe(400)
     expect((await invalid.json()).data.code).toBe("invalid-target")
+    const malformed = await prepare("/\\remote.example:999999")
+    expect(malformed.status).toBe(400)
+    expect((await malformed.json()).data.code).toBe("invalid-target")
     const { ticket } = await (await prepare("/events")).json()
     const forbidden = upgrade(ticket, "https://remote.example")
     expect(forbidden.status).toBe(403)
@@ -435,4 +438,70 @@ test("response byte forwarding resumes in order through the native drain contrac
   expect(controls).toEqual(["response", "end"])
   expect(terminal).toEqual({ code: 1000, reason: "stream-done" })
   bridge.dispose()
+})
+
+test("stream-socket matches text/event-stream case-insensitively and treats prefix-colliding types as errors", async () => {
+  async function runWithContentType(contentType: string, payload: string) {
+    const bridge = createStreamSocketTransport(
+      () => new Response(payload, { status: 200, headers: { "Content-Type": contentType } }),
+    )
+    try {
+      const admission = await bridge.prepare(
+        new Request("http://localhost:19167" + STREAM_SOCKET_PATH, {
+          method: "POST",
+          headers: { [STREAM_SOCKET_METHOD_HEADER]: "GET", [STREAM_SOCKET_TARGET_HEADER]: "/events" },
+        }),
+      )
+      const { ticket } = await admission.json()
+      let owner!: StreamSocketOwner
+      bridge.upgrade(
+        new Request("http://localhost:19167" + STREAM_SOCKET_PATH, {
+          headers: { "sec-websocket-protocol": STREAM_SOCKET_PROTOCOL + ", " + STREAM_SOCKET_TICKET_PREFIX + ticket },
+        }),
+        {
+          upgrade(_request, options) {
+            owner = options.data
+            return true
+          },
+        },
+      )
+      const controls: Array<Record<string, unknown>> = []
+      const forwarded: string[] = []
+      const terminal = await new Promise<{ code?: number; reason?: string }>((resolve) => {
+        owner.open({
+          send(data) {
+            if (typeof data === "string") {
+              controls.push(JSON.parse(data))
+              return data.length
+            }
+            forwarded.push(new TextDecoder().decode(data))
+            return data.byteLength
+          },
+          close(code, reason) {
+            resolve({ code, reason })
+          },
+        })
+      })
+      return { controls, forwarded, terminal }
+    } finally {
+      bridge.dispose()
+    }
+  }
+
+  expect(await runWithContentType("Text/Event-Stream; charset=utf-8", "data: ok\n\n")).toEqual({
+    controls: [
+      { type: "response", status: 200, statusText: "", streaming: true },
+      { type: "end" },
+    ],
+    forwarded: ["data: ok\n\n"],
+    terminal: { code: 1000, reason: "stream-done" },
+  })
+  expect(await runWithContentType("text/event-stream-other", "not an event stream")).toEqual({
+    controls: [
+      { type: "response", status: 200, statusText: "", streaming: false },
+      { type: "error", message: "not an event stream" },
+    ],
+    forwarded: [],
+    terminal: { code: 1000, reason: "stream-done" },
+  })
 })

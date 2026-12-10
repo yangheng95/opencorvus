@@ -28,7 +28,7 @@ test.each([
 
 test("projects the complete supported date boundary while preserving authored order", () => {
   const latest = { time: 8_640_000_000_000, volume: 0 }
-  const earliest = { time: 1 }
+  const earliest = { time: -8_640_000_000_000 }
   const middle = { time: 8_639_999_999_100, volume: 1 }
   const source = [latest, earliest, middle]
   expect({ projection: projectCandlestickSeries(source), source }).toStrictEqual({
@@ -39,6 +39,10 @@ test("projects the complete supported date boundary while preserving authored or
 
 test.each([
   { source: [{ time: 8_640_000_000_001 }], time: 8_640_000_000_001, row: 1 },
+  { source: [{ time: -8_640_000_000_001 }], time: -8_640_000_000_001, row: 1 },
+  { source: [{ time: 1 }, { time: Number.NaN }], time: Number.NaN, row: 2 },
+  { source: [{ time: Number.POSITIVE_INFINITY }], time: Number.POSITIVE_INFINITY, row: 1 },
+  { source: [{ time: Number.NEGATIVE_INFINITY }], time: Number.NEGATIVE_INFINITY, row: 1 },
   { source: [{ time: 1 }, { time: 9_000_000_000_000 }, { time: 9_000_000_000_900 }], time: 9_000_000_000_000, row: 2 },
 ])("identifies the first unsupported source date and its exact row: %j", ({ source, time, row }: {
   source: readonly { time: number }[]; time: number; row: number

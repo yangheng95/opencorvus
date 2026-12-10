@@ -7,7 +7,17 @@ import {
   STREAM_SOCKET_TICKET_PREFIX,
   type StreamSocketControl,
 } from "@opencorvus-ai/transport-protocol"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { isAllowedRequestOrigin } from "./cors"
+
+function isEventStreamContentType(value: string | null): boolean {
+  if (!value) return false
+  try {
+    return baseMediaType(value) === "text/event-stream"
+  } catch {
+    return false
+  }
+}
 
 interface SocketChannel {
   send(data: string | Uint8Array): number
@@ -57,7 +67,12 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     const base = new URL(request.url)
     if (!path?.startsWith("/") || path.startsWith("//") || (method !== "GET" && method !== "POST"))
       return failure(400, "invalid-target", "A relative stream target and GET or POST method are required")
-    const target = new URL(path, base)
+    let target: URL
+    try {
+      target = new URL(path, base)
+    } catch {
+      return failure(400, "invalid-target", "The stream target must belong to this server")
+    }
     if (target.origin !== base.origin || target.hash || target.pathname === STREAM_SOCKET_PATH)
       return failure(400, "invalid-target", "The stream target must belong to this server")
     const body = await request.arrayBuffer()
@@ -130,7 +145,9 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
       void reader?.cancel().catch(() => undefined)
       drained?.()
       drained = undefined
-      socket?.close(1000, "stream-done")
+      try {
+        socket?.close(1000, "stream-done")
+      } catch {}
     }
     const send = async (data: string | Uint8Array) => {
       if (closed) return
@@ -157,7 +174,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
               return
             }
             const streaming =
-              response.ok && !!response.body && !!response.headers.get("content-type")?.startsWith("text/event-stream")
+              response.ok && !!response.body && isEventStreamContentType(response.headers.get("content-type"))
             await control({ type: "response", status: response.status, statusText: response.statusText, streaming })
             if (!streaming) {
               await control({ type: "error", message: (await response.text()) || `Stream response ${response.status}` })

@@ -44,6 +44,9 @@ for (const [header, expected] of [
   ["gzip;q=0, *;q=1", "identity"],
   ["gzip;q=0.4, identity;q=0.8", "identity"],
   ["identity;q=0, gzip;q=0.3", "gzip"],
+  ["gzip;q=abc", "identity"],
+  ["gzip;q=-1", "identity"],
+  ["gzip;q=1.5", "identity"],
   ["br", "identity"],
 ] as const) {
   test(`SSE negotiates ${JSON.stringify(header)} as ${expected} over actual HTTP`, async () => {
@@ -70,7 +73,7 @@ for (const [header, expected] of [
   })
 }
 
-test("an excluded identity and gzip has the explicit HTTP 406 contract", async () => {
+test("an excluded identity and gzip or malformed quality weight has the explicit HTTP 406 contract", async () => {
   const app = new Hono().get("/events", (c) =>
     streamGlobalSSE(c, async (stream) => {
       await stream.writeSSE({ data: "accepted" })
@@ -78,11 +81,13 @@ test("an excluded identity and gzip has the explicit HTTP 406 contract", async (
   )
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch })
   try {
-    const response = await rawResponse(new URL("/events", server.url), "gzip;q=0, identity;q=0, *;q=0")
-    expect({ status: response.statusCode, body: (await bytes(response)).toString() }).toEqual({
-      status: 406,
-      body: "SSE requires an acceptable gzip or identity content encoding",
-    })
+    for (const encoding of ["gzip;q=0, identity;q=0, *;q=0", "gzip;q=abc, identity;q=0"]) {
+      const response = await rawResponse(new URL("/events", server.url), encoding)
+      expect({ status: response.statusCode, body: (await bytes(response)).toString() }).toEqual({
+        status: 406,
+        body: "SSE requires an acceptable gzip or identity content encoding",
+      })
+    }
   } finally {
     await server.stop(true)
   }

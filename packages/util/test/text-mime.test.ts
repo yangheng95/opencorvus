@@ -22,6 +22,21 @@ test.each([
   ["application/octet-stream", "config.YAML"],
   ["application/octet-stream", "source.py"],
   ["application/octet-stream", "source.ts"],
+  ["application/octet-stream", "dir/file.ts"],
+  ["application/octet-stream", "C:\\work\\notes.MD"],
 ])("classifies readable %s attachment %s", (mime, filename) => {
   expect(isDecodableText(mime, filename)).toBe(true)
+})
+
+test.each([
+  ["application/octet-stream", "go"],
+  ["application/octet-stream", "sh"],
+  ["application/octet-stream", "py"],
+  ["application/octet-stream", "md"],
+  ["application/octet-stream", "json"],
+  ["application/octet-stream", "dir.ts/binary"],
+  ["application/octet-stream", "dir.ts\\binary"],
+  ["application/octet-stream", ".json"],
+])("classifies binary %s attachment %s as non-text", (mime, filename) => {
+  expect(isDecodableText(mime, filename)).toBe(false)
 })

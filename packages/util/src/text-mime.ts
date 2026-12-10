@@ -67,7 +67,9 @@ export function isDecodableText(mime: string, filename?: string): boolean {
   if (TEXT_APP_MIMES.has(normalizedMime)) return true
   if (normalizedMime.endsWith("+json") || normalizedMime.endsWith("+xml")) return true
   if (normalizedMime === "application/octet-stream" && filename) {
-    const ext = filename.split(".").pop()?.toLowerCase() ?? ""
+    const base = filename.split(/[\\/]/).pop() ?? ""
+    const dot = base.lastIndexOf(".")
+    const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : ""
     return TEXT_EXTS.has(ext)
   }
   return false

@@ -73,7 +73,9 @@ function responseEncoding(c: Context): string {
         const value = values.find((value) => value.type.toLowerCase() === name)
         if (!value) return undefined
         const weight = Object.entries(value.params).find(([key]) => key.toLowerCase() === "q")?.[1]
-        return weight === undefined ? value.q : Number(weight)
+        if (weight === undefined) return value.q
+        const parsed = Number(weight)
+        return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0
       }
       const wildcard = quality("*")
       const gzip = quality("gzip") ?? wildcard ?? 0

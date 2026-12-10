@@ -1,4 +1,4 @@
-/** Maximum positive Unix seconds representable by an ECMAScript Date. */
+/** Maximum absolute Unix seconds representable by an ECMAScript Date. */
 export const CANDLESTICK_MAX_TIME = 8_640_000_000_000
 
 export type CandlestickSeriesProjection<T> =
@@ -12,7 +12,7 @@ export function projectCandlestickSeries<T extends { time: number }>(
 ): CandlestickSeriesProjection<T> {
   const firstRows = new Map<number, number>()
   for (const [index, point] of source.entries()) {
-    if (point.time > CANDLESTICK_MAX_TIME)
+    if (!Number.isFinite(point.time) || Math.abs(point.time) > CANDLESTICK_MAX_TIME)
       return { kind: "time-out-of-range", time: point.time, row: index + 1, maxTime: CANDLESTICK_MAX_TIME }
     const first = firstRows.get(point.time)
     if (first !== undefined) return { kind: "duplicate-time", time: point.time, rows: [first, index + 1] }

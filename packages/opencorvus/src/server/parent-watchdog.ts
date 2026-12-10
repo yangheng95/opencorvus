@@ -3,6 +3,8 @@ import { observeRuntimeProcessOccurrence, type RuntimeProcessOccurrenceInfo } fr
 
 const log = Log.create({ service: "parent-watchdog" })
 
+const MAX_WATCHDOG_INTERVAL_MS = 2_147_483_647
+
 export namespace ParentWatchdog {
   /**
    * Watch the exact parent process OCCURRENCE every `intervalMs`. When that
@@ -28,6 +30,9 @@ export namespace ParentWatchdog {
     stop: () => void
   } {
     const intervalMs = opts.intervalMs ?? 5000
+    if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0 || intervalMs > MAX_WATCHDOG_INTERVAL_MS) {
+      throw new RangeError(`Invalid parent watchdog intervalMs: ${intervalMs}`)
+    }
     const observe = opts.observe ?? observeRuntimeProcessOccurrence
     let stopped = false
     let fired = false
@@ -57,7 +62,17 @@ export namespace ParentWatchdog {
 
     const tick = () => {
       if (stopped || fired) return
-      const observation = observe(opts.parent)
+      let observation: "exact_live" | "dead_or_reused" | "unknown_live"
+      try {
+        observation = observe(opts.parent)
+      } catch (error) {
+        log.error("parent observation failed", {
+          parentPid: opts.parent.pid,
+          parentInstance: opts.parent.processInstanceID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        observation = "unknown_live"
+      }
       if (observation !== "exact_live") {
         orphan(
           observation === "dead_or_reused"

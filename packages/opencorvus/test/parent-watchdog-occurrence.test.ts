@@ -111,4 +111,32 @@ describe("managed parent watchdog binds an occurrence, not a process number", ()
     watched.handle.stop()
     expect(watched.reasons.length).toBe(1)
   })
+
+  test("rejects non-positive, non-integer, or overflowing watchdog intervals with RangeError", () => {
+    for (const intervalMs of [0, -10, Number.NaN, 1.5, 2_147_483_648]) {
+      expect(() =>
+        ParentWatchdog.start({
+          parent: PARENT,
+          intervalMs,
+          onOrphan: () => {},
+          observe: () => "exact_live",
+        }),
+      ).toThrow(RangeError)
+    }
+  })
+
+  test("a throwing parent observer fails the managed lifetime closed once", async () => {
+    const reasons: string[] = []
+    const handle = ParentWatchdog.start({
+      parent: PARENT,
+      intervalMs: 1,
+      onOrphan: (reason) => reasons.push(reason),
+      observe: () => {
+        throw new Error("probe failure")
+      },
+    })
+    await settle()
+    handle.stop()
+    expect(reasons).toEqual(["parent-watchdog: parent process occurrence can no longer be observed exactly"])
+  })
 })

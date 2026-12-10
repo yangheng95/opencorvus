@@ -43,9 +43,17 @@ describe("shared Node sidecar paths", () => {
     })
   })
 
-  test("recognizes Bun executable basenames in host-native paths", () => {
-    for (const name of ["bun", "bun.exe", "BUN.EXE"]) {
-      expect(isBunExecutable(path.resolve("tools with spaces", name))).toBe(true)
+  test("recognizes Bun executable basenames across POSIX and Windows path separators", () => {
+    for (const [execPath, expected] of [
+      [path.resolve("tools with spaces", "bun"), true],
+      [path.resolve("tools with spaces", "bun.exe"), true],
+      [path.resolve("tools with spaces", "BUN.EXE"), true],
+      ["C:\\Users\\dev\\.bun\\bin\\bun.exe", true],
+      ["/usr/local/bin/bun", true],
+      ["C:\\Program Files\\nodejs\\node.exe", false],
+      ["/usr/bin/node", false],
+    ] as const) {
+      expect(isBunExecutable(execPath)).toBe(expected)
     }
   })
 })

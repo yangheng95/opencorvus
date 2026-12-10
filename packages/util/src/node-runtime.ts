@@ -17,8 +17,7 @@ export function nodeBinaryPackageName(platform: NodeJS.Platform, arch: NodeJS.Ar
 }
 
 export function isBunExecutable(execPath: string) {
-  const executable = path
-    .basename(execPath)
+  const executable = (execPath.split(/[\\/]/).pop() ?? "")
     .toLowerCase()
     .replace(/\.exe$/, "")
   return executable === "bun"
