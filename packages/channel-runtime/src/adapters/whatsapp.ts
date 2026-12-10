@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, isRecord, path, type Serve, type Server } from "./http"
 
 type Body = {
   entry?: Array<{
@@ -175,16 +175,17 @@ export class WhatsappAdapter implements ChannelAdapter {
     if (req.method === "GET") return this.challenge(url)
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    const raw = await req.text()
-    if (!this.valid(req, raw)) return Response.json({ error: "invalid signature" }, { status: 401 })
+    const rawBytes = Buffer.from(await req.arrayBuffer())
+    if (!this.valid(req, rawBytes)) return Response.json({ error: "invalid signature" }, { status: 401 })
 
-    let body: Body
+    let parsed: unknown
     try {
-      body = JSON.parse(raw) as Body
+      parsed = JSON.parse(rawBytes.toString("utf8"))
     } catch {
       return Response.json({ error: "invalid body" }, { status: 400 })
     }
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as Body
     if (!this.handler) return Response.json({ ok: true })
 
     const list =
@@ -198,14 +199,18 @@ export class WhatsappAdapter implements ChannelAdapter {
       if (item.type !== "text") continue
       const text = item.text?.body?.trim() ?? ""
       if (!text) continue
-      await this.handler({
-        id: item.id,
-        platform: this.platform,
-        channel: item.from,
-        thread: item.context?.id ?? item.id,
-        user: item.from,
-        text,
-      })
+      try {
+        await this.handler({
+          id: item.id,
+          platform: this.platform,
+          channel: item.from,
+          thread: item.context?.id ?? item.id,
+          user: item.from,
+          text,
+        })
+      } catch (err) {
+        console.error("[WhatsApp] handler error:", err)
+      }
     }
 
     return Response.json({ ok: true })
@@ -220,7 +225,7 @@ export class WhatsappAdapter implements ChannelAdapter {
     return new Response(challenge)
   }
 
-  private valid(req: Request, raw: string) {
+  private valid(req: Request, raw: Buffer) {
     const signature = req.headers.get("x-hub-signature-256")
     if (!signature) return false
     const expected = `sha256=${createHmac("sha256", this.appSecret).update(raw).digest("hex")}`

@@ -1,6 +1,6 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
+import { adapt, createSingleFlightTokenCache, isRecord, path, type Serve, type Server } from "./http"
 
 type Payload = {
   msg_type: "text" | "image"
@@ -48,8 +48,13 @@ function parse(raw: string) {
 }
 
 function clean(text: string) {
-  const t = text.replace(/^@_user_\d+\s*/, "").replace(/^<at [^>]*>.*?<\/at>\s*/i, "")
-  return t.trim()
+  return text.replace(/^(?:@_user_\d+\s*|<at\b[^>]*>.*?<\/at>\s*)+/is, "").trim()
+}
+
+function assertFeishuOk(data: { code?: number; msg?: string }, action: string) {
+  if (typeof data.code === "number" && data.code !== 0) {
+    throw new Error(`Feishu ${action} failed: ${data.code}${data.msg ? ` ${data.msg}` : ""}`)
+  }
 }
 
 export class FeishuAdapter implements ChannelAdapter {
@@ -138,10 +143,13 @@ export class FeishuAdapter implements ChannelAdapter {
       throw new Error(`Feishu upload image failed: ${imageRes.status} ${await imageRes.text()}`)
     }
     const imageData = (await imageRes.json()) as {
+      code?: number
+      msg?: string
       data?: {
         image_key?: string
       }
     }
+    assertFeishuOk(imageData, "upload image")
     const imageKey = imageData.data?.image_key
     if (!imageKey) throw new Error("Feishu upload image failed: missing image_key")
 
@@ -170,8 +178,9 @@ export class FeishuAdapter implements ChannelAdapter {
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
     // Malformed JSON → 400 below
-    const body = (await req.json().catch(() => undefined)) as Body | undefined
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    const parsed: unknown = await req.json().catch(() => undefined)
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as Body
 
     const token =
       typeof body.header?.token === "string"
@@ -229,9 +238,12 @@ export class FeishuAdapter implements ChannelAdapter {
     if (!res.ok) throw new Error(`Feishu tenant token failed: ${res.status} ${await res.text()}`)
 
     const data = (await res.json()) as {
+      code?: number
+      msg?: string
       tenant_access_token?: string
       expire?: number
     }
+    assertFeishuOk(data, "tenant token")
     if (!data.tenant_access_token) throw new Error("Feishu tenant token failed: missing tenant_access_token")
     return { token: data.tenant_access_token, ttlSeconds: data.expire }
   }
@@ -247,11 +259,18 @@ export class FeishuAdapter implements ChannelAdapter {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30_000),
     })
-    if (res.ok) {
-      await res.body?.cancel?.().catch(() => undefined)
-      return
+    if (!res.ok) {
+      throw new Error(`Feishu reply failed: ${res.status} ${await res.text()}`)
     }
-    throw new Error(`Feishu reply failed: ${res.status} ${await res.text()}`)
+    const raw = await res.text()
+    if (!raw.trim()) return
+    let data: { code?: number; msg?: string }
+    try {
+      data = JSON.parse(raw) as { code?: number; msg?: string }
+    } catch {
+      throw new Error("Feishu reply failed: invalid JSON response")
+    }
+    assertFeishuOk(data, "reply")
   }
 
   private async create(token: string, channel: string, payload: Payload) {
@@ -270,10 +289,13 @@ export class FeishuAdapter implements ChannelAdapter {
     if (!res.ok) throw new Error(`Feishu create message failed: ${res.status} ${await res.text()}`)
 
     const data = (await res.json()) as {
+      code?: number
+      msg?: string
       data?: {
         message_id?: string
       }
     }
+    assertFeishuOk(data, "create message")
     const id = data.data?.message_id
     if (!id) throw new Error("Feishu create message failed: missing message_id")
     return id

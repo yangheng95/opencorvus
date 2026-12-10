@@ -121,25 +121,18 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     expect(elapsedMs).toBeLessThan(500)
   })
 
-  test("FeishuAdapter deduplicates concurrent tenant token fetches and cancels reply response bodies", async () => {
+  test("FeishuAdapter deduplicates concurrent tenant token fetches and consumes reply JSON responses", async () => {
     let tokenCalls = 0
-    let replyBodiesCancelled = 0
+    let replyCalls = 0
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes("tenant_access_token")) {
         tokenCalls += 1
         await Bun.sleep(20)
-        return Response.json({ tenant_access_token: "t_single_flight", expire: 7200 })
+        return Response.json({ code: 0, tenant_access_token: "t_single_flight", expire: 7200 })
       }
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"code":0}'))
-        },
-        cancel() {
-          replyBodiesCancelled += 1
-        },
-      })
-      return new Response(stream, { status: 200 })
+      replyCalls += 1
+      return Response.json({ code: 0, msg: "success" })
     }) as unknown as typeof fetch
 
     const adapter = new FeishuAdapter({ appId: "app_1", appSecret: "sec_1" })
@@ -150,7 +143,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     ])
 
     expect(tokenCalls).toBe(1)
-    expect(replyBodiesCancelled).toBe(3)
+    expect(replyCalls).toBe(3)
   })
 
   test("WeComAdapter deduplicates concurrent token fetches and surfaces API errcode failures on uploadImage", async () => {

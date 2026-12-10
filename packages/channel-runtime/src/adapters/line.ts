@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, isRecord, path, type Serve, type Server } from "./http"
 
 type Body = {
   events?: Array<{
@@ -118,21 +118,24 @@ export class LineAdapter implements ChannelAdapter {
     if (req.method === "GET") return new Response("ok")
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    const raw = await req.text()
+    const rawBytes = Buffer.from(await req.arrayBuffer())
     if (!this.secret) return Response.json({ error: "missing channel secret" }, { status: 401 })
 
-    const digest = createHmac("sha256", this.secret).update(raw).digest("base64")
+    const digest = createHmac("sha256", this.secret).update(rawBytes).digest("base64")
     const sig = req.headers.get("x-line-signature")
     if (!sig || !safeEqual(sig, digest)) return Response.json({ error: "invalid signature" }, { status: 401 })
 
-    let body: Body
+    let parsed: unknown
     try {
-      body = JSON.parse(raw) as Body
+      parsed = JSON.parse(rawBytes.toString("utf8"))
     } catch {
       return Response.json({ error: "malformed JSON" }, { status: 400 })
     }
+    if (!isRecord(parsed)) return Response.json({ error: "malformed JSON" }, { status: 400 })
+    const body = parsed as Body
     if (!this.handler) return Response.json({ ok: true })
-    for (const event of body.events ?? []) {
+    for (const event of Array.isArray(body.events) ? body.events : []) {
+      if (!isRecord(event)) continue
       if (event.type !== "message") continue
       if (event.message?.type !== "text") continue
       const channel = event.source?.userId ?? event.source?.groupId ?? event.source?.roomId
@@ -140,14 +143,18 @@ export class LineAdapter implements ChannelAdapter {
       const thread = event.message?.id
       const text = (event.message?.text ?? "").trim()
       if (!channel || !user || !thread || !text) continue
-      await this.handler({
-        id: thread,
-        platform: this.platform,
-        channel,
-        thread,
-        user,
-        text,
-      })
+      try {
+        await this.handler({
+          id: thread,
+          platform: this.platform,
+          channel,
+          thread,
+          user,
+          text,
+        })
+      } catch (err) {
+        console.error("[LINE] handler error:", err)
+      }
     }
 
     return Response.json({ ok: true })

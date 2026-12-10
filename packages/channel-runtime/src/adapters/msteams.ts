@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
+import { adapt, base, createSingleFlightTokenCache, isRecord, path, setBoundedMapEntry, type Serve, type Server } from "./http"
 import { MSTeamsActivityAuth } from "./msteams-auth"
 
 type Activity = {
@@ -26,6 +26,7 @@ type Session = {
 }
 
 export class MSTeamsAdapter implements ChannelAdapter {
+  private static readonly MAX_SESSIONS = 2_000
   readonly platform = "msteams"
   private handler?: MessageHandler
   private appId: string
@@ -126,7 +127,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (!session) throw new Error(`MS Teams channel not initialized: ${channel}`)
     const token = await this.auth()
     const res = await fetch(
-      `${session.serviceUrl}/v3/conversations/${encodeURIComponent(session.conversationId)}/activities`,
+      `${base(session.serviceUrl)}/v3/conversations/${encodeURIComponent(session.conversationId)}/activities`,
       {
         method: "POST",
         headers: {
@@ -149,8 +150,9 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
     // Malformed JSON → 400 below
-    const body = (await req.json().catch(() => undefined)) as Activity | undefined
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    const parsed: unknown = await req.json().catch(() => undefined)
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as Activity
     if (!(await this.activityAuth.verify(req, body))) {
       return Response.json({ error: "invalid auth" }, { status: 401 })
     }
@@ -165,7 +167,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (!body.id || !channel || !serviceUrl || !user || !thread || !text) return Response.json({ ok: true })
     if (user === this.appId) return Response.json({ ok: true })
 
-    this.session.set(channel, { serviceUrl, conversationId: channel })
+    setBoundedMapEntry(this.session, channel, { serviceUrl, conversationId: channel }, MSTeamsAdapter.MAX_SESSIONS)
 
     await this.handler({
       id: body.id,
@@ -174,6 +176,8 @@ export class MSTeamsAdapter implements ChannelAdapter {
       thread,
       user,
       text,
+    }).catch((err) => {
+      console.error("[MSTeams] handler error:", err)
     })
 
     return Response.json({ ok: true })

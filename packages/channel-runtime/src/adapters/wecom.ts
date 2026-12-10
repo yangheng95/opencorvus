@@ -3,11 +3,19 @@ import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } fr
 import { decryptCallbackEnvelope, encryptedXml, verifyCallbackSignature } from "./callback-crypto"
 
 function pick(xml: string, tag: string) {
-  const cdata = new RegExp(`<${tag}><!\\[CDATA\\[(.*?)\\]\\]><\\/${tag}>`)
-  const plain = new RegExp(`<${tag}>(.*?)<\\/${tag}>`)
+  const cdata = new RegExp(`<${tag}>\\s*<!\\[CDATA\\[(.*?)\\]\\]>\\s*<\\/${tag}>`, "s")
+  const plain = new RegExp(`<${tag}>(.*?)<\\/${tag}>`, "s")
   const byCdata = xml.match(cdata)?.[1]
-  if (byCdata) return byCdata
+  if (byCdata !== undefined) return byCdata
   return xml.match(plain)?.[1]
+}
+
+function parseAgentId(raw: string): number {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) throw new Error("WeCom agentId must be a positive integer")
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error("WeCom agentId must be a positive integer")
+  return parsed
 }
 
 export class WeComAdapter implements ChannelAdapter {
@@ -15,7 +23,7 @@ export class WeComAdapter implements ChannelAdapter {
   private handler?: MessageHandler
   private corpId: string
   private secret: string
-  private agentId: string
+  private numericAgentId: number
   private callbackToken: string
   private encodingAesKey: string
   private host: string
@@ -38,7 +46,7 @@ export class WeComAdapter implements ChannelAdapter {
   }) {
     this.corpId = opts.corpId
     this.secret = opts.secret
-    this.agentId = opts.agentId
+    this.numericAgentId = parseAgentId(opts.agentId)
     this.callbackToken = opts.token
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("WeCom callback token is required")
@@ -82,7 +90,7 @@ export class WeComAdapter implements ChannelAdapter {
         body: JSON.stringify({
           touser: channel,
           msgtype: "text",
-          agentid: Number(this.agentId),
+          agentid: this.numericAgentId,
           text: { content: text },
         }),
         signal: AbortSignal.timeout(30_000),
@@ -136,7 +144,7 @@ export class WeComAdapter implements ChannelAdapter {
         body: JSON.stringify({
           touser: channel,
           msgtype: "image",
-          agentid: Number(this.agentId),
+          agentid: this.numericAgentId,
           image: { media_id: media.media_id },
         }),
         signal: AbortSignal.timeout(30_000),
@@ -186,6 +194,8 @@ export class WeComAdapter implements ChannelAdapter {
       thread,
       user,
       text,
+    }).catch((err) => {
+      console.error("[WeCom] handler error:", err)
     })
     return new Response("success")
   }

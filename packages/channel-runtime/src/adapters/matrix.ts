@@ -37,6 +37,7 @@ export class MatrixAdapter implements ChannelAdapter {
   private userId?: string
   private running = false
   private abortController?: AbortController
+  private startPromise?: Promise<void>
   private loop?: Promise<void>
 
   constructor(opts: { homeserver: string; token: string; since?: string }) {
@@ -51,18 +52,35 @@ export class MatrixAdapter implements ChannelAdapter {
 
   async start(): Promise<void> {
     if (this.running) return
+    if (this.startPromise) return this.startPromise
     const controller = new AbortController()
     this.abortController = controller
-    this.userId = await this.whoami(controller.signal)
-    this.running = true
-    this.loop = this.syncLoop(controller.signal)
-    console.log("[Matrix] Sync loop started")
+    let startup!: Promise<void>
+    startup = (async () => {
+      try {
+        const userId = await this.whoami(controller.signal)
+        if (controller.signal.aborted || this.abortController !== controller) return
+        this.userId = userId
+        this.running = true
+        this.loop = this.syncLoop(controller.signal)
+        console.log("[Matrix] Sync loop started")
+      } catch (err) {
+        if (this.abortController === controller) this.abortController = undefined
+        throw err
+      }
+    })().finally(() => {
+      if (this.startPromise === startup) this.startPromise = undefined
+    })
+    this.startPromise = startup
+    return startup
   }
 
   async stop(): Promise<void> {
     this.running = false
     this.abortController?.abort()
     this.abortController = undefined
+    const startup = this.startPromise
+    if (startup) await startup.catch(() => undefined)
     const loop = this.loop
     this.loop = undefined
     // Sync loop may reject when running flag becomes false — expected during shutdown
@@ -181,7 +199,9 @@ export class MatrixAdapter implements ChannelAdapter {
       if (!this.handler) continue
 
       for (const [channel, room] of Object.entries(data.rooms?.join ?? {})) {
+        if (!this.running || stopSignal.aborted) break
         for (const event of room.timeline?.events ?? []) {
+          if (!this.running || stopSignal.aborted) break
           if (event.type !== "m.room.message") continue
           if (event.sender === this.userId) continue
           if (!event.event_id || !event.sender) continue
@@ -197,14 +217,18 @@ export class MatrixAdapter implements ChannelAdapter {
               }
             | undefined
           const thread = relates?.["m.in_reply_to"]?.event_id ?? event.event_id
-          await this.handler({
-            id: event.event_id,
-            platform: this.platform,
-            channel,
-            thread,
-            user: event.sender,
-            text,
-          })
+          try {
+            await this.handler({
+              id: event.event_id,
+              platform: this.platform,
+              channel,
+              thread,
+              user: event.sender,
+              text,
+            })
+          } catch (err) {
+            console.error("[Matrix] handler error:", err)
+          }
         }
       }
     }

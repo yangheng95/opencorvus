@@ -39,6 +39,7 @@ export class SignalAdapter implements ChannelAdapter {
   private account: string
   private running = false
   private abortController?: AbortController
+  private startPromise?: Promise<void>
   private loop?: Promise<void>
 
   constructor(opts: { service: string; account: string }) {
@@ -52,19 +53,36 @@ export class SignalAdapter implements ChannelAdapter {
 
   async start(): Promise<void> {
     if (this.running) return
+    if (this.startPromise) return this.startPromise
     const controller = new AbortController()
     this.abortController = controller
-    const initial = await this.receive(controller.signal)
-    this.running = true
-    await this.dispatch(initial)
-    this.loop = this.pull(controller.signal)
-    console.log("[Signal] Receive loop started")
+    let startup!: Promise<void>
+    startup = (async () => {
+      try {
+        const initial = await this.receive(controller.signal)
+        if (controller.signal.aborted || this.abortController !== controller) return
+        this.running = true
+        await this.dispatch(initial, controller.signal)
+        if (!this.running || controller.signal.aborted || this.abortController !== controller) return
+        this.loop = this.pull(controller.signal)
+        console.log("[Signal] Receive loop started")
+      } catch (err) {
+        if (this.abortController === controller) this.abortController = undefined
+        throw err
+      }
+    })().finally(() => {
+      if (this.startPromise === startup) this.startPromise = undefined
+    })
+    this.startPromise = startup
+    return startup
   }
 
   async stop(): Promise<void> {
     this.running = false
     this.abortController?.abort()
     this.abortController = undefined
+    const startup = this.startPromise
+    if (startup) await startup.catch(() => undefined)
     const loop = this.loop
     this.loop = undefined
     // Poll loop may reject during shutdown — expected
@@ -126,7 +144,7 @@ export class SignalAdapter implements ChannelAdapter {
         await abortableSleep(1000, stopSignal)
         continue
       }
-      await this.dispatch(data)
+      await this.dispatch(data, stopSignal)
     }
   }
 
@@ -137,19 +155,23 @@ export class SignalAdapter implements ChannelAdapter {
       signal,
     })
     if (!res.ok) throw new Error(`Signal receive failed: ${res.status} ${await res.text()}`)
-    return (await res.json().catch(() => [])) as Envelope[]
+    const parsed: unknown = await res.json().catch(() => [])
+    return Array.isArray(parsed) ? (parsed as Envelope[]) : []
   }
 
-  private async dispatch(data: Envelope[]) {
+  private async dispatch(data: Envelope[], stopSignal?: AbortSignal) {
     if (!this.handler || data.length === 0) return
     for (const item of data) {
-        const envelope = item.envelope ?? item
-        const source = envelope.source ?? envelope.sourceNumber ?? envelope.sourceUuid
-        const text = (envelope.dataMessage?.message ?? "").trim()
-        if (!source || !text) continue
-        const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
-        if (occurrence === undefined || occurrence === null) continue
-        const thread = String(envelope.dataMessage?.quote?.id ?? occurrence)
+      if (!this.running || stopSignal?.aborted) break
+      if (!item || typeof item !== "object") continue
+      const envelope = item.envelope ?? item
+      const source = envelope.source ?? envelope.sourceNumber ?? envelope.sourceUuid
+      const text = (envelope.dataMessage?.message ?? "").trim()
+      if (!source || !text) continue
+      const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
+      if (occurrence === undefined || occurrence === null) continue
+      const thread = String(envelope.dataMessage?.quote?.id ?? occurrence)
+      try {
         await this.handler({
           id: `${source}:${occurrence}`,
           platform: this.platform,
@@ -158,6 +180,9 @@ export class SignalAdapter implements ChannelAdapter {
           user: source,
           text,
         })
+      } catch (err) {
+        console.error("[Signal] handler error:", err)
+      }
     }
   }
 }

@@ -105,9 +105,10 @@ export const PLANNED_CHANNELS = ChannelCatalog.flatMap((item) =>
 )
 
 function parsePort(value?: string) {
-  if (!value) return undefined
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : undefined
+  const trimmed = value?.trim()
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : undefined
 }
 
 function have(values: Values) {

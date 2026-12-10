@@ -1,6 +1,6 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, base, path, type Serve, type Server } from "./http"
+import { adapt, base, isRecord, path, type Serve, type Server } from "./http"
 
 type HookBody = {
   token?: string
@@ -141,10 +141,11 @@ export class MattermostAdapter implements ChannelAdapter {
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
     const type = req.headers.get("content-type") ?? ""
-    const body = type.includes("application/json")
-      ? ((await req.json().catch(() => undefined)) as HookBody | undefined)
+    const parsed: unknown = type.includes("application/json")
+      ? await req.json().catch(() => undefined)
       : await this.form(req).catch(() => undefined)
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as HookBody
     if (!this.valid(body.token)) return Response.json({ error: "invalid token" }, { status: 401 })
     if (!this.handler) return Response.json({ ok: true })
 
@@ -161,6 +162,8 @@ export class MattermostAdapter implements ChannelAdapter {
       thread,
       user,
       text,
+    }).catch((err) => {
+      console.error("[Mattermost] handler error:", err)
     })
 
     return Response.json({ ok: true })

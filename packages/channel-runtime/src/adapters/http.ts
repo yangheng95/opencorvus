@@ -24,7 +24,21 @@ export function path(raw: string | undefined, defaultPath: string) {
 }
 
 export function base(raw: string) {
-  return raw.endsWith("/") ? raw.slice(0, -1) : raw
+  return raw.replace(/\/+$/, "")
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+export function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+  while (map.size > maxSize) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
 }
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647

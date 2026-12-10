@@ -1,10 +1,12 @@
 import { createSign } from "node:crypto"
+import { readFile } from "node:fs/promises"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
+import { adapt, createSingleFlightTokenCache, isRecord, path, type Serve, type Server } from "./http"
 
 const GOOGLE_CHAT_SENDER = "chat@system.gserviceaccount.com"
 const GOOGLE_OIDC_KEYS = new URL("https://www.googleapis.com/oauth2/v3/certs")
+const GOOGLE_CHAT_SPACE_RE = /^spaces\/[A-Za-z0-9._-]+$/
 
 type Body = {
   type?: string
@@ -137,6 +139,9 @@ export class GoogleChatAdapter implements ChannelAdapter {
   }
 
   private async send(channel: string, payload: Record<string, unknown>) {
+    if (!GOOGLE_CHAT_SPACE_RE.test(channel)) {
+      throw new Error(`Invalid Google Chat space name: ${channel}`)
+    }
     const token = await this.auth()
     const res = await fetch(`https://chat.googleapis.com/v1/${channel}/messages`, {
       method: "POST",
@@ -165,8 +170,9 @@ export class GoogleChatAdapter implements ChannelAdapter {
     if (!(await this.valid(req))) return Response.json({ error: "invalid auth" }, { status: 401 })
 
     // Malformed JSON → 400 below
-    const body = (await req.json().catch(() => undefined)) as Body | undefined
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    const parsed: unknown = await req.json().catch(() => undefined)
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as Body
     if (body.type !== "MESSAGE") return Response.json({ ok: true })
     if (!this.handler) return Response.json({ ok: true })
 
@@ -184,13 +190,15 @@ export class GoogleChatAdapter implements ChannelAdapter {
       thread,
       user,
       text,
+    }).catch((err) => {
+      console.error("[GoogleChat] handler error:", err)
     })
 
     return Response.json({ ok: true })
   }
 
   private async valid(req: Request) {
-    const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]
+    const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
     if (!token) return false
     try {
       const verified = await jwtVerify(token, this.keys, {
@@ -251,7 +259,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
 
   private async account() {
     if (this.cached) return this.cached
-    const raw = this.raw.trim().startsWith("{") ? this.raw : await Bun.file(this.raw).text()
+    const raw = this.raw.trim().startsWith("{") ? this.raw : await readFile(this.raw, "utf8")
     let account: Account
     try {
       account = JSON.parse(raw) as Account

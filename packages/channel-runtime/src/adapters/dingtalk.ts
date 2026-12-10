@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, isRecord, path, setBoundedMapEntry, type Serve, type Server } from "./http"
 import {
   callbackSignature,
   decryptCallbackEnvelope,
@@ -21,6 +21,7 @@ type Body = {
 }
 
 export class DingTalkAdapter implements ChannelAdapter {
+  private static readonly MAX_WEBHOOKS = 2_000
   readonly platform = "dingtalk"
   private handler?: MessageHandler
   private appKey: string
@@ -138,8 +139,10 @@ export class DingTalkAdapter implements ChannelAdapter {
     if (req.method === "GET") return new Response("ok")
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    const outer = (await req.json().catch(() => undefined)) as { encrypt?: string } | undefined
-    if (!outer?.encrypt) return Response.json({ error: "invalid body" }, { status: 400 })
+    const outer: unknown = await req.json().catch(() => undefined)
+    if (!isRecord(outer) || typeof outer.encrypt !== "string" || !outer.encrypt) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     if (
       !verifyCallbackSignature({
         token: this.callbackToken,
@@ -154,13 +157,14 @@ export class DingTalkAdapter implements ChannelAdapter {
 
     const decrypted = this.decrypt(outer.encrypt)
     if (!decrypted) return Response.json({ error: "invalid signature" }, { status: 401 })
-    let body: Body | undefined
+    let parsed: unknown
     try {
-      body = JSON.parse(decrypted) as Body
+      parsed = JSON.parse(decrypted)
     } catch {
-      body = undefined
+      parsed = undefined
     }
-    if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
+    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    const body = parsed as Body
     if (body.challenge) return this.encryptedResponse(body.challenge, url)
     if (!this.handler) return this.encryptedResponse("success", url)
 
@@ -169,7 +173,9 @@ export class DingTalkAdapter implements ChannelAdapter {
     const thread = body.msgId
     const text = (body.text?.content ?? "").trim()
     if (!channel || !user || !thread || !text) return this.encryptedResponse("success", url)
-    if (body.sessionWebhook) this.webhooks.set(channel, body.sessionWebhook)
+    if (body.sessionWebhook) {
+      setBoundedMapEntry(this.webhooks, channel, body.sessionWebhook, DingTalkAdapter.MAX_WEBHOOKS)
+    }
 
     await this.handler({
       id: thread,
@@ -178,6 +184,8 @@ export class DingTalkAdapter implements ChannelAdapter {
       thread,
       user,
       text,
+    }).catch((err) => {
+      console.error("[DingTalk] handler error:", err)
     })
 
     return this.encryptedResponse("success", url)
