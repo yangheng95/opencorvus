@@ -1,4 +1,5 @@
 import z from "zod"
+import { safeStringify } from "@/util/log-safety"
 import { Session } from "./index"
 import type { Message } from "./message"
 
@@ -146,7 +147,7 @@ export function analyzeMessages(
         assistantTextChars += part.text.length
       } else if (part.type === "tool") {
         totalToolCalls += 1
-        const serializedInput = JSON.stringify(part.state.input ?? {})
+        const serializedInput = safeStringify(part.state.input ?? {})
         toolInputChars += serializedInput.length
         const stats = byTool.get(part.tool) ?? { calls: 0, errors: 0, outputChars: 0 }
         stats.calls += 1

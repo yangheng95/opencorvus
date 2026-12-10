@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Global } from "../src/global"
 import { shellCommandAnalysis } from "../src/permission/shell-scope"
 import { PermissionPolicyRules, type PermissionRulesConfig } from "../src/permission/policy-rules"
 import { FileCheckpoints } from "../src/snapshot/checkpoint"
@@ -208,5 +209,124 @@ describe("Round 6 disjoint hardening contracts", () => {
     const parsed = SessionContextDiagnostics.ReportSchema.parse(report)
     expect(parsed.tokens.totalPromptTokens).toBe(500)
     expect(parsed.tokens.cacheHitRatePct).toBe(80)
+  })
+
+  test("FileCheckpoints rejects traversal sessionIDs and non-SHA256 blob hashes, and deduplicates case-variant paths on Windows", async () => {
+    for (const invalidSessionID of ["..", ".", "", "   "]) {
+      await expect(FileCheckpoints.list(invalidSessionID)).rejects.toThrow("Invalid checkpoint sessionID")
+      await expect(FileCheckpoints.forMessages(invalidSessionID, new Set(["m1"]))).rejects.toThrow(
+        "Invalid checkpoint sessionID",
+      )
+      await expect(FileCheckpoints.revert(invalidSessionID, [])).rejects.toThrow("Invalid checkpoint sessionID")
+      await expect(FileCheckpoints.clearSession(invalidSessionID)).rejects.toThrow("Invalid checkpoint sessionID")
+    }
+    expect((await stat(Global.Path.data)).isDirectory()).toBe(true)
+
+    const dir = await mkdtemp(path.join(os.tmpdir(), "opencorvus-chk-r32-"))
+    const sessionID = `ses_r32_chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    try {
+      const target = path.join(dir, "Sample.txt")
+      await writeFile(target, "v2-latest", "utf8")
+
+      await expect(
+        FileCheckpoints.revert(sessionID, [
+          {
+            id: "chk_bad_hash",
+            sessionID,
+            messageID: "m1",
+            tool: "edit",
+            createdAt: 100,
+            files: [{ filePath: target, existedBefore: true, beforeHash: "../../opencorvus.db" }],
+          },
+        ]),
+      ).rejects.toThrow("Invalid checkpoint blob hash")
+
+      const first = await FileCheckpoints.record({
+        sessionID,
+        messageID: "m1",
+        tool: "edit",
+        files: [
+          {
+            filePath: target,
+            existedBefore: true,
+            beforeBytes: Buffer.from("v0-earliest", "utf8"),
+            afterBytes: Buffer.from("v1-middle", "utf8"),
+          },
+        ],
+      })
+      const variantPath = process.platform === "win32" ? path.join(dir, "sample.txt") : target
+      const second = await FileCheckpoints.record({
+        sessionID,
+        messageID: "m2",
+        tool: "edit",
+        files: [
+          {
+            filePath: variantPath,
+            existedBefore: true,
+            beforeBytes: Buffer.from("v1-middle", "utf8"),
+            afterBytes: Buffer.from("v2-latest", "utf8"),
+          },
+        ],
+      })
+
+      const reverted = await FileCheckpoints.revert(sessionID, [first!, second!])
+      expect(reverted.revertedFiles).toEqual([path.resolve(target)])
+      expect(await readFile(target, "utf8")).toBe("v0-earliest")
+    } finally {
+      await FileCheckpoints.clearSession(sessionID)
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("SessionContextDiagnostics handles BigInt, cyclic, and non-JSON tool inputs without crashing", () => {
+    const cyclic: Record<string, unknown> = { count: 42n }
+    cyclic.self = cyclic
+    const messages = [
+      {
+        info: {
+          id: "m_edge",
+          sessionID: "s_edge",
+          role: "assistant",
+          providerID: "openai",
+          modelID: "gpt-5",
+          finish: "stop",
+          tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: 1 },
+        },
+        parts: [
+          {
+            id: "p_cyclic",
+            sessionID: "s_edge",
+            messageID: "m_edge",
+            type: "tool",
+            callID: "c1",
+            tool: "inspect",
+            state: { status: "completed", input: cyclic, output: "ok", title: "ok", metadata: {}, time: { start: 1, end: 2 } },
+          },
+          {
+            id: "p_symbol",
+            sessionID: "s_edge",
+            messageID: "m_edge",
+            type: "tool",
+            callID: "c2",
+            tool: "inspect",
+            state: {
+              status: "completed",
+              input: Symbol("non-json") as unknown as Record<string, unknown>,
+              output: "done",
+              title: "done",
+              metadata: {},
+              time: { start: 2, end: 3 },
+            },
+          },
+        ],
+      },
+    ] as unknown as Message.WithParts[]
+
+    const report = SessionContextDiagnostics.analyzeMessages("s_edge", messages)
+    const parsed = SessionContextDiagnostics.ReportSchema.parse(report)
+    expect(parsed.payloadChars.totalToolCalls).toBe(2)
+    expect(parsed.payloadChars.toolInputChars).toBeGreaterThan(0)
+    expect(parsed.payloadChars.toolOutputChars).toBe(6)
   })
 })

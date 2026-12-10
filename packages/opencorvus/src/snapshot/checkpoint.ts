@@ -1,28 +1,31 @@
 import { createHash, randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
+import { Filesystem } from "@/util/filesystem"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
+const CHECKPOINT_BLOB_HASH_RE = /^[a-f0-9]{64}$/
 
 const sessionWriteQueues = new Map<string, Promise<void>>()
 
 async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
-  const prev = sessionWriteQueues.get(sessionID) ?? Promise.resolve()
+  const lockKey = Filesystem.normalizeForCompare(sessionCheckpointRoot(sessionID))
+  const prev = sessionWriteQueues.get(lockKey) ?? Promise.resolve()
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
   const tail = prev.then(() => gate)
-  sessionWriteQueues.set(sessionID, tail)
+  sessionWriteQueues.set(lockKey, tail)
   await prev
   try {
     return await fn()
   } finally {
     release()
-    if (sessionWriteQueues.get(sessionID) === tail) {
-      sessionWriteQueues.delete(sessionID)
+    if (sessionWriteQueues.get(lockKey) === tail) {
+      sessionWriteQueues.delete(lockKey)
     }
   }
 }
@@ -44,11 +47,25 @@ export interface FileCheckpointRecord {
 }
 
 function sessionCheckpointRoot(sessionID: string): string {
-  const safe = sessionID.replace(/[^a-zA-Z0-9._-]/g, "_")
-  return path.join(Global.Path.data, "checkpoints", safe)
+  const safe = sessionID.trim().replace(/[^a-zA-Z0-9._-]/g, "_")
+  if (!safe || safe === "." || safe === "..") {
+    throw new Error(`Invalid checkpoint sessionID: ${JSON.stringify(sessionID)}`)
+  }
+  const checkpointsRoot = path.resolve(Global.Path.data, "checkpoints")
+  const resolved = path.resolve(checkpointsRoot, safe)
+  if (
+    !Filesystem.contains(checkpointsRoot, resolved) ||
+    Filesystem.normalizeForCompare(resolved) === Filesystem.normalizeForCompare(checkpointsRoot)
+  ) {
+    throw new Error(`Checkpoint sessionID escapes checkpoint root: ${JSON.stringify(sessionID)}`)
+  }
+  return resolved
 }
 
 function blobPath(sessionID: string, hash: string): string {
+  if (!CHECKPOINT_BLOB_HASH_RE.test(hash)) {
+    throw new Error(`Invalid checkpoint blob hash: ${JSON.stringify(hash)}`)
+  }
   return path.join(sessionCheckpointRoot(sessionID), "blobs", hash)
 }
 
@@ -72,12 +89,18 @@ async function storeBlob(sessionID: string, bytes: Uint8Array): Promise<string |
 }
 
 async function readManifest(sessionID: string): Promise<FileCheckpointRecord[]> {
+  const target = manifestPath(sessionID)
   try {
-    const raw = await readFile(manifestPath(sessionID), "utf8")
+    const raw = await readFile(target, "utf8")
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? (parsed as FileCheckpointRecord[]) : []
-  } catch {
-    return []
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
+    if (code === "ENOENT" || error instanceof SyntaxError) {
+      return []
+    }
+    throw error
   }
 }
 
@@ -87,7 +110,7 @@ async function writeManifest(sessionID: string, records: FileCheckpointRecord[])
   const temp = path.join(root, `manifest.${randomUUID()}.tmp`)
   try {
     await writeFile(temp, JSON.stringify(records), "utf8")
-    await rename(temp, manifestPath(sessionID))
+    await Filesystem.renameAfterTransientContention(temp, manifestPath(sessionID))
   } catch (error) {
     await unlink(temp).catch(() => undefined)
     throw error
@@ -165,6 +188,7 @@ async function checkpointsForMessages(
   sessionID: string,
   messageIDs: ReadonlySet<string>,
 ): Promise<FileCheckpointRecord[]> {
+  sessionCheckpointRoot(sessionID)
   if (messageIDs.size === 0) return []
   const records = await readManifest(sessionID)
   return records.filter((record) => messageIDs.has(record.messageID))
@@ -174,6 +198,7 @@ async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
 ): Promise<{ revertedFiles: string[] }> {
+  sessionCheckpointRoot(sessionID)
   // Replay in strict reverse chronological order (using manifest append index as tiebreaker
   // when multiple edits occur within the same millisecond) so the earliest pre-change state wins.
   const ordered = records
@@ -184,11 +209,13 @@ async function revertCheckpoints(
   for (const record of ordered) {
     for (let i = record.files.length - 1; i >= 0; i -= 1) {
       const file = record.files[i]!
-      earliestByFile.set(file.filePath, file)
+      const compareKey = Filesystem.normalizeForCompare(path.resolve(file.filePath))
+      earliestByFile.set(compareKey, file)
     }
   }
   const revertedFiles: string[] = []
-  for (const [filePath, entry] of earliestByFile) {
+  for (const entry of earliestByFile.values()) {
+    const filePath = path.resolve(entry.filePath)
     if (!entry.existedBefore) {
       await unlink(filePath).catch((err: NodeJS.ErrnoException) => {
         if (err.code !== "ENOENT") throw err
@@ -206,8 +233,9 @@ async function revertCheckpoints(
 }
 
 async function clearSessionCheckpoints(sessionID: string): Promise<void> {
+  const root = sessionCheckpointRoot(sessionID)
   await withSessionWriteLock(sessionID, async () => {
-    await rm(sessionCheckpointRoot(sessionID), { recursive: true, force: true }).catch(() => undefined)
+    await rm(root, { recursive: true, force: true }).catch(() => undefined)
   })
 }
 

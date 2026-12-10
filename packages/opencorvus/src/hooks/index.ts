@@ -4,8 +4,11 @@ import z from "zod"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
 import { sanitizeShellEnvironment } from "@/shell/environment"
+import { escapeHtml } from "@/util/html"
 import { Log } from "@/util/log"
+import { safeStringify } from "@/util/log-safety"
 import { Process } from "@/util/process"
+import { isHttpWebpageUrl } from "@/util/web-url"
 
 const log = Log.create({ service: "declarative-hooks" })
 
@@ -42,7 +45,11 @@ const DeclarativeHookEntrySchema = z
       .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),
     type: z.enum(["command", "http"]).optional(),
     command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin.").optional(),
-    url: z.string().url().describe("HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.").optional(),
+    url: z
+      .string()
+      .refine(isHttpWebpageUrl, "HTTP hook URL must use an http: or https: URL with a host")
+      .describe("HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.")
+      .optional(),
     headers: z.record(z.string(), z.string()).optional(),
     timeout_ms: z.number().int().min(100).max(MAX_TIMEOUT_MS).optional(),
     cwd: z.string().min(1).optional(),
@@ -104,22 +111,36 @@ type CachedFile = {
   config: DeclarativeHooksConfig
 }
 
+const MAX_FILE_CACHE_ENTRIES = 128
 const fileCache = new Map<string, CachedFile | null>()
+
+function setFileCache(filePath: string, value: CachedFile | null): void {
+  if (fileCache.has(filePath)) fileCache.delete(filePath)
+  fileCache.set(filePath, value)
+  while (fileCache.size > MAX_FILE_CACHE_ENTRIES) {
+    const oldest = fileCache.keys().next().value
+    if (oldest === undefined) break
+    fileCache.delete(oldest)
+  }
+}
 
 async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig | undefined> {
   let info: { mtimeMs: number; size: number }
   try {
     info = await stat(filePath)
   } catch {
-    fileCache.set(filePath, null)
+    setFileCache(filePath, null)
     return undefined
   }
   const cached = fileCache.get(filePath)
-  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.config
+  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+    setFileCache(filePath, cached)
+    return cached.config
+  }
   try {
     const raw = await readFile(filePath, "utf8")
     const parsed = DeclarativeHooksFileSchema.parse(JSON.parse(raw))
-    fileCache.set(filePath, { mtimeMs: info.mtimeMs, size: info.size, config: parsed })
+    setFileCache(filePath, { mtimeMs: info.mtimeMs, size: info.size, config: parsed })
     return parsed
   } catch (error) {
     log.warn("failed to parse declarative hooks file", {
@@ -138,6 +159,29 @@ function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined): Dec
     return undefined
   }
   return parsed.data
+}
+
+function matchGlobPattern(pattern: string, value: string): boolean {
+  let p = 0
+  let v = 0
+  let starIdx = -1
+  let matchIdx = 0
+  while (v < value.length) {
+    if (p < pattern.length && pattern[p] === "*") {
+      starIdx = p++
+      matchIdx = v
+    } else if (p < pattern.length && pattern[p] === value[v]) {
+      p++
+      v++
+    } else if (starIdx !== -1) {
+      p = starIdx + 1
+      v = ++matchIdx
+    } else {
+      return false
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++
+  return p === pattern.length
 }
 
 function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
@@ -159,8 +203,7 @@ function matchesTool(matcher: string | undefined, toolName: string | undefined):
   return parts.some((pattern) => {
     if (pattern === "*") return true
     if (!pattern.includes("*")) return pattern === toolName
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")
-    return new RegExp(`^${escaped}$`).test(toolName)
+    return matchGlobPattern(pattern, toolName)
   })
 }
 
@@ -243,20 +286,32 @@ async function executeHttpHook(input: {
   payload: Record<string, unknown>
 }): Promise<HookExecutionResult> {
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
-  const url = input.entry.url!
+  const url = input.entry.url
+  if (!url || !isHttpWebpageUrl(url)) {
+    return {
+      exitCode: 1,
+      timedOut: false,
+      stdout: "",
+      stderr: "Invalid HTTP hook URL: must use an http: or https: URL with a host",
+    }
+  }
   const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
+  const headers = new Headers()
+  for (const [key, value] of Object.entries(input.entry.headers ?? {})) {
+    headers.set(key, value)
+  }
+  if (!headers.has("content-type")) {
+    headers.set("content-type", "application/json")
+  }
+  headers.set("x-opencorvus-hook-event", input.event)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   timer.unref?.()
   try {
     const response = await fetch(url, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-opencorvus-hook-event": input.event,
-        ...(input.entry.headers ?? {}),
-      },
-      body: JSON.stringify(redacted),
+      headers,
+      body: safeStringify(redacted),
       signal: controller.signal,
     })
     const text = await readBoundedResponseText(response, MAX_CAPTURE_BYTES)
@@ -328,6 +383,9 @@ async function executeHookCommand(input: {
     } catch {}
   }
 
+  const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
+  const payloadBytes = Buffer.from(safeStringify(redacted), "utf8")
+
   let child: Process.Child
   try {
     child = await Process.spawnHost(argv, {
@@ -347,6 +405,7 @@ async function executeHookCommand(input: {
     }
   }
 
+  let settled = false
   const timer = setTimeout(() => {
     timedOut = true
     void child.terminate().catch(() => undefined)
@@ -354,8 +413,6 @@ async function executeHookCommand(input: {
   timer.unref?.()
 
   try {
-    const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
-    const payloadBytes = Buffer.from(JSON.stringify(redacted), "utf8")
     // Hook scripts may exit immediately without reading stdin (e.g. fast deny exit 2);
     // ignore benign broken-pipe errors while writing the event payload.
     const writeStdin = child.stdin
@@ -382,6 +439,7 @@ async function executeHookCommand(input: {
       }),
       writeStdin,
     ])
+    settled = true
     return {
       exitCode: timedOut ? null : exitCode,
       timedOut,
@@ -390,6 +448,9 @@ async function executeHookCommand(input: {
     }
   } finally {
     clearTimeout(timer)
+    if (!settled) {
+      await child.terminate().catch(() => undefined)
+    }
   }
 }
 
@@ -464,7 +525,7 @@ async function dispatchPluginLifecycle(input: {
   input: unknown
   output: unknown
 }): Promise<HookDispatchResult> {
-  const event = PLUGIN_EVENT_MAP[input.name]
+  const event = Object.hasOwn(PLUGIN_EVENT_MAP, input.name) ? PLUGIN_EVENT_MAP[input.name] : undefined
   if (!event) return { feedback: [] }
 
   const hooks = await loadHooksForDirectory(input.projectDir, event, input.inlineHooks)
@@ -614,7 +675,7 @@ async function dispatchPluginLifecycle(input: {
 
     const feedback = parsed?.feedback ?? (parsed ? undefined : result.stdout)
     if (!feedback) continue
-    const formatted = `<hook-feedback hook="${hookName}">\n${feedback}\n</hook-feedback>`
+    const formatted = `<hook-feedback hook="${escapeHtml(hookName)}">\n${feedback}\n</hook-feedback>`
     collectedFeedback.push(formatted)
 
     if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {

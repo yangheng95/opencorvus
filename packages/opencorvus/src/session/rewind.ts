@@ -1,5 +1,7 @@
+import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
+import { ProjectInstanceContext } from "@/project/instance-context"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
@@ -81,14 +83,28 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   return planRewindFromMessages(sessionID, messages, targetMessageID, checkpoints)
 }
 
+function normalizedPathKeys(file: string, baseDir: string): string[] {
+  const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
+  const lexical = Filesystem.normalizeForCompare(resolved)
+  try {
+    const canonical = Filesystem.normalizeForCompare(fs.realpathSync.native(resolved))
+    return canonical === lexical ? [lexical] : [lexical, canonical]
+  } catch {
+    return [lexical]
+  }
+}
+
 async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
   let applied = false
+  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
   const gitCoveredFiles = new Set<string>()
   if (plan.patches.length > 0) {
     await Snapshot.revert(plan.patches)
     for (const patch of plan.patches) {
       for (const file of patch.files) {
-        gitCoveredFiles.add(Filesystem.normalizeForCompare(path.resolve(file)))
+        for (const key of normalizedPathKeys(file, worktree)) {
+          gitCoveredFiles.add(key)
+        }
       }
     }
     applied = true
@@ -103,7 +119,7 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
             .map((record) => ({
               ...record,
               files: record.files.filter(
-                (file) => !gitCoveredFiles.has(Filesystem.normalizeForCompare(path.resolve(file.filePath))),
+                (file) => !normalizedPathKeys(file.filePath, worktree).some((key) => gitCoveredFiles.has(key)),
               ),
             }))
             .filter((record) => record.files.length > 0)

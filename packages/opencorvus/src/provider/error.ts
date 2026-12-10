@@ -32,9 +32,11 @@ export namespace ProviderError {
     return STRUCTURED_CREDENTIAL_FIELD_NAMES.has(name.replace(/[-_ ]/g, "").toLowerCase())
   }
 
+  const HEADER_CONTAINER_FIELD_NAMES = new Set(["headers", "requestheaders", "responseheaders"])
+
   function isHeaderContainerField(name: string | undefined): boolean {
     if (!name) return false
-    return new Set(["headers", "requestheaders", "responseheaders"]).has(name.replace(/[-_ ]/g, "").toLowerCase())
+    return HEADER_CONTAINER_FIELD_NAMES.has(name.replace(/[-_ ]/g, "").toLowerCase())
   }
 
   const SENSITIVE_COMMENT_FIELD_NAME =
@@ -67,23 +69,35 @@ export namespace ProviderError {
       .replace(/\b(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1<redacted>")
   }
 
-  function redactSensitiveProviderValueAtField(input: unknown, parentField?: string): unknown {
+  function redactSensitiveProviderValueAtField(
+    input: unknown,
+    parentField: string | undefined,
+    ancestors: Set<object>,
+  ): unknown {
     if (typeof input === "string") return redactSensitiveProviderPayloadAtField(input, parentField)
-    if (Array.isArray(input)) return input.map((value) => redactSensitiveProviderValueAtField(value, parentField))
     if (!input || typeof input !== "object") return input
-    return Object.fromEntries(
-      Object.entries(input as Record<string, unknown>).map(([name, value]) => [
-        name,
-        isStructuredCredentialField(name) ||
-        (isHeaderContainerField(parentField) && SENSITIVE_PROVIDER_HEADER_NAME.test(name))
-          ? "<redacted>"
-          : redactSensitiveProviderValueAtField(value, name),
-      ]),
-    )
+    if (ancestors.has(input)) return "[Circular]"
+    ancestors.add(input)
+    try {
+      if (Array.isArray(input)) {
+        return input.map((value) => redactSensitiveProviderValueAtField(value, parentField, ancestors))
+      }
+      return Object.fromEntries(
+        Object.entries(input as Record<string, unknown>).map(([name, value]) => [
+          name,
+          isStructuredCredentialField(name) ||
+          (isHeaderContainerField(parentField) && SENSITIVE_PROVIDER_HEADER_NAME.test(name))
+            ? "<redacted>"
+            : redactSensitiveProviderValueAtField(value, name, ancestors),
+        ]),
+      )
+    } finally {
+      ancestors.delete(input)
+    }
   }
 
   export function redactSensitiveProviderValue(input: unknown): unknown {
-    return redactSensitiveProviderValueAtField(input)
+    return redactSensitiveProviderValueAtField(input, undefined, new Set<object>())
   }
 
   type TextReplacement = { offset: number; length: number; text: string }

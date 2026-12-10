@@ -107,9 +107,29 @@ export function resolveCanonicalPathSync(targetPath: string): string {
   }
 }
 
+function extractPathBasename(targetPath: string): string {
+  return (targetPath.split(/[\\/]/).filter(Boolean).pop() ?? "").toLowerCase()
+}
+
 function isProtectedDotenvPath(targetPath: string): boolean {
-  const base = path.basename(targetPath).toLowerCase()
+  const base = extractPathBasename(targetPath)
   return base === ".env" || (base.startsWith(".env.") && base !== ".env.example" && base !== ".env.sample" && base !== ".env.template")
+}
+
+function collectSensitiveTargets(sensitive: readonly string[]): string[] {
+  const targets = new Set<string>()
+  for (const blocked of sensitive) {
+    targets.add(blocked)
+    try {
+      const canonicalBlocked = fs.realpathSync.native(blocked)
+      if (canonicalBlocked && canonicalBlocked !== blocked) {
+        targets.add(canonicalBlocked)
+      }
+    } catch {
+      // Synthetic or non-existent path; preserve the configured path verbatim.
+    }
+  }
+  return [...targets]
 }
 
 function resolvedProtectedWorkspacePaths(
@@ -315,13 +335,7 @@ function buildSeatbeltProfile(
   ]
 
   if (policy.mode === "workspace-write") {
-    const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) =>
-        path.isAbsolute(entry) ? resolveCanonicalPathSync(entry) : resolveCanonicalPathSync(path.join(workspace, entry)),
-      )
-    const uniqueProtected = [...new Set(protectedEntries)]
+    const uniqueProtected = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)
     if (uniqueProtected.length > 0) {
       const exclusions = uniqueProtected.map((p) => `(require-not (subpath "${escapeSeatbeltString(p)}"))`).join(" ")
       lines.push(`(allow file-write* (require-all (subpath "${escapeSeatbeltString(workspace)}") ${exclusions}))`)
@@ -338,19 +352,7 @@ function buildSeatbeltProfile(
     }
   }
 
-  const deniedSensitiveTargets = new Set<string>()
-  for (const blocked of sensitive) {
-    deniedSensitiveTargets.add(blocked)
-    try {
-      const canonicalBlocked = fs.realpathSync.native(blocked)
-      if (canonicalBlocked && canonicalBlocked !== blocked) {
-        deniedSensitiveTargets.add(canonicalBlocked)
-      }
-    } catch {
-      // Synthetic or non-existent path; preserve the configured path verbatim.
-    }
-  }
-  for (const blocked of deniedSensitiveTargets) {
+  for (const blocked of collectSensitiveTargets(sensitive)) {
     lines.push(`(deny file-read* (subpath "${escapeSeatbeltString(blocked)}"))`)
     lines.push(`(deny file-write* (subpath "${escapeSeatbeltString(blocked)}"))`)
   }
@@ -378,7 +380,7 @@ function buildBubblewrapArgs(
       try {
         return fs.statSync(p).isDirectory()
       } catch {
-        return !DEFAULT_SENSITIVE_HOME_FILES.has(path.basename(p).toLowerCase())
+        return !DEFAULT_SENSITIVE_HOME_FILES.has(extractPathBasename(p))
       }
     })
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
@@ -406,20 +408,14 @@ function buildBubblewrapArgs(
       const resolved = resolveCanonicalPathSync(extra)
       args.push("--bind", resolved, resolved)
     }
-    const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) =>
-        path.isAbsolute(entry) ? resolveCanonicalPathSync(entry) : resolveCanonicalPathSync(path.join(workspace, entry)),
-      )
-    for (const protectedTarget of new Set(protectedEntries)) {
+    for (const protectedTarget of resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)) {
       if (exists(protectedTarget)) {
         args.push("--ro-bind", protectedTarget, protectedTarget)
       }
     }
   }
 
-  for (const blocked of sensitive) {
+  for (const blocked of collectSensitiveTargets(sensitive)) {
     if (!exists(blocked)) continue
     if (isDir(blocked)) {
       args.push("--tmpfs", blocked)

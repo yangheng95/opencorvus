@@ -204,3 +204,24 @@ test("ProviderError returns redacted stream error contracts for every recognized
     responseBody: '{"type":"error","error":{"code":"usage_not_included","message":"authorization: <redacted>"}}',
   })
 })
+
+test("ProviderError.redactSensitiveProviderValue guards cyclic references while preserving shared DAG branches", () => {
+  const shared = { token: "SYNTHETIC_SHARED_TOKEN", label: "ok" }
+  const cyclic: Record<string, unknown> = {
+    first: shared,
+    second: shared,
+    headers: { Authorization: "Bearer SYNTHETIC_CYCLE_BEARER" },
+  }
+  cyclic.self = cyclic
+  const cyclicList: unknown[] = [shared]
+  cyclicList.push(cyclicList)
+  cyclic.list = cyclicList
+
+  expect(ProviderError.redactSensitiveProviderValue(cyclic)).toEqual({
+    first: { token: "<redacted>", label: "ok" },
+    second: { token: "<redacted>", label: "ok" },
+    headers: { Authorization: "<redacted>" },
+    self: "[Circular]",
+    list: [{ token: "<redacted>", label: "ok" }, "[Circular]"],
+  })
+})

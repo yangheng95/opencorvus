@@ -337,4 +337,99 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       },
     })
   })
+
+  test("HTTP hooks enforce http/https URLs, normalize mixed-case headers, and safely serialize cyclic/BigInt payloads", async () => {
+    expect(
+      DeclarativeHooks.DeclarativeHookEntrySchema.safeParse({
+        type: "http",
+        url: "https://hooks.example.com/events",
+      }).success,
+    ).toBe(true)
+    for (const rejected of ["file:///etc/passwd", "ftp://example.com/hook", "javascript:alert(1)"]) {
+      const parsed = DeclarativeHooks.DeclarativeHookEntrySchema.safeParse({ type: "http", url: rejected })
+      expect(parsed.success).toBe(false)
+    }
+
+    const directRejected = await DeclarativeHooks.executeHttpHook({
+      entry: { name: "bad-scheme", type: "http", url: "file:///etc/passwd" },
+      event: "Notification",
+      payload: { event: "Notification" },
+    })
+    expect(directRejected.exitCode).toBe(1)
+    expect(directRejected.stderr).toContain("http: or https:")
+
+    const originalFetch = globalThis.fetch
+    let capturedHeaders: Headers | undefined
+    let capturedBody = ""
+    globalThis.fetch = (async (_url, init) => {
+      capturedHeaders = new Headers(init?.headers)
+      capturedBody = String(init?.body ?? "")
+      return new Response("ok", { status: 200 })
+    }) as unknown as typeof fetch
+
+    try {
+      const cyclic: Record<string, unknown> = { count: 9n }
+      cyclic.self = cyclic
+      const result = await DeclarativeHooks.executeHttpHook({
+        entry: {
+          name: "header-norm",
+          type: "http",
+          url: "http://127.0.0.1:9999/hook",
+          headers: {
+            "Content-Type": "application/vnd.custom+json",
+            "X-Opencorvus-Hook-Event": "SpoofedEvent",
+            "X-Trace": "trace-1",
+          },
+        },
+        event: "PostToolUse",
+        payload: cyclic,
+      })
+      expect(result.exitCode).toBe(0)
+      expect(capturedHeaders?.get("content-type")).toBe("application/vnd.custom+json")
+      expect(capturedHeaders?.get("x-opencorvus-hook-event")).toBe("PostToolUse")
+      expect(capturedHeaders?.get("x-trace")).toBe("trace-1")
+      expect(capturedBody).toContain('"count":"9n"')
+      expect(capturedBody).toContain("[Circular]")
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("dispatchPluginLifecycle ignores prototype keys, matchesTool handles repeated wildcards linearly, and feedback escapes hookName", async () => {
+    const protoToString = await DeclarativeHooks.dispatchPluginLifecycle({
+      name: "toString",
+      inlineHooks: { Notification: [{ command: "echo should-not-run" }] },
+      input: {},
+      output: {},
+    })
+    const protoConstructor = await DeclarativeHooks.dispatchPluginLifecycle({
+      name: "constructor",
+      inlineHooks: { Notification: [{ command: "echo should-not-run" }] },
+      input: {},
+      output: {},
+    })
+    expect(protoToString).toEqual({ feedback: [] })
+    expect(protoConstructor).toEqual({ feedback: [] })
+
+    expect(DeclarativeHooks.matchesTool("mcp_***_click", "mcp_browser_click")).toBe(true)
+    expect(DeclarativeHooks.matchesTool("mcp_***_click", "mcp_browser_type")).toBe(false)
+    const started = performance.now()
+    expect(DeclarativeHooks.matchesTool("*a*a*a*a*a*a*a*a*a*a*b", "a".repeat(2_000))).toBe(false)
+    expect(performance.now() - started).toBeLessThan(100)
+
+    const result = await DeclarativeHooks.dispatchPluginLifecycle({
+      name: "notification",
+      inlineHooks: {
+        Notification: [
+          {
+            name: 'audit" <tag>&check',
+            command: `${JSON.stringify(process.execPath)} -e "console.log('checked')"`,
+          },
+        ],
+      },
+      input: { sessionID: "ses_escape", message: "hello" },
+      output: {},
+    })
+    expect(result.feedback).toEqual(['<hook-feedback hook="audit&quot; &lt;tag&gt;&amp;check">\nchecked\n</hook-feedback>'])
+  })
 })
