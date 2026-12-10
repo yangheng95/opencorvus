@@ -2292,7 +2292,10 @@ export namespace SessionLoop {
     await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: input.msgs })
 
     const skillsSection = skillSurface ? await SystemPrompt.skills(agent, { surface: skillSurface }) : undefined
-    const environmentSystem = await SystemPrompt.environment(input.model)
+    const environmentSystem = await SystemPrompt.environment(input.model, {
+      sessionID: input.sessionID,
+      sessionCreatedAt: input.session.time.created,
+    })
     const instructionSystem = await InstructionPrompt.system()
     const runtimeSystemResolution =
       typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system

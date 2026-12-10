@@ -62,15 +62,17 @@ export function routineToolRefs(input: {
   visibleToolIDs: readonly string[]
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
-  return harnessGrantedRefs(input.harness, "execute").filter(
-    (ref) =>
-      ref.kind === "tool" &&
-      ref.source === "platform" &&
-      visible.has(ref.local_ref) &&
-      (ref.owner_ref.startsWith("dispatch-stage:") ||
-        ref.owner_ref === "tool-registry" ||
-        ref.owner_ref.startsWith("runtime-projection:")),
-  )
+  return harnessGrantedRefs(input.harness, "execute")
+    .filter(
+      (ref) =>
+        ref.kind === "tool" &&
+        ref.source === "platform" &&
+        visible.has(ref.local_ref) &&
+        (ref.owner_ref.startsWith("dispatch-stage:") ||
+          ref.owner_ref === "tool-registry" ||
+          ref.owner_ref.startsWith("runtime-projection:")),
+    )
+    .sort((left, right) => left.local_ref.localeCompare(right.local_ref))
 }
 
 export function routineToolPrompt(refs: readonly CapabilityRef[]): string {

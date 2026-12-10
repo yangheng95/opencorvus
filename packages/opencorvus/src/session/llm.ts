@@ -153,6 +153,11 @@ export namespace LLM {
     "max-steps",
     "task-root-decision-repair",
     "runtime:orchestrator-live-task-render",
+    "runtime:orchestrator-live-task-delta",
+    "runtime:orchestrator-current-ingress",
+    "runtime:orchestrator-attachment-inventory",
+    "runtime:orchestrator-current-task-execution",
+    "runtime:orchestrator-terminal-conversation",
   ])
 
   function isVolatileSystemBlock(text: string, label?: string): boolean {

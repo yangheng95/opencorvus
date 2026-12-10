@@ -2,25 +2,25 @@ import { expect, test } from "bun:test"
 import { ProviderTransform } from "../../src/provider/transform"
 import { streamingModelMetadata } from "../fixture/streaming-language"
 
-test("projects OpenAI OAuth instructions into its provider options while retaining request settings", () => {
+test("projects OpenAI OAuth instructions into developer prompt messages with minimal constant top-level instructions for KV caching", () => {
   const prompt = ProviderTransform.instructionOptions(streamingModelMetadata, {
     text: "Use only the supplied evidence.",
     oauth: true,
     options: { store: false, reasoningEffort: "low" },
   })
   expect(prompt).toEqual({
-    instructions: undefined,
+    instructions: "Use only the supplied evidence.",
     options: {
       store: false,
       reasoningEffort: "low",
-      instructions: "Use only the supplied evidence.",
+      instructions: ProviderTransform.OPENAI_OAUTH_BASE_INSTRUCTIONS,
     },
   })
   expect(ProviderTransform.providerOptions(streamingModelMetadata, prompt.options)).toEqual({
     openai: {
       store: false,
       reasoningEffort: "low",
-      instructions: "Use only the supplied evidence.",
+      instructions: ProviderTransform.OPENAI_OAUTH_BASE_INSTRUCTIONS,
     },
   })
 })

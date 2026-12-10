@@ -257,23 +257,67 @@ export namespace ProviderTransform {
     return normalizeVendorMessages(msgs, model)
   }
 
+  /** Minimal static top-level instructions required by the Codex OAuth Responses endpoint.
+   *  The Codex Responses backend does not prefix-cache top-level `instructions`; keeping it
+   *  minimal and placing the real frozen system prompt in `input[0]` (`role: "developer"`)
+   *  allows the entire static system prompt to enter the KV prefix cache (~98-99% hit rate). */
+  export const OPENAI_OAUTH_BASE_INSTRUCTIONS =
+    "You are OpenCorvus. Follow the developer instructions provided in the conversation input."
+
+  /** Whether the target Provider SDK and wire protocol natively accept a trailing
+   *  `role: "system"` (or `"developer"`) message after `user`/`tool` conversation turns.
+   *  Moving per-turn volatile runtime context after conversation history keeps the entire
+   *  `tools + staticSystem + messages[0..N-1]` prefix byte-identical across turns without
+   *  synthesizing any fake `user` messages. */
+  export function supportsTrailingSystemMessage(model: ProviderModel): boolean {
+    if (model.api.npm === "@ai-sdk/openai" || model.api.npm === "@ai-sdk/azure") {
+      return true
+    }
+    if (
+      model.providerID === "anthropic" &&
+      model.api.npm === "@ai-sdk/anthropic" &&
+      (!model.api.url || model.api.url.includes("api.anthropic.com"))
+    ) {
+      return true
+    }
+    return false
+  }
+
+  function relocateVolatileSystemToTail(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+    if (!supportsTrailingSystemMessage(model)) return msgs
+    let leadingSystemCount = 0
+    while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
+      leadingSystemCount++
+    }
+    if (leadingSystemCount < 2 || leadingSystemCount >= msgs.length) return msgs
+    const conversation = msgs.slice(leadingSystemCount)
+    const lastConversationRole = conversation[conversation.length - 1]?.role
+    if (lastConversationRole !== "user" && lastConversationRole !== "tool") return msgs
+    return [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)]
+  }
+
   function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
     // Anthropic allows up to 4 cache_control breakpoints per request. Layout:
-    //   1. system[0]        — session-stable prompt header at 1h TTL
-    //   2. system[last]     — when multiple system messages exist, the volatile
-    //                          per-turn tail (<session-state>, TaskPlan, etc.)
-    //                          uses 5m TTL (tailOptions) so intra-turn tool loops
-    //                          hit cache without paying 2x 1h cache-write cost on
-    //                          per-turn state, while keeping TTL strictly
-    //                          non-increasing (1h -> 5m -> 5m -> 5m).
-    //   3. messages[-2]     — second-to-last user/assistant message at 5m
-    //   4. messages[-1]     — last user/assistant message at 5m
-    const allSystem = msgs.filter((msg) => msg.role === "system")
-    const stableSystem: ModelMessage | undefined = allSystem[0]
-    const volatileSystem: ModelMessage | undefined = allSystem.length > 1 ? allSystem[allSystem.length - 1] : undefined
+    //   1. leadingSystem[0]  — session-stable prompt header at 1h TTL
+    //   2. leadingSystem[-1] — only when volatile system blocks stay leading
+    //                          (providers that reject mid-conversation system
+    //                          messages such as Bedrock or custom proxies),
+    //                          anchored at 5m TTL. When volatile system blocks
+    //                          are relocated to the request tail, skip caching
+    //                          the mutating tail so conversation[-1] anchors
+    //                          the full append-only prefix for the next turn.
+    //   3. conversation[-2]  — second-to-last non-system message at 5m
+    //   4. conversation[-1]  — last non-system message at 5m
+    let leadingSystemCount = 0
+    while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
+      leadingSystemCount++
+    }
+    const stableSystem: ModelMessage | undefined = leadingSystemCount > 0 ? msgs[0] : undefined
+    const leadingVolatileSystem: ModelMessage | undefined =
+      leadingSystemCount > 1 ? msgs[leadingSystemCount - 1] : undefined
     const systemEdges: ModelMessage[] = [
       ...(stableSystem ? [stableSystem] : []),
-      ...(volatileSystem ? [volatileSystem] : []),
+      ...(leadingVolatileSystem ? [leadingVolatileSystem] : []),
     ]
     const final = msgs.filter((msg) => msg.role !== "system").slice(-2)
 
@@ -509,6 +553,7 @@ export namespace ProviderTransform {
     msgs = unsupportedParts(msgs, model)
     msgs = await inlineLocalAttachments(msgs)
     msgs = normalizeMessages(msgs, model)
+    msgs = relocateVolatileSystemToTail(msgs, model)
     if (
       (model.providerID === "anthropic" ||
         model.api.id.includes("anthropic") ||
@@ -1084,9 +1129,14 @@ export namespace ProviderTransform {
   }
 
   /** Project trusted instructions through the provider's existing authentication contract.
-   *  Preserves multi-block system arrays (`[stablePrefix, volatileTail]`) when the provider
-   *  supports SystemModelMessage[] so `applyCaching` can anchor its 1h TTL breakpoint on the
-   *  immutable prefix without invalidation from per-turn state updates. */
+   *  - Preserves multi-block system arrays (`[stablePrefix, volatileTail]`) so
+   *    `ProviderTransform.message()` can relocate volatile blocks to the request tail on
+   *    protocols that support trailing system/developer messages, and `applyCaching()` can
+   *    anchor its 1h TTL breakpoint on the immutable leading prefix.
+   *  - On OpenAI OAuth (Codex Responses), keeps top-level `options.instructions` minimal
+   *    and constant while projecting the full system prompt as `SystemModelMessage` entries
+   *    so `@ai-sdk/openai` places `stablePrefix` in `input[0]` (`role: "developer"`), where
+   *    the Codex Responses KV cache actually indexes it. */
   export function instructionOptions(
     model: ProviderModel,
     input: { text: string; parts?: readonly string[]; oauth: boolean; options: Record<string, any> },
@@ -1094,17 +1144,23 @@ export namespace ProviderTransform {
     instructions: string | Array<{ role: "system"; content: string }> | undefined
     options: Record<string, any>
   } {
-    if (model.providerID === "openai" && input.oauth) {
-      return { instructions: undefined, options: { ...input.options, instructions: input.text } }
-    }
     const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
-    if (nonEmptyParts && nonEmptyParts.length >= 2) {
+    const projectedInstructions: string | Array<{ role: "system"; content: string }> | undefined =
+      nonEmptyParts && nonEmptyParts.length >= 2
+        ? nonEmptyParts.map((content) => ({ role: "system" as const, content }))
+        : nonEmptyParts && nonEmptyParts.length === 1
+          ? nonEmptyParts[0]
+          : input.text.length > 0
+            ? input.text
+            : undefined
+
+    if (model.providerID === "openai" && input.oauth) {
       return {
-        instructions: nonEmptyParts.map((content) => ({ role: "system" as const, content })),
-        options: input.options,
+        instructions: projectedInstructions,
+        options: { ...input.options, instructions: OPENAI_OAUTH_BASE_INSTRUCTIONS },
       }
     }
-    return { instructions: input.text, options: input.options }
+    return { instructions: projectedInstructions ?? input.text, options: input.options }
   }
 
   // Maps model ID prefix to provider slug used in providerOptions.

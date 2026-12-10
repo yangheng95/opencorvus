@@ -41,6 +41,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
+import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { DeclarativeHooks } from "@/hooks"
@@ -1439,6 +1440,7 @@ export namespace Session {
       for (const sessionID of currentSessionIDs) {
         try {
           ShellSessionState.clear(sessionID)
+          SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
           void DeclarativeHooks.dispatchPluginLifecycle({

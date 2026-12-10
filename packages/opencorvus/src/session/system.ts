@@ -1,5 +1,6 @@
 import os from "os"
 import { Instance } from "../project/instance"
+import { createInstanceState } from "../project/instance-state"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { EffectiveConfig } from "@/config/effective"
@@ -40,6 +41,26 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SystemPrompt {
+  // Freeze per-session environment blocks once per (sessionID, modelKey) so
+  // crossing midnight (`Today's date`) or running `git init` mid-session never
+  // mutates the leading static KV prefix. Cleared on Session.remove and Instance disposal.
+  const MAX_SESSION_ENV_SNAPSHOTS = 256
+  const sessionEnvironmentState = createInstanceState(
+    () => new Map<string, string>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-system-environment",
+  )
+
+  export function clearSession(sessionID: string) {
+    const snapshots = sessionEnvironmentState()
+    const prefix = `${sessionID}\0`
+    for (const key of Array.from(snapshots.keys())) {
+      if (key.startsWith(prefix)) snapshots.delete(key)
+    }
+  }
+
   export function requestLanguage(): string {
     return [
       "## Response Language",
@@ -61,32 +82,53 @@ export namespace SystemPrompt {
     return [PROMPT_SYSTEM]
   }
 
-  export async function environment(model: Provider.Model) {
+  export async function environment(
+    model: Provider.Model,
+    opts?: { sessionID?: string; sessionCreatedAt?: number },
+  ) {
+    const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}` : undefined
+    if (cacheKey) {
+      const existing = sessionEnvironmentState().get(cacheKey)
+      if (existing) return [existing]
+    }
+
     const platform = platformName()
     const arch = process.arch
     const hostname = os.hostname()
     const shell = Shell.acceptable()
     const display = displayServer()
-    const now = new Date()
+    const now =
+      typeof opts?.sessionCreatedAt === "number" && Number.isFinite(opts.sessionCreatedAt)
+        ? new Date(opts.sessionCreatedAt)
+        : new Date()
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
 
-    return [
-      [
-        `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
-        `Here is some useful information about the environment you are running in:`,
-        `<env>`,
-        `  Working directory: ${Instance.directory}`,
-        `  Workspace root folder: ${Instance.worktree}`,
-        `  Is directory a git repo: ${Project.isGitRepo(Instance.directory) ? "yes" : "no"}`,
-        `  Platform: ${platform} (${arch})`,
-        `  Hostname: ${hostname}`,
-        `  Shell: ${shell}`,
-        ...(display ? [`  Display-Server: ${display}`] : []),
-        `  Today's date: ${now.toDateString()}`,
-        `  Local timezone: ${zone} (UTC${utcOffset(now)})`,
-        `</env>`,
-      ].join("\n"),
-    ]
+    const rendered = [
+      `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
+      `Here is some useful information about the environment you are running in:`,
+      `<env>`,
+      `  Working directory: ${Instance.directory}`,
+      `  Workspace root folder: ${Instance.worktree}`,
+      `  Is directory a git repo: ${Project.isGitRepo(Instance.directory) ? "yes" : "no"}`,
+      `  Platform: ${platform} (${arch})`,
+      `  Hostname: ${hostname}`,
+      `  Shell: ${shell}`,
+      ...(display ? [`  Display-Server: ${display}`] : []),
+      `  Today's date: ${now.toDateString()}`,
+      `  Local timezone: ${zone} (UTC${utcOffset(now)})`,
+      `</env>`,
+    ].join("\n")
+
+    if (cacheKey) {
+      const snapshots = sessionEnvironmentState()
+      snapshots.set(cacheKey, rendered)
+      if (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+        const oldest = snapshots.keys().next().value
+        if (oldest !== undefined) snapshots.delete(oldest)
+      }
+    }
+
+    return [rendered]
   }
 
   export async function skills(
@@ -99,7 +141,10 @@ export namespace SystemPrompt {
     const toolID = surface.tool_id
     const directive = mission ? "mission" : "skill"
     const label = mission ? "Mission Skill" : "Skill"
-    const compatible = surface.skills.filter((skill) => skill.enabled)
+    const compatible = surface.skills
+      .filter((skill) => skill.enabled)
+      .slice()
+      .sort((left, right) => left.name.localeCompare(right.name))
     const skillRows =
       compatible.length === 0
         ? ["- none: No enabled skills are currently mounted for this agent in this turn."]

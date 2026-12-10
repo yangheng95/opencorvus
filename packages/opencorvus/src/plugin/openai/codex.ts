@@ -449,6 +449,31 @@ export async function CodexAuthPlugin(
         const auth = await getAuth()
         if (auth.type !== "oauth") return {}
 
+        // Bounded per-(account, model, session) sticky routing state returned by
+        // the Codex Responses backend (`x-codex-turn-state`). Isolated strictly by
+        // account + model + session so credentials or models never cross-contaminate.
+        const MAX_TURN_STATE_BUCKETS = 256
+        const turnStateByBucket = new Map<string, string>()
+
+        const readRequestModel = (body: BodyInit | null | undefined): string => {
+          if (typeof body !== "string" || body.length === 0) return ""
+          try {
+            const parsed = JSON.parse(body) as { model?: unknown }
+            return typeof parsed.model === "string" ? parsed.model : ""
+          } catch {
+            return ""
+          }
+        }
+
+        const rememberTurnState = (bucket: string, token: string) => {
+          if (turnStateByBucket.has(bucket)) turnStateByBucket.delete(bucket)
+          turnStateByBucket.set(bucket, token)
+          if (turnStateByBucket.size > MAX_TURN_STATE_BUCKETS) {
+            const oldest = turnStateByBucket.keys().next().value
+            if (oldest !== undefined) turnStateByBucket.delete(oldest)
+          }
+        }
+
         return {
           apiKey: OAUTH_DUMMY_KEY,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
@@ -494,16 +519,38 @@ export async function CodexAuthPlugin(
               requestInput instanceof URL
                 ? requestInput
                 : new URL(typeof requestInput === "string" ? requestInput : requestInput.url)
-            const url =
+            const isCodexResponses =
               parsed.pathname.includes("/v1/responses") || parsed.pathname.includes("/chat/completions")
-                ? new URL(codexApiEndpoint)
-                : parsed
+            const url = isCodexResponses ? new URL(codexApiEndpoint) : parsed
+
+            const sessionId = headers.get("session_id") ?? headers.get("session-id") ?? ""
+            const requestModel = isCodexResponses ? readRequestModel(init?.body) : ""
+            const turnStateBucket =
+              isCodexResponses && sessionId
+                ? `${currentAuth.accountId ?? "default"}\0${requestModel}\0${sessionId}`
+                : undefined
+            if (turnStateBucket && !headers.has("x-codex-turn-state")) {
+              const cachedTurnState = turnStateByBucket.get(turnStateBucket)
+              if (cachedTurnState) {
+                headers.set("x-codex-turn-state", cachedTurnState)
+                rememberTurnState(turnStateBucket, cachedTurnState)
+              }
+            }
 
             const requestInit = {
               ...init,
               headers,
             }
-            return fetch(url, requestInit)
+            const response = await fetch(url, requestInit)
+            if (turnStateBucket) {
+              const nextTurnState = response.headers.get("x-codex-turn-state")?.trim()
+              if (response.ok && nextTurnState) {
+                rememberTurnState(turnStateBucket, nextTurnState)
+              } else if (!response.ok && response.status >= 400 && response.status < 500) {
+                turnStateByBucket.delete(turnStateBucket)
+              }
+            }
+            return response
           },
         }
       },
@@ -648,6 +695,7 @@ export async function CodexAuthPlugin(
       output.headers.originator = "opencorvus"
       output.headers["User-Agent"] =
         `opencorvus/${Installation.VERSION} (${os.platform()} ${os.release()}; ${os.arch()})`
+      output.headers["session_id"] = input.sessionID
       output.headers["session-id"] = input.sessionID
     },
     "provider.chat.params": async (input, output) => {

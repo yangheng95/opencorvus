@@ -407,7 +407,8 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       "system",
     ])
 
-    // Anthropic applyCaching anchors 1h TTL on session-stable system[0] and 5m ephemeral on volatile system[1].
+    // Direct Anthropic relocates volatile system[1] behind conversation messages,
+    // anchoring 1h TTL on stable system[0] and 5m ephemeral on conversation tail.
     const cachedMsgs = await ProviderTransform.message(
       [
         { role: "system", content: turn1[0]! },
@@ -417,6 +418,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       model,
       {},
     )
+    expect(cachedMsgs.map((m) => m.role)).toEqual(["system", "user", "system"])
     expect((cachedMsgs[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
       type: "ephemeral",
       ttl: "1h",
@@ -424,6 +426,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
     expect((cachedMsgs[1]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
       type: "ephemeral",
     })
+    expect((cachedMsgs[2]?.providerOptions as any)?.anthropic?.cacheControl).toBeUndefined()
 
     // SessionContextDiagnostics reports cacheHealth status accurately.
     const msgs: Message.WithParts[] = [
