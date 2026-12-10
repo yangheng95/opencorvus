@@ -22,26 +22,67 @@ import {
   readBoundedFile,
   requireOperationBudget,
   RuntimeReceiptIdentity,
+  stagePicture,
   withOfficeWorkspace,
   WORK_ARTIFACT_VALIDATION_RECEIPT_MIME,
   WorkArtifactRuntimeError,
   type WorkArtifactPresentationDependencies,
 } from "./presentation"
 import { renderOfficeHtml } from "./office-html-render"
+import { validateSafeExcelFormula } from "./office-formula-safety"
+import {
+  DOCUMENT_THEME_PALETTES,
+  OFFICE_DOCUMENT_THEMES,
+  OFFICE_SPREADSHEET_THEMES,
+  SPREADSHEET_THEME_PALETTES,
+} from "./office-themes"
 
 const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
+const HexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
 const Text = officeXmlText().max(8_000)
-const OfficeNumberFormat = z.enum(["0", "0.00", "0.00;[Red]-0.00;0.00"])
+const OfficeNumberFormat = z.enum([
+  "0",
+  "0.00",
+  "0.00;[Red]-0.00;0.00",
+  "#,##0",
+  "#,##0.00",
+  "#,##0.00;[Red]-#,##0.00;0.00",
+  "0.0%",
+  "0.00%",
+  "0.0%;[Red]-0.0%;0.0%",
+  "$#,##0",
+  "$#,##0.00",
+  '$#,##0.00;[Red]-$#,##0.00;"-"',
+  "¥#,##0",
+  "¥#,##0.00",
+  '¥#,##0.00;[Red]-¥#,##0.00;"-"',
+  "yyyy-mm-dd",
+])
 const Locale = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
   .default("en-US")
+const Align = z.enum(["left", "center", "right"])
+const ParagraphAlign = z.enum(["left", "center", "right", "justify"])
+const DocumentRun = z
+  .object({
+    text: Text.min(1),
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    color: HexColor.optional(),
+    code: z.boolean().optional(),
+  })
+  .strict()
 const DocumentParagraph = z
   .object({
     kind: z.enum(["title", "heading", "paragraph"]),
-    text: Text.min(1),
+    text: Text.min(1).optional(),
+    runs: z.array(DocumentRun).min(1).max(60).optional(),
+    level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    align: ParagraphAlign.optional(),
+    first_line_indent_pt: z.number().finite().min(0).max(72).optional(),
     page_break_before: z
       .boolean()
       .optional()
@@ -50,7 +91,79 @@ const DocumentParagraph = z
       ),
   })
   .strict()
+  .superRefine((block, ctx) => {
+    if (!block.text && !block.runs) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: "text or runs is required for a paragraph block" })
+    }
+    if (block.runs && block.kind !== "paragraph") {
+      ctx.addIssue({ code: "custom", path: ["runs"], message: "inline runs are supported only on paragraph blocks" })
+    }
+    if (block.runs && block.text && block.runs.map((run) => run.text).join("") !== block.text) {
+      ctx.addIssue({ code: "custom", path: ["runs"], message: "runs text concatenation must match text when both are supplied" })
+    }
+    if (block.level !== undefined && block.kind !== "heading") {
+      ctx.addIssue({ code: "custom", path: ["level"], message: "heading level is supported only on heading blocks" })
+    }
+  })
+const DocumentSubtitle = z
+  .object({
+    kind: z.literal("subtitle"),
+    text: Text.min(1),
+    align: ParagraphAlign.optional(),
+    page_break_before: z.boolean().optional(),
+  })
+  .strict()
+const DocumentCallout = z
+  .object({
+    kind: z.literal("callout"),
+    title: Text.min(1).max(200).optional(),
+    text: Text.min(1),
+    tone: z.enum(["accent", "info", "warn", "success"]).optional(),
+    page_break_before: z.boolean().optional(),
+  })
+  .strict()
+const DocumentQuote = z
+  .object({
+    kind: z.literal("quote"),
+    text: Text.min(1),
+    attribution: Text.min(1).max(200).optional(),
+    page_break_before: z.boolean().optional(),
+  })
+  .strict()
+const DocumentDivider = z
+  .object({
+    kind: z.literal("divider"),
+  })
+  .strict()
 const DocumentCellText = Text.max(OFFICE_DOCUMENT_PLAN_LIMITS.cellCharacters)
+const DocumentKpiStrip = z
+  .object({
+    kind: z.literal("kpi_strip"),
+    items: z
+      .array(
+        z
+          .object({
+            label: DocumentCellText.min(1).max(80),
+            value: DocumentCellText.min(1).max(80),
+            note: DocumentCellText.min(1).max(120).optional(),
+          })
+          .strict(),
+      )
+      .min(2)
+      .max(4),
+  })
+  .strict()
+const DocumentPicture = z
+  .object({
+    kind: z.literal("picture"),
+    source_url: CanonicalUrl,
+    alt: Text.min(1).max(500),
+    caption: Text.min(1).max(300).optional(),
+    width_cm: z.number().finite().min(2).max(16).optional(),
+    height_cm: z.number().finite().min(1.5).max(20).optional(),
+    page_break_before: z.boolean().optional(),
+  })
+  .strict()
 const DocumentList = z
   .object({
     kind: z.literal("list"),
@@ -70,6 +183,10 @@ const DocumentTable = z
       .describe(
         "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
       ),
+    column_alignments: z.array(Align).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns).optional(),
+    summary_row: z.boolean().optional(),
+    zebra: z.boolean().optional(),
+    caption: Text.min(1).max(300).optional(),
     rows: z
       .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
       .min(1)
@@ -83,27 +200,71 @@ const DocumentTable = z
         path: ["column_widths_twips"],
         message: "each table column must have one width in twips",
       })
+    if (table.column_alignments && table.column_alignments.length !== table.columns.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["column_alignments"],
+        message: "each table column must have one alignment",
+      })
     table.rows.forEach((row, index) => {
       if (row.length !== table.columns.length)
         ctx.addIssue({ code: "custom", path: ["rows", index], message: "each table row must match the column count" })
     })
+  })
+const DocumentHeader = z
+  .object({
+    text: Text.min(1).max(300),
+    align: Align.optional(),
+  })
+  .strict()
+const DocumentFooter = z
+  .object({
+    text: Text.max(300).optional(),
+    align: Align.optional(),
+    page_numbers: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((footer, ctx) => {
+    if (!footer.text && !footer.page_numbers) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: "footer requires text or page_numbers" })
+    }
   })
 export const AuthorOfficeDocumentInput = z
   .object({
     profile: z.literal("office.document@1"),
     filename: workArtifactFilename("docx"),
     locale: Locale,
+    theme: z.enum(OFFICE_DOCUMENT_THEMES).optional(),
+    header: DocumentHeader.optional(),
+    footer: DocumentFooter.optional(),
     paragraphs: z
-      .array(z.discriminatedUnion("kind", [DocumentParagraph, DocumentTable, DocumentList]))
+      .array(
+        z.discriminatedUnion("kind", [
+          DocumentParagraph,
+          DocumentSubtitle,
+          DocumentCallout,
+          DocumentQuote,
+          DocumentDivider,
+          DocumentKpiStrip,
+          DocumentPicture,
+          DocumentTable,
+          DocumentList,
+        ]),
+      )
       .min(1)
       .max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
       .describe(
-        "Ordered titles, headings, body paragraphs, native single-level list groups and editable tables. Each list item counts as one of the 60 actual blocks; each numbered group starts at 1. Table columns are its repeating header row; rows are literal text cells, including supplied decimal precision and leading zeros.",
+        "Ordered titles, subtitles, H1-H3 headings, body paragraphs (with optional inline runs), executive callouts, quotes, dividers, KPI strips, pictures, native lists, and styled tables. Up to 160 native blocks total.",
       ),
   })
   .strict()
   .superRefine((plan, ctx) => {
-    const blocks = plan.paragraphs.reduce((count, block) => count + (block.kind === "list" ? block.items.length : 1), 0)
+    const blocks = plan.paragraphs.reduce((count, block) => {
+      if (block.kind === "list") return count + block.items.length
+      if (block.kind === "table" && block.caption) return count + 2
+      if (block.kind === "picture" && block.caption) return count + 2
+      return count + 1
+    }, 0)
     if (blocks > OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
       ctx.addIssue({
         code: "custom",
@@ -111,7 +272,13 @@ export const AuthorOfficeDocumentInput = z
         message: `document exceeds ${OFFICE_DOCUMENT_PLAN_LIMITS.blocks} native blocks including list items`,
       })
     const cells = plan.paragraphs.reduce(
-      (count, block) => count + (block.kind === "table" ? (block.rows.length + 1) * block.columns.length : 0),
+      (count, block) =>
+        count +
+        (block.kind === "table"
+          ? (block.rows.length + 1) * block.columns.length
+          : block.kind === "kpi_strip"
+            ? block.items.length * 2
+            : 0),
       0,
     )
     if (cells > OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells)
@@ -123,21 +290,146 @@ export const AuthorOfficeDocumentInput = z
   })
 
 type DocumentNativeBlock =
-  | (z.output<typeof DocumentParagraph> & {
+  | {
+      kind: "paragraph"
+      semantic: "title" | "subtitle" | "heading1" | "heading2" | "heading3" | "paragraph" | "callout" | "quote" | "divider" | "caption"
+      text: string
+      runs?: readonly z.output<typeof DocumentRun>[]
+      align?: z.output<typeof ParagraphAlign>
+      first_line_indent_pt?: number
+      page_break_before?: boolean
+      callout_tone?: "accent" | "info" | "warn" | "success"
+      callout_title?: string
+      quote_attribution?: string
       list?: { group: number; type: z.output<typeof DocumentList>["list_type"]; first: boolean }
-    })
-  | z.output<typeof DocumentTable>
+    }
+  | {
+      kind: "picture"
+      source_url: string
+      alt: string
+      width_cm?: number
+      height_cm?: number
+      page_break_before?: boolean
+    }
+  | {
+      kind: "table"
+      variant: "data" | "kpi"
+      columns: readonly string[]
+      rows: readonly (readonly string[])[]
+      column_widths_twips?: readonly number[]
+      column_alignments?: readonly z.output<typeof Align>[]
+      summary_row?: boolean
+      zebra?: boolean
+      kpi_notes?: readonly (string | undefined)[]
+    }
 
 function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
-  return plan.paragraphs.flatMap<DocumentNativeBlock>((block, group) =>
-    block.kind === "list"
-      ? block.items.map((text, index) => ({
-          kind: "paragraph",
-          text,
-          list: { group, type: block.list_type, first: index === 0 },
-        }))
-      : [block],
-  )
+  return plan.paragraphs.flatMap<DocumentNativeBlock>((block, group) => {
+    if (block.kind === "list") {
+      return block.items.map((text, index) => ({
+        kind: "paragraph" as const,
+        semantic: "paragraph" as const,
+        text,
+        list: { group, type: block.list_type, first: index === 0 },
+      }))
+    }
+    if (block.kind === "title") {
+      return [{ kind: "paragraph", semantic: "title", text: block.text!, align: block.align, page_break_before: block.page_break_before }]
+    }
+    if (block.kind === "subtitle") {
+      return [{ kind: "paragraph", semantic: "subtitle", text: block.text, align: block.align, page_break_before: block.page_break_before }]
+    }
+    if (block.kind === "heading") {
+      const level = block.level ?? 1
+      return [{
+        kind: "paragraph",
+        semantic: level === 2 ? "heading2" : level === 3 ? "heading3" : "heading1",
+        text: block.text!,
+        align: block.align,
+        page_break_before: block.page_break_before,
+      }]
+    }
+    if (block.kind === "paragraph") {
+      const text = block.runs ? block.runs.map((run) => run.text).join("") : block.text!
+      return [{
+        kind: "paragraph",
+        semantic: "paragraph",
+        text,
+        runs: block.runs,
+        align: block.align,
+        first_line_indent_pt: block.first_line_indent_pt,
+        page_break_before: block.page_break_before,
+      }]
+    }
+    if (block.kind === "callout") {
+      const fullText = block.title ? `${block.title}\n${block.text}` : block.text
+      return [{
+        kind: "paragraph",
+        semantic: "callout",
+        text: fullText,
+        callout_title: block.title,
+        callout_tone: block.tone ?? "accent",
+        page_break_before: block.page_break_before,
+      }]
+    }
+    if (block.kind === "quote") {
+      const fullText = block.attribution ? `${block.text}\n— ${block.attribution}` : block.text
+      return [{
+        kind: "paragraph",
+        semantic: "quote",
+        text: fullText,
+        quote_attribution: block.attribution,
+        page_break_before: block.page_break_before,
+      }]
+    }
+    if (block.kind === "divider") {
+      return [{ kind: "paragraph", semantic: "divider", text: "" }]
+    }
+    if (block.kind === "kpi_strip") {
+      const hasNotes = block.items.some((item) => item.note !== undefined)
+      return [{
+        kind: "table",
+        variant: "kpi",
+        columns: block.items.map((item) => item.label),
+        rows: hasNotes
+          ? [block.items.map((item) => item.value), block.items.map((item) => item.note ?? "")]
+          : [block.items.map((item) => item.value)],
+        kpi_notes: block.items.map((item) => item.note),
+      }]
+    }
+    if (block.kind === "picture") {
+      const result: DocumentNativeBlock[] = [{
+        kind: "picture",
+        source_url: block.source_url,
+        alt: block.alt,
+        width_cm: block.width_cm,
+        height_cm: block.height_cm,
+        page_break_before: block.page_break_before,
+      }]
+      if (block.caption) {
+        result.push({ kind: "paragraph", semantic: "caption", text: block.caption, align: "center" })
+      }
+      return result
+    }
+    if (block.kind === "table") {
+      const result: DocumentNativeBlock[] = []
+      if (block.caption) {
+        result.push({ kind: "paragraph", semantic: "caption", text: block.caption })
+      }
+      result.push({
+        kind: "table",
+        variant: "data",
+        columns: block.columns,
+        rows: block.rows,
+        column_widths_twips: block.column_widths_twips,
+        column_alignments: block.column_alignments,
+        summary_row: block.summary_row,
+        zebra: block.zebra,
+      })
+      return result
+    }
+    return []
+  })
 }
 const TextEqualityCondition = z
   .object({
@@ -213,18 +505,60 @@ const AggregateCell = z
     ),
   })
   .strict()
-const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null(), AggregateCell])
+const ExpressionCell = z
+  .object({
+    expr: officeXmlText()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .describe(
+        "Pure native Excel calculation formula (with or without leading =), e.g. 'C2-B2', 'IFERROR((C2-B2)/B2,0)', 'SUM(D2:D20)', or 'SUMIFS(...)'. Supports arithmetic, financial, statistical, lookup, text, and date functions plus intra-workbook sheet references; rejects external links and unsafe functions.",
+      ),
+    number_format: OfficeNumberFormat.optional(),
+  })
+  .strict()
+  .superRefine((cell, ctx) => {
+    const checked = validateSafeExcelFormula(cell.expr)
+    if (!checked.ok) {
+      ctx.addIssue({ code: "custom", path: ["expr"], message: checked.message })
+    }
+  })
+
+const Cell = z.union([Text, z.number().finite(), z.boolean(), z.null(), AggregateCell, ExpressionCell])
 
 function isAggregateCell(value: z.output<typeof Cell>): value is z.output<typeof AggregateCell> {
-  return typeof value === "object" && value !== null
+  return typeof value === "object" && value !== null && "formula" in value
+}
+
+function isExpressionCell(value: z.output<typeof Cell>): value is z.output<typeof ExpressionCell> {
+  return typeof value === "object" && value !== null && "expr" in value
+}
+
+function isFormulaCell(value: z.output<typeof Cell>): value is z.output<typeof AggregateCell> | z.output<typeof ExpressionCell> {
+  return isAggregateCell(value) || isExpressionCell(value)
+}
+
+function normalizedExpressionFormula(cell: z.output<typeof ExpressionCell>): string {
+  const checked = validateSafeExcelFormula(cell.expr)
+  if (!checked.ok) throw new Error(checked.message)
+  return checked.formula
 }
 
 function spreadsheetCellNumberFormat(
   value: z.output<typeof Cell>,
   columnFormat: z.output<typeof OfficeNumberFormat> | null | undefined,
 ) {
-  if (isAggregateCell(value)) return value.number_format ?? columnFormat ?? "General"
+  if (isFormulaCell(value)) return value.number_format ?? columnFormat ?? "General"
   return typeof value === "number" ? columnFormat ?? "General" : "General"
+}
+
+function stripHex(color: string): string {
+  return color.startsWith("#") ? color.slice(1).toUpperCase() : color.toUpperCase()
+}
+
+function cellFormulaIsCrossSheet(value: z.output<typeof AggregateCell> | z.output<typeof ExpressionCell>): boolean {
+  if (isAggregateCell(value)) return value.formula.source_sheet !== undefined
+  return /!/.test(normalizedExpressionFormula(value))
 }
 
 function aggregateConditions(formula: z.output<typeof AggregateCell>["formula"]) {
@@ -269,6 +603,55 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   const result = `SUMPRODUCT(${selection}*${conversion})`
   return operation === "AVERAGE" ? `${result}/SUMPRODUCT(${selection}*${numericMask})` : result
 }
+const SpreadsheetRangeRef = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/).superRefine((value, ctx) => {
+  const match = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(value)
+  if (!match) return
+  const fromColumn = match[1]!.charCodeAt(0) - 64
+  const toColumn = match[3]!.charCodeAt(0) - 64
+  const fromRow = Number(match[2])
+  const toRow = Number(match[4])
+  if (fromColumn > toColumn || fromRow > toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+    ctx.addIssue({ code: "custom", message: "range must be a forward cell rectangle within the worksheet plan grid" })
+})
+
+const SpreadsheetConditionalFormat = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("databar"),
+      range: SpreadsheetRangeRef,
+      color: HexColor.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("colorscale"),
+      range: SpreadsheetRangeRef,
+      min_color: HexColor.optional(),
+      mid_color: HexColor.optional(),
+      max_color: HexColor.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("cellis"),
+      range: SpreadsheetRangeRef,
+      operator: z.enum([
+        "greaterThan",
+        "lessThan",
+        "greaterThanOrEqual",
+        "lessThanOrEqual",
+        "equal",
+        "notEqual",
+        "between",
+      ]),
+      value: officeXmlText().trim().min(1).max(120),
+      value2: officeXmlText().trim().min(1).max(120).optional(),
+      fill: HexColor.optional(),
+      color: HexColor.optional(),
+    })
+    .strict(),
+])
+
 const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/).superRefine((value, ctx) => {
   const match = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(value)
   if (!match) return
@@ -279,20 +662,51 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
   if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
-const SpreadsheetChart = z.object({
-  chart_type: z.enum(["column", "line", "scatter"]),
-  title: officeXmlText().trim().min(1).max(160),
-  category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
-  value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
-  end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
-  anchor: SpreadsheetChartAnchor,
-}).strict()
+const SpreadsheetChart = z
+  .object({
+    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut", "scatter"]),
+    title: officeXmlText().trim().min(1).max(160),
+    category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
+    value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns).optional(),
+    value_columns: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)).min(1).max(12).optional(),
+    end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
+    anchor: SpreadsheetChartAnchor,
+    legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
+    data_labels: z.boolean().optional(),
+    colors: z.array(HexColor).min(1).max(12).optional(),
+  })
+  .strict()
+  .superRefine((chart, ctx) => {
+    if (chart.value_column === undefined && (!chart.value_columns || chart.value_columns.length === 0)) {
+      ctx.addIssue({ code: "custom", path: ["value_column"], message: "chart requires value_column or value_columns" })
+    }
+    if (chart.value_columns) {
+      if (chart.chart_type === "scatter" && chart.value_columns.length > 1) {
+        ctx.addIssue({ code: "custom", path: ["value_columns"], message: "scatter chart accepts a single value column" })
+      }
+      for (let i = 1; i < chart.value_columns.length; i++) {
+        if (chart.value_columns[i]! !== chart.value_columns[i - 1]! + 1) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["value_columns"],
+            message: "multi-series value_columns must be contiguous ascending one-based column indices",
+          })
+          break
+        }
+      }
+    }
+  })
+
+function chartSeriesColumns(chart: z.output<typeof SpreadsheetChart>): readonly number[] {
+  return chart.value_columns ?? (chart.value_column !== undefined ? [chart.value_column] : [])
+}
 
 export const AuthorOfficeSpreadsheetInput = z
   .object({
     profile: z.literal("office.spreadsheet@1"),
     filename: workArtifactFilename("xlsx"),
     locale: Locale,
+    theme: z.enum(OFFICE_SPREADSHEET_THEMES).optional(),
     sheets: z
       .array(
         z
@@ -311,14 +725,14 @@ export const AuthorOfficeSpreadsheetInput = z
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
             charts: z.array(SpreadsheetChart).max(OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet).optional()
-              .describe("Native column, line or scatter charts using this sheet's existing cells. Categories/X and values/Y cover row 2 through end_row; the value column heading names the series. Column/line use nonempty literal text categories; line connects source-row values on an equally spaced category axis. Scatter plots literal numeric X cells from category_column against numeric/native aggregate Y cells from value_column on two value axes, with markers only. Numeric X spacing represents actual numeric differences; markers do not establish continuous change. Anchor is a bounded cell rectangle such as D2:L18. No separate chart data is accepted."),
+              .describe("Native editable charts (column, bar, line, area, pie, doughnut, scatter) bound to this sheet's cells. Supports single value_column or contiguous multi-series value_columns, optional legend, data_labels, and colors."),
             column_number_formats: z
               .array(OfficeNumberFormat.nullable())
               .min(1)
               .max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)
               .optional()
               .describe(
-                "One entry per column: 0 for integers, 0.00 for two decimal places, 0.00;[Red]-0.00;0.00 for two decimals with red negative values, a minus sign, and zero as 0.00, or null for General. Applies to numbers and native aggregate results, including optional text equality or numeric comparison conditions; headings, strings, booleans and blanks keep their original types.",
+                "One entry per column using any of the 16 qualified integer, decimal, thousands, percentage, USD/CNY currency, red-negative, or yyyy-mm-dd formats, or null for General.",
               ),
             column_widths: z
               .array(
@@ -335,6 +749,15 @@ export const AuthorOfficeSpreadsheetInput = z
               .describe(
                 "One entry per column: native Excel character width from 1 to 80, or null to retain native autofit. Use explicit widths to fit formatted amounts, then review the actual render.",
               ),
+            column_alignments: z.array(Align).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns).optional(),
+            freeze_header: z.boolean().optional(),
+            auto_filter: z.boolean().optional(),
+            summary_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(20).optional(),
+            zebra: z.boolean().optional(),
+            wrap_text: z.boolean().optional(),
+            tab_color: HexColor.optional(),
+            financial_color_coding: z.boolean().optional(),
+            conditional_formats: z.array(SpreadsheetConditionalFormat).max(8).optional(),
           })
           .strict()
           .superRefine((sheet, ctx) => {
@@ -350,6 +773,18 @@ export const AuthorOfficeSpreadsheetInput = z
                 path: ["column_widths"],
                 message: "column widths must match the column count",
               })
+            if (sheet.column_alignments && sheet.column_alignments.length !== sheet.columns.length)
+              ctx.addIssue({
+                code: "custom",
+                path: ["column_alignments"],
+                message: "column alignments must match the column count",
+              })
+            if (sheet.summary_rows?.some((rowNum) => rowNum > sheet.rows.length))
+              ctx.addIssue({
+                code: "custom",
+                path: ["summary_rows"],
+                message: "summary_rows indices must be within the sheet data rows",
+              })
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
@@ -357,20 +792,33 @@ export const AuthorOfficeSpreadsheetInput = z
             })
             sheet.charts?.forEach((chart, index) => {
               const field = ["charts", index]
-              for (const key of ["category_column", "value_column"] as const)
-                if (chart[key] > sheet.columns.length)
-                  ctx.addIssue({ code: "custom", path: [...field, key], message: "chart column must belong to this worksheet" })
-              if (chart.category_column === chart.value_column)
-                ctx.addIssue({ code: "custom", path: [...field, "value_column"], message: "chart values and categories must use distinct columns" })
+              const seriesCols = chartSeriesColumns(chart)
+              const valueField = chart.value_columns ? "value_columns" : "value_column"
+              if (chart.category_column > sheet.columns.length)
+                ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: "chart column must belong to this worksheet" })
+              for (const col of seriesCols) {
+                if (col > sheet.columns.length) {
+                  ctx.addIssue({ code: "custom", path: [...field, valueField], message: "chart column must belong to this worksheet" })
+                  break
+                }
+                if (col === chart.category_column) {
+                  ctx.addIssue({ code: "custom", path: [...field, valueField], message: "chart values and categories must use distinct columns" })
+                  break
+                }
+              }
               if (chart.end_row > sheet.rows.length + 1)
                 ctx.addIssue({ code: "custom", path: [...field, "end_row"], message: "chart end row must belong to this worksheet" })
               for (const row of sheet.rows.slice(0, chart.end_row - 1)) {
                 const category = row[chart.category_column - 1]
-                const value = row[chart.value_column - 1]
                 if (chart.chart_type === "scatter" ? typeof category !== "number" || !Number.isFinite(category) : typeof category !== "string" || category.length === 0)
                   ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: chart.chart_type === "scatter" ? "scatter X coordinates must be finite literal numeric cells" : "chart categories must be nonempty literal text cells" })
-                if (value === undefined || (typeof value !== "number" && !isAggregateCell(value)))
-                  ctx.addIssue({ code: "custom", path: [...field, "value_column"], message: "chart values must be numeric cells or native aggregate cells" })
+                for (const col of seriesCols) {
+                  const value = row[col - 1]
+                  if (value === undefined || (typeof value !== "number" && !isFormulaCell(value))) {
+                    ctx.addIssue({ code: "custom", path: [...field, valueField], message: "chart values must be numeric cells or native aggregate cells" })
+                    break
+                  }
+                }
               }
             })
           }),
@@ -597,24 +1045,28 @@ async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, fil
           z.object({
             type: z.literal("sheet"),
             children: z.array(
-              z.discriminatedUnion("type", [z.object({
-                type: z.literal("row"),
-                children: z.array(
-                  z.object({
-                    type: z.literal("cell"),
-                    path: z.string(),
-                    text: z.string(),
-                    format: z.object({
-                      type: z.string(),
-                      numberformat: z.string().optional(),
-                      formula: z.string().optional(),
-                      computedValue: z.string().optional(),
-                      cachedValue: z.string().optional(),
-                      evaluated: z.boolean().optional(),
+              z.union([
+                z.object({
+                  type: z.literal("row"),
+                  children: z.array(
+                    z.object({
+                      type: z.literal("cell"),
+                      path: z.string(),
+                      text: z.string(),
+                      format: z.object({
+                        type: z.string(),
+                        numberformat: z.string().optional(),
+                        formula: z.string().optional(),
+                        computedValue: z.string().optional(),
+                        cachedValue: z.string().optional(),
+                        evaluated: z.boolean().optional(),
+                      }),
                     }),
-                  }),
-                ),
-              }), z.object({ type: z.literal("chart"), path: z.string() })]),
+                  ),
+                }),
+                z.object({ type: z.literal("chart"), path: z.string() }),
+                z.object({ type: z.string(), path: z.string().optional() }).passthrough(),
+              ]),
             ),
           }),
         )
@@ -622,22 +1074,26 @@ async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, fil
     })
     .parse(result.data).results[0]!
   const cells = sheet.children.flatMap((row) =>
-    row.type === "row" ? row.children.map((cell) => ({
-      address: cell.path.slice(`/${sheetName}/`.length),
-      value: cell.text,
-      type: cell.format.type,
-      numberFormat: cell.format.numberformat ?? "General",
-      ...(cell.format.formula !== undefined
-        ? {
-            formula: cell.format.formula,
-            computedValue: cell.format.computedValue,
-            cachedValue: cell.format.cachedValue,
-            evaluated: cell.format.evaluated,
-          }
-        : {}),
-    })) : [],
+    row.type === "row" && "children" in row && Array.isArray(row.children)
+      ? row.children.map((cell) => ({
+          address: cell.path.slice(`/${sheetName}/`.length),
+          value: cell.text,
+          type: cell.format.type,
+          numberFormat: cell.format.numberformat ?? "General",
+          ...(cell.format.formula !== undefined
+            ? {
+                formula: cell.format.formula,
+                computedValue: cell.format.computedValue,
+                cachedValue: cell.format.cachedValue,
+                evaluated: cell.format.evaluated,
+              }
+            : {}),
+        }))
+      : [],
   )
-  const paths = sheet.children.filter((node) => node.type === "chart").map((node) => node.path)
+  const paths = sheet.children
+    .filter((node): node is { type: "chart"; path: string } => node.type === "chart" && typeof node.path === "string")
+    .map((node) => node.path)
   if (paths.length > OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet)
     throw new Error("Office spreadsheet chart inventory exceeds the profile limit")
   const charts: z.output<typeof NativeSpreadsheetChart>[] = []
@@ -783,11 +1239,26 @@ export async function authorOfficeArtifact(input: Operation) {
       await native.json(["create", output, "--type", format(plan.profile), "--locale", plan.locale, "--json"])
       const commands: Array<Record<string, unknown>> = []
       if (plan.profile === "office.document@1") {
-        for (const style of new Set(
-          plan.paragraphs
-            .filter((paragraph) => paragraph.kind === "title" || paragraph.kind === "heading")
-            .map((paragraph) => (paragraph.kind === "title" ? "Title" : "Heading1")),
-        )) {
+        const theme = DOCUMENT_THEME_PALETTES[plan.theme ?? "executive"]
+        const blocks = documentNativeBlocks(plan)
+        const neededStyles = new Set<string>(["BodyModern"])
+        for (const block of blocks) {
+          if (block.kind === "picture") {
+            neededStyles.add("Figure")
+            continue
+          }
+          if (block.kind !== "paragraph") continue
+          if (block.semantic === "title") neededStyles.add("Title")
+          else if (block.semantic === "subtitle") neededStyles.add("Subtitle")
+          else if (block.semantic === "heading1") neededStyles.add("Heading1")
+          else if (block.semantic === "heading2") neededStyles.add("Heading2")
+          else if (block.semantic === "heading3") neededStyles.add("Heading3")
+          else if (block.semantic === "callout") neededStyles.add("Callout")
+          else if (block.semantic === "quote") neededStyles.add("Quote")
+          else if (block.semantic === "caption") neededStyles.add("Caption")
+          else if (block.semantic === "divider") neededStyles.add("Divider")
+        }
+        for (const style of neededStyles) {
           commands.push({
             command: "add",
             parent: "/styles",
@@ -795,98 +1266,518 @@ export async function authorOfficeArtifact(input: Operation) {
             props: { id: style, type: "paragraph", basedOn: "Normal" },
           })
         }
+        if (plan.header) {
+          commands.push({
+            command: "add",
+            parent: "/",
+            type: "header",
+            props: {
+              text: documentText(plan.header.text).replaceAll("\n", " "),
+              align: plan.header.align ?? "right",
+              size: "9pt",
+              color: theme.mutedColor,
+            },
+          })
+        }
+        if (plan.footer) {
+          const rawFooterText = plan.footer.text ? documentText(plan.footer.text).replaceAll("\n", " ").trimEnd() : undefined
+          const footerText =
+            rawFooterText && plan.footer.page_numbers
+              ? `${rawFooterText} · `
+              : rawFooterText
+          commands.push({
+            command: "add",
+            parent: "/",
+            type: "footer",
+            props: {
+              ...(footerText ? { text: footerText } : {}),
+              align: plan.footer.align ?? "center",
+              size: "9pt",
+              color: theme.mutedColor,
+              ...(plan.footer.page_numbers ? { field: "page" } : {}),
+            },
+          })
+        }
         let tableIndex = 0
-        for (const paragraph of documentNativeBlocks(plan)) {
-          if (paragraph.kind === "table") {
+        let bodyParagraphIndex = 0
+        let pictureIndex = 0
+        let pictureInputBytes = 0
+        for (const block of blocks) {
+          if (block.kind === "table") {
             const tablePath = `/body/tbl[${++tableIndex}]`
-            const rows = [paragraph.columns, ...paragraph.rows]
+            const rows = [block.columns, ...block.rows]
+            if (block.variant === "kpi") {
+              commands.push({
+                command: "add",
+                parent: "/body",
+                type: "table",
+                props: {
+                  rows: String(rows.length),
+                  cols: String(block.columns.length),
+                  width: "100%",
+                  layout: "fixed",
+                  padding: "90",
+                  "border.top": `single;12;${theme.accentRuleColor}`,
+                  "border.bottom": `single;6;${theme.tableBorderColor}`,
+                  "border.horizontal": "none",
+                  "border.vertical": `single;8;FFFFFF`,
+                  "border.left": "none",
+                  "border.right": "none",
+                },
+              })
+              rows.forEach((row, rowIndex) => {
+                const rowPath = `${tablePath}/tr[${rowIndex + 1}]`
+                commands.push({ command: "set", path: rowPath, props: { cantSplit: "true" } })
+                const isLabelRow = rowIndex === 0
+                const isValueRow = rowIndex === 1
+                row.forEach((text, columnIndex) => {
+                  const cellPath = `${rowPath}/tc[${columnIndex + 1}]`
+                  commands.push({ command: "set", path: cellPath, props: { shd: theme.kpiCardBg } })
+                  commands.push({
+                    command: "set",
+                    path: `${cellPath}/p[1]`,
+                    props: {
+                      text: documentText(text).replaceAll("\n", "\v"),
+                      size: isValueRow ? "15.5pt" : "9.5pt",
+                      bold: String(isValueRow),
+                      color: isLabelRow ? theme.kpiLabelColor : isValueRow ? theme.kpiValueColor : theme.mutedColor,
+                      align: "center",
+                      firstLineIndent: "0pt",
+                      spaceBefore: isLabelRow ? "4pt" : "0pt",
+                      spaceAfter: isLabelRow ? "1pt" : isValueRow ? "1pt" : "4pt",
+                    },
+                  })
+                })
+              })
+              continue
+            }
+            const useZebra = block.zebra ?? true
             commands.push({
               command: "add",
               parent: "/body",
               type: "table",
               props: {
                 rows: String(rows.length),
-                cols: String(paragraph.columns.length),
+                cols: String(block.columns.length),
                 width: "100%",
                 layout: "fixed",
-                padding: "80",
-                ...(paragraph.column_widths_twips ? { colWidths: paragraph.column_widths_twips.join(",") } : {}),
+                padding: "100",
+                "border.top": `single;8;${theme.tableHeaderBorderColor}`,
+                "border.bottom": `single;8;${theme.tableHeaderBorderColor}`,
+                "border.horizontal": `single;4;${theme.tableBorderColor}`,
+                "border.left": "none",
+                "border.right": "none",
+                "border.vertical": "none",
+                ...(block.column_widths_twips ? { colWidths: block.column_widths_twips.join(",") } : {}),
               },
             })
             rows.forEach((row, rowIndex) => {
               const rowPath = `${tablePath}/tr[${rowIndex + 1}]`
+              const isHeader = rowIndex === 0
+              const isSummary = block.summary_row === true && rowIndex === rows.length - 1
+              const isZebra = !isHeader && !isSummary && useZebra && rowIndex % 2 === 0
               commands.push({
                 command: "set",
                 path: rowPath,
-                props: { cantSplit: "true", ...(rowIndex === 0 ? { header: "true" } : {}) },
+                props: { cantSplit: "true", ...(isHeader ? { header: "true" } : {}) },
               })
               row.forEach((text, columnIndex) => {
                 const cellPath = `${rowPath}/tc[${columnIndex + 1}]`
+                const align = block.column_alignments?.[columnIndex]
                 commands.push({
                   command: "set",
                   path: `${cellPath}/p[1]`,
                   props: {
                     text: documentText(text).replaceAll("\n", "\v"),
-                    size: "11pt",
-                    bold: String(rowIndex === 0),
+                    size: isHeader ? "10.5pt" : "10.5pt",
+                    bold: String(isHeader || isSummary),
+                    color: isHeader ? theme.tableHeaderColor : theme.bodyColor,
+                    ...(align ? { align } : {}),
                     firstLineIndent: "0pt",
                     spaceAfter: "0pt",
                   },
                 })
-                if (rowIndex === 0) commands.push({ command: "set", path: cellPath, props: { shd: "E8EEF8" } })
+                if (isHeader) {
+                  commands.push({ command: "set", path: cellPath, props: { shd: theme.tableHeaderBg } })
+                } else if (isSummary) {
+                  commands.push({
+                    command: "set",
+                    path: cellPath,
+                    props: { shd: theme.tableSummaryBg, "border.top": `single;6;${theme.tableHeaderBorderColor}` },
+                  })
+                } else if (isZebra) {
+                  commands.push({ command: "set", path: cellPath, props: { shd: theme.tableZebraBg } })
+                }
               })
             })
             continue
           }
+          bodyParagraphIndex++
+          if (block.kind === "picture") {
+            const staged = await stagePicture({
+              projectID: currentProjectID,
+              sourceUrl: block.source_url,
+              directory,
+              index: ++pictureIndex,
+              maxBytes: profile.limits.inputBytes - pictureInputBytes,
+            })
+            pictureInputBytes += staged.bytes
+            if (pictureInputBytes > profile.limits.inputBytes) {
+              throw new Error(`document picture inputs exceed ${profile.limits.inputBytes} bytes`)
+            }
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: "",
+                style: "Figure",
+                align: "center",
+                firstLineIndent: "0pt",
+                spaceBefore: "8pt",
+                spaceAfter: "4pt",
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            commands.push({
+              command: "add",
+              parent: `/body/p[${bodyParagraphIndex}]`,
+              type: "picture",
+              props: {
+                src: staged.destination,
+                alt: block.alt,
+                width: `${block.width_cm ?? 14}cm`,
+                ...(block.height_cm !== undefined ? { height: `${block.height_cm}cm` } : {}),
+              },
+            })
+            continue
+          }
+          if (block.semantic === "divider") {
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: "",
+                style: "Divider",
+                firstLineIndent: "0pt",
+                spaceBefore: "6pt",
+                spaceAfter: "10pt",
+                "pbdr.bottom": `single;6;${theme.dividerColor}`,
+              },
+            })
+            continue
+          }
+          if (block.semantic === "callout") {
+            const tone = block.callout_tone ?? "accent"
+            const bg =
+              tone === "info"
+                ? theme.calloutInfoBg
+                : tone === "warn"
+                  ? theme.calloutWarnBg
+                  : tone === "success"
+                    ? theme.calloutSuccessBg
+                    : theme.calloutBg
+            const borderColor =
+              tone === "info"
+                ? theme.calloutInfoBorder
+                : tone === "warn"
+                  ? theme.calloutWarnBorder
+                  : tone === "success"
+                    ? theme.calloutSuccessBorder
+                    : theme.calloutBorder
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: documentText(block.text).replaceAll("\n", "\v"),
+                style: "Callout",
+                size: "10.5pt",
+                color: theme.bodyColor,
+                fill: bg,
+                "pbdr.left": `single;24;${borderColor};10`,
+                "pbdr.top": `single;6;${bg};8`,
+                "pbdr.bottom": `single;6;${bg};8`,
+                "pbdr.right": `single;6;${bg};10`,
+                indent: "8pt",
+                rightIndent: "8pt",
+                firstLineIndent: "0pt",
+                spaceBefore: "10pt",
+                spaceAfter: "14pt",
+                lineSpacing: "1.38",
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            continue
+          }
+          if (block.semantic === "quote") {
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: documentText(block.text).replaceAll("\n", "\v"),
+                style: "Quote",
+                size: "10.5pt",
+                italic: "true",
+                color: theme.mutedColor,
+                fill: theme.quoteBg,
+                "pbdr.left": `single;18;${theme.quoteBorder};10`,
+                "pbdr.top": `single;6;${theme.quoteBg};6`,
+                "pbdr.bottom": `single;6;${theme.quoteBg};6`,
+                "pbdr.right": `single;6;${theme.quoteBg};10`,
+                indent: "10pt",
+                rightIndent: "10pt",
+                firstLineIndent: "0pt",
+                spaceBefore: "8pt",
+                spaceAfter: "12pt",
+                lineSpacing: "1.38",
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            continue
+          }
+          if (block.semantic === "subtitle") {
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: documentText(block.text).replaceAll("\n", "\v"),
+                style: "Subtitle",
+                size: "11.5pt",
+                color: theme.mutedColor,
+                firstLineIndent: "0pt",
+                spaceBefore: "0pt",
+                spaceAfter: "14pt",
+                "pbdr.bottom": `single;6;${theme.dividerColor}`,
+                keepNext: "true",
+                keepLines: "true",
+                ...(block.align ? { align: block.align } : {}),
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            continue
+          }
+          if (block.semantic === "caption") {
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: documentText(block.text).replaceAll("\n", "\v"),
+                style: "Caption",
+                size: "9.5pt",
+                italic: "true",
+                color: theme.mutedColor,
+                firstLineIndent: "0pt",
+                spaceBefore: "2pt",
+                spaceAfter: "10pt",
+                ...(block.align ? { align: block.align } : {}),
+              },
+            })
+            continue
+          }
+          if (block.runs && block.runs.length > 0) {
+            const [firstRun, ...restRuns] = block.runs
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: documentText(firstRun!.text).replaceAll("\n", "\v"),
+                style: "BodyModern",
+                size: firstRun!.code ? "10pt" : "11pt",
+                bold: String(firstRun!.bold ?? false),
+                italic: String(firstRun!.italic ?? false),
+                color: firstRun!.color ? stripHex(firstRun!.color) : theme.bodyColor,
+                ...(firstRun!.code ? { font: "Consolas", shd: "F1F5F9" } : {}),
+                spaceAfter: "8pt",
+                lineSpacing: "1.32",
+                firstLineIndent: `${block.first_line_indent_pt ?? 0}pt`,
+                ...(block.align ? { align: block.align } : {}),
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            for (const run of restRuns) {
+              commands.push({
+                command: "add",
+                parent: `/body/p[${bodyParagraphIndex}]`,
+                type: "run",
+                props: {
+                  text: documentText(run.text).replaceAll("\n", "\v"),
+                  size: run.code ? "10pt" : "11pt",
+                  bold: String(run.bold ?? false),
+                  italic: String(run.italic ?? false),
+                  color: run.color ? stripHex(run.color) : theme.bodyColor,
+                  ...(run.code ? { font: "Consolas", shading: "F1F5F9" } : {}),
+                },
+              })
+            }
+            continue
+          }
+          const isHeadingLike =
+            block.semantic === "title" ||
+            block.semantic === "heading1" ||
+            block.semantic === "heading2" ||
+            block.semantic === "heading3"
+          const style =
+            block.semantic === "title"
+              ? "Title"
+              : block.semantic === "heading1"
+                ? "Heading1"
+                : block.semantic === "heading2"
+                  ? "Heading2"
+                  : block.semantic === "heading3"
+                    ? "Heading3"
+                    : block.list
+                      ? "Normal"
+                      : "BodyModern"
+          const size =
+            block.semantic === "title"
+              ? "22pt"
+              : block.semantic === "heading1"
+                ? "15.5pt"
+                : block.semantic === "heading2"
+                  ? "13pt"
+                  : block.semantic === "heading3"
+                    ? "11.5pt"
+                    : "11pt"
+          const color =
+            block.semantic === "title"
+              ? theme.titleColor
+              : block.semantic === "heading1"
+                ? theme.heading1Color
+                : block.semantic === "heading2"
+                  ? theme.heading2Color
+                  : block.semantic === "heading3"
+                    ? theme.heading3Color
+                    : theme.bodyColor
           const props: Record<string, string> = {
-            text: documentText(paragraph.text).replaceAll("\n", "\v"),
-            style: paragraph.kind === "title" ? "Title" : paragraph.kind === "heading" ? "Heading1" : "Normal",
-            size: paragraph.kind === "title" ? "24pt" : paragraph.kind === "heading" ? "16pt" : "11pt",
-            spaceAfter: paragraph.kind === "paragraph" ? "8pt" : "12pt",
-            ...(paragraph.list
+            text: documentText(block.text).replaceAll("\n", "\v"),
+            style,
+            size,
+            color,
+            spaceBefore:
+              block.semantic === "heading1"
+                ? "14pt"
+                : block.semantic === "heading2"
+                  ? "10pt"
+                  : block.semantic === "heading3"
+                    ? "8pt"
+                    : "0pt",
+            spaceAfter:
+              block.semantic === "title"
+                ? "8pt"
+                : block.semantic === "heading1"
+                  ? "8pt"
+                  : block.semantic === "heading2" || block.semantic === "heading3"
+                    ? "6pt"
+                    : block.list
+                      ? "4pt"
+                      : "8pt",
+            lineSpacing: isHeadingLike ? "1.2" : "1.32",
+            ...(block.semantic === "heading1" && theme.id !== "minimal"
+              ? { "pbdr.bottom": `single;6;${theme.accentRuleColor}` }
+              : {}),
+            ...(block.list
               ? {
-                  listStyle: paragraph.list.type,
-                  ...(paragraph.list.first ? { start: "1" } : {}),
+                  listStyle: block.list.type,
+                  ...(block.list.first ? { start: "1" } : {}),
                 }
-              : { firstLineIndent: paragraph.kind === "paragraph" ? "22pt" : "0pt" }),
-            bold: String(paragraph.kind !== "paragraph"),
-            ...(paragraph.page_break_before === undefined ? {} : { pageBreakBefore: String(paragraph.page_break_before) }),
-            ...(paragraph.kind !== "paragraph" ? { keepNext: "true", keepLines: "true" } : {}),
+              : { firstLineIndent: `${block.first_line_indent_pt ?? 0}pt` }),
+            bold: String(isHeadingLike),
+            ...(block.align ? { align: block.align } : {}),
+            ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+            ...(isHeadingLike ? { keepNext: "true", keepLines: "true" } : {}),
           }
           commands.push({ command: "add", parent: "/body", type: "p", props })
         }
       } else {
+        const theme = SPREADSHEET_THEME_PALETTES[plan.theme ?? "executive"]
         // Declare every worksheet before writing formulas, including references
         // to sheets later in the plan. Only native evaluation calculates values.
         plan.sheets.forEach((sheet, index) => {
+          const lastColLetter = String.fromCharCode(64 + sheet.columns.length)
+          const lastRowNumber = sheet.rows.length + 1
+          const sheetProps: Record<string, string> = {
+            name: sheet.name,
+            ...(sheet.freeze_header ? { freeze: "A2" } : {}),
+            ...(sheet.auto_filter ? { autoFilter: `A1:${lastColLetter}${lastRowNumber}` } : {}),
+            ...(sheet.tab_color ? { tabColor: stripHex(sheet.tab_color) } : {}),
+          }
           commands.push(
             index === 0
-              ? { command: "set", path: "/Sheet1", props: { name: sheet.name } }
+              ? { command: "set", path: "/Sheet1", props: sheetProps }
               : { command: "add", parent: "/", type: "sheet", props: { name: sheet.name } },
           )
+          if (index > 0 && (sheet.freeze_header || sheet.auto_filter || sheet.tab_color)) {
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}`,
+              props: {
+                ...(sheet.freeze_header ? { freeze: "A2" } : {}),
+                ...(sheet.auto_filter ? { autoFilter: `A1:${lastColLetter}${lastRowNumber}` } : {}),
+                ...(sheet.tab_color ? { tabColor: stripHex(sheet.tab_color) } : {}),
+              },
+            })
+          }
         })
-        // Populate all literal sources before evaluating any aggregate, so native
+        // Populate all literal sources before evaluating any formula, so native
         // persisted caches and text readback agree for forward sheet references.
         for (const formulas of [false, true]) {
           plan.sheets.forEach((sheet) => {
+            const summaryRowSet = new Set(sheet.summary_rows ?? [])
+            const useZebra = sheet.zebra ?? true
+            const useFinColor = sheet.financial_color_coding === true
             const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
             rows.forEach((row, rowIndex) =>
               row.forEach((value, columnIndex) => {
-                if (value === null || isAggregateCell(value) !== formulas) return
+                if (value === null || isFormulaCell(value) !== formulas) return
+                const isHeader = rowIndex === 0
+                const isSummary = !isHeader && summaryRowSet.has(rowIndex)
+                const isZebra = !isHeader && !isSummary && useZebra && rowIndex % 2 === 0
                 const numberFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
+                const isNumericOrFormula = typeof value === "number" || isFormulaCell(value)
+                const hAlign =
+                  sheet.column_alignments?.[columnIndex] ?? (isHeader ? undefined : isNumericOrFormula ? "right" : "left")
+                let fontColor: string | undefined
+                if (isHeader) {
+                  fontColor = theme.headerColor
+                } else if (isSummary) {
+                  fontColor = theme.summaryColor
+                } else if (useFinColor) {
+                  if (isFormulaCell(value)) {
+                    fontColor = cellFormulaIsCrossSheet(value) ? theme.crossSheetColor : theme.formulaColor
+                  } else if (typeof value === "number") {
+                    fontColor = theme.inputColor
+                  }
+                }
                 commands.push({
                   command: "set",
                   path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
                   props: {
                     ...(isAggregateCell(value)
                       ? { formula: aggregateFormula(value) }
-                      : {
-                          // OfficeCLI consumes one leading apostrophe as its literal-text prefix.
-                          value: typeof value === "string" && value.startsWith("'") ? "'" + value : String(value),
-                          type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
-                        }),
+                      : isExpressionCell(value)
+                        ? { formula: normalizedExpressionFormula(value) }
+                        : {
+                            // OfficeCLI consumes one leading apostrophe as its literal-text prefix.
+                            value: typeof value === "string" && value.startsWith("'") ? "'" + value : String(value),
+                            type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
+                          }),
                     "font.size": "11pt",
-                    ...(rowIndex === 0 ? { bold: "true", fill: "E8EEF8" } : {}),
+                    ...(fontColor ? { "font.color": fontColor } : {}),
+                    ...(isHeader
+                      ? { bold: "true", fill: theme.headerBg, "border.bottom": "thin" }
+                      : isSummary
+                        ? { bold: "true", fill: theme.summaryBg, "border.top": "thin", "border.bottom": "double" }
+                        : isZebra
+                          ? { fill: theme.zebraBg }
+                          : {}),
+                    ...(hAlign ? { "alignment.horizontal": hAlign } : {}),
+                    ...(sheet.wrap_text ? { "alignment.wrapText": "true" } : {}),
                     ...(numberFormat === "General" ? {} : { numberFormat }),
                   },
                 })
@@ -904,9 +1795,53 @@ export async function authorOfficeArtifact(input: Operation) {
               props: { width: String(width) },
             })
           })
+          for (const rule of sheet.conditional_formats ?? []) {
+            if (rule.kind === "databar") {
+              commands.push({
+                command: "add",
+                parent: `/${sheet.name}`,
+                type: "conditionalformatting",
+                props: {
+                  type: "databar",
+                  ref: rule.range,
+                  color: stripHex(rule.color ?? `#${theme.chartColors[1] ?? "2563EB"}`),
+                },
+              })
+            } else if (rule.kind === "colorscale") {
+              commands.push({
+                command: "add",
+                parent: `/${sheet.name}`,
+                type: "conditionalformatting",
+                props: {
+                  type: "colorscale",
+                  ref: rule.range,
+                  minColor: stripHex(rule.min_color ?? "#FEE2E2"),
+                  ...(rule.mid_color ? { midColor: stripHex(rule.mid_color) } : {}),
+                  maxColor: stripHex(rule.max_color ?? "#DCFCE7"),
+                },
+              })
+            } else {
+              commands.push({
+                command: "add",
+                parent: `/${sheet.name}`,
+                type: "conditionalformatting",
+                props: {
+                  type: "cellis",
+                  ref: rule.range,
+                  operator: rule.operator,
+                  value: rule.value,
+                  ...(rule.value2 ? { value2: rule.value2 } : {}),
+                  ...(rule.fill ? { fill: stripHex(rule.fill) } : {}),
+                  ...(rule.color ? { color: stripHex(rule.color) } : {}),
+                },
+              })
+            }
+          }
           for (const chart of sheet.charts ?? []) {
             const category = String.fromCharCode(64 + chart.category_column)
-            const value = String.fromCharCode(64 + chart.value_column)
+            const seriesCols = chartSeriesColumns(chart)
+            const firstValCol = String.fromCharCode(64 + seriesCols[0]!)
+            const lastValCol = String.fromCharCode(64 + seriesCols[seriesCols.length - 1]!)
             commands.push({
               command: "add",
               parent: `/${sheet.name}`,
@@ -916,9 +1851,12 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(chart.chart_type === "scatter" ? { scatterStyle: "marker" } : {}),
                 title: chart.title,
                 "title.lang": plan.locale,
-                dataRange: `${value}1:${value}${chart.end_row}`,
+                dataRange: `${firstValCol}1:${lastValCol}${chart.end_row}`,
                 categories: `${category}2:${category}${chart.end_row}`,
                 anchor: chart.anchor,
+                ...(chart.legend ? { legend: chart.legend } : {}),
+                ...(chart.data_labels ? { dataLabels: "value" } : {}),
+                ...(chart.colors ? { colors: chart.colors.map(stripHex).join(",") } : {}),
               },
             })
           }
@@ -958,7 +1896,11 @@ export async function authorOfficeArtifact(input: Operation) {
           ) !==
           JSON.stringify(
             blocks.map((block) =>
-              block.kind === "table" ? { type: "table" } : { type: "paragraph", text: documentText(block.text) },
+              block.kind === "table"
+                ? { type: "table" }
+                : block.kind === "picture"
+                  ? { type: "paragraph", text: "" }
+                  : { type: "paragraph", text: documentText(block.text) },
             ),
           )
         )
@@ -970,7 +1912,7 @@ export async function authorOfficeArtifact(input: Operation) {
         for (const [index, block] of blocks.entries()) {
           if (block.kind !== "table") {
             const actual = paragraphReadback.get(content.elements[index]!.path)!
-            if (block.list) {
+            if (block.kind === "paragraph" && block.list) {
               const numbering = actual.numbering
               const expected =
                 block.list.type === "numbered"
@@ -1012,8 +1954,8 @@ export async function authorOfficeArtifact(input: Operation) {
               { expected: block.column_widths_twips, actual: table },
             )
           const rows = [block.columns, ...block.rows]
-          const expected = rows.map((row, index) => ({
-            header: index === 0,
+          const expected = rows.map((row, rowIndex) => ({
+            header: block.variant === "data" && rowIndex === 0,
             keepTogether: true,
             cells: row.map(documentText),
           }))
@@ -1046,25 +1988,52 @@ export async function authorOfficeArtifact(input: Operation) {
             throw new Error("Office spreadsheet chart readback differs from the complete plan")
           for (const [chartIndex, planned] of (sheet.charts ?? []).entries()) {
             const chart = nativeSheet.charts[chartIndex]!
-            const series = chart.children[0]?.format
-            const expected = Array.from({ length: planned.end_row - 1 }, (_, row) =>
-              Number(cells.get(`${String.fromCharCode(64 + planned.value_column)}${row + 2}`)?.value),
-            )
-            const expectedX = Array.from({ length: planned.end_row - 1 }, (_, row) =>
-              Number(cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + 2}`)?.value),
-            )
+            const seriesCols = chartSeriesColumns(planned)
+            const expectedX = Array.from({ length: planned.end_row - 1 }, (_, row) => {
+              const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + 2}`)
+              return Number(cell?.computedValue ?? cell?.value)
+            })
             if (
-              chart.format.chartType !== planned.chart_type || chart.format.title !== planned.title ||
-              chart.format["title.lang"] !== plan.locale || chart.format.anchor !== planned.anchor ||
-              chart.children.length !== 1 || series?.name !== sheet.columns[planned.value_column - 1] ||
+              chart.format.chartType !== planned.chart_type ||
+              chart.format.title !== planned.title ||
+              chart.format["title.lang"] !== plan.locale ||
+              chart.format.anchor !== planned.anchor ||
+              chart.children.length !== seriesCols.length ||
               (planned.chart_type === "scatter"
-                ? chart.format.scatterStyle !== "marker" || !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX) || !spreadsheetChartNumericValuesMatch(series?.x, expectedX)
-                : chart.format.categories !== sheet.rows.slice(0, planned.end_row - 1).map((row) => row[planned.category_column - 1]).join(",")) ||
-              !spreadsheetChartReferenceMatches(series?.categoriesRef, sheet.name, planned.category_column, 2, planned.end_row) ||
-              !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, planned.value_column, 2, planned.end_row) ||
-              !spreadsheetChartNumericValuesMatch(series?.values, expected)
+                ? chart.format.scatterStyle !== "marker" ||
+                  !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX)
+                : chart.format.categories !==
+                  sheet.rows
+                    .slice(0, planned.end_row - 1)
+                    .map((row) => row[planned.category_column - 1])
+                    .join(","))
             )
-              throw new Error(`Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`)
+              throw new Error(
+                `Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`,
+              )
+            for (const [seriesIndex, valueCol] of seriesCols.entries()) {
+              const series = chart.children[seriesIndex]?.format
+              const expected = Array.from({ length: planned.end_row - 1 }, (_, row) => {
+                const cell = cells.get(`${String.fromCharCode(64 + valueCol)}${row + 2}`)
+                return Number(cell?.computedValue ?? cell?.value)
+              })
+              if (
+                series?.name !== sheet.columns[valueCol - 1] ||
+                (planned.chart_type === "scatter" && !spreadsheetChartNumericValuesMatch(series?.x, expectedX)) ||
+                !spreadsheetChartReferenceMatches(
+                  series?.categoriesRef,
+                  sheet.name,
+                  planned.category_column,
+                  2,
+                  planned.end_row,
+                ) ||
+                !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, valueCol, 2, planned.end_row) ||
+                !spreadsheetChartNumericValuesMatch(series?.values, expected)
+              )
+                throw new Error(
+                  `Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`,
+                )
+            }
           }
           const columns = (sheet.column_widths ?? []).flatMap((width, column) => width === null ? [] : [{
             column, width, path: `/${sheet.name}/col[${String.fromCharCode(65 + column)}]`,
@@ -1111,50 +2080,81 @@ export async function authorOfficeArtifact(input: Operation) {
             row.forEach((value, columnIndex) => {
               const address = `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`
               const cell = cells.get(address)
-              const formula = isAggregateCell(value) ? aggregateFormula(value) : undefined
+              const aggregate = isAggregateCell(value) ? aggregateFormula(value) : undefined
+              const expression = isExpressionCell(value) ? normalizedExpressionFormula(value) : undefined
+              const formula = aggregate ?? expression
               const expectedFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
-              if (
-                formula !== undefined &&
-                (cell?.formula !== formula ||
+              if (aggregate !== undefined) {
+                if (
+                  cell?.formula !== aggregate ||
                   cell.evaluated !== true ||
                   cell.type !== "Number" ||
                   !cell.computedValue?.trim() ||
                   !Number.isFinite(Number(cell.computedValue)) ||
-                  cell.value !== cell.computedValue ||
                   cell.numberFormat !== expectedFormat ||
                   (cell.cachedValue !== undefined &&
-                    (!cell.cachedValue.trim() || Number(cell.cachedValue) !== Number(cell.computedValue))))
-              )
-                throw new WorkArtifactRuntimeError(
-                  `Office spreadsheet formula readback differs from the native plan at sheet ${index + 1} cell ${address}`,
-                  {
-                    expected: { formula, evaluated: true, type: "Number", numberFormat: expectedFormat },
-                    actual: cell,
-                  },
+                    (!cell.cachedValue.trim() || Number(cell.cachedValue) !== Number(cell.computedValue)))
                 )
-              const expected =
+                  throw new WorkArtifactRuntimeError(
+                    `Office spreadsheet formula readback differs from the native plan at sheet ${index + 1} cell ${address}`,
+                    {
+                      expected: { formula: aggregate, evaluated: true, type: "Number", numberFormat: expectedFormat },
+                      actual: cell,
+                    },
+                  )
+              } else if (expression !== undefined) {
+                const invalidNumeric =
+                  cell?.type === "Number" &&
+                  (!cell.computedValue?.trim() ||
+                    !Number.isFinite(Number(cell.computedValue)) ||
+                    (cell.cachedValue !== undefined &&
+                      (!cell.cachedValue.trim() || Number(cell.cachedValue) !== Number(cell.computedValue))))
+                if (
+                  cell?.formula !== expression ||
+                  cell.evaluated !== true ||
+                  cell.type === "Error" ||
+                  invalidNumeric ||
+                  (cell.type === "Number" && cell.numberFormat !== expectedFormat)
+                )
+                  throw new WorkArtifactRuntimeError(
+                    `Office spreadsheet formula readback differs from the native plan at sheet ${index + 1} cell ${address}`,
+                    {
+                      expected: { formula: expression, evaluated: true, numberFormat: expectedFormat },
+                      actual: cell,
+                    },
+                  )
+              }
+              const viewCellText = actual.rows.find((row) => row.row === rowIndex + 1)?.cells[address] ?? ""
+              const expectedView =
                 formula !== undefined
-                  ? cell!.computedValue!
+                  ? cell!.value
                   : value === null
                     ? ""
                     : typeof value === "boolean"
                       ? String(value).toUpperCase()
-                      : String(value)
-              if ((actual.rows.find((row) => row.row === rowIndex + 1)?.cells[address] ?? "") !== expected)
+                      : typeof value === "number" && expectedFormat !== "General"
+                        ? cell?.value ?? String(value)
+                        : String(value)
+              if (viewCellText !== expectedView)
                 throw new Error(
                   `Office spreadsheet readback differs from the typed plan at sheet ${index + 1} cell ${address}`,
                 )
-              if (value === null || value === "") return
+              if (value === null || value === "" || formula !== undefined) return
               const expectedType =
-                typeof value === "number" || formula !== undefined
+                typeof value === "number"
                   ? "Number"
                   : typeof value === "boolean"
                     ? "Boolean"
                     : "String"
-              if (cell?.value !== expected || cell.type !== expectedType || cell.numberFormat !== expectedFormat)
+              const expectedRaw = typeof value === "boolean" ? String(value).toUpperCase() : String(value)
+              const literalValueMatches =
+                typeof value === "number" && expectedFormat !== "General"
+                  ? cell?.type === "Number" && cell.numberFormat === expectedFormat
+                  : cell?.value === expectedRaw && cell.type === expectedType && cell.numberFormat === expectedFormat
+              if (!literalValueMatches)
                 throw new WorkArtifactRuntimeError(
                   `Office spreadsheet cell readback differs from the typed and formatted plan at sheet ${index + 1} cell ${address}`,
-                  { expected: { value: expected, type: expectedType, numberFormat: expectedFormat }, actual: cell },
+                  { expected: { value: expectedRaw, type: expectedType, numberFormat: expectedFormat }, actual: cell },
                 )
             }),
           )

@@ -120,11 +120,16 @@ const TextElement = BaseElement.extend({
   color: Color,
   font: officeXmlText().trim().min(1).max(120).default("Arial"),
   bold: z.boolean().default(false),
+  italic: z.boolean().optional(),
   align: z.enum(["left", "center", "right", "justify"]).default("left"),
   valign: z.enum(["top", "middle", "bottom"]).default("top"),
   fill: z.union([Color, z.literal("none")]).default("none"),
   line: z.union([Color, z.literal("none")]).default("none"),
   geometry: z.enum(["rect", "roundRect", "ellipse", "triangle", "diamond", "rightArrow"]).default("rect"),
+  list_style: z.enum(["bullet", "numbered"]).optional(),
+  line_spacing: z.number().finite().min(0.8).max(3).optional(),
+  margin_cm: z.number().finite().min(0).max(2).optional(),
+  shadow: z.boolean().optional(),
 }).strict()
 
 const ShapeElement = BaseElement.extend({
@@ -134,11 +139,35 @@ const ShapeElement = BaseElement.extend({
   line: z.union([Color, z.literal("none")]).default("none"),
   opacity: z.number().finite().min(0).max(1).default(1),
   text: SafeText.optional(),
+  font: officeXmlText().trim().min(1).max(120).optional(),
   font_size: PresentationTextFontSize.default(18),
   color: Color.default("#111827"),
   bold: z.boolean().default(false),
+  italic: z.boolean().optional(),
   align: z.enum(["left", "center", "right", "justify"]).default("center"),
   valign: z.enum(["top", "middle", "bottom"]).default("middle"),
+  list_style: z.enum(["bullet", "numbered"]).optional(),
+  line_spacing: z.number().finite().min(0.8).max(3).optional(),
+  margin_cm: z.number().finite().min(0).max(2).optional(),
+  shadow: z.boolean().optional(),
+}).strict()
+
+const TableElement = BaseElement.extend({
+  kind: z.literal("table"),
+  columns: z.array(NonEmptySafeText.max(200)).min(1).max(12),
+  rows: z.array(z.array(SafeText.max(600)).min(1).max(12)).min(1).max(20),
+  col_widths_cm: z.array(Dimension).min(1).max(12).optional(),
+  column_alignments: z.array(z.enum(["left", "center", "right"])).min(1).max(12).optional(),
+  font: officeXmlText().trim().min(1).max(120).optional(),
+  font_size: PresentationTextFontSize.optional(),
+  header_fill: Color.optional(),
+  header_color: Color.optional(),
+  body_fill: Color.optional(),
+  body_color: Color.optional(),
+  zebra_fill: Color.optional(),
+  border_color: Color.optional(),
+  banded_rows: z.boolean().optional(),
+  summary_row: z.boolean().optional(),
 }).strict()
 
 const PictureElement = BaseElement.extend({
@@ -196,12 +225,37 @@ const ChartElement = BaseElement.extend({
 }).strict()
 
 export const PresentationElement = z
-  .discriminatedUnion("kind", [TextElement, ShapeElement, PictureElement, ChartElement])
+  .discriminatedUnion("kind", [TextElement, ShapeElement, PictureElement, ChartElement, TableElement])
   .superRefine((element, ctx) => {
     if (element.x + element.width > SLIDE_WIDTH_CM || element.y + element.height > SLIDE_HEIGHT_CM) {
       ctx.addIssue({
         code: "custom",
         message: `element must stay inside the ${SLIDE_WIDTH_CM}cm x ${SLIDE_HEIGHT_CM}cm slide`,
+      })
+    }
+    if (element.kind === "table") {
+      if (element.col_widths_cm && element.col_widths_cm.length !== element.columns.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["col_widths_cm"],
+          message: "table col_widths_cm must match the column count",
+        })
+      }
+      if (element.column_alignments && element.column_alignments.length !== element.columns.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["column_alignments"],
+          message: "table column_alignments must match the column count",
+        })
+      }
+      element.rows.forEach((row, index) => {
+        if (row.length !== element.columns.length) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["rows", index],
+            message: "each presentation table row must match the column count",
+          })
+        }
       })
     }
     if (element.kind === "chart") {
@@ -361,7 +415,7 @@ export const DeliverWorkArtifactInput = z
 type OfficeCliCommand = {
   command: "add"
   parent: string
-  type: "slide" | "shape" | "picture" | "chart"
+  type: "slide" | "shape" | "picture" | "chart" | "table"
   props: Record<string, string>
 } | {
   command: "set"
@@ -609,7 +663,7 @@ export async function assertWorkArtifactRenderPng(bytes: Buffer, label: string):
   }
 }
 
-async function stagePicture(input: {
+export async function stagePicture(input: {
   projectID: string
   sourceUrl: string
   directory: string
@@ -670,12 +724,69 @@ async function authorCommands(
         { command: "set", path: `${parent}/notes`, props: { lang: input.locale } },
       )
     }
+    let tableIndex = 0
     for (const element of slide.elements) {
       const base = {
         x: cm(element.x),
         y: cm(element.y),
         width: cm(element.width),
         height: cm(element.height),
+      }
+      if (element.kind === "table") {
+        const tableNum = ++tableIndex
+        const allRows = [element.columns, ...element.rows]
+        const headerFill = stripColor(element.header_fill ?? "#1B3A5C")
+        const headerColor = stripColor(element.header_color ?? "#FFFFFF")
+        const bodyFill = stripColor(element.body_fill ?? "#FFFFFF")
+        const bodyColor = stripColor(element.body_color ?? "#1F2937")
+        const zebraFill = stripColor(element.zebra_fill ?? "#F8FAFC")
+        const borderColor = stripColor(element.border_color ?? "#E2E8F0")
+        const fontSize = element.font_size ?? 13
+        const banded = element.banded_rows ?? true
+        commands.push({
+          command: "add",
+          parent,
+          type: "table",
+          props: {
+            ...base,
+            rows: String(allRows.length),
+            cols: String(element.columns.length),
+            headerFill,
+            bodyFill,
+            bandedRows: String(banded),
+            ...(element.col_widths_cm ? { colWidths: element.col_widths_cm.map(cm).join(",") } : {}),
+            "border.top": `1pt solid ${headerFill}`,
+            "border.bottom": `1pt solid ${headerFill}`,
+            "border.horizontal": `0.5pt solid ${borderColor}`,
+            "border.left": "none",
+            "border.right": "none",
+            "border.vertical": "none",
+          },
+        })
+        const tablePath = `${parent}/table[${tableNum}]`
+        allRows.forEach((row, rowIndex) => {
+          const isHeader = rowIndex === 0
+          const isSummary = element.summary_row === true && rowIndex === allRows.length - 1
+          const cellFill = isHeader ? headerFill : isSummary ? zebraFill : banded && rowIndex % 2 === 0 ? zebraFill : bodyFill
+          row.forEach((cellText, colIndex) => {
+            commands.push({
+              command: "set",
+              path: `${tablePath}/tr[${rowIndex + 1}]/tc[${colIndex + 1}]`,
+              props: {
+                text: cellText,
+                size: `${fontSize}pt`,
+                bold: String(isHeader || isSummary),
+                color: isHeader ? headerColor : bodyColor,
+                fill: cellFill,
+                align: element.column_alignments?.[colIndex] ?? "left",
+                valign: "middle",
+                ...(element.font ? { font: element.font } : {}),
+                ...(isSummary ? { "border.top": `1pt solid ${headerFill}` } : {}),
+              },
+            })
+          })
+        })
+        continue
       }
       if (element.kind === "picture") {
         const staged = await stagePicture({
@@ -738,9 +849,14 @@ async function authorCommands(
           size: String(element.font_size),
           color: stripColor(element.color),
           bold: String(element.bold),
+          ...(element.italic !== undefined ? { italic: String(element.italic) } : {}),
           align: element.align,
           valign: element.valign,
-          ...(element.kind === "text" ? { font: element.font } : {}),
+          ...(element.font ? { font: element.font } : {}),
+          ...(element.list_style ? { list: element.list_style === "numbered" ? "ordered" : "bullet" } : {}),
+          ...(element.line_spacing !== undefined ? { lineSpacing: String(element.line_spacing) } : {}),
+          ...(element.margin_cm !== undefined ? { margin: cm(element.margin_cm) } : {}),
+          ...(element.shadow ? { shadow: "000000" } : {}),
         },
       })
     }
@@ -975,6 +1091,7 @@ function isSupportedCreatedPptxPart(name: string): boolean {
     /^docProps\/(?:app|core|custom)\.xml$/.test(name) ||
     name === "ppt/presentation.xml" ||
     name === "ppt/_rels/presentation.xml.rels" ||
+    name === "ppt/tableStyles.xml" ||
     /^ppt\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
     /^ppt\/slideMasters\/slideMaster[1-9][0-9]*\.xml$/.test(name) ||
     /^ppt\/slideMasters\/_rels\/slideMaster[1-9][0-9]*\.xml\.rels$/.test(name) ||
@@ -1003,11 +1120,13 @@ function isSupportedCreatedWorkbookPart(name: string): boolean {
     name === "xl/_rels/workbook.xml.rels" ||
     name === "xl/styles.xml" ||
     name === "xl/sharedStrings.xml" ||
+    name === "xl/calcChain.xml" ||
     /^xl\/metadata[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/drawings\/drawing[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/drawings\/_rels\/drawing[1-9][0-9]*\.xml\.rels$/.test(name) ||
-    /^xl\/drawings\/charts\/chart[1-9][0-9]*\.xml$/.test(name) ||
+    /^xl\/(?:drawings\/)?charts\/(?:chart|style|colors)[1-9][0-9]*\.xml$/.test(name) ||
+    /^xl\/(?:drawings\/)?charts\/_rels\/chart[1-9][0-9]*\.xml\.rels$/.test(name) ||
     /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/worksheets\/_rels\/sheet[1-9][0-9]*\.xml\.rels$/.test(name)
   )
@@ -1139,7 +1258,10 @@ export async function inspectOfficePackageUnsafe(
               name === "_rels/.rels" ||
               /^docProps\/(?:app|core|custom)\.xml$/.test(name) ||
               /^word\/(?:document|styles|settings|fontTable|webSettings|numbering)\.xml$/.test(name) ||
+              /^word\/(?:header|footer)[1-9][0-9]*\.xml$/.test(name) ||
+              /^word\/_rels\/(?:header|footer)[1-9][0-9]*\.xml\.rels$/.test(name) ||
               /^word\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
+              /^(?:word\/)?media\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|gif|webp)$/i.test(name) ||
               name === "word/_rels/document.xml.rels"
       if (!supportedPart) {
         throw new Error(`Office package contains an unsupported create-only OOXML part: ${name}`)
@@ -1149,7 +1271,7 @@ export async function inspectOfficePackageUnsafe(
       }
       const entryLimit = /\.(xml|rels)$/i.test(name)
         ? MAX_XML_PART_BYTES
-        : /^ppt\/media\//.test(name)
+        : /^(?:ppt\/|word\/)?media\//.test(name)
           ? MAX_IMAGE_BYTES
           : MAX_UNCOMPRESSED_BYTES
       const addExpandedBytes = (count: number) => {
@@ -1174,7 +1296,7 @@ export async function inspectOfficePackageUnsafe(
           throw new Error(`Office package declares unsupported executable, macro, OLE, or ActiveX content: ${name}`)
         }
       }
-      if (/^ppt\/media\//.test(name)) {
+      if (/^(?:ppt\/|word\/)?media\//.test(name)) {
         await assertSafeImageBytes(data, `Office package media part ${name}`)
       }
       if (/^ppt\/embeddings\/.+\.xlsx$/i.test(name)) {

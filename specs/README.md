@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Office 产物引擎重构、网页生成质量与按需开源 Skill 体系升级及多 Agent UI 角落收尾方案](records/2026-12/2026-12-11-office-web-craft-skills-and-ui-corners.md)
 - [全局悬浮 KV 缓存与运行态状态栏设计方案](records/2026-12/2026-12-10-floating-kv-status-bar.md)
 - [OpenCorvus Harness UI/UX 重构方案：「Corvus Satin · 羽缎瓷感」设计系统与设计稿](records/2026-12/2026-12-10-corvus-satin-ui-redesign.md)
 - [0.1.64：阅读、附件与交互事实及新版发布](records/2026-12/2026-12-10-release-0.1.64.md)

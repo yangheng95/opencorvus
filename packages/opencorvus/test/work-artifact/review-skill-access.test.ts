@@ -52,7 +52,12 @@ test.each(["parent", "review"] as const)(
         })
         expect(
           surface.skills.map(({ name, enabled, skill }) => ({ name, enabled, required: skill.required_tools })),
-        ).toEqual([{ name: "work-artifacts", enabled: true, required: [...WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS] }])
+        ).toEqual([
+          { name: "work-artifacts", enabled: true, required: [...WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS] },
+          { name: "design-taste-frontend", enabled: true, required: [] },
+          { name: "web-artifacts-builder", enabled: true, required: [] },
+          { name: "research-report", enabled: true, required: ["websearch", "webfetch"] },
+        ])
         const session = await Session.create({ kind: "assistant", title: `${role} artifact review` })
         const context: Tool.Context = {
           sessionID: session.id,
@@ -124,6 +129,9 @@ test("a missing shared inspection prerequisite resolves to the explicit Skill el
       })
       expect(surface.skills.map(({ name, enabled, reason }) => ({ name, enabled, reason }))).toEqual([
         { name: "work-artifacts", enabled: false, reason: "missing_required_tool" },
+        { name: "design-taste-frontend", enabled: true, reason: undefined },
+        { name: "web-artifacts-builder", enabled: true, reason: undefined },
+        { name: "research-report", enabled: true, reason: undefined },
       ])
     },
   })

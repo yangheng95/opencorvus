@@ -19,7 +19,7 @@ test("native list groups preserve ordered literal items alongside text and table
   ).toEqual({ profile: "office.document@1", filename: "接手步骤.docx", locale: "en-US", paragraphs })
 })
 
-test("list items share the existing 60 native block budget with text and tables", () => {
+test("list items share the 160 native block budget with text and tables", () => {
   const input = (items: number) => ({
     profile: "office.document@1",
     filename: "接手步骤.docx",
@@ -29,18 +29,18 @@ test("list items share the existing 60 native block budget with text and tables"
       { kind: "table", columns: ["记录"], rows: [["001"]] },
     ],
   })
-  expect(AuthorOfficeDocumentInput.parse(input(58)).paragraphs[1]).toMatchObject({
+  expect(AuthorOfficeDocumentInput.parse(input(158)).paragraphs[1]).toMatchObject({
     kind: "list",
-    items: Array.from({ length: 58 }, (_, index) => `核对${index + 1}`),
+    items: Array.from({ length: 158 }, (_, index) => `核对${index + 1}`),
   })
-  expect(AuthorOfficeDocumentInput.safeParse(input(59))).toMatchObject({
+  expect(AuthorOfficeDocumentInput.safeParse(input(159))).toMatchObject({
     success: false,
     error: {
       issues: [
         {
           code: "custom",
           path: ["paragraphs"],
-          message: "document exceeds 60 native blocks including list items",
+          message: "document exceeds 160 native blocks including list items",
         },
       ],
     },
@@ -176,7 +176,72 @@ test("the whole-document table budget returns its explicit cell-count validation
   expect(parsed).toMatchObject({
     success: false,
     error: {
-      issues: [{ code: "custom", path: ["paragraphs"], message: "document tables exceed 480 cells including headers" }],
+      issues: [{ code: "custom", path: ["paragraphs"], message: "document tables exceed 1500 cells including headers" }],
     },
   })
+})
+
+test("rich executive document plan preserves theme, running chrome, semantic blocks, inline runs, and styled tables", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "Q4-executive-review.docx",
+    locale: "zh-CN",
+    theme: "executive" as const,
+    header: { text: "OpenCorvus 内部经营简报", align: "right" as const },
+    footer: { text: "机密 · 第 ", align: "center" as const, page_numbers: true },
+    paragraphs: [
+      { kind: "title" as const, text: "2026 Q4 经营复盘报告" },
+      { kind: "subtitle" as const, text: "云服务与智能体产品线 · 财务与运营摘要" },
+      {
+        kind: "kpi_strip" as const,
+        items: [
+          { label: "季度净收入", value: "¥4,820 万", note: "同比 +28.4%" },
+          { label: "综合毛利率", value: "68.5%", note: "+3.2 pp" },
+          { label: "净留存率 (NDR)", value: "124%", note: "行业前 10%" },
+        ],
+      },
+      {
+        kind: "callout" as const,
+        title: "核心管理结论",
+        text: "企业级订阅增速超出预算 14%，建议 Q1 扩大研发与交付团队。",
+        tone: "accent" as const,
+      },
+      { kind: "heading" as const, text: "一、分产品线收入表现", level: 1 as const },
+      { kind: "heading" as const, text: "1.1 核心驱动拆解", level: 2 as const },
+      {
+        kind: "paragraph" as const,
+        runs: [
+          { text: "重点突破：", bold: true, color: "#0F2744" },
+          { text: "旗舰自动化套件复购率提升至 " },
+          { text: "94.2%", bold: true, color: "#2563EB" },
+          { text: "，接口模块 " },
+          { text: "work-artifact@22", code: true },
+          { text: " 已全量上线。" },
+        ],
+      },
+      { kind: "quote" as const, text: "清晰的数据口径与可编辑原生交付显著降低了跨部门沟通成本。", attribution: "财务总监" },
+      { kind: "divider" as const },
+      {
+        kind: "table" as const,
+        caption: "表 1：Q4 分业务线财务明细",
+        columns: ["业务线", "Q3 收入", "Q4 收入", "环比增速"],
+        column_alignments: ["left" as const, "right" as const, "right" as const, "right" as const],
+        summary_row: true,
+        zebra: true,
+        rows: [
+          ["企业智能体", "¥2,100 万", "¥2,860 万", "+36.2%"],
+          ["开发者工具", "¥1,650 万", "¥1,960 万", "+18.8%"],
+          ["合计", "¥3,750 万", "¥4,820 万", "+28.5%"],
+        ],
+      },
+      {
+        kind: "picture" as const,
+        source_url: "/attachment/proj_1/revenue-trend.png",
+        alt: "Q4 收入趋势图",
+        caption: "图 1：近四个季度收入走势",
+        width_cm: 14,
+      },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
 })

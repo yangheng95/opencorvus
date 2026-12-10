@@ -11,7 +11,7 @@
   --r-heading-letter-spacing: -0.025em;
   --r-heading-text-transform: none;
   --r-heading-text-shadow: none;
-  --r-heading-font-weight: 650;
+  --r-heading-font-weight: var(--ui-font-weight-strong);
   --r-heading4-size: 1.7em;
   --r-code-font: var(--mono);
   --r-link-color: var(--accent);
@@ -118,7 +118,8 @@
 
 .msg-artifact-presentation .speaker-notes {
   padding: var(--ui-gap-lg);
-  border-color: var(--border);
+  border-top: var(--oc-border-width) solid var(--border);
+  border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
   color: var(--text);
   background: var(--surface-inset);
   font-family: var(--font);

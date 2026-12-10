@@ -45,12 +45,11 @@
   align-items: center;
   justify-content: center;
   gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--divider-soft);
-  background: color-mix(in srgb, var(--surface-strong) 86%, transparent);
-  backdrop-filter: blur(14px) saturate(135%);
-  box-shadow: var(--shadow);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
 }
 
 /* Whisper-quiet transparent resting pills (exact dsh StatsPills / ContextMeter trigger). */
@@ -62,7 +61,7 @@
   max-width: 100%;
   padding: var(--ui-gap-3xs) var(--ui-gap-md);
   border: 0;
-  border-radius: var(--oc-radius-xs);
+  border-radius: var(--oc-radius-pill);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font);
@@ -147,9 +146,10 @@
   min-width: min(calc(300px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
   max-width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
   padding: var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--dialog-bg) 96%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
+  background: var(--dialog-bg);
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
   color: var(--text-soft);
@@ -254,8 +254,8 @@
   appearance: none;
   border: 0;
   background: transparent;
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
-  border-radius: var(--oc-radius-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
@@ -268,6 +268,7 @@
 }
 
 .oc-stat-dialog__scope-btn[data-active="true"] {
+  background: var(--surface-inset);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
 }
@@ -283,8 +284,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
-  border-radius: var(--oc-radius-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   color: var(--accent-fg);
   font: inherit;
   cursor: pointer;
@@ -300,9 +301,10 @@
 .oc-ctx-dialog {
   width: min(calc(268px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
   padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--dialog-bg) 96%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
+  background: var(--dialog-bg);
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
   color: var(--text-soft);

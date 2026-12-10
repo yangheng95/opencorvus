@@ -145,7 +145,9 @@
       "interface-designer": {
         "capability_refs": [
           "capability:capability_set:package:advanced:shared-capabilities-3",
-          "capability:capability_set:platform:tool-registry:frontend-design-base"
+          "capability:capability_set:platform:tool-registry:frontend-design-base",
+          "capability:skill:platform:skill-manager:default%2Fskill%2Fdesign-taste-frontend",
+          "capability:skill:platform:skill-manager:default%2Fskill%2Fweb-artifacts-builder"
         ],
         "label": "Interface Designer",
         "description": "Produces a traceable interface design and implementation contract from approved evidence.",
@@ -155,7 +157,9 @@
       "implementation-engineer": {
         "capability_refs": [
           "capability:capability_set:package:advanced:shared-capabilities-1",
-          "capability:capability_set:platform:tool-registry:build-base"
+          "capability:capability_set:platform:tool-registry:build-base",
+          "capability:skill:platform:skill-manager:default%2Fskill%2Fdesign-taste-frontend",
+          "capability:skill:platform:skill-manager:default%2Fskill%2Fweb-artifacts-builder"
         ],
         "label": "Implementation Engineer",
         "description": "Implements the Architect contract and produces repository, command, and runtime evidence without taking review ownership.",

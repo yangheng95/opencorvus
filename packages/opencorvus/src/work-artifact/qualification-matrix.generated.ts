@@ -5,7 +5,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.presentation@1",
     "qualification": "office-presentation-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@21",
+    "tool_schema_revision": "work-artifact-office@22",
     "tools": [
       {
         "id": "work_artifact_inspect"
@@ -25,6 +25,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
       "profile_set": "work-artifacts@1",
       "resources": [
         "references/common-lifecycle.md",
+        "references/design-craft.md",
         "references/office-presentation.md",
         "references/review.md",
         "references/security.md"
@@ -131,7 +132,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.document@1",
     "qualification": "office-document-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@21",
+    "tool_schema_revision": "work-artifact-office@22",
     "tools": [
       {
         "id": "work_artifact_inspect"
@@ -151,6 +152,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
       "profile_set": "work-artifacts@1",
       "resources": [
         "references/common-lifecycle.md",
+        "references/design-craft.md",
         "references/office-document.md",
         "references/review.md",
         "references/security.md"
@@ -257,7 +259,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
     "profile": "office.spreadsheet@1",
     "qualification": "office-spreadsheet-packaged-lifecycle@1",
     "isolation_level": "adapter_inputs_only",
-    "tool_schema_revision": "work-artifact-office@21",
+    "tool_schema_revision": "work-artifact-office@22",
     "tools": [
       {
         "id": "work_artifact_inspect"
@@ -277,6 +279,7 @@ export const GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX = [
       "profile_set": "work-artifacts@1",
       "resources": [
         "references/common-lifecycle.md",
+        "references/design-craft.md",
         "references/office-spreadsheet.md",
         "references/review.md",
         "references/security.md"

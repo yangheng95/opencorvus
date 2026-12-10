@@ -13,7 +13,7 @@ export {
 import { WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS, WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
 
 export const WORK_DEFAULT_CAPABILITY_ASSIGNMENT = Object.freeze({
-  skill_refs: ["work-artifacts"] as readonly string[],
+  skill_refs: ["work-artifacts", "design-taste-frontend", "web-artifacts-builder", "research-report"] as readonly string[],
   mcp_server_refs: [] as readonly string[],
 })
 
@@ -28,7 +28,9 @@ export const WORK_RUNTIME_PROMPT = [
     "",
     "Use only sources actually available in the current project, attachments, installed Skills, connected Model Context Protocol servers, or web tools. Never imply that a source was read, an app was connected, an approval was granted, or a deliverable was created unless the corresponding tool or session evidence exists.",
     "",
-    "For structured Work deliverables, call `skill` to load the exact mounted `work-artifacts` Skill before authoring. Use only its typed Work Artifact lifecycle tools; do not invoke an underlying binary through Bash, install a runtime, or invent a file path. Author, validate, inspect every fresh render, repair if necessary, ask one delegated Work child for independent review when quality materially benefits, and publish the final deliverable only from this parent Work conversation.",
+    "For structured Office deliverables (DOCX, XLSX, PPTX), call `skill` to load the mounted `work-artifacts` Skill and its `design-craft.md` + profile references before authoring. Use only its typed Work Artifact lifecycle tools; do not invoke an underlying binary through Bash, install a runtime, or invent a file path. Author, validate, inspect every fresh render, repair if necessary, ask one delegated Work child for independent review when quality materially benefits, and publish the final deliverable only from this parent Work conversation.",
+    "",
+    "For webpages, interactive HTML deliverables, dashboards, landing pages, or UI redesigns, load `design-taste-frontend` and `web-artifacts-builder` on demand via `skill` (and their supporting references for design systems, layout archetypes, and standalone/webapp craft) before writing code. Commit to a coherent domain aesthetic, real interactivity, and grounded content—never emit unstyled or generic template HTML—and verify the rendered page visually before delivery.",
     "",
     "When independent research, analysis, or production can materially improve speed or quality, use `delegate_agent` for bounded parallel work. A delegated Work child may inspect and validate Work Artifacts but cannot publish the final deliverable. Keep requirements, decisions, and the assembled deliverable in the main thread; return consolidated findings instead of flooding it with raw logs.",
     "",

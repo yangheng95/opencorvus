@@ -50,8 +50,8 @@ test("native chart plan reports precise source and anchor input errors", () => {
   for (const [field, value, code] of [
     ["category_column", 3, "custom"], ["value_column", 1, "custom"],
     ["end_row", 5, "custom"], ["anchor", "L18:D2", "custom"],
-    ["anchor", "D2:M18", "custom"], ["anchor", "D2:L42", "custom"],
-    ["anchor", "D2", "invalid_format"], ["chart_type", "pie", "invalid_value"],
+    ["anchor", "D2:Z202", "custom"],
+    ["anchor", "D2", "invalid_format"], ["chart_type", "radar", "invalid_value"],
   ] as const) {
     const plan = chartPlan()
     Object.assign(plan.sheets[0]!.charts[0]!, { [field]: value })
@@ -131,10 +131,73 @@ test("an unsupported aggregate format returns the bounded field error", () => {
     error: { issues: [{
       code: "invalid_union", path: ["sheets", 1, "rows", 0, 1],
       errors: expect.arrayContaining([expect.arrayContaining([expect.objectContaining({
-        code: "invalid_value", values: ["0", "0.00", "0.00;[Red]-0.00;0.00"], path: ["number_format"],
+        code: "invalid_value", path: ["number_format"],
       })])]),
     }] },
   })
+})
+
+test("institutional financial model preserves safe expressions, rich formats, styling, conditional formats, and multi-series charts", () => {
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "2026-financial-model.xlsx",
+    locale: "zh-CN",
+    theme: "financial" as const,
+    sheets: [
+      {
+        name: "损益预测",
+        freeze_header: true,
+        auto_filter: true,
+        financial_color_coding: true,
+        tab_color: "#0F2744",
+        summary_rows: [3],
+        columns: ["科目", "2025 实际", "2026 预算", "同比增量", "同比增速"],
+        column_number_formats: [null, "¥#,##0", "¥#,##0", '¥#,##0.00;[Red]-¥#,##0.00;"-"', "0.0%"] as const,
+        column_alignments: ["left" as const, "right" as const, "right" as const, "right" as const, "right" as const],
+        column_widths: [20, 16, 16, 18, 14],
+        rows: [
+          ["云服务收入", 1200000, 1560000, { expr: "C2-B2" }, { expr: "=IFERROR((C2-B2)/B2,0)" }],
+          ["企业授权收入", 800000, 960000, { expr: "C3-B3" }, { expr: "IFERROR((C3-B3)/B3,0)" }],
+          ["总收入", { expr: "SUM(B2:B3)" }, { expr: "SUM(C2:C3)" }, { expr: "SUM(D2:D3)" }, { expr: "IFERROR((C4-B4)/B4,0)" }],
+        ],
+        conditional_formats: [
+          { kind: "databar" as const, range: "C2:C3", color: "#2563EB" },
+          { kind: "cellis" as const, range: "D2:D3", operator: "lessThan" as const, value: "0", fill: "#FEE2E2", color: "#B91C1C" },
+        ],
+        charts: [
+          {
+            chart_type: "bar" as const,
+            title: "年度收入对比",
+            category_column: 1,
+            value_columns: [2, 3],
+            end_row: 3,
+            anchor: "A6:F20",
+            legend: "bottom" as const,
+            data_labels: true,
+            colors: ["#0F2744", "#2563EB"],
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test.each([
+  ['WEBSERVICE("https://example.com")', "external URLs are outside this profile"],
+  ['WEBSERVICE("local-endpoint")', 'formula function "WEBSERVICE" is outside the safe Excel calculation allowlist'],
+  ['HYPERLINK("local-doc","click")', 'formula function "HYPERLINK" is outside the safe Excel calculation allowlist'],
+  ['INDIRECT("A1")', 'formula function "INDIRECT" is outside the safe Excel calculation allowlist'],
+  ["[external.xlsx]Sheet1!A1", "external workbook bracket references are outside this profile"],
+  ["SUM(A1:A5", "formula has unbalanced parentheses"],
+])("unsafe or malformed expression formula returns its explicit contract error: %s", (expr, message) => {
+  const result = AuthorOfficeSpreadsheetInput.safeParse({
+    profile: "office.spreadsheet@1",
+    filename: "unsafe.xlsx",
+    sheets: [{ name: "Sheet1", columns: ["结果"], rows: [[{ expr }]] }],
+  })
+  expect(result.success).toBe(false)
+  expect(result.error?.issues.some((issue) => issue.message.includes(message))).toBe(true)
 })
 
 test.each(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"].flatMap(operation =>

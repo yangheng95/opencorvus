@@ -39,11 +39,12 @@ describe("native conversation capability routes", () => {
     expect(workSettings).toMatchObject({
       scope: { kind: "project", directory: project.path },
       agent_id: "work",
-      skills: { assigned_refs: ["work-artifacts"] },
+      skills: { assigned_refs: ["work-artifacts", "design-taste-frontend", "web-artifacts-builder", "research-report"] },
       mcp: { assigned_server_refs: [] },
     })
     expect(chatSettings).toMatchObject({
       agent_id: "chat",
+      skills: { assigned_refs: ["design-taste-frontend", "web-artifacts-builder", "research-report"] },
       mcp: { assigned_server_refs: [] },
     })
     expect(workSettings.skills.installed.map((skill) => skill.name)).toContain("work-artifacts")
@@ -202,7 +203,7 @@ describe("native conversation capability routes", () => {
     const update = await Server.App().request("/work/capability", {
       method: "PATCH",
       headers,
-      body: JSON.stringify({ kind: "skill", ref: "research-report", assigned: true }),
+      body: JSON.stringify({ kind: "skill", ref: "grill-me", assigned: true }),
     })
 
     expect(update.status).toBe(200)
@@ -210,7 +211,9 @@ describe("native conversation capability routes", () => {
     expect(updated).toEqual(
       expect.objectContaining({
         agent_id: "work",
-        skills: expect.objectContaining({ assigned_refs: ["work-artifacts", "research-report"] }),
+        skills: expect.objectContaining({
+          assigned_refs: ["work-artifacts", "design-taste-frontend", "web-artifacts-builder", "research-report", "grill-me"],
+        }),
       }),
     )
 
@@ -219,7 +222,9 @@ describe("native conversation capability routes", () => {
     expect(await read.json()).toEqual(
       expect.objectContaining({
         agent_id: "work",
-        skills: expect.objectContaining({ assigned_refs: ["work-artifacts", "research-report"] }),
+        skills: expect.objectContaining({
+          assigned_refs: ["work-artifacts", "design-taste-frontend", "web-artifacts-builder", "research-report", "grill-me"],
+        }),
       }),
     )
   }, 90_000)

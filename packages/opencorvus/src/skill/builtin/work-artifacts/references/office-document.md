@@ -1,75 +1,49 @@
 # Qualified office.document@1 profile
 
-Create a new editable DOCX from `filename`, `locale`, and 1–60 ordered
-actual blocks in `paragraphs`, counting each list item as one block. A text entry has `kind` (`title`, `heading`, `paragraph`) and plain
-`text`. A native editable table block has `kind: "table"`, nonempty `columns`
-for its header, and rectangular `rows` of literal text cells. Entries appear in
-their supplied order. Use the user's language and requested filename.
-For a native single-level list, use `{kind: "list", list_type: "numbered" | "bullet",
-items: ["First literal item", "Second literal item"]}`. Each group is independent;
-every numbered group starts at 1 and Word maintains its numbering when items are
-inserted. Use headings or paragraphs between groups as needed. Supply item text
-without adding display numbers or bullet symbols. Preserve a genuine numeric
-prefix when it is part of the source text. Lists share the same 60 actual-block
-budget with paragraphs and tables; nested lists and custom starts are outside
-this profile. Native indentation controls the number/bullet and item text.
-Line endings within one entry become soft line breaks in that same paragraph;
-LF, CRLF and CR are accepted. Tabs and literal backslashes stay as authored.
-Use separate text blocks for separate paragraphs. The same line-ending, tab
-and backslash rules apply within a table cell. Keep leading zeros, negative
-signs and decimal precision in the cell text; for amounts use the requested
-two-decimal strings, including `0.00`. Do not align cells with padding spaces.
-Tables have up to 8 columns and 40 data rows each, with at most 480 cells in
-the entire document including headers. Each cell has at most 2000 characters.
-For unequal columns, set `column_widths_twips` with exactly one positive integer
-per column, each 1–31680 native twips (1/20 point; 1440 twips per inch).
-For example, `[1800, 4904, 1600]` gives the action/evidence column more room than
-the item and completion columns. The overall table fits the available page width;
-the native grid distributes that width. Omit the field for native equal columns.
-Inspect returns actual `columnWidthsTwips`; retain original text while revising a
-complete plan and review every rendered page for wrapping and pagination.
-Size columns for the actual header words as well as their values.
-When translating a document, reassess the complete grid for the target
-language; a narrow numeric column also has to fit its translated heading.
-Use concise, clear headings or redistribute the existing column widths.
-Keep source values, technical identifiers and decimal precision intact.
-Review headers and cell text at a readable scale in the rendered pages.
-If ordinary header words split into fragments, revise the complete plan
-with suitable headings and widths, then inspect and review the new source.
-The first row repeats as a header and individual rows stay together across
-pages. Tables can continue across pages; inspect every fresh page and confirm
-all rows, repeated headers and final content remain readable.
-`title` and `heading` keep their own lines together and stay with the following
-paragraph in both the editable DOCX and the paginated preview. Ordinary body
-paragraphs can continue across pages. These automatic semantics are the default.
-For an explicit new page, set `page_break_before: true` on the `title`, `heading`
-or `paragraph` that begins the next page. For example, put it on the detail
-heading after a cover and on the closing section heading after the detail table.
-It is a native paragraph property, not a soft line break or content filler.
-Omit it for ordinary flow; explicit `false` keeps that property off. Setting
-`true` on the first block creates a leading blank page in the qualified preview,
-so put section starts after existing content when a cover is already page one.
-Inspect returns actual paragraph paths, original text and native
-`pageBreakBefore` values alongside the original elements and tables. Native list
-paragraphs also expose `numbering` with actual `numId`, `level`, `format`, `style`
-and `start`. `paragraphs.text` is the original authored text; `elements.text`
-includes native display numbers or bullets. Check group identity, level 0,
-decimal/ordered or bullet/bullet and start 1 without stripping prefixes from
-source text. Verify
-every physical page after validation; a declared break alone does not prove the
-requested page count, readable layout or Microsoft Word client fidelity.
-For a new version based on existing content, read the original and author its
-complete ordered blocks as a new file with the requested new filename.
-This creates a new source without modifying the original file.
-Do not pass Markdown markup, raw commands, XML, paths, or remote resources.
-Images, nested/merged tables, templates and editing existing files are outside
-this profile. Never substitute a Markdown table or an image for a native table.
+Read `references/design-craft.md` first for executive document design standards.
 
-Inspect the canonical source, validate it, and review every returned PNG page.
-Check wording, numeric totals, coverage, readable typography and pagination.
-Repair by reauthoring a complete plan, then repeat inspect and validate.
+Create a new editable DOCX from `filename`, `locale`, optional document-level styling (`theme`, `header`, `footer`), and 1–160 ordered native blocks in `paragraphs` (counting each list item as one block).
 
-Deliver the exact source URL and completed validation receipt with a localized
-title. The editable DOCX is primary; the derived PDF is a review preview, not a
-replacement. The renderer uses OfficeCLI HTML, Paged.js and local browser fonts; do not
-claim Microsoft Word pixel fidelity.
+## Document-Level Styling & Running Chrome
+
+- `theme`: `"executive"` (default render theme), `"editorial"`, `"slate"`, `"emerald"`, `"warm"`, or `"minimal"`. Applies cohesive title/heading colors, subtle H1 accent underline, callout tints, modern horizontal-only table borders, contrasting table headers, zebra rows, and comfortable `1.32` line spacing.
+- `header`: `{ text, align?: "left" | "center" | "right" }` — subtle muted 9pt running header.
+- `footer`: `{ text?, align?: "left" | "center" | "right", page_numbers?: boolean }` — running footer with native Word page-number field when `page_numbers: true`.
+
+## Rich Block Types (`paragraphs`)
+
+1. **Title & Subtitle**:
+   - `{ kind: "title", text, page_break_before? }` — 22pt bold themed document title (`Title` style).
+   - `{ kind: "subtitle", text, page_break_before? }` — 11.5pt muted subtitle/metadata band with subtle bottom rule (`Subtitle` style).
+2. **Hierarchical Headings (`H1` / `H2` / `H3`)**:
+   - `{ kind: "heading", text, level?: 1 | 2 | 3, page_break_before? }` — defaults to `level: 1`.
+   - `level: 1` (`Heading1`, 15.5pt bold + subtle bottom accent hairline); `level: 2` (`Heading2`, 13pt bold accent); `level: 3` (`Heading3`, 11.5pt bold dark ink). Headings always keep lines together and stay with following content.
+3. **Body Paragraphs & Inline Rich Runs**:
+   - `{ kind: "paragraph", text, align?, first_line_indent_pt?, page_break_before?, runs? }`.
+   - Use `runs: [{ text, bold?, italic?, color?, code? }, ...]` to emphasize key metrics, lead-in labels, or inline identifiers within a paragraph while keeping plain `text` equal to the concatenated run text (or omit `text` when `runs` is supplied? Supply `text` or `runs` — when `runs` is provided, `text` is optional and concatenated automatically!).
+   - Modern executive layout uses clean `0pt` indent (`BodyModern` style); set `first_line_indent_pt: 22` only when traditional Chinese 2-character paragraph indentation is specifically requested.
+4. **Executive Callout Box**:
+   - `{ kind: "callout", title?, text, tone?: "accent" | "info" | "warn" | "success", page_break_before? }` — shaded highlight box with thick left accent border bar for executive summaries, key conclusions, and risk alerts.
+5. **Pull Quote**:
+   - `{ kind: "quote", text, attribution?, page_break_before? }` — italic indented quote with left accent bar and optional attribution line.
+6. **KPI Summary Strip**:
+   - `{ kind: "kpi_strip", items: [{ label, value, note? }, ...] }` (2–4 items) — renders a crisp native multi-column executive metric banner (large bold themed values + concise labels + optional delta/note).
+7. **Section Divider**:
+   - `{ kind: "divider" }` — clean hairline horizontal separator between major report sections.
+8. **Native Lists**:
+   - `{ kind: "list", list_type: "numbered" | "bullet", items: [...] }`. Each numbered group starts cleanly at 1. Supply literal item text without manual bullets or numbers.
+9. **Styled Native Tables**:
+   - `{ kind: "table", columns, rows, column_widths_twips?, column_alignments?, summary_row?, zebra?, caption? }`.
+   - Up to 12 columns and 100 data rows per table, up to 1,500 total cells across the document. Each cell holds up to 2,000 characters.
+   - First row repeats as header across pages and rows never split awkwardly (`cantSplit: true`).
+   - Set `column_alignments` (`left` text, `right` numbers, `center` short codes), `summary_row: true` for bold highlighted totals row, and `column_widths_twips` (1–31680 native twips, 1440/inch) so headers never split mid-word. Size columns for the actual header words as well as their values. Use concise, clear headings or redistribute the existing column widths.
+10. **Embedded Pictures**:
+    - `{ kind: "picture", source_url: "/attachment/...", alt, caption?, width_cm?, height_cm? }` — embeds verified canonical project image attachments (`PNG`/`JPEG`/`WEBP`/`GIF`) centered with optional muted caption.
+
+## Pagination, Fidelity & Verification
+
+- Line endings within an entry become soft line breaks; tabs and literal backslashes remain original text.
+- Use `page_break_before: true` at major section starts after existing content (never on the very first block).
+- Do not pass raw Markdown markup (`**bold**`, `| col |`), raw XML, shell text, or remote URLs.
+- Inspect with `work_artifact_inspect`, validate with `work_artifact_validate`, and visually review EVERY returned PNG page and the derived PDF before calling `work_artifact_deliver`.
+- The editable DOCX is the primary deliverable; the derived PDF uses OfficeCLI HTML + Paged.js and local browser fonts and is a review preview, not a claim of Microsoft Word pixel fidelity.

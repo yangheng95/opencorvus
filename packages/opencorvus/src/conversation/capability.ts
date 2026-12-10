@@ -19,7 +19,10 @@ const CHAT_AGENT_ID = "chat" as const
 export const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
 export type ConversationAgentID = (typeof CONVERSATION_AGENT_IDS)[number]
 const DEFAULT_ASSIGNMENTS: Readonly<Record<ConversationAgentID, Readonly<AssignmentSeed>>> = Object.freeze({
-  chat: Object.freeze({ skill_refs: [], mcp_server_refs: [] }),
+  chat: Object.freeze({
+    skill_refs: ["design-taste-frontend", "web-artifacts-builder", "research-report"] as readonly string[],
+    mcp_server_refs: [],
+  }),
   work: WORK_DEFAULT_CAPABILITY_ASSIGNMENT,
 })
 

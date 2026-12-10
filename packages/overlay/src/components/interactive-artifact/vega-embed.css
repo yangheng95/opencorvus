@@ -17,18 +17,22 @@
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 1000;
-  padding: 6px;
-  color: #1b1e23;
+  z-index: var(--ui-z-overlay);
+  padding: var(--ui-gap-sm);
+  color: var(--text-soft);
   line-height: 0;
   list-style: none;
   cursor: pointer;
-  background: white;
-  border: 1px solid #aaa;
-  border-radius: 999px;
-  box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.1);
-  opacity: 0.2;
-  transition: opacity 0.4s ease-in;
+  background: var(--surface-elevated);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  opacity: var(--ui-opacity-faint);
+  transition:
+    opacity var(--ui-duration-base) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .vega-embed summary::-webkit-details-marker {
@@ -36,51 +40,59 @@
 }
 
 .vega-embed summary:active {
-  box-shadow: #aaa 0 0 0 1px inset;
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border-hover);
 }
 
 .vega-embed summary svg {
-  width: 14px;
-  height: 14px;
+  width: var(--oc-icon-size-standard);
+  height: var(--oc-icon-size-standard);
 }
 
 .vega-embed details[open] summary {
-  opacity: 0.7;
+  opacity: var(--ui-opacity-subtle);
+  color: var(--text-strong);
+  border-color: var(--border-hover);
 }
 
 .vega-embed:hover summary,
 .vega-embed:focus-within summary {
-  opacity: 1 !important;
-  transition: opacity 0.2s ease;
+  opacity: var(--ui-opacity-full) !important;
+  color: var(--text-strong);
+  border-color: var(--border-hover);
+  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
 }
 
 .vega-embed .vega-actions {
   position: absolute;
-  top: 35px;
-  right: -9px;
-  z-index: 1001;
+  top: calc(36px * var(--ui-scale));
+  right: calc(-8px * var(--ui-scale));
+  z-index: calc(var(--ui-z-overlay) + 1);
   display: flex;
   flex-direction: column;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-xs);
   text-align: left;
-  background: white;
-  border: 1px solid #d9d9d9;
-  border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  background: var(--dialog-bg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   animation-name: vega-scale-in;
-  animation-duration: 0.15s;
-  animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
+  animation-duration: var(--ui-duration-base);
+  animation-timing-function: var(--ui-timing-standard);
 }
 
 .vega-embed .vega-actions :is(a, button) {
-  padding: 8px 16px;
-  color: #434a56;
-  font-family: sans-serif;
-  font-size: 14px;
-  font-weight: 600;
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-soft);
+  color: var(--text-soft);
+  font-family: var(--font);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-medium);
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .vega-embed .vega-actions button {
@@ -91,9 +103,10 @@
 }
 
 .vega-embed .vega-actions :is(a, button):hover,
-.vega-embed .vega-actions :is(a, button):focus {
-  color: black;
-  background-color: #f7f7f9;
+.vega-embed .vega-actions :is(a, button):focus-visible {
+  color: var(--text-strong);
+  background-color: var(--hover-wash);
+  outline: none;
 }
 
 .vega-embed .vega-actions::before,
@@ -104,19 +117,19 @@
 }
 
 .vega-embed .vega-actions::before {
-  top: -16px;
-  right: 14px;
+  top: calc(-16px * var(--ui-scale));
+  right: calc(14px * var(--ui-scale));
   left: auto;
-  border: 8px solid transparent;
-  border-bottom-color: #d9d9d9;
+  border: calc(8px * var(--ui-scale)) solid transparent;
+  border-bottom-color: var(--border);
 }
 
 .vega-embed .vega-actions::after {
-  top: -14px;
-  right: 15px;
+  top: calc(-14px * var(--ui-scale));
+  right: calc(15px * var(--ui-scale));
   left: auto;
-  border: 7px solid transparent;
-  border-bottom-color: #fff;
+  border: calc(7px * var(--ui-scale)) solid transparent;
+  border-bottom-color: var(--dialog-bg);
 }
 
 .vega-embed .chart-wrapper.fit-x {

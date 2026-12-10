@@ -3508,6 +3508,41 @@
     var(--surface-highlight-bevel);
 }
 
+.subagent-progress-card[data-status="error"] {
+  border-color: color-mix(in srgb, var(--bad) 36%, var(--border));
+  background: color-mix(in srgb, var(--bad) 3.5%, var(--surface-strong));
+}
+
+.subagent-progress-card[data-status="error"]:hover {
+  border-color: color-mix(in srgb, var(--bad) 54%, var(--border-hover));
+  background: color-mix(in srgb, var(--bad) 5.5%, var(--surface-strong));
+}
+
+.subagent-progress-card[data-status="pending"],
+.subagent-progress-card[data-status="idle"] {
+  border-color: color-mix(in srgb, var(--warn) 34%, var(--border));
+  background: color-mix(in srgb, var(--warn) 3.5%, var(--surface-strong));
+}
+
+.subagent-progress-card[data-status="pending"]:hover,
+.subagent-progress-card[data-status="idle"]:hover {
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--border-hover));
+  background: color-mix(in srgb, var(--warn) 5.5%, var(--surface-strong));
+}
+
+.subagent-progress-card[data-status="completed"] {
+  border-color: color-mix(in srgb, var(--good) 24%, var(--border));
+}
+
+.subagent-progress-card[data-status="completed"]:hover {
+  border-color: color-mix(in srgb, var(--good) 40%, var(--border-hover));
+}
+
+.subagent-progress-card[data-status="skipped"] {
+  border-color: var(--border);
+  background: var(--surface-inset);
+}
+
 .subagent-progress-card__header,
 .subagent-progress-card__identity {
   display: flex;
@@ -3573,8 +3608,15 @@
   grid-template-columns: calc(16px * var(--ui-scale)) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-gap-sm);
+  padding-inline: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.subagent-progress-event:hover {
+  background: var(--hover-wash);
 }
 
 .subagent-progress-event > svg {

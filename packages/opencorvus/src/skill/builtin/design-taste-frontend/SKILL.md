@@ -1,138 +1,99 @@
 ---
 name: design-taste-frontend
-description: Apply context-aware visual judgment to frontend product design and redesign work. Infer the design language from the accepted brief and evidence, use mature design systems, avoid generic generated-interface patterns, and finish through real rendered-page inspection.
+description: Apply context-aware visual design intelligence to webpages, dashboards, landing pages, and frontend product redesigns. Commit to a coherent domain aesthetic, consult curated design-system and layout references on demand, eliminate generic AI-template patterns, and verify through real rendered-page inspection.
+aliases:
+  - frontend design
+  - UI/UX design
+  - webpage design
+  - landing page design
+  - dashboard design
+  - visual redesign
+  - 网页设计
+  - 前端设计
+  - 前端美化
+  - 界面设计
+  - 页面重构
+auto_detect:
+  task_signals:
+    request_text_any:
+      - 网页
+      - 页面设计
+      - 前端
+      - 官网
+      - 落地页
+      - 看板
+      - 仪表盘
+      - 界面重构
+      - UI重构
+      - webpage
+      - landing page
+      - frontend
+      - dashboard
+      - redesign
+      - html page
+priority: 60
 ---
 
 # Design Taste for Frontend
 
-Use this Skill to improve the visual judgment of a frontend design or redesign while preserving the active Task contract. It is an OpenCorvus adaptation of Leonxlnx's Taste Skill.
+Use this Skill to elevate the visual craft, typography, color hierarchy, and spatial rhythm of any webpage, interactive prototype, or frontend product while staying faithful to the user brief and active repository contract. It adapts Leonxlnx's Taste Skill with progressive-disclosure design intelligence inspired by `anthropics/skills` (`frontend-design`) and `ui-ux-pro-max`.
 
-The accepted Product Requirements, active Expert Squad instructions, design-system authority, evidence, target platform, and explicit user constraints remain authoritative. This Skill refines design decisions inside those boundaries. It does not invent product scope, override a referenced design system, turn inspiration into parity authority, or broaden a desktop task into mobile delivery.
+## Progressive Reference Loading
+
+Load supporting references on demand via `skill({ name: "design-taste-frontend", file: "..." })` instead of guessing generic tokens:
+
+- `references/design-systems.md` — Curated domain aesthetic systems (Porcelain Satin Workstation, Editorial Broadsheet, Financial Terminal, Modern Developer SaaS, Warm Craft Studio, Scientific Publication, Dark Telemetry) with exact CSS token palettes and CJK + Latin typography pairings.
+- `references/layout-archetypes.md` — Composition grammars beyond generic 3-card grids (Asymmetric Editorial Hero, Hierarchical Bento Grid, Sticky-Visual Split Narrative, 3-Pane Precision Workbench, Scrollytelling Data Story) plus anti-slop rules.
+- `references/visual-qa-checklist.md` — Rendered browser pre-flight inspection checklist covering hierarchy, contrast, wrapping, states, and visual sign-off.
 
 ## 1. Read the design situation
 
-Before producing markup, styles, or components, derive a short design read from current evidence:
+Before writing markup or CSS, derive a one-sentence design read from the user brief, audience, and existing codebase:
 
-- product or page job;
-- primary audience and their decision context;
+- product or page job and primary audience decision context;
 - information density and interaction complexity;
-- existing brand, token, component, and asset authority;
-- explicit visual references and what each reference is allowed to influence;
-- accessibility, performance, regulatory, and platform constraints;
-- greenfield, preserve-redesign, overhaul-redesign, or reference-parity mode as declared by the active Task.
+- existing brand, token, component, and asset authority (preserve authoritative tokens/libraries when redesigning an existing app);
+- explicit visual references and what each reference may influence;
+- greenfield, preserve-redesign, overhaul-redesign, or reference-parity scope.
 
-State the design read in one concise sentence. If two materially different design directions remain equally plausible and the missing choice cannot be recovered from Task evidence, ask one focused question. Otherwise proceed.
+## 2. Set three contextual dials (1–10)
 
-For redesigns, first inventory the existing information architecture, navigation, conversion or work paths, content blocks, tokens, typography, spacing, component patterns, interaction states, accessibility behavior, and performance-sensitive surfaces. Preserve accepted structure and identity unless the Task explicitly replaces them.
+Record three explicit dials before choosing a design system:
 
-## 2. Set the three contextual dials
+- `DESIGN_VARIANCE`: compositional expressiveness and asymmetry (2–4 for dense workbenches, 6–8 for editorial/showcases);
+- `MOTION_INTENSITY`: purposeful transitions and choreography (2–4 for utility tools, 5–7 for launches/stories);
+- `VISUAL_DENSITY`: information and control density per viewport (3–5 for reading/marketing, 7–9 for financial/ops workstations).
 
-Record three values on a one-to-ten scale for this delivery:
-
-- `DESIGN_VARIANCE`: compositional experimentation and asymmetry;
-- `MOTION_INTENSITY`: the amount and depth of purposeful motion;
-- `VISUAL_DENSITY`: information and control density per viewport.
-
-Infer the values from the design read rather than using a universal baseline. A financial workstation can require high density and restrained variance; an editorial campaign can require lower density and more expressive composition. The values describe a decision, not configuration that overrides the accepted design system.
-
-Use the dials consistently across every surface in scope. Shared navigation, typography, color, spacing, radius, elevation, iconography, motion, and state treatment must form one system.
+Load `references/design-systems.md` and select ONE cohesive system matching the brief and dials. Never mix conflicting radius families, icon stroke styles, or drifting accent hues across sections.
 
 ## 3. Choose the real foundation
 
-Inspect the repository and accepted design authority before choosing implementation primitives.
+- In an existing repository, inspect `package.json`, tokens, and component primitives first and extend the existing foundation.
+- For standalone HTML deliverables or greenfield web apps, also load `web-artifacts-builder` for production CSS architecture, SVG iconography/data visualization, and interactive state engineering.
+- Keep one icon family (crisp 1.5px SVG strokes; never emoji UI chrome) and one component-system authority.
 
-- Reuse the product's current component library and tokens when they are authoritative.
-- When the Task names a mature design system, use its official maintained package and primitives.
-- When no system is prescribed, choose one maintained component foundation compatible with the existing stack and customize it through a coherent token layer.
-- Verify dependencies in the repository before importing them.
-- Keep one icon family and one component-system authority per delivery.
-- Do not redraw standard controls, icons, focus behavior, dialogs, menus, or form primitives when the selected library already owns them.
+## 4. Commit to recognizable composition
 
-Framework, styling, rendering, data, and state decisions come from the repository. This Skill does not force React, Next.js, Tailwind, a particular animation library, dark mode, or responsive scope.
+Load `references/layout-archetypes.md` before structuring the page.
 
-## 4. Build a recognizable composition
+- **Typography**: Establish clear scale contrast between display headings, section headings, body copy (`15–16px`, `1.55–1.65` line height), and tabular-numeral metrics (`font-variant-numeric: tabular-nums`). Pair CJK + Latin stacks intentionally (`"PingFang SC"`, `"Noto Serif SC"`, `"Source Han Sans SC"`, `"Inter"`, `"Instrument Serif"`, `"IBM Plex Mono"`).
+- **Color & Material**: Build a 4-tier neutral surface ladder (canvas → surface → inset → elevated) plus one primary accent and semantic status hues (`good`, `warn`, `bad`). Avoid gratuitous purple-pink gradients, heavy GPU `backdrop-filter` blur stacks, or muddy borders.
+- **Layout Rhythm**: Vary section composition according to information meaning — combine an intentional hero or command bar, asymmetric focal sections, structured comparisons, data-backed visuals, and restrained footers. Use spacing, alignment, and 1px hairlines before wrapping everything in nested boxes.
+- **Content Authenticity**: Ground every metric, table row, chart series, and label in the user's real request, project files, or verified research. Never emit placeholder copy (`Lorem ipsum`, `Acme Corp`, `Feature 1/2/3`, fake 99.9% testimonials).
 
-Create hierarchy through proportion, alignment, grouping, contrast, rhythm, and negative space before adding decoration.
+## 5. Complete interaction states & purposeful motion
 
-### Typography
+- Cover resting, hover, active, keyboard focus-visible, selected, disabled, loading, empty, and error states for every interactive control.
+- Restrict motion to compositor-friendly `transform` and `opacity`, honor `prefers-reduced-motion`, and never animate perpetual distractions.
 
-- Give each surface one obvious primary reading path.
-- Keep display text within a deliberate measure and line count appropriate to its role.
-- Use an intentional type scale, line height, and weight system; inspect descenders, truncation, wrapping, and numeric alignment in the rendered result.
-- Preserve brand typography when it is authoritative. Otherwise select type for audience, content density, language coverage, and legibility rather than novelty.
-- Use emphasis within the same family unless the design language has a justified pairing.
+## 6. Eliminate AI-slop tells & finish with rendered QA
 
-### Color and material
+Before finishing, audit against every tell:
 
-- Derive color from brand or design-system authority. When no authority exists, choose one coherent neutral family and one purposeful accent relationship.
-- Keep semantic colors stable across surfaces and states.
-- Use elevation, borders, cards, translucency, gradients, and texture only when they communicate hierarchy or product meaning.
-- Verify text, controls, focus indicators, charts, form states, and overlays against the real background.
+- unrequested neon-purple/cyan gradients or glowing blobs;
+- centered heading + 3 identical equal-width icon cards repeated down the page;
+- repetitive uppercase eyebrow pills above every section title;
+- raw unstyled `<select>` / `<table>` / `<button>` controls or plain text bullet dumps masquerading as a webpage;
+- oversized heroes pushing all real value below the fold.
 
-### Layout and density
-
-- Vary composition according to information meaning, not to manufacture novelty.
-- Do not repeat the same card grid, split section, centered heading, eyebrow label, or left-right alternation across the entire experience.
-- Use containers only when they express grouping or elevation. Prefer alignment, separators, and spacing when those carry the hierarchy.
-- Dense products still need grouping and scan paths; spacious products still need enough evidence and imagery to feel complete.
-- Size navigation, controls, tables, charts, and empty/loading/error states for their real content rather than demo copy.
-- Keep desktop navigation and primary actions stable, legible, and unclipped at the accepted viewport.
-
-### Content and assets
-
-- Use approved real assets and actual product content available through Task evidence.
-- Match asset aspect ratio, crop, resolution, and visual treatment to its exact region.
-- Do not substitute generic company names, fake metrics, fabricated testimonials, decorative fake screenshots, or unlabeled placeholder blocks for required evidence.
-- When required assets or content are unavailable, record the exact blocker instead of manufacturing a substitute.
-
-## 5. Design complete interaction states
-
-Every interactive component in scope needs a coherent normal, hover, active, focus, disabled, loading, empty, success, and error treatment when that state exists in the product contract.
-
-- Keep labels stable for the same action across navigation, page content, dialogs, and footers.
-- Keep primary actions visually dominant without duplicating the same intent.
-- Place form labels, help, validation, and errors where users can associate them with the owning control.
-- Preserve keyboard order, visible focus, semantic structure, and accessible names.
-- Make charts, status colors, and icon-only actions understandable without relying on color alone.
-- Keep state feedback adjacent to the action or data it describes.
-
-## 6. Use motion with purpose
-
-Motion must explain hierarchy, continuity, causality, progress, or spatial change.
-
-- Match motion depth to `MOTION_INTENSITY` and the product context.
-- Prefer compositor-friendly transform and opacity changes.
-- Use the repository's established motion solution and clean up every listener, timeline, observer, and animation context.
-- Keep continuous pointer or scroll values outside render-state update loops.
-- Respect reduced-motion preferences and preserve the same information and actions in the reduced experience.
-- Avoid perpetual decoration, competing animation systems, scroll hijacking without a product reason, and motion that delays primary work.
-
-## 7. Remove generated-interface tells
-
-Challenge any result that could have been produced from a generic template without reading the Task:
-
-- default purple glow or mesh used without brand authority;
-- a centered headline followed by equal cards on every surface;
-- repeated small uppercase labels above every heading;
-- arbitrary pills, glass panels, gradients, or shadows used as decoration;
-- empty bento cells or filler regions created to complete a pattern;
-- identical section composition repeated with different copy;
-- oversized headings that destroy information density or push primary actions below the accepted viewport;
-- random type-family changes, mixed radius systems, mixed icon families, or drifting accent colors;
-- static success-only mockups without real product states;
-- dense interfaces reduced to disconnected marketing cards.
-
-Do not replace one cliché with another. Every correction must trace to audience, content, product behavior, design authority, or visible evidence.
-
-## 8. Rendered pre-flight review
-
-The design is unfinished until it has been opened as a real page at the Task's accepted desktop viewport and personally inspected.
-
-1. Render the actual current implementation or design source through the repository's real preview path.
-2. Exercise the primary navigation and every material state in scope.
-3. Capture fresh Task-scoped screenshots for the relevant surfaces and states.
-4. Inspect hierarchy, density, alignment, spacing, wrapping, clipping, contrast, asset quality, control states, focus, scroll behavior, motion, and cross-surface consistency.
-5. Compare the result with the accepted Product Requirements and design authority, using references only for the influence explicitly granted by the Task.
-6. Fix every confirmed visual defect and repeat the real-page inspection with fresh evidence.
-
-Completion requires a coherent product-specific system, real content and states, and current rendered evidence. A build, typecheck, static source review, or clean console is supporting evidence, not visual acceptance.
+Load `references/visual-qa-checklist.md`, open the rendered page at a real desktop viewport (e.g. `1440×900` via preview/browser inspection), examine actual screenshots, fix every visual or interactive defect, and re-inspect before declaring completion.

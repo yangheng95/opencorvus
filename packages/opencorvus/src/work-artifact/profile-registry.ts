@@ -28,20 +28,20 @@ export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as c
 export const WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS = WORK_ARTIFACT_TOOL_IDS.filter(
   (id) => !(WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS as readonly string[]).includes(id),
 )
-export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@21" as const
+export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@22" as const
 export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({
-  sheets: 8,
-  columns: 12,
-  rows: 40,
-  chartsPerSheet: 4,
+  sheets: 16,
+  columns: 26,
+  rows: 200,
+  chartsPerSheet: 8,
   minColumnWidth: 1,
   maxColumnWidth: 80,
 })
 export const OFFICE_DOCUMENT_PLAN_LIMITS = Object.freeze({
-  blocks: 60,
-  tableColumns: 8,
-  tableRows: 40,
-  totalTableCells: 480,
+  blocks: 160,
+  tableColumns: 12,
+  tableRows: 100,
+  totalTableCells: 1_500,
   cellCharacters: 2_000,
   maxColumnWidthTwips: 31_680,
 })
@@ -83,6 +83,7 @@ const officePresentationProfile: WorkArtifactProfile = Object.freeze({
   skillName: "work-artifacts",
   skillResources: Object.freeze([
     "references/common-lifecycle.md",
+    "references/design-craft.md",
     "references/office-presentation.md",
     "references/review.md",
     "references/security.md",
@@ -127,6 +128,7 @@ for (const [id, mime, reference, qualification] of [
       toolSchemaRevision: WORK_ARTIFACT_TOOL_SCHEMA_REVISION,
       skillResources: Object.freeze([
         "references/common-lifecycle.md",
+        "references/design-craft.md",
         reference,
         "references/review.md",
         "references/security.md",

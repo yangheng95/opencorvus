@@ -145,8 +145,21 @@ completed('modules-loaded');
         });
         // These empty elements locate blocks in the interactive editor. They
         // carry no document text and interrupt adjacent block break semantics.
-        for (const page of pages) for (const marker of page.querySelectorAll('.page-body > a:empty, .page-body > .wb, .page-body > .we'))
-          if (!marker.textContent) marker.remove();
+        for (const page of pages) {
+          for (const marker of page.querySelectorAll('.page-body > a:empty, .page-body > .wb, .page-body > .we'))
+            if (!marker.textContent) marker.remove();
+          // Place running footer elements before .page-body so CSS Paged Media
+          // running(officeFooter) activates on page 1 as well as subsequent pages.
+          const bodyEl = page.querySelector('.page-body');
+          if (bodyEl) {
+            for (const footer of Array.from(page.querySelectorAll(':scope > .doc-footer'))) {
+              page.insertBefore(footer, bodyEl);
+            }
+          }
+          for (const field of Array.from(page.querySelectorAll('.doc-footer .page-num-field, .doc-header .page-num-field'))) {
+            field.textContent = '';
+          }
+        }
         // Keep a chain of consecutive headings as one semantic block. The
         // paged-media engine can then retain the entire chain with the first
         // body lines, while leaving a long body paragraph free to fragment.
@@ -173,13 +186,19 @@ completed('modules-loaded');
         throw new Error('Office document profile requires uniform physical page dimensions');
       // Paged.js derives physical sheet variables from the unnamed @page;
       // named rules alone only size the inner pagebox, leaving a Letter sheet.
-      await page.addStyleTag({content: '@page {size:' + paper.width + ' ' + paper.height + ';margin:' + paper.margin + ';}\n' + sections.map(section =>
-        '@page ' + section.name + ' {size:' + section.width + ' ' + section.height + ';margin:' + section.margin + ';}' +
+      await page.addStyleTag({content: '@page {size:' + paper.width + ' ' + paper.height + ';margin:' + paper.margin + ';@top-center{content:element(officeHeader);width:100%;vertical-align:bottom;padding-bottom:14pt;}@bottom-center{content:element(officeFooter);width:100%;vertical-align:top;padding-top:14pt;}}\n' + sections.map(section =>
+        '@page ' + section.name + ' {size:' + section.width + ' ' + section.height + ';margin:' + section.margin + ';@top-center{content:element(officeHeader);width:100%;vertical-align:bottom;padding-bottom:14pt;}@bottom-center{content:element(officeFooter);width:100%;vertical-align:top;padding-top:14pt;}}' +
         '.page[data-office-section="' + section.name + '"] {page:' + section.name + ';}'
       ).join('\n') + '\n' +
         'html,body {padding:0!important;margin:0!important;background:white!important;}' +
         '.page {width:auto!important;min-height:0!important;height:auto!important;padding:0!important;margin:0!important;display:block!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important;transform:none!important;}' +
         '.page::before {display:none!important;}.page-body {display:block!important;flex:none!important;}' +
+        '.doc-header {position:running(officeHeader)!important;top:auto!important;bottom:auto!important;left:auto!important;right:auto!important;z-index:auto!important;width:100%!important;margin:0!important;padding:0!important;box-sizing:border-box!important;}' +
+        '.doc-footer {position:running(officeFooter)!important;top:auto!important;bottom:auto!important;left:auto!important;right:auto!important;z-index:auto!important;width:100%!important;margin:0!important;padding:0!important;box-sizing:border-box!important;}' +
+        '.pagedjs_margin-top-left,.pagedjs_margin-top-right,.pagedjs_margin-bottom-left,.pagedjs_margin-bottom-right {display:none!important;width:0!important;}' +
+        '.pagedjs_margin-top-center,.pagedjs_margin-bottom-center {width:100%!important;max-width:100%!important;flex:1 1 100%!important;}' +
+        '.pagedjs_margin-top-center > .pagedjs_margin-content,.pagedjs_margin-bottom-center > .pagedjs_margin-content {width:100%!important;}' +
+        '.doc-header .page-num-field::after, .doc-footer .page-num-field::after {content:counter(page);}' +
         'h1,h2,h3,h4,h5,h6 {break-after:avoid;break-inside:avoid;}p {orphans:2;widows:2;}' +
         '.office-heading-group {break-after:avoid;break-inside:avoid;}' +
         '.pagedjs_page {background:white!important;margin:0!important;box-shadow:none!important;}'
@@ -195,6 +214,18 @@ completed('modules-loaded');
       });
       await page.addScriptTag({path:input.pagerPath});
       await page.evaluate(async () => { await window.PagedPolyfill.preview(); await document.fonts.ready; });
+      // Paged.js rewrites pre-layout stylesheets during preview(); apply final
+      // margin-box normalization afterwards so running headers/footers span the
+      // full printable text width without right-edge clipping or center drift.
+      await page.addStyleTag({content:
+        '.pagedjs_margin-top,.pagedjs_margin-bottom {display:flex!important;grid-template-columns:none!important;}' +
+        '.pagedjs_margin-top-left,.pagedjs_margin-top-right,.pagedjs_margin-bottom-left,.pagedjs_margin-bottom-right {display:none!important;width:0!important;flex:0 0 0!important;}' +
+        '.pagedjs_margin-top-center,.pagedjs_margin-bottom-center {display:flex!important;width:100%!important;max-width:100%!important;flex:1 1 100%!important;justify-content:stretch!important;}' +
+        '.pagedjs_margin-top-center > .pagedjs_margin-content,.pagedjs_margin-bottom-center > .pagedjs_margin-content {display:block!important;width:100%!important;max-width:100%!important;}' +
+        '.pagedjs_margin-content .doc-header,.pagedjs_margin-content .doc-footer {position:static!important;top:auto!important;bottom:auto!important;left:auto!important;right:auto!important;width:100%!important;margin:0!important;padding:0!important;box-sizing:border-box!important;}' +
+        '.pagedjs_margin-content .doc-header p,.pagedjs_margin-content .doc-footer p {margin:0!important;width:100%!important;}'
+      });
+      await page.evaluate(async () => { await document.fonts.ready; });
     }
     const selector = input.format === 'docx' ? '.pagedjs_page' : input.format === 'pptx' ? 'body > .slide' : '.sheet-content';
     const units = page.locator(selector);

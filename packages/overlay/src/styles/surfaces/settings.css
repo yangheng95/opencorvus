@@ -1460,12 +1460,18 @@ button.mission-skill-item:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-lg) 0;
+  padding: var(--ui-gap-md) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   /* --divider-soft: the previous --ui-highlight-tone is a white tint, which
    * disappears entirely on the light theme's pale surfaces. */
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   content-visibility: auto;
   contain-intrinsic-size: 0 calc(48px * var(--ui-scale));
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.log-line:hover {
+  background: var(--hover-wash);
 }
 
 .log-line:last-child {
@@ -4460,21 +4466,31 @@ button.release-notes-row:focus-visible {
 .log-source {
   display: inline-flex;
   align-items: center;
-  padding: 0 var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   border: var(--oc-border-width) solid var(--border);
+  background: var(--surface);
   color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
 }
 
 .log-source[data-source="server"] {
+  border-color: color-mix(in srgb, var(--good) 28%, var(--border));
+  background: color-mix(in srgb, var(--good) 8%, var(--surface));
   color: var(--good);
 }
 
 .log-source[data-source="overlay"] {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   color: var(--accent-fg);
 }
 
 .log-source[data-source="pipeline"] {
+  border-color: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--bad) 22%, var(--border)));
+  background: color-mix(in srgb, var(--accent) 6%, color-mix(in srgb, var(--bad) 5%, var(--surface)));
   color: color-mix(in srgb, var(--accent) 60%, var(--bad));
 }
 .expert-squad-hosted-handoff {
