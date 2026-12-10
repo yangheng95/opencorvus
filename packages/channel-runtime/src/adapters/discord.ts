@@ -52,14 +52,18 @@ export class DiscordAdapter implements ChannelAdapter {
       if (!allow(msg)) return
       if (!this.handler) return
 
-      await this.handler({
-        id: msg.id,
-        platform: this.platform,
-        channel: msg.channelId,
-        thread: root(msg),
-        user: msg.author.id,
-        text: msg.content ?? "",
-      })
+      try {
+        await this.handler({
+          id: msg.id,
+          platform: this.platform,
+          channel: msg.channelId,
+          thread: root(msg),
+          user: msg.author.id,
+          text: msg.content ?? "",
+        })
+      } catch (err) {
+        console.error("[Discord] handler error:", err)
+      }
     })
 
     this.token = opts.token

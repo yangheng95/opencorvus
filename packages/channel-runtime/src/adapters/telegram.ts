@@ -8,6 +8,7 @@ export class TelegramAdapter implements ChannelAdapter {
   private bot: Bot
   private token: string
   private handler?: MessageHandler
+  private handlersRegistered = false
 
   constructor(opts: { token: string }) {
     this.token = opts.token
@@ -15,80 +16,83 @@ export class TelegramAdapter implements ChannelAdapter {
   }
 
   async start(): Promise<void> {
-    this.bot.on("message:text", async (ctx) => {
-      // Ignore messages from the bot itself
-      if (ctx.from.id === this.bot.botInfo.id) return
-      if (!this.handler) return
+    if (!this.handlersRegistered) {
+      this.handlersRegistered = true
+      this.bot.on("message:text", async (ctx) => {
+        // Ignore messages from the bot itself
+        if (ctx.from.id === this.bot.botInfo.id) return
+        if (!this.handler) return
 
-      const channel = String(ctx.chat.id)
-      const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
-      const user = String(ctx.from.id)
+        const channel = String(ctx.chat.id)
+        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const user = String(ctx.from.id)
 
-      await this.handler({
-        id: `${channel}:${ctx.message.message_id}`,
-        platform: this.platform,
-        channel,
-        thread,
-        user,
-        text: ctx.message.text,
+        await this.handler({
+          id: `${channel}:${ctx.message.message_id}`,
+          platform: this.platform,
+          channel,
+          thread,
+          user,
+          text: ctx.message.text,
+        })
       })
-    })
 
-    // Voice messages (Telegram voice notes, always .ogg opus)
-    this.bot.on("message:voice", async (ctx) => {
-      if (ctx.from.id === this.bot.botInfo.id) return
-      if (!this.handler) return
+      // Voice messages (Telegram voice notes, always .ogg opus)
+      this.bot.on("message:voice", async (ctx) => {
+        if (ctx.from.id === this.bot.botInfo.id) return
+        if (!this.handler) return
 
-      const channel = String(ctx.chat.id)
-      const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
-      const user = String(ctx.from.id)
+        const channel = String(ctx.chat.id)
+        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const user = String(ctx.from.id)
 
-      const audio = this.createTelegramAudioSource(
-        ctx.message.voice.file_id,
-        "audio/ogg",
-        ctx.message.voice.duration,
-        undefined,
-        ctx.message.voice.file_size,
-      )
+        const audio = this.createTelegramAudioSource(
+          ctx.message.voice.file_id,
+          "audio/ogg",
+          ctx.message.voice.duration,
+          undefined,
+          ctx.message.voice.file_size,
+        )
 
-      await this.handler({
-        id: `${channel}:${ctx.message.message_id}`,
-        platform: this.platform,
-        channel,
-        thread,
-        user,
-        text: ctx.message.caption ?? "",
-        audio,
+        await this.handler({
+          id: `${channel}:${ctx.message.message_id}`,
+          platform: this.platform,
+          channel,
+          thread,
+          user,
+          text: ctx.message.caption ?? "",
+          audio,
+        })
       })
-    })
 
-    // Audio file attachments (e.g., .mp3, .m4a sent as documents)
-    this.bot.on("message:audio", async (ctx) => {
-      if (ctx.from.id === this.bot.botInfo.id) return
-      if (!this.handler) return
+      // Audio file attachments (e.g., .mp3, .m4a sent as documents)
+      this.bot.on("message:audio", async (ctx) => {
+        if (ctx.from.id === this.bot.botInfo.id) return
+        if (!this.handler) return
 
-      const channel = String(ctx.chat.id)
-      const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
-      const user = String(ctx.from.id)
+        const channel = String(ctx.chat.id)
+        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const user = String(ctx.from.id)
 
-      const audio = this.createTelegramAudioSource(
-        ctx.message.audio.file_id,
-        ctx.message.audio.mime_type ?? "audio/mpeg",
-        ctx.message.audio.duration,
-        ctx.message.audio.file_name,
-        ctx.message.audio.file_size,
-      )
+        const audio = this.createTelegramAudioSource(
+          ctx.message.audio.file_id,
+          ctx.message.audio.mime_type ?? "audio/mpeg",
+          ctx.message.audio.duration,
+          ctx.message.audio.file_name,
+          ctx.message.audio.file_size,
+        )
 
-      await this.handler({
-        id: `${channel}:${ctx.message.message_id}`,
-        platform: this.platform,
-        channel,
-        thread,
-        user,
-        text: ctx.message.caption ?? "",
-        audio,
+        await this.handler({
+          id: `${channel}:${ctx.message.message_id}`,
+          platform: this.platform,
+          channel,
+          thread,
+          user,
+          text: ctx.message.caption ?? "",
+          audio,
+        })
       })
-    })
+    }
 
     await new Promise<void>((resolve, reject) => {
       let ready = false

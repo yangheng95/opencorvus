@@ -1,22 +1,16 @@
-import { VISUAL_QA_EXPERT_DEFAULT_TOOL_IDS } from "@/tool/non-base-tool-ids"
 import { WORKER_COMMUNICATION_TOOL_IDS } from "@/tool/tool-id-catalog"
 
-export const VISUAL_QA_CONTEXT_TOOL_IDS = ["read", "glob", "search_code", "list", "memory"] as const
+const VISUAL_QA_CONTEXT_TOOL_IDS = ["read", "glob", "search_code", "list", "memory"] as const
 
-export const VISUAL_QA_EVIDENCE_TOOL_IDS = [
+const VISUAL_QA_EVIDENCE_TOOL_IDS = [
   "browser_preview",
   "browser_preview_capture",
   "browser_preview_capture_interaction_state",
 ] as const
 
-export const VISUAL_QA_RUNTIME_EVIDENCE_TOOL_IDS = [
-  ...VISUAL_QA_EVIDENCE_TOOL_IDS,
-  ...VISUAL_QA_EXPERT_DEFAULT_TOOL_IDS,
-] as const
+const VISUAL_QA_PROJECTED_RUNTIME_TOOL_IDS = ["skill"] as const
 
-export const VISUAL_QA_PROJECTED_RUNTIME_TOOL_IDS = ["skill"] as const
-
-export const VISUAL_QA_UTILITY_TOOL_IDS = WORKER_COMMUNICATION_TOOL_IDS
+const VISUAL_QA_UTILITY_TOOL_IDS = WORKER_COMMUNICATION_TOOL_IDS
 
 export const VISUAL_QA_OUTPUT_TOOL_IDS = [
   "register_visual_qa_check_item",
@@ -38,13 +32,3 @@ export const VISUAL_QA_STATIC_TOOL_IDS = [
   ...VISUAL_QA_UTILITY_TOOL_IDS,
   ...VISUAL_QA_EVIDENCE_TOOL_IDS,
 ] as const
-
-export const VISUAL_QA_RAW_RUNTIME_TOOL_IDS = [
-  ...VISUAL_QA_CONTEXT_TOOL_IDS,
-  ...VISUAL_QA_UTILITY_TOOL_IDS,
-  ...VISUAL_QA_RUNTIME_EVIDENCE_TOOL_IDS,
-  ...VISUAL_QA_OUTPUT_TOOL_IDS,
-] as const
-
-export type VisualQaStaticToolID = (typeof VISUAL_QA_STATIC_TOOL_IDS)[number]
-export type VisualQaRawRuntimeToolID = (typeof VISUAL_QA_RAW_RUNTIME_TOOL_IDS)[number]

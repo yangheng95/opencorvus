@@ -41,7 +41,7 @@ const MulticaWatchedWorkspaceSchema = z
   })
   .strict()
 
-export const MulticaConfigSchema = z
+const MulticaConfigSchema = z
   .object({
     server_url: z.string().url(),
     app_url: z.string().url().optional(),
@@ -61,7 +61,7 @@ const MulticaSquadMemberReferenceSchema = z
   })
   .strict()
 
-export const MulticaSquadSchema = z
+const MulticaSquadSchema = z
   .object({
     id: UUID,
     workspace_id: UUID,
@@ -80,7 +80,7 @@ export const MulticaSquadSchema = z
   })
   .strict()
 
-export const MulticaSquadMemberSchema = z
+const MulticaSquadMemberSchema = z
   .object({
     id: UUID,
     squad_id: UUID,
@@ -100,7 +100,7 @@ const MulticaAgentSkillSummarySchema = z
   })
   .strict()
 
-export const MulticaAgentSchema = z
+const MulticaAgentSchema = z
   .object({
     id: UUID,
     workspace_id: UUID,
@@ -145,7 +145,7 @@ const MulticaSkillFileSchema = z
   })
   .strict()
 
-export const MulticaSkillSchema = z
+const MulticaSkillSchema = z
   .object({
     id: UUID,
     workspace_id: UUID,
@@ -370,7 +370,7 @@ export const MulticaImportPreviewSchema = z
   })
   .strict()
 
-export const MulticaImportResultSchema = z
+const MulticaImportResultSchema = z
   .object({
     namespace: z.literal("multica"),
     id: z.string(),
@@ -388,9 +388,9 @@ type MulticaSquad = z.infer<typeof MulticaSquadSchema>
 type MulticaSquadMember = z.infer<typeof MulticaSquadMemberSchema>
 type MulticaAgent = z.infer<typeof MulticaAgentSchema>
 type MulticaSkill = z.infer<typeof MulticaSkillSchema>
-export type MulticaOpenCorvusMapping = z.infer<typeof MulticaOpenCorvusMappingSchema>
-export type MulticaImportPreview = z.infer<typeof MulticaImportPreviewSchema>
-export type MulticaImportResult = z.infer<typeof MulticaImportResultSchema>
+type MulticaOpenCorvusMapping = z.infer<typeof MulticaOpenCorvusMappingSchema>
+type MulticaImportPreview = z.infer<typeof MulticaImportPreviewSchema>
+type MulticaImportResult = z.infer<typeof MulticaImportResultSchema>
 
 type MulticaSnapshot = {
   config: MulticaConfig

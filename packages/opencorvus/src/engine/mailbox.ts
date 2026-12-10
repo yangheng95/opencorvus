@@ -91,11 +91,11 @@ export const MailboxSchedulerMessage = z
   .strict()
 export type MailboxSchedulerMessage = z.infer<typeof MailboxSchedulerMessage>
 
-export const MAILBOX_DEFAULT_PAGE_SIZE = 40
-export const MAILBOX_MAX_PAGE_SIZE = 100
-export const MAILBOX_SCHEDULER_MESSAGE_LIMIT = 8
-export const MAILBOX_MESSAGE_EVENT_TYPE = Event.MailboxMessage.type
-export const MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE = Event.MailboxAcknowledged.type
+const MAILBOX_DEFAULT_PAGE_SIZE = 40
+const MAILBOX_MAX_PAGE_SIZE = 100
+const MAILBOX_SCHEDULER_MESSAGE_LIMIT = 8
+const MAILBOX_MESSAGE_EVENT_TYPE = Event.MailboxMessage.type
+const MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE = Event.MailboxAcknowledged.type
 
 type ProtocolEventRow = typeof ProtocolEventTable.$inferSelect
 

@@ -29,7 +29,7 @@ export const TaskCommand = cmd({
   async handler() {},
 })
 
-export const TaskListCommand = cmd({
+const TaskListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list Tasks in the project",
@@ -75,7 +75,7 @@ export const TaskListCommand = cmd({
   },
 })
 
-export const TaskCreateCommand = cmd({
+const TaskCreateCommand = cmd({
   command: "create",
   describe: "submit a Task",
   builder: (yargs: Argv) =>
@@ -129,7 +129,7 @@ export const TaskCreateCommand = cmd({
   },
 })
 
-export const TaskStatusCommand = cmd({
+const TaskStatusCommand = cmd({
   command: "status <taskID>",
   describe: "read one Task's lifecycle and diagnostic status",
   builder: (yargs: Argv) =>
@@ -141,7 +141,7 @@ export const TaskStatusCommand = cmd({
   },
 })
 
-export const TaskBoardCommand = cmd({
+const TaskBoardCommand = cmd({
   command: "board <taskID>",
   describe: "read the Task's Goal and Slice board",
   builder: (yargs: Argv) =>
@@ -153,7 +153,7 @@ export const TaskBoardCommand = cmd({
   },
 })
 
-export const TaskInteractionsCommand = cmd({
+const TaskInteractionsCommand = cmd({
   command: "interactions <taskID>",
   describe: "list this Task's interaction history",
   builder: (yargs: Argv) =>
@@ -168,7 +168,7 @@ export const TaskInteractionsCommand = cmd({
   },
 })
 
-export const TaskArtifactsCommand = cmd({
+const TaskArtifactsCommand = cmd({
   command: "artifacts <taskID>",
   describe: "list the Artifacts produced across the Task's turns",
   builder: (yargs: Argv) =>
@@ -180,7 +180,7 @@ export const TaskArtifactsCommand = cmd({
   },
 })
 
-export const TaskMessageCommand = cmd({
+const TaskMessageCommand = cmd({
   command: "message <taskID>",
   aliases: ["send"],
   describe: "send ordinary operator follow-up input to a Task",
@@ -219,7 +219,7 @@ export const TaskMessageCommand = cmd({
   },
 })
 
-export const TaskCancelCommand = cmd({
+const TaskCancelCommand = cmd({
   command: "cancel <taskID>",
   describe: "cancel a Task",
   builder: (yargs: Argv) =>

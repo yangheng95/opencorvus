@@ -485,7 +485,7 @@ function* readMissionSessionList(input?: MissionSessionListInput, projectID?: st
   for (const row of rows) yield missionSessionFromInfo(Session.fromRow(row))
 }
 
-export type GlobalMissionProcessRecoveryCandidate = {
+type GlobalMissionProcessRecoveryCandidate = {
   sessionID: string
   directory: string
 }

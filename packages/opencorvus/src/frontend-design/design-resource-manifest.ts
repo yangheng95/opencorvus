@@ -3,7 +3,7 @@ import { recordEngineArtifact } from "@/engine/artifact"
 import { Identifier } from "@/id/id"
 import { DesignResourceIntentSchema, type DesignResourceIntent } from "@/protocol/design-resource-intent"
 
-export const DesignResourceKindSchema = z.enum([
+const DesignResourceKindSchema = z.enum([
   "image",
   "pdf",
   "html",
@@ -12,15 +12,15 @@ export const DesignResourceKindSchema = z.enum([
   "markdown",
   "browser_preview_evidence",
 ])
-export type DesignResourceKind = z.infer<typeof DesignResourceKindSchema>
+type DesignResourceKind = z.infer<typeof DesignResourceKindSchema>
 
-export const DesignResourceOriginSchema = z.enum([
+const DesignResourceOriginSchema = z.enum([
   "attachment",
   "material",
   "browser_preview",
   "rendered_design_source",
 ])
-export type DesignResourceOrigin = z.infer<typeof DesignResourceOriginSchema>
+type DesignResourceOrigin = z.infer<typeof DesignResourceOriginSchema>
 
 export const DesignResourceEntrySchema = z
   .object({
@@ -52,8 +52,8 @@ export const DesignResourceManifestSchema = z
   .strict()
 export type DesignResourceManifest = z.infer<typeof DesignResourceManifestSchema>
 
-export const DesignResourceSourceSchema = z.enum(["user-upload", "material", "browser-preview"])
-export type DesignResourceSource = z.infer<typeof DesignResourceSourceSchema>
+const DesignResourceSourceSchema = z.enum(["user-upload", "material", "browser-preview"])
+type DesignResourceSource = z.infer<typeof DesignResourceSourceSchema>
 
 export type DesignResourceFileRef = {
   sha: string
@@ -66,7 +66,7 @@ export type DesignResourceFileRef = {
   source: DesignResourceSource
 }
 
-export type DesignResourceManifestFileRef = Omit<DesignResourceFileRef, "source"> & {
+type DesignResourceManifestFileRef = Omit<DesignResourceFileRef, "source"> & {
   source: "user-upload" | "material" | "browser-preview" | "frontend-design-renderer" | "design-resource-manifest"
 }
 
@@ -133,7 +133,7 @@ function inferOrigin(input: DesignResourceFileRef): DesignResourceOrigin {
   return DESIGN_RESOURCE_ORIGIN_BY_SOURCE[input.source]
 }
 
-export function inferDesignResourceKind(input: DesignResourceFileRef): DesignResourceKind {
+function inferDesignResourceKind(input: DesignResourceFileRef): DesignResourceKind {
   if (input.source === "browser-preview") return "browser_preview_evidence"
   if (input.mime.startsWith("image/")) return "image"
   if (input.mime === "application/pdf") return "pdf"

@@ -1,12 +1,15 @@
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
-export class OpenAIWhisperProvider implements STTProvider {
-  readonly name = "openai-whisper"
+export class OpenAICompatibleSTTProvider implements STTProvider {
+  readonly name: string
+  private readonly errorLabel: string
   private apiKey?: string
   private model: string
   private baseURL: string
 
-  constructor(opts: { apiKey?: string; model?: string; baseURL?: string }) {
+  constructor(opts: { name: string; errorLabel: string; apiKey?: string; model?: string; baseURL?: string }) {
+    this.name = opts.name
+    this.errorLabel = opts.errorLabel
     this.apiKey = opts.apiKey
     this.model = opts.model ?? ""
     this.baseURL = opts.baseURL ?? ""
@@ -34,7 +37,7 @@ export class OpenAIWhisperProvider implements STTProvider {
 
     if (!res.ok) {
       const body = await res.text().catch(() => "")
-      throw new Error(`OpenAI API ${res.status}: ${body.slice(0, 200)}`)
+      throw new Error(`${this.errorLabel} API ${res.status}: ${body.slice(0, 200)}`)
     }
 
     const json = (await res.json()) as { text: string; language?: string }
@@ -44,5 +47,11 @@ export class OpenAIWhisperProvider implements STTProvider {
       language: json.language,
       durationMs: Math.round(performance.now() - start),
     }
+  }
+}
+
+export class OpenAIWhisperProvider extends OpenAICompatibleSTTProvider {
+  constructor(opts: { apiKey?: string; model?: string; baseURL?: string }) {
+    super({ ...opts, name: "openai-whisper", errorLabel: "OpenAI" })
   }
 }

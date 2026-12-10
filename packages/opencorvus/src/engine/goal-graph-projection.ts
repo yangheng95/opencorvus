@@ -1,13 +1,12 @@
 import { ArchitectTurnProducerSchema } from "./architect-contract-graph-artifact"
 import {
   ArtifactConsumptionProvenanceSchema,
-  ArtifactReadLocatorSchema,
   EngineArtifactLocatorSchema,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 import { z } from "zod"
 
-export const GoalGraphOperatorProducerSchema = z
+const GoalGraphOperatorProducerSchema = z
   .object({
     kind: z.literal("operator_command"),
     operation: z.enum(["add", "modify", "remove"]),
@@ -16,7 +15,7 @@ export const GoalGraphOperatorProducerSchema = z
   })
   .strict()
 
-export const GoalGraphOrchestratorProducerSchema = z
+const GoalGraphOrchestratorProducerSchema = z
   .object({
     kind: z.literal("orchestrator_decision"),
     session_id: z.string().min(1),
@@ -28,7 +27,7 @@ export const GoalGraphOrchestratorProducerSchema = z
   })
   .strict()
 
-export const GoalGraphProducerSchema = z.discriminatedUnion("kind", [
+const GoalGraphProducerSchema = z.discriminatedUnion("kind", [
   ArchitectTurnProducerSchema,
   GoalGraphOperatorProducerSchema,
   GoalGraphOrchestratorProducerSchema,
@@ -41,7 +40,7 @@ export const GoalGraphRemovalSchema = z
   })
   .strict()
 
-export const GoalGraphProjectionSchema = z
+const GoalGraphProjectionSchema = z
   .object({
     goal_revision_ids: z
       .array(z.string().min(1))
@@ -81,7 +80,7 @@ export const GoalGraphProjectionSchema = z
     }
   })
 
-export const GoalGraphProjectionConflictSchema = z
+const GoalGraphProjectionConflictSchema = z
   .object({
     code: z.enum([
       "stale_prior_projection",
@@ -100,7 +99,7 @@ export const GoalGraphProjectionConflictSchema = z
   })
   .strict()
 
-export const GoalGraphProjectionFindingSchema = z
+const GoalGraphProjectionFindingSchema = z
   .object({
     code: z.enum([
       "architect_graph_not_reauthored_after_goal_add",
@@ -111,7 +110,7 @@ export const GoalGraphProjectionFindingSchema = z
   })
   .strict()
 
-export const GoalGraphCandidateGoalSchema = z
+const GoalGraphCandidateGoalSchema = z
   .object({
     id: z.string().min(1),
     title: z.string().min(1),
@@ -212,7 +211,7 @@ export type GoalGraphProjectionArtifactPayload = z.infer<
   typeof GoalGraphProjectionArtifactPayloadSchema
 >
 
-export interface GoalGraphProjectionFact {
+interface GoalGraphProjectionFact {
   id: string
   payload_sha256: string
   payload: GoalGraphProjectionArtifactPayload

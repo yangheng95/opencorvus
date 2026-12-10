@@ -30,7 +30,7 @@ export const MissionCommand = cmd({
   async handler() {},
 })
 
-export const MissionSquadsCommand = cmd({
+const MissionSquadsCommand = cmd({
   command: "squads",
   describe: "list Expert Squad IDs that a Mission can hold",
   builder: (yargs: Argv) =>
@@ -82,7 +82,7 @@ export const MissionSquadsCommand = cmd({
   },
 })
 
-export const MissionListCommand = cmd({
+const MissionListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list Missions",
@@ -116,7 +116,7 @@ export const MissionListCommand = cmd({
   },
 })
 
-export const MissionCreateCommand = cmd({
+const MissionCreateCommand = cmd({
   command: "create",
   describe: "create a Mission draft without invoking a model",
   builder: (yargs: Argv) =>
@@ -160,7 +160,7 @@ export const MissionCreateCommand = cmd({
   },
 })
 
-export const MissionDispatchCommand = cmd({
+const MissionDispatchCommand = cmd({
   command: "dispatch <missionID>",
   describe: "dispatch a Mission draft's pending prompt",
   builder: (yargs: Argv) =>
@@ -190,7 +190,7 @@ export const MissionDispatchCommand = cmd({
   },
 })
 
-export const MissionSendCommand = cmd({
+const MissionSendCommand = cmd({
   command: "send",
   describe: "start or resume a Mission with a prompt in one step",
   builder: (yargs: Argv) =>
@@ -239,7 +239,7 @@ export const MissionSendCommand = cmd({
   },
 })
 
-export const MissionStatusCommand = cmd({
+const MissionStatusCommand = cmd({
   command: "status <missionID>",
   describe: "read the Mission and Task status snapshot",
   builder: (yargs: Argv) =>
@@ -268,7 +268,7 @@ export const MissionStatusCommand = cmd({
   },
 })
 
-export const MissionAbortCommand = cmd({
+const MissionAbortCommand = cmd({
   command: "abort <missionID>",
   describe: "abort the active Mission session loop",
   builder: (yargs: Argv) =>

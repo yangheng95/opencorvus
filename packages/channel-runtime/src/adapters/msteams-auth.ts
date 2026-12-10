@@ -44,7 +44,9 @@ export class MSTeamsActivityAuth {
   private now: () => number
   private metadataURL: string
   private metadata?: Cached<Metadata>
+  private pendingMetadata?: Promise<Metadata>
   private keys?: Cached<Key[]>
+  private pendingKeys?: Promise<Key[]>
 
   constructor(opts: { appId: string; fetch?: typeof fetch; now?: () => number; metadataURL?: string }) {
     this.appId = opts.appId
@@ -94,23 +96,44 @@ export class MSTeamsActivityAuth {
 
   private async openIDMetadata() {
     if (this.metadata && this.metadata.expires > this.now()) return this.metadata.value
-    const res = await this.fetchFn(this.metadataURL, { signal: AbortSignal.timeout(30_000) })
-    if (!res.ok) throw new Error(`MS Teams OpenID metadata failed: ${res.status}`)
-    const value = (await res.json()) as Metadata
-    if (!value.jwks_uri || !value.issuer) throw new Error("MS Teams OpenID metadata is invalid")
-    this.metadata = { value, expires: this.now() + CACHE_TTL_MS }
-    this.keys = undefined
-    return value
+    if (this.pendingMetadata) return this.pendingMetadata
+    const request = (async () => {
+      const res = await this.fetchFn(this.metadataURL, { signal: AbortSignal.timeout(30_000) })
+      if (!res.ok) {
+        await res.body?.cancel?.().catch(() => undefined)
+        throw new Error(`MS Teams OpenID metadata failed: ${res.status}`)
+      }
+      const value = (await res.json()) as Metadata
+      if (!value.jwks_uri || !value.issuer) throw new Error("MS Teams OpenID metadata is invalid")
+      this.metadata = { value, expires: this.now() + CACHE_TTL_MS }
+      this.keys = undefined
+      return value
+    })().finally(() => {
+      if (this.pendingMetadata === request) this.pendingMetadata = undefined
+    })
+    this.pendingMetadata = request
+    return request
   }
 
   private async signingKeys(metadata: Metadata) {
     if (this.keys && this.keys.expires > this.now()) return this.keys.value
+    if (this.pendingKeys) return this.pendingKeys
     if (!metadata.jwks_uri) throw new Error("MS Teams JWKS URI is missing")
-    const res = await this.fetchFn(metadata.jwks_uri, { signal: AbortSignal.timeout(30_000) })
-    if (!res.ok) throw new Error(`MS Teams JWKS failed: ${res.status}`)
-    const body = (await res.json()) as { keys?: Key[] }
-    if (!body.keys || body.keys.length === 0) throw new Error("MS Teams JWKS is empty")
-    this.keys = { value: body.keys, expires: this.now() + CACHE_TTL_MS }
-    return body.keys
+    const jwksUri = metadata.jwks_uri
+    const request = (async () => {
+      const res = await this.fetchFn(jwksUri, { signal: AbortSignal.timeout(30_000) })
+      if (!res.ok) {
+        await res.body?.cancel?.().catch(() => undefined)
+        throw new Error(`MS Teams JWKS failed: ${res.status}`)
+      }
+      const body = (await res.json()) as { keys?: Key[] }
+      if (!body.keys || body.keys.length === 0) throw new Error("MS Teams JWKS is empty")
+      this.keys = { value: body.keys, expires: this.now() + CACHE_TTL_MS }
+      return body.keys
+    })().finally(() => {
+      if (this.pendingKeys === request) this.pendingKeys = undefined
+    })
+    this.pendingKeys = request
+    return request
   }
 }

@@ -13,6 +13,7 @@ import {
   polishText,
   splitText,
 } from "./message-formatter"
+import { abortableSleep } from "./adapters/http"
 import { SessionCoordinator } from "./session-coordinator"
 
 interface SessionEntry {
@@ -96,6 +97,8 @@ export class ChannelRuntime {
   private static readonly PENDING_PART_TARGET = 150
   /** Set to false by stop() to terminate the reconnect loop */
   private running = false
+  private eventStreamAbort?: AbortController
+  private activeEventStream?: AsyncIterable<unknown>
   private stt?: STTPipeline
   private vision?: VisionPipeline
   /** Base URL of the OpenCorvus server */
@@ -214,6 +217,11 @@ export class ChannelRuntime {
         buffer: [] as IncomingMessage[],
         delivery: Promise.resolve(),
         failure: undefined as Error | undefined,
+        enqueue: (msg: IncomingMessage): Promise<void> => {
+          const next = owner.delivery.then(() => this.handleMessage(msg))
+          owner.delivery = next.catch(() => undefined)
+          return next
+        },
       }
       adapter.onMessage((msg) => {
         if (!owner.admitted) {
@@ -230,8 +238,7 @@ export class ChannelRuntime {
           }
           return Promise.resolve()
         }
-        owner.delivery = owner.delivery.then(() => this.handleMessage(msg))
-        return owner.delivery
+        return owner.enqueue(msg)
       })
       return owner
     })
@@ -244,13 +251,11 @@ export class ChannelRuntime {
         try {
           await adapter.start()
           if (owner.failure) throw owner.failure
-          for (const msg of owner.buffer) {
-            owner.delivery = owner.delivery.then(() => this.handleMessage(msg))
-          }
+          const startupDeliveries = owner.buffer.map((msg) => owner.enqueue(msg))
           owner.buffer.length = 0
           owner.admitted = true
           publishActiveAdapters()
-          await owner.delivery
+          await Promise.all(startupDeliveries)
           owner.settled = true
           return { status: "fulfilled" as const, adapter }
         } catch (error) {
@@ -301,6 +306,11 @@ export class ChannelRuntime {
 
   async stop(): Promise<void> {
     this.running = false
+    this.eventStreamAbort?.abort(new Error("Channel runtime stopped"))
+    this.eventStreamAbort = undefined
+    const activeStream = this.activeEventStream as { return?: (value?: unknown) => Promise<unknown> } | undefined
+    this.activeEventStream = undefined
+    void activeStream?.return?.(undefined)?.catch(() => undefined)
     this.directPromptAdmissionClosed = true
     this.directPromptAdmissionGeneration += 1
     this.startReceipt = undefined
@@ -1272,27 +1282,44 @@ export class ChannelRuntime {
   // (packages/opencorvus/src/acp/agent.ts) which already uses global.event +
   // payload unwrap.
   private subscribeEvents(): void {
+    this.eventStreamAbort?.abort(new Error("Channel runtime event stream replaced"))
+    const controller = new AbortController()
+    this.eventStreamAbort = controller
+    const stopSignal = controller.signal
     const reconnect = async () => {
       let delay = 1000
-      while (this.running) {
+      while (this.running && !stopSignal.aborted) {
         try {
-          const events = await this.client.global.event()
-          delay = 1000 // reset backoff on successful connection
-          for await (const wrapped of events.stream) {
-            const payload = (wrapped as { payload?: unknown })?.payload
-            if (!payload) continue
-            try {
-              await this.handleEvent(payload as Event)
-            } catch (err) {
-              console.error("[ChannelRuntime] event handler error:", err)
-            }
+          const events = await this.client.global.event({ signal: stopSignal })
+          if (!this.running || stopSignal.aborted) {
+            void (events.stream as { return?: (value?: unknown) => Promise<unknown> }).return?.(undefined)?.catch(() => undefined)
+            break
           }
-          console.warn("[ChannelRuntime] event stream ended, reconnecting...")
+          this.activeEventStream = events.stream
+          delay = 1000 // reset backoff on successful connection
+          try {
+            for await (const wrapped of events.stream) {
+              if (!this.running || stopSignal.aborted) break
+              const payload = (wrapped as { payload?: unknown })?.payload
+              if (!payload) continue
+              try {
+                await this.handleEvent(payload as Event)
+              } catch (err) {
+                console.error("[ChannelRuntime] event handler error:", err)
+              }
+            }
+          } finally {
+            if (this.activeEventStream === events.stream) this.activeEventStream = undefined
+          }
+          if (this.running && !stopSignal.aborted) {
+            console.warn("[ChannelRuntime] event stream ended, reconnecting...")
+          }
         } catch (err) {
+          if (!this.running || stopSignal.aborted) break
           console.error(`[ChannelRuntime] event stream error, retrying in ${delay}ms:`, err)
         }
-        if (this.running) {
-          await new Promise((resolve) => setTimeout(resolve, delay))
+        if (this.running && !stopSignal.aborted) {
+          await abortableSleep(delay, stopSignal)
           delay = Math.min(delay * 2, 60_000) // exponential backoff, cap 60s
         }
       }

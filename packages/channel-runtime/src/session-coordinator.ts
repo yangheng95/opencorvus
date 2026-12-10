@@ -7,6 +7,14 @@ export class SessionCoordinator<TSession extends { sessionId: string }> {
   }
 
   bind(threadKey: string, session: TSession) {
+    const previous = this.sessions.get(threadKey)
+    if (previous && previous.sessionId !== session.sessionId) {
+      const previousKeys = this.sessionIndex.get(previous.sessionId)
+      if (previousKeys) {
+        previousKeys.delete(threadKey)
+        if (previousKeys.size === 0) this.sessionIndex.delete(previous.sessionId)
+      }
+    }
     this.sessions.set(threadKey, session)
     const keys = this.sessionIndex.get(session.sessionId) ?? new Set<string>()
     keys.add(threadKey)
@@ -18,7 +26,7 @@ export class SessionCoordinator<TSession extends { sessionId: string }> {
     if (!keys || keys.size === 0) return undefined
     for (const key of keys) {
       const session = this.sessions.get(key)
-      if (session) return session
+      if (session && session.sessionId === sessionId) return session
     }
     return undefined
   }
@@ -29,7 +37,7 @@ export class SessionCoordinator<TSession extends { sessionId: string }> {
     const out: TSession[] = []
     for (const key of keys) {
       const session = this.sessions.get(key)
-      if (session) out.push(session)
+      if (session && session.sessionId === sessionId) out.push(session)
     }
     return out
   }
@@ -38,7 +46,9 @@ export class SessionCoordinator<TSession extends { sessionId: string }> {
     const keys = this.sessionIndex.get(sessionId)
     if (keys) {
       for (const key of keys) {
-        this.sessions.delete(key)
+        if (this.sessions.get(key)?.sessionId === sessionId) {
+          this.sessions.delete(key)
+        }
       }
       this.sessionIndex.delete(sessionId)
     }

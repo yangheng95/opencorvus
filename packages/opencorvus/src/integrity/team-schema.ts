@@ -5,10 +5,8 @@ export const IntegrityVerdictSchema = z.enum(["pass", "concerns", "needs_correct
 export type IntegrityVerdict = z.infer<typeof IntegrityVerdictSchema>
 
 export const IntegrityCoverageStatusValues = ["covered", "missing", "inconclusive"] as const
-export const IntegrityCoverageStatusSchema = z.enum(IntegrityCoverageStatusValues)
-export type IntegrityCoverageStatus = z.infer<typeof IntegrityCoverageStatusSchema>
-export const IntegrityCheckItemStatusSchema = z.enum(["passed", "failed", "inconclusive"])
-export type IntegrityCheckItemStatus = z.infer<typeof IntegrityCheckItemStatusSchema>
+const IntegrityCoverageStatusSchema = z.enum(IntegrityCoverageStatusValues)
+const IntegrityCheckItemStatusSchema = z.enum(["passed", "failed", "inconclusive"])
 const IntegrityCheckIDListSchema = z
   .array(z.string().min(1))
   .min(1)
@@ -39,8 +37,6 @@ export const IntegrityCheckItemSchema = z
     userRequestQuotes: z.array(z.string().min(1)),
   })
   .strict()
-
-export type IntegrityCheckItem = z.infer<typeof IntegrityCheckItemSchema>
 
 export const IntegrityFindingSchema = z
   .object({
@@ -171,8 +167,6 @@ export const IntegrityReviewRoundSchema = z
   })
   .strict()
 
-export type IntegrityReviewRound = z.infer<typeof IntegrityReviewRoundSchema>
-
 export const IntegrityRequiredRepairSchema = z
   .object({
     id: z.string().min(1),
@@ -213,8 +207,6 @@ export const IntegrityUnresolvedDisagreementSchema = z
   })
   .strict()
 
-export type IntegrityUnresolvedDisagreement = z.infer<typeof IntegrityUnresolvedDisagreementSchema>
-
 export const IntegrityCoverageAuditRowSchema = z
   .object({
     checkIDs: z
@@ -230,8 +222,6 @@ export const IntegrityCoverageAuditRowSchema = z
   })
   .strict()
 
-export type IntegrityCoverageAuditRow = z.infer<typeof IntegrityCoverageAuditRowSchema>
-
 export const IntegrityUninspectedRiskSchema = z
   .object({
     checkIDs: z
@@ -243,8 +233,6 @@ export const IntegrityUninspectedRiskSchema = z
     action: z.enum(["block", "re-review", "advisory"]),
   })
   .strict()
-
-export type IntegrityUninspectedRisk = z.infer<typeof IntegrityUninspectedRiskSchema>
 
 export const IntegrityReviewSchema = z
   .object({
