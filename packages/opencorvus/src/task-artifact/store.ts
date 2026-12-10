@@ -68,7 +68,7 @@ export type TaskArtifactStoreExecution = Omit<TaskArtifactHost, "publish"> &
     close(): Promise<void>
   }>
 
-export type TaskArtifactGitCommitMaterialization = Readonly<{
+type TaskArtifactGitCommitMaterialization = Readonly<{
   directory: string
   file_count: number
   byte_count: number
@@ -95,12 +95,12 @@ export type TaskArtifactSnapshotRecord = Readonly<{
   manifestBytes: Uint8Array
 }>
 
-export type TaskArtifactProjectFile = Readonly<{
+type TaskArtifactProjectFile = Readonly<{
   path: string
   mediaType: string
 }>
 
-export type TaskArtifactCommitSubtreePublication = Readonly<{
+type TaskArtifactCommitSubtreePublication = Readonly<{
   resourceSet: TaskArtifactResourceSetLocator
   publication: TaskArtifactPublication
 }>

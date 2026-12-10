@@ -31,9 +31,18 @@ export namespace ParentWatchdog {
     const observe = opts.observe ?? observeRuntimeProcessOccurrence
     let stopped = false
     let fired = false
+    let handle: ReturnType<typeof setInterval> | undefined
+
+    const clearTimer = () => {
+      if (handle === undefined) return
+      clearInterval(handle)
+      handle = undefined
+    }
 
     const orphan = (reason: string) => {
+      if (stopped || fired) return
       fired = true
+      clearTimer()
       log.warn("parent occurrence gone, triggering self-shutdown", {
         parentPid: opts.parent.pid,
         parentInstance: opts.parent.processInstanceID,
@@ -59,7 +68,7 @@ export namespace ParentWatchdog {
       }
     }
 
-    const handle = setInterval(tick, intervalMs)
+    handle = setInterval(tick, intervalMs)
     // Don't keep event loop alive solely for this watchdog.
     if (typeof handle.unref === "function") handle.unref()
 
@@ -73,7 +82,7 @@ export namespace ParentWatchdog {
       stop: () => {
         if (stopped) return
         stopped = true
-        clearInterval(handle)
+        clearTimer()
         log.info("stopped")
       },
     }

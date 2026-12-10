@@ -130,7 +130,7 @@ const SessionCopyBadRequest = {
 
 type ActiveProjectSession = Awaited<ReturnType<typeof getActiveProjectSession>>
 
-export function includeSessionTreeEvent(
+function includeSessionTreeEvent(
   input: {
     sessionTreeIDs: Set<string>
     selectedSessionID: string
@@ -252,13 +252,13 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
   }
 }
 
-export function latestSummarizableUser(messages: Message.WithParts[]): Message.User | undefined {
+function latestSummarizableUser(messages: Message.WithParts[]): Message.User | undefined {
   return messages.findLast(
     (message): message is Message.WithParts & { info: Message.User } => message.info.role === "user",
   )?.info
 }
 
-export function conversationLaunchReferences(messages: readonly Message.WithParts[]) {
+function conversationLaunchReferences(messages: readonly Message.WithParts[]) {
   const firstUserMessage = messages.find((message) => message.info.role === "user")
   const text = firstUserMessage
     ? firstUserMessage.parts

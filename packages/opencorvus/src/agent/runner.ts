@@ -160,14 +160,14 @@ const log = Log.create({ service: "agent-runner" })
  * child session's runtime contract. `getCollector()` returns whatever the
  * agent collected during the run; the runner does not interpret it.
  */
-export interface AgentToolKit<C> {
+interface AgentToolKit<C> {
   stageOwnedToolIDs: readonly string[]
   stageMaterializers?: Readonly<Record<string, import("./stage-tool-materializer").StageToolMaterializerBinding>>
   materializeExact: (toolID: string) => Promise<AITool | undefined> | AITool | undefined
   getCollector: () => Promise<C> | C
 }
 
-export interface AgentSessionObserverDisposable {
+interface AgentSessionObserverDisposable {
   dispose(): void
 }
 
@@ -623,7 +623,7 @@ type PhysicalWorkerTurnSettlementInput = {
   outcome: "completed" | "coordinated" | "failed" | "aborted" | "cancelled"
 }
 
-export type WorkerTurnSettlementEvidence = {
+type WorkerTurnSettlementEvidence = {
   descriptorID: string
   descriptorHash: string
   inputMessageID: string
@@ -859,7 +859,7 @@ export function promptToolSwitchesForAgentRun(input: {
   return switches
 }
 
-export function toolErrorPartsFromFinalMessage(finalMessage: {
+function toolErrorPartsFromFinalMessage(finalMessage: {
   info: { role: string }
   parts?: ReadonlyArray<Message.Part>
 }): Message.ToolPart[] {

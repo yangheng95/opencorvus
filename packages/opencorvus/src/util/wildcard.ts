@@ -1,59 +1,49 @@
-import { sortBy, pipe } from "remeda"
-
 export namespace Wildcard {
+  function matchGlob(str: string, pattern: string): boolean {
+    let s = 0
+    let p = 0
+    let starIdx = -1
+    let matchIdx = 0
+
+    while (s < str.length) {
+      if (p < pattern.length && (pattern[p] === "?" || pattern[p] === str[s])) {
+        s++
+        p++
+      } else if (p < pattern.length && pattern[p] === "*") {
+        starIdx = p
+        matchIdx = s
+        p++
+      } else if (starIdx !== -1) {
+        p = starIdx + 1
+        matchIdx++
+        s = matchIdx
+      } else {
+        return false
+      }
+    }
+
+    while (p < pattern.length && pattern[p] === "*") {
+      p++
+    }
+
+    return p === pattern.length
+  }
+
   export function match(str: string, pattern: string) {
-    if (str) str = str.replaceAll("\\", "/")
-    if (pattern) pattern = pattern.replaceAll("\\", "/")
-    let escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&") // escape special regex chars
-      .replace(/\*/g, ".*") // * becomes .*
-      .replace(/\?/g, ".") // ? becomes .
+    let text = str ? str.replaceAll("\\", "/") : ""
+    let pat = pattern ? pattern.replaceAll("\\", "/").replace(/\*+/g, "*") : ""
 
-    // If pattern ends with " *" (space + wildcard), make the trailing part optional
-    // This allows "ls *" to match both "ls" and "ls -la"
-    if (escaped.endsWith(" .*")) {
-      escaped = escaped.slice(0, -3) + "( .*)?"
+    if (process.platform === "win32") {
+      text = text.toLowerCase()
+      pat = pat.toLowerCase()
     }
 
-    const flags = process.platform === "win32" ? "si" : "s"
-    return new RegExp("^" + escaped + "$", flags).test(str)
-  }
-
-  export function all<T>(input: string, patterns: Record<string, T>) {
-    const sorted = pipe(patterns, Object.entries, sortBy([([key]) => key.length, "asc"], [([key]) => key, "asc"]))
-    let result = undefined
-    for (const [pattern, value] of sorted) {
-      if (match(input, pattern)) {
-        result = value
-        continue
-      }
+    // If pattern ends with " *" (space + wildcard), make the trailing part optional.
+    // This allows "ls *" to match both "ls" and "ls -la".
+    if (pat.endsWith(" *")) {
+      return matchGlob(text, pat) || matchGlob(text, pat.slice(0, -2))
     }
-    return result
-  }
 
-  export function allStructured<T>(input: { head: string; tail: string[] }, patterns: Record<string, T>) {
-    const sorted = pipe(patterns, Object.entries, sortBy([([key]) => key.length, "asc"], [([key]) => key, "asc"]))
-    let result = undefined
-    for (const [pattern, value] of sorted) {
-      const parts = pattern.split(/\s+/)
-      if (!match(input.head, parts[0])) continue
-      if (parts.length === 1 || matchSequence(input.tail, parts.slice(1))) {
-        result = value
-        continue
-      }
-    }
-    return result
-  }
-
-  function matchSequence(items: string[], patterns: string[]): boolean {
-    if (patterns.length === 0) return true
-    const [pattern, ...rest] = patterns
-    if (pattern === "*") return matchSequence(items, rest)
-    for (let i = 0; i < items.length; i++) {
-      if (match(items[i], pattern) && matchSequence(items.slice(i + 1), rest)) {
-        return true
-      }
-    }
-    return false
+    return matchGlob(text, pat)
   }
 }

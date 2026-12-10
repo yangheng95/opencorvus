@@ -9,7 +9,6 @@ import z from "zod"
 import {
   ArtifactConsumptionProvenanceSchema,
   ArtifactReadLocatorSchema,
-  type ArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { Identifier } from "@/id/id"
 
@@ -17,8 +16,6 @@ export const RequirementDeclaredIDSchema = z
   .string()
   .trim()
   .regex(/^REQ-[1-9]\d*$/, "Requirement declared ID must use REQ-N format with a positive integer N")
-
-export type RequirementDeclaredID = z.infer<typeof RequirementDeclaredIDSchema>
 
 export const RequirementSchema = z
   .object({
@@ -43,7 +40,7 @@ export const RequirementsDecisionSchema = z
 
 export type RequirementsDecision = z.infer<typeof RequirementsDecisionSchema>
 
-export const RequirementCoverageUnresolvedSchema = z
+const RequirementCoverageUnresolvedSchema = z
   .object({
     code: z.string().trim().min(1).max(128),
     detail: z.string().trim().min(1).max(2_000),
@@ -80,7 +77,7 @@ export const RequirementCoverageDeclarationSchema = z
 
 export type RequirementCoverageDeclaration = z.infer<typeof RequirementCoverageDeclarationSchema>
 
-export const RequirementCoverageIssueSchema = z.enum([
+const RequirementCoverageIssueSchema = z.enum([
   "finalization_missing",
   "declared_incomplete",
   "no_requirements_registered",
@@ -103,8 +100,6 @@ export const RequirementCoverageReceiptSchema = z
     declaration: RequirementCoverageDeclarationSchema.nullable(),
   })
   .strict()
-
-export type RequirementCoverageReceipt = z.infer<typeof RequirementCoverageReceiptSchema>
 
 export const RequirementSetSchema = z
   .object({
