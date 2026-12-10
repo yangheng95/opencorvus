@@ -1,0 +1,65 @@
+{
+  "failedCIRunID": 48558416374,
+  "source": "013f2c649ce9932596b0f45e8480f993ad874906",
+  "failedJobID": 149194932417,
+  "cause": "Advanced package README changed in7aafa95d6 while immutable package revision and generated record retained the older source binding. Official generation stamped the true package change; the diagnostic unit jobs were skipped, not executed.",
+  "package": "builtin/advanced",
+  "before": "2026.12.02.1",
+  "after": "2026.12.10.1",
+  "packageRecords": 122,
+  "materializedRevisionFixedPoint": "Second canonical revision generation retained both exact settled manifest/module bytes; actual immutable ZIP creation and installed export checks passed separately.",
+  "archiveContract": {
+    "passed": 4,
+    "assertions": 619
+  },
+  "commands": [
+    {
+      "label": "diagnostic-generation",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/generate.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 267.829,
+      "log": "diagnostic-generation.log"
+    },
+    {
+      "label": "diagnostic-revision-fixed-point",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "packages/opencorvus/script/generate-expert-squad-revisions.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 82.701,
+      "log": "diagnostic-revision-fixed-point.log"
+    },
+    {
+      "label": "generated-archive-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/expert-squad/static-distribution-archive.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 24.88,
+      "log": "generated-archive-final.log"
+    },
+    {
+      "label": "generated-docs-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 5.72,
+      "log": "generated-docs-final.log"
+    }
+  ],
+  "scope": "Package identity required by the immutable Registry protocol, not a source digest as a substitute for function acceptance. Full official clean-checkout fixed point and actual native diagnostic run remain pending."
+}

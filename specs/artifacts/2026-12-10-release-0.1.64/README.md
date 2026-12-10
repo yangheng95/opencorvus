@@ -8,3 +8,5 @@
 尚未创建tag/draft。准确来源完整CI、正式原生与配对官网及公开可见人工核验继续完成。
 
 - [原生 Mac 两次失败调查](mac-first-attempt-investigation.json)：同源完整失败、实际命令/共享进程事实和未知边界，保留原失败；当前诊断中，尚未发布。
+
+- [生成漂移修复](generation-repair.json)：Advanced说明与不可变包修订同步，canonical生成和真实ZIP/安装导出合同；下一次CI仍须真实通过固定点。
