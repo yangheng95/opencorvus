@@ -736,7 +736,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                 ) : undefined}
                 meta={
                   <>
-                    <span>{kindLabel(row)}</span>
+                    <span class="archive-row-kind">{kindLabel(row)}</span>
                     <span class="archive-row-project">{archiveProjectName(row)}</span>
                     <span>{t("archive.archived_at", { time: detailStamp(archivedAt(row)) })}</span>
                     <Show when={deletionUnconfirmed(row)}>

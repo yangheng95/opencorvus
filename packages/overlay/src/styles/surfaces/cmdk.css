@@ -162,7 +162,7 @@
   align-items: center;
   gap: var(--ui-gap-md);
   padding-inline: var(--ui-gap-2xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .cmdk-control > .oc-combobox-leading-icon {
@@ -178,7 +178,7 @@
 .cmdk-footer {
   flex-shrink: 0;
   padding: var(--ui-gap-md) var(--ui-gap-2xl);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
   font-size: var(--ui-font-secondary);
 }
@@ -214,15 +214,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: calc(20px * var(--ui-scale));
+  min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-xs);
-  background: var(--surface-satin);
-  color: var(--text-soft);
-  box-shadow: var(--shadow-pill);
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: 0 calc(1px * var(--ui-scale)) 0 var(--border-strong);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
 }
 
@@ -405,12 +406,14 @@
 }
 
 .cmdk-item-shortcut {
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
-  color: var(--text-muted);
+  background: var(--surface);
+  color: var(--text-soft);
+  box-shadow: 0 calc(1px * var(--ui-scale)) 0 var(--border);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-flat);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   white-space: nowrap;

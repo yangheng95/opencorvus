@@ -67,9 +67,19 @@
   gap: var(--ui-gap-3xs);
 }
 
+.work-ledger-toolbar-menu-group + .work-ledger-toolbar-menu-group {
+  margin-top: var(--ui-gap-xs);
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
 .work-ledger-toolbar-menu-heading {
-  padding: var(--ui-gap-md) var(--ui-gap-md) var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-xs);
   color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
   line-height: var(--ui-line-height-tight);
 }
 
@@ -83,6 +93,8 @@
 
 .work-ledger-toolbar-menu-item[data-checked] {
   background: transparent;
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .work-ledger-toolbar-menu-check {
@@ -91,7 +103,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
+  color: var(--accent-fg);
 }
 
 /* Every scroll section consumes the same left-rail section inset. Row-level
