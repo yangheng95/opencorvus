@@ -612,13 +612,23 @@
   min-width: calc(176px * var(--ui-scale));
 }
 
+.composer-attachment-menu .oc-menu-separator {
+  margin: var(--ui-gap-xs) var(--ui-gap-xs);
+}
+
 .composer-attachment-menu-item {
   display: grid;
   grid-template-columns: calc(20px * var(--ui-scale)) minmax(0, 1fr);
 }
 
-.composer-attachment-menu-item--command {
+.composer-attachment-menu-item--command,
+.composer-permission-menu-item {
   grid-template-columns: calc(20px * var(--ui-scale)) minmax(0, 1fr) auto;
+}
+
+.composer-permission-check {
+  color: var(--accent-fg);
+  margin-inline-start: var(--ui-gap-md);
 }
 
 .composer-attachment-menu-command {
@@ -946,7 +956,7 @@
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -1038,7 +1048,8 @@
   display: grid;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-lg) var(--ui-gap-lg) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
 }
 
 .composer-reference-popover-heading > :last-child {
@@ -1052,8 +1063,8 @@
   display: grid;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
-  background: var(--menu-panel-bg);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-satin);
 }
 
 .model-selector-search .settings-search-keyboard-hint {
@@ -1201,8 +1212,8 @@
 .composer-reference-empty {
   margin: var(--ui-gap-md);
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) dashed var(--border);
-  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) dashed color-mix(in srgb, var(--border-strong) 85%, transparent);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   color: var(--text-muted);
   font-size: var(--ui-font-body);
@@ -1483,7 +1494,7 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-popover-group + .model-selector-popover-group {
   padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .model-selector-popover-group-header {

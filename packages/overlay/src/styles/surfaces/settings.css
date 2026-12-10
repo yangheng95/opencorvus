@@ -523,6 +523,11 @@ button.s-row:focus-visible {
   background: transparent;
 }
 
+.mission-skill-catalog-surface > .s-toolbar {
+  padding-bottom: var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--border);
+}
+
 .mission-skill-browser {
   display: flex;
   flex-direction: column;
@@ -540,9 +545,14 @@ button.s-row:focus-visible {
 }
 
 .mission-skill-item {
+  align-items: center;
   padding: var(--ui-gap-md) var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);
   scroll-margin-block: var(--ui-gap-xs);
+}
+
+.mission-skill-item .oc-badge {
+  border-color: var(--divider-soft);
 }
 
 button.mission-skill-item:focus-visible {
@@ -2089,7 +2099,7 @@ button.mission-skill-item:focus-visible {
 }
 
 .mcp-assignment-navigation {
-  margin-block-start: var(--ui-gap-sm);
+  margin-block: var(--ui-gap-md) var(--ui-gap-sm);
 }
 
 .mcp-project-scope {
@@ -2884,8 +2894,8 @@ button.release-notes-row:focus-visible {
   justify-content: space-between;
   gap: var(--ui-gap-sm);
   margin-top: auto;
-  padding-top: var(--ui-gap-sm);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-market-card__tags,

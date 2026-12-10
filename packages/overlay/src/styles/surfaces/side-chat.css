@@ -62,6 +62,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-xs);
+  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
 }
 .side-chat-panel__header > :first-child {
   flex: 1;
@@ -89,12 +90,25 @@
 .side-chat-panel__hint {
   margin: 0;
   padding: 0 var(--ui-gap-lg) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
 }
 .side-chat-panel > .oc-feedback {
   margin: var(--ui-gap-md) var(--ui-gap-lg) 0;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+}
+.side-chat-panel > .oc-feedback[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--bad) 26%, var(--border));
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface-satin));
+}
+.side-chat-panel > .oc-feedback .oc-feedback__actions {
+  width: 100%;
+  justify-content: flex-start;
+  padding-top: var(--ui-gap-sm);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 .side-chat-panel__scroll {
   flex: 1;

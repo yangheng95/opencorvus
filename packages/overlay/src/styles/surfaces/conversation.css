@@ -2077,7 +2077,7 @@
 .project-runtime-menu-region + .project-runtime-menu-region {
   margin-top: var(--ui-gap-lg);
   padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--project-runtime-divider-color);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .project-runtime-environment-body {
@@ -2295,6 +2295,12 @@
   white-space: nowrap;
 }
 
+.project-runtime-subagent-working + .project-runtime-subagent-done::before {
+  content: "·";
+  margin-inline-end: var(--ui-gap-xs);
+  color: var(--border-strong);
+}
+
 .project-runtime-panel-shell .project-runtime-subagent-chevron {
   width: calc(14px * var(--ui-scale));
   height: calc(14px * var(--ui-scale));
@@ -2343,8 +2349,10 @@
   flex: 0 1 auto;
   margin-inline-start: 0;
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-body);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .project-runtime-category-link.oc-button > .project-runtime-panel-title {
@@ -2680,10 +2688,24 @@
 
 .project-runtime-tool-shortcut-summary {
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
   margin-left: auto;
   text-align: right;
+}
+
+.project-runtime-tool-shortcut-summary:not(:empty) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(20px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
 }
 
 .project-runtime-goals-category .task-progress__summary {
@@ -3102,6 +3124,10 @@
   gap: var(--ui-gap-md);
   padding-inline-start: 0;
   color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .project-runtime-source-head {

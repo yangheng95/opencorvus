@@ -1,7 +1,7 @@
 // The toolbar controls label visibility as its available width changes.
 // The glyph and accessible name preserve the confirmed mode or its availability.
 
-import { createMemo, For } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon, type IconName } from "./ui/Icon"
@@ -95,7 +95,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
                 <DropdownMenu.RadioItem
                   as="button"
                   type="button"
-                  class="composer-attachment-menu-item composer-runtime-menu-item"
+                  class="composer-attachment-menu-item composer-runtime-menu-item composer-permission-menu-item"
                   data-ui={`composer-permission-mode-${option.value}`}
                   value={option.value}
                   disabled={!mode()}
@@ -104,6 +104,9 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
                 >
                   <Icon class="composer-runtime-menu-icon" name={option.icon} size="medium" />
                   <span>{option.label}</span>
+                  <Show when={mode() === option.value}>
+                    <Icon class="composer-permission-check" name="check" size="compact" aria-hidden="true" />
+                  </Show>
                 </DropdownMenu.RadioItem>
               )}
             </For>
