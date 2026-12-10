@@ -145,7 +145,10 @@ export function assertFileWriteAllowed(
 ): void {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   if (policy.mode === "full-access") return
-  const resolvedTarget = resolveCanonicalPathSync(targetPath)
+  const anchoredTarget = path.isAbsolute(targetPath)
+    ? targetPath
+    : path.resolve(policy.cwd ?? policy.workspaceRoot, targetPath)
+  const resolvedTarget = resolveCanonicalPathSync(anchoredTarget)
   if (policy.mode === "read-only") {
     throw new SandboxWriteDeniedError(
       policy.mode,

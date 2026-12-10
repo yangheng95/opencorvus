@@ -68,19 +68,32 @@ function unwrapEnv(tokens: string[]): { executable: string; arguments: string[] 
     : { executable: "env", arguments: tokens.slice(1) }
 }
 
-export async function shellCommandInvocations(command: string): Promise<Array<{ executable: string; arguments: string[] }>> {
+const WRITE_REDIRECT_OPERATORS = new Set([">", ">>", ">|", "&>", "&>>", "<>"])
+
+export async function shellCommandAnalysis(command: string): Promise<{
+  invocations: Array<{ executable: string; arguments: string[] }>
+  hasFileWriteRedirect: boolean
+}> {
   const syntax = await parser().then((value) => value.parse(command))
   if (!syntax) throw new Error("Permission shell scope parser returned no syntax tree")
   try {
     if (syntax.rootNode.hasError) throw new Error("Permission shell scope requires a syntactically valid command")
-    return syntax.rootNode.descendantsOfType("command").flatMap((node) => {
+    const invocations = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
       return tokens.length > 0 ? [unwrapEnv(tokens)] : []
     })
+    const hasFileWriteRedirect = syntax.rootNode
+      .descendantsOfType("file_redirect")
+      .some((node) => Boolean(node?.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))))
+    return { invocations, hasFileWriteRedirect }
   } finally {
     syntax.delete()
   }
+}
+
+export async function shellCommandInvocations(command: string): Promise<Array<{ executable: string; arguments: string[] }>> {
+  return (await shellCommandAnalysis(command)).invocations
 }
 
 function endpoint(value: string): string | undefined {

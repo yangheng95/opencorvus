@@ -31,8 +31,9 @@ function inventory(input: Partial<TableInventory>): TableInventory {
 const CONTROL_STATE_INVENTORY = {
   ChannelIngressAcceptedTable: inventory({
     identity: ["id", "project_id", "platform", "request_id"],
+    causal: ["project_generation"],
     input: ["input"],
-    fact: ["time_created"],
+    fact: ["effect", "time_created"],
   }),
   ChannelIngressOutcomeTable: inventory({
     identity: ["request_id"],
@@ -41,6 +42,11 @@ const CONTROL_STATE_INVENTORY = {
   BusPublicationOutboxTable: inventory({
     identity: ["occurrence_id", "project_id"],
     input: ["directory", "event_type", "properties", "causation"],
+    fact: ["time_created"],
+  }),
+  BusPublicationOwnerTable: inventory({
+    identity: ["occurrence_id"],
+    causal: ["project_generation"],
     fact: ["time_created"],
   }),
   BusPublicationDeliveryTable: inventory({
@@ -214,6 +220,7 @@ const CONTROL_STATE_INVENTORY = {
     identity: ["id", "automation_revision_id", "fire_id"],
     causal: [
       "target_project_id",
+      "target_project_generation",
       "mission_opened_event_id",
       "mission_disposition",
       "mission_closure_event_id",
@@ -261,6 +268,7 @@ const CONTROL_STATE_INVENTORY = {
   EventJobFireTable: inventory({
     identity: ["id", "definition_id", "queue_position", "event_job_revision_id", "event_occurrence_id"],
     causal: [
+      "project_generation",
       "causation_fire_id",
       "causal_cycle",
       "created_session_id",
@@ -455,6 +463,7 @@ try {
     "event_occurrence_no_update", "event_occurrence_no_delete",
     "event_job_fire_no_update", "event_job_fire_no_delete",
     "bus_publication_outbox_no_update", "bus_publication_outbox_no_delete",
+    "bus_publication_owner_no_update", "bus_publication_owner_no_delete",
     "bus_publication_delivery_no_update", "bus_publication_delivery_no_delete",
     "tool_part_request_no_update", "tool_part_request_no_delete",
     "tool_part_progress_no_update", "tool_part_progress_no_delete",

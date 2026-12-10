@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -6,6 +5,7 @@ import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { Log } from "@/util/log"
+import { Process } from "@/util/process"
 
 const log = Log.create({ service: "declarative-hooks" })
 
@@ -268,66 +268,92 @@ export async function executeHookCommand(input: {
     ...(input.sessionID ? { OPENCORVUS_SESSION_ID: input.sessionID } : {}),
   })
 
-  return new Promise<HookExecutionResult>((resolve) => {
-    let stdout = ""
-    let stderr = ""
-    let timedOut = false
-    let settled = false
+  const { Shell } = await import("@/shell/shell")
+  const shell = Shell.acceptable()
+  const isCmd = process.platform === "win32" && path.win32.basename(shell).toLowerCase() === "cmd.exe"
+  const argv = isCmd ? [shell, "/d", "/c", input.entry.command!] : [shell, "-c", input.entry.command!]
 
-    const child = spawn(input.entry.command!, {
-      cwd,
-      env,
-      shell: true,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    })
+  let stdout = ""
+  let stderr = ""
+  let timedOut = false
 
-    const finish = (exitCode: number | null) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve({ exitCode, timedOut, stdout: stdout.trim(), stderr: stderr.trim() })
-    }
-
-    const timer = setTimeout(() => {
-      timedOut = true
-      try {
-        if (process.platform === "win32" && child.pid) {
-          spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
-        } else {
-          child.kill("SIGKILL")
-        }
-      } catch {}
-      finish(null)
-    }, timeoutMs)
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdout.length < MAX_CAPTURE_BYTES) {
-        stdout += chunk.toString("utf8").slice(0, MAX_CAPTURE_BYTES - stdout.length)
-      }
-    })
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < MAX_CAPTURE_BYTES) {
-        stderr += chunk.toString("utf8").slice(0, MAX_CAPTURE_BYTES - stderr.length)
-      }
-    })
-    child.on("error", (err) => {
-      stderr = stderr || err.message
-      finish(1)
-    })
-    child.on("close", (code) => {
-      finish(code)
-    })
-
+  const drainBounded = async (
+    source: Process.Child["stdout"],
+    onText: (chunk: string) => void,
+  ): Promise<void> => {
+    if (!source) return
+    const decoder = new TextDecoder()
     try {
-      const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
-      child.stdin?.end(JSON.stringify(redacted))
-    } catch {
-      try {
-        child.stdin?.end()
-      } catch {}
+      for await (const chunk of source) {
+        onText(decoder.decode(chunk, { stream: true }))
+      }
+      const tail = decoder.decode()
+      if (tail) onText(tail)
+    } catch {}
+  }
+
+  let child: Process.Child
+  try {
+    child = await Process.spawnHost(argv, {
+      cwd,
+      exactEnv: env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      ownership: "process-group",
+    })
+  } catch (error) {
+    return {
+      exitCode: 1,
+      timedOut: false,
+      stdout: "",
+      stderr: error instanceof Error ? error.message : String(error),
     }
-  })
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true
+    void child.terminate().catch(() => undefined)
+  }, timeoutMs)
+
+  try {
+    const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
+    const payloadBytes = Buffer.from(JSON.stringify(redacted), "utf8")
+    // Hook scripts may exit immediately without reading stdin (e.g. fast deny exit 2);
+    // ignore benign broken-pipe errors while writing the event payload.
+    const writeStdin = child.stdin
+      ? child.stdin
+          .write(payloadBytes)
+          .then(() => child.stdin?.close())
+          .catch(() => undefined)
+      : Promise.resolve()
+
+    const [exitCode] = await Promise.all([
+      child.exited.catch((error) => {
+        stderr = stderr || (error instanceof Error ? error.message : String(error))
+        return 1
+      }),
+      drainBounded(child.stdout, (text) => {
+        if (stdout.length < MAX_CAPTURE_BYTES) {
+          stdout += text.slice(0, MAX_CAPTURE_BYTES - stdout.length)
+        }
+      }),
+      drainBounded(child.stderr, (text) => {
+        if (stderr.length < MAX_CAPTURE_BYTES) {
+          stderr += text.slice(0, MAX_CAPTURE_BYTES - stderr.length)
+        }
+      }),
+      writeStdin,
+    ])
+    return {
+      exitCode: timedOut ? null : exitCode,
+      timedOut,
+      stdout: stdout.trim(),
+      stderr: stderr.trim(),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export interface ParsedJsonHookDecision {

@@ -51,7 +51,18 @@ export default {
       ignoreDependencies: catalogLoadedOpenClawPackages,
     },
     "packages/opencorvus": {
-      entry: ["src/index.ts!", "bin/opencorvus!"],
+      entry: [
+        "src/index.ts!",
+        "bin/opencorvus!",
+        "src/launcher.ts!",
+        "src/overlay-launcher.ts!",
+        "src/mcp/browser/entry.ts!",
+        "src/mcp/browser/stdio.ts!",
+        "src/mcp/browser/http.ts!",
+        "src/mcp/computer/stdio.ts!",
+        // Entry point loaded by `script/check-work-artifact-profile.ts` (`check:work-artifact-profile`).
+        "src/work-artifact/qualification-registry.ts!",
+      ],
       project: ["src/**/*.ts!"],
       ignore: ["script/**", "test/**"],
       // Bun compile keeps these package-relative browser runtimes in the

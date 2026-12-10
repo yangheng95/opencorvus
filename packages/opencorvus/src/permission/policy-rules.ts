@@ -1,7 +1,8 @@
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
-import { shellCommandInvocations } from "./shell-scope"
+import { resolveCanonicalPathSync } from "@/sandbox"
+import { shellCommandAnalysis } from "./shell-scope"
 
 export const PermissionRulesConfigSchema = z
   .object({
@@ -128,21 +129,37 @@ function matchesPathRule(specifier: string, targetPath: string, workspaceRoot?: 
   } else {
     normalizedSpec = toPosixPath(normalizedSpec)
   }
-  const normalizedTarget = toPosixPath(path.resolve(targetPath))
-  const candidates = [normalizedTarget]
-  if (workspaceRoot) {
-    const rel = toPosixPath(path.relative(path.resolve(workspaceRoot), path.resolve(targetPath)))
-    if (rel && !rel.startsWith("..")) {
-      candidates.push(rel)
-      candidates.push(`./${rel}`)
+  const resolvedWorkspace = workspaceRoot ? path.resolve(workspaceRoot) : undefined
+  const canonicalWorkspace = resolvedWorkspace ? resolveCanonicalPathSync(resolvedWorkspace) : undefined
+  const resolvedTarget =
+    resolvedWorkspace && !path.isAbsolute(targetPath)
+      ? path.resolve(resolvedWorkspace, targetPath)
+      : path.resolve(targetPath)
+  const canonicalTarget = resolveCanonicalPathSync(resolvedTarget)
+
+  const candidates = new Set<string>()
+  const addCandidates = (absPath: string, root?: string) => {
+    const posixAbs = toPosixPath(absPath)
+    candidates.add(posixAbs)
+    if (root) {
+      const rel = toPosixPath(path.relative(root, absPath))
+      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+        candidates.add(rel)
+        candidates.add(`./${rel}`)
+      }
+    }
+    if (!normalizedSpec.includes("/")) {
+      candidates.add(path.posix.basename(posixAbs))
     }
   }
-  const base = path.posix.basename(normalizedTarget)
-  if (!normalizedSpec.includes("/")) {
-    candidates.push(base)
-  }
+  addCandidates(resolvedTarget, resolvedWorkspace)
+  addCandidates(canonicalTarget, canonicalWorkspace)
+
   const regex = globToRegExp(normalizedSpec.replace(/^\.\//, ""), { pathMode: true })
-  return candidates.some((candidate) => regex.test(candidate.replace(/^\.\//, "")))
+  for (const candidate of candidates) {
+    if (regex.test(candidate.replace(/^\.\//, ""))) return true
+  }
+  return false
 }
 
 function matchesBashCommandText(specifier: string, commandText: string): boolean {
@@ -285,9 +302,11 @@ async function evaluateBashRules(
 
   let subcommands: string[] = []
   let astParsed = false
+  let hasFileWriteRedirect = false
   try {
-    const invocations = await shellCommandInvocations(command)
-    subcommands = invocations.map((inv) => [inv.executable, ...inv.arguments].join(" ").trim()).filter(Boolean)
+    const analysis = await shellCommandAnalysis(command)
+    subcommands = analysis.invocations.map((inv) => [inv.executable, ...inv.arguments].join(" ").trim()).filter(Boolean)
+    hasFileWriteRedirect = analysis.hasFileWriteRedirect
     astParsed = true
   } catch {
     subcommands = [command.trim()]
@@ -325,7 +344,27 @@ async function evaluateBashRules(
 
   // 3. Allow requires AST-parsed sub-commands where EVERY sub-command matches an allow rule
   //    (prevents `git status && evil_cmd` from auto-allowing just because `git status` matched).
+  //    Commands with file-write redirections (`>`, `>>`, `>|`, `&>`, `&>>`, `<>`) cannot be
+  //    auto-allowed by a command prefix rule like `Bash(git status:*)` — they require either a
+  //    blanket `Bash` allow rule or an explicit non-wildcard exact command match.
   if (bashAllow.length > 0 && astParsed && subcommands.length > 0) {
+    if (hasFileWriteRedirect) {
+      const explicitAllow = bashAllow.find(
+        (rule) =>
+          !rule.specifier ||
+          (!rule.specifier.includes("*") &&
+            !rule.specifier.includes("?") &&
+            matchesBashCommandText(rule.specifier, command)),
+      )
+      if (explicitAllow) {
+        return {
+          decision: "allow",
+          rule: explicitAllow.raw,
+          reason: `Allowed by permission rule(s): ${explicitAllow.raw}`,
+        }
+      }
+      return { decision: "none" }
+    }
     const matchedRules: string[] = []
     let allAllowed = true
     for (const sub of subcommands) {

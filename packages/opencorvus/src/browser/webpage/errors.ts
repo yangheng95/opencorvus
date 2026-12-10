@@ -9,12 +9,3 @@ export const UrlExtractError = NamedError.create(
     phase: z.enum(["launch", "navigate", "evaluate", "screenshot", "asset", "close"]).optional(),
   }),
 )
-
-export const RenderError = NamedError.create(
-  "WebpageRenderError",
-  z.object({
-    url: z.string(),
-    reason: z.string(),
-    phase: z.enum(["launch", "navigate", "evaluate", "screenshot", "close"]).optional(),
-  }),
-)

@@ -3,9 +3,7 @@
  * style fields + optional screenshot + optional image download.
  *
  * Browser DOM capture implementation details:
- *   - Uses opencorvus `findBrowserExecutable` (single browser-lifecycle
- *     policy shared with `browser/webpage/render.ts`,
- *     `runtime/visual-page.ts`).
+ *   - Uses opencorvus `BrowserRuntime` single browser-lifecycle policy.
  *   - Logs structured extraction failures through the webpage evidence logger.
  *   - Throws `UrlExtractError` (typed) on 401/403/429 + browser infra failures.
  *   - Owns image-download constants locally so capture behavior has one source.

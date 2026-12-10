@@ -29,9 +29,6 @@
   "bin": {
     "opencorvus": "./bin/opencorvus"
   },
-  "exports": {
-    "./*": "./src/*.ts"
-  },
   "devDependencies": {
     "@babel/core": "7.29.7",
     "@octokit/webhooks-types": "7.6.1",

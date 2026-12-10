@@ -259,28 +259,24 @@ export namespace ProviderTransform {
 
   function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
     // Anthropic allows up to 4 cache_control breakpoints per request. Layout:
-    //   1. system[0]        — env/model header (stable per session)
-    //   2. system[last]     — last system message; covers the WHOLE system
-    //                          tail (skills, instructions, structured-output
-    //                          rules) at 1h TTL. Without this breakpoint the
-    //                          stable middle of system would only get the
-    //                          5m TTL coverage from breakpoint #3.
+    //   1. system[0]        — session-stable prompt header at 1h TTL
+    //   2. system[last]     — when multiple system messages exist, the volatile
+    //                          per-turn tail (<session-state>, TaskPlan, etc.)
+    //                          uses 5m TTL (tailOptions) so intra-turn tool loops
+    //                          hit cache without paying 2x 1h cache-write cost on
+    //                          per-turn state, while keeping TTL strictly
+    //                          non-increasing (1h -> 5m -> 5m -> 5m).
     //   3. messages[-2]     — second-to-last user/assistant message at 5m
     //   4. messages[-1]     — last user/assistant message at 5m
-    // When system has only 1-2 entries, the system slice naturally collapses
-    // (deduped via a Set below) so we don't waste budget.
     const allSystem = msgs.filter((msg) => msg.role === "system")
-    const systemEdges =
-      allSystem.length === 0
-        ? []
-        : allSystem.length === 1
-          ? [allSystem[0]]
-          : [allSystem[0], allSystem[allSystem.length - 1]]
+    const stableSystem: ModelMessage | undefined = allSystem[0]
+    const volatileSystem: ModelMessage | undefined = allSystem.length > 1 ? allSystem[allSystem.length - 1] : undefined
+    const systemEdges: ModelMessage[] = [
+      ...(stableSystem ? [stableSystem] : []),
+      ...(volatileSystem ? [volatileSystem] : []),
+    ]
     const final = msgs.filter((msg) => msg.role !== "system").slice(-2)
 
-    // System messages use 1h TTL — they are stable across tool-loop steps and
-    // often across multiple invocations within the same task.  Non-system
-    // (conversation tail) messages use the default 5m TTL.
     const systemOptions = {
       anthropic: {
         cacheControl: { type: "ephemeral", ttl: "1h" },
@@ -311,10 +307,9 @@ export namespace ProviderTransform {
       },
     }
 
-    const systemSet = new Set<ModelMessage>(systemEdges)
     const optionsByMessage = new Map<ModelMessage, Record<string, any>>()
     for (const msg of unique([...systemEdges, ...final])) {
-      optionsByMessage.set(msg, systemSet.has(msg) ? systemOptions : tailOptions)
+      optionsByMessage.set(msg, msg === stableSystem ? systemOptions : tailOptions)
     }
 
     return msgs.map((msg) => {

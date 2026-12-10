@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -8,6 +7,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Sandbox } from "@/sandbox"
 import { sanitizeShellEnvironment } from "@/shell/environment"
+import { Process } from "@/util/process"
 import { Tool } from "./tool"
 import { ReadTool } from "./read"
 import { GlobTool } from "./glob"
@@ -184,120 +184,139 @@ export const RunScriptTool = Tool.define("run_script", {
     let finalPayload: { ok: boolean; value?: unknown; error?: string } | undefined
     let timedOut = false
 
+    let aborted = false
     try {
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(executable, args, {
-          cwd: Instance.directory,
-          env: cleanEnv,
-          stdio: ["pipe", "pipe", "pipe"],
-          windowsHide: true,
-        })
-        child.stdin.on("error", () => {})
-        child.stdout.on("error", () => {})
-        child.stderr.on("error", () => {})
-
-        let settled = false
-        let stdoutBuf = ""
-        const finish = (err?: Error) => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          ctx.abort.removeEventListener("abort", onAbort)
-          if (err) reject(err)
-          else resolve()
-        }
-
-        const killChild = () => {
-          try {
-            if (process.platform === "win32" && child.pid) {
-              spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
-            } else {
-              child.kill("SIGKILL")
-            }
-          } catch {}
-        }
-
-        const onAbort = () => {
-          killChild()
-          finish(new Error("PTC script aborted"))
-        }
-        ctx.abort.addEventListener("abort", onAbort, { once: true })
-
-        const timer = setTimeout(() => {
-          timedOut = true
-          killChild()
-          finish()
-        }, timeoutMs)
-
-        const handleLine = (line: string) => {
-          if (line.startsWith(RPC_PREFIX)) {
-            let req: { id: number; tool: string; args: unknown }
-            try {
-              req = JSON.parse(line.slice(RPC_PREFIX.length))
-            } catch {
-              return
-            }
-            rpcCount += 1
-            if (rpcCount > MAX_RPC_CALLS) {
-              child.stdin.write(JSON.stringify({ id: req.id, error: `PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})` }) + "\n")
-              return
-            }
-            if (!(req.tool in PTC_ALLOWED_TOOLS)) {
-              child.stdin.write(JSON.stringify({ id: req.id, error: `Tool '${req.tool}' is not permitted inside run_script` }) + "\n")
-              return
-            }
-            void invokeBridgedTool(req.tool as PtcToolName, req.args, ctx, rpcCount)
-              .then((res) => {
-                if (!child.killed && child.stdin.writable) {
-                  child.stdin.write(JSON.stringify({ id: req.id, result: res }) + "\n")
-                }
-              })
-              .catch((error) => {
-                if (!child.killed && child.stdin.writable) {
-                  child.stdin.write(
-                    JSON.stringify({
-                      id: req.id,
-                      error: error instanceof Error ? error.message : String(error),
-                    }) + "\n",
-                  )
-                }
-              })
-            return
-          }
-          if (line.startsWith(RESULT_PREFIX)) {
-            try {
-              finalPayload = JSON.parse(line.slice(RESULT_PREFIX.length))
-            } catch {}
-            return
-          }
-          if (logs.join("\n").length < MAX_OUTPUT_CHARS) {
-            logs.push(line)
-          }
-        }
-
-        child.stdout.on("data", (chunk: Buffer) => {
-          stdoutBuf += chunk.toString("utf8")
-          let nl = stdoutBuf.indexOf("\n")
-          while (nl !== -1) {
-            const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
-            stdoutBuf = stdoutBuf.slice(nl + 1)
-            handleLine(line)
-            nl = stdoutBuf.indexOf("\n")
-          }
-        })
-        child.stderr.on("data", (chunk: Buffer) => {
-          if (stderr.length < MAX_OUTPUT_CHARS) {
-            stderr += chunk.toString("utf8").slice(0, MAX_OUTPUT_CHARS - stderr.length)
-          }
-        })
-        child.on("error", (err) => finish(err))
-        child.on("close", () => {
-          if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
-          finish()
-        })
+      const child = await Process.spawnHost([executable, ...args], {
+        cwd: Instance.directory,
+        exactEnv: cleanEnv,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+        ownership: "process-group",
       })
+
+      let stdinClosed = false
+      let writeQueue: Promise<void> = Promise.resolve()
+      const writeRpc = (payload: Record<string, unknown>) => {
+        if (stdinClosed || !child.stdin) return
+        const bytes = Buffer.from(JSON.stringify(payload) + "\n", "utf8")
+        writeQueue = writeQueue
+          .then(() => (stdinClosed ? undefined : child.stdin!.write(bytes)))
+          .catch(() => {
+            stdinClosed = true
+          })
+      }
+
+      const onAbort = () => {
+        aborted = true
+        stdinClosed = true
+        void child.terminate().catch(() => undefined)
+      }
+      ctx.abort.addEventListener("abort", onAbort, { once: true })
+      if (ctx.abort.aborted) onAbort()
+
+      const timer = setTimeout(() => {
+        timedOut = true
+        stdinClosed = true
+        void child.terminate().catch(() => undefined)
+      }, timeoutMs)
+
+      const pendingRpcs = new Set<Promise<void>>()
+      const handleLine = (line: string) => {
+        if (line.startsWith(RPC_PREFIX)) {
+          let req: { id: number; tool: string; args: unknown }
+          try {
+            req = JSON.parse(line.slice(RPC_PREFIX.length))
+          } catch {
+            return
+          }
+          rpcCount += 1
+          if (rpcCount > MAX_RPC_CALLS) {
+            writeRpc({ id: req.id, error: `PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})` })
+            return
+          }
+          if (!(req.tool in PTC_ALLOWED_TOOLS)) {
+            writeRpc({ id: req.id, error: `Tool '${req.tool}' is not permitted inside run_script` })
+            return
+          }
+          const call = invokeBridgedTool(req.tool as PtcToolName, req.args, ctx, rpcCount)
+            .then((res) => {
+              writeRpc({ id: req.id, result: res })
+            })
+            .catch((error) => {
+              writeRpc({
+                id: req.id,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            })
+            .finally(() => {
+              pendingRpcs.delete(call)
+            })
+          pendingRpcs.add(call)
+          return
+        }
+        if (line.startsWith(RESULT_PREFIX)) {
+          try {
+            finalPayload = JSON.parse(line.slice(RESULT_PREFIX.length))
+          } catch {}
+          return
+        }
+        if (logs.join("\n").length < MAX_OUTPUT_CHARS) {
+          logs.push(line)
+        }
+      }
+
+      const drainStdout = async () => {
+        if (!child.stdout) return
+        const decoder = new TextDecoder()
+        let stdoutBuf = ""
+        try {
+          for await (const chunk of child.stdout) {
+            stdoutBuf += decoder.decode(chunk, { stream: true })
+            let nl = stdoutBuf.indexOf("\n")
+            while (nl !== -1) {
+              const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
+              stdoutBuf = stdoutBuf.slice(nl + 1)
+              handleLine(line)
+              nl = stdoutBuf.indexOf("\n")
+            }
+          }
+          stdoutBuf += decoder.decode()
+          if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
+        } catch {}
+      }
+
+      const drainStderr = async () => {
+        if (!child.stderr) return
+        const decoder = new TextDecoder()
+        try {
+          for await (const chunk of child.stderr) {
+            if (stderr.length < MAX_OUTPUT_CHARS) {
+              stderr += decoder.decode(chunk, { stream: true }).slice(0, MAX_OUTPUT_CHARS - stderr.length)
+            }
+          }
+          const tail = decoder.decode()
+          if (tail && stderr.length < MAX_OUTPUT_CHARS) {
+            stderr += tail.slice(0, MAX_OUTPUT_CHARS - stderr.length)
+          }
+        } catch {}
+      }
+
+      try {
+        await Promise.all([child.exited.catch(() => 1), drainStdout(), drainStderr()])
+        stdinClosed = true
+        await Promise.allSettled([...pendingRpcs, writeQueue])
+      } finally {
+        clearTimeout(timer)
+        ctx.abort.removeEventListener("abort", onAbort)
+        await child.stdin?.close().catch(() => undefined)
+      }
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+
+    if (aborted) {
+      throw new Error("PTC script aborted")
     }
 
     if (timedOut) {

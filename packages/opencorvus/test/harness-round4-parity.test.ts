@@ -51,9 +51,13 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
         Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, protectedTarget),
       ).toThrow(Sandbox.SandboxWriteDeniedError)
     }
-    // Normal workspace files and .env.example remain writable.
+    // Normal workspace files and .env.example remain writable (including workspace-relative paths).
     Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, safeSrc)
     Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, safeExampleEnv)
+    Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, "src/relative.ts")
+    expect(() =>
+      Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, ".env.local"),
+    ).toThrow(Sandbox.SandboxWriteDeniedError)
 
     // Symlink escape pointing outside workspace (and outside sandbox tmpDir) is blocked after canonical realpath resolution.
     const outsideDir = await mkdtemp(path.join(os.tmpdir(), "oc-sandbox-outside-"))
@@ -236,6 +240,40 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       ).decision,
     ).toBe("ask")
 
+    // File-write redirections (`>`, `>>`) require confirmation rather than auto-allowing via command prefix rule.
+    expect(
+      (
+        await PermissionPolicyRules.evaluatePermissionRules(rules, {
+          toolName: "bash",
+          args: { command: "git status > .env" },
+        })
+      ).decision,
+    ).toBe("none")
+
+    // Relative workspace paths and symlinks resolving to protected targets are evaluated against workspaceRoot.
+    await using pathProject = await memoryProject("perm-rules-paths")
+    await mkdir(path.join(pathProject.path, "src"), { recursive: true })
+    await writeFile(path.join(pathProject.path, "src", "app.ts"), "export const ok = true\n", "utf8")
+    await writeFile(path.join(pathProject.path, ".env"), "SECRET=1\n", "utf8")
+    const symlinkTarget = path.join(pathProject.path, "src", "alias.txt")
+    try {
+      await symlink(path.join(pathProject.path, ".env"), symlinkTarget)
+      const symlinkDeny = await PermissionPolicyRules.evaluatePermissionRules(rules, {
+        toolName: "read",
+        args: { filePath: "src/alias.txt" },
+        workspaceRoot: pathProject.path,
+      })
+      expect(symlinkDeny.decision).toBe("deny")
+    } catch {
+      // On Windows environments without Developer Mode file-symlink privilege, verify relative path resolution directly.
+    }
+    const relAllow = await PermissionPolicyRules.evaluatePermissionRules(rules, {
+      toolName: "read",
+      args: { filePath: "src/app.ts" },
+      workspaceRoot: pathProject.path,
+    })
+    expect(relAllow.decision).toBe("allow")
+
     // Integration with real PermissionAuthority:
     // - In ask mode, matching allow rule auto-approves without hanging on operator prompt and writes ledger row.
     // - Even in full_access mode, matching deny rule blocks and writes canonical denied ledger row.
@@ -359,6 +397,24 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       "system",
       "system",
     ])
+
+    // Anthropic applyCaching anchors 1h TTL on session-stable system[0] and 5m ephemeral on volatile system[1].
+    const cachedMsgs = await ProviderTransform.message(
+      [
+        { role: "system", content: turn1[0]! },
+        { role: "system", content: turn1[1]! },
+        { role: "user", content: "Inspect repository" },
+      ],
+      model,
+      {},
+    )
+    expect((cachedMsgs[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
+      type: "ephemeral",
+      ttl: "1h",
+    })
+    expect((cachedMsgs[1]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
+      type: "ephemeral",
+    })
 
     // SessionContextDiagnostics reports cacheHealth status accurately.
     const msgs: Message.WithParts[] = [
