@@ -1,5 +1,6 @@
-import fs from "fs/promises"
-import path from "path"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { isRecord } from "./adapters/http"
 import { channelRuntimePaths } from "./runtime-paths"
 
 const DASHSCOPE_CODING_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1"
@@ -18,12 +19,13 @@ async function keyFromAuth() {
   const file = authPath()
   try {
     const raw = await fs.readFile(file, "utf-8")
-    const json = JSON.parse(raw) as Record<string, unknown>
+    const parsed: unknown = JSON.parse(raw)
     const provider = "alibaba-cn"
-    const data = json[provider]
-    if (!data || typeof data !== "object" || Array.isArray(data)) return { key: undefined, path: file, provider }
-    const type = (data as Record<string, unknown>)["type"]
-    const key = (data as Record<string, unknown>)["key"]
+    if (!isRecord(parsed)) return { key: undefined, path: file, provider }
+    const data = parsed[provider]
+    if (!isRecord(data)) return { key: undefined, path: file, provider }
+    const type = data["type"]
+    const key = data["key"]
     if (type !== "api" || typeof key !== "string" || !key.trim()) return { key: undefined, path: file, provider }
     return { key: key.trim(), path: file, provider }
   } catch (error) {

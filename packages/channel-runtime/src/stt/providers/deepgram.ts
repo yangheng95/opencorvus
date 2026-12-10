@@ -1,3 +1,4 @@
+import { base, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class DeepgramProvider implements STTProvider {
@@ -9,7 +10,7 @@ export class DeepgramProvider implements STTProvider {
   constructor(opts: { apiKey?: string; model?: string; baseURL?: string }) {
     this.apiKey = opts.apiKey
     this.model = opts.model ?? ""
-    this.baseURL = opts.baseURL ?? ""
+    this.baseURL = base((opts.baseURL ?? "").trim())
   }
 
   async isAvailable(): Promise<boolean> {
@@ -37,21 +38,17 @@ export class DeepgramProvider implements STTProvider {
       throw new Error(`Deepgram API ${res.status}: ${body.slice(0, 200)}`)
     }
 
-    const json = (await res.json()) as {
-      results: {
-        channels: Array<{
-          alternatives: Array<{ transcript: string }>
-          detected_language?: string
-        }>
-      }
-    }
-
-    const channel = json.results.channels[0]
-    const transcript = channel?.alternatives[0]?.transcript ?? ""
+    const parsed: unknown = await res.json()
+    const results = isRecord(parsed) && isRecord(parsed.results) ? parsed.results : undefined
+    const channels = Array.isArray(results?.channels) ? results.channels : []
+    const channel = isRecord(channels[0]) ? channels[0] : undefined
+    const alternatives = Array.isArray(channel?.alternatives) ? channel.alternatives : []
+    const firstAlt = isRecord(alternatives[0]) ? alternatives[0] : undefined
+    const transcript = typeof firstAlt?.transcript === "string" ? firstAlt.transcript : ""
     return {
       text: transcript,
       provider: this.name,
-      language: channel?.detected_language,
+      language: typeof channel?.detected_language === "string" ? channel.detected_language : undefined,
       durationMs: Math.round(performance.now() - start),
     }
   }

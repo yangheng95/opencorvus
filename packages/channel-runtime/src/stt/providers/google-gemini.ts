@@ -1,3 +1,4 @@
+import { base, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class GoogleGeminiProvider implements STTProvider {
@@ -9,7 +10,7 @@ export class GoogleGeminiProvider implements STTProvider {
   constructor(opts: { apiKey?: string; model?: string; baseURL?: string }) {
     this.apiKey = opts.apiKey
     this.model = opts.model ?? ""
-    this.baseURL = opts.baseURL ?? ""
+    this.baseURL = base((opts.baseURL ?? "").trim())
   }
 
   async isAvailable(): Promise<boolean> {
@@ -53,13 +54,13 @@ export class GoogleGeminiProvider implements STTProvider {
       throw new Error(`Gemini API ${res.status}: ${body.slice(0, 200)}`)
     }
 
-    const json = (await res.json()) as {
-      candidates: Array<{
-        content: { parts: Array<{ text: string }> }
-      }>
-    }
-
-    const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ""
+    const parsed: unknown = await res.json()
+    const candidates = isRecord(parsed) && Array.isArray(parsed.candidates) ? parsed.candidates : []
+    const first = isRecord(candidates[0]) ? candidates[0] : undefined
+    const content = isRecord(first?.content) ? first.content : undefined
+    const parts = Array.isArray(content?.parts) ? content.parts : []
+    const firstPart = isRecord(parts[0]) ? parts[0] : undefined
+    const text = typeof firstPart?.text === "string" ? firstPart.text.trim() : ""
     return {
       text,
       provider: this.name,

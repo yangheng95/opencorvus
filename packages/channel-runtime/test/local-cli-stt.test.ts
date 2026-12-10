@@ -37,10 +37,22 @@ function isPidAlive(pid: number): boolean {
 async function waitForFile(file: string, timeoutMs = 2_000): Promise<string> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (existsSync(file)) return readFileSync(file, "utf8")
+    if (existsSync(file)) {
+      const raw = readFileSync(file, "utf8").trim()
+      if (raw) return raw
+    }
     await Bun.sleep(10)
   }
   throw new Error(`Local CLI fixture did not publish ${file}`)
+}
+
+async function expectRejection(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+  throw new Error("Expected promise to reject")
 }
 
 async function waitForExit(pid: number, timeoutMs = 4_000): Promise<boolean> {
@@ -107,7 +119,8 @@ test("local CLI timeout settles its owned descendant tree", async () => {
     const transcribing = provider.transcribe(audio())
     void transcribing.catch(() => undefined)
     childPID = Number(await waitForFile(childPidFile))
-    await expect(transcribing).rejects.toThrow("CLI timed out after 1000ms without completing")
+    const failure = await expectRejection(transcribing)
+    expect(failure.message).toContain("CLI timed out after 1000ms without completing")
     expect(await waitForExit(childPID)).toBe(true)
   } finally {
     if (childPID && isPidAlive(childPID)) process.kill(childPID, "SIGKILL")

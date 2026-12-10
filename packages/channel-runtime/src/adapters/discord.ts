@@ -86,18 +86,21 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   private async sendReply(channel: SendChannel, thread: string, text: string) {
+    const reference = thread.trim()
     const opts: MessageCreateOptions = {
       content: text,
       allowedMentions: { parse: [] },
+      ...(reference
+        ? {
+            reply: {
+              messageReference: reference,
+              failIfNotExists: false,
+            },
+          }
+        : {}),
     }
 
-    await channel.send({
-      ...opts,
-      reply: {
-        messageReference: thread,
-        failIfNotExists: false,
-      },
-    })
+    await channel.send(opts)
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -114,14 +117,19 @@ export class DiscordAdapter implements ChannelAdapter {
   ): Promise<void> {
     const ch = await this.textChannel(channel)
     const file = new AttachmentBuilder(imageBuffer, { name: filename })
+    const reference = thread.trim()
 
     await ch.send({
       content: title,
       files: [file],
-      reply: {
-        messageReference: thread,
-        failIfNotExists: false,
-      },
+      ...(reference
+        ? {
+            reply: {
+              messageReference: reference,
+              failIfNotExists: false,
+            },
+          }
+        : {}),
       flags: MessageFlags.SuppressNotifications,
       allowedMentions: { parse: [] },
     })

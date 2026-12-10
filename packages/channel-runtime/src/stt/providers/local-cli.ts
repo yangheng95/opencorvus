@@ -1,9 +1,17 @@
-import { join } from "path"
-import { readFileSync, rmSync } from "fs"
+import { isAbsolute, join } from "node:path"
+import { existsSync, readFileSync, rmSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 import { createChannelTemporaryDirectory } from "../../runtime-paths"
+
+function audioExtensionFromMime(mime: string): string {
+  const rawSubtype = mime.split(";")[0]?.split("/")[1]?.trim().toLowerCase() ?? ""
+  const mapped =
+    rawSubtype === "mpeg" ? "mp3" : rawSubtype === "x-wav" ? "wav" : rawSubtype === "x-m4a" ? "m4a" : rawSubtype
+  return /^[a-z0-9]{1,10}$/.test(mapped) ? mapped : "ogg"
+}
 
 export class LocalCLIProvider implements STTProvider {
   readonly name = "local-cli"
@@ -16,10 +24,15 @@ export class LocalCLIProvider implements STTProvider {
   }
 
   async isAvailable(): Promise<boolean> {
-    if (!this.command) return false
-    const bin = parseCommandTemplate(this.command)[0]
+    if (!this.command?.trim()) return false
     try {
-      const result = await runCommand(["which", bin], process.cwd(), 5_000)
+      const bin = parseCommandTemplate(this.command)[0]
+      if (!bin) return false
+      if (isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) {
+        return existsSync(bin)
+      }
+      const probe = process.platform === "win32" ? "where.exe" : "which"
+      const result = await runCommand([probe, bin], process.cwd(), 5_000)
       return result.exitCode === 0
     } catch {
       return false
@@ -27,15 +40,16 @@ export class LocalCLIProvider implements STTProvider {
   }
 
   async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult> {
+    if (!this.command?.trim()) throw new Error("local CLI command is empty")
     const start = performance.now()
 
     const outputDir = await createChannelTemporaryDirectory("stt-")
-    const ext = audio.mime.split("/")[1]?.replace("mpeg", "mp3").replace("ogg", "ogg") ?? "ogg"
+    const ext = audioExtensionFromMime(audio.mime)
     const mediaPath = join(outputDir, `input.${ext}`)
     let primaryError: unknown
     let hasPrimaryError = false
     try {
-      await Bun.write(mediaPath, audio.data)
+      await writeFile(mediaPath, audio.data)
       // The template is split into arguments FIRST, honouring quotes, and the
       // placeholders are substituted inside each argument. Substituting first
       // and splitting on whitespace afterwards tore any value containing a
@@ -46,13 +60,16 @@ export class LocalCLIProvider implements STTProvider {
       // argument for a flag that requires a value — one silent malformation
       // traded for another — and leaving the literal token was no better.
       const language = options?.language?.trim()
-      const templateArguments = parseCommandTemplate(this.command!)
+      const templateArguments = parseCommandTemplate(this.command)
       const parts: string[] = []
       for (let index = 0; index < templateArguments.length; index += 1) {
         const argument = templateArguments[index]!
         if (!language && argument.includes("{{Language}}")) {
-          // Drop the preceding flag this value belongs to, if there is one.
-          if (parts.length > 0 && parts[parts.length - 1]!.startsWith("-")) parts.pop()
+          // Drop the preceding flag ONLY when the placeholder is a standalone value token,
+          // not a combined `--language={{Language}}` argument.
+          if (argument === "{{Language}}" && parts.length > 0 && parts[parts.length - 1]!.startsWith("-")) {
+            parts.pop()
+          }
           continue
         }
         parts.push(

@@ -1,3 +1,4 @@
+import { base, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class OpenAICompatibleSTTProvider implements STTProvider {
@@ -12,7 +13,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
     this.errorLabel = opts.errorLabel
     this.apiKey = opts.apiKey
     this.model = opts.model ?? ""
-    this.baseURL = opts.baseURL ?? ""
+    this.baseURL = base((opts.baseURL ?? "").trim())
   }
 
   async isAvailable(): Promise<boolean> {
@@ -40,11 +41,14 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
       throw new Error(`${this.errorLabel} API ${res.status}: ${body.slice(0, 200)}`)
     }
 
-    const json = (await res.json()) as { text: string; language?: string }
+    const parsed: unknown = await res.json()
+    if (!isRecord(parsed) || typeof parsed.text !== "string") {
+      throw new Error(`${this.errorLabel} API returned malformed transcription response`)
+    }
     return {
-      text: json.text,
+      text: parsed.text,
       provider: this.name,
-      language: json.language,
+      language: typeof parsed.language === "string" ? parsed.language : undefined,
       durationMs: Math.round(performance.now() - start),
     }
   }

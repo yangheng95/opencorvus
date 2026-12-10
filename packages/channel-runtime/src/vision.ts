@@ -1,3 +1,5 @@
+import { base, isRecord } from "./adapters/http"
+
 export interface VisionAnalysis {
   description: string
   model: string
@@ -17,11 +19,13 @@ export class VisionPipeline {
 
   constructor(opts: VisionPipelineOptions) {
     this.apiKey = opts.apiKey
-    this.baseURL = (opts.baseURL ?? "").replace(/\/$/, "")
-    this.model = opts.model ?? ""
+    this.baseURL = base((opts.baseURL ?? "").trim())
+    this.model = (opts.model ?? "").trim()
   }
 
   async analyze(imageBase64: string, prompt?: string): Promise<VisionAnalysis> {
+    if (!this.baseURL) throw new Error("Vision API baseURL is required")
+    if (!this.model) throw new Error("Vision model is required")
     // Guard: skip if base64 payload is too large for the vision API
     const base64MB = imageBase64.length / (1024 * 1024)
     if (base64MB > 10) {
@@ -73,16 +77,19 @@ export class VisionPipeline {
         throw new Error(`Vision API ${res.status}: ${text.slice(0, 200)}`)
       }
 
-      const data: any = await res.json()
-      const choice = data.choices?.[0]
-      const usage = data.usage ?? {}
+      const parsed: unknown = await res.json()
+      if (!isRecord(parsed)) throw new Error("Vision API returned non-object JSON response")
+      const choices = Array.isArray(parsed.choices) ? parsed.choices : []
+      const firstChoice = isRecord(choices[0]) ? choices[0] : undefined
+      const message = isRecord(firstChoice?.message) ? firstChoice.message : undefined
+      const usage = isRecord(parsed.usage) ? parsed.usage : undefined
 
       return {
-        description: choice?.message?.content ?? "(no description)",
-        model: data.model ?? this.model,
+        description: typeof message?.content === "string" ? message.content : "(no description)",
+        model: typeof parsed.model === "string" && parsed.model ? parsed.model : this.model,
         tokens: {
-          prompt: usage.prompt_tokens ?? 0,
-          completion: usage.completion_tokens ?? 0,
+          prompt: typeof usage?.prompt_tokens === "number" ? usage.prompt_tokens : 0,
+          completion: typeof usage?.completion_tokens === "number" ? usage.completion_tokens : 0,
         },
       }
     } catch (err) {

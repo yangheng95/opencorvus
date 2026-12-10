@@ -9,6 +9,7 @@ export class SlackAdapter implements ChannelAdapter {
   private handler?: MessageHandler
   private botUserId?: string
   private handlersRegistered = false
+  private startPromise?: Promise<void>
   /** Ignore messages older than this timestamp (seconds) to prevent replay on restart */
   private startTimeSec = Date.now() / 1000
 
@@ -19,78 +20,90 @@ export class SlackAdapter implements ChannelAdapter {
       signingSecret: opts.signingSecret ?? "",
       socketMode: true,
       appToken: opts.appToken,
+      // SlackAdapter.start() explicitly calls and awaits auth.test(); disabling
+      // @slack/bolt's constructor-time fire-and-forget auth.test() prevents
+      // unhandled rejections before start() is ever invoked.
+      tokenVerificationEnabled: false,
     })
   }
 
   async start(): Promise<void> {
-    this.startTimeSec = Date.now() / 1000
-    const auth = await this.app.client.auth.test()
-    this.botUserId = auth.user_id
-    console.log(`[Slack] Bot user ID: ${this.botUserId}`)
+    if (this.startPromise) return this.startPromise
+    let startup!: Promise<void>
+    startup = (async () => {
+      this.startTimeSec = Date.now() / 1000
+      const auth = await this.app.client.auth.test()
+      this.botUserId = auth.user_id
+      console.log(`[Slack] Bot user ID: ${this.botUserId}`)
 
-    if (!this.handlersRegistered) {
-      this.handlersRegistered = true
-      this.app.message(async ({ message }) => {
-        // Allow file_share subtype (voice messages), block other subtypes
-        if (message.subtype && message.subtype !== "file_share") return
-        if ("user" in message && message.user === this.botUserId) return
-        if (!this.handler) return
+      if (!this.handlersRegistered) {
+        this.handlersRegistered = true
+        this.app.message(async ({ message }) => {
+          // Allow file_share subtype (voice messages), block other subtypes
+          if (message.subtype && message.subtype !== "file_share") return
+          if ("user" in message && message.user === this.botUserId) return
+          if (!this.handler) return
 
-        // Extract text (may be empty for voice-only messages)
-        const text = ("text" in message ? message.text : undefined) ?? ""
+          // Extract text (may be empty for voice-only messages)
+          const text = ("text" in message ? message.text : undefined) ?? ""
 
-        // Detect audio attachments from message files
-        let audio: AudioAttachment | undefined
-        const msgAny = message as unknown as Record<string, unknown>
-        const files = msgAny.files as
-          | Array<{
-              mimetype: string
-              url_private: string
-              name?: string
-              size?: number
-              duration_ms?: number
-            }>
-          | undefined
+          // Detect audio attachments from message files
+          let audio: AudioAttachment | undefined
+          const msgAny = message as unknown as Record<string, unknown>
+          const files = msgAny.files as
+            | Array<{
+                mimetype: string
+                url_private: string
+                name?: string
+                size?: number
+                duration_ms?: number
+              }>
+            | undefined
 
-        if (files) {
-          const audioFile = files.find((f) => f.mimetype?.startsWith("audio/"))
-          if (audioFile) {
-            audio = createHttpAudioSource({
-              url: audioFile.url_private,
-              headers: { Authorization: `Bearer ${this.token}` },
-              mime: audioFile.mimetype,
-              filename: audioFile.name,
-              size: audioFile.size,
-              duration: audioFile.duration_ms ? audioFile.duration_ms / 1000 : undefined,
-            })
+          if (files) {
+            const audioFile = files.find((f) => f.mimetype?.startsWith("audio/"))
+            if (audioFile) {
+              audio = createHttpAudioSource({
+                url: audioFile.url_private,
+                headers: { Authorization: `Bearer ${this.token}` },
+                mime: audioFile.mimetype,
+                filename: audioFile.name,
+                size: audioFile.size,
+                duration: audioFile.duration_ms ? audioFile.duration_ms / 1000 : undefined,
+              })
+            }
           }
-        }
 
-        // Skip if no text and no audio
-        if (!text && !audio) return
+          // Skip if no text and no audio
+          if (!text && !audio) return
 
-        // Skip messages from before this bot instance started (prevents replay on restart)
-        const msgTimeSec = Number(message.ts)
-        if (Number.isFinite(msgTimeSec) && msgTimeSec < this.startTimeSec) return
+          // Skip messages from before this bot instance started (prevents replay on restart)
+          const msgTimeSec = Number(message.ts)
+          if (Number.isFinite(msgTimeSec) && msgTimeSec < this.startTimeSec) return
 
-        const msgTs = message.ts
+          const msgTs = message.ts
 
-        const channel = message.channel
-        const thread = (msgAny.thread_ts as string) || message.ts
+          const channel = message.channel
+          const thread = (msgAny.thread_ts as string) || message.ts
 
-        await this.handler({
-          id: msgTs,
-          platform: this.platform,
-          channel,
-          thread,
-          user: ("user" in message ? message.user : undefined) ?? "unknown",
-          text,
-          audio,
+          await this.handler({
+            id: msgTs,
+            platform: this.platform,
+            channel,
+            thread,
+            user: ("user" in message ? message.user : undefined) ?? "unknown",
+            text,
+            audio,
+          })
         })
-      })
-    }
+      }
 
-    await this.app.start()
+      await this.app.start()
+    })().finally(() => {
+      if (this.startPromise === startup) this.startPromise = undefined
+    })
+    this.startPromise = startup
+    return startup
   }
 
   async stop(): Promise<void> {
@@ -107,7 +120,8 @@ export class SlackAdapter implements ChannelAdapter {
 
   async startThread(channel: string, text: string): Promise<string> {
     const result = await this.app.client.chat.postMessage({ channel, text })
-    return result.ts!
+    if (!result.ts) throw new Error("Slack postMessage failed: missing message ts")
+    return result.ts
   }
 
   async uploadImage(
