@@ -40,6 +40,7 @@ import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
+import { ShellSessionState } from "@/shell/session-env"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@/util/fn"
@@ -1423,6 +1424,7 @@ export namespace Session {
     Database.effect(async () => {
       for (const sessionID of currentSessionIDs) {
         try {
+          ShellSessionState.clear(sessionID)
           SessionStatusLifecycle.release(sessionID)
         } finally {
           await SessionPromptState.release(sessionID)

@@ -2,6 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
+import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 
 export const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
@@ -45,6 +46,57 @@ export class SandboxUnavailableError extends Error {
     )
     this.name = "SandboxUnavailableError"
   }
+}
+
+export class SandboxWriteDeniedError extends Error {
+  readonly code = "SANDBOX_WRITE_DENIED" as const
+  constructor(
+    public readonly mode: SandboxMode,
+    public readonly targetPath: string,
+    detail: string,
+  ) {
+    super(detail)
+    this.name = "SandboxWriteDeniedError"
+  }
+}
+
+export function assertFileWriteAllowed(
+  rawPolicy: z.input<typeof SandboxPolicySchema>,
+  targetPath: string,
+  options?: { homeDir?: string; tmpDir?: string },
+): void {
+  const policy = SandboxPolicySchema.parse(rawPolicy)
+  if (policy.mode === "full-access") return
+  const resolvedTarget = path.resolve(targetPath)
+  if (policy.mode === "read-only") {
+    throw new SandboxWriteDeniedError(
+      policy.mode,
+      resolvedTarget,
+      `OS sandbox policy 'read-only' denies file write to ${resolvedTarget}`,
+    )
+  }
+  const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
+  for (const blocked of sensitive) {
+    const resolvedBlocked = path.resolve(blocked)
+    if (Filesystem.contains(resolvedBlocked, resolvedTarget)) {
+      throw new SandboxWriteDeniedError(
+        policy.mode,
+        resolvedTarget,
+        `OS sandbox policy '${policy.mode}' denies write to sensitive path ${resolvedTarget}`,
+      )
+    }
+  }
+  const allowedRoots = [
+    path.resolve(policy.workspaceRoot),
+    path.resolve(options?.tmpDir ?? os.tmpdir()),
+    ...policy.extraWritablePaths.map((p) => path.resolve(p)),
+  ]
+  if (allowedRoots.some((root) => Filesystem.contains(root, resolvedTarget))) return
+  throw new SandboxWriteDeniedError(
+    policy.mode,
+    resolvedTarget,
+    `OS sandbox policy '${policy.mode}' denies file write outside workspace root ${path.resolve(policy.workspaceRoot)}: ${resolvedTarget}`,
+  )
 }
 
 const DEFAULT_SENSITIVE_HOME_SUBDIRS = [".ssh", ".aws", ".gnupg", ".kube", ".npmrc", ".netrc"]
@@ -307,6 +359,8 @@ export const Sandbox = {
   SandboxModeSchema,
   SandboxPolicySchema,
   SandboxUnavailableError,
+  SandboxWriteDeniedError,
+  assertFileWriteAllowed,
   defaultSensitivePaths,
   detectBackend,
   buildSeatbeltProfile,

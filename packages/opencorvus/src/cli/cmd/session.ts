@@ -104,6 +104,11 @@ export const SessionRewindCommand = cmd({
         describe: "apply file rewind (omit for dry-run preview)",
         default: false,
       })
+      .option("fork", {
+        type: "boolean",
+        describe: "also fork the conversation at targetMessageID without mutating audit history",
+        default: false,
+      })
       .option("json", {
         type: "boolean",
         describe: "output rewind plan as JSON",
@@ -111,15 +116,18 @@ export const SessionRewindCommand = cmd({
       }),
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
-      const result = args.apply
-        ? await SessionRewind.rewindFiles(args.sessionID, args.to)
-        : { ...(await SessionRewind.preview(args.sessionID, args.to)), applied: false }
+      const result = await SessionRewind.rewindAndFork({
+        sessionID: args.sessionID,
+        targetMessageID: args.to,
+        applyFiles: Boolean(args.apply),
+        forkConversation: Boolean(args.fork),
+      })
       if (args.json) {
         process.stdout.write(JSON.stringify(result, null, 2) + EOL)
         return
       }
       process.stdout.write(
-        `Session Rewind (${result.applied ? "APPLIED" : "DRY-RUN PREVIEW"}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`,
+        `Session Rewind (${result.filesReverted ? "FILES REVERTED" : "DRY-RUN PREVIEW"}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`,
       )
       process.stdout.write(
         `Messages after target: ${result.messagesAfterTarget} | Patches: ${result.patchCount} | Files: ${result.affectedFiles.length}${EOL}`,
@@ -127,7 +135,10 @@ export const SessionRewindCommand = cmd({
       for (const file of result.affectedFiles) {
         process.stdout.write(`  - ${file}${EOL}`)
       }
-      if (!result.applied && result.patchCount > 0) {
+      if (result.forkedSession) {
+        process.stdout.write(`Forked conversation session: ${result.forkedSession.id}${EOL}`)
+      }
+      if (!result.filesReverted && result.patchCount > 0) {
         process.stdout.write(`Re-run with --apply to restore these files from durable Snapshot history.${EOL}`)
       }
     })

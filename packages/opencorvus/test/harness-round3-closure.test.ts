@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { Identifier } from "../src/id/id"
+import { MemoryInjection } from "../src/memory/injection"
+import { Instance } from "../src/project/instance"
+import { Sandbox } from "../src/sandbox"
+import { Session } from "../src/session"
+import { SessionRewind } from "../src/session/rewind"
+import { ShellSessionState } from "../src/shell/session-env"
+import { Snapshot } from "../src/snapshot"
+import { assertBuildWriteDirectory } from "../src/tool/external-directory"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("Harness Round 3: full closure verification", () => {
+  test("Sandbox.assertFileWriteAllowed enforces read-only, workspace-write, and sensitive-path boundaries", async () => {
+    await using project = await memoryProject("sandbox-file-write")
+    const insideFile = path.join(project.path, "src", "index.ts")
+    const outsideFile = path.resolve(project.path, "..", "outside-secret.txt")
+    const fakeHome = path.join(project.path, "home-sim")
+    const sshKey = path.join(fakeHome, ".ssh", "id_rsa")
+
+    // read-only denies even in-workspace writes.
+    let readOnlyErr: unknown
+    try {
+      Sandbox.assertFileWriteAllowed({ mode: "read-only", workspaceRoot: project.path }, insideFile, {
+        homeDir: fakeHome,
+      })
+    } catch (err) {
+      readOnlyErr = err
+    }
+    expect(readOnlyErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
+    expect((readOnlyErr as InstanceType<typeof Sandbox.SandboxWriteDeniedError>).code).toBe("SANDBOX_WRITE_DENIED")
+
+    // workspace-write allows inside workspace, denies outside and sensitive subpaths.
+    Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, insideFile, {
+      homeDir: fakeHome,
+    })
+
+    let outsideErr: unknown
+    try {
+      Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, outsideFile, {
+        homeDir: fakeHome,
+      })
+    } catch (err) {
+      outsideErr = err
+    }
+    expect(outsideErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
+
+    let sensitiveErr: unknown
+    try {
+      Sandbox.assertFileWriteAllowed({ mode: "workspace-write", workspaceRoot: project.path }, sshKey, {
+        homeDir: fakeHome,
+      })
+    } catch (err) {
+      sensitiveErr = err
+    }
+    expect(sensitiveErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
+
+    // assertBuildWriteDirectory enforces sandbox write boundary when OPENCORVUS_SANDBOX_MODE=read-only.
+    const prevMode = process.env.OPENCORVUS_SANDBOX_MODE
+    process.env.OPENCORVUS_SANDBOX_MODE = "read-only"
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const fakeCtx = { sessionID: "ses_any" } as any
+          await assertBuildWriteDirectory(fakeCtx, project.path, { kind: "cwd" })
+          let writeErr: unknown
+          try {
+            await assertBuildWriteDirectory(fakeCtx, insideFile)
+          } catch (err) {
+            writeErr = err
+          }
+          expect(writeErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
+        },
+      })
+    } finally {
+      if (prevMode === undefined) delete process.env.OPENCORVUS_SANDBOX_MODE
+      else process.env.OPENCORVUS_SANDBOX_MODE = prevMode
+    }
+  })
+
+  test("MemoryInjection.appendWorkspaceMemoryEntry writes redacted deduplicated lessons readable by readWorkspaceMemoryMarkdown", async () => {
+    await using project = await memoryProject("workspace-memory-writeback")
+    const first = await MemoryInjection.appendWorkspaceMemoryEntry({
+      entry: "Always run bun run check:module-topology; Authorization: Bearer SYNTHETIC_WRITEBACK_TOKEN",
+      section: "Lesson",
+      workspaceRoot: project.path,
+    })
+    expect(first.written).toBe(true)
+    expect(first.deduplicated).toBe(false)
+
+    const duplicate = await MemoryInjection.appendWorkspaceMemoryEntry({
+      entry: "Always run bun run check:module-topology; Authorization: Bearer SYNTHETIC_WRITEBACK_TOKEN",
+      section: "Lesson",
+      workspaceRoot: project.path,
+    })
+    expect(duplicate.written).toBe(false)
+    expect(duplicate.deduplicated).toBe(true)
+
+    const rendered = await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)
+    expect(rendered).toContain("## Lesson")
+    expect(rendered).toContain("Always run bun run check:module-topology")
+    expect(rendered).toContain("Authorization: <redacted>")
+  })
+
+  test("SessionRewind.rewindAndFork reverts workspace files and forks a clean conversation at targetMessageID", async () => {
+    const gitRepo = await mkdtemp(path.join(os.tmpdir(), "oc-rewind-fork-"))
+    try {
+      execFileSync("git", ["init"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.email", "test@opencorvus.invalid"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.name", "OpenCorvus Test"], { cwd: gitRepo, stdio: "ignore" })
+      const file = path.join(gitRepo, "app.txt")
+      await writeFile(file, "v1\n", "utf8")
+      execFileSync("git", ["add", "app.txt"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["commit", "-m", "init"], { cwd: gitRepo, stdio: "ignore" })
+
+      await Instance.provide({
+        directory: gitRepo,
+        fn: async () => {
+          const baseHash = await Snapshot.trackRequired()
+          await writeFile(file, "v2\n", "utf8")
+          const patch = await Snapshot.patch(baseHash)
+
+          const session = await Session.create({ kind: "assistant", title: "Rewind+Fork" })
+          const m1 = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: { providerID: "test", modelID: "test" },
+            time: { created: 100 },
+          })
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID: session.id,
+            messageID: m1.id,
+            type: "text",
+            text: "Start clean",
+          })
+          const m2 = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            parentID: m1.id,
+            sessionID: session.id,
+            role: "assistant",
+            author: "coding",
+            agent: "coding",
+            providerID: "test",
+            modelID: "test",
+            path: { cwd: gitRepo, root: gitRepo },
+            cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: 200 },
+            finish: "stop",
+          })
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID: session.id,
+            messageID: m2.id,
+            type: "patch",
+            hash: patch.hash,
+            files: patch.files,
+          })
+          await Session.updateMessage({ ...m2, time: { created: 200, completed: 210 } })
+
+          const result = await SessionRewind.rewindAndFork({
+            sessionID: session.id,
+            targetMessageID: m1.id,
+            applyFiles: true,
+            forkConversation: true,
+          })
+          expect(result.filesReverted).toBe(true)
+          expect(result.patchCount).toBe(1)
+          expect(await readFile(file, "utf8")).toBe("v1\n")
+          expect(result.forkedSession?.id).toBeDefined()
+          expect(result.forkedSession?.id === session.id).toBe(false)
+        },
+      })
+    } finally {
+      await Instance.disposeAll()
+      await rm(gitRepo, { recursive: true, force: true })
+    }
+  })
+
+  test("SessionRewind.ResultSchema validates combined rewindAndFork output cleanly", () => {
+    const parsed = SessionRewind.ResultSchema.parse({
+      sessionID: "ses_demo",
+      targetMessageID: "msg_1",
+      messagesAfterTarget: 2,
+      patchCount: 1,
+      affectedFiles: ["src/index.ts"],
+      filesReverted: true,
+    })
+    expect(parsed.filesReverted).toBe(true)
+    expect(parsed.affectedFiles).toEqual(["src/index.ts"])
+  })
+
+  test("ShellSessionState.clear removes persisted session env cleanly", async () => {
+    await using project = await memoryProject("shell-clear")
+    ShellSessionState.update("ses_cleanup_1", {
+      cwd: project.path,
+      envDelta: { DEMO_FLAG: "on" },
+      projectRoot: project.path,
+    })
+    expect(ShellSessionState.getEnv("ses_cleanup_1")).toEqual({ DEMO_FLAG: "on" })
+    ShellSessionState.clear("ses_cleanup_1")
+    expect(ShellSessionState.getEnv("ses_cleanup_1")).toEqual({})
+  })
+})

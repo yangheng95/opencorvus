@@ -3,6 +3,7 @@ import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error
 import { CapabilityRules } from "@/capability/rules"
 import { Session } from "@/session"
 import { SessionStatus } from "@/session/status"
+import { DeclarativeHooks } from "@/hooks"
 import { Message } from "@/session/message"
 import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import z from "zod"
@@ -225,6 +226,17 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
         { type: "terminal", reason: "completed", final_message_id: finalMessageID },
         { promptGenerationOwner, inputMessageID },
       )
+      await DeclarativeHooks.dispatchPluginLifecycle({
+        name: "subagent.stop",
+        projectDir: parent.directory,
+        input: {
+          sessionID: child.id,
+          parentSessionID: parent.id,
+          agent: ctx.agent,
+          finalMessageID,
+        },
+        output: { text: handoff },
+      })
       return {
         title: child.title,
         metadata: { childSessionID: child.id, parentSessionID: parent.id, agent: ctx.agent },

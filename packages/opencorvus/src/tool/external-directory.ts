@@ -4,6 +4,7 @@ import { Tool } from "./tool"
 import { Instance } from "../project/instance"
 import { Session } from "../session"
 import { Filesystem } from "../util/filesystem"
+import { Sandbox } from "@/sandbox"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
 
 type Kind = "file" | "directory"
@@ -58,8 +59,23 @@ async function projectContainsResolvedPath(target: string): Promise<boolean> {
   return Filesystem.contains(directory, candidate) || Filesystem.contains(worktree, candidate)
 }
 
-export async function assertBuildWriteDirectory(ctx: Tool.Context, target?: string) {
+export async function assertBuildWriteDirectory(
+  ctx: Tool.Context,
+  target?: string,
+  options?: { kind?: "write" | "cwd" },
+) {
   if (!target) return
+  if (options?.kind !== "cwd") {
+    let workspaceRoot: string | undefined
+    try {
+      workspaceRoot = Instance.directory
+    } catch {
+      workspaceRoot = undefined
+    }
+    if (workspaceRoot) {
+      Sandbox.assertFileWriteAllowed(Sandbox.resolveEnvPolicy(workspaceRoot), target)
+    }
+  }
   let session: Awaited<ReturnType<typeof Session.get>> | undefined
   try {
     session = await Session.get(ctx.sessionID)

@@ -1,5 +1,51 @@
+import z from "zod"
 import { Session } from "./index"
 import type { Message } from "./message"
+
+export const ToolOutputBreakdownSchema = z.object({
+  tool: z.string(),
+  calls: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+  outputChars: z.number().int().nonnegative(),
+  sharePct: z.number(),
+})
+
+export const SessionContextDiagnosticsReportSchema = z.object({
+  sessionID: z.string(),
+  messageCount: z.number().int().nonnegative(),
+  userMessages: z.number().int().nonnegative(),
+  assistantMessages: z.number().int().nonnegative(),
+  compactionCount: z.number().int().nonnegative(),
+  tokens: z.object({
+    input: z.number().int().nonnegative(),
+    output: z.number().int().nonnegative(),
+    reasoning: z.number().int().nonnegative(),
+    cacheRead: z.number().int().nonnegative(),
+    cacheWrite: z.number().int().nonnegative(),
+    totalPromptTokens: z.number().int().nonnegative(),
+    cacheHitRatePct: z.number(),
+  }),
+  latestStep: z
+    .object({
+      messageID: z.string(),
+      providerID: z.string(),
+      modelID: z.string(),
+      finish: z.string().nullable(),
+      totalPromptTokens: z.number().int().nonnegative(),
+      cacheRead: z.number().int().nonnegative(),
+      cacheHitRatePct: z.number(),
+    })
+    .optional(),
+  payloadChars: z.object({
+    userTextChars: z.number().int().nonnegative(),
+    assistantTextChars: z.number().int().nonnegative(),
+    toolInputChars: z.number().int().nonnegative(),
+    toolOutputChars: z.number().int().nonnegative(),
+    totalToolCalls: z.number().int().nonnegative(),
+    failedToolCalls: z.number().int().nonnegative(),
+  }),
+  topToolsByOutputChars: z.array(ToolOutputBreakdownSchema),
+})
 
 export interface ToolOutputBreakdown {
   tool: string
@@ -202,6 +248,7 @@ export function formatReport(report: SessionContextDiagnosticsReport): string {
 }
 
 export const SessionContextDiagnostics = {
+  ReportSchema: SessionContextDiagnosticsReportSchema,
   analyzeMessages,
   inspect,
   formatReport,

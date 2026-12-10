@@ -1,6 +1,17 @@
+import z from "zod"
 import { Snapshot } from "@/snapshot"
 import { Session } from "./index"
 import type { Message } from "./message"
+
+export const SessionRewindResultSchema = z.object({
+  sessionID: z.string(),
+  targetMessageID: z.string(),
+  messagesAfterTarget: z.number().int().nonnegative(),
+  patchCount: z.number().int().nonnegative(),
+  affectedFiles: z.array(z.string()),
+  filesReverted: z.boolean(),
+  forkedSession: Session.Info.optional(),
+})
 
 export interface SessionRewindPlan {
   sessionID: string
@@ -61,8 +72,37 @@ export async function rewindFiles(
   return { ...plan, applied: plan.patches.length > 0 }
 }
 
+export async function rewindAndFork(input: {
+  sessionID: string
+  targetMessageID: string
+  applyFiles?: boolean
+  forkConversation?: boolean
+}) {
+  const plan = await preview(input.sessionID, input.targetMessageID)
+  let filesReverted = false
+  if (input.applyFiles === true && plan.patches.length > 0) {
+    await Snapshot.revert(plan.patches)
+    filesReverted = true
+  }
+  const forkedSession =
+    input.forkConversation === true
+      ? await Session.fork({ sessionID: input.sessionID, messageID: input.targetMessageID })
+      : undefined
+  return {
+    sessionID: plan.sessionID,
+    targetMessageID: plan.targetMessageID,
+    messagesAfterTarget: plan.messagesAfterTarget,
+    patchCount: plan.patchCount,
+    affectedFiles: plan.affectedFiles,
+    filesReverted,
+    ...(forkedSession ? { forkedSession } : {}),
+  }
+}
+
 export const SessionRewind = {
+  ResultSchema: SessionRewindResultSchema,
   planRewindFromMessages,
   preview,
   rewindFiles,
+  rewindAndFork,
 }

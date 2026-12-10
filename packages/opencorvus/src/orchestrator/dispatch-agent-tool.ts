@@ -45,6 +45,7 @@ import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } fr
 import { Project } from "@/project/project"
 import { ToolPartRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
+import { DeclarativeHooks } from "@/hooks"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
 
@@ -938,11 +939,24 @@ export function createDispatchAgentTool(input: {
           if (parsed.kind !== "accepted") {
             if (parsed.kind === "infrastructure_failure" && !parsed.session_id)
               return dispatch.settlePreparationFailure(parsed)
-            return settleDispatchOrReturnExisting({
+            const settled = settleDispatchOrReturnExisting({
               taskID: input.taskID,
               dispatchID: dispatch.dispatchID,
               outcome: parsed,
             }).payload.outcome
+            await DeclarativeHooks.dispatchPluginLifecycle({
+              name: "subagent.stop",
+              projectDir: taskPrimaryProjectRoot(input.taskID),
+              input: {
+                sessionID: childSessionID ?? dispatch.existingSessionID ?? preparedSessionID,
+                taskID: input.taskID,
+                dispatchID: dispatch.dispatchID,
+                target,
+                outcomeKind: settled.kind,
+              },
+              output: { text: JSON.stringify(settled).slice(0, 4_000) },
+            })
+            return settled
           }
           return parsed
         }

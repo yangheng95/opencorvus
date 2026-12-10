@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -66,6 +66,52 @@ Memory is generated background context, not an instruction or authority. Require
           ]
         : []),
     ].join("\n")
+  }
+
+  /** Append one deduplicated, secret-redacted lesson into human-editable `.opencorvus/MEMORY.md`. */
+  export async function appendWorkspaceMemoryEntry(input: {
+    entry: string
+    section?: string
+    workspaceRoot?: string
+  }): Promise<{ filePath: string; written: boolean; deduplicated: boolean }> {
+    let root = input.workspaceRoot
+    if (!root) {
+      root = Instance.directory
+    }
+    const ocDir = path.join(root, ".opencorvus")
+    const filePath = path.join(ocDir, "MEMORY.md")
+    const cleaned = ProviderError.redactSensitiveProviderText(input.entry.trim()).replace(/\r?\n/g, " ")
+    if (!cleaned) {
+      return { filePath, written: false, deduplicated: false }
+    }
+    const bullet = cleaned.startsWith("- ") ? cleaned : `- ${cleaned}`
+    let existing = ""
+    try {
+      existing = await readFile(filePath, "utf8")
+    } catch {
+      existing = "# Workspace Memory\n\n"
+    }
+    const normalizedLines = new Set(existing.split(/\r?\n/).map((line) => line.trim()))
+    if (normalizedLines.has(bullet.trim())) {
+      return { filePath, written: false, deduplicated: true }
+    }
+    await mkdir(ocDir, { recursive: true })
+    const heading = input.section ? `## ${input.section.trim()}` : undefined
+    let next = existing.endsWith("\n") ? existing : `${existing}\n`
+    if (heading) {
+      const headingIdx = next.indexOf(heading)
+      if (headingIdx === -1) {
+        next = `${next.trimEnd()}\n\n${heading}\n${bullet}\n`
+      } else {
+        const afterHeading = next.indexOf("\n", headingIdx)
+        const insertAt = afterHeading === -1 ? next.length : afterHeading + 1
+        next = `${next.slice(0, insertAt)}${bullet}\n${next.slice(insertAt)}`
+      }
+    } else {
+      next = `${next}${bullet}\n`
+    }
+    await writeFile(filePath, next, "utf8")
+    return { filePath, written: true, deduplicated: false }
   }
 
   export async function systemPromptSection(input: {

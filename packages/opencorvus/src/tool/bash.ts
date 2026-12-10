@@ -286,7 +286,7 @@ export const BashTool = Tool.define("bash", async () => {
       // workdirs that are actually inside the project.
       const rawCwd = params.workdir || ShellSessionState.resolveCwd(ctx.sessionID, Instance.directory)
       const cwd = resolveWorkdir(rawCwd)
-      await assertBuildWriteDirectory(ctx, cwd)
+      await assertBuildWriteDirectory(ctx, cwd, { kind: "cwd" })
       if (params.timeout !== undefined && params.timeout < 0) {
         throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number.`)
       }

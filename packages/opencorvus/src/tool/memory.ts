@@ -3,6 +3,7 @@ import { Memory } from "@/memory"
 import { SessionMemory } from "@/memory/session-memory"
 import { ProjectMemory } from "@/memory/project-memory"
 import { ProjectMemoryOrganizer } from "@/memory/project-memory-organizer"
+import { MemoryInjection } from "@/memory/injection"
 import { Instance } from "@/project/instance"
 import { Tool } from "./tool"
 
@@ -87,6 +88,12 @@ export const MemoryTool = Tool.define("memory", {
       key: z.string().optional().describe(
         "Stable identifier for idempotent project-memory upserts. Omit for a new file; a provided key must retain a Unicode letter or number after normalization.",
       ),
+      workspace_markdown: z
+        .boolean()
+        .optional()
+        .describe(
+          "When true, also append a concise secret-redacted bullet into human-editable `.opencorvus/MEMORY.md` so future sessions and operators can inspect it directly.",
+        ),
     }),
     z.object({
       action: z.literal("list"),
@@ -203,6 +210,13 @@ export const MemoryTool = Tool.define("memory", {
           kind: params.kind,
           key: params.key,
         })
+        const workspaceMarkdown = params.workspace_markdown
+          ? await MemoryInjection.appendWorkspaceMemoryEntry({
+              entry: `${params.title}: ${params.content}`,
+              section: params.kind ? params.kind[0]!.toUpperCase() + params.kind.slice(1) : undefined,
+              workspaceRoot: Instance.directory,
+            })
+          : undefined
         return {
           title: `Saved: ${params.title}`,
           output: JSON.stringify({
@@ -212,6 +226,7 @@ export const MemoryTool = Tool.define("memory", {
             key: file.key,
             importance: file.importance,
             confidence: file.confidence,
+            ...(workspaceMarkdown ? { workspaceMarkdown } : {}),
           }),
           metadata: {},
         }
