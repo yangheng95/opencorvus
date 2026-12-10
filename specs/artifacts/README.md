@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [脚本进程失败标题、完整诊断与真实恢复复核](2026-12-11-script-worker-failure-labels-review.zip)
+
 - [单行JSON工具预览、历史裁剪与原件续读复核](2026-12-11-tool-result-json-recovery-review.zip)
 
 - [Markdown表头原文、双语言重载与原生横向阅读复核](2026-12-11-markdown-header-identity-review.zip)

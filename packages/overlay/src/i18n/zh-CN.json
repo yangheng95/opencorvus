@@ -1393,6 +1393,8 @@
   "tool.work_artifact_receipt_source": "校验收据来源不匹配",
   "tool.work_artifact_receipt_source_hint": "请使用当前对话中“校验文件与预览”生成的收据。",
   "tool.failure_summary": "工具操作未完成",
+  "tool.script_worker_exit": "脚本进程以退出码 {{code}} 结束",
+  "tool.script_worker_result": "脚本未返回有效结果",
   "tool.failure_details_hint": "展开详细信息查看完整诊断与调用记录。",
   "tool.failure_diagnostic": "工具操作诊断",
   "tool.changes_before_failure": "工具失败前已完成的更改",

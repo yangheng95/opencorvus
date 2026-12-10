@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [脚本进程失败的结构化可见原因](2026-12-11-script-worker-failure-labels.md)
+
 - [单行JSON工具大结果的历史裁剪与真实续读](2026-12-11-tool-result-json-recovery.md)
 
 - [Markdown表头原文与宽表阅读调查](2026-12-11-markdown-header-identity.md)

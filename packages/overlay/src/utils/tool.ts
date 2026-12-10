@@ -45,6 +45,10 @@ export function toolFailurePresentation(value: unknown): {
     const cancelled = parsed.data.kind === "MessageAbortedError" && parsed.data.name === "MessageAbortedError"
     const metadata = parsed.data.data?.canonical_error_metadata
     const path = record(metadata) ? (metadata as Record<string, unknown>).path : undefined
+    const script = parsed.data.kind === "tool-execution" && parsed.data.name === "RunScriptWorkerError" && record(metadata)
+      ? metadata as Record<string, unknown> : undefined
+    const scriptExit = script?.reason === "worker_exit" && typeof script.exitCode === "number" && Number.isInteger(script.exitCode)
+    const scriptResult = script?.reason === "worker_result"
     const headline = missing
       ? t("tool.file_not_found")
       : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
@@ -53,14 +57,16 @@ export function toolFailurePresentation(value: unknown): {
           ? t("tool.text_decoding_failed")
           : receiptSource
             ? t("tool.work_artifact_receipt_source")
-            : undefined
+            : scriptExit
+              ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
+              : scriptResult ? t("tool.script_worker_result") : undefined
     const genericFailure = !headline && !cancelled
     return {
       message: missing
         ? typeof path === "string" ? t("explorer.error.not_found", { path }) : headline!
         : receiptSource ? t("tool.work_artifact_receipt_source_hint")
         : textDecoding ? t("tool.text_decoding_failed_hint")
-        : genericFailure ? t("tool.failure_details_hint") : parsed.data.message,
+        : genericFailure || scriptExit || scriptResult ? t("tool.failure_details_hint") : parsed.data.message,
       ...(headline || genericFailure ? { headline: headline ?? t("tool.failure_summary") } : {}),
       diagnostic: renderToolFailureCause(parsed.data),
       cancelled,

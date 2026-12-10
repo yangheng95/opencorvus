@@ -1393,6 +1393,8 @@
   "tool.work_artifact_receipt_source": "Validation receipt source mismatch",
   "tool.work_artifact_receipt_source_hint": "Use a receipt produced by Validate file and previews in this conversation.",
   "tool.failure_summary": "Tool operation did not complete",
+  "tool.script_worker_exit": "Script process exited with code {{code}}",
+  "tool.script_worker_result": "Script did not return a valid result",
   "tool.failure_details_hint": "Expand Details to read the complete diagnostic and call record.",
   "tool.failure_diagnostic": "Tool operation diagnostic",
   "tool.changes_before_failure": "Changes completed before the tool failed",

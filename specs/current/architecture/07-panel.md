@@ -502,6 +502,12 @@ The shared presentation does not infer a particular encoding or byte defect from
 the diagnostic string; the recorded message, origin and call data remain intact
 in the same details disclosure. Live failures and persisted history use this
 same presentation, without rerunning tools or rewriting messages.
+Canonical `tool-execution/RunScriptWorkerError` failures use their existing
+`canonical_error_metadata`: `worker_exit` with an integer `exitCode` names the
+actual localized code, while `worker_result` names the missing valid result.
+The primary message retains the localized diagnostic-disclosure hint; the exact
+original message and metadata remain in Details. Recognition uses these typed
+fields rather than diagnostic keywords. Live and reloaded rows share this reader.
 Other canonical, non-cancelled Tool failures use one localized compact summary
 and a diagnostic disclosure hint. The original failure message, origin and call
 metadata remain complete in the existing details; a historical classification
@@ -3873,8 +3879,9 @@ errors, so a rejected read displays its actual error without presenting bounded
 projection data as full results or replacing the surrounding message and Sources.
 The shared Feedback primitive presents the localized result-load problem and
 close/reopen retry action; its native Details retains the complete read diagnostic.
-Actual tool execution failures use that same Feedback primitive. The canonical
-failure message remains literal, selectable text with its original line breaks;
+Actual tool execution failures use that same Feedback primitive. The shared
+presentation supplies the primary text; the original failure remains
+literal, selectable text with its original line breaks in Details;
 diagnostic paths and punctuation do not enter the Markdown renderer. The full
 shared diagnostic, including classification, origin and structured data, belongs
 to the native Details disclosure. The Overlay does not rewrite the failure or
@@ -3889,7 +3896,7 @@ derives a localized short headline. Compact rows put this reason before the
 input's relative resource path; expanded Feedback uses the headline as its title
 while retaining the complete literal original message and diagnostic. Recognition
 uses the structured kind/name contract, never message keywords or path parsing.
-Other failures keep their original message projection. Locale changes update the
+Other failures use the same shared presentation. Locale changes update the
 derived headline without changing the persisted failure, Tool status or counts.
 The same canonical failure presentation recognizes a `MessageAbortedError`
 kind/name pair as cancellation. Tool transport status stays `error`; only the
