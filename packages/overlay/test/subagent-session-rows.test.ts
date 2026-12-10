@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { CONVERSATION_AGENT_ACTIVITY_STATUSES } from "@opencorvus-ai/transport-protocol"
 import type { AgentActivityRecord, AgentActivityStatus } from "../src/utils/agent-activity"
 import { statusIconName } from "../src/utils/status-mapping"
-import { subagentSessionRows } from "../src/utils/subagent-presentation"
+import { subagentDisplayRole, subagentSessionRows } from "../src/utils/subagent-presentation"
 import { testMessageOrderKey } from "./fixtures/timeline-order"
 
 function activity(input: {
@@ -92,4 +92,14 @@ test("conversation activity states have explicit status icons", () => {
     error: "status-failed",
     skipped: "status-cancelled",
   })
+})
+
+test("subagent display role resolves specialist agentID when stage is generic assistant", () => {
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "architect" })).toBe("architect")
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "coding" })).toBe("build")
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "visual-qa" })).toBe("visual-qa")
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "integrity" })).toBe("integrity")
+  expect(subagentDisplayRole({ stage: "planner", agentID: "architect" })).toBe("planner")
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "custom-specialist" })).toBe("assistant")
+  expect(subagentDisplayRole({ stage: "assistant", agentID: "user" })).toBe("assistant")
 })

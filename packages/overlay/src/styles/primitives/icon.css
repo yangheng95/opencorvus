@@ -69,6 +69,10 @@
   color: var(--warn);
 }
 
+.oc-status-indicator:is([data-status="pending"], [data-status="idle"]) {
+  color: var(--warn);
+}
+
 .oc-status-indicator:is([data-status="active"], [data-status="running"])[data-appearance="dot"] {
   color: var(--accent-fg);
 }

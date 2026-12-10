@@ -576,12 +576,12 @@
   box-sizing: content-box;
   width: calc(20px * var(--ui-scale));
   height: calc(20px * var(--ui-scale));
-  padding: var(--ui-gap-md);
+  padding: var(--ui-gap-lg);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   color: var(--accent-fg);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
 .mailbox-panel__empty-title {

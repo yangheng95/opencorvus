@@ -32,13 +32,23 @@
   color: var(--text-muted);
 }
 .quotation-chip blockquote {
+  position: relative;
   margin: var(--ui-gap-xs) 0 0;
-  padding-left: var(--ui-gap-md);
-  border-left: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 56%, var(--border));
+  padding-inline-start: var(--ui-gap-lg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: calc(100px * var(--ui-scale));
   overflow: auto;
+}
+.quotation-chip blockquote::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--ui-gap-3xs);
+  inset-inline-start: 0;
+  width: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--accent) 56%, var(--border));
+  pointer-events: none;
 }
 .side-chat-panel {
   display: flex;

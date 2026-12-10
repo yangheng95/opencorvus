@@ -183,28 +183,42 @@ body {
   background: transparent;
 }
 
-/* Nested cards: remove outer border, use a left accent rail instead.
+/* Nested cards: remove outer border, use a rounded left pill rail instead.
    Depth fades the rail colour so deep nesting stays readable. */
 .card:not([data-depth="0"]) {
+  --card-nested-rail: var(--card-line-dim);
+
+  position: relative;
   border: 0;
-  border-left: calc(2px * var(--ui-scale)) solid var(--card-line-dim);
-  border-radius: 0;
+  border-radius: var(--oc-radius-soft);
+  padding-inline-start: var(--ui-gap-xs);
   margin: var(--ui-gap-sm) 0;
   background: transparent;
+  box-shadow: none;
   opacity: var(--ui-opacity-full);
+}
+.card:not([data-depth="0"])::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--ui-gap-xs);
+  inset-inline-start: 0;
+  width: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--card-nested-rail);
+  pointer-events: none;
 }
 .card:not([data-depth="0"]):hover {
   background: transparent;
 }
 .card[data-depth="2"] {
-  border-left-color: var(--card-line);
+  --card-nested-rail: var(--card-line);
 }
 .card[data-depth="3"] {
-  border-left-color: var(--card-line-dim);
+  --card-nested-rail: var(--card-line-dim);
 }
 .card[data-depth="4"],
 .card[data-depth="5"] {
-  border-left-color: var(--card-line-dim);
+  --card-nested-rail: var(--card-line-dim);
   opacity: var(--ui-opacity-subtle);
 }
 

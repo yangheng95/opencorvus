@@ -149,6 +149,7 @@ function equalConversationItems(
 function VirtualizedConversationItem(props: {
   item: () => SubagentConversationItem
   subagentRows: () => ReadonlyMap<string, SubagentSessionRow>
+  activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
 }) {
   const item = createMemo(props.item)
@@ -172,6 +173,7 @@ function VirtualizedConversationItem(props: {
               <SubagentProgressGrid
                 sessionIDs={grid().sessionIDs}
                 rows={props.subagentRows}
+                activeSessionID={props.activeSubagentSessionID}
                 onOpen={props.onOpenSubagentConversation}
               />
             </div>
@@ -185,6 +187,7 @@ function VirtualizedConversationItem(props: {
 function VirtualizedConversationCards(props: {
   container: HTMLElement
   pinnedCardID: () => string | null
+  activeSubagentSessionID?: () => string
   onMeasuredContentChanged: () => void
   onCardScrollRequest: (request: ConversationCardScrollRequest) => {
     settle: (target: () => HTMLElement | null) => Promise<boolean>
@@ -439,6 +442,7 @@ function VirtualizedConversationCards(props: {
                 <VirtualizedConversationItem
                   item={currentItem}
                   subagentRows={subagentRows}
+                  activeSubagentSessionID={props.activeSubagentSessionID}
                   onOpenSubagentConversation={props.onOpenSubagentConversation}
                 />
               )
@@ -469,6 +473,7 @@ export function Conversation(props: {
   onFiles: () => void
   filesAvailable: () => boolean
   acceptedSubmissionRevision: number
+  activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
   onOpenMissionBoard: () => void
 }) {
@@ -1267,6 +1272,7 @@ export function Conversation(props: {
       <VirtualizedConversationCards
         container={el}
         pinnedCardID={historyAnchorPinID}
+        activeSubagentSessionID={props.activeSubagentSessionID}
         onMeasuredContentChanged={measuredContentChanged}
         onCardScrollRequest={beginCardNavigation}
         onOpenSubagentConversation={props.onOpenSubagentConversation}

@@ -646,16 +646,23 @@
 }
 
 .conversation-agent-rail__row[data-status="running"] .conversation-agent-rail__tick-line {
-  background: color-mix(in srgb, var(--card-stage, var(--accent)) 76%, var(--text-muted));
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 82%, var(--text-muted));
+}
+
+.conversation-agent-rail__row[data-status="completed"] .conversation-agent-rail__tick-line {
+  background: color-mix(in srgb, var(--good) 76%, var(--text-muted));
+}
+
+.conversation-agent-rail__row:is([data-status="pending"], [data-status="idle"]) .conversation-agent-rail__tick-line {
+  background: color-mix(in srgb, var(--warn) 80%, var(--text-muted));
 }
 
 .conversation-agent-rail__row[data-status="error"] .conversation-agent-rail__tick-line {
-  background: color-mix(in srgb, var(--bad) 80%, var(--text-muted));
+  background: color-mix(in srgb, var(--bad) 82%, var(--text-muted));
 }
 
 .conversation-agent-rail__row[data-status="skipped"] .conversation-agent-rail__tick-line,
-.conversation-agent-rail__row[data-status="unobserved"] .conversation-agent-rail__tick-line,
-.conversation-agent-rail__row[data-status="idle"] .conversation-agent-rail__tick-line {
+.conversation-agent-rail__row[data-status="unobserved"] .conversation-agent-rail__tick-line {
   opacity: var(--ui-opacity-dim);
 }
 
@@ -688,6 +695,7 @@
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--dialog-bg);
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
@@ -743,6 +751,27 @@
   overflow-wrap: anywhere;
 }
 
+.conversation-agent-rail-tooltip__title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.conversation-agent-rail-tooltip__avatar.chat-avatar {
+  --chat-avatar-inline-size: calc(20px * var(--ui-scale));
+  --chat-avatar-ring-outset: calc(2px * var(--ui-scale));
+
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage, var(--accent)) 22%, transparent);
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 12%, var(--surface-inset));
+  color: color-mix(in srgb, var(--card-stage, var(--accent)) 84%, var(--text-strong));
+}
+
+.conversation-agent-rail-tooltip__avatar .chat-avatar__icon {
+  width: calc(12px * var(--ui-scale));
+  height: calc(12px * var(--ui-scale));
+}
+
 .conversation-agent-rail-tooltip__header strong {
   display: block;
   min-width: 0;
@@ -754,12 +783,43 @@
   display: inline-flex;
   align-items: center;
   justify-self: start;
+  gap: var(--ui-gap-xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
+}
+
+.conversation-agent-rail-tooltip__status .oc-status-indicator__dot {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+}
+
+.conversation-agent-rail-tooltip__status[data-status="running"] {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--divider-soft));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
+  color: var(--accent-fg);
+}
+
+.conversation-agent-rail-tooltip__status[data-status="completed"] {
+  border-color: color-mix(in srgb, var(--good) 26%, var(--divider-soft));
+  background: color-mix(in srgb, var(--good) 10%, var(--surface-inset));
+  color: var(--good);
+}
+
+.conversation-agent-rail-tooltip__status[data-status="error"] {
+  border-color: color-mix(in srgb, var(--bad) 28%, var(--divider-soft));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
+  color: var(--bad);
+}
+
+.conversation-agent-rail-tooltip__status:is([data-status="pending"], [data-status="idle"]) {
+  border-color: color-mix(in srgb, var(--warn) 28%, var(--divider-soft));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface-inset));
+  color: var(--warn);
 }
 
 .conversation-agent-rail-tooltip__time {
@@ -3543,8 +3603,18 @@
   background: var(--surface-inset);
 }
 
+.subagent-progress-card[data-active="true"] {
+  border-color: color-mix(in srgb, var(--card-stage, var(--accent)) 52%, var(--border-hover));
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 5%, var(--surface-pill-active));
+  box-shadow:
+    0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--card-stage, var(--accent)) 15%, transparent),
+    var(--shadow-pill),
+    var(--surface-highlight-bevel);
+}
+
 .subagent-progress-card__header,
-.subagent-progress-card__identity {
+.subagent-progress-card__identity,
+.subagent-progress-card__actions {
   display: flex;
   align-items: center;
 }
@@ -3558,6 +3628,69 @@
 .subagent-progress-card__identity {
   min-width: 0;
   gap: var(--ui-gap-md);
+}
+
+.subagent-progress-card .chat-avatar {
+  --chat-avatar-inline-size: calc(24px * var(--ui-scale));
+  --chat-avatar-ring-outset: calc(2px * var(--ui-scale));
+
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage, var(--accent)) 24%, transparent);
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 12%, var(--surface-inset));
+  color: color-mix(in srgb, var(--card-stage, var(--accent)) 84%, var(--text-strong));
+}
+
+.subagent-progress-card .chat-avatar__icon {
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+}
+
+.subagent-progress-card__actions {
+  flex-shrink: 0;
+  gap: var(--ui-gap-sm);
+}
+
+.subagent-progress-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  white-space: nowrap;
+}
+
+.subagent-progress-card__status .oc-status-indicator__dot {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+}
+
+.subagent-progress-card__status[data-status="running"] {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--divider-soft));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
+  color: var(--accent-fg);
+}
+
+.subagent-progress-card__status[data-status="completed"] {
+  border-color: color-mix(in srgb, var(--good) 26%, var(--divider-soft));
+  background: color-mix(in srgb, var(--good) 10%, var(--surface-inset));
+  color: var(--good);
+}
+
+.subagent-progress-card__status[data-status="error"] {
+  border-color: color-mix(in srgb, var(--bad) 28%, var(--divider-soft));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
+  color: var(--bad);
+}
+
+.subagent-progress-card__status:is([data-status="pending"], [data-status="idle"]) {
+  border-color: color-mix(in srgb, var(--warn) 28%, var(--divider-soft));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface-inset));
+  color: var(--warn);
 }
 
 .subagent-progress-card__identity strong {
@@ -3623,6 +3756,20 @@
   color: var(--text-muted);
 }
 
+.subagent-progress-event[data-kind="tool"][data-status="running"] {
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 7%, transparent);
+  color: var(--text-soft);
+}
+
+.subagent-progress-event[data-kind="tool"][data-status="running"] > svg {
+  color: color-mix(in srgb, var(--card-stage, var(--accent)) 84%, var(--accent-fg));
+}
+
+.subagent-progress-event[data-kind="tool"][data-status="running"] .subagent-progress-event__label {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .subagent-progress-event[data-kind="error"],
 .subagent-progress-event[data-kind="error"] > svg {
   color: var(--bad);
@@ -3686,6 +3833,7 @@
 }
 
 .subagent-progress-card:hover .subagent-progress-card__activation.oc-button,
+.subagent-progress-card[data-active="true"] .subagent-progress-card__activation.oc-button,
 .subagent-progress-card__activation.oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
   --oc-button-color: var(--accent-fg);

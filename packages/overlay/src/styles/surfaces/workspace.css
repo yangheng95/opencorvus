@@ -1004,7 +1004,7 @@ body[data-resizing="true"] .pane-resizer::after {
   width: max-content;
   min-width: 100%;
   max-width: 100%;
-  padding: 0 calc(var(--right-dock-control-height) + var(--ui-gap-sm)) 0 var(--ui-gap-lg);
+  padding: 0 calc(var(--right-dock-control-height) + var(--ui-gap-3xs)) 0 var(--ui-gap-lg);
   border-radius: var(--oc-radius-soft);
   background: transparent;
   font: var(--ui-font-weight-body) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
@@ -1040,13 +1040,6 @@ body[data-resizing="true"] .pane-resizer::after {
   white-space: nowrap;
 }
 
-.right-dock-tab__close.oc-button {
-  --oc-button-height: var(--right-dock-control-height);
-
-  width: var(--right-dock-control-height);
-  min-width: var(--right-dock-control-height);
-}
-
 .right-dock-more.oc-button,
 .right-dock-add.oc-button,
 .right-dock-close.oc-button {
@@ -1057,12 +1050,21 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab__close.oc-button {
+  --oc-button-height: calc(20px * var(--ui-scale));
+
   position: absolute;
-  top: 0;
-  right: calc(2px * var(--ui-scale));
+  top: 50%;
+  right: var(--ui-gap-xs);
+  transform: translateY(-50%);
+  width: calc(20px * var(--ui-scale));
+  min-width: calc(20px * var(--ui-scale));
+  height: calc(20px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
   display: inline-flex;
   opacity: var(--ui-opacity-dim);
-  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+  transition:
+    opacity var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .right-dock-tab-shell:is(:hover, :focus-within) .right-dock-tab__close.oc-button,

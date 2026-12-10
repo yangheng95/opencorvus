@@ -2,12 +2,12 @@ import { For, Show, Switch, Match, createMemo, type Accessor } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { selectedTaskDirectory } from "../store/board"
 import {
+  subagentDisplayRole,
   subagentProgressCardID,
   subagentProgressEvents,
   type SubagentProgressEvent,
   type SubagentSessionRow,
 } from "../utils/subagent-presentation"
-import { normalizeAgentRole } from "../utils/message"
 import { stageAccent } from "../utils/card-color"
 import { t } from "../utils/i18n"
 import { summarizeTodos } from "../utils/todos"
@@ -15,6 +15,7 @@ import { Avatar } from "./Avatar"
 import { TodoProgress } from "./TodoProgress"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { StatusIndicator } from "./ui/StatusIndicator"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { StaticTextPart } from "./TextPart"
@@ -97,11 +98,17 @@ function SubagentProgressEventRow(props: { event: SubagentProgressEvent }) {
   )
 }
 
-function SubagentProgressCard(props: { row: Accessor<SubagentSessionRow>; onOpen: (sessionID: string) => void }) {
+function SubagentProgressCard(props: {
+  row: Accessor<SubagentSessionRow>
+  activeSessionID?: Accessor<string>
+  onOpen: (sessionID: string) => void
+}) {
   const identity = props.row
   const record = () => identity().activity
   const sessionID = () => identity().sessionID
-  const role = createMemo(() => normalizeAgentRole(record().stage))
+  const role = createMemo(() => subagentDisplayRole(record()))
+  const statusLabel = createMemo(() => t(`agent_rail.status.${record().status}`))
+  const active = createMemo(() => Boolean(props.activeSessionID?.() && props.activeSessionID?.() === sessionID()))
   const events = createMemo(() =>
     subagentProgressEvents({
       record: record(),
@@ -125,33 +132,45 @@ function SubagentProgressCard(props: { row: Accessor<SubagentSessionRow>; onOpen
       data-card-id={subagentProgressCardID(sessionID())}
       data-session-id={sessionID()}
       data-status={record().status}
+      data-active={String(active())}
       data-agent={role()}
       style={{ "--card-stage": stageAccent(role()) }}
       onClick={open}
     >
       <header class="subagent-progress-card__header">
         <span class="subagent-progress-card__identity">
-          <Avatar role={role()} />
+          <Avatar role={role()} status={record().status} />
           <strong>
             <SubagentSessionIdentity identity={identity()} />
           </strong>
         </span>
-        <Button
-          type="button"
-          class="subagent-progress-card__activation"
-          variant="ghost"
-          size="mini"
-          tone="neutral"
-          aria-label={t("subagent.progress.open", { agent: identity().label })}
-          title={t("subagent.progress.open", { agent: identity().label })}
-          onClick={(event) => {
-            event.stopPropagation()
-            open()
-          }}
-        >
-          {t("common.open")}
-          <Icon name="arrow-up-right" size="compact" />
-        </Button>
+        <div class="subagent-progress-card__actions">
+          <span class="subagent-progress-card__status" data-status={record().status}>
+            <StatusIndicator
+              status={record().status}
+              label={statusLabel()}
+              appearance="dot"
+              aria-hidden="true"
+            />
+            <span>{statusLabel()}</span>
+          </span>
+          <Button
+            type="button"
+            class="subagent-progress-card__activation"
+            variant="ghost"
+            size="mini"
+            tone="neutral"
+            aria-label={t("subagent.progress.open", { agent: identity().label })}
+            title={t("subagent.progress.open", { agent: identity().label })}
+            onClick={(event) => {
+              event.stopPropagation()
+              open()
+            }}
+          >
+            {t("common.open")}
+            <Icon name="arrow-up-right" size="compact" />
+          </Button>
+        </div>
       </header>
       <div
         class="subagent-progress-card__events"
@@ -184,6 +203,7 @@ function SubagentProgressCard(props: { row: Accessor<SubagentSessionRow>; onOpen
 export function SubagentProgressGrid(props: {
   sessionIDs: string[]
   rows: Accessor<ReadonlyMap<string, SubagentSessionRow>>
+  activeSessionID?: Accessor<string>
   onOpen: (sessionID: string) => void
 }) {
   const rows = createMemo(() => {
@@ -196,7 +216,13 @@ export function SubagentProgressGrid(props: {
   return (
     <section class="subagent-progress-grid" aria-label={t("subagent.progress.grid_label")}>
       <Key each={rows()} by="sessionID">
-        {(row) => <SubagentProgressCard row={row} onOpen={props.onOpen} />}
+        {(row) => (
+          <SubagentProgressCard
+            row={row}
+            activeSessionID={props.activeSessionID}
+            onOpen={props.onOpen}
+          />
+        )}
       </Key>
     </section>
   )

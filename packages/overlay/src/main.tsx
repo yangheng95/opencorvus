@@ -3187,6 +3187,9 @@ function OverlayRoot() {
             onFiles={onFiles}
             filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
+            activeSubagentSessionID={() =>
+              rightDockOpen() && selectedCenterWorkbenchTab()?.panel === "subagent" ? selectedSubagentSessionID() : ""
+            }
             onOpenSubagentConversation={openSubagentConversation}
             onOpenMissionBoard={openMissionBoard}
           />

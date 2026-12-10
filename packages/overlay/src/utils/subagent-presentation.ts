@@ -5,6 +5,7 @@ import { CONVERSATION_AGENT_ACTIVITY_LIMIT } from "@opencorvus-ai/transport-prot
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "./timeline-order"
 import { describeCurrentToolPart, type ToolDisplayStatus } from "./tool"
 import { distinctIdentitySuffix } from "./identity-suffix"
+import { normalizeAgentRole, type AgentRole } from "./message"
 
 const SUBAGENT_PROGRESS_CARD_PREFIX = "subagent-session:"
 const SUBAGENT_PROGRESS_GRID_PREFIX = "subagent-grid:"
@@ -71,6 +72,15 @@ function compactProgressText(value: unknown, limit = 180): string {
 
 export function isSubagentActivityRecord(record: AgentActivityRecord): boolean {
   return Boolean(record.parentSessionID.trim()) && record.stage !== "orchestrator"
+}
+
+export function subagentDisplayRole(record: Pick<AgentActivityRecord, "stage" | "agentID">): AgentRole {
+  const stageRole = normalizeAgentRole(record.stage)
+  if (stageRole !== "assistant") return stageRole
+  const agentID = String(record.agentID || "").trim()
+  if (!agentID) return stageRole
+  const agentRole = normalizeAgentRole(agentID)
+  return agentRole === "user" ? stageRole : agentRole
 }
 
 /**

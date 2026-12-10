@@ -19,10 +19,16 @@ import {
 } from "../utils/agent-activity"
 import { parentIDChainForCard } from "../utils/card-tree"
 import { stageAccent } from "../utils/card-color"
-import { avatarRole } from "./Avatar"
+import { Avatar } from "./Avatar"
 import { Button } from "./ui/Button"
+import { StatusIndicator } from "./ui/StatusIndicator"
 import { t } from "../utils/i18n"
-import { isSubagentActivityRecord, subagentProgressCardID, subagentSessionIdentity } from "../utils/subagent-presentation"
+import {
+  isSubagentActivityRecord,
+  subagentDisplayRole,
+  subagentProgressCardID,
+  subagentSessionIdentity,
+} from "../utils/subagent-presentation"
 import { SubagentSessionIdentity } from "./SubagentSessionIdentity"
 import { distinctIdentitySuffix } from "../utils/identity-suffix"
 import { preciseStamp } from "../utils/time"
@@ -52,7 +58,7 @@ interface AgentRailStack {
 }
 
 function agentRailStage(record: AgentActivityRecord): string {
-  return avatarRole(record.stage)
+  return subagentDisplayRole(record)
 }
 
 function buildAdjacentAgentRailStacks(records: AgentActivityRecord[]): AgentRailStack[] {
@@ -295,13 +301,33 @@ function AgentRailRow(props: {
           </span>
         </Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content class="conversation-agent-rail-tooltip" data-ui="conversation-agent-rail-tooltip">
+          <Tooltip.Content
+            class="conversation-agent-rail-tooltip"
+            data-ui="conversation-agent-rail-tooltip"
+            data-agent={agentRailStage(record())}
+            style={{ "--card-stage": stageAccent(agentRailStage(record())) }}
+          >
             <div class="conversation-agent-rail-tooltip__header oc-section-heading">
-              <strong>
-                <SubagentSessionIdentity identity={identity()} />
-                <Show when={occurrenceLabel()}>{(label) => <span> · {label()}</span>}</Show>
-              </strong>
-              <span class="conversation-agent-rail-tooltip__status">{agentRailStatusLabel(record().status)}</span>
+              <div class="conversation-agent-rail-tooltip__title">
+                <Avatar
+                  role={agentRailStage(record())}
+                  status={record().status}
+                  class="conversation-agent-rail-tooltip__avatar"
+                />
+                <strong>
+                  <SubagentSessionIdentity identity={identity()} />
+                  <Show when={occurrenceLabel()}>{(label) => <span> · {label()}</span>}</Show>
+                </strong>
+              </div>
+              <span class="conversation-agent-rail-tooltip__status" data-status={record().status}>
+                <StatusIndicator
+                  status={record().status}
+                  label={agentRailStatusLabel(record().status)}
+                  appearance="dot"
+                  aria-hidden="true"
+                />
+                <span>{agentRailStatusLabel(record().status)}</span>
+              </span>
               <Show when={startedAtLabel()}>
                 {(label) => <span class="conversation-agent-rail-tooltip__time">{label()}</span>}
               </Show>

@@ -37,10 +37,13 @@ import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import { t } from "../utils/i18n"
 import {
+  subagentDisplayRole,
   subagentSessionRows,
   type SubagentSessionRow,
 } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus, type AgentActivityRecord } from "../utils/agent-activity"
+import { stageAccent } from "../utils/card-color"
+import { Avatar } from "./Avatar"
 import { ConversationCard } from "./ConversationCard"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -82,8 +85,14 @@ function SubagentConversationScroll(props: {
     if (!activity || activity.sessionID !== conversation.sessionID) return null
     const projected = projectSubagentConversationCard(conversation, activity.status)
     if (!projected) return null
+    const displayRole = subagentDisplayRole({
+      stage: projected.stage,
+      agentID: projected.agentID || activity.agentID,
+    })
     return {
       ...projected,
+      stage: displayRole,
+      role: displayRole,
       time: activity.startedAt,
       timeCompleted: isAgentActivityTerminalStatus(activity.status) ? activity.completedAt : undefined,
     }
@@ -476,8 +485,44 @@ export function SubagentConversationPanel(props: {
           onChange={(record) => {
             if (record) selectAgent(record.sessionID)
           }}
-          renderValue={(record) => (record ? <SubagentSessionIdentity identity={record} /> : "")}
-          renderOptionLabel={(record) => <SubagentSessionIdentity identity={record} />}
+          renderValue={(record) => {
+            if (!record) return ""
+            const role = subagentDisplayRole(record.activity)
+            const status = record.activity.status
+            return (
+              <span
+                class="subagent-conversation-panel__select-value"
+                style={{ "--card-stage": stageAccent(role) }}
+              >
+                <Avatar
+                  role={role}
+                  class="subagent-conversation-panel__avatar subagent-conversation-panel__avatar--compact"
+                />
+                <SubagentSessionIdentity identity={record} />
+                <StatusIndicator
+                  status={status}
+                  label={t(`agent_rail.status.${status}`)}
+                  appearance="dot"
+                  aria-hidden="true"
+                />
+              </span>
+            )
+          }}
+          renderOptionLabel={(record) => {
+            const role = subagentDisplayRole(record.activity)
+            return (
+              <span
+                class="subagent-conversation-panel__select-option"
+                style={{ "--card-stage": stageAccent(role) }}
+              >
+                <Avatar
+                  role={role}
+                  class="subagent-conversation-panel__avatar subagent-conversation-panel__avatar--compact"
+                />
+                <SubagentSessionIdentity identity={record} />
+              </span>
+            )
+          }}
           renderOptionDescription={(option) =>
             t(`agent_rail.status.${option.activity.status}`)
           }
@@ -555,6 +600,8 @@ export function SubagentConversationPanel(props: {
           <Key each={sessionRows()} by="sessionID">
             {(row) => {
               const status = () => row().activity.status
+              const role = () => subagentDisplayRole(row().activity)
+              const statusLabel = () => t(`agent_rail.status.${status()}`)
               return (
                 <Button
                   type="button"
@@ -563,22 +610,31 @@ export function SubagentConversationPanel(props: {
                   tone="neutral"
                   class="oc-navigation-row subagent-conversation-panel__agent-row"
                   data-active={String(row().sessionID === props.sessionID())}
+                  data-agent={role()}
+                  data-status={status()}
+                  style={{ "--card-stage": stageAccent(role()) }}
                   onClick={(event) => {
                     const origin = event.currentTarget
                     selectAgent(row().sessionID)
                     focusAfterNavigation(origin)
                   }}
                 >
-                  <StatusIndicator
+                  <Avatar
+                    role={role()}
                     status={status()}
-                    label={t(`agent_rail.status.${status()}`)}
-                    aria-hidden="true"
+                    class="subagent-conversation-panel__avatar"
                   />
                   <span class="subagent-conversation-panel__agent-name">
                     <SubagentSessionIdentity identity={row()} />
                   </span>
-                  <span class="subagent-conversation-panel__agent-status">
-                    {t(`agent_rail.status.${status()}`)}
+                  <span class="subagent-conversation-panel__agent-status" data-status={status()}>
+                    <StatusIndicator
+                      status={status()}
+                      label={statusLabel()}
+                      appearance="dot"
+                      aria-hidden="true"
+                    />
+                    <span>{statusLabel()}</span>
                   </span>
                 </Button>
               )
