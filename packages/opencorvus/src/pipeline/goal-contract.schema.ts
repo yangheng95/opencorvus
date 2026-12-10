@@ -13,9 +13,9 @@
 import { z } from "zod"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 
-export const GOAL_KINDS = ["bootstrap", "feature", "verification", "integration", "system"] as const
+const GOAL_KINDS = ["bootstrap", "feature", "verification", "integration", "system"] as const
 
-export const GOAL_PRIORITIES = ["blocking", "advisory"] as const
+const GOAL_PRIORITIES = ["blocking", "advisory"] as const
 
 /**
  * Core fields consumed by any capability that creates a durable Goal. Goal
@@ -93,5 +93,3 @@ export const GoalContractUpdateSchema = z
     kind: z.enum(GOAL_KINDS).describe("Goal kind.").optional(),
   })
   .strict()
-
-export type GoalContractUpdate = z.infer<typeof GoalContractUpdateSchema>

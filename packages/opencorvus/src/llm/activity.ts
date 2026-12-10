@@ -195,7 +195,7 @@ export interface LLMActivityContext {
   model: string
 }
 
-export interface ClassifyContext {
+interface ClassifyContext {
   httpStatus?: number
   bodyHead?: string
   abortReason?: unknown
@@ -279,7 +279,7 @@ export interface LLMActivityRun {
   attempt: number
 }
 
-export interface LLMActivityRetryBoundary {
+interface LLMActivityRetryBoundary {
   event: Extract<LLMActivityEvent, { type: "retry" }>
   error: unknown
 }
@@ -874,7 +874,7 @@ export async function withLLMActivity<T>(
   }
 }
 
-export interface LLMTextActivityStream {
+interface LLMTextActivityStream {
   stream: AsyncIterable<Record<string, unknown>>
 }
 

@@ -7,7 +7,7 @@ import { VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME } from "./prebuilt-scorer"
 
 export const VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL = VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME
 
-export const VisualFeedbackVerificationSchema = z
+const VisualFeedbackVerificationSchema = z
   .object({
     id: z.string().min(1),
     taskID: z.string().min(1),
@@ -158,7 +158,7 @@ export type VisualFeedbackVerificationEvidenceReader<Row extends VisualFeedbackV
  * blank" were indistinguishable downstream. The code names which family of
  * gate rejected it; the detail stays human-readable.
  */
-export const VISUAL_FEEDBACK_VERIFICATION_ISSUE_CODES = [
+const VISUAL_FEEDBACK_VERIFICATION_ISSUE_CODES = [
   /** A fact points at a different task, target, artifact kind, or call identity. */
   "identity_mismatch",
   /** A required declaration, capture, or metric is absent. */
@@ -171,7 +171,7 @@ export const VISUAL_FEEDBACK_VERIFICATION_ISSUE_CODES = [
   "contract_failed",
 ] as const
 
-export type VisualFeedbackVerificationIssueCode = (typeof VISUAL_FEEDBACK_VERIFICATION_ISSUE_CODES)[number]
+type VisualFeedbackVerificationIssueCode = (typeof VISUAL_FEEDBACK_VERIFICATION_ISSUE_CODES)[number]
 
 export type VisualFeedbackVerificationIssue = {
   code: VisualFeedbackVerificationIssueCode

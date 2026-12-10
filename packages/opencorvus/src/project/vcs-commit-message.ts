@@ -10,7 +10,7 @@ import { ProviderTransform } from "@/provider/transform"
 import { Vcs } from "@/project/vcs"
 import { mergeDeep } from "remeda"
 
-export const VCS_COMMIT_MESSAGE_CONFIG = {
+const VCS_COMMIT_MESSAGE_CONFIG = {
   contextCharacters: 60_000,
   diffContextLines: 3,
   recentSubjectCount: 8,
@@ -37,7 +37,7 @@ function appendWithinLimit(parts: string[], value: string, used: number): number
   return used + next.length
 }
 
-export function buildCommitMessageContext(input: CommitMessageContext): string {
+function buildCommitMessageContext(input: CommitMessageContext): string {
   const parts: string[] = []
   let used = 0
   used = appendWithinLimit(
@@ -64,7 +64,7 @@ export function buildCommitMessageContext(input: CommitMessageContext): string {
   return parts.join("")
 }
 
-export function normalizeCommitMessage(value: string): string {
+function normalizeCommitMessage(value: string): string {
   const subject =
     value
       .replace(/<think>[\s\S]*?<\/think>\s*/g, "")

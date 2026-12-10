@@ -1,11 +1,11 @@
-export type TaskRootIngressPolicyFact = {
+type TaskRootIngressPolicyFact = {
   id: string
   semanticTurnLimit: number
   activationLimit: number
   absoluteDeadline?: number
 }
 
-export type TaskRootIngressAcceptedFact = {
+type TaskRootIngressAcceptedFact = {
   id: string
   taskID: string
   executionEpoch: number
@@ -103,7 +103,7 @@ export type TaskRootIngressFacts = {
  * which is why the settlement is local to this ingress and never terminalizes
  * the Task or holds the Task's FIFO.
  */
-export type TaskRootIngressHostFaultReason =
+type TaskRootIngressHostFaultReason =
   /** An evidence reader raised `TaskRootIngressIntegrityError`. */
   | "evidence_violation"
   /** The policy row read back is not the one this ingress was accepted with. */

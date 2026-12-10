@@ -7,13 +7,13 @@ import { SessionStatus } from "@/session/status"
 
 export const TaskActivityState = z.enum(["running", "inactive"])
 
-export const TaskActivitySummary = z.object({
+const TaskActivitySummary = z.object({
   total: z.number().int().nonnegative(),
   running: z.number().int().nonnegative(),
   inactive: z.number().int().nonnegative(),
 })
 
-export const TaskStatusGoalDetail = z.object({
+const TaskStatusGoalDetail = z.object({
   goalID: z.string(),
   deliverySliceID: TaskBoard.shape.goals.element.shape.deliverySliceID,
   deliverySliceRevisionID: TaskBoard.shape.goals.element.shape.deliverySliceRevisionID,
@@ -50,7 +50,7 @@ export const TaskStatusDetail = z.object({
   }),
 })
 
-export const MissionTaskCounts = z.object({
+const MissionTaskCounts = z.object({
   total: z.number().int().nonnegative(),
   running: z.number().int().nonnegative(),
   inactive: z.number().int().nonnegative(),

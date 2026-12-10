@@ -658,7 +658,7 @@ export function projectAutomationFrontierInTransaction(
   }
 }
 
-export const AUTOMATION_FRONTIER_PAGE_SIZE = 64
+const AUTOMATION_FRONTIER_PAGE_SIZE = 64
 
 type AutomationFrontierFireFact = typeof AutomationFireTable.$inferSelect & {
   definition_id: string
@@ -702,7 +702,7 @@ export type AutomationLeaseFrontier = {
   expires_at: number
 }
 
-export type AutomationFrontierQueryStage = "due" | "definitions" | "fires" | "runs" | "attempts" | "leases"
+type AutomationFrontierQueryStage = "due" | "definitions" | "fires" | "runs" | "attempts" | "leases"
 
 type AutomationFrontierQueryObserver = (stage: AutomationFrontierQueryStage) => void
 
@@ -910,7 +910,7 @@ function automationFrontierAttemptFactsInTransaction(
 
 /** One indexed latest-lease lookup per requested definition, returned by one
  * set statement. Historical renewals never enter the scheduler frontier. */
-export function currentAutomationLeaseFrontiersInTransaction(
+function currentAutomationLeaseFrontiersInTransaction(
   db: Database.TxOrDb,
   definitionIDs: readonly string[],
   observe?: AutomationFrontierQueryObserver,

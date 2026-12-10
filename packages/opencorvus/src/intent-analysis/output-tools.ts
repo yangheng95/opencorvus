@@ -26,7 +26,7 @@ import type {
 import { FactCheckItemListSchema } from "@/fact-check/schema"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 
-export const INTENT_CLASSES = [
+const INTENT_CLASSES = [
   "question",
   "bug_fix",
   "feature",
@@ -36,7 +36,7 @@ export const INTENT_CLASSES = [
   "unclear",
 ] as const satisfies readonly IntentClass[]
 
-export const COMPLEXITY_BANDS = [
+const COMPLEXITY_BANDS = [
   "trivial",
   "small",
   "medium",
@@ -105,7 +105,7 @@ export const IntentJudgmentSchema = z.object({
     "Every factual claim (API behaviour, library version, file path you did not read this session) you have NOT verified via tool calls. Empty when only intent inference or in-session-verified statements.",
   ),
 }).strict()
-export type IntentJudgment = z.infer<typeof IntentJudgmentSchema>
+type IntentJudgment = z.infer<typeof IntentJudgmentSchema>
 
 // ---------------------------------------------------------------------------
 // Collector

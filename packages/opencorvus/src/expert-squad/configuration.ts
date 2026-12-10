@@ -14,7 +14,7 @@ const StoredConfigurationSchema = z.record(
   z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), ConfigurationValueSchema),
 )
 
-export const ExpertSquadConfigurationIdentitySchema = z
+const ExpertSquadConfigurationIdentitySchema = z
   .object({
     installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
     projectID: z.string().min(1).nullable(),
@@ -30,7 +30,7 @@ export const ExpertSquadConfigurationIdentitySchema = z
       context.addIssue({ code: "custom", path: ["projectID"], message: "global configuration cannot use projectID" })
     }
   })
-export type ExpertSquadConfigurationIdentity = z.output<typeof ExpertSquadConfigurationIdentitySchema>
+type ExpertSquadConfigurationIdentity = z.output<typeof ExpertSquadConfigurationIdentitySchema>
 
 export const ExpertSquadConfigurationUpdateSchema = z
   .object({
@@ -40,7 +40,7 @@ export const ExpertSquadConfigurationUpdateSchema = z
   })
   .strict()
 
-export const ExpertSquadConfigurationFieldStateSchema = z
+const ExpertSquadConfigurationFieldStateSchema = z
   .object({
     key: z.string(),
     label: z.string(),

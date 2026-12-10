@@ -32,7 +32,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { TaskArtifactRefSchema, type TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 
-export const BROWSER_PREVIEW_TARGET_KIND = "browser_preview_target" as const
+const BROWSER_PREVIEW_TARGET_KIND = "browser_preview_target" as const
 export const BROWSER_PREVIEW_EVIDENCE_KIND = "browser_preview_evidence" as const
 export { BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE }
 const BrowserPreviewEvidenceOperationKind = z.enum([
@@ -710,7 +710,7 @@ function findBrowserPreviewEvidenceRowByID(input: {
   )
 }
 
-export async function findReadableBrowserPreviewEvidenceByID(input: {
+async function findReadableBrowserPreviewEvidenceByID(input: {
   projectRoot: string
   taskID: string
   evidenceID: string
@@ -1070,7 +1070,7 @@ function stripBrowserPreviewCaptureTransport(input: unknown): unknown {
   return output
 }
 
-export function toRuntimeRelativePath(projectRoot: string, input: string): string {
+function toRuntimeRelativePath(projectRoot: string, input: string): string {
   const normalized = input.replaceAll("\\", "/")
   if (
     normalized === ProjectRuntimePaths.relativeRuntimeRoot() ||

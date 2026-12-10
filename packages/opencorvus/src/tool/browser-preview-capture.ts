@@ -13,7 +13,7 @@ import { BrowserPreviewCaptureToolID } from "./browser-preview-tool-ids"
 import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
 
-export const BrowserPreviewCaptureToolParameters = BrowserPreviewCaptureRequest
+const BrowserPreviewCaptureToolParameters = BrowserPreviewCaptureRequest
 
 export async function materializeBrowserPreviewCaptureResult(input: {
   taskID: string
@@ -97,10 +97,10 @@ export async function materializeBrowserPreviewCaptureResult(input: {
   }
 }
 
-export const BrowserPreviewCaptureToolDescription =
+const BrowserPreviewCaptureToolDescription =
   "Capture the selected viewports from one persisted task Browser Preview target through the canonical Playwright-backed producer. Returns exact Engine Artifact locators and the same persisted PNG bytes as multimodal attachments for direct inspection."
 
-export const BrowserPreviewCaptureToolStaticDefinition = {
+const BrowserPreviewCaptureToolStaticDefinition = {
   description: BrowserPreviewCaptureToolDescription,
   parameters: BrowserPreviewCaptureToolParameters,
 } as const
