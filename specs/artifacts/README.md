@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [单行JSON工具预览、历史裁剪与原件续读复核](2026-12-11-tool-result-json-recovery-review.zip)
+
 - [Markdown表头原文、双语言重载与原生横向阅读复核](2026-12-11-markdown-header-identity-review.zip)
 
 - [工具完整原件只读入口、双语言重载及真实续读核对](2026-12-11-tool-original-navigation-review.zip)

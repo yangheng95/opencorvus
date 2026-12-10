@@ -112,3 +112,28 @@ test("reports an explicit cancellation after the real worker settles", async () 
     } finally { clearTimeout(timer) }
   })
 })
+
+test("the declared script call budget completes 100 real reads with their source text", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "rpc-budget.txt"), "RPC_BOUNDARY_READY", "utf8")
+    expect(tool.description).toContain("at most 100 total host-tool calls across all concurrent branches")
+    const result = await tool.execute({
+      code: 'let reads=0,last="";for(let i=0;i<100;i++){const page=await tools.read({filePath:"rpc-budget.txt",limit:1});last=page.output;reads++;}return {reads,last};',
+      timeout_ms: 120000,
+    }, ctx)
+    expect(result.metadata).toMatchObject({ rpcCalls: 100, hasResult: true, truncated: false })
+    const returned = JSON.parse(result.output.slice("Result:\n".length))
+    expect(returned.reads).toBe(100)
+    expect(returned.last).toContain("1: RPC_BOUNDARY_READY")
+  })
+})
+
+test("a script exceeding its declared call budget returns the exact execution error", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "rpc-budget.txt"), "RPC_BOUNDARY_READY", "utf8")
+    await expect(tool.execute({
+      code: 'for(let i=0;i<101;i++)await tools.read({filePath:"rpc-budget.txt",limit:1});return "completed";',
+      timeout_ms: 120000,
+    }, ctx)).rejects.toThrow("PTC run_script failed: Error: PTC exceeded max tool RPC calls (100)")
+  })
+})

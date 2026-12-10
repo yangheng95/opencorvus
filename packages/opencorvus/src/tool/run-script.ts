@@ -152,7 +152,7 @@ async function invokeBridgedTool(
 
 export const RunScriptTool = Tool.define("run_script", {
   description:
-    "Programmatic Tool Calling (PTC) runner: execute an async JS/TS script in an isolated child process that orchestrates batch calls to host read-only tools (`tools.read`, `tools.glob`, `tools.search_code`, `tools.list`, `tools.code_intel`), filtering and aggregating results before returning one compact summary.",
+    `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script in an isolated child process that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)

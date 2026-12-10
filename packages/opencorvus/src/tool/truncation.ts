@@ -15,6 +15,7 @@ import type { ToolExecutionSurface } from "./execution-surface"
 import { Database, sql } from "@/storage/db"
 import { ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
 import { PermissionExecutionResultTable } from "@/permission/permission.sql"
+import { decodeUtf8Prefix } from "@/util/utf8"
 
 export namespace Truncate {
   export const MAX_LINES = 2000
@@ -208,12 +209,31 @@ export namespace Truncate {
     let i = 0
     let bytes = 0
     let hitBytes = false
+    const addPartialLine = (line: string) => {
+      const separatorBytes = out.length > 0 ? 1 : 0
+      const budget = Math.max(0, Math.floor(maxBytes - bytes - separatorBytes))
+      if (budget === 0) return
+      const encoded = Buffer.from(line, "utf8")
+      let fragment: string
+      if (direction === "head") {
+        fragment = decodeUtf8Prefix(encoded, budget)
+      } else {
+        let start = Math.max(0, encoded.length - budget)
+        while (start < encoded.length && (encoded[start]! & 0xc0) === 0x80) start++
+        fragment = encoded.subarray(start).toString("utf8")
+      }
+      if (fragment.length === 0) return
+      bytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
+      if (direction === "head") out.push(fragment)
+      else out.unshift(fragment)
+    }
 
     if (direction === "head") {
       for (i = 0; i < lines.length && i < maxLines; i++) {
         const size = Buffer.byteLength(lines[i], "utf-8") + (i > 0 ? 1 : 0)
         if (bytes + size > maxBytes) {
           hitBytes = true
+          addPartialLine(lines[i])
           break
         }
         out.push(lines[i])
@@ -224,6 +244,7 @@ export namespace Truncate {
         const size = Buffer.byteLength(lines[i], "utf-8") + (out.length > 0 ? 1 : 0)
         if (bytes + size > maxBytes) {
           hitBytes = true
+          addPartialLine(lines[i])
           break
         }
         out.unshift(lines[i])
