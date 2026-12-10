@@ -62,7 +62,7 @@ export function createToolExecutionDeadline(input: {
   return value
 }
 
-export type ToolExecutionDeadlineObserver = (deadline: ToolExecutionDeadline) => Promise<AsyncDisposable>
+type ToolExecutionDeadlineObserver = (deadline: ToolExecutionDeadline) => Promise<AsyncDisposable>
 
 /** Direct non-Session callers still use the same armed deadline without a parent observer. */
 export async function observeToolExecutionDeadline(

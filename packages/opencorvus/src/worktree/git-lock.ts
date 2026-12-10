@@ -13,7 +13,7 @@ const UPDATE_MILLISECONDS = 1_000
 const WAIT_MILLISECONDS = 120_000
 const RETRY_MILLISECONDS = 200
 
-export type ProjectGitLockOwner = {
+type ProjectGitLockOwner = {
   token: string
   pid: number
   hostname: string

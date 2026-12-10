@@ -95,7 +95,7 @@ const AUTH_READ_ERROR_SCHEMA = z
   .strict()
   .meta({ ref: "AuthReadError" })
 
-export const ERRORS = {
+const ERRORS = {
   400: {
     description: "Bad request",
     content: {

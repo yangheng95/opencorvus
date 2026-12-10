@@ -152,7 +152,7 @@ function boundedRequestFieldText(value: unknown): string {
  * stored-vs-incoming per field follows the same rule model-facing validation
  * errors already follow.
  */
-export function toolRequestDivergence(
+function toolRequestDivergence(
   stored: ToolRequestPartData,
   incoming: ToolRequestPartData,
 ): Array<{ field: "callID" | "tool" | "input" | "metadata"; stored: string; incoming: string }> {

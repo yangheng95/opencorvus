@@ -5,7 +5,7 @@ const log = Log.create({ service: "runtime.memory" })
 const DEFAULT_INTERVAL_MS = 60_000
 const DISABLED_VALUES = new Set(["0", "false", "no", "off"])
 
-export type RuntimeMemorySnapshot = {
+type RuntimeMemorySnapshot = {
   pid: number
   uptimeMs: number
   process: {

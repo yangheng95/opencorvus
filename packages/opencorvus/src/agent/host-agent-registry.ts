@@ -5,7 +5,7 @@ import { materializeNativeAgentDefinitions } from "@/agent/native-agent-material
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
 
-export type HostAgentID = Extract<AgentRoleID, "orchestrator">
+type HostAgentID = Extract<AgentRoleID, "orchestrator">
 
 const ORCHESTRATOR_RUNTIME_PROMPT = [
   "You are the OpenCorvus Orchestrator.",

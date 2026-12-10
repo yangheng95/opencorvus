@@ -10,7 +10,7 @@ export type RuntimeToolOwnerKind = "projected" | "stage"
 const RuntimeToolFactoryInput = z.json()
 type RuntimeToolFactoryInput = z.infer<typeof RuntimeToolFactoryInput>
 
-export interface RuntimeToolLeafBinding {
+interface RuntimeToolLeafBinding {
   readonly tool_id: string
   readonly kind: RuntimeToolOwnerKind
   readonly binding_digest: string

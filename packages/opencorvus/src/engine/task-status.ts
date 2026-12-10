@@ -25,7 +25,7 @@ export function isTaskCancelled(task: TaskStatusFields): boolean {
   return task.lifecycle_status === "cancelled"
 }
 
-export function isTaskInterrupted(task: TaskStatusFields): boolean {
+function isTaskInterrupted(task: TaskStatusFields): boolean {
   return task.terminal_reason === "interrupted"
 }
 

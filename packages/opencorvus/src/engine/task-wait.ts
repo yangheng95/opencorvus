@@ -170,7 +170,7 @@ export function createTaskWait(input: {
   })
 }
 
-export function projectTaskWaitInTransaction(
+function projectTaskWaitInTransaction(
   db: Database.TxOrDb,
   row: typeof EngineTaskWaitRegistrationTable.$inferSelect,
   now = Date.now(),

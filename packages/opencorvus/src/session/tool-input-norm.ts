@@ -11,7 +11,7 @@
  * payload cannot be coerced — no silent fallbacks.
  */
 
-export type NormalizedInput = Record<string, unknown>
+type NormalizedInput = Record<string, unknown>
 
 export type NormalizeResult = { ok: true; value: NormalizedInput } | { ok: false; reason: string; raw: unknown }
 

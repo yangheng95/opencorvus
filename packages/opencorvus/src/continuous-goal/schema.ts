@@ -7,7 +7,7 @@ export const ContinuousGoalOwner = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("mission"), id: z.string().min(1) }).strict(),
 ])
 export type ContinuousGoalOwner = z.infer<typeof ContinuousGoalOwner>
-export const ContinuousGoalLimits = z
+const ContinuousGoalLimits = z
   .object({
     tokenBudget: z.number().int().positive().optional(),
     turnBudget: z.number().int().positive().optional(),

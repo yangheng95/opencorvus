@@ -93,7 +93,7 @@ export function setEngineTaskMetadata(
     .run()
 }
 
-export function mergeEngineTaskMetadata(
+function mergeEngineTaskMetadata(
   db: Database.TxOrDb,
   input: { taskID: string; metadata: EngineMetadata; timeUpdated?: number },
 ): EngineMetadata {

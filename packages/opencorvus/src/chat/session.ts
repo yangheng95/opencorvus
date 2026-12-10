@@ -32,7 +32,7 @@ export {
 
 /** Canonical runtime source shared by right-sidebar Chat and Work conversations. */
 export const RIGHT_SIDEBAR_CONVERSATION_SOURCE = "right-sidebar-conversation"
-export const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
+const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
   "delegate_agent",
   ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
   "question",

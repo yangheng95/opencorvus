@@ -39,7 +39,7 @@ export interface EngineArtifactUpdateInput {
   timeUpdated?: number
 }
 
-export interface EngineArtifactWhereUpdateInput {
+interface EngineArtifactWhereUpdateInput {
   where: SQL
   /** Required when payload changes so same-row catalog metadata is updated in
    *  the same statement. The WHERE clause must constrain the same kind. */

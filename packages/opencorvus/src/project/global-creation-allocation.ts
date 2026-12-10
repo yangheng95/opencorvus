@@ -26,7 +26,7 @@ import {
   assertGlobalTaskAcceptedResolution,
 } from "@/engine/global-creation-target"
 
-export type GlobalCreationKind = (typeof GLOBAL_CREATION_KINDS)[number]
+type GlobalCreationKind = (typeof GLOBAL_CREATION_KINDS)[number]
 const GlobalCreationKindSchema = z.enum(GLOBAL_CREATION_KINDS)
 
 export const GlobalCreationAllocationConflictError = NamedError.create(

@@ -27,7 +27,7 @@ const log = Log.create({ service: "server.lifecycle" })
 /** The HTTP response must release the listener before the handler runs. */
 const LISTENER_RELEASE_DELAY_MS = 25
 
-export type ServerLifecycleKind = "shutdown" | "restart"
+type ServerLifecycleKind = "shutdown" | "restart"
 
 export const ServerLifecycleOccurrenceResponse = z
   .object({

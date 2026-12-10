@@ -28,7 +28,7 @@ export const ComputerActions = z.array(ComputerAction).min(1)
 const failure = z
   .object({ code: ComputerErrorCode, message: z.string(), details: z.record(z.string(), z.unknown()) })
   .strict()
-export const BackendObservation = z
+const BackendObservation = z
   .object({ computerId: z.string(), displayId: z.string(), pngBase64: z.string() })
   .strict()
 export const ComputerActionResult = z

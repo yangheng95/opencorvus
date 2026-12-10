@@ -2,7 +2,7 @@ import z from "zod"
 
 export const TOOL_RESULT_CONTROL_METADATA_KEY = "opencorvusToolResultControl"
 
-export const ToolResultControlSchema = z.discriminatedUnion("kind", [
+const ToolResultControlSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("immediate_park") }).strict(),
   z
     .object({

@@ -10,7 +10,7 @@ const log = Log.create({ service: "session.provider-activity" })
 /** Stamped on the outcome recovery writes for a call whose owner is gone. It
  * is the one receipt no owning process authored, so it is also the one a late
  * real receipt may legitimately contradict. */
-export const PROVIDER_ACTIVITY_INTERRUPTION_ERROR_NAME = "ProcessExecutionInterruptedError"
+const PROVIDER_ACTIVITY_INTERRUPTION_ERROR_NAME = "ProcessExecutionInterruptedError"
 
 export function recordProviderActivityEvent(assistantMessageID: string, event: LLMActivityEvent): void {
   if (event.type !== "started" && event.type !== "terminal") return

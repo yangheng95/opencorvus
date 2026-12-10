@@ -20,7 +20,7 @@ export {
   TaskPackageRevisionBindingPayloadSchema,
   type TaskPackageRevisionBindingPayload,
 } from "./task-creation-facts"
-export const TASK_PACKAGE_REVISION_BINDING_LABEL = "Task package revision binding" as const
+const TASK_PACKAGE_REVISION_BINDING_LABEL = "Task package revision binding" as const
 
 export const TaskPackageRevisionBindingError = NamedError.create(
   "TaskPackageRevisionBindingError",

@@ -10,7 +10,7 @@ import { runOutsideInstanceContext } from "@/project/instance"
 import { runWithIndependentProjectIdentity } from "@/project/independent-project-owner"
 import { Database } from "@/storage/db"
 
-export type StreamSSEBind = <Args extends unknown[], Result>(
+type StreamSSEBind = <Args extends unknown[], Result>(
   callback: (...args: Args) => Result,
 ) => (...args: Args) => Result
 

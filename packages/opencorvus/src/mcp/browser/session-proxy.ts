@@ -14,7 +14,7 @@ export function encodeBrowserMcpEnvironmentProxy(proxy: BrowserRuntime.BrowserPr
   return JSON.stringify(proxy)
 }
 
-export function resolveBrowserMcpEnvironmentProxy(
+function resolveBrowserMcpEnvironmentProxy(
   env: NodeJS.ProcessEnv = process.env,
 ): BrowserRuntime.BrowserProxyConfig | undefined {
   const raw = env[BROWSER_MCP_WEB_RESEARCH_PROXY_ENV]?.trim()

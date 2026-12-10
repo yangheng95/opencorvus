@@ -1,6 +1,6 @@
 import { Log } from "@/util/log"
 
-export type ProjectOpenStageContext = {
+type ProjectOpenStageContext = {
   directory: string
   worktree?: string
   projectID?: string

@@ -53,7 +53,7 @@ type RuntimeState = {
   server?: ReturnType<typeof Bun.serve>
 }
 
-export type ComputerHostAdapterConfig = {
+type ComputerHostAdapterConfig = {
   endpoint: string
   authorization: string
   runtimeScope: string

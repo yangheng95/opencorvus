@@ -44,7 +44,7 @@ import {
   type DispatchLineageRow,
 } from "./dispatch-lineage-facts"
 
-export class TaskDispatchAdmissionClosedError extends Error {
+class TaskDispatchAdmissionClosedError extends Error {
   override readonly name = "TaskDispatchAdmissionClosedError"
   readonly code = "TASK_DISPATCH_ADMISSION_CLOSED"
 

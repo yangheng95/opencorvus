@@ -3,7 +3,7 @@ import type { Skill } from "./skill"
 export type SkillSurfaceFamily = "production" | "mission"
 export type SkillSurfaceToolID = "skill" | "mission_skill"
 
-export type ResolvedSkillSurfaceRow = {
+type ResolvedSkillSurfaceRow = {
   name: string
   description: string
   location: string

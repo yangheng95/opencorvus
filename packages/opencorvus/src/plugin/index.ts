@@ -44,7 +44,7 @@ export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
 type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
 type ChatMessageInput = Parameters<Required<Hooks>["chat.params"]>[0]
 
-export type PhysicalProviderRequest = Omit<ChatMessageInput, "message"> & {
+type PhysicalProviderRequest = Omit<ChatMessageInput, "message"> & {
   requestID: string
   message?: ChatMessageInput["message"]
 }

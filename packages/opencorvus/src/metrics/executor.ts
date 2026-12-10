@@ -435,7 +435,7 @@ export interface JudgeRequest {
   }>
 }
 
-export type JudgeStreamEvent = { type: "rationale_delta"; text: string } | { type: "result"; score: number }
+type JudgeStreamEvent = { type: "rationale_delta"; text: string } | { type: "result"; score: number }
 
 export type JudgeRunner = (request: JudgeRequest) => AsyncIterable<JudgeStreamEvent>
 

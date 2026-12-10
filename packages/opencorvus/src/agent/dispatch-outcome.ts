@@ -39,7 +39,7 @@ const CoordinationRequestEvidenceLocatorSchema = z
   })
   .strict()
 
-export const DispatchFailureIssueSchema = z
+const DispatchFailureIssueSchema = z
   .object({
     code: IdentifierSchema.optional(),
     path: z.array(z.union([z.string(), z.number().int()])),

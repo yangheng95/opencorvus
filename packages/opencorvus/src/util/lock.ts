@@ -1,4 +1,5 @@
 const DEFAULT_KEYED_LOCK_TIMEOUT_MS = 30_000
+const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 /**
  * Run an async function under a keyed mutex (one concurrent execution per key).
@@ -11,6 +12,9 @@ export async function withKeyedLock<T>(
   timeoutMs = DEFAULT_KEYED_LOCK_TIMEOUT_MS,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+    throw new RangeError("withKeyedLock timeoutMs must be a finite non-negative number")
+  }
   signal?.throwIfAborted()
   const deadline = Date.now() + timeoutMs
   while (locks.has(key)) {
@@ -23,7 +27,7 @@ export async function withKeyedLock<T>(
       const wait = Promise.race([
         locks.get(key)!.catch(() => undefined),
         new Promise<void>((resolve) => {
-          timeout = setTimeout(resolve, remaining)
+          timeout = setTimeout(resolve, Math.min(remaining, MAX_TIMER_DELAY_MS))
           timeout.unref?.()
         }),
       ])
@@ -77,10 +81,11 @@ export namespace Lock {
 
   function process(key: string) {
     const lock = locks.get(key)
-    if (!lock || lock.writer || lock.readers > 0) return
+    if (!lock || lock.writer) return
 
-    // Prioritize writers to prevent starvation
+    // Prioritize writers to prevent starvation once all active readers drain
     if (lock.waitingWriters.length > 0) {
+      if (lock.readers > 0) return
       const nextWriter = lock.waitingWriters.shift()!
       try {
         nextWriter.acquire()
@@ -92,8 +97,9 @@ export namespace Lock {
       return
     }
 
-    // Wake up all waiting readers
-    while (lock.waitingReaders.length > 0) {
+    // Wake waiting readers whenever no writer is active or queued (including
+    // after a queued writer cancels while existing readers still hold the lock).
+    while (lock.waitingReaders.length > 0 && !lock.writer && lock.waitingWriters.length === 0) {
       const nextReader = lock.waitingReaders.shift()!
       try {
         nextReader()

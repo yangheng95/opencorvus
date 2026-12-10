@@ -9,7 +9,7 @@ import {
 
 export { ExpertSquadPackageRevisionBindingSchema }
 
-export const SelectedWorkflowNodeBindingSchema = z
+const SelectedWorkflowNodeBindingSchema = z
   .object({
     node_id: z.string().min(1),
     agent_id: z.string().min(1),

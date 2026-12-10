@@ -29,12 +29,8 @@ export class NetworkProxyTransportOwner {
   async dispose(): Promise<void> {
     for (const { dispatcher } of this.agents.values()) this.retiring.add(dispatcher)
     this.agents.clear()
-    await Promise.allSettled(this.retirementAttempts.values())
-    const retrying = [...this.retiring].map(async (dispatcher) => {
-      await dispatcher.close()
-      this.retiring.delete(dispatcher)
-    })
-    const results = await Promise.allSettled(retrying)
+    const targets = [...this.retiring]
+    const results = await Promise.allSettled(targets.map((dispatcher) => this.retireAttempt(dispatcher)))
     const failures = results
       .filter((result): result is PromiseRejectedResult => result.status === "rejected")
       .map((result) => result.reason)
@@ -53,15 +49,24 @@ export class NetworkProxyTransportOwner {
   }
 
   private startRetirement(dispatcher: ProxyAgent): void {
-    if (this.retirementAttempts.has(dispatcher)) return
-    const attempt = dispatcher.close()
+    void this.retireAttempt(dispatcher).catch(() => undefined)
+  }
+
+  private retireAttempt(dispatcher: ProxyAgent): Promise<void> {
+    const existing = this.retirementAttempts.get(dispatcher)
+    if (existing) return existing
+    const attempt = Promise.resolve()
+      .then(() => dispatcher.close())
+      .then(() => {
+        this.retiring.delete(dispatcher)
+      })
+      .finally(() => {
+        if (this.retirementAttempts.get(dispatcher) === attempt) {
+          this.retirementAttempts.delete(dispatcher)
+        }
+      })
     this.retirementAttempts.set(dispatcher, attempt)
-    void attempt
-      .then(
-        () => this.retiring.delete(dispatcher),
-        () => undefined,
-      )
-      .finally(() => this.retirementAttempts.delete(dispatcher))
+    return attempt
   }
 }
 

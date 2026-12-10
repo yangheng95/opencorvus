@@ -8,7 +8,7 @@ import { materializeNativeAgentDefinitions } from "@/agent/native-agent-material
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
 
-export type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory">
+type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory">
 
 const definitions = {
   compaction: {
