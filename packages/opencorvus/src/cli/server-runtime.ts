@@ -34,7 +34,7 @@ function reportUnreconciledArtifacts(
   }
 }
 
-export function reportUnreconciledFailures(subject: string, failures: ReadonlyArray<unknown>) {
+function reportUnreconciledFailures(subject: string, failures: ReadonlyArray<unknown>) {
   for (const failure of failures) {
     log.error(`${subject} could not be reconciled`, {
       detail: failure instanceof Error ? failure.message : String(failure),

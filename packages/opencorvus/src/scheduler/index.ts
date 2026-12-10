@@ -1,7 +1,7 @@
 import { Log } from "../util/log"
 import { SchedulerTaskOwner } from "./task-owner"
 
-export class SchedulerDisposalInactivityError extends Error {
+class SchedulerDisposalInactivityError extends Error {
   override readonly name = "SchedulerDisposalInactivityError"
 
   constructor(

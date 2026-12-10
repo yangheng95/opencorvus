@@ -77,7 +77,7 @@ export function deriveBrowserPreviewUrlsFromDevServerCommand(command: string): s
   return urls
 }
 
-export function normalizeCommandToken(value: string) {
+function normalizeCommandToken(value: string) {
   const stripped = stripShellQuotes(value).split(/[\\/]/).pop() ?? ""
   return stripped.replace(/\.(?:cmd|exe|ps1)$/i, "").toLowerCase()
 }

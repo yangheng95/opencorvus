@@ -88,7 +88,7 @@ export function assertPublicSessionOperationAuthority(
   if (error) throw error
 }
 
-export function publicSessionOperationAuthorityError(
+function publicSessionOperationAuthorityError(
   session: Session.Info,
   operation: MissionPublicSessionOperation,
 ): InstanceType<typeof MissionSessionAuthorityError> | undefined {

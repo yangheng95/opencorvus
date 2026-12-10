@@ -61,8 +61,6 @@ const extractSourceTextFromHTML = compileHtmlToText({
   ],
 })
 
-export const WebFetchDescription = DESCRIPTION
-
 export const WebFetchParameters = z.object({
   url: z.string().describe("The URL to fetch content from"),
   format: z
@@ -73,7 +71,7 @@ export const WebFetchParameters = z.object({
 })
 
 export const WebFetchTool = Tool.define("webfetch", {
-  description: WebFetchDescription,
+  description: DESCRIPTION,
   parameters: WebFetchParameters,
   execute: executeWebFetch,
 })

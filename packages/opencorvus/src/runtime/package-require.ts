@@ -9,7 +9,7 @@ function isBunExecutable(execPath: string): boolean {
   return base === "bun" || base === "bun.exe"
 }
 
-export function runtimePackageRequireForExecPath(execPath: string): NodeJS.Require {
+function runtimePackageRequireForExecPath(execPath: string): NodeJS.Require {
   const packagedPackageJson = path.join(path.dirname(execPath), "package.json")
   if (existsSync(packagedPackageJson)) {
     return createRequire(packagedPackageJson)

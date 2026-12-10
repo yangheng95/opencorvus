@@ -120,7 +120,7 @@ export type DispatchAgentExecute = (
 ) => Promise<DispatchOutcomeResult>
 export type DispatchAdapterExecutors = Readonly<Record<AgentDispatchAdapterID, DispatchAgentExecute>>
 
-export type AcceptanceRepairSelection = Readonly<{
+type AcceptanceRepairSelection = Readonly<{
   gap_id: string
   ledger_revision_artifact_id: string
   execution_epoch: number

@@ -190,7 +190,7 @@ function sourceBodyFromPartData(data: unknown): string | undefined {
   return undefined
 }
 
-export const SchedulerMessageAuthorityError = NamedError.create(
+const SchedulerMessageAuthorityError = NamedError.create(
   "SchedulerMessageAuthorityError",
   z.object({ message: z.string().min(1) }),
 )

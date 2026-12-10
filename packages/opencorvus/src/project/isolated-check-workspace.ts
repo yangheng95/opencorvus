@@ -179,7 +179,7 @@ export type IsolatedWorkspaceRecoveryResult = {
   unreconciled: IsolatedWorkspaceArtifactUnknownError[]
 }
 
-export class IsolatedWorkspaceArtifactUnknownError extends Error {
+class IsolatedWorkspaceArtifactUnknownError extends Error {
   override readonly name = "IsolatedWorkspaceArtifactUnknownError"
   quarantineFailure: unknown
 

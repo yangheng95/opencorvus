@@ -10,5 +10,3 @@ export const ExpertSquadIDSchema = z
 
 export const ExpertSquadNamespaceSchema = ExpertSquadIDSchema
 export const BUILTIN_EXPERT_SQUAD_NAMESPACE = "builtin"
-
-export type ExpertSquadID = z.output<typeof ExpertSquadIDSchema>

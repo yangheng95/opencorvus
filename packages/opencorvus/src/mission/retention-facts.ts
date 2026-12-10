@@ -6,7 +6,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { Database, and, eq } from "@/storage/db"
 import { MissionExecutionCloseProvenance } from "./execution-closure-schema"
 
-export const MISSION_DELETE_RETENTION_EVENT_TYPE = "mission.retention.delete_requested"
+const MISSION_DELETE_RETENTION_EVENT_TYPE = "mission.retention.delete_requested"
 
 const MissionDeleteRetentionPayload = z
   .object({

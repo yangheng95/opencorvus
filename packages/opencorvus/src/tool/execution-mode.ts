@@ -1,7 +1,7 @@
 import { InvalidToolResultControlError, toolResultControl } from "@/session/tool-result-control"
 
 export type ToolExecutionMode = "ordinary" | "turn_control_exclusive"
-export type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
+type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
 export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver
 
 const modeByTool = new WeakMap<object, ToolExecutionModeDeclaration>()

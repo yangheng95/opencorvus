@@ -57,7 +57,7 @@ export function gitProcessArgs(args: string[], executable = "git"): string[] {
 export function resolveGitTimeoutMs(opts: Pick<GitOptions, "timeoutMs" | "timeoutProfile">): number {
   if (opts.timeoutMs !== undefined) return opts.timeoutMs
   if (opts.timeoutProfile) return GitTimeout[opts.timeoutProfile]
-  return 90_000
+  return GitTimeout.default
 }
 
 /**
@@ -73,18 +73,12 @@ export function resolveGitTimeoutMs(opts: Pick<GitOptions, "timeoutMs" | "timeou
  */
 type GitProcessRunner = (command: string[], options: Process.RunOptions) => Promise<Process.Result>
 
-async function executeGit(
-  run: GitProcessRunner,
-  args: string[],
-  opts: GitOptions,
-  command = gitProcessArgs(args),
-  exactEnv?: NodeJS.ProcessEnv,
-): Promise<GitResult> {
+async function executeGit(run: GitProcessRunner, args: string[], opts: GitOptions): Promise<GitResult> {
   const timeoutMs = resolveGitTimeoutMs(opts)
   const timeoutMessage = `git ${args.join(" ")} timed out after ${timeoutMs}ms (cwd=${opts.cwd})`
-  const result = await run(command, {
+  const result = await run(gitProcessArgs(args), {
     cwd: opts.cwd,
-    ...(exactEnv ? { exactEnv } : { env: opts.env }),
+    env: opts.env,
     stdin: opts.input ? "pipe" : "ignore",
     input: opts.input,
     nothrow: true,

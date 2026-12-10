@@ -19,7 +19,6 @@ export const PromptProfileOverlaySchema = z
   .strict()
 
 export type PromptProfileConfig = z.output<typeof PromptProfileConfigSchema>
-export type PromptProfileOverlay = z.output<typeof PromptProfileOverlaySchema>
 
 type ConfigLike = {
   prompt_profile?: PromptProfileConfig

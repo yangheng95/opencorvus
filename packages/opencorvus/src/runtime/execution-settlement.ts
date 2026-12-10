@@ -77,7 +77,7 @@ export type RuntimeExecutionReservation = {
   settle(): void
 }
 
-export type RuntimeExecutionSettlementGate = Disposable & {
+type RuntimeExecutionSettlementGate = Disposable & {
   closeAdmission(kinds: readonly RuntimeExecutionKind[]): void
   requestCancellation(kinds: readonly RuntimeExecutionKind[], reason: unknown): void
   waitForIdle(kinds: readonly RuntimeExecutionKind[], inactivityTimeoutMilliseconds?: number): Promise<void>

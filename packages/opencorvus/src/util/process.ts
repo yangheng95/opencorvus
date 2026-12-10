@@ -131,6 +131,7 @@ export namespace Process {
   }
 
   function runRequest(cmd: string[], opts: RunOptions): ProcessRunRequest {
+    if (cmd.length === 0) throw new Error("Command is required")
     const command = normalizeExecutableArgv(cmd)
     return {
       command: { executable: command[0]!, args: command.slice(1) },

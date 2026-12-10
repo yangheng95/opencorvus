@@ -85,7 +85,7 @@ export async function waitForReleasedListener(hostname: string, port: number) {
   }
   throw new Error(`Restart parent did not release ${hostname}:${port} before ownership transfer`)
 }
-export class ServerRestartOwnershipUncertainError extends Error {
+class ServerRestartOwnershipUncertainError extends Error {
   override readonly name = "ServerRestartOwnershipUncertainError"
   constructor(readonly context: ProcessSupervisor.DetachedCommandContext, cause: unknown) {
     super(`Restart ownership is uncertain for ${context.requestID}; retaining physical evidence`, { cause })

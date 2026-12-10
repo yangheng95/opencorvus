@@ -131,7 +131,7 @@ export async function gitSourceLinkDiffs(
 }
 
 /** Preserve index status and conflicts; correct only link working-entry comparisons. */
-export function normalizeGitSourceLinkStatus(text: string, links: Map<string, GitSourceLinkDiff>) {
+function normalizeGitSourceLinkStatus(text: string, links: Map<string, GitSourceLinkDiff>) {
   const records = nulRecords(Buffer.from(text))
   const output: string[] = []
   for (let index = 0; index < records.length; index++) {

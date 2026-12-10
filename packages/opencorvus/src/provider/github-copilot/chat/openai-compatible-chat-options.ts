@@ -25,5 +25,3 @@ export const openaiCompatibleProviderOptions = z.object({
    */
   thinking_budget: z.number().optional(),
 })
-
-export type OpenAICompatibleProviderOptions = z.infer<typeof openaiCompatibleProviderOptions>

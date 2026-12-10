@@ -32,7 +32,7 @@ export const ProcessRecoveryPhysicalEvidence = z.discriminatedUnion("kind", [
     .strict(),
 ])
 
-export const ProcessRecoveryAffectedSubject = z.discriminatedUnion("kind", [
+const ProcessRecoveryAffectedSubject = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("affected_created_session"),

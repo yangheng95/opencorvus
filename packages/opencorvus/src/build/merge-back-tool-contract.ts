@@ -44,5 +44,3 @@ export const MergeBackToolOutputSchema = z.discriminatedUnion("status", [
     })
     .strict(),
 ])
-
-export type MergeBackToolOutput = z.infer<typeof MergeBackToolOutputSchema>

@@ -244,21 +244,27 @@ export namespace Log {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return []
       throw error
     })
-    const list = await Promise.all(
-      entries
-        .filter((entry) => entry.isFile() && FileName.safeParse(entry.name).success)
-        .map(async (entry) => {
-          const pathname = path.join(dir, entry.name)
-          const stat = await fs.stat(pathname)
-          return {
-            name: entry.name,
-            path: pathname,
-            size: stat.size,
-            modified: stat.mtime.toISOString(),
-            current: pathname === logpath,
-          } satisfies FileInfo
-        }),
-    )
+    const list = (
+      await Promise.all(
+        entries
+          .filter((entry) => entry.isFile() && FileName.safeParse(entry.name).success)
+          .map(async (entry) => {
+            const pathname = path.join(dir, entry.name)
+            const stat = await fs.stat(pathname).catch((error) => {
+              if (isMissingFile(error)) return undefined
+              throw error
+            })
+            if (!stat) return undefined
+            return {
+              name: entry.name,
+              path: pathname,
+              size: stat.size,
+              modified: stat.mtime.toISOString(),
+              current: pathname === logpath,
+            } satisfies FileInfo
+          }),
+      )
+    ).filter((entry): entry is FileInfo => entry !== undefined)
     return list.sort((left, right) => right.modified.localeCompare(left.modified))
   }
 
@@ -326,13 +332,14 @@ export namespace Log {
 
   async function readTailLines(pathname: string, lines: number): Promise<string[]> {
     const stat = await fs.stat(pathname)
-    if (stat.size === 0) return []
+    const limit = Number.isFinite(lines) ? Math.floor(lines) : 0
+    if (stat.size === 0 || limit <= 0) return []
     const chunks: Buffer[] = []
     let position = stat.size
     let newlineCount = 0
     const handle = await fs.open(pathname, "r")
     try {
-      while (position > 0 && newlineCount <= lines) {
+      while (position > 0 && newlineCount <= limit) {
         const length = Math.min(TAIL_READ_CHUNK_BYTES, position)
         position -= length
         const buffer = Buffer.allocUnsafe(length)
@@ -349,7 +356,7 @@ export namespace Log {
     }
     const split = Buffer.concat(chunks).toString("utf8").split("\n")
     if (position > 0) split.shift()
-    return split.filter((line) => line.length > 0).slice(-lines)
+    return split.filter((line) => line.length > 0).slice(-limit)
   }
 
   function createRootLogger(destination: pino.DestinationStream, selectedLevel: Level) {

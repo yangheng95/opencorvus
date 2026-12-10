@@ -47,7 +47,7 @@ export async function checkedSourceGit(
   return result
 }
 
-export async function* gitSourceInput(bytes: Uint8Array) {
+async function* gitSourceInput(bytes: Uint8Array) {
   yield bytes
 }
 

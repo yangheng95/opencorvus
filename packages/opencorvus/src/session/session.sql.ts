@@ -125,11 +125,6 @@ export type ToolOutcomePartData =
       time: { end: number }
     }
 
-export type ToolProgressPartData = {
-  title?: string
-  metadata?: Record<string, unknown>
-}
-
 export type ProviderActivityOutcomeData = {
   outcome: "done" | "failed" | "aborted"
   attempt_count?: number

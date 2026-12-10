@@ -22,7 +22,7 @@ const MISSION_RECOVERY_PAGE_SIZE = MISSION_RECOVERY_CONCURRENCY
 const MISSION_RECOVERY_DISCOVERY_PAGE_SIZE = 64
 const MISSION_LIVENESS_RECHECK_MS = 1_000
 
-export type StartedTaskProjectRecoveryFailure = {
+type StartedTaskProjectRecoveryFailure = {
   directory: string
   error: string
 }

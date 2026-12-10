@@ -71,13 +71,18 @@ const MIME_EXT: Record<string, string> = {
   "video/quicktime": "mov",
 }
 
+const SAFE_EXTENSION_RE = /^[a-z0-9][a-z0-9_-]{0,15}$/
+
+function mediaTypeOf(mime: string): string {
+  return (mime || "").split(";", 1)[0]!.trim().toLowerCase()
+}
+
 function extensionFor(mime: string, filename?: string): string {
   if (filename) {
     const raw = path.extname(filename).replace(/^\./, "").toLowerCase()
-    if (raw) return raw
+    if (SAFE_EXTENSION_RE.test(raw)) return raw
   }
-  const key = (mime || "").toLowerCase()
-  return MIME_EXT[key] ?? "bin"
+  return MIME_EXT[mediaTypeOf(mime)] ?? "bin"
 }
 
 // Reverse of MIME_EXT — built once at module load so writeFromPath can infer
@@ -440,11 +445,12 @@ export namespace AttachmentStore {
 
   /** Resolve a stored filename back to its absolute path for the given project. */
   export function resolveAbsolute(projectID: string, name: string): string | undefined {
+    if (!name || name === "." || name === ".." || /[/\\\0:]/.test(name)) return undefined
     const project = Project.get(projectID)
     if (!project) return undefined
-    const dir = storageDir(project.worktree)
-    const abs = path.normalize(path.join(dir, name))
-    if (!abs.startsWith(path.normalize(dir))) return undefined
+    const dir = path.resolve(storageDir(project.worktree))
+    const abs = path.resolve(dir, name)
+    if (path.dirname(abs) !== dir) return undefined
     return abs
   }
 
@@ -634,8 +640,8 @@ export namespace AttachmentStore {
    * silently strip mobile-camera uploads.
    */
   export function isMultimodalSupported(mime: string): boolean {
-    if (!mime) return false
-    const m = mime.toLowerCase()
+    const m = mediaTypeOf(mime)
+    if (!m) return false
     if (m === "application/pdf") return true
     return m.startsWith("image/") || m.startsWith("audio/") || m.startsWith("video/")
   }
@@ -756,7 +762,7 @@ export namespace AttachmentStore {
   }
 
   function mimeAcceptedByCapabilities(mime: string, caps: InputCapabilities): boolean {
-    const m = (mime || "").toLowerCase()
+    const m = mediaTypeOf(mime)
     if (m.startsWith("image/")) return caps.input.image
     if (m === "application/pdf") return caps.input.pdf
     if (m.startsWith("audio/")) return caps.input.audio
@@ -1019,8 +1025,18 @@ export namespace AttachmentStore {
     )
   }
 
-  // ASCII-printable + space; reject shell metacharacters and path separators.
+  // ASCII-printable + space; reject shell metacharacters, path separators, dot entries, and edge whitespace/trailing dot.
   const SAFE_FILENAME_RE = /^[A-Za-z0-9._\-一-鿿 ]+$/
+
+  function isSafeDisplayFilename(name: string): boolean {
+    return (
+      SAFE_FILENAME_RE.test(name) &&
+      name !== "." &&
+      name !== ".." &&
+      name.trim() === name &&
+      !name.endsWith(".")
+    )
+  }
 
   /**
    * Single source of truth for "what name should the LLM / user see for
@@ -1042,7 +1058,7 @@ export namespace AttachmentStore {
    * commit tried to fix only for the staging path.
    */
   export function displayFilename(input: { filename?: string; mime?: string; sha?: string; index?: number }): string {
-    if (input.filename && SAFE_FILENAME_RE.test(input.filename)) return input.filename
+    if (input.filename && isSafeDisplayFilename(input.filename)) return input.filename
     const ext = extensionFor(input.mime ?? "", input.filename)
     const shaPrefix = (input.sha ?? "").slice(0, 8) || "noref"
     const idx = typeof input.index === "number" ? input.index + 1 : 1

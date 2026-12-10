@@ -1767,5 +1767,3 @@ const openaiResponsesProviderOptionsSchema = z.object({
   textVerbosity: z.enum(["low", "medium", "high"]).nullish(),
   user: z.string().nullish(),
 })
-
-export type OpenAIResponsesProviderOptions = z.infer<typeof openaiResponsesProviderOptionsSchema>

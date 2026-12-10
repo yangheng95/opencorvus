@@ -39,7 +39,7 @@ const CleanupManifest = ProjectDeletionIdentity.extend({
 
 // A completed receipt is historical evidence, not authority to interpret old
 // numeric filesystem identities. Only its immutable envelope is projected.
-export type ProjectDeletionCleanupManifest = z.infer<typeof CleanupManifest>
+type ProjectDeletionCleanupManifest = z.infer<typeof CleanupManifest>
 export type ProjectDeletionCleanupPlan = {
   manifest: ProjectDeletionCleanupManifest
   manifestPath: string
