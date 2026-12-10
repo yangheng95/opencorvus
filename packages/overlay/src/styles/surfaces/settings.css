@@ -1960,8 +1960,11 @@ button.mission-skill-item:focus-visible {
 }
 
 .config-tab-panel[data-config-panel="skill"] .skill-market-group > .s-group-body {
-  padding-block: var(--ui-gap-lg);
-  box-shadow: var(--shadow-canvas);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] .extension-settings-body {

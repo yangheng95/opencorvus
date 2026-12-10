@@ -364,10 +364,10 @@ function ExecutionEventRun(props: PartCollectionProps) {
         </Show>
         <span class="msg-work-details__status">
           <Show when={pendingCount()}>
-            <span>{t("tool.group_receiving_input", { count: number(pendingCount()) })}</span>
+            <span data-status="pending">{t("tool.group_receiving_input", { count: number(pendingCount()) })}</span>
           </Show>
           <Show when={runningCount()}>
-            <span>{t("tool.group_running", { count: number(runningCount()) })}</span>
+            <span data-status="running">{t("tool.group_running", { count: number(runningCount()) })}</span>
           </Show>
           <Show when={errorCount()}>
             <span data-status="error">{t("tool.group_errors", { count: number(errorCount()) })}</span>
@@ -398,7 +398,12 @@ function ExecutionEventRun(props: PartCollectionProps) {
             {(part) => {
               const tool = createMemo(() => describeToolPart(part(), directory()))
               return (
-                <div class="msg-work-details__event" data-event-kind={workPartKind(part())} data-message-id={part().messageID || undefined}>
+                <div
+                  class="msg-work-details__event"
+                  data-event-kind={workPartKind(part())}
+                  data-status={tool()?.status}
+                  data-message-id={part().messageID || undefined}
+                >
                   <Show
                     when={tool()}
                     fallback={
@@ -427,6 +432,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                             <ExecutionToolIdentity tool={display()} commandCodeInStatus />
                             <span
                               class="msg-work-details__status"
+                              data-status={display().status}
                               data-command-exit={display().commandExitCode !== undefined && display().commandExitCode !== 0 ? "nonzero" : undefined}
                             >
                               <Show when={display().status === "completed" && display().commandExitCode === undefined} fallback={display().statusLabel}>

@@ -186,6 +186,7 @@ export function ConversationSearchDialog(props: {
     returnFocusTarget={props.returnFocusTarget}
     onOpenAutoFocus={(event) => { event.preventDefault(); input?.focus() }}>
     <ComboboxControl<ConversationSearchHit> class="cmdk-combobox" controlClass="cmdk-control" inputClass="cmdk-input"
+      leadingIcon="search"
       listboxClass="cmdk-list" optionClass="cmdk-item" optionLabelClass="cmdk-item-label"
       inputID="conversationSearchInput" listboxID="conversationSearchListbox" inputRef={(element) => { input = element }}
       options={hits()} optionValue="id" optionTextValue={hitLabel} optionLabel={hitLabel} value={null}

@@ -204,6 +204,7 @@ function SubagentConversationScroll(props: {
       ref={scrollElement}
       class="subagent-conversation-panel__scroll"
       data-ui="subagent-conversation-scroll"
+      style={{ "--card-stage": stageAccent(card()?.stage) }}
       onScroll={saveReadingPosition}
     >
       <Show

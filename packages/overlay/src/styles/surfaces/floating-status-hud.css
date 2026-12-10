@@ -217,6 +217,23 @@
   text-align: right;
 }
 
+.oc-stat-dialog__agents {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-xs);
+}
+
+.oc-stat-dialog__agents .oc-status-indicator__dot {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+}
+
+.oc-stat-dialog__agents[data-running="true"] {
+  color: var(--accent-fg);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .oc-stat-dialog__route {
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
@@ -247,34 +264,45 @@
 .oc-stat-dialog__scopes {
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-gap-xs);
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
 }
 
 .oc-stat-dialog__scope-btn {
   appearance: none;
   border: 0;
   background: transparent;
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
-  transition: color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease;
+  outline: none;
+  transition:
+    color var(--ui-duration-fast) ease,
+    background-color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease;
 }
 
 .oc-stat-dialog__scope-btn:hover {
   background: var(--hover-wash);
-  color: var(--text-soft);
+  color: var(--text-strong);
 }
 
 .oc-stat-dialog__scope-btn[data-active="true"] {
-  background: var(--surface-inset);
+  background: var(--surface-pill-active);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
-.oc-stat-dialog__scope-sep {
-  color: var(--border-strong);
+.oc-stat-dialog__scope-btn:focus-visible,
+.oc-stat-dialog__link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
 }
 
 .oc-stat-dialog__link {
@@ -285,11 +313,14 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   color: var(--accent-fg);
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--ui-duration-fast) ease;
+  outline: none;
+  transition:
+    background-color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease;
 }
 
 .oc-stat-dialog__link:hover {

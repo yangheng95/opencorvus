@@ -2,7 +2,7 @@ import * as Combobox from "@kobalte/core/combobox"
 import { createEffect, Show, splitProps, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
 import { topLayerPortalMount } from "../../utils/top-layer"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
 
@@ -46,6 +46,7 @@ export interface ComboboxControlProps<T extends object> {
   disabled?: boolean
   inputTitle?: string
   inputDataUI?: string
+  leadingIcon?: IconName
   onInputChange?: (value: string) => void
   preserveFocusedOptionOnInputChange?: (value: string) => boolean
   onInputKeyDown?: JSX.EventHandlerUnion<HTMLInputElement, KeyboardEvent>
@@ -263,8 +264,14 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
       <ComboboxContextBridge />
       <ComboboxFocus options={props.options} takeRetainedOption={takeRetainedOption} />
       <Combobox.Control class={controlClass()}>
-        <Show when={popup()}>
-          <Icon name="search" size="compact" />
+        <Show when={props.leadingIcon ?? (popup() ? "search" : undefined)}>
+          {(icon) => (
+            <Icon
+              name={icon()}
+              size={popup() ? "compact" : "medium"}
+              class="oc-combobox-leading-icon"
+            />
+          )}
         </Show>
         <Combobox.Input
           as={props.preserveListFocusOnTab ? PersistentComboboxInput : "input"}

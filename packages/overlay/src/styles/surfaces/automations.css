@@ -209,16 +209,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+.automations-list > .s-empty {
+  margin-top: var(--ui-gap-lg);
+  padding: var(--ui-gap-2xl) var(--ui-gap-xl);
+  border: var(--oc-border-width) dashed var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+}
+
 .automation-suggestions {
   display: grid;
-  gap: var(--ui-gap-sm);
-  margin-top: var(--ui-gap-lg);
-  padding-top: var(--ui-gap-lg);
+  gap: var(--ui-gap-lg);
+  margin-top: var(--ui-gap-xl);
+  padding-top: var(--ui-gap-xl);
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .automation-suggestions h2 {
-  margin: 0 0 var(--ui-gap-xs);
+  margin: 0;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
@@ -229,12 +237,12 @@
   --oc-button-border: var(--oc-border-width) solid var(--border);
 
   display: grid;
-  grid-template-columns: calc(30px * var(--ui-scale)) minmax(0, 1fr);
+  grid-template-columns: calc(34px * var(--ui-scale)) minmax(0, 1fr);
   align-items: center;
   width: 100%;
   height: auto;
-  gap: var(--ui-gap-md);
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  gap: var(--ui-gap-lg);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
   min-height: 0;
   border-radius: var(--oc-radius-medium);
   justify-content: stretch;
@@ -257,9 +265,14 @@
 }
 
 .automation-suggestion > .oc-icon {
+  box-sizing: content-box;
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
-  margin: 0 auto;
+  padding: var(--ui-gap-sm);
+  margin: 0;
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--divider-soft));
+  border-radius: var(--oc-radius-soft);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-inset));
   color: var(--accent-fg);
 }
 

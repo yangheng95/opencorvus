@@ -37,6 +37,7 @@ import {
 import { localeTag, t, tc } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
+import { StatusIndicator } from "./ui/StatusIndicator"
 
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
 /** Ring geometry matching `dsh` ContextMeter.tsx: 14px viewBox, r=5.5, 2px stroke. */
@@ -380,16 +381,28 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
               <div class="oc-stat-dialog__rule" aria-hidden="true" />
               <dl class="oc-stat-dialog__details">
                 <dt>{t("floating_hud.meta.agents")}</dt>
-                <dd>
-                  {liveRunning()
-                    ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
+                <dd class="oc-stat-dialog__agents" data-running={String(liveRunning())}>
+                  <Show when={liveRunning()}>
+                    <StatusIndicator
+                      status="running"
+                      label={tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
                         count: snapshot().activeAgentCount,
-                      })
-                    : snapshot().totalAgentCount > 0
-                      ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
-                          count: snapshot().totalAgentCount,
+                      })}
+                      appearance="dot"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  <span>
+                    {liveRunning()
+                      ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
+                          count: snapshot().activeAgentCount,
                         })
-                      : t("floating_hud.meta.idle")}
+                      : snapshot().totalAgentCount > 0
+                        ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
+                            count: snapshot().totalAgentCount,
+                          })
+                        : t("floating_hud.meta.idle")}
+                  </span>
                 </dd>
                 <Show when={sessionContext()?.latestStep}>
                   {(step) => (
@@ -538,7 +551,6 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     >
                       {t("floating_hud.scope.session")}
                     </button>
-                    <span class="oc-stat-dialog__scope-sep" aria-hidden="true">·</span>
                   </Show>
                   <button
                     type="button"

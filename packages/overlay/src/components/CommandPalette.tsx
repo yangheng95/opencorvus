@@ -572,6 +572,7 @@ export function CommandPalette(props: {
         class="cmdk-combobox"
         controlClass="cmdk-control"
         inputClass="cmdk-input"
+        leadingIcon="search"
         listboxClass="cmdk-list"
         optionClass="cmdk-item"
         optionPrefixClass="cmdk-item-group"
