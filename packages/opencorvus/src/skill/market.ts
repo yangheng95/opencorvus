@@ -10,6 +10,8 @@ export namespace SkillMarket {
   const MAX_FILES = 200
   const MAX_FILE_BYTES = 2 * 1024 * 1024
   const MAX_BUNDLE_BYTES = 10 * 1024 * 1024
+  const MAX_SEARCH_RESPONSE_BYTES = 2 * 1024 * 1024
+  const MAX_DOWNLOAD_RESPONSE_BYTES = 20 * 1024 * 1024
 
   export const UpstreamError = NamedError.create(
     "SkillMarketUpstreamError",
@@ -280,13 +282,53 @@ export namespace SkillMarket {
 
   function digest(files: readonly z.infer<typeof BundleFile>[]) {
     const hash = createHash("sha256")
-    for (const file of [...files].sort((left, right) => left.path.localeCompare(right.path))) {
+    for (const file of [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))) {
       hash.update(file.path)
       hash.update("\0")
       hash.update(file.content)
       hash.update("\0")
     }
     return hash.digest("hex")
+  }
+
+  async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
+    const rawLength = response.headers?.get("content-length")
+    if (rawLength !== null && rawLength !== undefined) {
+      const declaredLength = Number(rawLength)
+      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+        await response.body?.cancel().catch(() => undefined)
+        throw new RangeError(`Response exceeded ${maxBytes} bytes`)
+      }
+    }
+    if (!response.body) {
+      const text = await response.text()
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        throw new RangeError(`Response exceeded ${maxBytes} bytes`)
+      }
+      return text
+    }
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let totalBytes = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || value.byteLength === 0) continue
+        totalBytes += value.byteLength
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new RangeError(`Response exceeded ${maxBytes} bytes`)
+        }
+        chunks.push(value)
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => undefined)
+      throw error
+    } finally {
+      reader.releaseLock()
+    }
+    return Buffer.concat(chunks, totalBytes).toString("utf8")
   }
 
   async function requestJson(url: URL, operation: "search" | "download") {
@@ -307,6 +349,7 @@ export namespace SkillMarket {
       )
     }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined)
       throw new UpstreamError({
         operation,
         endpoint: publicEndpoint(url),
@@ -314,8 +357,25 @@ export namespace SkillMarket {
         status: response.status,
       })
     }
+    const maxBytes = operation === "search" ? MAX_SEARCH_RESPONSE_BYTES : MAX_DOWNLOAD_RESPONSE_BYTES
+    let text: string
     try {
-      return await response.json()
+      text = await readBoundedResponseText(response, maxBytes)
+    } catch (error) {
+      throw new UpstreamError(
+        {
+          operation,
+          endpoint: publicEndpoint(url),
+          message:
+            error instanceof RangeError
+              ? `Skill Market ${operation} response exceeded ${maxBytes} bytes.`
+              : `Skill Market ${operation} returned invalid JSON.`,
+        },
+        { cause: error },
+      )
+    }
+    try {
+      return JSON.parse(text)
     } catch (error) {
       throw new UpstreamError(
         {

@@ -6,6 +6,7 @@ import { decodeRawBase64Payload } from "@/session/text-mime"
 import { decodeMcpResourceBlob } from "./resource-content"
 import { Identifier } from "@/id/id"
 import type { Message } from "@/session/message"
+import { safeStringify } from "@/util/log-safety"
 import { MCP_TOOL_RESULT_METADATA_FIELD } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 
@@ -53,14 +54,14 @@ export async function materializeMcpToolResult(input: {
   const textParts: string[] = []
   const attachments: AttachmentStore.Reference[] = []
 
-  for (const contentItem of input.result.content) {
+  for (const contentItem of input.result.content ?? []) {
     if (contentItem.type === "text") {
       textParts.push(contentItem.text)
       continue
     }
     if (contentItem.type === "resource_link") {
       const { uri, name, title, description, mimeType, size } = contentItem
-      textParts.push(JSON.stringify({ type: "resource_link", uri, name, title, description, mimeType, size }))
+      textParts.push(safeStringify({ type: "resource_link", uri, name, title, description, mimeType, size }))
       continue
     }
     if (contentItem.type === "image" || contentItem.type === "audio") {
@@ -110,7 +111,7 @@ export async function materializeMcpToolResult(input: {
     input.serverName !== ComputerMCPBuiltin.ServerName &&
     input.serverName !== BrowserMCPBuiltin.ServerName
   ) {
-    textParts.push(JSON.stringify(input.result.structuredContent))
+    textParts.push(safeStringify(input.result.structuredContent))
   }
 
   const metadata =
@@ -127,7 +128,7 @@ export async function materializeMcpToolResult(input: {
       : undefined
 
   if (browser && input.sourceToolPartID) {
-    textParts.unshift(JSON.stringify({
+    textParts.unshift(safeStringify({
       browser_screenshot_source: { sourceToolPartID: input.sourceToolPartID, ...browser },
     }))
   }
@@ -215,7 +216,7 @@ function stringValue(input: unknown): string | undefined {
 }
 
 function diagnosticCount(input: Record<string, unknown> | undefined, key: string): number | undefined {
-  const value = input?.[key]
+  const value = input && Object.hasOwn(input, key) ? input[key] : undefined
   return Array.isArray(value) ? value.length : undefined
 }
 

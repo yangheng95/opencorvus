@@ -24,12 +24,14 @@ export namespace Format {
     })
   export type Status = z.infer<typeof Status>
 
+  const MAX_ENABLED_CACHE_ENTRIES = 128
+
   const state = createInstanceState(
     async () => {
-      const enabled: Record<string, Record<string, boolean>> = {}
+      const enabled = new Map<string, Map<string, boolean>>()
       const cfg = await Config.get()
 
-      const formatters: Record<string, Formatter.Info> = {}
+      const formatters = new Map<string, Formatter.Info>()
       if (cfg.formatter === false) {
         log.info("all formatters are disabled")
         return {
@@ -39,17 +41,17 @@ export namespace Format {
       }
 
       for (const item of objectValues(Formatter as Record<string, Formatter.Info>)) {
-        formatters[item.name] = item
+        formatters.set(item.name, item)
       }
       for (const [name, item] of entries(
         (cfg.formatter ?? {}) as Exclude<NonNullable<Config.Info["formatter"]>, false>,
       )) {
         if (item.disabled) {
-          delete formatters[name]
+          formatters.delete(name)
           continue
         }
         const result = mergeDeep(
-          formatters[name] ?? {
+          formatters.get(name) ?? {
             name,
             command: [],
             extensions: [],
@@ -62,7 +64,7 @@ export namespace Format {
 
         result.enabled = async () => true
         result.name = name
-        formatters[name] = result
+        formatters.set(name, result)
       }
 
       return {
@@ -78,26 +80,43 @@ export namespace Format {
     return authority.kind === "task" ? `task:${authority.taskID}:${authority.cwd}` : `host:${authority.cwd}`
   }
 
+  function setBoundedEnabled(statuses: Map<string, boolean>, key: string, value: boolean) {
+    if (statuses.has(key)) statuses.delete(key)
+    statuses.set(key, value)
+    while (statuses.size > MAX_ENABLED_CACHE_ENTRIES) {
+      const oldest = statuses.keys().next().value
+      if (oldest === undefined) break
+      statuses.delete(oldest)
+    }
+  }
+
   async function isEnabled(item: Formatter.Info, authority: FormatterProcessAuthority) {
     const s = await state()
-    const statuses = (s.enabled[item.name] ??= {})
+    let statuses = s.enabled.get(item.name)
+    if (!statuses) {
+      statuses = new Map<string, boolean>()
+      s.enabled.set(item.name, statuses)
+    }
     const key = authorityKey(authority)
-    let status = statuses[key]
+    let status = statuses.get(key)
     if (status === undefined) {
       status = await item.enabled(formatterTimeout(item.timeout), authority)
-      statuses[key] = status
+      setBoundedEnabled(statuses, key, status)
+    } else {
+      setBoundedEnabled(statuses, key, status)
     }
     return status
   }
 
   async function getFormatter(ext: string, authority: FormatterProcessAuthority) {
     const formatters = await state().then((x) => x.formatters)
+    const normalizedExt = ext.toLowerCase()
     const result: Formatter.Info[] = []
-    for (const item of objectValues(formatters)) {
-      log.info("checking", { name: item.name, ext })
-      if (!item.extensions.includes(ext)) continue
+    for (const item of formatters.values()) {
+      log.info("checking", { name: item.name, ext: normalizedExt })
+      if (!item.extensions.some((candidate) => candidate.toLowerCase() === normalizedExt)) continue
       if (!(await isEnabled(item, authority))) continue
-      log.info("enabled", { name: item.name, ext })
+      log.info("enabled", { name: item.name, ext: normalizedExt })
       result.push(item)
     }
     return result
@@ -107,7 +126,7 @@ export namespace Format {
     const s = await state()
     const authority = { kind: "host" as const, cwd: Instance.directory }
     const result: Status[] = []
-    for (const formatter of objectValues(s.formatters)) {
+    for (const formatter of s.formatters.values()) {
       const enabled = await isEnabled(formatter, authority)
       result.push({
         name: formatter.name,
@@ -125,7 +144,7 @@ export namespace Format {
     for (const item of await getFormatter(ext, authority)) {
       log.info("running", { command: item.command })
       try {
-        const command = item.command.map((x) => x.replace("$FILE", file))
+        const command = item.command.map((x) => x.replaceAll("$FILE", () => file))
         const options = {
           command,
           env: { ...process.env, ...item.environment },

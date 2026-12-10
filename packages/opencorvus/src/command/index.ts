@@ -67,7 +67,9 @@ export namespace Command {
 
   export function hints(template: string): string[] {
     const matches: string[] = template.match(templatePlaceholder) ?? []
-    const result = [...new Set(matches.filter((marker) => marker !== "$ARGUMENTS"))].sort()
+    const result = [...new Set(matches.filter((marker) => marker !== "$ARGUMENTS"))].sort(
+      (left, right) => Number(left.slice(1)) - Number(right.slice(1)) || left.localeCompare(right),
+    )
     if (matches.includes("$ARGUMENTS")) result.push("$ARGUMENTS")
     return result
   }
@@ -80,25 +82,24 @@ export namespace Command {
   async function definitions() {
     const cfg = await Config.getForProjectRuntime()
 
-    const result: Record<string, Definition> = {
-      [Default.INIT]: {
-        name: Default.INIT,
-        description: "create/update AGENTS.md",
-        source: "command",
-        get template() {
-          return PROMPT_INITIALIZE.replace("${path}", Instance.worktree)
-        },
-        hints: hints(PROMPT_INITIALIZE),
+    const result: Record<string, Definition> = Object.create(null)
+    result[Default.INIT] = {
+      name: Default.INIT,
+      description: "create/update AGENTS.md",
+      source: "command",
+      get template() {
+        return PROMPT_INITIALIZE.replace("${path}", () => Instance.worktree)
       },
-      [Default.REVIEW]: {
-        name: Default.REVIEW,
-        description: "review changes [commit|branch|pr], defaults to uncommitted",
-        source: "command",
-        get template() {
-          return PROMPT_REVIEW.replace("${path}", Instance.worktree)
-        },
-        hints: hints(PROMPT_REVIEW),
+      hints: hints(PROMPT_INITIALIZE),
+    }
+    result[Default.REVIEW] = {
+      name: Default.REVIEW,
+      description: "review changes [commit|branch|pr], defaults to uncommitted",
+      source: "command",
+      get template() {
+        return PROMPT_REVIEW.replace("${path}", () => Instance.worktree)
       },
+      hints: hints(PROMPT_REVIEW),
     }
 
     for (const [name, command] of entries((cfg.command ?? {}) as NonNullable<Config.Info["command"]>)) {

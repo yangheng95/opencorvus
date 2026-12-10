@@ -164,10 +164,31 @@ function endpoint(value: string): string | undefined {
   try {
     const parsed = new URL(value)
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
-    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}:${parsed.port || (parsed.protocol === "https:" ? "443" : "80")}${parsed.pathname}`
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "")
+    if (!host) return undefined
+    return `${parsed.protocol}//${host}:${parsed.port || (parsed.protocol === "https:" ? "443" : "80")}${parsed.pathname}`
   } catch {
     return undefined
   }
+}
+
+function extractSubcommandAndArguments(semantic: readonly string[]): {
+  subcommand: string[]
+  remainingArguments: string[]
+} {
+  const positionalIndices: number[] = []
+  const positionalTokens: string[] = []
+  for (let i = 0; i < semantic.length && positionalTokens.length < 4; i += 1) {
+    const token = semantic[i]!
+    if (i === 0 || !token.startsWith("-")) {
+      positionalIndices.push(i)
+      positionalTokens.push(token)
+    }
+  }
+  const understood = BashArity.prefix(positionalTokens)
+  const consumed = new Set(positionalIndices.slice(0, understood.length))
+  const remainingArguments = semantic.filter((_, idx) => !consumed.has(idx))
+  return { subcommand: understood.slice(1), remainingArguments }
 }
 
 export async function canonicalShellScope(input: {
@@ -185,8 +206,8 @@ export async function canonicalShellScope(input: {
       if (tokens.length === 0) return []
       const unwrapped = unwrapCommandWrappers(tokens)
       const semantic = [unwrapped.executable, ...unwrapped.arguments]
-      const understood = BashArity.prefix(semantic.filter((token) => !token.startsWith("-")).slice(0, 4))
-      return [{ executable: unwrapped.executable, subcommand: understood.slice(1), argument_sha256: digest(semantic.slice(understood.length)) }]
+      const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
+      return [{ executable: unwrapped.executable, subcommand, argument_sha256: digest(remainingArguments) }]
     })
     const environment_names = syntax.rootNode
       .descendantsOfType("variable_assignment")
