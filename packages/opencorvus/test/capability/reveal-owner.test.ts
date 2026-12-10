@@ -281,6 +281,22 @@ afterAll(async () => {
 })
 
 describe("occurrence capability reveal owner", () => {
+  test("preserves explicit empty queries and the established omitted-query defaults", () => {
+    expect(CapabilitySearchInput.parse({ queries: [], exact_refs: [readRef] })).toEqual({
+      queries: [], exact_refs: [readRef], deactivate_refs: [], limit: 5,
+    })
+    expect(CapabilitySearchInput.parse({ exact_refs: [readRef] })).toEqual({
+      queries: [""], exact_refs: [readRef], deactivate_refs: [], limit: 5,
+    })
+    const queries = ["read", "file", "ledger", "records"]
+    expect(CapabilitySearchInput.parse({ queries }).queries).toEqual(queries)
+    const tooMany = CapabilitySearchInput.safeParse({ queries: [...queries, "fifth"] })
+    if (tooMany.success) throw new Error("Five search queries must produce the bounded-input error")
+    expect(tooMany.error.issues).toEqual([
+      expect.objectContaining({ code: "too_big", path: ["queries"], maximum: 4 }),
+    ])
+  })
+
   test("resolves one frozen descriptor and reports exact missing or ambiguous bindings", () => {
     const payload = CatalogOccurrenceBinding.payload({
       snapshot: catalogSnapshot(),
@@ -306,12 +322,13 @@ describe("occurrence capability reveal owner", () => {
         const occurrence = await boundOccurrence()
         const owner = revealOwner({ occurrenceID: occurrence.userMessageID, binding: occurrence.binding })
         const searches = [
-          { query: "", limit: 1, matched: 3, returned: 1, complete: false },
-          { query: "read", limit: 1, matched: 2, returned: 1, complete: false },
-          { query: "read", limit: 5, matched: 2, returned: 2, complete: true },
+          { queries: [], limit: 1, matched: 3, returned: 1, complete: false },
+          { queries: [""], limit: 1, matched: 3, returned: 1, complete: false },
+          { queries: ["read"], limit: 1, matched: 2, returned: 1, complete: false },
+          { queries: ["read"], limit: 5, matched: 2, returned: 2, complete: true },
         ]
         for (const [index, search] of searches.entries()) {
-          const params = CapabilitySearchInput.parse({ queries: [search.query], limit: search.limit })
+          const params = CapabilitySearchInput.parse({ queries: search.queries, limit: search.limit })
           const callID = `call_window_${index}`
           const part = await runningSearchPart({
             sessionID: occurrence.session.id, messageID: occurrence.first.id, callID, params,
@@ -322,7 +339,7 @@ describe("occurrence capability reveal owner", () => {
           expect(visible.search_window).toEqual({
             candidate_count: 3, matched_count: search.matched, returned_count: search.returned, complete: search.complete,
           })
-          if (search.query) expect(visible.results[0].ref).toEqual(readRef)
+          if (search.queries.some((query) => query)) expect(visible.results[0].ref).toEqual(readRef)
           const persisted = (await MessageStore.parts(occurrence.first.id)).find((candidate) => candidate.id === part.id)
           expect(persisted?.type === "tool" && persisted.state.status === "completed" && persisted.state.output).toBe(result.output)
           expect(await owner.execute(params, execution)).toEqual(result)
@@ -583,7 +600,7 @@ describe("occurrence capability reveal owner", () => {
       directory: project.path,
       fn: async () => {
         const occurrence = await boundOccurrence()
-        const params = CapabilitySearchInput.parse({ queries: ["read file"], exact_refs: [readRef] })
+        const params = CapabilitySearchInput.parse({ queries: [], exact_refs: [readRef] })
         const part = await runningSearchPart({
           sessionID: occurrence.session.id,
           messageID: occurrence.first.id,
@@ -619,9 +636,9 @@ describe("occurrence capability reveal owner", () => {
 
         const second = assistant(occurrence.session.id, occurrence.userMessageID)
         await Session.beginAssistantReply(second)
-        const deactivate = CapabilitySearchInput.parse({ queries: [""], deactivate_refs: [readRef] })
+        const deactivate = CapabilitySearchInput.parse({ queries: [], deactivate_refs: [readRef] })
         expect(deactivate).toEqual({
-          queries: [""],
+          queries: [],
           exact_refs: [],
           deactivate_refs: [readRef],
           limit: 5,

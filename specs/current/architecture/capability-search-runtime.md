@@ -157,10 +157,14 @@ changes the original producer execution directory or its possible effects.
 
 ## Search and reveal contract
 
-One search accepts one to four queries, exact kind/owner filters, at most five
+One search accepts zero to four queries, exact kind/owner filters, at most five
 metadata results, exact activation refs, and explicit deactivation refs. Every
 supplied structural filter is conjunctive; an empty query enumerates the
-structural matches. If the complete structural candidate set is non-empty and
+structural matches. Both `queries=[]` and `[""]` browse that bounded window;
+exact activation or deactivation needs no invented query term. Omitting the
+field retains its established `[""]` default so existing receipt inputs replay
+unchanged. Explicit empty arrays are persisted and replayed as supplied.
+If the complete structural candidate set is non-empty and
 the supplied next-owner kinds remove every candidate, the same frozen view
 returns a structured incompatible-filter diagnostic instead of making the empty
 result look like an absent capability. The frozen Catalog view and Harness must both authorize every

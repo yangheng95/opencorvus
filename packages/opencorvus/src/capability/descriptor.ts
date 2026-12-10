@@ -265,7 +265,7 @@ export type CapabilityCatalogContext = z.infer<typeof CapabilityCatalogContext>
 
 export const CapabilitySearchInput = z
   .object({
-    queries: z.array(z.string().max(500)).min(1).max(4).default([""]),
+    queries: z.array(z.string().max(500)).max(4).default([""]),
     kinds: z
       .array(CapabilityKind)
       .max(20)

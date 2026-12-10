@@ -452,3 +452,5 @@
 - [工具结果压缩：DeepSeek Harness 调查与方案纠正](2026-12-10-tool-result-trimming.md)
 
 - [压力触发的工具历史压缩与原始事实保留](2026-12-10-context-tool-result-compression.md)
+
+- [精确能力引用与空搜索词输入合同](2026-12-10-capability-empty-query.md)

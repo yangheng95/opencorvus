@@ -774,10 +774,12 @@ interface CapabilitySearchResult {
 }
 ```
 
-The query supports one to four fuzzy terms, optional exact kind/owner filters,
+The query supports zero to four fuzzy terms, optional exact kind/owner filters,
 explicit `exact_refs` activation, explicit `deactivate_refs`, and at most five
-results. Supplied structural filters are conjunctive; an empty query enumerates
-their matches. When the complete structural candidate set is non-empty and a
+results. Supplied structural filters are conjunctive; `queries=[]` or `[""]`
+enumerates their bounded matches. Exact ref operations need no query term;
+omitting queries retains its established `[""]` default for receipt replay.
+When the complete structural candidate set is non-empty and a
 requested next-owner filter removes every candidate, search returns a structured
 incompatible-filter diagnostic with the compatible next-owner kinds. Fuzzy results remain metadata until the model
 copies an exact ref into `exact_refs`.

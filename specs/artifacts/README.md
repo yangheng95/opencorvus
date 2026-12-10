@@ -2778,3 +2778,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Task 应收交付与原文件路径显示证据](2026-12-10-task-receivable-review.zip)
 
 - [工具历史剪枝、刷新重放与必要摘要验收](2026-12-10-tool-context-pruning-review.zip)
+
+- [空查询精确激活、停用及多项目真实业务验收](2026-12-10-capability-empty-query-review.zip)

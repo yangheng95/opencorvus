@@ -95,10 +95,10 @@ type Result = { output: string; title: string; metadata: Record<string, unknown>
 async function executeSearch(
   context: Occurrence,
   callID: string,
-  query: string,
+  queries: string[],
   metadata: Message.ToolPart["metadata"],
 ) {
-  const params = CapabilitySearchInput.parse({ queries: [query], limit: 5 })
+  const params = CapabilitySearchInput.parse({ queries, limit: 5 })
   const running = await Session.updatePart({
     id: Identifier.ascending("part"),
     sessionID: context.session.id,
@@ -151,9 +151,9 @@ test("metadata-bearing search commits its current request, current projection an
     directory: project.path,
     fn: async () => {
       const context = await occurrence()
-      const first = await executeSearch(context, "call_metadata_one", "read", { openai: { itemId: "fc_metadata_one" } })
+      const first = await executeSearch(context, "call_metadata_one", [], { openai: { itemId: "fc_metadata_one" } })
       expect(first.receipt.revision).toBe(1)
-      const second = await executeSearch(context, "call_metadata_two", "webfetch", {
+      const second = await executeSearch(context, "call_metadata_two", ["webfetch"], {
         openai: { itemId: "fc_metadata_two", diagnostic: { source: "provider" } },
       })
       expect(second.receipt.revision).toBe(2)
@@ -211,7 +211,7 @@ test("parallel projects retain each exact metadata-bearing request with the same
           const metadata = {
             provider: { itemId: `item_project_${index}`, nested: { ordinal: index, tags: ["request", "annotation"] } },
           }
-          const completed = await executeSearch(context, "call_shared_between_projects", "read", metadata)
+          const completed = await executeSearch(context, "call_shared_between_projects", [], metadata)
           expect(completed.receipt.revision).toBe(1)
           return {
             projectID: Instance.project.id,

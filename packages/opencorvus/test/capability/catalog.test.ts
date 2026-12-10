@@ -119,9 +119,11 @@ describe("capability catalog executable discovery", () => {
           ...(mask & 2 ? { next_owner_kinds: [] } : {}),
           ...(mask & 4 ? { owner_refs: [] } : {}),
         }
-        expect(searchCapabilityCatalog(snapshot, caller, { queries: [""], ...filters })
-          .map((item) => [item.ref.kind, item.ref.local_ref]))
-          .toEqual([["mcp_tool", "lookup"], ["tool", "read"]])
+        for (const queries of [[], [""]]) {
+          expect(searchCapabilityCatalog(snapshot, caller, { queries, ...filters })
+            .map((item) => [item.ref.kind, item.ref.local_ref]))
+            .toEqual([["mcp_tool", "lookup"], ["tool", "read"]])
+        }
       }
       expect(searchCapabilityCatalog(snapshot, caller, {
         queries: ["read"], kinds: ["tool", "mcp_tool"], next_owner_kinds: ["call_tool"], owner_refs: [],
