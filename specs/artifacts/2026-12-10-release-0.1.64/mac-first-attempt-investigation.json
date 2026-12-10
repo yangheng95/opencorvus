@@ -1,0 +1,142 @@
+{
+  "source": "b3b185d63d8788cba5d0a6fd5c88a0f3e8eb43de",
+  "runID": 48512606477,
+  "attempt": 1,
+  "platforms": [
+    {
+      "platform": "linux",
+      "jobID": 149038602674,
+      "files": 878,
+      "failedFiles": [],
+      "conclusion": "success"
+    },
+    {
+      "platform": "windows",
+      "jobID": 149038602852,
+      "files": 878,
+      "failedFiles": [],
+      "conclusion": "success"
+    },
+    {
+      "platform": "macos",
+      "jobID": 149038602660,
+      "files": 878,
+      "failedFiles": [
+        "test/work-artifact/office-spreadsheet-native.test.ts"
+      ],
+      "conclusion": "failure"
+    }
+  ],
+  "failure": {
+    "command": "officecli get candidate.xlsx /类型 状'态/col[E] --depth 0 --json",
+    "nativeVersion": "1.0.158",
+    "stdoutBytes": 0,
+    "inactivityTimeoutMs": 45000,
+    "physicalOutputSettlementConfirmed": true,
+    "rootCause": "Unknown: no native process stack/CPU sample or original transient candidate survives the current production cleanup. Inactivity is the observed trigger, not an established underlying cause.",
+    "hostCheckpointTimes": [
+      "2026-12-10T10:44:00.580Z",
+      "2026-12-10T10:44:01.628Z",
+      "2026-12-10T10:44:02.658Z",
+      "2026-12-10T10:44:03.709Z",
+      "2026-12-10T10:44:04.733Z",
+      "2026-12-10T10:44:05.763Z",
+      "2026-12-10T10:44:06.794Z",
+      "2026-12-10T10:44:07.824Z",
+      "2026-12-10T10:44:08.854Z",
+      "2026-12-10T10:44:09.886Z",
+      "2026-12-10T10:44:10.927Z",
+      "2026-12-10T10:44:11.962Z",
+      "2026-12-10T10:44:12.996Z",
+      "2026-12-10T10:44:14.037Z",
+      "2026-12-10T10:44:15.079Z",
+      "2026-12-10T10:44:16.116Z",
+      "2026-12-10T10:44:17.155Z",
+      "2026-12-10T10:44:18.194Z",
+      "2026-12-10T10:44:19.238Z",
+      "2026-12-10T10:44:20.274Z",
+      "2026-12-10T10:44:21.316Z",
+      "2026-12-10T10:44:22.358Z",
+      "2026-12-10T10:44:23.397Z",
+      "2026-12-10T10:44:24.428Z",
+      "2026-12-10T10:44:25.455Z",
+      "2026-12-10T10:44:26.476Z",
+      "2026-12-10T10:44:27.512Z",
+      "2026-12-10T10:44:28.546Z",
+      "2026-12-10T10:44:29.582Z",
+      "2026-12-10T10:44:30.624Z",
+      "2026-12-10T10:44:31.675Z",
+      "2026-12-10T10:44:32.715Z",
+      "2026-12-10T10:44:33.750Z",
+      "2026-12-10T10:44:34.788Z",
+      "2026-12-10T10:44:35.812Z",
+      "2026-12-10T10:44:36.854Z",
+      "2026-12-10T10:44:37.896Z",
+      "2026-12-10T10:44:38.942Z",
+      "2026-12-10T10:44:39.991Z",
+      "2026-12-10T10:44:41.026Z",
+      "2026-12-10T10:44:42.063Z",
+      "2026-12-10T10:44:43.083Z",
+      "2026-12-10T10:44:44.117Z",
+      "2026-12-10T10:44:45.145Z",
+      "2026-12-10T10:44:46.176Z",
+      "2026-12-10T10:44:47.201Z",
+      "2026-12-10T10:44:48.229Z",
+      "2026-12-10T10:44:49.262Z",
+      "2026-12-10T10:44:50.301Z",
+      "2026-12-10T10:44:51.338Z",
+      "2026-12-10T10:44:52.376Z",
+      "2026-12-10T10:44:53.423Z",
+      "2026-12-10T10:44:54.465Z",
+      "2026-12-10T10:44:55.508Z",
+      "2026-12-10T10:44:56.550Z",
+      "2026-12-10T10:44:57.583Z",
+      "2026-12-10T10:44:58.120Z"
+    ],
+    "sharedProcessChecks": [
+      {
+        "file": "test/foreground-process-facade.test.ts",
+        "exitCode": 0,
+        "seconds": 4.49
+      },
+      {
+        "file": "test/process-facade-settlement-barrier.test.ts",
+        "exitCode": 0,
+        "seconds": 2.63
+      },
+      {
+        "file": "test/process-supervisor-control-plane.test.ts",
+        "exitCode": 0,
+        "seconds": 0.93
+      },
+      {
+        "file": "test/plugin-process-facade.test.ts",
+        "exitCode": 0,
+        "seconds": 0.8
+      }
+    ]
+  },
+  "artifact": {
+    "id": 16400621445,
+    "name": "failed-backend-macos-1",
+    "bytes": 1393770820,
+    "archiveBytes": 1393770243,
+    "archiveStatus": "complete",
+    "errors": [],
+    "url": "https://github.com/yangheng95/opencorvus/actions/runs/48512606477/artifacts/16400621445"
+  },
+  "sourceAudit": "Host/Task facades, util process/Node adapter, supervisor, Office runner and author are unchanged from v0.1.63. Current paths share occurrence/task/project and physical scope ownership. Host heartbeat continues during native silence and the full runner continues through all878 files. No evidence establishes a shared scheduler or terminal deadlock; native root cause remains unknown.",
+  "followup": "One same-run full failed-set retry at unchanged exact source, preserving original Mac failure, Linux/Windows successes and business process limits. Passing retry qualifies that run only; it does not establish a root-cause fix.",
+  "secondAttempt": {
+    "runAttempt": 2,
+    "jobID": 149111531404,
+    "allBackendFilesCompleted": 878,
+    "otherFilesExitZero": 877,
+    "failedFile": "test/work-artifact/office-spreadsheet-native.test.ts",
+    "command": "officecli get candidate.xlsx /类型 状'态/col[F] --depth 0 --json",
+    "stdoutBytes": 0,
+    "inactivityTimeoutMs": 45000,
+    "physicalOutputSettlementConfirmed": true,
+    "action": "Stop unchanged full retries; capture original input and the actual native process before deciding a fix."
+  }
+}

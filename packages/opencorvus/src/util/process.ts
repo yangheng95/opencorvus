@@ -40,7 +40,7 @@ export namespace Process {
     /** Binary standard-input chunks written with backpressure through the owned supervisor handle. */
     input?: AsyncIterable<Uint8Array>
     /** Observes the successful creation of the supervised child process. */
-    onSpawned?: () => void
+    onSpawned?: ProcessRunRequest["onSpawned"]
   }
 
   export interface Result {

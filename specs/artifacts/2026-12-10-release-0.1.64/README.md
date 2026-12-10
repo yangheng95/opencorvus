@@ -6,3 +6,5 @@
 - [发布前完整库存](release-inventory-before.json)：39对象，包含草稿，无本版候选。
 
 尚未创建tag/draft。准确来源完整CI、正式原生与配对官网及公开可见人工核验继续完成。
+
+- [原生 Mac 两次失败调查](mac-first-attempt-investigation.json)：同源完整失败、实际命令/共享进程事实和未知边界，保留原失败；当前诊断中，尚未发布。

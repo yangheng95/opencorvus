@@ -4,6 +4,22 @@ import { Process } from "../src/util/process"
 import { ProcessExecutionError } from "@opencorvus-ai/util/process"
 
 describe("supervised Process binary input", () => {
+  test("observes the actual spawned child identity through the Host facade", async () => {
+    let observed: Parameters<NonNullable<Process.RunOptions["onSpawned"]>>[0] | undefined
+    const result = await Process.runHost([process.execPath, "-e", "process.stdout.write(JSON.stringify({pid:process.pid}))"], {
+      async onSpawned(handle) {
+        await Promise.resolve()
+        observed = handle
+      },
+      timeoutMs: 10_000,
+    })
+    const { pid } = JSON.parse(result.stdout.toString())
+    expect({ code: result.code, pid: observed!.pid, occurrenceID: observed!.occurrenceID }).toEqual({
+      code: 0, pid, occurrenceID: expect.any(String),
+    })
+    expect(await observed!.terminal).toMatchObject({ pid, occurrenceID: observed!.occurrenceID, reason: "exited", exitCode: 0 })
+  })
+
   test("streams exact binary chunks through the owned stdin pipe", async () => {
     const chunks = Array.from({ length: 12 }, (_, index) => {
       const bytes = Buffer.alloc(256 * 1024, index)

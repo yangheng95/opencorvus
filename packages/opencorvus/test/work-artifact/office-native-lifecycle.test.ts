@@ -35,6 +35,7 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { WorkArtifactProfileRegistry } from "../../src/work-artifact/profile-registry"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { withPackageQualificationWorkspace } from "../../../../script/package-build-environment"
+import { observedNativeOfficeCli } from "../fixture/office-native-process"
 
 const packageRoot = process.env.OPENCORVUS_WORK_ARTIFACT_PACKAGE_ROOT
 const selectedProfile = process.env.OPENCORVUS_WORK_ARTIFACT_PROFILE
@@ -68,17 +69,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             packageSha: entry.sha256,
           }
         },
-        async runOfficeCli(input) {
-          const result = await Process.runHost([executable, ...input.args], {
-            cwd: input.cwd,
-            abort: input.abort,
-            env: await prepareWorkArtifactRuntimeEnvironment(input.cwd),
-            timeoutMs: input.timeoutMs,
-            maxOutputBytes: input.maxOutputBytes,
-            inactivityTimeoutMs: 45_000,
-          })
-          return result
-        },
+        runOfficeCli: observedNativeOfficeCli(executable),
       }
       await using project = await memoryProject()
       await Instance.provide({
