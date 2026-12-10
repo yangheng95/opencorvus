@@ -22,7 +22,7 @@ import {
 
 const MAX_DISPATCH_RECOVERY_PAGE_SIZE = 64
 
-export type DispatchRecoveryQueryStage =
+type DispatchRecoveryQueryStage =
   | "lineages"
   | "dispositions"
   | "settlement-deliveries"
@@ -54,7 +54,7 @@ const DispatchDeliveryDispositionPayloadSchema = z
   })
   .strict()
 
-export interface DispatchDeliveryDispositionPayload extends EngineMetadata {
+interface DispatchDeliveryDispositionPayload extends EngineMetadata {
   task_id: string
   dispatch_lineage_id: string
   dispatch_id: string

@@ -7,11 +7,11 @@ export interface RipgrepRuntime {
   packaged: boolean
 }
 
-export function ripgrepExecutableName(platform: NodeJS.Platform | string = process.platform): string {
+function ripgrepExecutableName(platform: NodeJS.Platform | string = process.platform): string {
   return platform === "win32" || platform.startsWith("windows") ? "rg.exe" : "rg"
 }
 
-export function packagedRipgrepRuntimePaths(
+function packagedRipgrepRuntimePaths(
   input: {
     execPath?: string
     platform?: NodeJS.Platform | string

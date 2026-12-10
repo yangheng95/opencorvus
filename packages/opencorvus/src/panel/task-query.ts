@@ -4,7 +4,7 @@ import { MissionAcceptanceGapSchema } from "@/mission/acceptance-gap"
 import { ArtifactLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ActiveTaskExecutionReferenceSchema } from "@/engine/task-artifact-observation-schema"
 
-export const PanelTaskAcceptanceLedger = z
+const PanelTaskAcceptanceLedger = z
   .object({
     artifact_id: z.string().min(1),
     revision: z.number().int().positive(),
@@ -14,7 +14,7 @@ export const PanelTaskAcceptanceLedger = z
   })
   .strict()
 
-export const PanelTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
+const PanelTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
 export const PanelTaskFailureResult = z.object({
   source: z.string().optional(),
   title: z.string().optional(),

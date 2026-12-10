@@ -280,7 +280,7 @@ function finalVisibleAssistantMessageID(
     .at(-1)?.messageID
 }
 
-export function missionChildResultWake(message: any): MissionChildTaskResultWake | undefined {
+function missionChildResultWake(message: any): MissionChildTaskResultWake | undefined {
   if (message?.info?.role !== "user") return undefined
   const wake = message.info.extra?.wake_reason
   if (!wake || typeof wake !== "object" || Array.isArray(wake)) return undefined
@@ -353,7 +353,7 @@ export async function projectMissionTurnArtifacts(input: { transcript: readonly 
   return summaries
 }
 
-export function projectMissionTurnArtifactOwners(input: {
+function projectMissionTurnArtifactOwners(input: {
   transcript: readonly any[]
   view: ConversationView
 }): Array<{ wake: MissionChildTaskResultWake; userMessageID: string; messageID: string }> {

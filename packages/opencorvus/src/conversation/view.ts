@@ -14,7 +14,7 @@ import { Message } from "@/session/message"
 import type { Todo } from "@/session/todo"
 import type { TodoStore } from "@/session/todo-store"
 
-export interface ConversationSessionView {
+interface ConversationSessionView {
   executionID?: string
   inputMessageID?: string
   sessionID: string
@@ -42,7 +42,7 @@ export interface ConversationSessionView {
   placement: "top_level"
 }
 
-export interface ConversationMessageView {
+interface ConversationMessageView {
   messageID: string
   inputMessageID: string
   orderKey: string

@@ -33,14 +33,14 @@ export interface DispatchLineagePayload extends EngineMetadata {
   time_created: number
 }
 
-export const DispatchDeliveryOwnerSchema = z
+const DispatchDeliveryOwnerSchema = z
   .object({
     kind: z.literal("runtime_process"),
     process_occurrence_id: z.string().min(1),
   })
   .strict()
 
-export type DispatchDeliveryOwner = z.infer<typeof DispatchDeliveryOwnerSchema>
+type DispatchDeliveryOwner = z.infer<typeof DispatchDeliveryOwnerSchema>
 
 export interface DispatchLineageRow {
   artifactID: string

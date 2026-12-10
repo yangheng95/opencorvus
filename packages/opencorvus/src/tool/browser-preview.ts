@@ -66,10 +66,10 @@ export const BrowserPreviewToolParameters = z.object({
 })
 export type BrowserPreviewToolParameters = z.infer<typeof BrowserPreviewToolParameters>
 
-export const BrowserPreviewToolDescription =
+const BrowserPreviewToolDescription =
   "Explicitly start a long-lived frontend preview service for the current task and save the resulting task-scoped browser preview target. Reuses the bash process supervisor and browser_preview_target artifacts; use this when a real running app must back the Preview panel or downstream visual evidence. This is the only tool path that may infer preview URLs from service startup output; ordinary command output does not update preview targets."
 
-export const BrowserPreviewToolStaticDefinition = {
+const BrowserPreviewToolStaticDefinition = {
   description: BrowserPreviewToolDescription,
   parameters: BrowserPreviewToolParameters,
 } as const

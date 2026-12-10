@@ -55,7 +55,7 @@ export function assertGlobalConversationCreationSession(input: {
   equal(input.initialConfigOverlay, record(seed.initialConfigOverlay, "Global conversation frozen overlay"), "Global conversation initial overlay")
 }
 
-export function expectedTaskRootOverlay(request: RecordValue, seed: ReturnType<typeof Config.Info.parse>) {
+function expectedTaskRootOverlay(request: RecordValue, seed: ReturnType<typeof Config.Info.parse>) {
   return Config.Overlay.parse({
     ...(typeof request.model === "string" ? { model: request.model } : {}),
     prompt_profile: {
@@ -119,7 +119,7 @@ export function assertGlobalTaskAcceptedResolution(input: {
   }
 }
 
-export function expectedGlobalChatInitialOverlay(input: {
+function expectedGlobalChatInitialOverlay(input: {
   requestContract: unknown
   resolutionSeed: unknown
 }) {

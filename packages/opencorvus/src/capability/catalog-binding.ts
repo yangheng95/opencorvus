@@ -38,7 +38,7 @@ import type { CapabilityRevealBaseDefinition } from "./reveal-receipt"
 
 export const CATALOG_SNAPSHOT_REF_METADATA_KEY = "catalog_snapshot_ref"
 export const CATALOG_SNAPSHOT_HASH_METADATA_KEY = "catalog_snapshot_hash"
-export const CATALOG_SNAPSHOT_MIME = "application/json"
+const CATALOG_SNAPSHOT_MIME = "application/json"
 const SHA256 = /^[a-f0-9]{64}$/
 
 function exactStringRecord(value: unknown): value is Record<string, string> {
@@ -54,7 +54,7 @@ const Sha256Record = z
     message: "Every record value must be a SHA-256 digest.",
   })
 
-export const CatalogMaterializationScopeV2 = z
+const CatalogMaterializationScopeV2 = z
   .object({
     provider_id: z.string().min(1),
     model_id: z.string().min(1),
@@ -63,7 +63,7 @@ export const CatalogMaterializationScopeV2 = z
     plugin_revision: z.string().regex(SHA256),
   })
   .strict()
-export type CatalogMaterializationScopeV2 = z.infer<typeof CatalogMaterializationScopeV2>
+type CatalogMaterializationScopeV2 = z.infer<typeof CatalogMaterializationScopeV2>
 
 const EffectfulStageToolBindingV2 = z
   .object({

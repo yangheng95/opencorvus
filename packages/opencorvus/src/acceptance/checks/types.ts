@@ -10,19 +10,6 @@ export type ProjectCheckCommand = {
   cwd?: string
 }
 
-export type CommandGroup = {
-  name: string
-  label?: string
-  family?: string
-  commands: ProjectCheckCommand[]
-}
-
-export type CheckDiscoveryTask = {
-  taskID?: string
-  request?: string
-  metadata?: Record<string, unknown>
-}
-
 const MAX_OUTPUT = 12000
 
 export function clip(input: string, maxLength?: number): string {

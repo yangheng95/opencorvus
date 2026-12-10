@@ -5,7 +5,7 @@ import { EvidenceLocatorInputListSchema } from "@opencorvus-ai/plugin/artifact-c
 import z from "zod"
 import { DispatchWorkflowSubjectSchema } from "./workflow-binding"
 
-export const MAX_DISPATCH_COLLECTION_SIZE = 8
+const MAX_DISPATCH_COLLECTION_SIZE = 8
 
 const DispatchCollectionTeamMemberSchema = z
   .object({
@@ -134,8 +134,6 @@ export function createDispatchAgentsInputSchema(childInputSchema: z.ZodType) {
 export const PersistedDispatchAgentsInputSchema = createDispatchAgentsInputSchema(
   PersistedDispatchCollectionMemberInputSchema,
 )
-
-export type PersistedDispatchAgentsInput = z.output<typeof PersistedDispatchAgentsInputSchema>
 
 export const DispatchCollectionMemberResultSchema = z.discriminatedUnion("status", [
   z

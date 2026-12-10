@@ -1,8 +1,8 @@
 import type { Config } from "../config/config"
 import { authenticatedProxyUrl, NetworkProxyTransportOwner, proxiedFetchInit } from "./network-proxy"
 
-export const NETWORK_PROXY_TEST_URL = "https://www.gstatic.com/generate_204"
-export const NETWORK_PROXY_TEST_TIMEOUT_MS = 15_000
+const NETWORK_PROXY_TEST_URL = "https://www.gstatic.com/generate_204"
+const NETWORK_PROXY_TEST_TIMEOUT_MS = 15_000
 
 export interface NetworkProxyTestResult {
   ok: boolean
@@ -34,10 +34,10 @@ export async function testNetworkProxy(proxy: Config.NetworkProxy): Promise<Netw
     }
   }
 
-  const proxyUrl = authenticatedProxyUrl(rawUrl, proxy.username, proxy.password)
   const startedAt = Date.now()
   const owner = new NetworkProxyTransportOwner()
   try {
+    const proxyUrl = authenticatedProxyUrl(rawUrl, proxy.username, proxy.password)
     const response = await fetch(
       NETWORK_PROXY_TEST_URL,
       proxiedFetchInit(
@@ -52,6 +52,7 @@ export async function testNetworkProxy(proxy: Config.NetworkProxy): Promise<Netw
       ),
     )
     const durationMs = elapsedMilliseconds(startedAt)
+    await response.body?.cancel().catch(() => undefined)
     if (response.ok) {
       return {
         ok: true,
@@ -79,6 +80,6 @@ export async function testNetworkProxy(proxy: Config.NetworkProxy): Promise<Netw
       message: errorMessage(error),
     }
   } finally {
-    await owner.dispose()
+    await owner.dispose().catch(() => undefined)
   }
 }

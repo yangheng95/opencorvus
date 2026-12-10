@@ -200,31 +200,45 @@ export namespace Identifier {
     let logicalTimestamp: bigint
     let sequence: bigint
     if (descending) {
-      if (wallTimestamp > lastDescendingTaskTimestamp) {
-        lastDescendingTaskTimestamp = wallTimestamp
-        descendingTaskSequence = 0n
+      let nextTimestamp = lastDescendingTaskTimestamp
+      let nextSequence = descendingTaskSequence
+      if (wallTimestamp > nextTimestamp) {
+        nextTimestamp = wallTimestamp
+        nextSequence = 0n
       } else {
-        descendingTaskSequence += 1n
-        if (descendingTaskSequence > COMPACT_TASK_SEQUENCE_MAX) {
-          lastDescendingTaskTimestamp += 1n
-          descendingTaskSequence = 0n
+        nextSequence += 1n
+        if (nextSequence > COMPACT_TASK_SEQUENCE_MAX) {
+          nextTimestamp += 1n
+          nextSequence = 0n
         }
       }
-      logicalTimestamp = MAX_FIELD_VALUE - lastDescendingTaskTimestamp
-      sequence = COMPACT_TASK_SEQUENCE_MAX - descendingTaskSequence
+      if (nextTimestamp > MAX_FIELD_VALUE) {
+        throw new Error(`Task ID timestamp exceeds the 48-bit field: ${nextTimestamp}`)
+      }
+      lastDescendingTaskTimestamp = nextTimestamp
+      descendingTaskSequence = nextSequence
+      logicalTimestamp = MAX_FIELD_VALUE - nextTimestamp
+      sequence = COMPACT_TASK_SEQUENCE_MAX - nextSequence
     } else {
-      if (wallTimestamp > lastAscendingTaskTimestamp) {
-        lastAscendingTaskTimestamp = wallTimestamp
-        ascendingTaskSequence = 0n
+      let nextTimestamp = lastAscendingTaskTimestamp
+      let nextSequence = ascendingTaskSequence
+      if (wallTimestamp > nextTimestamp) {
+        nextTimestamp = wallTimestamp
+        nextSequence = 0n
       } else {
-        ascendingTaskSequence += 1n
-        if (ascendingTaskSequence > COMPACT_TASK_SEQUENCE_MAX) {
-          lastAscendingTaskTimestamp += 1n
-          ascendingTaskSequence = 0n
+        nextSequence += 1n
+        if (nextSequence > COMPACT_TASK_SEQUENCE_MAX) {
+          nextTimestamp += 1n
+          nextSequence = 0n
         }
       }
-      logicalTimestamp = lastAscendingTaskTimestamp
-      sequence = ascendingTaskSequence
+      if (nextTimestamp > MAX_FIELD_VALUE) {
+        throw new Error(`Task ID timestamp exceeds the 48-bit field: ${nextTimestamp}`)
+      }
+      lastAscendingTaskTimestamp = nextTimestamp
+      ascendingTaskSequence = nextSequence
+      logicalTimestamp = nextTimestamp
+      sequence = nextSequence
     }
 
     return (
@@ -259,6 +273,7 @@ export namespace Identifier {
   }
 
   function base62Fixed(value: bigint, length: number): string {
+    if (value < 0n) throw new Error(`Base62 value must be non-negative: ${value}`)
     const base = BigInt(DIRECTORY_KEY_ALPHABET.length)
     let remaining = value
     let output = ""

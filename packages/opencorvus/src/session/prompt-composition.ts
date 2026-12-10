@@ -25,7 +25,7 @@ import { Token } from "@/util/token"
  * The fingerprint gives a Host-side hypothesis; the Provider's reported
  * `cache_read` is the measurement that confirms or refutes it.
  */
-export type PromptBlockFingerprint = {
+type PromptBlockFingerprint = {
   /** Composition family, in the order the Host assembles the request. */
   kind: "tools" | "system" | "message"
   /** Position within the family. */
@@ -59,7 +59,7 @@ export type PromptCompositionFingerprint = {
   compositionSha256: string
 }
 
-export type PromptCompositionDivergence = {
+type PromptCompositionDivergence = {
   /** `false` when there is no previous request for this session yet. */
   comparable: boolean
   /** Label of the first block that differs, or null when nothing before the

@@ -8,7 +8,7 @@ import { ResearchBriefSchema } from "./schema"
 
 const ResourceIndexSchema = z.number().int().nonnegative()
 
-export const FrontendResearchVisualEvidenceSchema = z
+const FrontendResearchVisualEvidenceSchema = z
   .object({
     resource_index: ResourceIndexSchema,
     attachment_url: z.string().min(1),
@@ -57,7 +57,6 @@ export const FrontendResearchBriefArtifactPayloadSchema = z
   })
   .strict()
 
-export type FrontendResearchBriefArtifactPayload = z.infer<typeof FrontendResearchBriefArtifactPayloadSchema>
 export type FrontendResearchVisualEvidence = z.infer<typeof FrontendResearchVisualEvidenceSchema>
 
 export function parseFrontendResearchBriefArtifactEnvelope(input: unknown) {

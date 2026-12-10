@@ -32,7 +32,7 @@ export const ControlAttachment = z.object({
   filename: z.string().optional(),
 })
 
-export const ControlStoredAttachment = ControlAttachment.extend({
+const ControlStoredAttachment = ControlAttachment.extend({
   url: z
     .string()
     .regex(
@@ -41,7 +41,7 @@ export const ControlStoredAttachment = ControlAttachment.extend({
     ),
 })
 
-export const ControlToolResultRef = z
+const ControlToolResultRef = z
   .object({
     session_id: z.string(),
     message_id: z.string(),

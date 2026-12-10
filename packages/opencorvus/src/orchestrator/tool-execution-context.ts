@@ -54,7 +54,7 @@ export function optionsWithVisibleOrchestratorToolName(
  * combined emptiness check, so a renamed field degraded into the same error as
  * a genuinely absent one.
  */
-export const OrchestratorToolInvocationSchema = z
+const OrchestratorToolInvocationSchema = z
   .object({
     sessionID: z.string().min(1),
     messageID: z.string().min(1),
@@ -70,8 +70,6 @@ export const OrchestratorToolInvocationSchema = z
       .optional(),
   })
   .loose()
-
-export type OrchestratorToolInvocation = z.infer<typeof OrchestratorToolInvocationSchema>
 
 export function requireOrchestratorToolExecutionContext(
   options: unknown,

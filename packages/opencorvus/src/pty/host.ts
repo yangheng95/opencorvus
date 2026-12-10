@@ -72,7 +72,7 @@ interface HostConnection {
   close(code?: number, reason?: string): void
 }
 
-export interface HostProcess {
+interface HostProcess {
   pid: number
   write(data: string): void
   resize(cols: number, rows: number): void
@@ -640,7 +640,7 @@ async function nodeBridgePtyProcess(input: {
   }
 }
 
-export function ptyHostRuntimeKind(
+function ptyHostRuntimeKind(
   input: { platform?: NodeJS.Platform; bunRuntime?: boolean } = {},
 ): "node-bridge" | "direct" {
   const platform = input.platform ?? process.platform
