@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Markdown表头原文与宽表阅读调查](records/2026-12/2026-12-11-markdown-header-identity.md)
+
 - [工具完整原件的只读入口](records/2026-12/2026-12-11-tool-original-navigation.md)
 
 - [多 Agent 角落与工作台次级表面第六轮深度对比改进方案（Corvus Satin Round 6）](records/2026-12/2026-12-11-multiagent-corners-round6-audit.md)

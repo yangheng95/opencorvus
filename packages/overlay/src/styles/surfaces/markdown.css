@@ -61,7 +61,6 @@
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
   letter-spacing: var(--ui-letter-spacing-loose);
-  text-transform: uppercase;
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 .md-content tbody tr:last-child td {

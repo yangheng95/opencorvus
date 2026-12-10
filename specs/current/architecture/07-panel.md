@@ -4147,6 +4147,8 @@ Cells align at the top so multiline rows remain easy to follow across columns.
 The default left alignment applies only to cells without an authored alignment;
 native Markdown column alignment remains effective for headers and body cells.
 Long headers remain reachable through the same local horizontal scroll surface.
+Header text retains its authored letter case in both messages and file previews;
+shared table decoration does not uppercase original labels or technical identifiers.
 The existing Marked renderer emits focusable native
 tables and delegates header/body cells and rows to its standard primitives;
 keyboard focus is visible and native horizontal keys reach the remaining cells.
