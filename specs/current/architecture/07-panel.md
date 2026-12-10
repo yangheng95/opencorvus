@@ -1117,6 +1117,18 @@ contracts and canonical completed Tool state for localized result summaries.
 The same formatter handles bounded and full Parts without requiring a body read.
 The original immutable receipt, summary and evidence stay in the Tool disclosure;
 failure text and Mission/Task lifecycle projections remain unchanged.
+Completed native `capability_search` summaries derive returned-entry and current
+active-reference counts from the producer's `result_count` and `active_ref_count`.
+One validated bounded Tool identity carries both nonnegative safe integers through
+full/deferred history and live events, including zero. These are returned entries
+and currently active references, not total matches, newly activated capabilities
+or business outcomes. The shared formatter uses the current locale and number
+format; original failures retain precedence and MCP source identity stays authoritative.
+Successful identified results initially collapse their Output through the existing
+lossless ToolPayload disclosure, retaining exact original input/output, raw reading,
+copying and Part-owned expansion preferences. Unknown metadata keeps its ordinary
+presentation. This projection adds no persisted state, route or model-message content.
+
 Scheduled-work summaries use the same bounded Tool identity for full and deferred
 Parts. Its action, authored name/ID and optional result count derive from the
 canonical input and structured output; list, history and event-list counts

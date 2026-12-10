@@ -731,6 +731,7 @@ export type ConversationToolIdentity =
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
   | { kind: "mcp"; ref: string }
+  | { kind: "capability_search"; returned: number; active: number }
   | { kind: "schedule"; action: ConversationScheduleAction; count?: number; name?: string; id?: string }
 
 function toolIdentityRecord(value: unknown): value is Record<string, unknown> {
@@ -741,6 +742,12 @@ function boundedIdentityText(value: unknown): value is string {
   return (
     typeof value === "string" && !!value.trim() && new TextEncoder().encode(JSON.stringify(value)).byteLength <= 512
   )
+}
+
+function capabilitySearchIdentity(returned: unknown, active: unknown): ConversationToolIdentity | undefined {
+  if (typeof returned !== "number" || !Number.isSafeInteger(returned) || returned < 0 ||
+    typeof active !== "number" || !Number.isSafeInteger(active) || active < 0) return undefined
+  return { kind: "capability_search", returned, active }
 }
 
 /** Full records derive facts from their producer; deferred records carry that same projection. */
@@ -755,6 +762,9 @@ export function conversationToolIdentity(
     const value = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
     if (!toolIdentityRecord(value)) return undefined
     if (value.kind === "mcp" && boundedIdentityText(value.ref)) return { kind: "mcp", ref: value.ref }
+    if (tool === "capability_search" && value.kind === "capability_search") {
+      return capabilitySearchIdentity(value.returned, value.active)
+    }
     if (tool === "schedule" && value.kind === "schedule" && scheduleToolAction(value.action)) {
       if (value.count !== undefined && (
         !Number.isSafeInteger(value.count) || Number(value.count) < 0 || !scheduleResultCollections[value.action]
@@ -794,6 +804,7 @@ export function conversationToolIdentity(
     const ref = keys.length === 1 ? meta[keys[0]!] : undefined
     if (boundedIdentityText(ref)) return { kind: "mcp", ref }
   }
+  if (tool === "capability_search") return capabilitySearchIdentity(meta.result_count, meta.active_ref_count)
   if (tool === "schedule" && toolIdentityRecord(input) && scheduleToolAction(input.action)) {
     const action = input.action
     let result: Record<string, unknown> | undefined

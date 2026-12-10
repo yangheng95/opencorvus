@@ -2780,3 +2780,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [工具历史剪枝、刷新重放与必要摘要验收](2026-12-10-tool-context-pruning-review.zip)
 
 - [空查询精确激活、停用及多项目真实业务验收](2026-12-10-capability-empty-query-review.zip)
+
+- [能力查找摘要、完整原件披露与重载验收](2026-12-10-capability-result-reading-review.zip)

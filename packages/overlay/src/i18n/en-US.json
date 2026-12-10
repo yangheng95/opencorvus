@@ -1300,6 +1300,8 @@
   "tool.schedule.action.create_event": "Create event task",
   "tool.schedule.action.list_event": "List event tasks",
   "tool.schedule.action.cancel_event": "Cancel event task",
+  "tool.capability.returned": { "one": "{{count}} result returned", "other": "{{count}} results returned" },
+  "tool.capability.active": { "one": "{{count}} active capability", "other": "{{count}} active capabilities" },
   "tool.schedule.automation_count": { "one": "{{count}} scheduled automation", "other": "{{count}} scheduled automations" },
   "tool.schedule.fire_count": { "one": "{{count}} trigger record", "other": "{{count}} trigger records" },
   "tool.schedule.event_count": { "one": "{{count}} event task", "other": "{{count}} event tasks" },

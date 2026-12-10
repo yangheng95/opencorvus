@@ -454,3 +454,5 @@
 - [压力触发的工具历史压缩与原始事实保留](2026-12-10-context-tool-result-compression.md)
 
 - [精确能力引用与空搜索词输入合同](2026-12-10-capability-empty-query.md)
+
+- [能力查找结果的可读摘要与完整披露](2026-12-10-capability-result-reading.md)

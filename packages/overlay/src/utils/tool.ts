@@ -556,6 +556,15 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (n === "capabilitysearch" && status === "completed") {
+    const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
+    if (identity?.kind === "capability_search") {
+      return [
+        tc("tool.capability.returned", identity.returned, { count: identity.returned.toLocaleString(localeTag()) }),
+        tc("tool.capability.active", identity.active, { count: identity.active.toLocaleString(localeTag()) }),
+      ].join(t("card.meta_separator"))
+    }
+  }
   if (n === "memory") {
     const action = firstNonEmptyString(safeInput.action)
     const label = MEMORY_ACTION_LABELS.get(action)

@@ -1300,6 +1300,8 @@
   "tool.schedule.action.create_event": "创建事件任务",
   "tool.schedule.action.list_event": "列出事件任务",
   "tool.schedule.action.cancel_event": "取消事件任务",
+  "tool.capability.returned": { "one": "返回 {{count}} 项", "other": "返回 {{count}} 项" },
+  "tool.capability.active": { "one": "当前激活 {{count}} 项", "other": "当前激活 {{count}} 项" },
   "tool.schedule.automation_count": { "one": "{{count}} 个定时自动化", "other": "{{count}} 个定时自动化" },
   "tool.schedule.fire_count": { "one": "{{count}} 条触发记录", "other": "{{count}} 条触发记录" },
   "tool.schedule.event_count": { "one": "{{count}} 个事件任务", "other": "{{count}} 个事件任务" },

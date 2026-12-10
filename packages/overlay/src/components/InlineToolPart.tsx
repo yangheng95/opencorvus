@@ -35,7 +35,7 @@ import { Feedback } from "./ui/Feedback"
 import { t, tc } from "../utils/i18n"
 import { ComputerControlSurface } from "./ComputerControlSurface"
 import { ToolPayload } from "./ToolPayload"
-import { conversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
+import { conversationDeferredToolState, conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
 
 // Same tool-kind sets used to drive code rendering below.
 const FILE_WRITE_TOOLS = new Set(["write", "writefile"])
@@ -287,6 +287,8 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const toolName = () => part().tool || "unknown"
   const input = () => state().input || {}
   const display = createMemo(() => describeToolCall(toolName(), input(), state(), selectedConversationDirectory()))
+  const collapseOutput = () => display().status === "completed" &&
+    conversationToolIdentity(toolName(), input(), state().metadata)?.kind === "capability_search"
   // Result availability follows the original call lifecycle. MCP can return a
   // completed protocol result whose execution is displayed as an error.
   const status = () => normalizeToolStatus(state().status) || "pending"
@@ -640,6 +642,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     label={t("tool.output")}
                     value={output()}
                     readableText={readableShellOutput()}
+                    collapsed={collapseOutput()}
                   />
                 </Show>
                 <Show when={shellProgressOutput().trim()}>
