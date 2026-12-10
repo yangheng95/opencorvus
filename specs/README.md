@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness UI/UX 重构方案：「Corvus Satin · 羽缎瓷感」设计系统与设计稿](records/2026-12/2026-12-10-corvus-satin-ui-redesign.md)
 - [0.1.64：阅读、附件与交互事实及新版发布](records/2026-12/2026-12-10-release-0.1.64.md)
 
 - [OpenCorvus 自述系统论文旗舰案例（GPT-6.2 Sol 双专家团：撰写 + 独立同行审稿 + Camera-Ready 修订）](records/2026-12/2026-12-08-opencorvus-self-paper-case.md)

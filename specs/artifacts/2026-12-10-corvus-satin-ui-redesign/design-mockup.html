@@ -1,0 +1,3010 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenCorvus · Corvus Satin UI/UX 重构设计稿</title>
+<style>
+/* ==========================================================================
+   CORVUS SATIN — Low-Resource Optical Design System
+   Zero backdrop-filter blur · Zero layout reflow animation · Concentric radii
+   ========================================================================== */
+:root {
+  /* Concentric Radius Ladder (R_inner = max(6px, R_outer - pad)) */
+  --r-xs: 6px;
+  --r-chip: 8px;
+  --r-control: 10px;
+  --r-card: 14px;
+  --r-lane: 18px;
+  --r-shell: 20px;
+  --r-composer: 22px;
+  --r-pill: 999px;
+
+  /* Typography — uses system SF/PingFang/Inter/Geist clean fallbacks offline */
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Motion — Compositor-Only (transform & opacity) */
+  --ease-satin: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 90ms;
+  --dur-base: 160ms;
+}
+
+/* ── Flagship Light: Porcelain Mist (雾瓷白) ── */
+:root[data-theme="light"] {
+  --stage-bg: #E5E8F0;
+  --stage-text: #1A1D26;
+  --stage-muted: #5C6375;
+
+  --chrome: #EEF0F5;
+  --canvas: #FFFFFF;
+  --well: #F4F5F9;
+  --well-hover: #ECEEF5;
+  --satin-bg: linear-gradient(180deg, #FFFFFF 0%, #FAFBFD 100%);
+  --satin-solid: #FFFFFF;
+  --satin-pill: #FFFFFF;
+  --bubble-user: #F1F3F9;
+  --code-bg: #F6F7FB;
+  --code-head: #EEF0F6;
+
+  --hairline: rgba(18, 22, 34, 0.068);
+  --hairline-strong: rgba(18, 22, 34, 0.12);
+  --catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --well-inset: inset 0 1px 1.5px rgba(18, 22, 34, 0.025);
+
+  --shadow-window: 0 24px 64px -16px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.07);
+  --shadow-canvas: 0 0 0 0.5px rgba(18, 22, 34, 0.065), 0 1px 2px rgba(18, 22, 34, 0.03), 0 8px 24px -8px rgba(18, 22, 34, 0.055);
+  --shadow-satin: var(--catchlight), 0 0 0 0.5px rgba(18, 22, 34, 0.075), 0 2px 6px -1px rgba(18, 22, 34, 0.05), 0 10px 26px -8px rgba(18, 22, 34, 0.075);
+  --shadow-pill: var(--catchlight), 0 0 0 0.5px rgba(18, 22, 34, 0.06), 0 1px 2.5px rgba(18, 22, 34, 0.055);
+  --shadow-float: var(--catchlight), 0 0 0 0.5px rgba(18, 22, 34, 0.09), 0 18px 48px -10px rgba(15, 23, 42, 0.18);
+
+  --text-strong: #12141A;
+  --text: #2A2F3B;
+  --text-soft: #5A6173;
+  --text-muted: #6E7587;
+
+  --accent: #2946D3;
+  --accent-hover: #2039B8;
+  --accent-fg: #233CB8;
+  --accent-tint: rgba(41, 70, 211, 0.085);
+  --accent-tint-strong: rgba(41, 70, 211, 0.13);
+  --accent-ring: rgba(41, 70, 211, 0.18);
+  --accent-satin: linear-gradient(180deg, #3252E3 0%, #2541C9 100%);
+
+  --ember: #D94E26;
+  --ember-tint: rgba(217, 78, 38, 0.10);
+  --good: #177A4E;
+  --good-tint: rgba(23, 122, 78, 0.10);
+  --warn: #B25E09;
+  --warn-tint: rgba(178, 94, 9, 0.11);
+  --bad: #C63636;
+  --bad-tint: rgba(198, 54, 54, 0.10);
+  --violet: #6842C2;
+  --violet-tint: rgba(104, 66, 194, 0.10);
+
+  --hover-wash: rgba(18, 22, 34, 0.045);
+  --diff-add-bg: rgba(23, 122, 78, 0.085);
+  --diff-add-fg: #13643F;
+  --diff-del-bg: rgba(198, 54, 54, 0.085);
+  --diff-del-fg: #A32828;
+
+  --logo-base: #163a8c;
+  --logo-alt: #2347a2;
+  --logo-accent: #1f82ff;
+  --scrim: rgba(16, 20, 32, 0.24);
+}
+
+/* ── Flagship Dark: Anodized Obsidian (曜石缎黑) ── */
+:root[data-theme="dark"] {
+  --stage-bg: #07080B;
+  --stage-text: #F0F2F8;
+  --stage-muted: #8C94A8;
+
+  --chrome: #0B0C10;
+  --canvas: #13151B;
+  --well: #0E1015;
+  --well-hover: #181B24;
+  --satin-bg: linear-gradient(180deg, #1E222D 0%, #191C25 100%);
+  --satin-solid: #1B1E28;
+  --satin-pill: #202430;
+  --bubble-user: #1E222E;
+  --code-bg: #0E1016;
+  --code-head: #151821;
+
+  --hairline: rgba(255, 255, 255, 0.068);
+  --hairline-strong: rgba(255, 255, 255, 0.125);
+  --catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --well-inset: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  --shadow-window: 0 28px 72px -16px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 0.5px rgba(255, 255, 255, 0.068);
+  --shadow-satin: var(--catchlight), 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 28px -8px rgba(0, 0, 0, 0.52);
+  --shadow-pill: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.095), 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 24px 60px -10px rgba(0, 0, 0, 0.75);
+
+  --text-strong: #F3F5FA;
+  --text: #D7DCE8;
+  --text-soft: #969FB3;
+  --text-muted: #788096;
+
+  --accent: #567BFF;
+  --accent-hover: #6A8BFF;
+  --accent-fg: #89A5FF;
+  --accent-tint: rgba(86, 123, 255, 0.14);
+  --accent-tint-strong: rgba(86, 123, 255, 0.20);
+  --accent-ring: rgba(86, 123, 255, 0.28);
+  --accent-satin: linear-gradient(180deg, #6487FF 0%, #4C70F6 100%);
+
+  --ember: #F26D44;
+  --ember-tint: rgba(242, 109, 68, 0.15);
+  --good: #4CC38A;
+  --good-tint: rgba(76, 195, 138, 0.14);
+  --warn: #F0B43C;
+  --warn-tint: rgba(240, 180, 60, 0.14);
+  --bad: #EE7474;
+  --bad-tint: rgba(238, 116, 116, 0.14);
+  --violet: #A98BFF;
+  --violet-tint: rgba(169, 139, 255, 0.15);
+
+  --hover-wash: rgba(255, 255, 255, 0.055);
+  --diff-add-bg: rgba(76, 195, 138, 0.11);
+  --diff-add-fg: #7DE0B0;
+  --diff-del-bg: rgba(238, 116, 116, 0.11);
+  --diff-del-fg: #F7A0A0;
+
+  --logo-base: #5c7dff;
+  --logo-alt: #7a98ff;
+  --logo-accent: #72d0ff;
+  --scrim: rgba(4, 5, 8, 0.56);
+}
+
+/* Progressive continuous-curve squircle enhancement on Chromium */
+@supports (corner-shape: squircle) {
+  .app-window, .floating-canvas, .floating-dock, .composer-shell,
+  .exec-capsule, .mission-card, .settings-card, .cmdk-card, .perm-card, .spec-card {
+    corner-shape: squircle;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background: var(--stage-bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: transparent; }
+
+/* Tactile Apple-grade compositor-only press feel */
+.pressable {
+  transition: transform var(--dur-fast) var(--ease-press), background-color var(--dur-fast) var(--ease-satin), color var(--dur-fast) var(--ease-satin), opacity var(--dur-fast) var(--ease-satin);
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* ==========================================================================
+   PRESENTATION STUDIO CHROME (Outer Switcher)
+   ========================================================================== */
+.studio-wrap {
+  max-width: 1460px;
+  margin: 0 auto;
+  padding: 16px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.studio-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 16px;
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-satin);
+  overflow-x: auto;
+}
+
+.studio-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 2px;
+  flex-shrink: 0;
+}
+
+.studio-brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7.5px;
+  background: var(--accent-tint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.studio-brand-title {
+  font-size: 13px;
+  font-weight: 590;
+  color: var(--text-strong);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.studio-brand-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  white-space: nowrap;
+}
+
+.studio-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: 11px;
+  background: var(--well);
+  box-shadow: var(--well-inset);
+  flex-shrink: 0;
+}
+
+.studio-tab {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 8.5px; /* 11 - 2.5 = 8.5 exact concentricity */
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.studio-tab:hover { color: var(--text-strong); }
+.studio-tab[aria-selected="true"] {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-pill);
+}
+.studio-tab .num {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent-fg);
+  opacity: 0.9;
+}
+
+.studio-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seg-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  box-shadow: var(--well-inset);
+}
+.seg-pill button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-chip); /* 10 - 2 = 8 exact concentricity */
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.seg-pill button[aria-pressed="true"] {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-pill);
+}
+
+.callout-toggle {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.callout-toggle[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+/* ==========================================================================
+   DESKTOP APPLICATION WINDOW FRAME (1380 x 820)
+   ========================================================================== */
+.app-window {
+  width: 100%;
+  height: 820px;
+  min-height: 740px;
+  border-radius: 22px;
+  background: var(--chrome);
+  box-shadow: var(--shadow-window);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.view-panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.view-panel.active { display: flex; }
+
+/* ── Unified 38px Titlebar (Windows/Web always-visible whisper-quiet menubar) ── */
+.oc-titlebar {
+  height: 38px;
+  flex: 0 0 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 14px;
+  background: var(--chrome);
+  user-select: none;
+}
+
+.tb-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tb-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-chip);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-soft);
+}
+.tb-icon-btn:hover { background: var(--hover-wash); color: var(--text-strong); }
+
+.tb-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--hairline-strong);
+  margin: 0 4px;
+}
+
+.tb-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.tb-menu button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--text-muted);
+}
+.tb-menu button:hover {
+  background: var(--hover-wash);
+  color: var(--text-strong);
+}
+
+.tb-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.win-ctrl {
+  width: 28px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.win-ctrl:hover { background: var(--hover-wash); color: var(--text-strong); }
+.win-ctrl.close:hover { background: var(--bad); color: #fff; }
+
+/* ── Main App Shell: Sidebar + 8px Channel + Floating Canvas(es) ── */
+.oc-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0 8px 8px 0;
+  gap: 8px;
+}
+
+/* ── 252px Satin Left Sidebar ── */
+.oc-sidebar {
+  width: 252px;
+  flex: 0 0 252px;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 8px 4px 12px;
+  min-height: 0;
+}
+
+.sb-brand-row {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 6px;
+  margin-bottom: 6px;
+}
+
+.sb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.sb-logo-tile {
+  width: 24px;
+  height: 24px;
+  border-radius: 7.5px;
+  background: var(--satin-pill);
+  box-shadow: var(--shadow-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-wordmark {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+  letter-spacing: -0.02em;
+}
+
+.sb-brand-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sb-new-btn {
+  height: 34px;
+  width: 100%;
+  padding: 0 10px 0 11px;
+  border-radius: var(--r-control);
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-pill);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text-strong);
+  margin-bottom: 10px;
+}
+.sb-new-btn:hover { filter: brightness(1.015); }
+.sb-new-left { display: inline-flex; align-items: center; gap: 8px; }
+.sb-new-plus {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.kbd-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  padding: 2px 5.5px;
+  border-radius: var(--r-xs);
+  background: var(--well);
+}
+
+.sb-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+}
+
+.sb-item {
+  height: 31px;
+  padding: 0 9px;
+  border-radius: var(--r-control);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 460;
+  color: var(--text-soft);
+  text-align: left;
+  position: relative;
+}
+.sb-item:hover { background: var(--hover-wash); color: var(--text-strong); }
+.sb-item.active {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  font-weight: 540;
+  box-shadow: var(--shadow-pill);
+}
+.sb-item.active .sb-ico { color: var(--accent-fg); }
+.sb-ico { width: 16px; height: 16px; flex: 0 0 16px; color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; }
+.sb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-badge {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  color: var(--text-muted);
+  background: var(--hover-wash);
+  padding: 1px 6.5px;
+  border-radius: var(--r-pill);
+}
+.sb-item.active .sb-badge {
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+.sb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 9px 5px;
+  font-size: 11px;
+  font-weight: 580;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.sb-projects {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sb-proj-head {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-chip);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 540;
+  color: var(--text);
+}
+.sb-proj-head:hover { background: var(--hover-wash); }
+
+.sb-thread {
+  height: 30px;
+  width: 100%;
+  padding: 0 9px 0 22px;
+  border-radius: var(--r-control);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  text-align: left;
+}
+.sb-thread:hover { background: var(--hover-wash); color: var(--text-strong); }
+.sb-thread.active {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  font-weight: 520;
+  box-shadow: var(--shadow-pill);
+}
+.sb-thread .time {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pulse-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: 0 0 6.5px;
+  animation: satin-pulse 1.9s ease-in-out infinite;
+}
+.status-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex: 0 0 6.5px;
+}
+.status-dot.good { background: var(--good); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.ember { background: var(--ember); }
+
+@keyframes satin-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.84); }
+}
+
+.sb-footer {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px 2px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.sb-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+}
+.sb-online:hover { background: var(--hover-wash); color: var(--text-soft); }
+
+/* ── Floating Porcelain / Obsidian Canvases (Plane 1) ── */
+.floating-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--r-shell);
+  background: var(--canvas);
+  box-shadow: var(--shadow-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  contain: layout style paint;
+}
+
+/* Paired Floating Right Dock (Separated by 8px Chrome Channel!) */
+.floating-dock {
+  width: 452px;
+  flex: 0 0 452px;
+  min-height: 0;
+  border-radius: var(--r-shell);
+  background: var(--canvas);
+  box-shadow: var(--shadow-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  contain: layout style paint;
+}
+
+/* ==========================================================================
+   VIEW 1: HOME STAGE & SCULPTED COMPOSER
+   ========================================================================== */
+.home-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 40px 52px;
+  gap: 24px;
+}
+
+.home-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 640px;
+}
+
+.home-title {
+  font-size: 30px;
+  font-weight: 560;
+  line-height: 1.22;
+  letter-spacing: -0.028em;
+  color: var(--text-strong);
+}
+
+.home-sub {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text-soft);
+  font-weight: 420;
+}
+
+.home-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.quick-pill {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.quick-pill:hover { background: var(--well-hover); color: var(--text-strong); }
+
+/* Sculpted 22px Hero Composer */
+.composer-wrap {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.composer-shell {
+  width: 100%;
+  border-radius: var(--r-composer);
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-satin);
+  padding: 15px 16px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  transition: box-shadow var(--dur-base) var(--ease-satin);
+}
+
+.composer-shell:focus-within {
+  box-shadow: var(--catchlight), 0 0 0 1.5px var(--accent), 0 0 0 4.5px var(--accent-ring), 0 12px 30px -10px rgba(41, 70, 211, 0.14);
+}
+
+.composer-input {
+  width: 100%;
+  min-height: 46px;
+  max-height: 120px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-size: 14.5px;
+  line-height: 1.58;
+  color: var(--text-strong);
+}
+.composer-input::placeholder { color: var(--text-muted); }
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer-bar-left, .composer-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.c-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5.5px;
+  white-space: nowrap;
+}
+.c-pill:hover { background: var(--well-hover); color: var(--text-strong); }
+.c-pill.icon-only { width: 28px; padding: 0; justify-content: center; color: var(--text-soft); }
+.c-pill.accent-soft { background: var(--accent-tint); color: var(--accent-fg); }
+.c-pill.ghost { background: transparent; color: var(--text-soft); }
+.c-pill.ghost:hover { background: var(--hover-wash); color: var(--text-strong); }
+
+.send-orb {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  background: var(--accent-satin);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 2px 8px -2px rgba(41, 70, 211, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.send-orb:hover { filter: brightness(1.06); }
+
+/* Lightweight Single-Line Suggestion Pills (Honors 12-08 aesthetic rule!) */
+.starter-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.starter-pill {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 480;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.starter-pill:hover {
+  background: var(--well-hover);
+  color: var(--text-strong);
+}
+.starter-pill .s-ico { color: var(--accent-fg); display: inline-flex; }
+.starter-pill .s-ico.good { color: var(--good); }
+.starter-pill .s-ico.ember { color: var(--ember); }
+
+/* ==========================================================================
+   VIEW 2: ACTIVE HARNESS + PAIRED FLOATING RIGHT DOCK
+   ========================================================================== */
+.canvas-topbar {
+  height: 50px;
+  flex: 0 0 50px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  z-index: 2;
+}
+/* Soft zero-blur scroll fade beneath borderless topbar */
+.canvas-topbar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 100%;
+  height: 16px;
+  background: linear-gradient(180deg, var(--canvas) 0%, transparent 100%);
+  pointer-events: none;
+}
+
+.chat-title-block {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.chat-title-text {
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 560;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.topbar-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2.5px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+}
+.topbar-cluster button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.topbar-cluster button:hover { color: var(--text-strong); background: var(--hover-wash); }
+.topbar-cluster button.active {
+  background: var(--satin-pill);
+  color: var(--accent-fg);
+  box-shadow: var(--shadow-pill);
+}
+
+.transcript-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 28px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.msg-col {
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.user-bubble {
+  align-self: flex-end;
+  max-width: 78%;
+  padding: 11px 16px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--bubble-user);
+  box-shadow: var(--catchlight);
+  font-size: 14px;
+  line-height: 1.58;
+  color: var(--text-strong);
+}
+
+/* Signature Harness Component: Living Execution Capsule */
+.exec-capsule {
+  border-radius: var(--r-card);
+  background: var(--well);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+.exec-head-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.exec-title {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text-strong);
+}
+.exec-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.squad-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.agent-mini {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--satin-pill);
+  box-shadow: var(--shadow-pill);
+  font-size: 11px;
+  font-weight: 530;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+}
+.agent-mini.running { color: var(--accent-fg); }
+
+.exec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 2px 2px 14px;
+  border-left: 1.5px solid var(--hairline-strong);
+  margin-left: 5px;
+}
+.exec-capsule[data-collapsed="true"] .exec-body { display: none; }
+
+.exec-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+.exec-step-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.exec-step code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-strong);
+}
+.exec-step-stat {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--good);
+  background: var(--good-tint);
+  padding: 1.5px 7px;
+  border-radius: var(--r-pill);
+}
+
+/* Single-line aligned Source Chips (with clear "Excerpt / 摘录" text label) */
+.source-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+.source-chip {
+  height: 25px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--r-chip);
+  background: var(--satin-pill);
+  box-shadow: var(--shadow-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text);
+}
+.source-chip .s-path { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-strong); }
+.source-chip .s-sep { width: 1px; height: 11px; background: var(--hairline-strong); }
+.source-chip .s-btn {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.source-chip .s-btn:hover { background: var(--hover-wash); color: var(--text-strong); }
+
+/* Editorial Agent Prose & Hairline Table */
+.agent-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 14.5px;
+  line-height: 1.66;
+  color: var(--text);
+}
+.agent-prose strong { color: var(--text-strong); font-weight: 580; }
+.agent-prose code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 1.5px 5.5px;
+  border-radius: var(--r-xs);
+  background: var(--well);
+  color: var(--text-strong);
+}
+
+.clean-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.clean-table th {
+  text-align: left;
+  font-weight: 550;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--hairline-strong);
+}
+.clean-table td {
+  padding: 8.5px 10px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.clean-table tr:last-child td { border-bottom: 0; }
+
+/* Delivery Attachment Row */
+.delivery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  gap: 10px;
+}
+.delivery-row:hover { background: var(--well-hover); }
+.delivery-row .delivery-preview-btn {
+  height: 27px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--satin-pill);
+  box-shadow: var(--shadow-pill);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 530;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.delivery-row .delivery-preview-btn:hover { color: var(--accent-fg); }
+.delivery-left { display: flex; align-items: center; gap: 9px; }
+.delivery-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-chip);
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.delivery-name { font-size: 13px; font-weight: 540; color: var(--text-strong); }
+.delivery-sub { font-size: 11.5px; color: var(--text-muted); }
+
+.transcript-composer {
+  padding: 6px 24px 16px;
+}
+.transcript-composer .composer-shell {
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 11px 14px 9px;
+}
+.transcript-composer .composer-input { min-height: 26px; }
+
+/* ── Right Dock Header & Segmented Switcher ── */
+.dock-header {
+  height: 50px;
+  flex: 0 0 50px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dock-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  box-shadow: var(--well-inset);
+}
+.dock-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-chip);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dock-seg button[aria-selected="true"] {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-pill);
+}
+
+.dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dock-tab-view { display: none; flex-direction: column; gap: 12px; }
+.dock-tab-view.active { display: flex; }
+
+.code-card {
+  border-radius: var(--r-card);
+  background: var(--code-bg);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.62;
+}
+.code-card-head {
+  padding: 8px 12px;
+  background: var(--code-head);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+.code-file-path { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-strong); font-weight: 520; }
+.diff-counts { display: inline-flex; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; }
+.diff-counts .add { color: var(--good); }
+.diff-counts .del { color: var(--bad); }
+
+.diff-lines { padding: 8px 0; }
+.diff-line {
+  display: grid;
+  grid-template-columns: 36px 18px minmax(0, 1fr);
+  padding: 1px 12px 1px 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.diff-line .ln { color: var(--text-muted); text-align: right; padding-right: 8px; user-select: none; opacity: 0.7; }
+.diff-line.add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+.diff-line.del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+
+.dock-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.dock-kpi {
+  padding: 12px;
+  border-radius: var(--r-card);
+  background: var(--well);
+}
+.dock-kpi .k-lbl { font-size: 11.5px; color: var(--text-muted); }
+.dock-kpi .k-val { font-size: 20px; font-weight: 600; color: var(--text-strong); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+/* ==========================================================================
+   VIEW 3: CONCENTRIC MISSION BOARD
+   ========================================================================== */
+.board-header {
+  padding: 18px 22px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.page-h1 {
+  font-size: 22px;
+  font-weight: 580;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+.page-desc { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+
+.primary-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  background: var(--accent-satin);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 540;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.26), 0 2px 8px -2px rgba(41, 70, 211, 0.38);
+}
+.primary-btn:hover { filter: brightness(1.06); }
+
+.secondary-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  color: var(--text-strong);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.secondary-btn:hover { background: var(--well-hover); }
+
+.board-toolbar {
+  padding: 0 22px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-well {
+  height: 32px;
+  width: 260px;
+  padding: 0 11px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  box-shadow: var(--well-inset);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.search-well input {
+  border: 0; outline: none; background: transparent; width: 100%; font-size: 12.5px; color: var(--text-strong);
+}
+
+.lanes-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 22px 18px;
+  overflow-x: auto;
+}
+
+/* Borderless tonal lane well (18px radius, 6px pad -> 12px/14px concentric cards!) */
+.mission-lane {
+  border-radius: var(--r-lane);
+  background: var(--well);
+  padding: 10px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 4px;
+}
+.lane-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-strong);
+}
+.lane-count {
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6.5px;
+  border-radius: var(--r-pill);
+  background: var(--hover-wash);
+}
+
+.mission-card {
+  border-radius: var(--r-card);
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-pill);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mission-card:hover { transform: translateY(-1px); }
+.mc-proj { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+.mc-title { font-size: 13px; font-weight: 550; line-height: 1.38; color: var(--text-strong); }
+.mc-bar { height: 3.5px; border-radius: var(--r-pill); background: var(--well); overflow: hidden; }
+.mc-bar > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.mc-bar.good > span { background: var(--good); }
+.mc-bar.warn > span { background: var(--warn); }
+.mc-subtask {
+  padding: 6px 8px;
+  border-radius: var(--r-chip);
+  background: var(--well);
+  font-size: 11.5px;
+  color: var(--text-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.squad-tag {
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+  font-weight: 540;
+  font-size: 11px;
+}
+
+/* ==========================================================================
+   VIEW 4: CALM GROUPED SETTINGS & SQUAD GALLERY
+   ========================================================================== */
+.settings-rail {
+  width: 232px;
+  flex: 0 0 232px;
+  padding: 4px 8px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.s-nav-group-lbl {
+  font-size: 11px;
+  font-weight: 580;
+  color: var(--text-muted);
+  padding: 4px 9px 3px;
+}
+.s-nav-item {
+  height: 31px;
+  width: 100%;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  font-weight: 470;
+  color: var(--text-soft);
+  text-align: left;
+}
+.s-nav-item:hover { background: var(--hover-wash); color: var(--text-strong); }
+.s-nav-item.active {
+  background: var(--satin-pill);
+  color: var(--text-strong);
+  font-weight: 540;
+  box-shadow: var(--shadow-pill);
+}
+.s-glyph {
+  width: 21px;
+  height: 21px;
+  border-radius: 6.5px;
+  background: var(--hover-wash);
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.s-nav-item.active .s-glyph {
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 34px 28px;
+}
+.settings-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings-card {
+  border-radius: 16px;
+  background: var(--well);
+  padding: 4px 16px;
+}
+.s-row {
+  min-height: 50px;
+  padding: 11px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.s-row:last-child { border-bottom: 0; }
+.s-row-title { font-size: 13.5px; font-weight: 520; color: var(--text-strong); }
+.s-row-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+/* Silky Satin Switch */
+.oc-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--hairline-strong);
+  padding: 2px;
+  position: relative;
+  transition: background-color var(--dur-base) var(--ease-satin);
+}
+.oc-switch[aria-checked="true"] { background: var(--accent); }
+.oc-switch-knob {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+  display: block;
+  transition: transform var(--dur-base) var(--ease-satin);
+}
+.oc-switch[aria-checked="true"] .oc-switch-knob { transform: translateX(16px); }
+
+/* 8 Theme Material Preview Cards */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 0;
+}
+.theme-tile {
+  border-radius: 13px;
+  padding: 7px;
+  background: var(--canvas);
+  box-shadow: var(--shadow-pill);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  position: relative;
+}
+.theme-tile.selected {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-pill);
+}
+.theme-tile .theme-check {
+  opacity: 0;
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.theme-tile.selected .theme-check {
+  opacity: 1;
+}
+.theme-mini-win {
+  height: 56px;
+  border-radius: 8px;
+  padding: 5px;
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+.tm-rail { width: 26%; border-radius: 4px; opacity: 0.9; }
+.tm-main { flex: 1; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; justify-content: space-between; }
+.tm-bar { height: 5px; width: 60%; border-radius: 3px; opacity: 0.28; }
+.tm-pill { height: 10px; width: 42%; border-radius: 99px; align-self: flex-end; }
+.theme-tile-name {
+  font-size: 12px;
+  font-weight: 530;
+  color: var(--text-strong);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+/* Squad Gallery Grid */
+.squad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.squad-card {
+  border-radius: 16px;
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-satin);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.squad-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.squad-ico {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: var(--accent-tint); color: var(--accent-fg);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.squad-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.mini-tag {
+  font-size: 11px; color: var(--text-soft); background: var(--well);
+  padding: 2.5px 8px; border-radius: var(--r-pill);
+}
+
+/* ==========================================================================
+   VIEW 5: COMMAND PALETTE & ASK-ME PERMISSION SHEET
+   ========================================================================== */
+.overlay-stage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 28px;
+  background: var(--chrome);
+  overflow: hidden;
+}
+.overlay-backdrop-ghost {
+  position: absolute;
+  inset: 0 8px 8px 0;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+  opacity: 0.36;
+}
+.overlay-backdrop-rail {
+  width: 252px;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.overlay-backdrop-canvas {
+  flex: 1;
+  border-radius: var(--r-shell);
+  background: var(--canvas);
+  box-shadow: var(--shadow-canvas);
+  padding: 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ghost-bar {
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+}
+.overlay-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.overlay-stage > .cmdk-card,
+.overlay-stage > .perm-card {
+  position: relative;
+  z-index: 2;
+}
+
+.cmdk-card {
+  width: 520px;
+  border-radius: var(--r-composer);
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+.cmdk-input-row input {
+  flex: 1; border: 0; outline: none; background: transparent; font-size: 15px; color: var(--text-strong);
+}
+.cmdk-list { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.cmdk-group { font-size: 11px; font-weight: 580; color: var(--text-muted); padding: 6px 10px 4px; }
+.cmdk-item {
+  height: 36px; padding: 0 10px; border-radius: var(--r-control);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13px; color: var(--text);
+}
+.cmdk-item.active { background: var(--accent-tint); color: var(--text-strong); font-weight: 530; }
+.cmdk-item.active .sb-ico { color: var(--accent-fg); }
+.cmdk-foot {
+  padding: 9px 16px;
+  background: var(--well);
+  display: flex; align-items: center; gap: 14px;
+  font-size: 11.5px; color: var(--text-muted);
+}
+
+.perm-card {
+  width: 450px;
+  border-radius: var(--r-shell);
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-float);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.perm-head { display: flex; align-items: center; gap: 10px; }
+.perm-badge {
+  width: 32px; height: 32px; border-radius: 10px;
+  background: var(--ember-tint); color: var(--ember);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.perm-cmd {
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-strong);
+}
+.perm-meta {
+  display: grid; grid-template-columns: 88px 1fr; gap: 6px 12px;
+  font-size: 12px; color: var(--text-soft);
+}
+.perm-meta dt { color: var(--text-muted); }
+.perm-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding-top: 6px;
+}
+
+/* ==========================================================================
+   VIEW 6: DESIGN SYSTEM & LOW-RESOURCE OPTICAL SPEC BOARD
+   ========================================================================== */
+.spec-board {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 28px 32px;
+  background: var(--chrome);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.spec-card {
+  border-radius: var(--r-shell);
+  background: var(--canvas);
+  box-shadow: var(--shadow-canvas);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spec-card.wide { grid-column: 1 / -1; }
+.spec-title { font-size: 15px; font-weight: 580; color: var(--text-strong); letter-spacing: -0.015em; }
+.spec-sub { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+
+.planes-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.plane-swatch {
+  border-radius: var(--r-card);
+  padding: 14px 12px;
+  min-height: 104px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.plane-swatch.p0 { background: var(--chrome); box-shadow: inset 0 0 0 1px var(--hairline); }
+.plane-swatch.p1 { background: var(--canvas); box-shadow: var(--shadow-canvas); }
+.plane-swatch.p2 { background: var(--well); box-shadow: var(--well-inset); }
+.plane-swatch.p3 { background: var(--satin-bg); box-shadow: var(--shadow-satin); }
+
+/* Concentric Diagram */
+.concentric-demo {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.c-outer {
+  width: 248px; height: 152px;
+  border-radius: 20px;
+  padding: 6px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  display: flex; flex-direction: column;
+  flex-shrink: 0;
+}
+.c-mid {
+  flex: 1;
+  border-radius: 14px; /* 20 - 6 = 14 */
+  padding: 6px;
+  background: var(--satin-bg);
+  box-shadow: var(--shadow-pill);
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.c-in {
+  height: 36px;
+  border-radius: 10px; /* 14 - 4 = 10 */
+  padding: 2px;
+  background: var(--well);
+  display: flex;
+}
+.c-thumb {
+  width: 55%;
+  border-radius: 8px; /* 10 - 2 = 8 */
+  background: var(--satin-pill);
+  box-shadow: var(--shadow-pill);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 560; color: var(--accent-fg);
+}
+
+.perf-bars { display: flex; flex-direction: column; gap: 10px; }
+.perf-row { display: grid; grid-template-columns: 150px 1fr 90px; align-items: center; gap: 10px; font-size: 12px; }
+.perf-track { height: 8px; border-radius: var(--r-pill); background: var(--well); overflow: hidden; }
+.perf-fill { height: 100%; border-radius: var(--r-pill); }
+.perf-fill.good { background: var(--good); }
+.perf-fill.accent { background: var(--accent); }
+
+.specimen-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+}
+
+/* Optional floating design callout pins */
+.callout-pin {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  padding: 4px 9px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 560;
+  box-shadow: 0 4px 14px rgba(41, 70, 211, 0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
+body[data-callouts="true"] .callout-pin { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Language switching helpers */
+html[data-lang="zh"] [data-en] { display: none !important; }
+html[data-lang="en"] [data-zh] { display: none !important; }
+
+/* Subtle scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 99px; }
+
+@media (max-width: 1180px) {
+  .floating-dock { width: 360px; flex-basis: 360px; }
+  .lanes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spec-board { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body data-callouts="false">
+<div class="studio-wrap">
+  <!-- ── Presentation Control Bar ── -->
+  <header class="studio-bar">
+    <div class="studio-brand">
+      <span class="studio-brand-mark">
+        <svg viewBox="0 0 1000 1000" width="16" height="16" aria-hidden="true">
+          <g fill-rule="evenodd">
+            <path fill="var(--logo-base)" d="M65 184L66 191.5L65 200.75L74 237.5L84 259.5L104 290.5L128.25 315.75L151.25 335.75L203.25 368.75L240.75 387.75L148.5 365L84.25 335L91 355.5L107 384.5L134.25 414.75L181.25 446.75L252.5 471.75L177 480.5L230.25 523.75L257 542.5L299 613.5L332.25 644.75L440 708.5L416 757.25L353.25 803L236.25 881L188 914.25L230.25 928.75L312.75 934.75L378.5 922.75L434.5 893.75L487 829L584.5 811.75L656.5 779.75L703.75 739.5L766.75 656.5L830.5 597.75L869.5 575.75L946.75 565.75L930.5 544L881.5 522L820.5 496L775.25 492L704.25 513L655 530.25L659 558.5L611.75 487.25L554.75 391.25L527.5 367L365.5 269L247.5 185L125.75 83L121 121.5L145 191.5L203.25 258.75L247.75 295.75L153.5 247Z"/>
+            <path fill="var(--logo-alt)" d="M560 89L537 150.25L543 203.5L580 279.5L490.5 176L479 237.75L501 312.5L578 369.5L651 498.5L726.75 475.5L734.75 398.75L704.75 313.25L620.75 204.25Z"/>
+            <path fill="var(--logo-accent)" d="M311 317L310 514.75L352.25 586.75L424.5 628.75L457.75 591.25L363.75 508.25L361.75 406.5L469 472.5L529 586.5L493 631.25L499 694.75L589.75 595L501.5 431Z"/>
+            <ellipse cx="802" cy="533" rx="14" ry="13" fill="#fff"/>
+          </g>
+        </svg>
+      </span>
+      <span class="studio-brand-title">Corvus Satin</span>
+      <span class="studio-brand-sub" data-zh>低资源瓷缎</span>
+      <span class="studio-brand-sub" data-en>Satin Spec</span>
+    </div>
+
+    <nav class="studio-tabs" role="tablist" aria-label="Design Screens">
+      <button class="studio-tab pressable" role="tab" aria-selected="true" data-view="home">
+        <span class="num">01</span><span data-zh>首页与输入仪</span><span data-en>Home</span>
+      </button>
+      <button class="studio-tab pressable" role="tab" aria-selected="false" data-view="active">
+        <span class="num">02</span><span data-zh>活跃编排 + 双翼工作台</span><span data-en>Active Harness</span>
+      </button>
+      <button class="studio-tab pressable" role="tab" aria-selected="false" data-view="missions">
+        <span class="num">03</span><span data-zh>多步任务看板</span><span data-en>Missions</span>
+      </button>
+      <button class="studio-tab pressable" role="tab" aria-selected="false" data-view="settings">
+        <span class="num">04</span><span data-zh>设置与专家团</span><span data-en>Settings &amp; Squads</span>
+      </button>
+      <button class="studio-tab pressable" role="tab" aria-selected="false" data-view="overlays">
+        <span class="num">05</span><span data-zh>命令与权限</span><span data-en>Command &amp; Auth</span>
+      </button>
+      <button class="studio-tab pressable" role="tab" aria-selected="false" data-view="system">
+        <span class="num">06</span><span data-zh>光学与低资源规范</span><span data-en>Design Spec</span>
+      </button>
+    </nav>
+
+    <div class="studio-controls">
+      <button class="callout-toggle pressable" id="calloutBtn" aria-pressed="false">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <span data-zh>设计标注</span><span data-en>Annotations</span>
+      </button>
+      <div class="seg-pill" role="group" aria-label="Theme">
+        <button class="pressable" data-set-theme="light" aria-pressed="true"><span data-zh>雾瓷白</span><span data-en>Porcelain</span></button>
+        <button class="pressable" data-set-theme="dark" aria-pressed="false"><span data-zh>曜石黑</span><span data-en>Obsidian</span></button>
+      </div>
+      <div class="seg-pill" role="group" aria-label="Language">
+        <button class="pressable" data-set-lang="zh" aria-pressed="true">中文</button>
+        <button class="pressable" data-set-lang="en" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Simulated OpenCorvus Desktop Window ── -->
+  <div class="app-window">
+    <!-- Unified 38px Titlebar (Honors always-visible menubar on Windows/Web) -->
+    <div class="oc-titlebar">
+      <div class="tb-left">
+        <button class="tb-icon-btn pressable" title="Toggle Sidebar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+        </button>
+        <button class="tb-icon-btn pressable" title="Back">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="tb-icon-btn pressable" style="opacity:.4" title="Forward">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <span class="tb-divider"></span>
+        <div class="tb-menu">
+          <button class="pressable"><span data-zh>文件</span><span data-en>File</span></button>
+          <button class="pressable"><span data-zh>编辑</span><span data-en>Edit</span></button>
+          <button class="pressable"><span data-zh>视图</span><span data-en>View</span></button>
+          <button class="pressable"><span data-zh>帮助</span><span data-en>Help</span></button>
+        </div>
+      </div>
+      <div class="tb-right">
+        <button class="win-ctrl" aria-label="Minimize"><svg width="11" height="11" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+        <button class="win-ctrl" aria-label="Maximize"><svg width="11" height="11" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
+        <button class="win-ctrl close" aria-label="Close"><svg width="11" height="11" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+      </div>
+    </div>
+
+    <!-- ====================================================================
+         SCREEN 01: HOME & SCULPTED COMPOSER
+         ==================================================================== -->
+    <section class="view-panel active" id="view-home">
+      <div class="oc-shell">
+        <aside class="oc-sidebar" data-sidebar-slot="home"></aside>
+        <main class="floating-canvas">
+          <span class="callout-pin" style="top:14px;left:18px"><span data-zh>20px 共心悬浮瓷面 · 0 实时模糊</span><span data-en>20px Floating Porcelain Canvas · 0 Blur</span></span>
+          <div class="home-stage">
+            <div class="home-hero">
+              <h1 class="home-title">
+                <span data-zh>接下来想推进什么？</span>
+                <span data-en>What shall we work on?</span>
+              </h1>
+              <p class="home-sub">
+                <span data-zh>在一个安静、顺滑的工作台里编排对话、代码、多步任务与专家团交付。</span>
+                <span data-en>Orchestrate conversations, code, long-horizon missions, and expert squads in one calm studio.</span>
+              </p>
+              <div class="home-quick-row">
+                <button class="quick-pill pressable">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>
+                  <span data-zh>启动持续目标</span><span data-en>Start continuous goal</span>
+                </button>
+                <button class="quick-pill pressable">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  <span data-zh>浏览项目文件</span><span data-en>Browse project files</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="composer-wrap" style="position:relative">
+              <span class="callout-pin" style="top:-12px;right:14px"><span data-zh>22px 雕塑输入仪 · 1px 顶部高光唇边</span><span data-en>22px Sculpted Composer · 1px Top Catchlight</span></span>
+              <div class="composer-shell">
+                <textarea class="composer-input" rows="2" placeholder="输入目标、拖入文件，或键入 @ 召唤专家团与技能…" data-ph-zh="输入目标、拖入文件，或键入 @ 召唤专家团与技能…" data-ph-en="Describe a goal, drop files, or type @ to invoke an expert squad or skill…"></textarea>
+                <div class="composer-bar">
+                  <div class="composer-bar-left">
+                    <button class="c-pill icon-only pressable" title="Attach">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
+                    <button class="c-pill accent-soft pressable">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                      <span data-zh>编程 · 多步任务</span><span data-en>Code · Mission</span>
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
+                    <button class="c-pill pressable">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                      <span data-zh>先询问</span><span data-en>Ask me</span>
+                    </button>
+                  </div>
+                  <div class="composer-bar-right">
+                    <button class="c-pill ghost pressable">
+                      <span>Claude Sonnet 4.5</span>
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
+                    <button class="send-orb pressable" aria-label="Send">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="starter-row">
+                <button class="starter-pill pressable">
+                  <span class="s-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+                  <span data-zh>构建现代网页</span><span data-en>Build a webpage</span>
+                </button>
+                <button class="starter-pill pressable">
+                  <span class="s-ico ember"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.4L20 11l-5.4 2.6L12 19l-2.6-5.4L4 11l5.4-2.6z"/></svg></span>
+                  <span data-zh>创建专家团</span><span data-en>Create an expert squad</span>
+                </button>
+                <button class="starter-pill pressable">
+                  <span class="s-ico good"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                  <span data-zh>排查并修复缺陷</span><span data-en>Diagnose and fix a bug</span>
+                </button>
+                <button class="starter-pill pressable">
+                  <span data-zh>更多</span><span data-en>More</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SCREEN 02: ACTIVE HARNESS + PAIRED FLOATING RIGHT DOCK
+         ==================================================================== -->
+    <section class="view-panel" id="view-active">
+      <div class="oc-shell">
+        <aside class="oc-sidebar" data-sidebar-slot="active"></aside>
+
+        <!-- Left Wing: Conversation Floating Canvas -->
+        <main class="floating-canvas">
+          <span class="callout-pin" style="top:12px;left:18px"><span data-zh>无框融顶栏 · 16px 零模糊渐隐</span><span data-en>Borderless Topbar · 16px Zero-Blur Fade</span></span>
+          <header class="canvas-topbar">
+            <div class="chat-title-block">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-fg)" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
+              <span class="chat-title-text">
+                <span data-zh>修复检查点竞态并交付验收报告</span>
+                <span data-en>Fix checkpoint race &amp; deliver verification report</span>
+              </span>
+              <span class="live-pill">
+                <span class="pulse-dot"></span>
+                <span data-zh>3 代理协同</span><span data-en>3 agents</span>
+              </span>
+            </div>
+            <div class="topbar-cluster">
+              <button class="pressable" title="Continuous goal"><span data-zh>持续目标</span><span data-en>Goal</span></button>
+              <button class="pressable" title="Git branch">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6a3 3 0 0 0 3 3h6"/></svg>
+                <span style="font-family:var(--font-mono);font-size:11.5px">main</span>
+              </button>
+              <button class="pressable active" title="Toggle Right Workbench">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+                <span data-zh>工作台</span><span data-en>Workbench</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="transcript-scroll">
+            <div class="msg-col">
+              <div class="user-bubble">
+                <span data-zh>审计 <code>engine/rewind.ts</code> 与 <code>protocol/delivery.ts</code> 中的检查点竞态顺序，修复后跑聚焦测试并交付 <code>REPORT.md</code>。</span>
+                <span data-en>Audit the checkpoint race ordering across <code>engine/rewind.ts</code> and <code>protocol/delivery.ts</code>, fix it, run focused tests, and deliver <code>REPORT.md</code>.</span>
+              </div>
+
+              <!-- Living Execution Capsule (Click to collapse/expand) -->
+              <div class="exec-capsule" id="execCapsule" data-collapsed="false" style="position:relative">
+                <span class="callout-pin" style="top:-11px;right:12px"><span data-zh>原创 · 灵动编排执行胶囊（可点击折叠）</span><span data-en>Original · Living Execution Capsule (Click to toggle)</span></span>
+                <button class="exec-head pressable" id="execToggle">
+                  <span class="exec-head-left">
+                    <span class="pulse-dot"></span>
+                    <span class="exec-title">
+                      <span data-zh>Dynamic 专家团 · 已完成 7 步执行与独立复核</span>
+                      <span data-en>Dynamic Squad · 7 steps executed &amp; verified</span>
+                    </span>
+                    <span class="exec-meta">14.2s</span>
+                  </span>
+                  <span class="squad-pills">
+                    <span class="agent-mini"><span class="status-dot good"></span>Builder</span>
+                    <span class="agent-mini running"><span class="pulse-dot"></span>Reviewer</span>
+                    <span class="agent-mini"><span class="status-dot good"></span>Verifier</span>
+                  </span>
+                </button>
+                <div class="exec-body">
+                  <div class="exec-step">
+                    <span class="exec-step-main">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                      <span data-zh>读取并核对</span><span data-en>Read &amp; audited</span>
+                      <code>engine/rewind.ts · 118 lines</code>
+                    </span>
+                    <span class="exec-meta">0.4s</span>
+                  </div>
+                  <div class="exec-step">
+                    <span class="exec-step-main">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent-fg)" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                      <span data-zh>应用原子序号锁补丁</span><span data-en>Applied monotonic sequence patch</span>
+                      <code>protocol/delivery.ts</code>
+                    </span>
+                    <span class="diff-counts"><span class="add">+28</span><span class="del">-11</span></span>
+                  </div>
+                  <div class="exec-step">
+                    <span class="exec-step-main">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--good)" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                      <code>bun test test/engine/checkpoint-order.test.ts</code>
+                    </span>
+                    <span class="exec-step-stat">18 pass · 0 fail</span>
+                  </div>
+                  <div class="source-strip">
+                    <span class="source-chip">
+                      <span class="s-path">rewind.ts:84-112</span>
+                      <span class="s-sep"></span>
+                      <button class="s-btn"><span data-zh>摘录</span><span data-en>Excerpt</span></button>
+                      <button class="s-btn" title="Copy"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                    </span>
+                    <span class="source-chip">
+                      <span class="s-path">delivery.ts:41-69</span>
+                      <span class="s-sep"></span>
+                      <button class="s-btn"><span data-zh>摘录</span><span data-en>Excerpt</span></button>
+                      <button class="s-btn" title="Copy"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Editorial Agent Reply -->
+              <div class="agent-prose">
+                <p>
+                  <span data-zh>已定位并修复检查点回卷竞态：原实现在并发 <code>commitCheckpoint()</code> 与 <code>rewindTo()</code> 交叉到达时未序列化 <strong>epoch 单调栅栏</strong>，导致迟到的工具回执覆写已回退快照。</span>
+                  <span data-en>Located and fixed the checkpoint rewind race: concurrent <code>commitCheckpoint()</code> and <code>rewindTo()</code> calls previously lacked a serialized <strong>monotonic epoch barrier</strong>, allowing late tool receipts to overwrite rolled-back snapshots.</span>
+                </p>
+                <table class="clean-table">
+                  <thead>
+                    <tr>
+                      <th><span data-zh>验证维度</span><span data-en>Verification</span></th>
+                      <th><span data-zh>修复前</span><span data-en>Before</span></th>
+                      <th><span data-zh>修复后</span><span data-en>After</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span data-zh>并发回卷顺序一致性</span><span data-en>Concurrent rewind order</span></td>
+                      <td style="color:var(--bad)">2 / 18 fail</td>
+                      <td style="color:var(--good);font-weight:560">18 / 18 pass</td>
+                    </tr>
+                    <tr>
+                      <td><span data-zh>重启恢复幂等校验</span><span data-en>Restart idempotency</span></td>
+                      <td style="color:var(--warn)">Duplicate tail</td>
+                      <td style="color:var(--good);font-weight:560">Exact match</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="delivery-row pressable">
+                  <div class="delivery-left">
+                    <span class="delivery-ico">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+                    </span>
+                    <div>
+                      <div class="delivery-name">REPORT.md</div>
+                      <div class="delivery-sub"><span data-zh>已核验交付物 · 3.4 KB · 点击在右侧预览</span><span data-en>Verified deliverable · 3.4 KB · Preview in workbench</span></div>
+                    </div>
+                  </div>
+                  <button class="delivery-preview-btn pressable" data-dock-jump="deliverables"><span data-zh>预览</span><span data-en>Preview</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="transcript-composer">
+            <div class="composer-shell">
+              <textarea class="composer-input" rows="1" placeholder="继续追问、调整范围或补充指令…" data-ph-zh="继续追问、调整范围或补充指令…" data-ph-en="Follow up, refine scope, or steer the active run…"></textarea>
+              <div class="composer-bar">
+                <div class="composer-bar-left">
+                  <button class="c-pill icon-only pressable"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+                  <button class="c-pill pressable"><span data-zh>Dynamic 专家团</span><span data-en>Dynamic Squad</span></button>
+                </div>
+                <div class="composer-bar-right">
+                  <button class="c-pill ghost pressable"><span>GPT-5.4</span></button>
+                  <button class="send-orb pressable" style="width:28px;height:28px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- Right Wing: Paired Floating Workbench (20px radius, 8px Chrome Channel!) -->
+        <aside class="floating-dock">
+          <span class="callout-pin" style="top:12px;right:16px"><span data-zh>双翼配对悬浮工作台 · 8px 呼吸通道</span><span data-en>Paired Floating Dock · 8px Channel</span></span>
+          <header class="dock-header">
+            <div class="dock-seg" role="tablist">
+              <button class="pressable" role="tab" aria-selected="true" data-dock-tab="diff"><span data-zh>差异</span><span data-en>Diff</span></button>
+              <button class="pressable" role="tab" aria-selected="false" data-dock-tab="deliverables"><span data-zh>交付物</span><span data-en>Deliverables</span></button>
+              <button class="pressable" role="tab" aria-selected="false" data-dock-tab="agents"><span data-zh>子代理</span><span data-en>Agents</span></button>
+            </div>
+            <div style="display:inline-flex;gap:2px">
+              <button class="tb-icon-btn pressable" title="Add panel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button class="tb-icon-btn pressable" title="Close workbench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+            </div>
+          </header>
+
+          <div class="dock-body">
+            <!-- Tab 1: Diff -->
+            <div class="dock-tab-view active" id="dock-diff">
+              <div class="code-card">
+                <div class="code-card-head">
+                  <span class="code-file-path">src/engine/rewind.ts</span>
+                  <span class="diff-counts"><span class="add">+14</span><span class="del">-6</span></span>
+                </div>
+                <div class="diff-lines">
+                  <div class="diff-line"><span class="ln">84</span><span> </span><span>export async function rewindTo(epoch: number) {</span></div>
+                  <div class="diff-line del"><span class="ln">85</span><span>-</span><span>  await store.truncateAfter(epoch)</span></div>
+                  <div class="diff-line del"><span class="ln">86</span><span>-</span><span>  state.activeEpoch = epoch</span></div>
+                  <div class="diff-line add"><span class="ln">85</span><span>+</span><span>  return barrier.serialize(async () =&gt; {</span></div>
+                  <div class="diff-line add"><span class="ln">86</span><span>+</span><span>    if (epoch &gt; state.committedEpoch) return</span></div>
+                  <div class="diff-line add"><span class="ln">87</span><span>+</span><span>    await store.truncateAfter(epoch)</span></div>
+                  <div class="diff-line add"><span class="ln">88</span><span>+</span><span>    state.advanceFence(epoch)</span></div>
+                  <div class="diff-line add"><span class="ln">89</span><span>+</span><span>  })</span></div>
+                  <div class="diff-line"><span class="ln">90</span><span> </span><span>}</span></div>
+                </div>
+              </div>
+
+              <div class="code-card">
+                <div class="code-card-head">
+                  <span class="code-file-path">src/protocol/delivery.ts</span>
+                  <span class="diff-counts"><span class="add">+14</span><span class="del">-5</span></span>
+                </div>
+                <div class="diff-lines">
+                  <div class="diff-line"><span class="ln">44</span><span> </span><span>export function acceptReceipt(rec: Receipt) {</span></div>
+                  <div class="diff-line del"><span class="ln">45</span><span>-</span><span>  return ledger.append(rec)</span></div>
+                  <div class="diff-line add"><span class="ln">45</span><span>+</span><span>  if (rec.fence &lt; state.fence) return "stale"</span></div>
+                  <div class="diff-line add"><span class="ln">46</span><span>+</span><span>  return ledger.appendAtomic(rec)</span></div>
+                  <div class="diff-line"><span class="ln">47</span><span> </span><span>}</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Deliverables -->
+            <div class="dock-tab-view" id="dock-deliverables">
+              <div class="dock-kpi-grid">
+                <div class="dock-kpi">
+                  <div class="k-lbl"><span data-zh>通过用例</span><span data-en>Tests Passing</span></div>
+                  <div class="k-val" style="color:var(--good)">18 / 18</div>
+                </div>
+                <div class="dock-kpi">
+                  <div class="k-lbl"><span data-zh>竞态复现率</span><span data-en>Race Failures</span></div>
+                  <div class="k-val">0%</div>
+                </div>
+              </div>
+              <div class="code-card" style="padding:14px;font-family:var(--font-sans);font-size:13px;line-height:1.6">
+                <div style="font-weight:600;color:var(--text-strong);margin-bottom:8px">REPORT.md · <span data-zh>检查点竞态验收摘要</span><span data-en>Checkpoint Race Summary</span></div>
+                <p style="color:var(--text-soft)"><span data-zh>1. 引入单调栅栏 <code>advanceFence()</code>，阻断过期回执回写。<br>2. 跨 100 轮并发压力重放验证零快照撕裂。<br>3. 保持数据库 Schema 与历史会话 100% 向后兼容。</span><span data-en>1. Introduced monotonic <code>advanceFence()</code> rejecting stale receipts.<br>2. Zero snapshot corruption across 100 concurrent replay runs.<br>3. 100% compatible with persisted session schema.</span></p>
+              </div>
+            </div>
+
+            <!-- Tab 3: Subagents -->
+            <div class="dock-tab-view" id="dock-agents">
+              <div class="mission-card">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <span style="font-weight:560;font-size:13px;color:var(--text-strong)">dynamic-builder</span>
+                  <span class="exec-step-stat"><span data-zh>已完成 · 8.1s</span><span data-en>Done · 8.1s</span></span>
+                </div>
+                <div style="font-size:12px;color:var(--text-soft)"><span data-zh>完成 <code>rewind.ts</code> 与 <code>delivery.ts</code> 补丁及 18 项单测验证。</span><span data-en>Patched <code>rewind.ts</code> &amp; <code>delivery.ts</code> and passed 18 tests.</span></div>
+              </div>
+              <div class="mission-card">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <span style="font-weight:560;font-size:13px;color:var(--text-strong)">dynamic-reviewer</span>
+                  <span class="live-pill"><span class="pulse-dot"></span><span data-zh>复核中</span><span data-en>Reviewing</span></span>
+                </div>
+                <div style="font-size:12px;color:var(--text-soft)"><span data-zh>正在交叉比对 <code>REPORT.md</code> 与真实测试日志输出。</span><span data-en>Cross-checking <code>REPORT.md</code> against live test receipts.</span></div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SCREEN 03: CONCENTRIC MISSION BOARD
+         ==================================================================== -->
+    <section class="view-panel" id="view-missions">
+      <div class="oc-shell">
+        <aside class="oc-sidebar" data-sidebar-slot="missions"></aside>
+        <main class="floating-canvas">
+          <span class="callout-pin" style="top:16px;right:180px"><span data-zh>18px 无框柔井泳道 + 14px 共心任务卡</span><span data-en>18px Borderless Lane Wells + 14px Concentric Cards</span></span>
+          <header class="board-header">
+            <div>
+              <h1 class="page-h1"><span data-zh>多步任务看板</span><span data-en>Mission Board</span></h1>
+              <p class="page-desc"><span data-zh>统一追踪跨项目长程自主任务、子代理进度与待审批节点</span><span data-en>Track long-horizon autonomous missions, squad progress, and approvals</span></p>
+            </div>
+            <button class="primary-btn pressable">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+              <span data-zh>新建多步任务</span><span data-en>Create Mission</span>
+            </button>
+          </header>
+
+          <div class="board-toolbar">
+            <label class="search-well">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+              <input type="text" placeholder="搜索任务、子任务或项目…" data-ph-zh="搜索任务、子任务或项目…" data-ph-en="Filter missions, tasks, or projects…" />
+            </label>
+            <button class="secondary-btn pressable"><span data-zh>全部项目 ▾</span><span data-en>All projects ▾</span></button>
+            <div style="margin-left:auto" class="seg-pill">
+              <button class="pressable" aria-pressed="false"><span data-zh>列表</span><span data-en>List</span></button>
+              <button class="pressable" aria-pressed="true"><span data-zh>看板</span><span data-en>Board</span></button>
+            </div>
+          </div>
+
+          <div class="lanes-grid">
+            <!-- Lane 1: Running -->
+            <div class="mission-lane">
+              <div class="lane-head">
+                <span class="lane-title"><span class="pulse-dot"></span><span data-zh>运行中</span><span data-en>Running</span></span>
+                <span class="lane-count">2</span>
+              </div>
+              <article class="mission-card pressable">
+                <div class="mc-proj">opencorvus · main</div>
+                <div class="mc-title"><span data-zh>修复检查点竞态并交付验收报告</span><span data-en>Fix checkpoint race &amp; deliver report</span></div>
+                <div class="mc-bar"><span style="width:78%"></span></div>
+                <div class="mc-subtask"><span>dynamic-reviewer</span><span style="color:var(--accent-fg)">3/4</span></div>
+                <div class="mc-foot"><span class="squad-tag">Dynamic</span><span>2m</span></div>
+              </article>
+              <article class="mission-card pressable">
+                <div class="mc-proj">research-paper</div>
+                <div class="mc-title"><span data-zh>双专家团论文撰写与同行审稿修订</span><span data-en>Dual-squad paper authoring &amp; peer review</span></div>
+                <div class="mc-bar"><span style="width:45%"></span></div>
+                <div class="mc-subtask"><span>reviewer-squad</span><span>2/5</span></div>
+                <div class="mc-foot"><span class="squad-tag">Research</span><span>19m</span></div>
+              </article>
+            </div>
+
+            <!-- Lane 2: Attention -->
+            <div class="mission-lane">
+              <div class="lane-head">
+                <span class="lane-title"><span class="status-dot ember"></span><span data-zh>待确认</span><span data-en>Attention</span></span>
+                <span class="lane-count">1</span>
+              </div>
+              <article class="mission-card pressable">
+                <div class="mc-proj">billing-service</div>
+                <div class="mc-title"><span data-zh>月度对账脚本执行与差异归档</span><span data-en>Monthly settlement audit &amp; archive</span></div>
+                <div class="mc-bar warn"><span style="width:60%"></span></div>
+                <div class="mc-subtask" style="color:var(--ember)"><span data-zh>等待审批 · bash</span><span data-en>Approval · bash</span><span>1</span></div>
+                <div class="mc-foot"><span class="squad-tag">Office</span><span>5m</span></div>
+              </article>
+            </div>
+
+            <!-- Lane 3: Review -->
+            <div class="mission-lane">
+              <div class="lane-head">
+                <span class="lane-title"><span class="status-dot" style="background:var(--violet)"></span><span data-zh>待审阅</span><span data-en>In Review</span></span>
+                <span class="lane-count">1</span>
+              </div>
+              <article class="mission-card pressable">
+                <div class="mc-proj">opencorvus-web</div>
+                <div class="mc-title"><span data-zh>官网双旗舰案例画廊视觉升级</span><span data-en>Dual-flagship website gallery refresh</span></div>
+                <div class="mc-bar"><span style="width:94%"></span></div>
+                <div class="mc-subtask"><span data-zh>交付物 · 4 个文件</span><span data-en>4 deliverables ready</span><span>✓</span></div>
+                <div class="mc-foot"><span class="squad-tag">Frontend</span><span>1h</span></div>
+              </article>
+            </div>
+
+            <!-- Lane 4: Completed -->
+            <div class="mission-lane">
+              <div class="lane-head">
+                <span class="lane-title"><span class="status-dot good"></span><span data-zh>已完成</span><span data-en>Completed</span></span>
+                <span class="lane-count">3</span>
+              </div>
+              <article class="mission-card pressable">
+                <div class="mc-proj">opencorvus · release</div>
+                <div class="mc-title"><span data-zh>v0.1.64 发布说明与三平台验证</span><span data-en>v0.1.64 release notes &amp; CI verification</span></div>
+                <div class="mc-bar good"><span style="width:100%"></span></div>
+                <div class="mc-foot"><span class="squad-tag">Release</span><span>3h</span></div>
+              </article>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SCREEN 04: CALM GROUPED SETTINGS & SQUAD GALLERY
+         ==================================================================== -->
+    <section class="view-panel" id="view-settings">
+      <div class="oc-shell">
+        <aside class="settings-rail">
+          <button class="sb-item pressable" data-view-jump="home" style="margin-bottom:4px">
+            <span class="sb-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></span>
+            <span class="sb-label"><span data-zh>返回工作台</span><span data-en>Back to app</span></span>
+          </button>
+          <label class="search-well" style="width:100%;height:30px">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" placeholder="搜索设置…" data-ph-zh="搜索设置…" data-ph-en="Search settings…" />
+          </label>
+
+          <div>
+            <div class="s-nav-group-lbl"><span data-zh>应用</span><span data-en>APPLICATION</span></div>
+            <button class="s-nav-item pressable active" data-settings-tab="appearance">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2"/></svg></span>
+              <span data-zh>外观与材质</span><span data-en>Appearance</span>
+            </button>
+            <button class="s-nav-item pressable" data-settings-tab="appearance">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg></span>
+              <span data-zh>通用与权限</span><span data-en>General</span>
+            </button>
+            <button class="s-nav-item pressable" data-settings-tab="appearance">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span>
+              <span data-zh>用量统计</span><span data-en>Usage</span>
+            </button>
+          </div>
+
+          <div>
+            <div class="s-nav-group-lbl"><span data-zh>共享资源</span><span data-en>SHARED RESOURCES</span></div>
+            <button class="s-nav-item pressable" data-settings-tab="squads">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg></span>
+              <span data-zh>专家团市场</span><span data-en>Squad Market</span>
+            </button>
+            <button class="s-nav-item pressable" data-settings-tab="squads">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/></svg></span>
+              <span data-zh>模型服务商</span><span data-en>Providers</span>
+            </button>
+            <button class="s-nav-item pressable" data-settings-tab="squads">
+              <span class="s-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+              <span data-zh>技能库</span><span data-en>Skill Library</span>
+            </button>
+          </div>
+        </aside>
+
+        <main class="floating-canvas">
+          <div class="settings-scroll">
+            <!-- Sub-tab A: Appearance -->
+            <div class="settings-inner" id="settings-appearance">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end">
+                <div>
+                  <h1 class="page-h1"><span data-zh>外观与材质</span><span data-en>Appearance</span></h1>
+                  <p class="page-desc"><span data-zh>无实时模糊、纯光学瓷缎主题系统，全 7 套色板严格对称。</span><span data-en>Zero-blur satin themes with strict 7-palette token symmetry.</span></p>
+                </div>
+                <div class="seg-pill">
+                  <button class="pressable" data-settings-tab="appearance" aria-pressed="true"><span data-zh>外观</span><span data-en>Appearance</span></button>
+                  <button class="pressable" data-settings-tab="squads" aria-pressed="false"><span data-zh>专家团画廊</span><span data-en>Squads</span></button>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="s-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                  <div>
+                    <div class="s-row-title"><span data-zh>主题材质</span><span data-en>Surface Material</span></div>
+                    <div class="s-row-desc"><span data-zh>点击即刻切换雾瓷白与曜石黑旗舰材质</span><span data-en>Click to switch between Porcelain Mist and Anodized Obsidian</span></div>
+                  </div>
+                  <div class="theme-grid">
+                    <button class="theme-tile pressable selected" data-set-theme="light">
+                      <div class="theme-mini-win" style="background:#EEF0F5"><div class="tm-rail" style="background:#E3E6EE"></div><div class="tm-main" style="background:#FFFFFF"><div class="tm-bar" style="background:#12141A"></div><div class="tm-pill" style="background:#2946D3"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>雾瓷白</span><span data-en>Porcelain</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="dark">
+                      <div class="theme-mini-win" style="background:#0B0C10"><div class="tm-rail" style="background:#14161D"></div><div class="tm-main" style="background:#161922"><div class="tm-bar" style="background:#F3F5FA"></div><div class="tm-pill" style="background:#567BFF"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>曜石黑</span><span data-en>Obsidian</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="light">
+                      <div class="theme-mini-win" style="background:#F3ECE0"><div class="tm-rail" style="background:#E9E0D1"></div><div class="tm-main" style="background:#FCF9F3"><div class="tm-bar" style="background:#2D2418"></div><div class="tm-pill" style="background:#94602F"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>象牙纸</span><span data-en>Ivory</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="light">
+                      <div class="theme-mini-win" style="background:#E8F0E5"><div class="tm-rail" style="background:#DCE7D8"></div><div class="tm-main" style="background:#F9FCF8"><div class="tm-bar" style="background:#192820"></div><div class="tm-pill" style="background:#2E6E52"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>青瓷绿</span><span data-en>Sage</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="light">
+                      <div class="theme-mini-win" style="background:#E9F0F8"><div class="tm-rail" style="background:#DCE7F3"></div><div class="tm-main" style="background:#F9FBFE"><div class="tm-bar" style="background:#1A2736"></div><div class="tm-pill" style="background:#356BA1"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>雾海蓝</span><span data-en>Mist</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="dark">
+                      <div class="theme-mini-win" style="background:#1E1B24"><div class="tm-rail" style="background:#272330"></div><div class="tm-main" style="background:#2A2634"><div class="tm-bar" style="background:#ECE8F6"></div><div class="tm-pill" style="background:#B7A1E6"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>暮灰紫</span><span data-en>Graphite</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="dark">
+                      <div class="theme-mini-win" style="background:#181818"><div class="tm-rail" style="background:#202020"></div><div class="tm-main" style="background:#1E1E1E"><div class="tm-bar" style="background:#E5E5E5"></div><div class="tm-pill" style="background:#007ACC"></div></div></div>
+                      <span class="theme-tile-name"><span>VS Code</span><span class="theme-check">✓</span></span>
+                    </button>
+                    <button class="theme-tile pressable" data-set-theme="light">
+                      <div class="theme-mini-win" style="background:linear-gradient(90deg,#0B0C10 50%,#EEF0F5 50%)"><div class="tm-rail" style="background:#161922"></div><div class="tm-main" style="background:#FFFFFF"><div class="tm-bar" style="background:#12141A"></div><div class="tm-pill" style="background:#2946D3"></div></div></div>
+                      <span class="theme-tile-name"><span data-zh>跟随系统</span><span data-en>System</span><span class="theme-check">✓</span></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="s-row">
+                  <div>
+                    <div class="s-row-title"><span data-zh>低资源零模糊渲染</span><span data-en>Zero-Blur Satin Rendering</span></div>
+                    <div class="s-row-desc"><span data-zh>始终关闭滚动区 backdrop-filter，仅用静态高光唇边与合成器微动效</span><span data-en>Keeps scrollports free of live blur; relies on static catchlights &amp; compositor motion</span></div>
+                  </div>
+                  <button class="oc-switch pressable" role="switch" aria-checked="true"><span class="oc-switch-knob"></span></button>
+                </div>
+
+                <div class="s-row">
+                  <div>
+                    <div class="s-row-title"><span data-zh>右侧工作台形态</span><span data-en>Right Workbench Layout</span></div>
+                    <div class="s-row-desc"><span data-zh>与主对话画布保持 8px 呼吸通道的配对悬浮瓷面</span><span data-en>Paired 20px floating canvas with an 8px breathing channel</span></div>
+                  </div>
+                  <div class="seg-pill">
+                    <button class="pressable" aria-pressed="true"><span data-zh>配对悬浮</span><span data-en>Paired</span></button>
+                    <button class="pressable" aria-pressed="false"><span data-zh>一体融合</span><span data-en>Unified</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-tab B: Squad Gallery -->
+            <div class="settings-inner" id="settings-squads" style="display:none">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end">
+                <div>
+                  <h1 class="page-h1"><span data-zh>专家团画廊</span><span data-en>Expert Squads</span></h1>
+                  <p class="page-desc"><span data-zh>按领域编排多智能体协作拓扑，本地导入优雅收口至右上角。</span><span data-en>Curated multi-agent topologies with developer import tucked cleanly away.</span></p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <button class="secondary-btn pressable"><span data-zh>导入本地 / ZIP</span><span data-en>Import local / ZIP</span></button>
+                  <div class="seg-pill">
+                    <button class="pressable" data-settings-tab="appearance" aria-pressed="false"><span data-zh>外观</span><span data-en>Appearance</span></button>
+                    <button class="pressable" data-settings-tab="squads" aria-pressed="true"><span data-zh>专家团画廊</span><span data-en>Squads</span></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="squad-grid">
+                <article class="squad-card">
+                  <div class="squad-head">
+                    <div style="display:flex;align-items:center;gap:10px">
+                      <span class="squad-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
+                      <div>
+                        <div style="font-size:14px;font-weight:580;color:var(--text-strong)">Dynamic Engineering</div>
+                        <div style="font-size:11.5px;color:var(--text-muted)">Built-in · v2.4</div>
+                      </div>
+                    </div>
+                    <span class="exec-step-stat"><span data-zh>已安装</span><span data-en>Installed</span></span>
+                  </div>
+                  <p style="font-size:12.5px;line-height:1.52;color:var(--text-soft)"><span data-zh>按任务复杂度自动弹性派生规划、构建、代码复核与真实验证子代理。</span><span data-en>Dynamically spawns planner, builder, reviewer, and verification subagents per task scope.</span></p>
+                  <div class="squad-tags"><span class="mini-tag">Architect</span><span class="mini-tag">Builder</span><span class="mini-tag">Reviewer</span><span class="mini-tag">Verifier</span></div>
+                </article>
+
+                <article class="squad-card">
+                  <div class="squad-head">
+                    <div style="display:flex;align-items:center;gap:10px">
+                      <span class="squad-ico" style="background:var(--ember-tint);color:var(--ember)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
+                      <div>
+                        <div style="font-size:14px;font-weight:580;color:var(--text-strong)">Academic Paper Studio</div>
+                        <div style="font-size:11.5px;color:var(--text-muted)">Official · 4 agents</div>
+                      </div>
+                    </div>
+                    <button class="primary-btn pressable" style="height:26px;padding:0 11px;font-size:12px"><span data-zh>安装</span><span data-en>Install</span></button>
+                  </div>
+                  <p style="font-size:12.5px;line-height:1.52;color:var(--text-soft)"><span data-zh>文献溯源、实验复核、盲审同行评审与 Camera-Ready 排版交付闭环。</span><span data-en>Literature audit, experiment verification, blind peer review, and camera-ready typesetting.</span></p>
+                  <div class="squad-tags"><span class="mini-tag">Researcher</span><span class="mini-tag">Author</span><span class="mini-tag">Peer Reviewer</span></div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SCREEN 05: COMMAND PALETTE & ASK-ME PERMISSION SHEET
+         ==================================================================== -->
+    <section class="view-panel" id="view-overlays">
+      <div class="overlay-stage">
+        <div class="overlay-backdrop-ghost" aria-hidden="true">
+          <div class="overlay-backdrop-rail">
+            <div class="ghost-bar" style="width:120px;height:18px;margin-bottom:8px"></div>
+            <div class="ghost-bar" style="width:100%;height:30px"></div>
+            <div class="ghost-bar" style="width:82%"></div>
+            <div class="ghost-bar" style="width:74%"></div>
+            <div class="ghost-bar" style="width:88%"></div>
+          </div>
+          <div class="overlay-backdrop-canvas">
+            <div class="ghost-bar" style="width:260px;height:16px"></div>
+            <div class="ghost-bar" style="width:58%;height:48px;align-self:flex-end;border-radius:16px"></div>
+            <div class="ghost-bar" style="width:78%;height:88px;border-radius:14px"></div>
+            <div class="ghost-bar" style="width:66%"></div>
+            <div class="ghost-bar" style="width:52%"></div>
+          </div>
+        </div>
+        <div class="overlay-scrim" aria-hidden="true"></div>
+        <!-- Command Palette -->
+        <div class="cmdk-card" style="position:relative">
+          <span class="callout-pin" style="top:10px;right:12px"><span data-zh>22px 浮窗 · 0 背景模糊 · 10px 共心行</span><span data-en>22px Float · 0 Blur · 10px Concentric Rows</span></span>
+          <div class="cmdk-input-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" value="checkpoint" aria-label="Command palette search" />
+            <span class="kbd-chip">ESC</span>
+          </div>
+          <div class="cmdk-list">
+            <div class="cmdk-group"><span data-zh>最近工作</span><span data-en>RECENT WORK</span></div>
+            <div class="cmdk-item active">
+              <span style="display:inline-flex;align-items:center;gap:9px">
+                <span class="sb-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span>
+                <span data-zh>修复检查点竞态并交付验收报告</span><span data-en>Fix checkpoint race &amp; deliver report</span>
+              </span>
+              <span class="kbd-chip">↵</span>
+            </div>
+            <div class="cmdk-item">
+              <span style="display:inline-flex;align-items:center;gap:9px">
+                <span class="sb-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg></span>
+                <span>src/engine/rewind.ts</span>
+              </span>
+              <span style="font-size:11.5px;color:var(--text-muted)">opencorvus</span>
+            </div>
+            <div class="cmdk-group"><span data-zh>快捷操作</span><span data-en>ACTIONS</span></div>
+            <div class="cmdk-item">
+              <span style="display:inline-flex;align-items:center;gap:9px">
+                <span class="sb-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg></span>
+                <span data-zh>新建多步任务</span><span data-en>Create new mission</span>
+              </span>
+              <span class="kbd-chip">Ctrl+M</span>
+            </div>
+            <div class="cmdk-item">
+              <span style="display:inline-flex;align-items:center;gap:9px">
+                <span class="sb-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="5"/></svg></span>
+                <span data-zh>切换雾瓷白 / 曜石黑材质</span><span data-en>Toggle Porcelain / Obsidian</span>
+              </span>
+              <span class="kbd-chip">Ctrl+Shift+T</span>
+            </div>
+          </div>
+          <div class="cmdk-foot">
+            <span><span class="kbd-chip">↑↓</span> <span data-zh>选择</span><span data-en>Navigate</span></span>
+            <span><span class="kbd-chip">↵</span> <span data-zh>打开</span><span data-en>Open</span></span>
+            <span><span class="kbd-chip">⌘K</span> <span data-zh>随时唤起</span><span data-en>Quick jump</span></span>
+          </div>
+        </div>
+
+        <!-- Ask-Me Permission Approval Sheet -->
+        <div class="perm-card">
+          <div class="perm-head">
+            <span class="perm-badge">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+            <div>
+              <div style="font-size:14.5px;font-weight:580;color:var(--text-strong)"><span data-zh>权限确认 · 终端执行</span><span data-en>Permission Request · bash</span></div>
+              <div style="font-size:12px;color:var(--text-muted)"><span data-zh>dynamic-builder 请求在隔离工作区运行测试</span><span data-en>dynamic-builder wants to run tests in workspace</span></div>
+            </div>
+          </div>
+          <div class="perm-cmd">bun test packages/opencorvus/test/engine/checkpoint-order.test.ts</div>
+          <dl class="perm-meta">
+            <dt><span data-zh>工作目录</span><span data-en>Directory</span></dt>
+            <dd style="font-family:var(--font-mono);color:var(--text-strong)">d:/myhexin-local/opencorvus</dd>
+            <dt><span data-zh>沙箱范围</span><span data-en>Sandbox</span></dt>
+            <dd><span data-zh>工作区只读 + 临时测试写入</span><span data-en>Workspace read + scoped test output</span></dd>
+          </dl>
+          <div class="perm-actions">
+            <button class="secondary-btn pressable" style="color:var(--bad)"><span data-zh>拒绝</span><span data-en>Deny</span></button>
+            <button class="secondary-btn pressable"><span data-zh>仅允许本次</span><span data-en>Allow once</span></button>
+            <button class="primary-btn pressable"><span data-zh>总是允许此命令</span><span data-en>Always allow</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         SCREEN 06: DESIGN SYSTEM & LOW-RESOURCE OPTICAL SPEC BOARD
+         ==================================================================== -->
+    <section class="view-panel" id="view-system">
+      <div class="spec-board">
+        <!-- 1. 4-Plane Tonal Architecture -->
+        <div class="spec-card wide">
+          <div>
+            <div class="spec-title"><span data-zh>① 四级色调平面与零模糊瓷缎层次（Tonal Planes）</span><span data-en>1. Four-Plane Tonal Architecture (Zero-Blur Satin)</span></div>
+            <div class="spec-sub"><span data-zh>用 2.5%–5% 稳定明度差与 1px 顶部镜面唇光取代 1px 边框汤；浅色呈雾瓷白，深色呈阳极氧化曜石黑。</span><span data-en>Replaces 1px border soup with calibrated luminance planes &amp; 1px top catchlights.</span></div>
+          </div>
+          <div class="planes-row">
+            <div class="plane-swatch p0">
+              <strong style="font-size:12.5px;color:var(--text-strong)">Plane 0 · --chrome</strong>
+              <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)">#EEF0F5 / #0B0C10</span>
+            </div>
+            <div class="plane-swatch p1">
+              <strong style="font-size:12.5px;color:var(--text-strong)">Plane 1 · --canvas</strong>
+              <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)">#FFFFFF / #13151B · R20</span>
+            </div>
+            <div class="plane-swatch p2">
+              <strong style="font-size:12.5px;color:var(--text-strong)">Plane 2 · --well</strong>
+              <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)">#F4F5F9 / #0E1015 · 0 border</span>
+            </div>
+            <div class="plane-swatch p3">
+              <strong style="font-size:12.5px;color:var(--text-strong)">Plane 3 · --satin</strong>
+              <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)">1.8% sheen + 1px catchlight</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Concentric Radius Math -->
+        <div class="spec-card">
+          <div>
+            <div class="spec-title"><span data-zh>② 共心圆角几何律（R_inner = R_outer - pad）</span><span data-en>2. Concentric Radius Math (R_in = R_out - pad)</span></div>
+            <div class="spec-sub"><span data-zh>外框最圆润、嵌套逐级共心收窄，彻底终结“12px 外框套 18px 内框”的倒挂。</span><span data-en>Outer shells carry the largest curve; nested children step down mathematically.</span></div>
+          </div>
+          <div class="concentric-demo">
+            <div class="c-outer">
+              <div class="c-mid">
+                <div style="font-size:11px;color:var(--text-muted);padding:4px 6px">R20 → pad 6 → R14 → pad 4 → R10</div>
+                <div class="c-in"><div class="c-thumb">R8 Thumb</div></div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;font-family:var(--font-mono);font-size:12px;color:var(--text-soft)">
+              <div><strong style="color:var(--text-strong)">22px</strong> · Composer / CmdK</div>
+              <div><strong style="color:var(--text-strong)">20px</strong> · Canvas / Floating Dock</div>
+              <div><strong style="color:var(--text-strong)">14px</strong> · Cards / Menus / Capsule</div>
+              <div><strong style="color:var(--text-strong)">10px</strong> · Rows / Inputs / Track</div>
+              <div><strong style="color:var(--text-strong)">8px</strong> · Active Thumb / Chips</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Low-Resource GPU / Reflow Budget -->
+        <div class="spec-card">
+          <div>
+            <div class="spec-title"><span data-zh>③ 低资源渲染预算（Tauri WebView2 / WKWebView）</span><span data-en>3. Low-Resource Rendering Contract</span></div>
+            <div class="spec-sub"><span data-zh>移除滚动区实时模糊、布局重排动画与文字渐变循环，只用合成器属性。</span><span data-en>Zero live blur, zero layout-reflow transitions, compositor-only micro-motion.</span></div>
+          </div>
+          <div class="perf-bars">
+            <div class="perf-row">
+              <span>backdrop-filter</span>
+              <div class="perf-track"><div class="perf-fill good" style="width:4%"></div></div>
+              <strong style="color:var(--good)">0 passes</strong>
+            </div>
+            <div class="perf-row">
+              <span>Layout Reflow Anim</span>
+              <div class="perf-track"><div class="perf-fill good" style="width:4%"></div></div>
+              <strong style="color:var(--good)">0 props</strong>
+            </div>
+            <div class="perf-row">
+              <span>Catchlight + Sheen</span>
+              <div class="perf-track"><div class="perf-fill accent" style="width:12%"></div></div>
+              <strong style="color:var(--accent-fg)">Static 1x</strong>
+            </div>
+            <div class="perf-row">
+              <span>Press &amp; Pulse Motion</span>
+              <div class="perf-track"><div class="perf-fill accent" style="width:14%"></div></div>
+              <strong style="color:var(--accent-fg)">GPU Only</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Live Interactive Component Specimen -->
+        <div class="spec-card wide">
+          <div>
+            <div class="spec-title"><span data-zh>④ 可交互控件矩阵（直接点击体验丝滑微按压反馈）</span><span data-en>4. Live Tactile Component Matrix (Click to Feel Press Physics)</span></div>
+          </div>
+          <div class="specimen-row">
+            <button class="primary-btn pressable"><span data-zh>钴蓝主行动</span><span data-en>Primary Cobalt</span></button>
+            <button class="secondary-btn pressable"><span data-zh>柔和次级</span><span data-en>Soft Secondary</span></button>
+            <button class="c-pill accent-soft pressable"><span data-zh>专家团胶囊</span><span data-en>Squad Pill</span></button>
+            <button class="send-orb pressable" aria-label="Send orb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+            <div class="seg-pill" id="demoSeg">
+              <button class="pressable" aria-pressed="true"><span data-zh>编程</span><span data-en>Code</span></button>
+              <button class="pressable" aria-pressed="false"><span data-zh>通用工作</span><span data-en>Work</span></button>
+              <button class="pressable" aria-pressed="false"><span data-zh>多步任务</span><span data-en>Mission</span></button>
+            </div>
+            <button class="oc-switch pressable" role="switch" aria-checked="true"><span class="oc-switch-knob"></span></button>
+            <span class="live-pill"><span class="pulse-dot"></span><span data-zh>运行脉动</span><span data-en>Running</span></span>
+            <span class="exec-step-stat">18 pass</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Shared Left Sidebar Template (Injected into Views 1-3 so sidebar is 100% consistent) -->
+<template id="sidebarTpl">
+  <div class="sb-brand-row">
+    <div class="sb-brand">
+      <span class="sb-logo-tile">
+        <svg viewBox="0 0 1000 1000" width="15" height="15" aria-hidden="true">
+          <g fill-rule="evenodd">
+            <path fill="var(--logo-base)" d="M65 184L66 191.5L65 200.75L74 237.5L84 259.5L104 290.5L128.25 315.75L151.25 335.75L203.25 368.75L240.75 387.75L148.5 365L84.25 335L91 355.5L107 384.5L134.25 414.75L181.25 446.75L252.5 471.75L177 480.5L230.25 523.75L257 542.5L299 613.5L332.25 644.75L440 708.5L416 757.25L353.25 803L236.25 881L188 914.25L230.25 928.75L312.75 934.75L378.5 922.75L434.5 893.75L487 829L584.5 811.75L656.5 779.75L703.75 739.5L766.75 656.5L830.5 597.75L869.5 575.75L946.75 565.75L930.5 544L881.5 522L820.5 496L775.25 492L704.25 513L655 530.25L659 558.5L611.75 487.25L554.75 391.25L527.5 367L365.5 269L247.5 185L125.75 83L121 121.5L145 191.5L203.25 258.75L247.75 295.75L153.5 247Z"/>
+            <path fill="var(--logo-alt)" d="M560 89L537 150.25L543 203.5L580 279.5L490.5 176L479 237.75L501 312.5L578 369.5L651 498.5L726.75 475.5L734.75 398.75L704.75 313.25L620.75 204.25Z"/>
+            <path fill="var(--logo-accent)" d="M311 317L310 514.75L352.25 586.75L424.5 628.75L457.75 591.25L363.75 508.25L361.75 406.5L469 472.5L529 586.5L493 631.25L499 694.75L589.75 595L501.5 431Z"/>
+            <ellipse cx="802" cy="533" rx="14" ry="13" fill="#fff"/>
+          </g>
+        </svg>
+      </span>
+      <span class="sb-wordmark">OpenCorvus</span>
+    </div>
+    <div class="sb-brand-actions">
+      <button class="tb-icon-btn pressable" data-view-jump="overlays" title="Search (Ctrl+K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></button>
+      <button class="tb-icon-btn pressable" title="Inbox"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></button>
+    </div>
+  </div>
+
+  <button class="sb-new-btn pressable" data-view-jump="home">
+    <span class="sb-new-left">
+      <span class="sb-new-plus"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span data-zh>新工作</span><span data-en>New Work</span>
+    </span>
+    <span class="kbd-chip">Ctrl+N</span>
+  </button>
+
+  <nav class="sb-nav">
+    <button class="sb-item pressable" data-sb-nav="home" data-view-jump="home">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+      <span class="sb-label"><span data-zh>对话</span><span data-en>Chats</span></span>
+    </button>
+    <button class="sb-item pressable" data-sb-nav="missions" data-view-jump="missions">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span>
+      <span class="sb-label"><span data-zh>多步任务看板</span><span data-en>Missions</span></span>
+      <span class="sb-badge">3</span>
+    </button>
+    <button class="sb-item pressable" data-view-jump="settings">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span>
+      <span class="sb-label"><span data-zh>定时任务</span><span data-en>Scheduled</span></span>
+    </button>
+    <button class="sb-item pressable" data-view-jump="settings">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg></span>
+      <span class="sb-label"><span data-zh>专家团</span><span data-en>Expert Squads</span></span>
+    </button>
+    <button class="sb-item pressable" data-view-jump="settings">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg></span>
+      <span class="sb-label"><span data-zh>设置</span><span data-en>Settings</span></span>
+    </button>
+  </nav>
+
+  <div class="sb-section-head">
+    <span><span data-zh>项目工作区</span><span data-en>WORKSPACES</span></span>
+    <span style="display:inline-flex;gap:4px">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+    </span>
+  </div>
+
+  <div class="sb-projects">
+    <div class="sb-proj-head">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      <span>opencorvus</span>
+    </div>
+    <button class="sb-thread pressable" data-sb-thread="active" data-view-jump="active">
+      <span class="pulse-dot"></span>
+      <span class="sb-label"><span data-zh>修复检查点竞态并交付报告</span><span data-en>Fix checkpoint race &amp; report</span></span>
+      <span class="time">2m</span>
+    </button>
+    <button class="sb-thread pressable" data-view-jump="active">
+      <span class="status-dot good"></span>
+      <span class="sb-label"><span data-zh>重构侧栏光学材质体系</span><span data-en>Refine sidebar satin tokens</span></span>
+      <span class="time">18m</span>
+    </button>
+    <button class="sb-thread pressable" data-view-jump="active">
+      <span class="status-dot" style="background:var(--text-muted);opacity:.45"></span>
+      <span class="sb-label"><span data-zh>v0.1.64 发布检查清单</span><span data-en>v0.1.64 release checklist</span></span>
+      <span class="time">3h</span>
+    </button>
+
+    <div class="sb-proj-head" style="margin-top:6px">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      <span>research-paper</span>
+    </div>
+    <button class="sb-thread pressable" data-view-jump="missions">
+      <span class="pulse-dot"></span>
+      <span class="sb-label"><span data-zh>双专家团论文撰写与审稿</span><span data-en>Dual-squad paper authoring</span></span>
+      <span class="time">19m</span>
+    </button>
+  </div>
+
+  <footer class="sb-footer">
+    <span style="font-family:var(--font-mono)">v0.1.64</span>
+    <span class="sb-online"><span class="status-dot good"></span><span data-zh>在线</span><span data-en>Online</span></span>
+  </footer>
+</template>
+
+<script>
+(function () {
+  const tpl = document.getElementById("sidebarTpl");
+  document.querySelectorAll("[data-sidebar-slot]").forEach((slot) => {
+    const mode = slot.dataset.sidebarSlot;
+    slot.appendChild(tpl.content.cloneNode(true));
+    if (mode === "home") slot.querySelector('[data-sb-nav="home"]')?.classList.add("active");
+    if (mode === "missions") slot.querySelector('[data-sb-nav="missions"]')?.classList.add("active");
+    if (mode === "active") slot.querySelector('[data-sb-thread="active"]')?.classList.add("active");
+  });
+
+  function switchView(id) {
+    document.querySelectorAll(".view-panel").forEach((p) => p.classList.toggle("active", p.id === "view-" + id));
+    document.querySelectorAll(".studio-tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.view === id)));
+  }
+
+  document.querySelectorAll(".studio-tab").forEach((t) => {
+    t.addEventListener("click", () => switchView(t.dataset.view));
+  });
+  document.querySelectorAll("[data-view-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.viewJump));
+  });
+
+  function setTheme(theme, clickedTile) {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.querySelectorAll(".seg-pill [data-set-theme]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.setTheme === theme));
+    });
+    const tiles = Array.from(document.querySelectorAll(".theme-tile"));
+    tiles.forEach((tile) => tile.classList.remove("selected"));
+    if (clickedTile && clickedTile.classList.contains("theme-tile")) {
+      clickedTile.classList.add("selected");
+    } else {
+      const target = tiles.find((tile) => tile.dataset.setTheme === theme);
+      if (target) target.classList.add("selected");
+    }
+  }
+  document.querySelectorAll("[data-set-theme]").forEach((b) => {
+    b.addEventListener("click", () => setTheme(b.dataset.setTheme, b));
+  });
+
+  function setLang(lang) {
+    document.documentElement.setAttribute("data-lang", lang);
+    document.documentElement.setAttribute("lang", lang === "zh" ? "zh-CN" : "en");
+    document.querySelectorAll("[data-set-lang]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.setLang === lang));
+    });
+    document.querySelectorAll("[data-ph-zh]").forEach((el) => {
+      el.placeholder = lang === "zh" ? el.dataset.phZh : el.dataset.phEn;
+    });
+  }
+  document.querySelectorAll("[data-set-lang]").forEach((b) => {
+    b.addEventListener("click", () => setLang(b.dataset.setLang));
+  });
+
+  // Annotations toggle
+  const calloutBtn = document.getElementById("calloutBtn");
+  calloutBtn.addEventListener("click", () => {
+    const next = document.body.getAttribute("data-callouts") !== "true";
+    document.body.setAttribute("data-callouts", String(next));
+    calloutBtn.setAttribute("aria-pressed", String(next));
+  });
+
+  // Interactive Execution Capsule toggle
+  const execCapsule = document.getElementById("execCapsule");
+  document.getElementById("execToggle")?.addEventListener("click", () => {
+    const next = execCapsule.getAttribute("data-collapsed") !== "true";
+    execCapsule.setAttribute("data-collapsed", String(next));
+  });
+
+  // Interactive Right Dock segmented switcher
+  function switchDock(tab) {
+    document.querySelectorAll("[data-dock-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.dockTab === tab)));
+    document.querySelectorAll(".dock-tab-view").forEach((v) => v.classList.toggle("active", v.id === "dock-" + tab));
+  }
+  document.querySelectorAll("[data-dock-tab]").forEach((b) => b.addEventListener("click", () => switchDock(b.dataset.dockTab)));
+  document.querySelectorAll("[data-dock-jump]").forEach((b) => b.addEventListener("click", () => switchDock(b.dataset.dockJump)));
+
+  // Interactive Settings sub-tabs (Appearance vs Squads)
+  function switchSettingsTab(tab) {
+    document.getElementById("settings-appearance").style.display = tab === "appearance" ? "flex" : "none";
+    document.getElementById("settings-squads").style.display = tab === "squads" ? "flex" : "none";
+    document.querySelectorAll(".s-nav-item").forEach((n, idx) => {
+      n.classList.toggle("active", (tab === "appearance" && idx === 0) || (tab === "squads" && idx === 3));
+    });
+    document.querySelectorAll("[data-settings-tab][aria-pressed]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.settingsTab === tab));
+    });
+  }
+  document.querySelectorAll("[data-settings-tab]").forEach((b) => {
+    b.addEventListener("click", () => switchSettingsTab(b.dataset.settingsTab));
+  });
+
+  // Interactive switches & segmented controls
+  document.querySelectorAll(".oc-switch").forEach((sw) => {
+    sw.addEventListener("click", () => {
+      const checked = sw.getAttribute("aria-checked") === "true";
+      sw.setAttribute("aria-checked", String(!checked));
+    });
+  });
+  document.querySelectorAll("#demoSeg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#demoSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    });
+  });
+
+  // URL query support for deterministic screenshot review (?view=active&theme=dark&lang=zh)
+  const q = new URLSearchParams(location.search);
+  if (q.get("view")) switchView(q.get("view"));
+  if (q.get("theme")) setTheme(q.get("theme"));
+  if (q.get("lang")) setLang(q.get("lang"));
+  if (q.get("callouts") === "1") {
+    document.body.setAttribute("data-callouts", "true");
+    calloutBtn.setAttribute("aria-pressed", "true");
+  }
+})();
+</script>
+</body>
+</html>

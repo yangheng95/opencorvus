@@ -1,5 +1,6 @@
 # Artifact entry points
 
+- [Corvus Satin UI/UX 重构设计稿与高分辨率视觉稿](2026-12-10-corvus-satin-ui-redesign/README.md)
 - [0.1.64 发布证据](2026-12-10-release-0.1.64/README.md)
 
 - [0.1.63 发布证据](2026-12-08-release-0.1.63/README.md)
