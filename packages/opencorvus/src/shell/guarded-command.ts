@@ -5,7 +5,7 @@ import {
 } from "@/project/isolated-check-workspace"
 import { Log } from "@/util/log"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { Shell } from "@/shell/shell"
+import { armDeadlineTimer, Shell } from "@/shell/shell"
 
 const log = Log.create({ service: "guarded-command" })
 
@@ -31,7 +31,10 @@ export function runGuardedTaskCommand(input: GuardedCommandInput & { taskID: str
 }
 
 async function runGuardedCommand(input: GuardedCommandRequest): Promise<string> {
-  const deadlineAt = Date.now() + Math.max(0, input.timeoutMs)
+  if (!Number.isFinite(input.timeoutMs) || input.timeoutMs <= 0) {
+    throw new RangeError(`Guarded command timeoutMs must be a positive finite number, got ${input.timeoutMs}`)
+  }
+  const deadlineAt = Date.now() + input.timeoutMs
   const deadline = createGuardedCommandDeadline(deadlineAt, input.signal)
   let isolated: IsolatedProjectCheckWorkspace
   try {
@@ -84,14 +87,13 @@ function createGuardedCommandDeadline(deadlineAt: number, parent?: AbortSignal) 
   const abortFromParent = () => controller.abort(parent?.reason)
   if (parent?.aborted) abortFromParent()
   else parent?.addEventListener("abort", abortFromParent, { once: true })
-  const timer = setTimeout(
-    () => controller.abort(new DOMException("Guarded command deadline exceeded", "TimeoutError")),
-    Math.max(0, deadlineAt - Date.now()),
+  const cancelTimer = armDeadlineTimer(deadlineAt, () =>
+    controller.abort(new DOMException("Guarded command deadline exceeded", "TimeoutError")),
   )
   return {
     signal: controller.signal,
     dispose() {
-      clearTimeout(timer)
+      cancelTimer()
       parent?.removeEventListener("abort", abortFromParent)
     },
   }
@@ -147,11 +149,11 @@ function scheduleWorkspaceCleanup(
   releaseDeadline: () => void,
 ): void {
   let cleaned = false
-  const cleanupDelayMs = Math.max(deadlineAt - Date.now(), 1) + 1_000
+  let cancelTimer: (() => void) | undefined
   const cleanup = () => {
     if (cleaned) return
     cleaned = true
-    clearTimeout(timer)
+    cancelTimer?.()
     signal?.removeEventListener("abort", cleanup)
     void cleanupBackgroundWorkspace(workspace, processExited)
       .catch((error) => {
@@ -162,8 +164,7 @@ function scheduleWorkspaceCleanup(
       })
       .finally(releaseDeadline)
   }
-  const timer = setTimeout(cleanup, cleanupDelayMs)
-  timer.unref?.()
+  cancelTimer = armDeadlineTimer(Math.max(deadlineAt, Date.now() + 1) + 1_000, cleanup, true)
   processExited.finally(cleanup).catch(cleanup)
   if (signal?.aborted) cleanup()
   else signal?.addEventListener("abort", cleanup, { once: true })
@@ -182,7 +183,7 @@ async function cleanupBackgroundWorkspace(
       return
     } catch (error) {
       lastError = error
-      await Bun.sleep(100)
+      await new Promise((resolve) => setTimeout(resolve, 100))
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "unknown workspace cleanup failure"))

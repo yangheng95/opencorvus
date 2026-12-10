@@ -37,7 +37,10 @@ const VOLATILE_SHELL_KEYS = new Set([
   "PPID",
   "BASHPID",
   "BASH_EXECUTION_STRING",
-  "OPENCORVUS_PID_GUARD",
+  "OPENCORVUS_PROTECTED_PIDS",
+  "BASH_ENV",
+  "ZDOTDIR",
+  "_OPENCORVUS_ORIGINAL_ZDOTDIR",
   "GIT_CEILING_DIRECTORIES",
 ])
 
@@ -107,11 +110,19 @@ function update(
   }
 
   const nextEnv: Record<string, string> = { ...existing.env }
+  const normToKey = new Map<string, string>()
+  for (const existingKey of Object.keys(nextEnv)) {
+    normToKey.set(normalizeKey(existingKey), existingKey)
+  }
   for (const [key, value] of Object.entries(input.envDelta ?? {})) {
     if (!isPersistableEnvKey(key)) continue
     if (value.length > MAX_ENV_VALUE_LENGTH) continue
-    if (Object.keys(nextEnv).length >= MAX_ENV_VARS_PER_SESSION && !(key in nextEnv)) continue
+    const norm = normalizeKey(key)
+    const priorKey = normToKey.get(norm)
+    if (priorKey === undefined && Object.keys(nextEnv).length >= MAX_ENV_VARS_PER_SESSION) continue
+    if (priorKey !== undefined && priorKey !== key) delete nextEnv[priorKey]
     nextEnv[key] = value
+    normToKey.set(norm, key)
   }
 
   const snapshot: SessionShellSnapshot = {

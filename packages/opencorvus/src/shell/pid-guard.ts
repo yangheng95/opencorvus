@@ -14,11 +14,33 @@ import { lazy } from "@/util/lazy"
 // If any target PID is in OPENCORVUS_PROTECTED_PIDS, refuse the entire command.
 const GUARD_SCRIPT = `\
 kill() {
+  __oc_end_opts=0
+  __oc_expect_sig=0
+  __oc_seen_sig=0
   for __oc_a in "$@"; do
-    case "$__oc_a" in -*|%*|--) continue ;; esac
-    case "$__oc_a" in *[!0-9]*) continue ;; esac
+    if [ "$__oc_expect_sig" -eq 1 ]; then
+      __oc_expect_sig=0
+      __oc_seen_sig=1
+      continue
+    fi
+    if [ "$__oc_end_opts" -eq 0 ]; then
+      case "$__oc_a" in
+        --) __oc_end_opts=1; continue ;;
+        -l|-L) builtin kill "$@" 2>/dev/null || command kill "$@"; return $? ;;
+        -s|-n) __oc_expect_sig=1; continue ;;
+        -*)
+          if [ "$__oc_seen_sig" -eq 0 ]; then
+            __oc_seen_sig=1
+            continue
+          fi
+          ;;
+      esac
+    fi
+    case "$__oc_a" in %*) continue ;; esac
+    __oc_pid="\${__oc_a#-}"
+    case "$__oc_pid" in ''|*[!0-9]*) continue ;; esac
     case ",$OPENCORVUS_PROTECTED_PIDS," in
-      *,"$__oc_a",*) echo "opencorvus: refused to kill protected process $__oc_a" >&2; return 1 ;;
+      *,"$__oc_pid",*) echo "opencorvus: refused to kill protected process $__oc_a" >&2; return 1 ;;
     esac
   done
   builtin kill "$@" 2>/dev/null || command kill "$@"
@@ -27,9 +49,9 @@ kill() {
 
 // zsh wrapper — chain-sources the user's original .zshenv before defining the guard.
 const GUARD_ZSHENV = `\
-if [ -n "$_OPENCORVUS_ORIGINAL_ZDOTDIR" ] && [ -f "$_OPENCORVUS_ORIGINAL_ZDOTDIR/.zshenv" ]; then
+if [ -n "$_OPENCORVUS_ORIGINAL_ZDOTDIR" ] && [ "$_OPENCORVUS_ORIGINAL_ZDOTDIR" != "$ZDOTDIR" ] && [ -f "$_OPENCORVUS_ORIGINAL_ZDOTDIR/.zshenv" ]; then
   . "$_OPENCORVUS_ORIGINAL_ZDOTDIR/.zshenv"
-elif [ -f "$HOME/.zshenv" ]; then
+elif [ -z "$_OPENCORVUS_ORIGINAL_ZDOTDIR" ] && [ "$HOME" != "$ZDOTDIR" ] && [ -f "$HOME/.zshenv" ]; then
   . "$HOME/.zshenv"
 fi
 ${GUARD_SCRIPT}`
@@ -62,10 +84,7 @@ export namespace PidGuard {
    */
   export async function env(shellPath: string): Promise<Record<string, string>> {
     const paths = await state()
-    const base = path
-      .basename(shellPath)
-      .replace(/\.exe$/i, "")
-      .toLowerCase()
+    const base = (shellPath.split(/[\\/]/).pop() ?? "").replace(/\.exe$/i, "").toLowerCase()
     const result: Record<string, string> = {
       OPENCORVUS_PROTECTED_PIDS: protectedPids(),
     }
@@ -73,7 +92,9 @@ export namespace PidGuard {
       result.BASH_ENV = paths.bashEnvPath
     } else if (base === "zsh") {
       result.ZDOTDIR = paths.zshDir
-      result._OPENCORVUS_ORIGINAL_ZDOTDIR = process.env.ZDOTDIR || ""
+      const currentZdotdir = process.env.ZDOTDIR || ""
+      result._OPENCORVUS_ORIGINAL_ZDOTDIR =
+        currentZdotdir === paths.zshDir ? process.env._OPENCORVUS_ORIGINAL_ZDOTDIR || "" : currentZdotdir
     }
     return result
   }

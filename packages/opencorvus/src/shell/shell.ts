@@ -7,6 +7,37 @@ import { PidGuard } from "./pid-guard"
 import { ProcessSupervisor } from "./process-supervisor"
 import { awaitWithAbort } from "@/util/abort"
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
+/** Arm a wall-clock deadline timer without 32-bit setTimeout overflow. */
+export function armDeadlineTimer(deadlineAt: number, onExpire: () => void, unref = false): () => void {
+  let active = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const arm = () => {
+    if (!active) return
+    const remaining = deadlineAt - Date.now()
+    if (remaining <= MAX_TIMER_DELAY_MS) {
+      timer = setTimeout(() => {
+        if (!active) return
+        active = false
+        timer = undefined
+        onExpire()
+      }, Math.max(0, remaining))
+    } else {
+      timer = setTimeout(arm, MAX_TIMER_DELAY_MS)
+    }
+    if (unref) timer.unref?.()
+  }
+  arm()
+  return () => {
+    active = false
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+}
+
 export namespace Shell {
   export interface RunOptions {
     cwd?: string
@@ -91,11 +122,11 @@ export namespace Shell {
     }
     if (opts.abort?.aborted) abortFromCaller()
     else opts.abort?.addEventListener("abort", abortFromCaller, { once: true })
-    const timer = Number.isFinite(deadlineAt)
-      ? setTimeout(() => {
+    const cancelTimer = Number.isFinite(deadlineAt)
+      ? armDeadlineTimer(deadlineAt, () => {
           timedOut = true
           controller.abort(new DOMException("Shell.run deadline exceeded", "TimeoutError"))
-        }, Math.max(0, deadlineAt - Date.now()))
+        })
       : undefined
 
     let supervisor: ProcessSupervisor.Handle | undefined
@@ -169,7 +200,7 @@ export namespace Shell {
       primaryError = error
       throw error
     } finally {
-      if (timer) clearTimeout(timer)
+      cancelTimer?.()
       opts.abort?.removeEventListener("abort", abortFromCaller)
       if (supervisor) {
         try {
@@ -237,10 +268,9 @@ export namespace Shell {
     const abortFromCaller = () => controller.abort(opts.abort?.reason)
     if (opts.abort?.aborted) abortFromCaller()
     else opts.abort?.addEventListener("abort", abortFromCaller, { once: true })
-    const leaseTimer = Number.isFinite(deadlineAt)
-      ? setTimeout(
-          () => controller.abort(new DOMException("Shell.launch deadline exceeded", "TimeoutError")),
-          Math.max(0, deadlineAt - Date.now()),
+    const cancelLeaseTimer = Number.isFinite(deadlineAt)
+      ? armDeadlineTimer(deadlineAt, () =>
+          controller.abort(new DOMException("Shell.launch deadline exceeded", "TimeoutError")),
         )
       : undefined
     const shell = acceptable()
@@ -256,7 +286,7 @@ export namespace Shell {
         deadlineAt,
       })
     } catch (error) {
-      if (leaseTimer) clearTimeout(leaseTimer)
+      cancelLeaseTimer?.()
       opts.abort?.removeEventListener("abort", abortFromCaller)
       throw error
     }
@@ -340,14 +370,14 @@ export namespace Shell {
 
     if (aborted) {
       controller.signal.removeEventListener("abort", abortHandler)
-      if (leaseTimer) clearTimeout(leaseTimer)
+      cancelLeaseTimer?.()
       opts.abort?.removeEventListener("abort", abortFromCaller)
       await throwAfterDispose(new Error(`Process launch aborted. Output:\n${initialOutput.slice(0, 1000)}`), "abort")
     }
 
     if (processSettled) {
       controller.signal.removeEventListener("abort", abortHandler)
-      if (leaseTimer) clearTimeout(leaseTimer)
+      cancelLeaseTimer?.()
       opts.abort?.removeEventListener("abort", abortFromCaller)
       const outcome = await processOutcome
       const immediate = new Error(`Process exited immediately after launch. Output:\n${initialOutput.slice(0, 1000)}`)
@@ -362,7 +392,7 @@ export namespace Shell {
       await Promise.race([processOutcome.then(() => undefined), disposeRequested])
       await requestDispose(disposeReason ?? "natural exit")
     })().finally(() => {
-      if (leaseTimer) clearTimeout(leaseTimer)
+      cancelLeaseTimer?.()
       controller.signal.removeEventListener("abort", abortHandler)
       opts.abort?.removeEventListener("abort", abortFromCaller)
     })
@@ -388,14 +418,31 @@ export namespace Shell {
     })
   }
 
-  function detectLaunchAddress(output: string): string | undefined {
+  export function detectLaunchAddress(output: string): string | undefined {
     const urlMatch = output.match(/https?:\/\/[^\s\n"'><,]+/)
-    if (urlMatch) return urlMatch[0].replace(/\/$/, "")
-    const hostPortMatch = output.match(/(?:localhost|0\.0\.0\.0|127\.0\.0\.1):\d{2,5}/)
-    if (hostPortMatch) return `http://${hostPortMatch[0]}`
+    if (urlMatch) {
+      const candidate = urlMatch[0].replace(/[).,;:!?]+$/, "").replace(/\/$/, "")
+      try {
+        const parsed = new URL(candidate)
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") return candidate
+      } catch {}
+    }
+    const hostPortMatch = output.match(/(?:localhost|0\.0\.0\.0|127\.0\.0\.1):(\d{1,5})\b/)
+    if (hostPortMatch) {
+      const port = Number(hostPortMatch[1])
+      if (port >= 1 && port <= 65535) return `http://${hostPortMatch[0]}`
+    }
+    return undefined
   }
 
   const BLACKLIST = new Set(["fish", "nu"])
+
+  export function isBlacklistedShell(shell: string, platform: NodeJS.Platform = process.platform): boolean {
+    const base = (platform === "win32" ? path.win32.basename(shell) : path.basename(shell))
+      .replace(/\.exe$/i, "")
+      .toLowerCase()
+    return BLACKLIST.has(base)
+  }
 
   function platformDefault() {
     if (process.platform === "win32") {
@@ -432,7 +479,7 @@ export namespace Shell {
 
   export const acceptable = lazy(() => {
     const s = fromEnv(process.env.SHELL, process.platform)
-    if (s && !BLACKLIST.has(process.platform === "win32" ? path.win32.basename(s) : path.basename(s))) return s
+    if (s && !isBlacklistedShell(s, process.platform)) return s
     return platformDefault()
   })
 }

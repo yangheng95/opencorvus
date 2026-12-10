@@ -27,7 +27,14 @@ export function sanitizeShellEnvironment(base: NodeJS.ProcessEnv, ...overrides: 
     environment[encodingName] ??= value
   }
   for (const key of FORBIDDEN_ENVIRONMENT_KEYS) {
-    delete environment[key]
+    const identity = process.platform === "win32" ? key.toUpperCase() : key
+    const actual = names.get(identity)
+    if (actual !== undefined) {
+      delete environment[actual]
+      names.delete(identity)
+    } else {
+      delete environment[key]
+    }
   }
   return environment
 }

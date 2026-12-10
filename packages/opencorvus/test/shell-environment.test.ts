@@ -65,3 +65,22 @@ test("explicit WSL stream encoding follows host, project and guard precedence", 
     guard: { WSL_UTF8: "0" },
   })
 })
+
+test("strips forbidden dynamic-loader environment keys including platform case variants", () => {
+  const sanitized = sanitizeShellEnvironment(
+    { PATH: "safe-path", LD_PRELOAD: "/tmp/a.so", ld_audit: "/tmp/b.so" },
+    { DYLD_INSERT_LIBRARIES: "/tmp/c.dylib", dyld_force_flat_namespace: "1", APP_FLAG: "ok" },
+  )
+  expect(sanitized).toEqual(
+    process.platform === "win32"
+      ? { PATH: "safe-path", APP_FLAG: "ok", PYTHONIOENCODING: "utf-8", WSL_UTF8: "1" }
+      : {
+          PATH: "safe-path",
+          ld_audit: "/tmp/b.so",
+          dyld_force_flat_namespace: "1",
+          APP_FLAG: "ok",
+          PYTHONIOENCODING: "utf-8",
+          WSL_UTF8: "1",
+        },
+  )
+})
