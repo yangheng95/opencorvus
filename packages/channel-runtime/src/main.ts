@@ -41,14 +41,31 @@ if (adapterNames.length === 0) {
 }
 console.log(`[ChannelRuntime] Registered chat channels: ${adapterNames.join(", ")}`)
 
+let stopping = false
+const shutdown = (signal: NodeJS.Signals) => {
+  if (stopping) return
+  stopping = true
+  console.log(`[ChannelRuntime] Received ${signal}, stopping...`)
+  runtime
+    .stop()
+    .catch((err) => console.error("[ChannelRuntime] stop failed:", err))
+    .finally(() => process.exit(0))
+}
+process.once("SIGINT", shutdown)
+process.once("SIGTERM", shutdown)
+
 const receipt = await runtime.start()
 console.log(`Channel runtime is running: ${receipt.channels.join(", ")}`)
 
 // Auto-inject test prompt if TEST_PROMPT env var is set
 if (process.env.TEST_PROMPT) {
-  const channel = process.env.SLACK_CHANNEL_ID!
-  console.log(`[Test] Injecting prompt into channel ${channel}`)
-  runtime
-    .injectPrompt("slack", channel, process.env.TEST_PROMPT)
-    .catch((err) => console.error("[Test] injectPrompt failed:", err))
+  const channel = process.env.SLACK_CHANNEL_ID?.trim()
+  if (!channel) {
+    console.warn("[Test] TEST_PROMPT is set but SLACK_CHANNEL_ID is missing; skipping injectPrompt")
+  } else {
+    console.log(`[Test] Injecting prompt into channel ${channel}`)
+    runtime
+      .injectPrompt("slack", channel, process.env.TEST_PROMPT)
+      .catch((err) => console.error("[Test] injectPrompt failed:", err))
+  }
 }

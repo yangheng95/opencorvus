@@ -21,9 +21,28 @@ export type CreateDelayedSessionWakeInput = {
   occurrence: Omit<ScheduledToolOccurrence, "toolName">
 }
 
-function assertDuration(durationMs: number) {
-  if (!Number.isInteger(durationMs) || durationMs <= 0) {
+function assertDuration(durationMs: number, now: number): number {
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
     throw new Error(`Invalid delay duration: ${durationMs}`)
+  }
+  const nextRun = now + durationMs
+  if (!Number.isSafeInteger(nextRun)) {
+    throw new Error(`Invalid delay duration: ${durationMs}`)
+  }
+  return nextRun
+}
+
+function assertMatchingWaitOccurrence(
+  existing: typeof AutomationTable.$inferSelect,
+  expected: { id: string; sessionId: string; digest: string; occurrence: Omit<ScheduledToolOccurrence, "toolName"> },
+) {
+  if (
+    existing.id !== expected.id ||
+    existing.session_id !== expected.sessionId ||
+    existing.tool_input_digest !== expected.digest ||
+    existing.kind !== "delay"
+  ) {
+    throw scheduledToolOccurrenceConflict({ ...expected.occurrence, toolName: "wait" }, "changed its Session wait input")
   }
 }
 
@@ -38,7 +57,7 @@ export async function createDelayedSessionWake(input: CreateDelayedSessionWakeIn
   name: string
   nextRun: number
 }> {
-  assertDuration(input.durationMs)
+  assertDuration(input.durationMs, Date.now())
   const id = Identifier.deterministic("automation", `session-wait-v1\0${input.occurrence.toolPartID}`)
   const digest = scheduledToolInputDigest("wait", {
     sessionID: input.sessionId,
@@ -54,31 +73,17 @@ export async function createDelayedSessionWake(input: CreateDelayedSessionWakeIn
       .where(eq(AutomationTable.tool_part_id, input.occurrence.toolPartID))
       .get()
     if (!existing) return undefined
-    if (
-      existing.id !== id ||
-      existing.session_id !== input.sessionId ||
-      existing.tool_input_digest !== digest ||
-      existing.kind !== "delay"
-    ) {
-      throw scheduledToolOccurrenceConflict({ ...input.occurrence, toolName: "wait" }, "changed its Session wait input")
-    }
+    assertMatchingWaitOccurrence(existing, { id, sessionId: input.sessionId, digest, occurrence: input.occurrence })
     return existing
   })
   if (replay) return { id, name: replay.name, nextRun: replay.due_at! }
   await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
-  const nextRun = Date.now() + input.durationMs
+  const nextRun = assertDuration(input.durationMs, Date.now())
   const row = Database.immediateTransaction((db) => {
     assertScheduledToolOccurrenceInTransaction(db, { ...input.occurrence, toolName: "wait" })
     const existing = db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, input.occurrence.toolPartID)).get()
     if (existing) {
-      if (
-        existing.id !== id ||
-        existing.session_id !== input.sessionId ||
-        existing.tool_input_digest !== digest ||
-        existing.kind !== "delay"
-      ) {
-        throw scheduledToolOccurrenceConflict({ ...input.occurrence, toolName: "wait" }, "changed its Session wait input")
-      }
+      assertMatchingWaitOccurrence(existing, { id, sessionId: input.sessionId, digest, occurrence: input.occurrence })
       return existing
     }
     db

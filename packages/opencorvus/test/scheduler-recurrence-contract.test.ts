@@ -70,6 +70,20 @@ test("invalid recurrence syntax retains its typed error contract", () => {
   )
 })
 
+test("RFC 5545 CRLF recurrence rules parse identically to LF and reject non-finite cursor timestamps", () => {
+  const crlfRule = "DTSTART;TZID=America/New_York:20260307T023000\r\nRRULE:FREQ=DAILY;COUNT=2"
+  const first = Recurrence.nextRun(crlfRule, Date.parse("2026-01-01T00:00:00Z"))
+  expect(new Date(first!).toISOString()).toBe("2026-03-07T07:30:00.000Z")
+  const second = Recurrence.nextRun(crlfRule, first!)
+  expect(new Date(second!).toISOString()).toBe("2026-03-09T06:30:00.000Z")
+  expect(Recurrence.normalize(crlfRule)).toBe(
+    Recurrence.normalize("DTSTART;TZID=America/New_York:20260307T023000\nRRULE:FREQ=DAILY;COUNT=2"),
+  )
+
+  expect(() => Recurrence.nextRun(crlfRule, Number.NaN)).toThrow(RangeError)
+  expect(() => Recurrence.nextRun(crlfRule, Number.POSITIVE_INFINITY)).toThrow("Invalid recurrence cursor timestamp")
+})
+
 test("unbounded queries preserve exact window results across historical pruning and date-line offsets", () => {
   const windows = [
     {

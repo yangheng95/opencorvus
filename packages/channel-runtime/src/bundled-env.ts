@@ -122,6 +122,20 @@ async function readState(file: string) {
   return { first_used_at: (data as State).first_used_at }
 }
 
+async function publishStateFile(temporary: string, file: string) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(temporary, file)
+      return
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : undefined
+      const retryable = process.platform === "win32" && ["EACCES", "EBUSY", "EPERM"].includes(String(code))
+      if (!retryable || attempt >= 100) throw error
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(25, attempt)))
+    }
+  }
+}
+
 async function writeState(file: string, firstUsedAt: number) {
   await mkdir(path.dirname(file), { recursive: true })
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`)
@@ -132,7 +146,7 @@ async function writeState(file: string, firstUsedAt: number) {
     await handle.sync()
     await handle.close()
     handle = undefined
-    await rename(temporary, file)
+    await publishStateFile(temporary, file)
     if (process.platform !== "win32") {
       const directory = await open(path.dirname(file), "r")
       try {
@@ -152,6 +166,7 @@ async function claimFirstUsedAt(file: string, now: number) {
   const owner = `${file}.owner`
   const ownerHandle = await open(owner, "a", 0o600)
   await ownerHandle.close()
+  let compromised: unknown
   const release = await lockfile.lock(owner, {
     realpath: false,
     stale: 30_000,
@@ -162,22 +177,36 @@ async function claimFirstUsedAt(file: string, now: number) {
       minTimeout: 10,
       maxTimeout: 25,
     },
+    onCompromised(error) {
+      compromised ??= error
+    },
   })
   try {
     const current = await readState(file)
     if (current) return current.first_used_at
+    if (compromised) {
+      throw new Error(`Bundled env lock was compromised: ${owner}`, { cause: compromised })
+    }
     await writeState(file, now)
+    if (compromised) {
+      throw new Error(`Bundled env lock was compromised: ${owner}`, { cause: compromised })
+    }
     return now
   } finally {
-    await release()
+    await release().catch((error) => {
+      if (!compromised) throw error
+    })
   }
 }
 
 export async function applyBundledEnv(now = Date.now()): Promise<BundledEnvResult> {
   const file = bundleFile()
   const state = stateFile()
-  const handle = Bun.file(file)
-  if (!(await handle.exists())) {
+  const raw = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw new Error(`Failed to read bundled env file ${file}: ${error.message}`, { cause: error })
+  })
+  if (raw === undefined) {
     return {
       enabled: false,
       expired: false,
@@ -189,7 +218,6 @@ export async function applyBundledEnv(now = Date.now()): Promise<BundledEnvResul
     }
   }
 
-  const raw = await handle.text()
   const parsed = parseBundle(raw)
   if (!parsed.valid) {
     // Refused BEFORE the one-shot window is claimed: a bundle the operator

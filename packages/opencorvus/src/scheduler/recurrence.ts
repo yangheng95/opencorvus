@@ -19,7 +19,7 @@ export namespace Recurrence {
   const RRULE_PATTERN = /^RRULE:/im
 
   export function parse(rule: string) {
-    const normalized = rule.trim()
+    const normalized = rule.replace(/\r\n?/g, "\n").trim()
     if (!normalized) invalid(rule, "Recurrence rule is required")
     const start = normalized.match(DTSTART_PATTERN)
     if (!start) {
@@ -36,6 +36,9 @@ export namespace Recurrence {
   }
 
   export function nextRun(rule: string, after: number): number | null {
+    if (!Number.isFinite(after)) {
+      throw new RangeError(`Invalid recurrence cursor timestamp: ${after}`)
+    }
     return parse(rule).after(new Date(after), false)?.getTime() ?? null
   }
 

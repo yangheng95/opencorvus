@@ -84,7 +84,7 @@ export type PermissionProfile = keyof typeof profiles
 export function pickPermissionProfile(input: string | undefined): PermissionProfile {
   const raw = input?.trim().toLowerCase()
   if (!raw) return "standard"
-  if (raw in profiles) return raw as PermissionProfile
+  if (Object.hasOwn(profiles, raw)) return raw as PermissionProfile
   throw new Error(
     `Unknown OPENCORVUS_CHANNEL_PERMISSION_PROFILE="${input}". Valid profiles: ${Object.keys(profiles).join(", ")}`,
   )

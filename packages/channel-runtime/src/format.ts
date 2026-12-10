@@ -76,7 +76,18 @@ function dataUrlToBuffer(url: string): Buffer | null {
       if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         return null
       }
-      return fs.readFileSync(filepath)
+      const realRoot = fs.realpathSync(screenshotsDir)
+      const realFile = fs.realpathSync(filepath)
+      const realRelative = path.relative(realRoot, realFile)
+      if (
+        !realRelative ||
+        realRelative === ".." ||
+        realRelative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(realRelative)
+      ) {
+        return null
+      }
+      return fs.readFileSync(realFile)
     } catch {
       // A missing or unreadable screenshot produces the attachment parser's null result.
       return null
