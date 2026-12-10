@@ -7,9 +7,9 @@ import z from "zod"
 import { VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME } from "./prebuilt-scorer"
 
 export const AcceptanceSeverity = z.enum(["essential", "important", "optional", "pitfall"])
-export const LlmJudgeInputKind = z.enum(["acceptance_summary", "changed_files", "requirement_text"])
+const LlmJudgeInputKind = z.enum(["acceptance_summary", "changed_files", "requirement_text"])
 
-export const AcceptanceSourceSchema = z
+const AcceptanceSourceSchema = z
   .object({
     kind: z.string().trim().min(1).describe("Source contract kind. Core preserves this value without interpreting it."),
     id: z.string().trim().min(1).describe("Source-local contract identity."),
@@ -25,7 +25,7 @@ const GherkinScenarioSchema = z
   .strict()
   .describe("Gherkin Given/When/Then scenario. Optional — omit for pure code checks.")
 
-export const RubricLevelSchema = z
+const RubricLevelSchema = z
   .object({
     score: z.number().int().min(0).describe("Integer score for this level."),
     label: z.string().min(1).describe("Short level label, e.g. 'fully met'."),
@@ -144,7 +144,7 @@ export const ContractAuditScorerSchema = z
  * `architect/reference-integrity.ts`, which rejects contract IDs the graph
  * does not declare.
  */
-export const ScorerSchema = z.discriminatedUnion("type", [
+const ScorerSchema = z.discriminatedUnion("type", [
   HeuristicScorerSchema,
   LlmJudgeScorerSchema,
   PrebuiltScorerSchema,
@@ -165,13 +165,7 @@ export const AcceptanceSpecSchema = z
   .strict()
 
 export type AcceptanceSpec = z.infer<typeof AcceptanceSpecSchema>
-export type AcceptanceSource = z.infer<typeof AcceptanceSourceSchema>
-export type AcceptanceScorer = z.infer<typeof ScorerSchema>
-export type HeuristicScorer = Extract<AcceptanceScorer, { type: "heuristic" }>
-export type LlmJudgeScorer = Extract<AcceptanceScorer, { type: "llm_judge" }>
-export type PrebuiltScorer = Extract<AcceptanceScorer, { type: "prebuilt" }>
-export type ContractAuditScorer = Extract<AcceptanceScorer, { type: "contract_audit" }>
-export type RubricLevel = z.infer<typeof RubricLevelSchema>
+type AcceptanceScorer = z.infer<typeof ScorerSchema>
 
 export function parseAcceptanceSpecs(input: unknown, context: string): AcceptanceSpec[] {
   let decoded = input

@@ -9,7 +9,7 @@ import z from "zod"
 
 // ─── ExtractedStyles — pruned CSS computed-styles bag ────────────────────
 
-export const ExtractedStylesSchema = z.object({
+const ExtractedStylesSchema = z.object({
   // Layout
   display: z.string().optional(),
   flexDirection: z.string().optional(),
@@ -57,7 +57,7 @@ export type ExtractedStyles = z.infer<typeof ExtractedStylesSchema>
 
 // ─── ExtractedElement (recursive) ────────────────────────────────────────
 
-export const ExtractedElementRoleSchema = z.enum([
+const ExtractedElementRoleSchema = z.enum([
   "header",
   "nav",
   "main",
@@ -71,7 +71,7 @@ export const ExtractedElementRoleSchema = z.enum([
   "grid",
 ])
 
-export const BoundsSchema = z.object({
+const BoundsSchema = z.object({
   x: z.number(),
   y: z.number(),
   w: z.number(),
@@ -95,7 +95,7 @@ export interface ExtractedElement {
   children?: ExtractedElement[]
 }
 
-export const ExtractedElementSchema: z.ZodType<ExtractedElement> = z.lazy(() =>
+const ExtractedElementSchema: z.ZodType<ExtractedElement> = z.lazy(() =>
   z.object({
     selector: z.string(),
     tag: z.string(),
@@ -116,35 +116,35 @@ export const ExtractedElementSchema: z.ZodType<ExtractedElement> = z.lazy(() =>
 
 // ─── Top-level ExtractedPage ─────────────────────────────────────────────
 
-export const ExtractedPageViewportSchema = z.object({
+const ExtractedPageViewportSchema = z.object({
   width: z.number(),
   height: z.number(),
 })
 
-export const ExtractedPageTokensSchema = z.object({
+const ExtractedPageTokensSchema = z.object({
   colors: z.record(z.string(), z.string()),
   fonts: z.array(z.string()),
   customProperties: z.record(z.string(), z.string()),
 })
 
-export const ExtractedPageAssetImageSchema = z.object({
+const ExtractedPageAssetImageSchema = z.object({
   src: z.string(),
   alt: z.string().optional(),
 })
 
-export const ExtractedPageAssetIconSchema = z.object({
+const ExtractedPageAssetIconSchema = z.object({
   src: z.string(),
   type: z.enum(["svg", "icon-font", "img"]),
 })
 
-export const ExtractedPageAssetsSchema = z.object({
+const ExtractedPageAssetsSchema = z.object({
   images: z.array(ExtractedPageAssetImageSchema),
   icons: z.array(ExtractedPageAssetIconSchema),
   canvasCaptures: z.array(z.object({ dataUrl: z.string() })).optional(),
   imageMap: z.record(z.string(), z.string()).optional(),
 })
 
-export const ExtractedPageStatsSchema = z.object({
+const ExtractedPageStatsSchema = z.object({
   totalElements: z.number(),
   extractedElements: z.number(),
   imageCount: z.number(),

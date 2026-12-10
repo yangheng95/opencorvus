@@ -42,9 +42,9 @@ import {
 } from "./terminal-lifecycle-reference"
 import { sameTerminalLifecycleReference } from "./terminal-lifecycle-reference-schema"
 
-export const CROSS_TASK_PLAIN_ENGINE_ARTIFACT_TYPE = "opencorvus/imported-engine-artifact"
-export const CROSS_TASK_TASK_ARTIFACT_SNAPSHOT_TYPE = "opencorvus/imported-task-artifact-snapshot"
-export const CROSS_TASK_TASK_ARTIFACT_RESOURCE_TYPE = "opencorvus/imported-task-artifact-resource"
+const CROSS_TASK_PLAIN_ENGINE_ARTIFACT_TYPE = "opencorvus/imported-engine-artifact"
+const CROSS_TASK_TASK_ARTIFACT_SNAPSHOT_TYPE = "opencorvus/imported-task-artifact-snapshot"
+const CROSS_TASK_TASK_ARTIFACT_RESOURCE_TYPE = "opencorvus/imported-task-artifact-resource"
 
 export class CrossTaskArtifactImportIntegrityError extends Error {
   override readonly name = "CrossTaskArtifactImportIntegrityError"
@@ -97,7 +97,7 @@ type CrossTaskArtifactSourceAuthority =
       reference: TerminalLifecycleReference
     }>
 
-export type ResolvedCrossTaskArtifactImport = CrossTaskArtifactImport &
+type ResolvedCrossTaskArtifactImport = CrossTaskArtifactImport &
   Readonly<{ sourceAuthority: CrossTaskArtifactSourceAuthority }>
 
 export type CrossTaskArtifactSourceAuthorityReceipt = Readonly<{
@@ -105,12 +105,12 @@ export type CrossTaskArtifactSourceAuthorityReceipt = Readonly<{
   sourceAuthority: CrossTaskArtifactSourceAuthority
 }>
 
-export type ResolvedCrossTaskArtifactSourceSet = Readonly<{
+type ResolvedCrossTaskArtifactSourceSet = Readonly<{
   imports: readonly ResolvedCrossTaskArtifactImport[]
   authorities: readonly CrossTaskArtifactSourceAuthorityReceipt[]
 }>
 
-export type PreparedCrossTaskArtifactSourceSet = Readonly<{
+type PreparedCrossTaskArtifactSourceSet = Readonly<{
   imports: readonly PreparedCrossTaskArtifactImport[]
   authorities: readonly CrossTaskArtifactSourceAuthorityReceipt[]
 }>
@@ -130,7 +130,7 @@ export class CrossTaskArtifactDeliveryAuthorityError extends Error {
   }
 }
 
-export class CrossTaskArtifactSourceAuthorityError extends Error {
+class CrossTaskArtifactSourceAuthorityError extends Error {
   override readonly name = "CrossTaskArtifactSourceAuthorityError"
   readonly code = "CROSS_TASK_ARTIFACT_SOURCE_AUTHORITY_INVALID"
 
@@ -313,7 +313,7 @@ export function resolveCrossTaskArtifactSources(input: {
   })
 }
 
-export function assertCrossTaskArtifactDeliveryAuthority(input: {
+function assertCrossTaskArtifactDeliveryAuthority(input: {
   sourceTaskID: string
   locator: ArtifactReadLocator
 }): CrossTaskArtifactSourceAuthority {

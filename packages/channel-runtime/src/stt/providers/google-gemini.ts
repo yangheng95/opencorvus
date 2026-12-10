@@ -22,9 +22,12 @@ export class GoogleGeminiProvider implements STTProvider {
     const base64Data = audio.data.toString("base64")
     const langHint = options?.language ? ` The audio is in ${options.language}.` : ""
 
-    const res = await fetch(`${this.baseURL}/models/${this.model}:generateContent?key=${this.apiKey}`, {
+    const res = await fetch(`${this.baseURL}/models/${this.model}:generateContent`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": this.apiKey ?? "",
+      },
       body: JSON.stringify({
         contents: [
           {

@@ -43,10 +43,10 @@ export const PanelArtifactQuerySchema = z
     }
   })
 
-export const RIGHT_SIDEBAR_SURFACE = "right-sidebar"
+const RIGHT_SIDEBAR_SURFACE = "right-sidebar"
 export const PanelSurface = z.enum([...SharedChannelSurface.options, RIGHT_SIDEBAR_SURFACE])
-export const PanelCapabilityKind = z.enum(["query", "mutation"])
-export const PanelLocalActionType = z.enum(["select_task", "select_session", "invalidate_session"])
+const PanelCapabilityKind = z.enum(["query", "mutation"])
+const PanelLocalActionType = z.enum(["select_task", "select_session", "invalidate_session"])
 
 /**
  * Who initiated a panel action — server-derived, NEVER client-supplied.
@@ -227,7 +227,7 @@ function selectCapabilities(actions: readonly string[], context: string): Capabi
   return items as CapabilityTuple
 }
 
-export const PanelCapabilityRegistry = list(
+const PanelCapabilityRegistry = list(
   item({
     action: "expert_squad_inspect",
     description:
@@ -648,17 +648,17 @@ export function panelActionKind(action: string): Kind {
 }
 
 const RegistryPanelActionSchema = z.discriminatedUnion("action", schemas(PanelCapabilityRegistry))
-export type PanelActionInput = z.infer<typeof RegistryPanelActionSchema>
-export type PanelActionParameterSchema = z.ZodType<PanelActionInput>
+type PanelActionInput = z.infer<typeof RegistryPanelActionSchema>
+type PanelActionParameterSchema = z.ZodType<PanelActionInput>
 export const PanelActionSchema = z.discriminatedUnion(
   "action",
   panelUISchemas(PanelCapabilityRegistry),
 ) as unknown as PanelActionParameterSchema
-export const MissionPanelCapabilityRegistry = selectCapabilities(
+const MissionPanelCapabilityRegistry = selectCapabilities(
   MISSION_PANEL_ACTION_IDS,
   "mission panel capability registry",
 )
-export const ExplorePanelCapabilityRegistry = selectCapabilities(
+const ExplorePanelCapabilityRegistry = selectCapabilities(
   EXPLORE_PANEL_ACTION_IDS,
   "explore panel capability registry",
 )
@@ -666,8 +666,8 @@ export const MissionPanelActionSchema = z.discriminatedUnion(
   "action",
   agentSchemas(MissionPanelCapabilityRegistry, { requireMissionTaskIdentity: true }),
 )
-export const ExplorePanelActionSchema = z.discriminatedUnion("action", schemaTuple(ExplorePanelCapabilityRegistry))
-export const AgentPanelActionSchema = z.discriminatedUnion("action", agentSchemas(PanelCapabilityRegistry))
+const ExplorePanelActionSchema = z.discriminatedUnion("action", schemaTuple(ExplorePanelCapabilityRegistry))
+const AgentPanelActionSchema = z.discriminatedUnion("action", agentSchemas(PanelCapabilityRegistry))
 
 export function panelActionSchemaForAgent(agent: string | undefined): PanelActionParameterSchema {
   if (agent === "panel_ui") return PanelActionSchema as PanelActionParameterSchema
@@ -719,7 +719,7 @@ export function panelLeafActionSchemaForAgent(action: PanelActionID, agent: stri
   return schema
 }
 
-export const PanelCapability = z.object({
+const PanelCapability = z.object({
   action: z.string(),
   description: z.string(),
   kind: PanelCapabilityKind,

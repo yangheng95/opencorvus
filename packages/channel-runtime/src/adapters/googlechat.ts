@@ -1,7 +1,7 @@
 import { createSign } from "node:crypto"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
 
 const GOOGLE_CHAT_SENDER = "chat@system.gserviceaccount.com"
 const GOOGLE_OIDC_KEYS = new URL("https://www.googleapis.com/oauth2/v3/certs")
@@ -45,8 +45,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
   private serve: Serve
   private server?: Server
   private cached?: Account
-  private token?: string
-  private expires = 0
+  private readonly auth: () => Promise<string>
   private keys = createRemoteJWKSet(GOOGLE_OIDC_KEYS)
 
   constructor(opts: {
@@ -64,6 +63,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
     this.port = opts.port ?? 16668
     this.hook = path(opts.path, "/googlechat")
     this.serve = adapt(opts.serve)
+    this.auth = createSingleFlightTokenCache(() => this.fetchToken(), 3600)
   }
 
   onMessage(handler: MessageHandler): void {
@@ -205,8 +205,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
     }
   }
 
-  private async auth() {
-    if (this.token && this.expires > Date.now()) return this.token
+  private async fetchToken() {
     const account = await this.account()
     const now = Math.floor(Date.now() / 1000)
     const uri = account.token_uri ?? "https://oauth2.googleapis.com/token"
@@ -247,9 +246,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
       expires_in?: number
     }
     if (!data.access_token) throw new Error("Google Chat token failed: missing access token")
-    this.token = data.access_token
-    this.expires = Date.now() + ((data.expires_in ?? 3600) - 60) * 1000
-    return this.token
+    return { token: data.access_token, ttlSeconds: data.expires_in }
   }
 
   private async account() {

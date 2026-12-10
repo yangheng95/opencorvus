@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
 import { MSTeamsActivityAuth } from "./msteams-auth"
 
 type Activity = {
@@ -37,8 +37,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
   private server?: Server
   private session = new Map<string, Session>()
   private activityAuth: MSTeamsActivityAuth
-  private token?: string
-  private expires = 0
+  private readonly auth: () => Promise<string>
 
   constructor(opts: { appId: string; appSecret: string; host?: string; port?: number; path?: string; serve?: Serve }) {
     this.appId = opts.appId
@@ -48,6 +47,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     this.hook = path(opts.path, "/msteams")
     this.serve = adapt(opts.serve)
     this.activityAuth = new MSTeamsActivityAuth({ appId: this.appId })
+    this.auth = createSingleFlightTokenCache(() => this.fetchToken(), 3600)
   }
 
   onMessage(handler: MessageHandler): void {
@@ -179,8 +179,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     return Response.json({ ok: true })
   }
 
-  private async auth() {
-    if (this.token && this.expires > Date.now()) return this.token
+  private async fetchToken() {
     const body = new URLSearchParams()
     body.set("grant_type", "client_credentials")
     body.set("client_id", this.appId)
@@ -200,8 +199,6 @@ export class MSTeamsAdapter implements ChannelAdapter {
       expires_in?: number
     }
     if (!data.access_token) throw new Error("MS Teams token failed: missing access token")
-    this.token = data.access_token
-    this.expires = Date.now() + ((data.expires_in ?? 3600) - 60) * 1000
-    return this.token
+    return { token: data.access_token, ttlSeconds: data.expires_in }
   }
 }

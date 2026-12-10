@@ -24,7 +24,6 @@ export class DingTalkAdapter implements ChannelAdapter {
   readonly platform = "dingtalk"
   private handler?: MessageHandler
   private appKey: string
-  private appSecret: string
   private callbackToken: string
   private encodingAesKey: string
   private host: string
@@ -47,7 +46,6 @@ export class DingTalkAdapter implements ChannelAdapter {
     serve?: Serve
   }) {
     this.appKey = opts.appKey
-    this.appSecret = opts.appSecret
     this.callbackToken = opts.callbackToken
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("DingTalk callback token is required")
@@ -131,6 +129,7 @@ export class DingTalkAdapter implements ChannelAdapter {
       signal: AbortSignal.timeout(30_000),
     })
     if (!res.ok) throw new Error(`DingTalk send failed: ${res.status} ${await res.text()}`)
+    await res.body?.cancel?.().catch(() => undefined)
   }
 
   private async route(req: Request) {
@@ -155,7 +154,12 @@ export class DingTalkAdapter implements ChannelAdapter {
 
     const decrypted = this.decrypt(outer.encrypt)
     if (!decrypted) return Response.json({ error: "invalid signature" }, { status: 401 })
-    const body = (await new Response(decrypted).json().catch(() => undefined)) as Body | undefined
+    let body: Body | undefined
+    try {
+      body = JSON.parse(decrypted) as Body
+    } catch {
+      body = undefined
+    }
     if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
     if (body.challenge) return this.encryptedResponse(body.challenge, url)
     if (!this.handler) return this.encryptedResponse("success", url)

@@ -52,7 +52,7 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
 
-export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING = "# Interactive artifacts"
+const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING = "# Interactive artifacts"
 
 const MCP_STRUCTURED_RESULT_ARTIFACT_GUIDANCE =
   "After a connected Model Context Protocol (MCP) tool returns structured multi-item data, prefer the appropriate native interactive artifact when filtering, comparison, or item-by-item review materially improves the response."

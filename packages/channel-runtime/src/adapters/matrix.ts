@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { base } from "./http"
+import { abortableSleep, base } from "./http"
 
 type SyncResponse = {
   next_batch?: string
@@ -36,6 +36,7 @@ export class MatrixAdapter implements ChannelAdapter {
   private since?: string
   private userId?: string
   private running = false
+  private abortController?: AbortController
   private loop?: Promise<void>
 
   constructor(opts: { homeserver: string; token: string; since?: string }) {
@@ -50,16 +51,22 @@ export class MatrixAdapter implements ChannelAdapter {
 
   async start(): Promise<void> {
     if (this.running) return
-    this.userId = await this.whoami()
+    const controller = new AbortController()
+    this.abortController = controller
+    this.userId = await this.whoami(controller.signal)
     this.running = true
-    this.loop = this.syncLoop()
+    this.loop = this.syncLoop(controller.signal)
     console.log("[Matrix] Sync loop started")
   }
 
   async stop(): Promise<void> {
     this.running = false
+    this.abortController?.abort()
+    this.abortController = undefined
+    const loop = this.loop
+    this.loop = undefined
     // Sync loop may reject when running flag becomes false — expected during shutdown
-    if (this.loop) await this.loop.catch(() => undefined)
+    if (loop) await loop.catch(() => undefined)
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -142,8 +149,8 @@ export class MatrixAdapter implements ChannelAdapter {
     return (await res.json()) as { event_id?: string }
   }
 
-  private async syncLoop() {
-    while (this.running) {
+  private async syncLoop(stopSignal: AbortSignal) {
+    while (this.running && !stopSignal.aborted) {
       const params = new URLSearchParams()
       params.set("timeout", "25000")
       params.set("filter", JSON.stringify({ room: { timeline: { limit: 50 } } }))
@@ -153,14 +160,23 @@ export class MatrixAdapter implements ChannelAdapter {
         headers: {
           Authorization: `Bearer ${this.token}`,
         },
-        signal: AbortSignal.timeout(35_000),
-      }).catch(() => undefined) // Network failure → retry in next sync iteration
+        signal: AbortSignal.any([stopSignal, AbortSignal.timeout(35_000)]),
+      }).catch(() => undefined) // Network failure or shutdown abort → exit or retry
+      if (!this.running || stopSignal.aborted) {
+        await res?.body?.cancel?.().catch(() => undefined)
+        break
+      }
       if (!res || !res.ok) {
-        await Bun.sleep(1000)
+        await res?.body?.cancel?.().catch(() => undefined)
+        await abortableSleep(1000, stopSignal)
         continue
       }
 
-      const data = (await res.json()) as SyncResponse
+      const data = (await res.json().catch(() => undefined)) as SyncResponse | undefined
+      if (!data) {
+        await abortableSleep(1000, stopSignal)
+        continue
+      }
       this.since = data.next_batch ?? this.since
       if (!this.handler) continue
 
@@ -194,14 +210,19 @@ export class MatrixAdapter implements ChannelAdapter {
     }
   }
 
-  private async whoami() {
+  private async whoami(stopSignal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(15_000)
+    const signal = stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout
     const res = await fetch(`${this.homeserver}/_matrix/client/v3/account/whoami`, {
       headers: {
         Authorization: `Bearer ${this.token}`,
       },
-      signal: AbortSignal.timeout(15_000),
+      signal,
     })
-    if (!res.ok) throw new Error(`Matrix whoami failed: ${res.status}`)
+    if (!res.ok) {
+      await res.body?.cancel?.().catch(() => undefined)
+      throw new Error(`Matrix whoami failed: ${res.status}`)
+    }
     const data = (await res.json()) as { user_id?: string }
     return data.user_id
   }

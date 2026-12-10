@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { safeEqual } from "./callback-crypto"
 import { adapt, path, type Serve, type Server } from "./http"
 
 type Body = {
@@ -29,12 +30,6 @@ type SendResult = {
   messages?: Array<{
     id?: string
   }>
-}
-
-function safeEqual(left: string, right: string) {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
 }
 
 export class WhatsappAdapter implements ChannelAdapter {
@@ -146,6 +141,7 @@ export class WhatsappAdapter implements ChannelAdapter {
       signal: AbortSignal.timeout(30_000),
     })
     if (!res.ok) throw new Error(`WhatsApp send image failed: ${res.status} ${await res.text()}`)
+    await res.body?.cancel?.().catch(() => undefined)
   }
 
   private async send(channel: string, text: string, thread?: string) {
@@ -220,7 +216,7 @@ export class WhatsappAdapter implements ChannelAdapter {
     const token = url.searchParams.get("hub.verify_token")
     const challenge = url.searchParams.get("hub.challenge")
     if (mode !== "subscribe" || !challenge) return new Response("ok")
-    if (token !== this.verifyToken) return new Response("forbidden", { status: 401 })
+    if (!token || !safeEqual(token, this.verifyToken)) return new Response("forbidden", { status: 401 })
     return new Response(challenge)
   }
 

@@ -32,7 +32,7 @@ import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import { renderOfficeHtml } from "./office-html-render"
 
 // PPTX means PowerPoint Open XML Presentation.
-export const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 const MAX_PRESENTATION_BYTES = OFFICE_PRESENTATION_PROFILE_LIMITS.inputBytes
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_RECEIPT_BYTES = 1024 * 1024
@@ -268,7 +268,7 @@ export const InspectWorkArtifactInput = z
 
 export const ValidateWorkArtifactInput = InspectWorkArtifactInput
 
-export const RenderReference = z
+const RenderReference = z
   .object({
     slide: z.number().int().positive(),
     sha: z.string().regex(/^[a-f0-9]{64}$/),
@@ -320,7 +320,7 @@ const ValidationReceiptPayload = z
 
 export const WorkArtifactValidationReceiptPayload = ValidationReceiptPayload
 export type WorkArtifactValidationReceiptPayload = z.output<typeof WorkArtifactValidationReceiptPayload>
-export type WorkArtifactValidationReceipt = {
+type WorkArtifactValidationReceipt = {
   reference: AttachmentStore.Reference
   payload: WorkArtifactValidationReceiptPayload
 }
@@ -378,7 +378,7 @@ export type OfficeCliRunner = (input: {
   maxOutputBytes?: number
 }) => Promise<Process.Result>
 
-export type WorkArtifactPresentationRuntimeIdentity = {
+type WorkArtifactPresentationRuntimeIdentity = {
   id: "officecli"
   label: string
   version: string
@@ -962,7 +962,7 @@ export async function authorWorkArtifactPresentation(input: {
   )
 }
 
-export type PptxInspection = {
+type PptxInspection = {
   slideCount: number
   entryCount: number
   uncompressedBytes: number
@@ -1093,7 +1093,7 @@ async function inspectEmbeddedWorkbook(bytes: Buffer, addExpandedBytes: (bytes: 
   }
 }
 
-export type OfficePackageInspection = { unitCount: number; entryCount: number; uncompressedBytes: number }
+type OfficePackageInspection = { unitCount: number; entryCount: number; uncompressedBytes: number }
 
 export async function inspectOfficePackageUnsafe(
   bytes: Buffer,

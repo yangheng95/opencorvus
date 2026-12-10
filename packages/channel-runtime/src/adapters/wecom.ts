@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, path, type Serve, type Server } from "./http"
+import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
 import { decryptCallbackEnvelope, encryptedXml, verifyCallbackSignature } from "./callback-crypto"
 
 function pick(xml: string, tag: string) {
@@ -23,8 +23,7 @@ export class WeComAdapter implements ChannelAdapter {
   private hook: string
   private serve: Serve
   private server?: Server
-  private token?: string
-  private expires = 0
+  private readonly auth: () => Promise<string>
 
   constructor(opts: {
     corpId: string
@@ -48,6 +47,7 @@ export class WeComAdapter implements ChannelAdapter {
     this.port = opts.port ?? 16672
     this.hook = path(opts.path, "/wecom")
     this.serve = adapt(opts.serve)
+    this.auth = createSingleFlightTokenCache(() => this.fetchToken(), 7200)
   }
 
   onMessage(handler: MessageHandler): void {
@@ -143,6 +143,10 @@ export class WeComAdapter implements ChannelAdapter {
       },
     )
     if (!sent.ok) throw new Error(`WeCom send image failed: ${sent.status} ${await sent.text()}`)
+    const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string }
+    if (sentData.errcode && sentData.errcode !== 0) {
+      throw new Error(`WeCom send image failed: ${sentData.errcode} ${sentData.errmsg ?? ""}`)
+    }
     if (!title || title === filename) return
     await this.sendMessage(channel, thread, title)
   }
@@ -208,8 +212,7 @@ export class WeComAdapter implements ChannelAdapter {
     }
   }
 
-  private async auth() {
-    if (this.token && this.expires > Date.now()) return this.token
+  private async fetchToken() {
     const res = await fetch(
       `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${encodeURIComponent(this.corpId)}&corpsecret=${encodeURIComponent(this.secret)}`,
       {
@@ -225,8 +228,6 @@ export class WeComAdapter implements ChannelAdapter {
     }
     if (data.errcode && data.errcode !== 0) throw new Error(`WeCom token failed: ${data.errcode} ${data.errmsg ?? ""}`)
     if (!data.access_token) throw new Error("WeCom token failed: missing access_token")
-    this.token = data.access_token
-    this.expires = Date.now() + ((data.expires_in ?? 7200) - 60) * 1000
-    return this.token
+    return { token: data.access_token, ttlSeconds: data.expires_in }
   }
 }

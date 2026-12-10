@@ -79,7 +79,7 @@ export const McpCommand = cmd({
   async handler() {},
 })
 
-export const McpBrowserCommand = cmd({
+const McpBrowserCommand = cmd({
   command: "browser",
   describe: false,
   async handler() {
@@ -92,7 +92,7 @@ export const McpBrowserCommand = cmd({
   },
 })
 
-export const McpComputerCommand = cmd({
+const McpComputerCommand = cmd({
   command: "computer",
   describe: false,
   async handler() {
@@ -101,7 +101,7 @@ export const McpComputerCommand = cmd({
   },
 })
 
-export const McpListCommand = cmd({
+const McpListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list MCP servers and their status",
@@ -183,7 +183,7 @@ export const McpListCommand = cmd({
   },
 })
 
-export const McpAuthCommand = cmd({
+const McpAuthCommand = cmd({
   command: "auth [name]",
   describe: "authenticate with an OAuth-enabled MCP server",
   builder: (yargs) =>
@@ -328,7 +328,7 @@ export const McpAuthCommand = cmd({
   },
 })
 
-export const McpAuthListCommand = cmd({
+const McpAuthListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list OAuth-capable MCP servers and their auth status",
@@ -368,7 +368,7 @@ export const McpAuthListCommand = cmd({
   },
 })
 
-export const McpLogoutCommand = cmd({
+const McpLogoutCommand = cmd({
   command: "logout [name]",
   describe: "remove OAuth credentials for an MCP server",
   builder: (yargs) =>
@@ -442,7 +442,7 @@ async function resolveConfigPath(baseDir: string, global = false) {
   })
 }
 
-export const McpAddCommand = cmd({
+const McpAddCommand = cmd({
   command: "add",
   describe: "add an MCP server",
   async handler() {

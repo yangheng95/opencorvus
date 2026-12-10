@@ -1,5 +1,5 @@
-import { timingSafeEqual } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { safeEqual } from "./callback-crypto"
 import { adapt, base, path, type Serve, type Server } from "./http"
 
 type HookBody = {
@@ -19,12 +19,6 @@ type FileResponse = {
   file_infos?: Array<{
     id?: string
   }>
-}
-
-function safeEqual(left: string, right: string) {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
 }
 
 export class MattermostAdapter implements ChannelAdapter {
@@ -149,7 +143,7 @@ export class MattermostAdapter implements ChannelAdapter {
     const type = req.headers.get("content-type") ?? ""
     const body = type.includes("application/json")
       ? ((await req.json().catch(() => undefined)) as HookBody | undefined)
-      : await this.form(req)
+      : await this.form(req).catch(() => undefined)
     if (!body) return Response.json({ error: "invalid body" }, { status: 400 })
     if (!this.valid(body.token)) return Response.json({ error: "invalid token" }, { status: 401 })
     if (!this.handler) return Response.json({ ok: true })

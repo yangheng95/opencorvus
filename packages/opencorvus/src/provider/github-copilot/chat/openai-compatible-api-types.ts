@@ -3,7 +3,7 @@ import type { JSONValue } from "@ai-sdk/provider"
 
 export type OpenAICompatibleChatPrompt = Array<OpenAICompatibleMessage>
 
-export type OpenAICompatibleMessage =
+type OpenAICompatibleMessage =
   | OpenAICompatibleSystemMessage
   | OpenAICompatibleUserMessage
   | OpenAICompatibleAssistantMessage
@@ -13,34 +13,34 @@ export type OpenAICompatibleMessage =
 // provider-metadata-specific extensibility.
 type JsonRecord<T = never> = Record<string, JSONValue | JSONValue[] | T | T[] | undefined>
 
-export interface OpenAICompatibleSystemMessage extends JsonRecord<OpenAICompatibleSystemContentPart> {
+interface OpenAICompatibleSystemMessage extends JsonRecord<OpenAICompatibleSystemContentPart> {
   role: "system"
   content: string | Array<OpenAICompatibleSystemContentPart>
 }
 
-export interface OpenAICompatibleSystemContentPart extends JsonRecord {
+interface OpenAICompatibleSystemContentPart extends JsonRecord {
   type: "text"
   text: string
 }
 
-export interface OpenAICompatibleUserMessage extends JsonRecord<OpenAICompatibleContentPart> {
+interface OpenAICompatibleUserMessage extends JsonRecord<OpenAICompatibleContentPart> {
   role: "user"
   content: string | Array<OpenAICompatibleContentPart>
 }
 
-export type OpenAICompatibleContentPart = OpenAICompatibleContentPartText | OpenAICompatibleContentPartImage
+type OpenAICompatibleContentPart = OpenAICompatibleContentPartText | OpenAICompatibleContentPartImage
 
-export interface OpenAICompatibleContentPartImage extends JsonRecord {
+interface OpenAICompatibleContentPartImage extends JsonRecord {
   type: "image_url"
   image_url: { url: string }
 }
 
-export interface OpenAICompatibleContentPartText extends JsonRecord {
+interface OpenAICompatibleContentPartText extends JsonRecord {
   type: "text"
   text: string
 }
 
-export interface OpenAICompatibleAssistantMessage extends JsonRecord<OpenAICompatibleMessageToolCall> {
+interface OpenAICompatibleAssistantMessage extends JsonRecord<OpenAICompatibleMessageToolCall> {
   role: "assistant"
   content?: string | null
   tool_calls?: Array<OpenAICompatibleMessageToolCall>
@@ -49,7 +49,7 @@ export interface OpenAICompatibleAssistantMessage extends JsonRecord<OpenAICompa
   reasoning_opaque?: string
 }
 
-export interface OpenAICompatibleMessageToolCall extends JsonRecord {
+interface OpenAICompatibleMessageToolCall extends JsonRecord {
   type: "function"
   id: string
   function: {
@@ -58,7 +58,7 @@ export interface OpenAICompatibleMessageToolCall extends JsonRecord {
   }
 }
 
-export interface OpenAICompatibleToolMessage extends JsonRecord {
+interface OpenAICompatibleToolMessage extends JsonRecord {
   role: "tool"
   content: string
   tool_call_id: string

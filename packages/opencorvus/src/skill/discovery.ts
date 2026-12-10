@@ -9,6 +9,9 @@ import { Filesystem } from "../util/filesystem"
 export namespace Discovery {
   const log = Log.create({ service: "skill-discovery" })
   const SNAPSHOT_MANIFEST = ".opencorvus-remote-skill-snapshot.json"
+  const DISCOVERY_TIMEOUT_MS = 30_000
+  const MAX_INDEX_BYTES = 1 * 1024 * 1024
+  const MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024
   const SHA256 = z.string().regex(/^[a-f0-9]{64}$/)
 
   const Index = z
@@ -100,10 +103,59 @@ export namespace Discovery {
     }
   }
 
+  async function fetchBoundedBytes(url: string, maxBytes: number): Promise<Uint8Array> {
+    const response = await fetch(url, { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) })
+    if (!response.ok) {
+      await response.body?.cancel?.().catch(() => undefined)
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const contentLength = response.headers.get("content-length")
+    if (contentLength) {
+      const declared = Number.parseInt(contentLength, 10)
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel?.().catch(() => undefined)
+        throw new Error(`Remote skill payload exceeds ${maxBytes} byte limit`)
+      }
+    }
+    if (!response.body) {
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (bytes.byteLength > maxBytes) {
+        throw new Error(`Remote skill payload exceeds ${maxBytes} byte limit`)
+      }
+      return bytes
+    }
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || value.byteLength === 0) continue
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new Error(`Remote skill payload exceeds ${maxBytes} byte limit`)
+        }
+        chunks.push(value)
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => undefined)
+      throw error
+    } finally {
+      reader.releaseLock()
+    }
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out
+  }
+
   async function download(url: string): Promise<Uint8Array> {
-    const response = await fetch(url)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return new Uint8Array(await response.arrayBuffer())
+    return fetchBoundedBytes(url, MAX_SKILL_FILE_BYTES)
   }
 
   async function snapshotFiles(root: string) {
@@ -240,7 +292,6 @@ export namespace Discovery {
       } catch (error) {
         if ((error as NodeJS.ErrnoException | undefined)?.code !== "EEXIST") throw error
       }
-      await rm(staging, { recursive: true, force: true })
       return await requirePublishedSnapshot(target, { source: input.source, skill: input.skill.name }).then(() => target)
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => {})
@@ -255,9 +306,8 @@ export namespace Discovery {
     log.info("fetching index", { url: index })
     let data: z.infer<typeof Index>
     try {
-      const response = await fetch(index)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      data = Index.parse(await response.json())
+      const indexBytes = await fetchBoundedBytes(index, MAX_INDEX_BYTES)
+      data = Index.parse(JSON.parse(new TextDecoder().decode(indexBytes)))
     } catch (error) {
       log.warn("invalid or unavailable index", { url: index, error })
       onIssue?.(`Remote Skill index ${index} is unavailable or invalid.`)

@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { safeEqual } from "./callback-crypto"
 import { adapt, path, type Serve, type Server } from "./http"
 
 type Body = {
@@ -18,12 +19,6 @@ type Body = {
       text?: string
     }
   }>
-}
-
-function safeEqual(left: string, right: string) {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
 }
 
 export class LineAdapter implements ChannelAdapter {
@@ -114,6 +109,7 @@ export class LineAdapter implements ChannelAdapter {
       signal: AbortSignal.timeout(30_000),
     })
     if (!res.ok) throw new Error(`LINE send failed: ${res.status} ${await res.text()}`)
+    await res.body?.cancel?.().catch(() => undefined)
   }
 
   private async route(req: Request) {

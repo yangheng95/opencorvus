@@ -1,4 +1,6 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { safeEqual } from "./callback-crypto"
+import { adapt, createSingleFlightTokenCache, path, type Serve, type Server } from "./http"
 
 type Payload = {
   msg_type: "text" | "image"
@@ -32,20 +34,6 @@ type Body = {
   }
 }
 
-type ServeOpts = {
-  hostname?: string
-  port?: number
-  fetch: (req: Request) => Response | Promise<Response>
-}
-
-type Server = {
-  hostname: string
-  port: number
-  stop: (force?: boolean) => void
-}
-
-type Serve = (opts: ServeOpts) => Server
-
 function parse(raw: string) {
   const text = raw.trim()
   if (!text) return ""
@@ -76,8 +64,7 @@ export class FeishuAdapter implements ChannelAdapter {
   private verificationToken?: string
   private serve: Serve
   private server?: Server
-  private token?: string
-  private expires = 0
+  private readonly tenant: () => Promise<string>
 
   constructor(opts: {
     appId: string
@@ -92,9 +79,10 @@ export class FeishuAdapter implements ChannelAdapter {
     this.appSecret = opts.appSecret
     this.host = opts.host ?? "0.0.0.0"
     this.port = opts.port ?? 16666
-    this.path = opts.path ? (opts.path.startsWith("/") ? opts.path : `/${opts.path}`) : "/feishu"
+    this.path = path(opts.path, "/feishu")
     this.verificationToken = opts.verificationToken
-    this.serve = opts.serve ?? ((cfg) => Bun.serve(cfg) as unknown as Server)
+    this.serve = adapt(opts.serve)
+    this.tenant = createSingleFlightTokenCache(() => this.fetchTenantToken(), 7200)
   }
 
   onMessage(handler: MessageHandler): void {
@@ -191,7 +179,7 @@ export class FeishuAdapter implements ChannelAdapter {
         : typeof body.token === "string"
           ? body.token
           : undefined
-    if (this.verificationToken && token !== this.verificationToken) {
+    if (this.verificationToken && (!token || !safeEqual(token, this.verificationToken))) {
       return Response.json({ error: "invalid token" }, { status: 401 })
     }
 
@@ -228,8 +216,7 @@ export class FeishuAdapter implements ChannelAdapter {
     return Response.json({ ok: true })
   }
 
-  private async tenant() {
-    if (this.token && this.expires > Date.now()) return this.token
+  private async fetchTenantToken() {
     const res = await fetch("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -246,10 +233,7 @@ export class FeishuAdapter implements ChannelAdapter {
       expire?: number
     }
     if (!data.tenant_access_token) throw new Error("Feishu tenant token failed: missing tenant_access_token")
-    const ttl = typeof data.expire === "number" ? data.expire : 7200
-    this.token = data.tenant_access_token
-    this.expires = Date.now() + Math.max(60, ttl - 60) * 1000
-    return this.token
+    return { token: data.tenant_access_token, ttlSeconds: data.expire }
   }
 
   private async reply(token: string, thread: string, payload: Payload) {
@@ -263,7 +247,10 @@ export class FeishuAdapter implements ChannelAdapter {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30_000),
     })
-    if (res.ok) return
+    if (res.ok) {
+      await res.body?.cancel?.().catch(() => undefined)
+      return
+    }
     throw new Error(`Feishu reply failed: ${res.status} ${await res.text()}`)
   }
 

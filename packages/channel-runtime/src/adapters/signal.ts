@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { base } from "./http"
+import { abortableSleep, base } from "./http"
 
 type Envelope = {
   envelope?: {
@@ -38,6 +38,7 @@ export class SignalAdapter implements ChannelAdapter {
   private service: string
   private account: string
   private running = false
+  private abortController?: AbortController
   private loop?: Promise<void>
 
   constructor(opts: { service: string; account: string }) {
@@ -51,17 +52,23 @@ export class SignalAdapter implements ChannelAdapter {
 
   async start(): Promise<void> {
     if (this.running) return
-    const initial = await this.receive()
+    const controller = new AbortController()
+    this.abortController = controller
+    const initial = await this.receive(controller.signal)
     this.running = true
     await this.dispatch(initial)
-    this.loop = this.pull()
+    this.loop = this.pull(controller.signal)
     console.log("[Signal] Receive loop started")
   }
 
   async stop(): Promise<void> {
     this.running = false
+    this.abortController?.abort()
+    this.abortController = undefined
+    const loop = this.loop
+    this.loop = undefined
     // Poll loop may reject during shutdown — expected
-    if (this.loop) await this.loop.catch(() => undefined)
+    if (loop) await loop.catch(() => undefined)
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -111,20 +118,23 @@ export class SignalAdapter implements ChannelAdapter {
     return (await res.json().catch(() => ({}))) as SendResponse
   }
 
-  private async pull() {
-    while (this.running) {
-      const data = await this.receive().catch(() => undefined)
+  private async pull(stopSignal: AbortSignal) {
+    while (this.running && !stopSignal.aborted) {
+      const data = await this.receive(stopSignal).catch(() => undefined)
+      if (!this.running || stopSignal.aborted) break
       if (!data) {
-        await Bun.sleep(1000)
+        await abortableSleep(1000, stopSignal)
         continue
       }
       await this.dispatch(data)
     }
   }
 
-  private async receive(): Promise<Envelope[]> {
+  private async receive(stopSignal?: AbortSignal): Promise<Envelope[]> {
+    const timeout = AbortSignal.timeout(20_000)
+    const signal = stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout
     const res = await fetch(`${this.service}/v1/receive/${encodeURIComponent(this.account)}?timeout=5`, {
-      signal: AbortSignal.timeout(20_000),
+      signal,
     })
     if (!res.ok) throw new Error(`Signal receive failed: ${res.status} ${await res.text()}`)
     return (await res.json().catch(() => [])) as Envelope[]

@@ -51,9 +51,6 @@ export class VisionPipeline {
       max_tokens: 512,
     }
 
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 60_000)
-
     try {
       const url = `${this.baseURL}/chat/completions`
       const fetchOpts: RequestInit = {
@@ -63,7 +60,7 @@ export class VisionPipeline {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal: AbortSignal.timeout(60_000),
       }
 
       const res = await fetch(url, fetchOpts)
@@ -90,12 +87,10 @@ export class VisionPipeline {
       }
     } catch (err) {
       // Re-throw with more context for diagnosis
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
         throw new Error(`Vision API aborted (timeout or SSL handshake failure). URL: ${this.baseURL}.`)
       }
       throw err
-    } finally {
-      clearTimeout(timeout)
     }
   }
 }

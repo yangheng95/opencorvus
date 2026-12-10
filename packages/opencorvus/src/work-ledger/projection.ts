@@ -44,10 +44,9 @@ export {
   WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
 
-export type WorkLedgerRowValue = z.infer<typeof WorkLedgerRow>
-export type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
-export type WorkLedgerArchiveRowValue = z.infer<typeof WorkLedgerArchiveRow>
-export type WorkLedgerArchiveListValue = z.infer<typeof WorkLedgerArchiveList>
+type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
+type WorkLedgerArchiveRowValue = z.infer<typeof WorkLedgerArchiveRow>
+type WorkLedgerArchiveListValue = z.infer<typeof WorkLedgerArchiveList>
 
 /** The selected reader has its own identity; active sidebar membership is not ownership. */
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
@@ -81,7 +80,7 @@ type WorkLedgerTopRowCandidate = {
   rowKey: string
 }
 
-export type WorkLedgerListInput = {
+type WorkLedgerListInput = {
   directory?: string
   search?: string
   limit?: number
