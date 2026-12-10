@@ -43,6 +43,11 @@ const categories = [
             <a class="featured-cta" href={publicPath(locale, `/blog/${featured.data.key}/`)}>
               {zh ? "阅读完整故事" : "Read the full story"} →
             </a>
+            {featured.data.primaryHref && (
+              <a class="featured-pill" href={`${base}${featured.data.primaryHref}`} target="_blank" rel="noopener">
+                {featured.data.primaryLabel ?? (zh ? "立即体验" : "Open Live")} ↗
+              </a>
+            )}
             {featured.data.paperHtmlHref && (
               <a class="featured-pill" href={`${base}${featured.data.paperHtmlHref}`} target="_blank" rel="noopener">
                 {zh ? "交互式论文（HTML）" : "Interactive Paper"} ↗
@@ -58,9 +63,15 @@ const categories = [
         {featured.data.heroImage && (
           <a
             class="featured-media"
-            href={featured.data.paperPdfHref ? `${base}${featured.data.paperPdfHref}` : publicPath(locale, `/blog/${featured.data.key}/`)}
-            target={featured.data.paperPdfHref ? "_blank" : undefined}
-            rel={featured.data.paperPdfHref ? "noopener" : undefined}
+            href={
+              featured.data.primaryHref
+                ? `${base}${featured.data.primaryHref}`
+                : featured.data.paperHtmlHref
+                  ? `${base}${featured.data.paperHtmlHref}`
+                  : publicPath(locale, `/blog/${featured.data.key}/`)
+            }
+            target={featured.data.primaryHref || featured.data.paperHtmlHref ? "_blank" : undefined}
+            rel={featured.data.primaryHref || featured.data.paperHtmlHref ? "noopener" : undefined}
           >
             <img
               src={`${base}${featured.data.heroImage}`}

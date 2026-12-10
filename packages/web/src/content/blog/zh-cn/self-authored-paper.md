@@ -1,18 +1,18 @@
 ---
-title: "当我们让 OpenCorvus 自己写一篇系统论文，再请另一支专家团独立审稿"
-description: "一次耗时 4 小时 34 分的 GPT-6.2 Sol 双专家团实录：看 OpenCorvus 如何盘点自身 740,310 行源码、被自己的 Fact-Checker 拦截返工、跨越断网重连完成 8 角色独立同行审稿，最终交付 19 页出版级 LaTeX 论文。"
+title: "一份规格贯通全链路：OpenCorvus 自述撰写、8 角色独立审稿并交付可交互溯源的系统论文"
+description: "一份严格规范驱动的双专家团闭环实录：看 OpenCorvus（GPT-6.2 Sol）盘点自身 740,310 行源码、经 Fact-Checker 拦截返工与 8 角色独立同行审稿，在 Stage 3 单次 52 分 55 秒运行中一次性解决全部 13/13 意见，交付内置 9,061 条可检索主张账本的交互式网页论文与 19 页出版级 PDF。"
 locale: "zh-cn"
 key: "self-authored-paper"
 category: "cases"
-order: 0
-eyebrow: "研究 · 工程实录"
+order: 1
+eyebrow: "研究 · 交互式论文全链路实录"
 publishedAt: "2026 年 12 月 8 日"
 readingTime: "约 10 分钟阅读"
-featured: true
+featured: false
 editorial: true
-heroImage: "/media/showcase/case-self-paper-pdf-spread-v2.png"
-heroAlt: "OpenCorvus 在 GPT-6.2 Sol 上自述撰写、经 8 角色独立同行审稿并重构排版的 19 页双栏 TeX Live 2025 学术论文跨页展示"
-heroCaption: "最终 Camera-Ready v2 双栏系统论文（TeX Live 2025 · Libertinus + Inconsolata · 19 页 · 零未定义引用）：左页为双色刊头、摘要卡与四维证据 KPI 条，右页嵌入重绘矢量 Figure 4 与 Table 4a。"
+heroImage: "/media/showcase/case-self-paper-html-hero-v2.png"
+heroAlt: "OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格交互式网页论文首页：四维核心证据卡、左侧固定目录与可点击 C01..CN 主张溯源芯片"
+heroCaption: "6.39 MB 零外部依赖 Distill 风格交互式系统论文（支持点击任意 C01..CN 芯片即时检索 9,061 条主张账本），同步配套 TeX Live 2025 编译 19 页双栏出版级 PDF。"
 caseHref: "/zh-cn/cases/self-authored-paper/"
 caseLabel: "查看完整一手实证档案"
 paperHtmlHref: "/papers/self-authored-paper/"
@@ -110,8 +110,8 @@ paperReviewHref: "/papers/self-authored-paper/review-register.md"
 </figure>
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-html-hero-v2.png" alt="重构后的 6.39 MB Distill 风格零外部依赖独立交互式 HTML 论文首页" />
-  <figcaption>6.39 MB 零外部依赖独立 HTML 论文：刊头直白披露同模型自述边界，顶部呈现四维核心证据卡，正文主张芯片可一键跳转交互式 Claim Ledger。</figcaption>
+  <img src="/media/showcase/case-self-paper-ledger-v2.png" alt="交互式 HTML 论文内置的 Claim Ledger 溯源检索界面：支持按关键词与 A/B/C/D 证据层级筛选 9,061 条主张，展开即见源码路径与行号锚点" />
+  <figcaption>内置 9,061 条主张的交互式 Claim Ledger：在浏览器中离线即时搜索、按 Tier A–D 筛选并一键展开任意主张的精确源码行号、核验口径与边界声明。</figcaption>
 </figure>
 
 ## 这场四个半小时的实验，真正教会了我们什么

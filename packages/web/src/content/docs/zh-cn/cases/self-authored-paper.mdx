@@ -1,75 +1,82 @@
 ---
-title: "旗舰案例：OpenCorvus 自述学术系统论文（撰写 → 独立同行审稿 → Camera-Ready v2 定稿）"
-description: "GPT-6.2 Sol 驱动 4 小时 34 分三阶段双专家团闭环：Research Studio 撰写系统论文，8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR），Camera-Ready v2 逐条修复全部 13 项意见并重排版交付 19 页出版级 PDF 与 6.39 MB 交互式 HTML。"
+title: "旗舰案例：OpenCorvus 交互式自述系统论文（全链路撰写 → 独立审稿 → 定稿）"
+description: "一份严格规范驱动全链路闭环：OpenCorvus + GPT-6.2 Sol 交付 6.39 MB 零外部依赖 Distill 风格交互式网页论文（内置 9,061 条可实时检索主张账本）、19 页 TeX Live 2025 双栏 PDF 与 8 角色独立同行审稿台账，并在单次 52 分 55 秒修订运行中一次性解决全部 13/13 审稿意见。"
 ---
 
-本旗舰案例完整展示了由 **`openai/gpt-6.2-sol`** 驱动的**三阶段、双专家团学术出版闭环**，全部运行在锚定主仓提交 `ae772b1d5af8`（`v0.1.63`）的隔离 OpenCorvus 项目中。
+本旗舰案例展示了 OpenCorvus 如何围绕**一份完整的零幻觉规格书 `PAPER_BRIEF.md`**，全链路打通「源码盘点 → 实证复算 → 矢量绘图 → **交互式网页论文与 LaTeX PDF 编译** → **8 角色独立同行审稿** → **单次运行解决全部审稿意见定稿**」的完整学术出版闭环（全流程运行于 **`openai/gpt-6.2-sol`**，锚定主仓提交 `ae772b1d5af8` / `v0.1.63`）。
 
-> **直接阅读论文与一手产物：** [在线阅读交互式论文（HTML）↗](/papers/self-authored-paper/) · [打开 19 页编译版 LaTeX 论文（PDF）↗](/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [8 角色独立审稿台账（Markdown）↗](/papers/self-authored-paper/review-register.md) · [点对点作者回复信（R01–R13）↗](/papers/self-authored-paper/revision-response.md)
+> **立即体验交互式论文阅读：** [在线交互阅读系统论文（6.39 MB · 零外部依赖 HTML）↗](/papers/self-authored-paper/) · [实时检索 9,061 条主张溯源账本（Claim Ledger）↗](/papers/self-authored-paper/#ledger) · [打开 19 页编译版 LaTeX 论文（PDF）↗](/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [8 角色审稿台账 ↗](/papers/self-authored-paper/review-register.md) · [点对点回复信（R01–R13）↗](/papers/self-authored-paper/revision-response.md)
 >
-> **幕后故事特稿：** 想以叙事视角阅读这场 4 小时 34 分的完整实验——看 OpenCorvus 如何被自己的 Fact-Checker 拦截返工、跨越断网重连完成 8 角色独立审稿并重构 19 页出版级论文？[阅读完整工程故事博客 →](/zh-cn/blog/self-authored-paper/)
+> **幕后工程故事特稿：** 看 OpenCorvus 如何被自己的 Fact-Checker 拦截返工、跨越断网重连完成 8 角色独立审稿并一次收敛出出版级交互论文：[阅读完整工程故事博客 →](/zh-cn/blog/self-authored-paper/)
 
-OpenCorvus 并非凭记忆撰写自我介绍，而是直接盘点真实代码库（`11` 个包、`740,310` 行源码、`310,055` 行测试、`21` 份架构规格、`71` 个内置工具、`87` 个 Provider / `2,579` 个模型、`13` 个就绪渠道 / `14` 个规划渠道、`119` 个打包目录专家团与 `677` 个专业角色），严格隔离四层实证口径，使用本机 **TeX Live 2025 真实编译双栏学术 PDF**，再由独立的 **8 角色 Academic Paper Review 专家团**完成同行审稿，最后在 **Camera-Ready v2** 中逐条修复全部 **13 项审稿意见**并经出版级视觉重构定稿为 **19 页 Libertinus + Inconsolata 双栏 PDF 与 6.39 MB 交互式 HTML**。
+与传统大模型吐出一堆无法核对的纯文本不同，本案例交付的是一份**打开浏览器即可逐条验证的交互式系统论文**：正文中每一个关键数值与架构结论都附带可点击的 `C01..CN` 溯源芯片，一键跳转内置的 **9,061 条主张账本（Claim Ledger）**，无需联网或后端即可按关键词与四层证据口径（Tier A/B/C/D）即时筛选，并展开查看精确源码路径、行号锚点、核验方法与诚实边界。
+
+![OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格交互式网页论文首页：四维核心证据卡、左侧固定目录与可点击 C01..CN 主张芯片](/media/showcase/case-self-paper-html-hero-v2.png)
+
+![交互式 HTML 论文内置的 Claim Ledger 溯源检索界面：支持按关键词与 A/B/C/D 证据层级筛选 9,061 条主张，展开即见源码路径与行号锚点](/media/showcase/case-self-paper-ledger-v2.png)
+
+## 交互式论文阅读核心特性
+
+1. **9,061 条可点击、可检索的离线主张账本（Claim Ledger）**：
+   - 正文与摘要中所有关键数字均由确定性脚本 `paper/reproduce_metrics.py` 自动绑定至 `C01..CN`；点击任意芯片即定位对应主张卡片，支持按 ID、数值、源码路径或四层证据（Tier A 仓库盘点 / Tier B 冻结 AutomationBench / Tier C 28,800 组压缩复算 / Tier D 生产实录）即时过滤。
+2. **5 张出版级自研矢量图与表格联动**：
+   - 全部 5 张图表以内嵌真矢量 SVG 渲染，提供结论型标题、焦点放大视图、完整无障碍长描述以及直达 `Table 4a / Table 4b` 等原表的交叉跳转。
+3. **同源同步的多形态交付物**：
+   - 6.39 MB 交互式 HTML 网页、19 页 TeX Live 2025 双栏编译 PDF（Libertinus + Inconsolata、13,703 词、0 未定义引用）、Markdown 原稿、8 角色审稿台账与点对点作者回复信全部由同一份结构化数据模型同步生成，零口吻漂移。
+
+![按审稿意见 R02/R08/R10 重绘的交互式矢量 Figure 4：结论式标题、翠绿零失效矩阵、无障碍长描述与原表跳转](/media/showcase/case-self-paper-fig4-v2.png)
 
 ![TeX Live 2025 真实编译的 19 页出版级双栏学术 PDF 跨页展示（第 1 页与第 14 页）](/media/showcase/case-self-paper-pdf-spread-v2.png)
 
 ![编译版 PDF 内嵌矢量系统架构图 Figure 1、主仓量化图 Figure 2 与基准对比图 Figure 5](/media/showcase/case-self-paper-pdf-arch-v2.png)
 
-## 实测三阶段双专家团关键指标
+## 实测全链路双专家团关键指标
 
-| 指标 | 阶段 1 · 论文撰写（`v1`） | 阶段 2 · 独立同行审稿 | 阶段 3 · Camera-Ready 定稿（`v2`） | 全流程汇总 |
+全链路基于同一份 `PAPER_BRIEF.md` 自动衔接三阶段任务（累计 4 小时 34 分、21 个 Agent 会话），其中 **Stage 3 单次运行仅用 52 分 55 秒即一次性闭环解决全部 13/13 条独立审稿意见并绿色封版**：
+
+| 指标 | 阶段 1 · 论文撰写（`v1`） | 阶段 2 · 独立同行审稿 | 阶段 3 · 单次修订定稿（`v2`） | 全链路汇总 |
 | --- | --- | --- | --- | --- |
 | **调用专家团** | `builtin/research-studio` | `builtin/academic-paper-review`（8 角色） | `builtin/research-studio` | **2 支内置专家团** |
 | **模型** | `openai/gpt-6.2-sol` | `openai/gpt-6.2-sol` | `openai/gpt-6.2-sol` | **GPT-6.2 Sol** |
-| **任务编号** | `tsk_g00VdDGPWx00bCvKjdAL` | `tsk_g00VdDzt2f006L1UMTWJ` | `tsk_g00VdEAlEj00TaEbCJOl` | **3 任务 · 21 个 Agent 会话** |
-| **真实墙钟耗时** | 179.3 分钟（2 小时 59 分） | 41.5 分钟（Epoch 1：29.4 分 + Epoch 2 恢复：11.7 分） | 52.9 分钟（52 分 55 秒） | **4 小时 34 分（273.7 分钟）** |
-| **终态** | `failed`（两路 worker 均完成后，编排器同源压缩溢出） | **`completed`**（绿色完成） | **`completed`**（绿色完成） | **Camera-Ready v2 封版** |
-| **核心产物** | 18 页 v1 PDF、12,701 词、5 矢量图、5.82 MB HTML | 11 份审计文件、`review-register.md`（`0` Critical / `8` Major / `5` Minor） | **19 页出版级 PDF**（Libertinus + Inconsolata、13,703 词）、**6.39 MB Distill HTML**、`revision-response.md`、**42 项交付物** | **13/13 审稿意见全部解决** |
+| **任务编号** | `tsk_g00VdDGPWx00bCvKjdAL` | `tsk_g00VdDzt2f006L1UMTWJ` | `tsk_g00VdEAlEj00TaEbCJOl` | **3 阶段任务 · 21 会话** |
+| **真实墙钟耗时** | 179.3 分钟（2 小时 59 分） | 41.5 分钟（Epoch 1：29.4 分 + Epoch 2 恢复：11.7 分） | **52.9 分钟（单次运行解决 13/13）** | **4 小时 34 分（273.7 分钟）** |
+| **终态** | `failed`（两路 worker 完成后，编排器同源压缩溢出） | **`completed`**（绿色完成） | **`completed`**（绿色完成） | **Camera-Ready v2 封版** |
+| **核心产物** | 18 页 v1 PDF、12,701 词、5 矢量图、5.82 MB HTML | 11 份审计文件、`review-register.md`（`0` Critical / `8` Major / `5` Minor） | **6.39 MB 交互式 HTML（9,061 条主张）**、**19 页出版级 PDF**（13,703 词）、`revision-response.md`、**42 项交付物** | **13/13 审稿意见全部解决** |
 
 ## 清晰详细的需求规范与反幻觉契约
 
-全流程严格遵守落盘需求书 `PAPER_BRIEF.md` 中的四项硬约束：
+全流程严格遵守落盘需求书 `PAPER_BRIEF.md` 中的四项硬约束（直接盘点主仓 `11` 包、`740,310` 行源码、`310,055` 行测试、`21` 份架构规范、`71` 个内置工具、`87` 个 Provider / `2,579` 个模型、`13` 个就绪 / `14` 个规划渠道、`119` 个打包专家团与 `677` 个专业角色）：
 
 1. **四层证据严格隔离（禁止混池）**：
    - **Tier A（静态仓库与架构规范盘点）**：由 `repo-inventory.json` 与 `platform-facts.generated.ts` 在提交 `ae772b1d5af8` 上确定性复算。
-   - **Tier B（冻结 AutomationBench 评测）**：如实报告 `openai/gpt-5.6-luna` 冻结样本上的严格通过率（裸模型 `8.07%` vs. OpenCorvus Mission Base `34.00%`，`+25.93 pp`，`4.21×` 倍率，标称 `N=100`），并与官方 held-out 参考值（`19.63%–30.44%`，不同样本集合，绝非跨模型排名）用虚线显式隔离。
+   - **Tier B（冻结 AutomationBench 评测）**：如实报告 `openai/gpt-5.6-luna` 冻结样本上的严格通过率（裸模型 `8.07%` vs. OpenCorvus Mission Base `34.00%`，`+25.93 pp`，`4.21×` 倍率，标称 `N=100`），并与官方 held-out 参考值（`19.63%–30.44%`，不同样本集合，绝非跨模型排名）显式隔离。
    - **Tier C（离线长程上下文压缩实证研究）**：基于前序 5 小时研究已验收导出表进行条件复核（`28,800` 组结果：`240` 条轨迹 × `8` 策略 × `3` 预算 × `5` 种子），不冒充真实 Token 计费。
    - **Tier D（生产案例实录轨迹）**：精选 4 个已完成案例（`compaction`、`pulse-studio`、`q4-revenue-audit`、`ledger-core`），显式披露精选偏差与不同量纲，不做混池汇总。
-2. **确定性脚本与逐主张溯源账本**：`paper/reproduce_metrics.py` 自动生成 `repo-metrics.json`、`empirical-tables.json` 与 `claim-ledger.json`，论文正文中每一处关键数字均附带可点击/可溯源的主张编号（`C01..CN`）。
+2. **确定性脚本与 9,061 条主张账本**：`paper/reproduce_metrics.py` 自动生成 `repo-metrics.json`、`empirical-tables.json` 与 `claim-ledger.json`，每一处正文关键数字都可点击回溯原文件与行号。
 3. **5 张出版级自研矢量图**：全部以 `.svg`、`.png`、`.pdf` 三格式脚本生成，具备结论式标题、清晰单位与样本量、色盲友好出版色板，缺失区间诚实标注 `NR`（Not Reported）。
 4. **双形态真实编译与视觉验收**：本机 TeX Live 2025（`pdflatex + bibtex`）零未定义引用编译双栏 PDF，并同步输出零外部依赖的交互式独立 HTML 论文，完成真实浏览器桌面端与移动端视觉核查。
 
-## 三阶段真实执行过程
+## 三阶段闭环执行实录
 
 ### 1. 阶段 1（`builtin/research-studio`）：一手建模、撰写与 Fact-Checker 拦截修复
-`research-studio-researcher` 与 `research-studio-analyst` 首先完成主仓盘点与实证核算，`research-studio-writer` 随后交付 18 页 v1 双栏 PDF、5 张自研矢量图与 5.82 MB 独立 HTML 论文。进入独立复核时，**`research-studio-fact-checker` 实测拒绝放行第 68 版草稿**（发现 4 处需修正项与 3 处正文-引文措辞缺口），触发真实打回修复。在 writer 修订与增量正文复核均顺利结算（`terminal/completed`）后，阶段 1 编排器在同源压缩后同时读取两份大回执触发单轮上下文溢出——我们如实保留这段真实长程边界记录，不作掩饰。
+`research-studio-researcher` 与 `research-studio-analyst` 首先完成主仓盘点与实证核算，`research-studio-writer` 随后交付 18 页 v1 双栏 PDF、5 张自研矢量图与 5.82 MB 独立 HTML 论文。进入独立复核时，**`research-studio-fact-checker` 实测拒绝放行第 68 版草稿**（发现 4 处需修正项与 3 处正文-引文措辞缺口），触发真实打回修复。在 writer 修订与增量正文复核均顺利结算（`terminal/completed`）后，阶段 1 编排器在同源压缩后同时读取两份大回执触发单轮上下文溢出——我们如实保留这段真实长程边界记录，不作掩饰（且该同源压缩问题已在后续 Harness 升级中根治）。
 
 ### 2. 阶段 2（`builtin/academic-paper-review`）：8 角色独立同行审稿
-在隔离环境中对阶段 1 候选稿派发内置 **`builtin/academic-paper-review`** 专家团（`openai/gpt-6.2-sol`）。7 位专业审稿人（`charter`、`literature-landscape`、`presentation`、`novelty`、`logic-argument`、`citation-hallucination`、`methods-facts`）并行完成独立审稿，包含真实 1440px 桌面 / 390px 移动端视觉探针与独立 Python 算术复算。在整合阶段前遇到一次瞬时 TCP `ECONNRESET` 后，经恢复指令无缝进入 Epoch 2，由 `paper-review-integration-editor` 产出 11 份审计文件并绿色封版（`completed`）：
+在隔离环境中对阶段 1 候选稿派发内置 **`builtin/academic-paper-review`** 专家团（`openai/gpt-6.2-sol`）。7 位专业审稿人并行完成文献、新颖性、逻辑、方法/事实（独立重写 `recalculate.py` 复算全部数字）、引文与呈现（真实 `1440px` 桌面 / `390px` 移动端渲染探针）独立审计。遭遇瞬时 TCP `ECONNRESET` 后经持久化状态无缝续跑至 Epoch 2，由 `paper-review-integration-editor` 交付 11 份审计文件并绿色封版（`completed`）：
 
 - **0 条 CRITICAL** 学术诚信违规或虚构参考文献；
-- **8 条 MAJOR（`R01–R08`）** 实质性范围、统计、文献与无障碍修正（包括：`R01` 精确区分“请求保留 82 份文件 + 9 项不可变引用核查”与独立全量字节验证；`R02` 明确图 4 面板间 4/6/8 策略口径；`R03` 将 Tier C 明确界定为导出表条件复核；`R04` 将 AutomationBench `8.07% → 34.00%` 标注为报告通过率而非因果提升；`R05` 补强同行评审文献 Durable Functions DOI `10.1145/3485510` 与 `in-toto` 对照；`R06` 显式披露未入选案例 `tank-battle.mdx` 中 `242 通过` 与 `241 通过 / 1 失败` 的记录分歧；`R07` 在署名与引言首处即披露同模型/同框架自述与审稿关系；`R08` 为图表补充无障碍长描述与表格交叉跳转）；
-- **5 条 MINOR（`R09–R13`）** 呈现与复现细节精修（图 2 LOC 刻度提示、图 4 增大字号并补齐 `0–1` / `0–6` 刻度锚点、按 `1→5` 展示顺序重排图号、规范 BibTeX 会议录格式，以及发布实测通过的 `artifact-manifest.json`）。
+- **8 条 MAJOR（`R01–R08`）** 实质性范围、统计、文献与无障碍修正（精准收窄 82 文件保留口径、明确图 4 面板 4/6/8 策略口径、界定 Tier C 条件复核、标注 AutomationBench 报告通过率非因果提升、补入 Durable Functions `DOI: 10.1145/3485510` 与 `in-toto` 对照、披露未入选案例 `tank-battle.mdx` 计数分歧、首处透明披露同模型自审、补齐图表无障碍长描述与表格交叉跳转）；
+- **5 条 MINOR（`R09–R13`）** 呈现与复现细节精修（图 2 LOC 刻度提示、图 4 字号与 `0–1`/`0–6` 刻度锚点、按 `1→5` 重排图号、规范 BibTeX 格式，以及实测通过的 `artifact-manifest.json`）。
 
 ![OpenCorvus 暗色工作台展示阶段 2 Academic Paper Review 独立审稿完成态与 11 份审计交付物](/media/showcase/case-self-paper-review-dark-zh.png)
 
-### 3. 阶段 3（`builtin/research-studio`）：Camera-Ready v2 定稿与绿色封版
-阶段 3 在干净上下文中逐条落实全部 **`R01–R13`**，同步更新 Markdown、LaTeX、BibTeX 与 HTML 四份版本，撰写正式点对点作者回复信（`paper/revision-response.md`），经 `research-studio-fact-checker` 复核无回归并完成桌面/移动端新鲜截图视觉验收，**耗时 52 分 55 秒绿色封版（`completed`）**，右侧栏留存全部 **42 项交付物**；随后在零改动核验文字与数值的前提下完成出版级排版重构，最终交付 **`paper/opencorvus-systems-paper.pdf`（19 页 Libertinus + Inconsolata 出版级双栏 PDF、13,703 词、0 未定义引用）** 与 **`6.39 MB` 零外部依赖 Distill 风格交互式 HTML 论文**。
+### 3. 阶段 3（`builtin/research-studio`）：单次运行 52 分 55 秒一次解决 13/13 意见并封版
+阶段 3 在干净上下文中启动，**在单次 52 分 55 秒运行内逐条落实全部 `R01–R13`**，同步更新 Markdown、LaTeX、BibTeX 与交互式 HTML 四份版本，撰写正式点对点作者回复信（`paper/revision-response.md`），经 `research-studio-fact-checker` 复核无回归并完成桌面/移动端新鲜截图视觉验收，**绿色封版（`completed`）并沉淀 42 项可下载交付物**；随后在零改动核验文字与数值的前提下完成出版级排版重构，交付 **`6.39 MB` 零外部依赖 Distill 风格交互式 HTML 论文**（内置 9,061 条可检索主张）与 **`19 页` Libertinus + Inconsolata 出版级双栏 PDF**。
 
-![OpenCorvus 极简暗色工作台展示 GPT-6.2 Sol Camera-Ready v2 绿色封版与 42 项交付物](/media/showcase/case-self-paper-mission-dark-zh.png)
-
-## 零外部依赖独立 HTML 论文与 v2 精修矢量图
-
-6.39 MB 零外部依赖 Distill 风格独立 HTML 论文在刊头即直白声明自述与同模型审稿边界，提供左侧固定目录与正文中可点击的 `C01..CN` 主张核验链接（[点击直接在线阅读 ↗](/papers/self-authored-paper/)）：
-
-![OpenCorvus 交付的 6.39 MB Distill 风格独立交互式 HTML 论文首页](/media/showcase/case-self-paper-html-hero-v2.png)
-
-下图为按审稿意见 `R02 / R08 / R10` 精修重绘后的 **Figure 4** 实拍：明确标注 `0–1` 与 `0–6` 刻度锚点、`80 trajectories/cell × 5 seeds` 样本口径、`NR` 缺失标记及图注下方无障碍长描述：
-
-![按审稿意见 R02/R08/R10 精修重绘后的 v2 Figure 4 矢量图](/media/showcase/case-self-paper-fig4-v2.png)
+![OpenCorvus 极简暗色工作台展示 GPT-6.2 Sol Camera-Ready v2 单次运行 52 分 55 秒绿色封版与 42 项交付物](/media/showcase/case-self-paper-mission-dark-zh.png)
 
 ## 明确的范围与局限声明
 
 - **自述与同模型审稿边界**：撰写（`builtin/research-studio`）与同行审稿（`builtin/academic-paper-review`）运行在独立任务、角色与执行轮次中，但共享 `openai/gpt-6.2-sol`、OpenCorvus 框架与冻结语料；本案例验证的是结构化内部审计与修订闭环，不宣称替代外部人类同行评审或跨模型复现。
 - **四层证据不可混池**：静态代码盘点（Tier A）、冻结 AutomationBench 报告通过率（Tier B）、离线合成轨迹压缩复算（Tier C）与精选实跑案例（Tier D）分别回答不同问题，不构成全局可靠性或成本承诺。
-- **PDF 无障碍残留边界**：正如论文第 8 节自身所披露，TeX Live 编译的 PDF 尚未嵌入结构化标签（untagged PDF）；完整的图表长描述与线性无障碍阅读体验由同步交付的 HTML 与 Markdown 版本提供。
+- **PDF 无障碍残留边界**：正如论文第 8 节自身所披露，TeX Live 编译的 PDF 尚未嵌入结构化标签（untagged PDF）；完整的图表长描述、交互检索与线性无障碍阅读体验由同步交付的交互式 HTML 与 Markdown 版本提供。

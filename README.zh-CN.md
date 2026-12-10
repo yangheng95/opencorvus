@@ -5,7 +5,7 @@
 <h3 align="center">面向长程任务的开源 Agent Harness</h3>
 
 <p align="center">
-  <strong>让专家团接力推进长程复杂任务，保留工作进度，交出可核对的结果。</strong>
+  <strong>一次运行，解决所有问题：交付一份完整规格，专家团自主完成调研、实现、独立复核、自我修复与成品交付。</strong>
 </p>
 
 <p align="center">
@@ -56,12 +56,12 @@ OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工�
 
 | 案例 | 模式与模型 | 可核验结果与证据 |
 | --- | --- | --- |
-| **OpenCorvus 自述学术系统论文（撰写 → 独立审稿 → v2 定稿）** | 双专家团（`Research Studio` + 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol** | 累计 **4 小时 34 分**、跨 21 个 Agent 会话、锚定主仓提交 `ae772b1d5af8`：**TeX Live 2025 真实编译 19 页出版级双栏 PDF**（Libertinus + Inconsolata 排版、13,703 词、0 未定义引用）、**6.39 MB Distill 风格独立交互式 HTML 论文**、5 张出版级矢量图；经 8 角色独立同行审稿产出 **11 份审计文件**（`0` Critical / `8` Major / `5` Minor），并在 Camera-Ready v2 逐条修复全部 **13/13 意见**（附作者回复信、**42 项交付物**）。[在线阅读交互式论文](https://opencorvus.com/papers/self-authored-paper/) · [打开 19 页 PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [工程故事博客](https://opencorvus.com/zh-cn/blog/self-authored-paper/) · [三阶段实证档案](https://opencorvus.com/zh-cn/cases/self-authored-paper/) |
-| **《黑曜防线：弹道堡垒》可破坏地形电网塔防游戏** | `Advanced` 多专家 Mission · **GPT-6.2 Sol** | 零外部依赖 **116 KB** 纯 TypeScript + Canvas2D + Web Audio 程序化合成在线可玩游戏：包含重力抛物线弹道、裂岩三阶段破坏、拆桥重算流场改道、60 MW 多跳电网拓扑、3 地貌 6 大手写战役 + 无尽围攻 + 3 名多阶段 Boss、中英双语实时切换及含 UTF-8 分享码编解码的地图编辑器；通过 **39/39 确定性仿真单测（2,053 次断言）**，并直接暴露与驱动了 OpenCorvus Harness 6 轮底层稳定性与缓存升级。[立即在线试玩](https://opencorvus.com/games/obsidian-bastion/) · [工程故事博客](https://opencorvus.com/zh-cn/blog/obsidian-bastion/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/obsidian-bastion/) |
+| **《黑曜防线：弹道堡垒》一次运行从零交付的可玩游戏** | `Advanced` 单次不中断 Mission · **GPT-6.2 Sol** | **单次不中断运行 3 小时 28 分**（`20` 个会话、`1,357` 轮推理、**`0` 报错**、**`0` 次 `MessageAbortedError`**、**`87.2%` KV 缓存**、`8` 个隔离 Git Worktree）：仅凭一份 `GAME_BRIEF.md`，零手工打补丁直接交付 **`104 KB`** 零外部依赖在线可玩游戏（`19` 文件、`3,331` 行代码）、**`46/46` 独立确定性单测（`1,513` 次断言）**，并在同一次运行内完成可见 Chrome 22 截图视觉核查与 4 项细节自主修复。[立即在线试玩（104 KB）](https://opencorvus.com/games/obsidian-bastion/) · [一次运行实录](https://opencorvus.com/zh-cn/blog/obsidian-bastion/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/obsidian-bastion/) |
+| **OpenCorvus 交互式自述系统论文（全链路撰写→审稿→定稿）** | 双专家团（`Research Studio` + 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol** | 一份 `PAPER_BRIEF.md` 驱动全链路学术出版闭环（锚定主仓 `ae772b1d5af8`）：**`6.39 MB` 零依赖 Distill 风格交互式网页论文**（点击正文 `C01..CN` 芯片即时检索离线 **`9,061` 条主张账本**）、同步编译 **19 页 TeX Live 2025 双栏 PDF**（13,703 词、0 未定义引用）、5 张矢量图、8 角色独立同行审稿（**11 份审计文件**，`0` Critical / `8` Major / `5` Minor），并在 Stage 3 单次 **52 分 55 秒**运行中一次性修复全部 **13/13 意见**（**42 项交付物**）。[在线交互阅读论文](https://opencorvus.com/papers/self-authored-paper/) · [检索 9,061 条主张](https://opencorvus.com/papers/self-authored-paper/#ledger) · [打开 19 页 PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [工程故事博客](https://opencorvus.com/zh-cn/blog/self-authored-paper/) |
 
-![OpenCorvus 在 GPT-6.2 Sol 上自述撰写、8 角色独立同行审稿并重构排版的 19 页双栏 LaTeX PDF 跨页展示](packages/web/public/media/showcase/case-self-paper-pdf-spread-v2.png)
+![《黑曜防线：弹道堡垒》v2 断桥河湾实机战斗：炸毁上方熔岩桥触发实时流场改道，高地迫击炮发射重力抛物线拦截纵队](packages/web/public/media/showcase/case-obsidian-bastion-combat.png)
 
-![《黑曜防线：弹道堡垒》断桥河湾实机战斗画面：金色多跳电网、迫击炮抛物线弹道、熔岩峡谷双桥与右侧战术检查面板](packages/web/public/media/showcase/case-obsidian-bastion-combat.png)
+![OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格交互式网页论文首页与 9,061 条可点击主张溯源芯片](packages/web/public/media/showcase/case-self-paper-html-hero-v2.png)
 
 > 每则案例均记录特定模型、输入与工作区下的真实运行事实，而非对未知需求的普适承诺；点击各证据页可查看完整工具统计、差异与诚实边界。
 

@@ -1,75 +1,82 @@
 ---
-title: "Flagship Case: OpenCorvus writes, peer-reviews & revises its own systems paper"
-description: "A 4h 34m dual-squad pipeline on GPT-6.2 Sol: Research Studio authors a systems paper about OpenCorvus, 8-role Academic Paper Review audits it (0 CRITICAL / 8 MAJOR / 5 MINOR), and Camera-Ready v2 resolves every finding into a 19-page editorial LaTeX PDF and 6.39 MB interactive HTML paper."
+title: "Flagship Case: OpenCorvus Interactive Self-Authored Paper (Author → Peer Review → Seal)"
+description: "One specification driving a full academic publishing loop: OpenCorvus + GPT-6.2 Sol delivers a 6.39 MB zero-dependency Distill-style interactive web paper with a searchable 9,061-claim ledger, a compiled 19-page LaTeX PDF, and an 8-role peer-review archive—resolving all 13/13 findings in a single 52m 55s pass."
 ---
 
-This flagship case demonstrates a complete **three-stage, dual-squad academic publishing workflow** executed end-to-end on **`openai/gpt-6.2-sol`** inside an isolated OpenCorvus project anchored to commit `ae772b1d5af8` (`v0.1.63`).
+This flagship case demonstrates how OpenCorvus turns **one strict zero-hallucination specification (`PAPER_BRIEF.md`)** into a complete, auditable publishing pipeline—spanning primary-source census, reproducible computation, bespoke vector figures, an **interactive web paper reader**, a compiled **19-page LaTeX PDF**, independent **8-role peer review**, and a **single-pass Camera-Ready v2 revision** that resolves every finding (`openai/gpt-6.2-sol`, anchored to commit `ae772b1d5af8` / `v0.1.63`).
 
-> **Read the full paper directly:** [Interactive Web Paper (HTML) ↗](/papers/self-authored-paper/) · [Compiled 19-Page LaTeX Paper (PDF) ↗](/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [8-Role Peer-Review Register ↗](/papers/self-authored-paper/review-register.md) · [Point-by-Point Revision Response (`R01–R13`) ↗](/papers/self-authored-paper/revision-response.md)
+> **Explore the interactive paper live:** [Read Interactive Web Paper (6.39 MB · Zero-Dependency HTML) ↗](/papers/self-authored-paper/) · [Search the 9,061-Claim Ledger Live ↗](/papers/self-authored-paper/#ledger) · [Open 19-Page LaTeX PDF ↗](/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [8-Role Peer-Review Register ↗](/papers/self-authored-paper/review-register.md) · [Point-by-Point Revision Response (`R01–R13`) ↗](/papers/self-authored-paper/revision-response.md)
 >
-> **Behind-the-scenes story:** Prefer the full narrative account of how OpenCorvus argued with its own fact-checker, survived a mid-flight network reset, and emerged with a 19-page compiled LaTeX paper? [Read the engineering essay →](/blog/self-authored-paper/)
+> **Behind-the-scenes engineering story:** Read how OpenCorvus argued with its own fact-checker, survived a mid-flight network reset, and sealed an interactive web paper plus compiled LaTeX PDF: [Read the engineering essay →](/blog/self-authored-paper/)
 
-Rather than writing marketing prose from memory, OpenCorvus inspected its own monorepo inventory (`11` packages, `740,310` source LOC, `310,055` test LOC, `21` architecture specifications, `71` built-in tools, `87` providers / `2,579` models, `13` ready / `14` planned channels, and `119` bundled catalog Expert Squads with `677` specialist roles), froze four separate empirical tiers, compiled a real **two-column LaTeX PDF** with TeX Live 2025, submitted its own draft to an independent **8-role Academic Paper Review squad**, resolved all **13 peer-review findings** in a sealed **Camera-Ready v2** revision, and finalized the published **19-page Libertinus + Inconsolata PDF and 6.39 MB Distill-style HTML edition**.
+Instead of dumping unverified prose, this run ships an **interactive reading experience you can audit click by click**: every quantitative claim and architectural assertion carries inline `C01..CN` chips wired directly into an embedded **9,061-claim Interactive Claim Ledger**—searchable offline by keyword, claim ID, source path, or evidence tier (`A / B / C / D`) with exact file locators, verification rules, and honest scope boundaries.
+
+![Hero view of the 6.39 MB zero-dependency Distill-style interactive web paper with 4 evidence-tier KPI cards, sticky section rail, and clickable C01..CN claim chips](/media/showcase/case-self-paper-html-hero-v2.png)
+
+![Embedded Interactive Claim Ledger inside the web paper searching and filtering 9,061 claims with C01 and C02 expanded to exact file paths and line anchors](/media/showcase/case-self-paper-ledger-v2.png)
+
+## What makes the interactive paper reader different
+
+1. **Offline 9,061-claim Interactive Claim Ledger**:
+   - Every statistic in the prose and tables is emitted deterministically by `paper/reproduce_metrics.py` and linked to `C01..CN`. Clicking any inline chip jumps directly to its ledger entry, where readers filter across Tiers A–D and inspect exact paths, line numbers, checks, and scope caveats with zero backend required.
+2. **Five publication-grade vector SVG figures wired to tables**:
+   - All five figures render as crisp inline vector SVGs with conclusion-led headlines, focus zoom, accessible long descriptions, and direct cross-links to `Table 4a` / `Table 4b`.
+3. **Synchronized multi-format publication from one model**:
+   - The `6.39 MB` interactive HTML edition, `19-page` TeX Live 2025 two-column PDF (`Libertinus + Inconsolata`, `13,703` words, `0` undefined citations), Markdown source, 8-role review register, and point-by-point revision response stay synchronized from the exact same underlying manuscript model.
+
+![Rebuilt v2 Figure 4 vector graphic inside the interactive web paper addressing peer-review findings R02, R08, and R10](/media/showcase/case-self-paper-fig4-v2.png)
 
 ![TeX Live 2025 compiled 19-page editorial two-column PDF spread showing Page 1 and Page 14](/media/showcase/case-self-paper-pdf-spread-v2.png)
 
 ![Embedded vector Figure 1 Architecture, Figure 2 Monorepo Census, and Figure 5 AutomationBench inside the compiled PDF](/media/showcase/case-self-paper-pdf-arch-v2.png)
 
-## Verified 3-stage pipeline telemetry
+## Verified end-to-end dual-squad telemetry
 
-| Metric | Stage 1 · Authoring (`v1`) | Stage 2 · Independent Peer Review | Stage 3 · Camera-Ready (`v2`) | Total Pipeline |
+Driven end-to-end from one `PAPER_BRIEF.md` across 4h 34m and 21 agent sessions, culminating in a **single 52m 55s Stage 3 run that resolved all 13/13 peer-review findings and sealed green**:
+
+| Metric | Stage 1 · Authoring (`v1`) | Stage 2 · Independent Peer Review | Stage 3 · Single-Pass Seal (`v2`) | Full Pipeline |
 | --- | --- | --- | --- | --- |
 | **Expert Squad** | `builtin/research-studio` | `builtin/academic-paper-review` (8 roles) | `builtin/research-studio` | **2 Built-in Squads** |
 | **Model** | `openai/gpt-6.2-sol` | `openai/gpt-6.2-sol` | `openai/gpt-6.2-sol` | **GPT-6.2 Sol** |
-| **Task ID** | `tsk_g00VdDGPWx00bCvKjdAL` | `tsk_g00VdDzt2f006L1UMTWJ` | `tsk_g00VdEAlEj00TaEbCJOl` | **3 Tasks · 21 Sessions** |
-| **Wall-Clock Duration** | 179.3 min (2h 59m) | 41.5 min (Epoch 1: 29.4m + Epoch 2 recovery: 11.7m) | 52.9 min (52m 55s) | **4h 34m (273.7 min)** |
+| **Task ID** | `tsk_g00VdDGPWx00bCvKjdAL` | `tsk_g00VdDzt2f006L1UMTWJ` | `tsk_g00VdEAlEj00TaEbCJOl` | **3 Stage Tasks · 21 Sessions** |
+| **Wall-Clock Duration** | 179.3 min (2h 59m) | 41.5 min (Epoch 1: 29.4m + Epoch 2 recovery: 11.7m) | **52.9 min (1 pass: 13/13 fixed)** | **4h 34m (273.7 min)** |
 | **Terminal Status** | `failed` (same-source compaction overflow after both workers settled) | **`completed`** (green) | **`completed`** (green) | **Camera-Ready Sealed** |
-| **Primary Output** | 18-page v1 PDF, 12,701 words, 5 figures, 5.82 MB HTML | 11 audit files, `review-register.md` (`0` Critical / `8` Major / `5` Minor) | **19-page editorial PDF** (Libertinus + Inconsolata, 13,703 words), **6.39 MB Distill HTML**, `revision-response.md`, **42 deliverables** | **All 13/13 Findings Resolved** |
+| **Primary Output** | 18-page v1 PDF, 12,701 words, 5 figures, 5.82 MB HTML | 11 audit files, `review-register.md` (`0` Critical / `8` Major / `5` Minor) | **6.39 MB Interactive HTML (9,061 claims)**, **19-page editorial PDF** (13,703 words), `revision-response.md`, **42 deliverables** | **All 13/13 Findings Resolved** |
 
 ## Real commissioning requirements & anti-hallucination contract
 
-Every stage operated against a strict, written specification (`PAPER_BRIEF.md`) enforcing four non-negotiable rules:
+Every stage operated against `PAPER_BRIEF.md` anchored to the pinned repository census (`11` packages, `740,310` source LOC, `310,055` test LOC, `21` architecture specifications, `71` built-in tools, `87` providers / `2,579` models, `13` ready / `14` planned channels, and `119` bundled catalog Expert Squads spanning `677` specialist roles):
 
 1. **Strict four-tier evidence separation**:
    - **Tier A (Static repository & specification census)**: Reproducibly computed from `repo-inventory.json` and `platform-facts.generated.ts` at commit `ae772b1d5af8`.
-   - **Tier B (Frozen AutomationBench evaluation)**: Reported rates (`8.07%` unassisted vs. `34.00%` OpenCorvus Mission Base, `+25.93 pp`, `4.21x` rate ratio on `openai/gpt-5.6-luna`, nominal `N=100` frozen block), explicitly isolated from the four official held-out reference rates (`19.63%–30.44%`, different case sets; never a cross-model ranking).
+   - **Tier B (Frozen AutomationBench evaluation)**: Reported rates (`8.07%` unassisted vs. `34.00%` OpenCorvus Mission Base, `+25.93 pp`, `4.21×` rate ratio on `openai/gpt-5.6-luna`, nominal `N=100` frozen block), explicitly isolated from the four official held-out reference rates (`19.63%–30.44%`, different case sets; never a cross-model ranking).
    - **Tier C (Offline long-horizon context compaction study)**: Conditional export reconciliation over `28,800` outcomes (`240` trajectories × `8` policies × `3` budgets × `5` seeds) from our verified 5-hour compaction study.
    - **Tier D (Live showcase traces)**: Four completed commissioned showcases (`compaction`, `pulse-studio`, `q4-revenue-audit`, `ledger-core`) with explicit selection disclosure and non-pooled metrics.
-2. **Deterministic computation & claim ledger**: `paper/reproduce_metrics.py` generates `repo-metrics.json`, `empirical-tables.json`, and `claim-ledger.json` binding inline superscript claim IDs (`C01..CN`) to exact source locators.
+2. **Deterministic computation & 9,061-claim ledger**: `paper/reproduce_metrics.py` generates `repo-metrics.json`, `empirical-tables.json`, and `claim-ledger.json` binding inline claim IDs (`C01..CN`) back to exact source locators.
 3. **Publication-grade bespoke vector figures**: Five figures generated programmatically in `.svg`, `.png`, and `.pdf` with conclusion-led titles, explicit units/sample sizes, accessible palette, and `NR` markers wherever source data is unreported.
-4. **Real TeX Live 2025 PDF + zero-dependency HTML**: Both `pdflatex + bibtex` compilation (`0` undefined citations, `0` missing figures) and a standalone interactive HTML paper verified via real browser capture.
+4. **Real TeX Live 2025 PDF + zero-dependency interactive HTML**: Both `pdflatex + bibtex` compilation (`0` undefined citations, `0` missing figures) and a standalone interactive web paper verified via real browser capture.
 
 ## Stage 1 → Stage 2 → Stage 3 walkthrough
 
 ### 1. Stage 1 (`builtin/research-studio`): Authoring & honest fact-check rejection
-`research-studio-researcher` and `research-studio-analyst` built the deterministic metrics pipeline and claim ledger, followed by `research-studio-writer` producing the 18-page v1 LaTeX PDF, 5 vector figures, and 5.82 MB standalone HTML paper. During independent review, **`research-studio-fact-checker` rejected Revision 68** after finding 4 corrections and 3 unresolved prose-to-citation gaps, triggering an authentic writer repair loop. After both the writer repair and incremental prose audit settled cleanly (`terminal/completed`), the Stage 1 orchestrator hit a same-source context compaction overflow while attempting to read both large worker receipts in one compacted turn—an authentic long-horizon runtime limit we preserve transparently rather than hiding.
+`research-studio-researcher` and `research-studio-analyst` built the deterministic metrics pipeline and claim ledger, followed by `research-studio-writer` producing the 18-page v1 LaTeX PDF, 5 vector figures, and 5.82 MB standalone HTML paper. During independent review, **`research-studio-fact-checker` rejected Revision 68** after finding 4 corrections and 3 unresolved prose-to-citation gaps, triggering an authentic writer repair loop. After both the writer repair and incremental prose audit settled cleanly (`terminal/completed`), the Stage 1 orchestrator hit a same-source context compaction overflow while reading both large worker receipts in one compacted turn—an authentic long-horizon runtime boundary we preserve transparently (and subsequently cured in our six harness hardening commits).
 
 ### 2. Stage 2 (`builtin/academic-paper-review`): 8-role independent peer review
-We dispatched the bundled **`builtin/academic-paper-review`** squad on `openai/gpt-6.2-sol` over the frozen Stage 1 candidate. All seven specialist reviewers ran in parallel (`charter`, `literature-landscape`, `presentation`, `novelty`, `logic-argument`, `citation-hallucination`, and `methods-facts`, including real desktop `1440px` and mobile `390px` visual probes and independent Python arithmetic recalculation). After a transient mid-flight TCP `ECONNRESET` right before integration, an operator resume seamlessly entered Epoch 2, allowing `paper-review-integration-editor` to synthesize all 11 audit artifacts and seal **`completed`**:
+We dispatched the bundled **`builtin/academic-paper-review`** squad on `openai/gpt-6.2-sol` over the frozen Stage 1 candidate. Seven specialist reviewers ran in parallel (`charter`, `literature-landscape`, `presentation`, `novelty`, `logic-argument`, `citation-hallucination`, and `methods-facts`, including real desktop `1440px` / mobile `390px` visual probes and independent Python recalculation). After a transient mid-flight TCP `ECONNRESET` right before integration, an operator resume seamlessly opened Epoch 2, allowing `paper-review-integration-editor` to synthesize all 11 audit artifacts and seal **`completed`**:
 
 - **0 CRITICAL** integrity breaches or fabricated bibliography entries found across inspected evidence;
-- **8 MAJOR (`R01–R08`)** scope, statistical, citation, and accessibility findings (e.g., narrowing the 82-file retention wording to verified checks vs. operator request in `R01`; clarifying 4/6/8 policy counts across panels in `R02`; framing Tier C as conditional export reconciliation in `R03`; labeling AutomationBench `8.07% → 34.00%` as reported rates rather than causal lift in `R04`; adding peer-reviewed Durable Functions DOI `10.1145/3485510` and `in-toto` contrasts in `R05`; explicitly disclosing the excluded `tank-battle.mdx` tally discrepancy `242 passed` vs. `241 passed / 1 failed` in `R06`; disclosing same-model/harness self-authorship at first mention in `R07`; and adding accessible long figure descriptions & direct table cross-links in `R08`);
+- **8 MAJOR (`R01–R08`)** scope, statistical, citation, and accessibility findings (tightening the 82-file retention claim in `R01`; clarifying 4/6/8 policy counts in `R02`; framing Tier C as conditional export reconciliation in `R03`; labeling AutomationBench `8.07% → 34.00%` as reported rates rather than causal lift in `R04`; adding Durable Functions `DOI: 10.1145/3485510` and `in-toto` contrasts in `R05`; disclosing the `tank-battle.mdx` tally discrepancy in `R06`; disclosing same-model self-authorship upfront in `R07`; adding accessible long figure descriptions & table cross-links in `R08`);
 - **5 MINOR (`R09–R13`)** presentation and reproducibility refinements (LOC/zero scale cues, larger `0–1` / `0–6` anchors on Figure 4, sequential figure renumbering `1→5`, BibTeX normalization, and a tested `artifact-manifest.json`).
 
 ![OpenCorvus dark workbench (Chinese UI capture) showing completed Stage 2 Academic Paper Review with 11 English audit deliverables](/media/showcase/case-self-paper-review-dark-zh.png)
 
-### 3. Stage 3 (`builtin/research-studio`): Camera-Ready v2 revision & green seal
-Starting from a clean context window, Stage 3 resolved every single finding **`R01–R13`** across all synchronized editions, authored the formal point-by-point author response (`paper/revision-response.md`), passed independent `research-studio-fact-checker` re-verification plus fresh desktop and mobile browser captures, and sealed **`completed` in 52m 55s** with **42 downloadable deliverables**, followed by a zero-content-change editorial typography & vector figure upgrade compiling **`paper/opencorvus-systems-paper.pdf` (19 pages, Libertinus + Inconsolata, 13,703 words, 0 undefined citations)** and **`6.39 MB` standalone Distill-style HTML**.
+### 3. Stage 3 (`builtin/research-studio`): Single 52m 55s pass resolving all 13/13 findings
+Starting from a clean context window, Stage 3 **resolved every single finding `R01–R13` in one 52m 55s pass** across all synchronized editions, authored the formal point-by-point author response (`paper/revision-response.md`), passed independent `research-studio-fact-checker` re-verification plus fresh desktop and mobile browser captures, and sealed **`completed` with 42 downloadable deliverables**, followed by a zero-content-change editorial visual upgrade delivering the **`6.39 MB` interactive Distill-style HTML edition (9,061 searchable claims)** and **`19-page` Libertinus + Inconsolata PDF**.
 
-![OpenCorvus minimalist Obsidian dark workbench showing completed GPT-6.2 Sol Camera-Ready v2 Mission with 42 deliverables](/media/showcase/case-self-paper-mission-dark-en.png)
-
-## Standalone interactive HTML paper & refined v2 figures
-
-The companion `6.39 MB` zero-dependency Distill-style HTML paper opens with an upfront self-authorship and same-model review disclosure, sticky section navigation, and clickable inline claim-ledger anchors (`C01..CN`) ([open interactive HTML paper ↗](/papers/self-authored-paper/)):
-
-![Hero view of the 6.39 MB zero-dependency Distill-style standalone HTML academic paper delivered by OpenCorvus](/media/showcase/case-self-paper-html-hero-v2.png)
-
-Below is **Figure 4** after applying peer-review findings `R02`, `R08`, and `R10` — showing explicit `0–1` and `0–6` scale anchors, `80 trajectories/cell × 5 seeds` denominators, clear `NR` markers for unreported comparator CIs, and an adjacent accessible long description:
-
-![Rebuilt v2 Figure 4 vector graphic addressing peer-review findings R02, R08, and R10](/media/showcase/case-self-paper-fig4-v2.png)
+![OpenCorvus minimalist Obsidian dark workbench showing completed GPT-6.2 Sol Camera-Ready v2 single-pass Mission with 42 deliverables](/media/showcase/case-self-paper-mission-dark-en.png)
 
 ## Explicit scope & limitations
 
 - **Self-authorship & shared model**: Both authoring (`builtin/research-studio`) and peer review (`builtin/academic-paper-review`) ran as separate tasks, roles, and execution occurrences, but shared `openai/gpt-6.2-sol`, the OpenCorvus harness, and the pinned source snapshot. This demonstrates structured internal audit discipline—not external human peer review or model-diverse replication.
 - **Evidence tiers remain separate**: Repository counts (Tier A), frozen AutomationBench rates (Tier B), synthetic offline compaction replay (Tier C), and selected live showcases (Tier D) answer distinct questions and are never pooled into a universal reliability score.
-- **Known residual PDF accessibility limit**: As disclosed in Section 8 of the compiled paper itself, the `pdflatex` PDF remains untagged; full accessible figure descriptions and linear reading structure live in the synchronized HTML and Markdown editions.
+- **Known residual PDF accessibility limit**: As disclosed in Section 8 of the compiled paper itself, the `pdflatex` PDF remains untagged; full accessible figure descriptions, interactive claim search, and linear reading structure live in the synchronized interactive HTML and Markdown editions.

@@ -1,18 +1,18 @@
 ---
-title: "What Happened When We Asked OpenCorvus to Write—and Peer-Review—Its Own Systems Paper"
-description: "An inside account of a four-and-a-half-hour dual-squad experiment on GPT-6.2 Sol: how an AI harness audited 740,310 lines of its own codebase, argued with its own fact-checker, survived a mid-flight network reset, and emerged with a 19-page compiled LaTeX paper."
+title: "One Brief, End-to-End Publication: How OpenCorvus Authored, Peer-Reviewed, and Shipped an Interactive 9,061-Claim Systems Paper"
+description: "Inside our GPT-6.2 Sol dual-squad experiment: how one specification drove a 740,310-LOC census, honest fact-check repair, 8-role peer review, and a single 52m 55s revision pass resolving all 13/13 findings into a 6.39 MB interactive web paper and 19-page LaTeX PDF."
 locale: "root"
 key: "self-authored-paper"
 category: "cases"
-order: 0
-eyebrow: "Research · Engineering Story"
+order: 1
+eyebrow: "Research · Interactive Paper Story"
 publishedAt: "December 8, 2026"
 readingTime: "10 min read"
-featured: true
+featured: false
 editorial: true
-heroImage: "/media/showcase/case-self-paper-pdf-spread-v2.png"
-heroAlt: "Two-page editorial spread of the 19-page two-column LaTeX systems paper self-authored, peer-reviewed, and revised by OpenCorvus on GPT-6.2 Sol"
-heroCaption: "The final Camera-Ready v2 systems paper compiled via TeX Live 2025 (Libertinus + Inconsolata, 19 pages, 0 undefined citations): Page 1 masthead and abstract card alongside Page 14 embedded vector Figure 4 and Table 4a."
+heroImage: "/media/showcase/case-self-paper-html-hero-v2.png"
+heroAlt: "Hero view of the 6.39 MB zero-dependency Distill-style interactive web paper with 4 evidence-tier KPI cards, sticky section rail, and clickable C01..CN claim chips"
+heroCaption: "The 6.39 MB zero-dependency Distill-style interactive web paper—every inline C01..CN chip jumps straight into a searchable 9,061-claim ledger, paired with the synchronized 19-page TeX Live 2025 PDF."
 caseHref: "/cases/self-authored-paper/"
 caseLabel: "Inspect the full primary evidence archive"
 paperHtmlHref: "/papers/self-authored-paper/"
@@ -110,8 +110,8 @@ So we ran a dedicated **editorial visual rescue** without touching a single veri
 </figure>
 
 <figure class="story-fig">
-  <img src="/media/showcase/case-self-paper-html-hero-v2.png" alt="Hero view of the redesigned 6.39 MB Distill-style zero-dependency standalone HTML academic paper" />
-  <figcaption>The 6.39 MB zero-dependency standalone HTML companion: upfront self-authorship disclosure, four evidence-tier KPI cards, sticky table of contents, and clickable claim-ledger chips.</figcaption>
+  <img src="/media/showcase/case-self-paper-ledger-v2.png" alt="Embedded Interactive Claim Ledger inside the web paper searching and filtering 9,061 claims with C01 and C02 expanded to exact file paths and line anchors" />
+  <figcaption>The embedded 9,061-claim Interactive Claim Ledger: offline search and Tier A–D filtering directly in the browser, expanding any claim to exact source files, line anchors, checks, and scope boundaries.</figcaption>
 </figure>
 
 ## What this experiment actually taught us

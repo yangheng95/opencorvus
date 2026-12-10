@@ -13,11 +13,11 @@ const pocPaperHref = `${publicBase}/papers/opencorvus-poc.pdf`
 
 const copy = zh
   ? {
-      eyebrow: "最新自述系统论文 · Camera-Ready v2",
+      eyebrow: "交互式自述系统论文 · Camera-Ready v2",
       systemsDesc:
-        "由 OpenCorvus（openai/gpt-6.2-sol）在隔离环境中锚定主仓 ae772b1d5af8 自述撰写、经 8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR）并逐条修复全部 13 项意见后定稿的双栏系统论文。",
-      systemsMeta: "英文 PDF · 19 页（Libertinus + Inconsolata）· 6.39 MB 交互式 HTML · 2026 年 12 月 8 日",
-      readHtml: "在线阅读交互式论文（HTML）",
+        "由 OpenCorvus（openai/gpt-6.2-sol）以一份严格规范驱动全链路闭环：锚定主仓 ae772b1d5af8 自述撰写、经 8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR），并在单次 52 分 55 秒修订中一次性解决全部 13 项意见，交付内置 9,061 条可检索主张账本的交互式 HTML 论文与 19 页出版级 LaTeX PDF。",
+      systemsMeta: "6.39 MB 零依赖交互式 HTML（9,061 条可溯源主张）· 19 页英文 PDF · 2026 年 12 月 8 日",
+      readHtml: "在线交互阅读论文（HTML）",
       readPdf: "打开 19 页 LaTeX 论文（PDF）",
       readStory: "阅读工程故事博客",
       readReview: "8 角色审稿台账",
@@ -29,10 +29,10 @@ const copy = zh
       newTab: "在新标签页打开",
     }
   : {
-      eyebrow: "Latest Systems Paper · Camera-Ready v2",
+      eyebrow: "Interactive Self-Authored Systems Paper · Camera-Ready v2",
       systemsDesc:
-        "Self-authored by OpenCorvus (openai/gpt-6.2-sol) against pinned commit ae772b1d5af8, independently audited by the 8-role Academic Paper Review squad (0 CRITICAL / 8 MAJOR / 5 MINOR), and sealed after resolving all 13 findings.",
-      systemsMeta: "English PDF · 19 pages (Libertinus + Inconsolata) · 6.39 MB interactive HTML · 8 December 2026",
+        "Driven end-to-end from one specification on OpenCorvus (openai/gpt-6.2-sol) against pinned commit ae772b1d5af8: self-authored, independently audited by the 8-role Academic Paper Review squad (0 CRITICAL / 8 MAJOR / 5 MINOR), and sealed after resolving all 13/13 findings in a single 52m 55s revision pass—delivering an interactive web paper with a searchable 9,061-claim ledger alongside a 19-page LaTeX PDF.",
+      systemsMeta: "6.39 MB zero-dependency interactive HTML (9,061 traceable claims) · 19-page English PDF · 8 December 2026",
       readHtml: "Read Interactive Paper (HTML)",
       readPdf: "Open 19-Page LaTeX PDF",
       readStory: "Read the engineering story",
@@ -69,10 +69,10 @@ const copy = zh
           <a class="oc-link" href={reviewHref} target="_blank" rel="noopener">{copy.readReview} ↗</a>
         </div>
       </div>
-      <a class="oc-paper-preview" href={systemsPdfHref} type="application/pdf" target="_blank" rel="noopener">
+      <a class="oc-paper-preview" href={systemsHtmlHref} target="_blank" rel="noopener">
         <img
-          src={`${publicBase}/media/showcase/case-self-paper-pdf-spread-v2.png`}
-          alt="Two-page spread of the 19-page Camera-Ready v2 LaTeX systems paper"
+          src={`${publicBase}/media/showcase/case-self-paper-html-hero-v2.png`}
+          alt={zh ? "6.39 MB 零外部依赖 Distill 风格交互式系统论文首页与可点击主张溯源芯片" : "Interactive 6.39 MB zero-dependency Distill-style web paper with clickable claim-ledger chips"}
           width="1440"
           height="900"
           loading="eager"

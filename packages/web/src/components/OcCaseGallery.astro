@@ -9,12 +9,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 ---
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
-    <p class="oc-eyebrow">{zh ? "实拍案例画廊" : "Case Gallery"}</p>
-    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "最新极简工作台与真实交付" : "Real workbench runs and verified deliverables"}</h2>
+    <p class="oc-eyebrow">{zh ? "一次运行 · 端到端闭环交付" : "One Run · End-to-End Resolution"}</p>
+    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "一次运行，解决所有问题" : "One run. Everything resolved."}</h2>
     <p class="oc-text-body oc-text-description case-lead">
       {zh
-        ? "每则案例均使用真实模型在隔离项目中端到端运行并保留产物、测试结果与源码差异；切换标签可查看桌面端实景截图与任务编排链路。"
-        : "Every case was executed end-to-end with a live model in an isolated project, keeping its artifacts, test records, and diffs inspectable."}
+        ? "告别反复拆题、盯盘与手工善后——只需交付一份完整规格，OpenCorvus 专家团即可在一次长程运行中自主完成调研、架构、实现、实证核算、独立审计、自我修复与成品打包。下方两则旗舰案例均可直接在线试玩或交互式阅读。"
+        : "Stop stitching together dozens of fragile prompts—hand OpenCorvus one full specification, and coordinated expert squads handle investigation, architecture, implementation, verification, independent audit, self-repair, and final packaging in one continuous loop. Play the game or inspect the interactive paper live below."}
     </p>
     <div class="case-tabs" role="tablist" aria-label={zh ? "选择案例" : "Choose a case"}>
       {cases.map((entry, index) => (
@@ -151,32 +151,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   }
   .case-tabs {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--oc-space-3);
     margin-block: var(--oc-space-6);
   }
-  .case-tabs button {
-    grid-column: span 2;
-  }
-  .case-tabs button[data-case-tab="self-paper"],
-  .case-tabs button[data-case-tab="compaction"],
-  .case-tabs button[data-case-tab="deberta"],
-  .case-tabs button[data-case-tab="tank"] {
-    grid-column: span 3;
-  }
-  @media (max-width: 960px) {
-    .case-tabs {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .case-tabs button,
-    .case-tabs button[data-case-tab="self-paper"],
-    .case-tabs button[data-case-tab="compaction"],
-    .case-tabs button[data-case-tab="deberta"],
-    .case-tabs button[data-case-tab="tank"] {
-      grid-column: span 1;
-    }
-  }
-  @media (max-width: 600px) {
+  @media (max-width: 720px) {
     .case-tabs {
       grid-template-columns: 1fr;
     }
@@ -238,10 +217,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     display: inline-flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 4px;
+    padding: 6px;
     margin-bottom: var(--oc-space-4);
     border: 1px solid var(--oc-color-border-default);
-    border-radius: 999px;
+    border-radius: 16px;
     background: var(--oc-color-bg-surface-1, transparent);
   }
   .case-stage-pill {

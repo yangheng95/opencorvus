@@ -36,7 +36,7 @@ const zh = locale === "zh-cn"
 const copy = landingCopy[locale]
 const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 const withBase = (href?: string) => (href && href.startsWith("/") ? `${base}${href}` : href)
-const heroLinkHref = withBase(primaryHref ?? paperPdfHref ?? heroImage)
+const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? heroImage)
 ---
 <OcLayout {locale} current="blog" title={`${title} · OpenCorvus`} {description}
   languageHref={publicPath(zh ? "root" : "zh-cn", `/blog/${key}/`)}>

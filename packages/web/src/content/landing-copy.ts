@@ -128,8 +128,8 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
     },
     hero: {
       eyebrow: "长程任务 Harness · MIT · 可自托管",
-      titleLines: ["长程复杂任务，", "让专家团接力。"],
-      description: "从调研、实现到独立复核，专家团以产物交接推进任务；保留进度与上下文，并按你的反馈修订。",
+      titleLines: ["一次运行，", "解决所有问题。"],
+      description: "交付一份完整目标与规格，专家团自主完成调研、实现、独立复核、自我修复与成品交付；保留完整进度与证据。",
       ctas: [
         { label: "查看源码", href: GITHUB, variant: "secondary" },
         { label: "读文档", href: "/start/quickstart/", variant: "secondary" },
@@ -257,9 +257,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
     },
     hero: {
       eyebrow: "Long-horizon agent harness · MIT · Self-hosted",
-      titleLines: ["Long, complex work,", "carried by squads."],
+      titleLines: ["One run.", "Problem solved."],
       description:
-        "Expert squads carry work from research through implementation and independent review, handing off artifacts, retaining context and revising from your feedback.",
+        "Hand OpenCorvus one full specification—expert squads carry it through investigation, implementation, independent review, self-repair, and verified delivery.",
       ctas: [
         { label: "View source", href: GITHUB, variant: "secondary" },
         { label: "Read the docs", href: "/start/quickstart/", variant: "secondary" },
