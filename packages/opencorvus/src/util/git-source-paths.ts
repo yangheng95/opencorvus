@@ -114,7 +114,7 @@ export async function gitSourceIndexEntries(run: Runner) {
   })
 }
 
-export async function gitSourcePaths(
+export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
@@ -181,5 +181,13 @@ export async function gitSourcePaths(
     pending = [...new Set((await included(run, candidates, root)).map(relativePath))]
   }
   const others = [...untracked].sort()
-  return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort() }
+  return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort(), indexed }
+}
+
+export async function gitSourcePaths(
+  root: string,
+  run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
+) {
+  const { tracked, untracked, paths } = await gitSourceSnapshot(root, run)
+  return { tracked, untracked, paths }
 }

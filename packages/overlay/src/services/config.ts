@@ -558,7 +558,7 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
       directory,
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
     }),
-    loadMeta(directory, authority),
+    loadMeta(directory, authority, { awaitVcs: false }),
     loadTasks({ authority }),
   ])
   if (!owns()) return []

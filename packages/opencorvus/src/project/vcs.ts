@@ -7,9 +7,9 @@ import { isUtf8 } from "node:buffer"
 import { formatPatch, structuredPatch } from "diff"
 import { Log } from "@/util/log"
 import { hostGit as git, type GitResult } from "@/util/git"
-import { gitSourcePaths } from "@/util/git-source-paths"
+import { gitSourceSnapshot } from "@/util/git-source-paths"
 import { stageGitSourceEntries, gitSourceEntryGit } from "@/util/git-source-stage"
-import { gitSourceLinkDiffs, normalizeGitSourceLinkStatus, type GitSourceLinkDiff } from "@/util/git-source-links"
+import { gitSourceLinkDiffs, type GitSourceLinkDiff } from "@/util/git-source-links"
 import { createInstanceState } from "./instance-state"
 import { ProjectInstanceContext } from "./instance-context"
 import { Project } from "./project"
@@ -187,10 +187,6 @@ async function hasHead(cwd: string) {
   throw new Error(`vcs resolve HEAD failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
 }
 
-async function untrackedFiles(cwd: string) {
-  return (await gitSourcePaths(cwd)).untracked
-}
-
 async function untrackedEntryDiff(cwd: string, file: string, options?: DiffOptions) {
   const absolute = path.join(cwd, file)
   const entry = await fs.lstat(absolute)
@@ -292,7 +288,7 @@ async function emptyTree(cwd: string): Promise<string> {
 }
 
 async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions): Promise<PhysicalFileDiff[]> {
-  const [nameStatus, numstat, untracked, links] = await Promise.all([
+  const [nameStatus, numstat, source] = await Promise.all([
     gitText(
       gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", ref, "--", "."], {
         cwd,
@@ -307,9 +303,10 @@ async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions): 
       }),
       "vcs diff numstat",
     ),
-    untrackedFiles(cwd),
-    gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context),
+    gitSourceSnapshot(cwd),
   ])
+  const links = await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context, { source })
+  const untracked = source.untracked
 
   return diffFiles(
     cwd,
@@ -480,79 +477,130 @@ export namespace Vcs {
     })
   export type PushResult = z.infer<typeof PushResult>
 
-  function parse(
+  function fieldAfterSpaces(record: string, count: number, label: string): string {
+    let offset = 0
+    for (let seen = 0; seen < count; seen++) {
+      const next = record.indexOf(" ", offset)
+      if (next === -1) throw new Error(`${label} returned a truncated record: ${record}`)
+      offset = next + 1
+    }
+    const value = record.slice(offset)
+    if (!value) throw new Error(`${label} returned an empty path: ${record}`)
+    return value
+  }
+
+  function porcelainV2ChangedPaths(text: string): Set<string> {
+    const paths = new Set<string>()
+    const records = zeroSeparatedRecords(text, "vcs status")
+    for (let index = 0; index < records.length; index++) {
+      const line = records[index]!
+      const kind = line[0]
+      if (kind === "1" || kind === "2") {
+        paths.add(fieldAfterSpaces(line, kind === "2" ? 9 : 8, "vcs status"))
+        if (kind === "2") index++
+      }
+    }
+    return paths
+  }
+
+  function parsePorcelainV2(
     text: string,
-    input: { initialized: boolean; branch?: string; commit?: string; hasRemote: boolean; untracked?: number },
-  ): Info {
+    links: Map<string, GitSourceLinkDiff>,
+  ): {
+    branch?: string
+    commit?: string
+    hasUpstream: boolean
+    ahead: number
+    behind: number
+    staged: number
+    modified: number
+    untracked: number
+    conflicts: number
+  } {
+    let rawBranch: string | undefined
+    let commit: string | undefined
+    let hasUpstream = false
     let ahead = 0
     let behind = 0
     let staged = 0
     let modified = 0
-    let untracked = input.untracked ?? 0
+    let untracked = 0
     let conflicts = 0
 
     const records = zeroSeparatedRecords(text, "vcs status")
     for (let index = 0; index < records.length; index++) {
       const line = records[index]!
-      if (line.startsWith("## ")) {
-        const status = line.match(/\[(.*?)\]/)?.[1]
-        if (!status) continue
-        for (const item of status
-          .split(",")
-          .map((x) => x.trim())
-          .filter(Boolean)) {
-          const nextAhead = item.match(/^ahead (\d+)$/)
-          if (nextAhead) {
-            ahead = Number(nextAhead[1])
-            continue
+      if (line.startsWith("# ")) {
+        if (line.startsWith("# branch.oid ")) {
+          const oid = line.slice("# branch.oid ".length).trim()
+          if (oid && oid !== "(initial)") commit = oid.slice(0, 7)
+        } else if (line.startsWith("# branch.head ")) {
+          const head = line.slice("# branch.head ".length).trim()
+          if (head && head !== "(detached)") rawBranch = head
+        } else if (line.startsWith("# branch.upstream ")) {
+          if (line.slice("# branch.upstream ".length).trim()) hasUpstream = true
+        } else if (line.startsWith("# branch.ab ")) {
+          const match = line.match(/^# branch\.ab \+(\d+) -(\d+)$/)
+          if (match) {
+            ahead = Number(match[1])
+            behind = Number(match[2])
           }
-          const nextBehind = item.match(/^behind (\d+)$/)
-          if (nextBehind) behind = Number(nextBehind[1])
         }
         continue
       }
 
-      const x = line[0] ?? " "
-      const y = line[1] ?? " "
-      if (!" MTADRCU?!".includes(x) || !" MTADRCU?!".includes(y) || line[2] !== " ") {
-        throw new Error(`vcs status returned an unknown porcelain record: ${line}`)
-      }
-      if (x === "R" || x === "C" || y === "R" || y === "C") {
-        const source = records[++index]
-        if (!source) throw new Error("vcs status returned an incomplete rename/copy path pair")
-      }
-      if (x === "?" && y === "?") {
+      const kind = line[0]
+      if (kind === "?") {
         untracked += 1
         continue
       }
-      if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) {
-        conflicts += 1
+      if (kind === "!") continue
+
+      if (kind === "1" || kind === "2" || kind === "u") {
+        const x = line[2] ?? "."
+        let y = line[3] ?? "."
+        if (line[1] !== " " || line[4] !== " ") {
+          throw new Error(`vcs status returned an unknown porcelain v2 record: ${line}`)
+        }
+        const pathname = fieldAfterSpaces(line, kind === "2" ? 9 : kind === "u" ? 10 : 8, "vcs status")
+        if (kind === "2") {
+          const source = records[++index]
+          if (!source) throw new Error("vcs status returned an incomplete rename/copy path pair")
+        }
+        if (kind === "u") {
+          conflicts += 1
+        } else {
+          const link = links.get(pathname)
+          if (link && x !== "?" && y !== "R" && y !== "C") {
+            y = link.changed ? link.code : "."
+          }
+        }
+        if (x !== "." && x !== "?") staged += 1
+        if (y !== "." && y !== "?") modified += 1
+        continue
       }
-      if (x !== " " && x !== "?") staged += 1
-      if (y !== " " && y !== "?") modified += 1
+
+      throw new Error(`vcs status returned an unknown porcelain v2 record: ${line}`)
     }
 
-    const dirty = staged > 0 || modified > 0 || untracked > 0 || conflicts > 0
     return {
-      initialized: input.initialized,
-      branch: input.branch,
-      commit: input.commit,
-      clean: !dirty,
-      dirty,
+      branch: commit ? rawBranch : undefined,
+      commit,
+      hasUpstream,
+      ahead,
+      behind,
       staged,
       modified,
       untracked,
       conflicts,
-      ahead,
-      behind,
-      hasRemote: input.hasRemote,
     }
   }
 
-  async function hasConfiguredRemote(cwd: string): Promise<boolean> {
+  async function hasConfiguredRemote(cwd: string, abort?: AbortSignal): Promise<boolean> {
     const text = await gitText(
       git(["remote"], {
         cwd,
+        abort,
         timeoutProfile: "fast",
       }),
       "vcs list configured remotes",
@@ -560,21 +608,11 @@ export namespace Vcs {
     return text.split(/\r?\n/).some((remote) => remote.trim().length > 0)
   }
 
-  async function currentCommit(cwd: string): Promise<string | undefined> {
-    const out = (
-      await gitText(
-        git(["rev-parse", "--short", "HEAD"], { cwd, timeoutProfile: "fast" }),
-        "vcs resolve current commit",
-      )
-    ).trim()
-    if (!out) throw new Error("vcs resolve current commit returned an empty object ID")
-    return out
-  }
-
-  async function currentBranch(): Promise<string | undefined> {
+  async function currentBranch(abort?: AbortSignal): Promise<string | undefined> {
     if (!Project.isGitRepo(currentProject().worktree)) return undefined
     const result = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {
       cwd: currentProject().worktree,
+      abort,
       timeoutProfile: "fast",
     })
     if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) return undefined
@@ -715,9 +753,9 @@ export namespace Vcs {
         git(["commit", "-m", requested, "--"], { cwd: directory, timeoutProfile: "default" }),
         "vcs commit",
       )
-      const commit = await currentCommit(directory)
-      if (!commit) throw new Error("vcs commit completed without a HEAD commit")
-      return { commit, info: await info() }
+      const nextInfo = await info()
+      if (!nextInfo.commit) throw new Error("vcs commit completed without a HEAD commit")
+      return { commit: nextInfo.commit, info: nextInfo }
     })
   }
 
@@ -732,50 +770,82 @@ export namespace Vcs {
     })
   }
 
-  export async function info() {
+  export async function info(options?: { abort?: AbortSignal }): Promise<Info> {
+    const abort = options?.abort
+    abort?.throwIfAborted()
     // Single source of truth for "is this a git repo": disk probe via
     // Project.isGitRepo. Never consult a cached column/field — rule 22.
-    const initialized = Project.isGitRepo(currentProject().directory)
+    const directory = currentProject().directory
+    const initialized = Project.isGitRepo(directory)
     if (!initialized) {
-      return parse("", { initialized: false, hasRemote: false })
+      return {
+        initialized: false,
+        branch: undefined,
+        commit: undefined,
+        clean: true,
+        dirty: false,
+        staged: 0,
+        modified: 0,
+        untracked: 0,
+        conflicts: 0,
+        ahead: 0,
+        behind: 0,
+        hasRemote: false,
+      }
     }
-    if (!Flag.OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER) {
+    const ensureMonitoring = async () => {
+      if (Flag.OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER) return
       try {
         await init()
         await FileWatcher.init()
       } catch (error) {
         log.warn("could not start worktree monitoring for Git status", {
-          directory: currentProject().directory,
+          directory,
           error: error instanceof Error ? error.message : String(error),
         })
       }
     }
-    // Suppress branch when no commits exist (unborn HEAD). git rev-parse
-    // --abbrev-ref HEAD returns the configured default (e.g. "main") even
-    // before any commit; we only report it once a commit exists.
-    const head = await hasHead(currentProject().directory)
-    const commit = head ? await currentCommit(currentProject().directory) : undefined
-    const rawBranch = await currentBranch()
-    const branch = commit ? rawBranch : undefined
-    const [text, hasRemote, untracked, links] = await Promise.all([
+    // Single porcelain=v2 status call resolves HEAD commit, branch, ahead/behind,
+    // upstream presence, and working-tree entries without spawning separate rev-parse
+    // and symbolic-ref child processes. Link diffs are scoped strictly to the paths
+    // reported by status, skipping all symlink blob reads on clean trees.
+    const [, text, source] = await Promise.all([
+      ensureMonitoring(),
       gitText(
-        gitSourceEntryGit(["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=no"], {
-          cwd: currentProject().directory,
-          timeoutProfile: "default",
+        gitSourceEntryGit(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
+          cwd: directory,
+          abort,
+          timeoutProfile: "fast",
         }),
         "vcs status",
       ),
-      hasConfiguredRemote(currentProject().directory),
-      untrackedFiles(currentProject().directory),
-      gitSourceLinkDiffs({ cwd: currentProject().directory, timeoutProfile: "default" }),
+      gitSourceSnapshot(directory, (args, input) =>
+        git(args, { cwd: directory, input, abort, timeoutProfile: "fast" }),
+      ),
     ])
-    return parse(normalizeGitSourceLinkStatus(text, links), {
-      initialized: true,
-      branch,
-      commit,
-      hasRemote,
-      untracked: untracked.length,
+    const changedPaths = porcelainV2ChangedPaths(text)
+    const links = await gitSourceLinkDiffs({ cwd: directory, abort, timeoutProfile: "fast" }, "index", undefined, {
+      source,
+      filterPaths: changedPaths,
     })
+    const parsed = parsePorcelainV2(text, links)
+    const hasRemote = parsed.hasUpstream ? true : await hasConfiguredRemote(directory, abort)
+    const totalUntracked = parsed.untracked + source.untracked.length
+    const dirty = parsed.staged > 0 || parsed.modified > 0 || totalUntracked > 0 || parsed.conflicts > 0
+    return {
+      initialized: true,
+      branch: parsed.branch,
+      commit: parsed.commit,
+      clean: !dirty,
+      dirty,
+      staged: parsed.staged,
+      modified: parsed.modified,
+      untracked: totalUntracked,
+      conflicts: parsed.conflicts,
+      ahead: parsed.ahead,
+      behind: parsed.behind,
+      hasRemote,
+    }
   }
 
   export async function diff(mode: Mode, options?: DiffOptions): Promise<PhysicalFileDiff[]> {

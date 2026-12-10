@@ -167,7 +167,10 @@ async function loadInitialData(
   }
   // Opening a client observes its directory. Git initialization is an explicit
   // operator action and may change identity while another client owns work.
-  const [tasksResult, metaResult] = await Promise.allSettled([loadTasks({ authority }), loadMeta(directory, authority)])
+  const [tasksResult, metaResult] = await Promise.allSettled([
+    loadTasks({ authority }),
+    loadMeta(directory, authority, { awaitVcs: false }),
+  ])
   if (!owns()) return { loaded: false }
   const unavailableDirectoryFailure = [tasksResult, metaResult].find(
     (result): result is PromiseRejectedResult =>

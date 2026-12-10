@@ -418,7 +418,7 @@ export function AppRoutes() {
         },
       }),
       async (c) => {
-        return c.json(await Vcs.info())
+        return c.json(await Vcs.info({ abort: c.req.raw.signal }))
       },
     )
     .get(

@@ -1133,8 +1133,9 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   })
 
   // The preference offers initialization on an explicit directory opening;
-  // browsing alone never authorizes a repository identity mutation.
-  if (settingsStore.initGit) {
+  // browsing alone never authorizes a repository identity mutation, and
+  // selecting an existing Mission/Task/Session must not block on GET /vcs.
+  if (settingsStore.initGit && options.preserveSelection !== true) {
     const vcs = await apiJson(`vcs?${new URLSearchParams({ directory: next })}`, { signal: options.signal, authority })
     if (!owns()) return false
     if (vcs?.initialized === false) {

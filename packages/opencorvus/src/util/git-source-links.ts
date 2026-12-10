@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { isUtf8 } from "node:buffer"
 import { formatPatch, structuredPatch } from "diff"
-import { gitSourcePaths, gitSourceIndexEntries } from "./git-source-paths"
+import { gitSourceSnapshot, gitSourceIndexEntries } from "./git-source-paths"
 import { checkedSourceGit, gitSourceRunner, gitSourceEntryArgs, type GitSourceOptions } from "./git-source-stage"
 
 export type GitSourceLinkDiff = {
@@ -20,11 +20,26 @@ function nulRecords(bytes: Buffer) {
 }
 
 /** Compare link entry bytes against the actual index or ref, never the target tree. */
-export async function gitSourceLinkDiffs(options: GitSourceOptions, ref: string = "index", context = 2_147_483_647) {
+export async function gitSourceLinkDiffs(
+  options: GitSourceOptions,
+  ref: string = "index",
+  context = 2_147_483_647,
+  precomputed?: {
+    source: Awaited<ReturnType<typeof gitSourceSnapshot>>
+    filterPaths?: ReadonlySet<string>
+  },
+) {
+  if (precomputed?.filterPaths && precomputed.filterPaths.size === 0) {
+    return new Map<string, GitSourceLinkDiff>()
+  }
   const run = gitSourceRunner(options)
   const [source, indexed, projected] = await Promise.all([
-    gitSourcePaths(options.cwd, run),
-    ref === "index" ? gitSourceIndexEntries(run) : Promise.resolve([]),
+    precomputed ? Promise.resolve(precomputed.source) : gitSourceSnapshot(options.cwd, run),
+    ref === "index"
+      ? precomputed
+        ? Promise.resolve(precomputed.source.indexed)
+        : gitSourceIndexEntries(run)
+      : Promise.resolve([]),
     ref === "index" ? Promise.resolve(undefined) : checkedSourceGit(run, ["ls-tree", "-r", "-z", ref, "--", "."]),
   ])
   const entries = new Map<string, { mode: string; object: string }>()
@@ -44,58 +59,73 @@ export async function gitSourceLinkDiffs(options: GitSourceOptions, ref: string 
       throw new Error("Git source link projection returned an invalid tree entry")
     entries.set(pathname, { mode, object })
   }
-  const candidates = [
+  const allCandidates = [
     ...new Set([
       ...source.paths,
       ...[...entries].filter(([, entry]) => entry.mode === "120000").map(([pathname]) => pathname),
     ]),
   ]
+  const candidates = precomputed?.filterPaths
+    ? allCandidates.filter((pathname) => precomputed.filterPaths!.has(pathname))
+    : allCandidates
   const result = new Map<string, GitSourceLinkDiff>()
-  for (const pathname of candidates) {
-    if (conflicts.has(pathname)) continue
-    const entry = await fs.lstat(path.join(options.cwd, pathname)).catch((error: NodeJS.ErrnoException) => {
-      if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
-      throw error
-    })
-    const before = entries.get(pathname)
-    if (!entry?.isSymbolicLink() && !(before?.mode === "120000" && !entry)) continue
-    const previous =
-      before && before.mode !== "160000"
-        ? (await checkedSourceGit(run, ["cat-file", "blob", before.object])).stdout
+  const LSTAT_CONCURRENCY = 32
+  for (let start = 0; start < candidates.length; start += LSTAT_CONCURRENCY) {
+    options.abort?.throwIfAborted()
+    const batch = candidates.slice(start, start + LSTAT_CONCURRENCY)
+    const stats = await Promise.all(
+      batch.map(async (pathname) => {
+        if (conflicts.has(pathname)) return undefined
+        const entry = await fs.lstat(path.join(options.cwd, pathname)).catch((error: NodeJS.ErrnoException) => {
+          if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
+          throw error
+        })
+        const before = entries.get(pathname)
+        if (!entry?.isSymbolicLink() && !(before?.mode === "120000" && !entry)) return undefined
+        return { pathname, entry, before }
+      }),
+    )
+    for (const item of stats) {
+      if (!item) continue
+      const { pathname, entry, before } = item
+      const previous =
+        before && before.mode !== "160000"
+          ? (await checkedSourceGit(run, ["cat-file", "blob", before.object])).stdout
+          : Buffer.alloc(0)
+      const current = entry?.isSymbolicLink()
+        ? await fs.readlink(path.join(options.cwd, pathname), { encoding: "buffer" })
         : Buffer.alloc(0)
-    const current = entry?.isSymbolicLink()
-      ? await fs.readlink(path.join(options.cwd, pathname), { encoding: "buffer" })
-      : Buffer.alloc(0)
-    const changed = before?.mode !== (entry ? "120000" : undefined) || !previous.equals(current)
-    const code = !before ? "A" : !entry ? "D" : before.mode === "120000" ? "M" : "T"
-    const status = code === "A" ? "added" : code === "D" ? "deleted" : "modified"
-    const binary = !isUtf8(previous) || !isUtf8(current)
-    const patch = binary
-      ? undefined
-      : structuredPatch(
-          before ? pathname : "/dev/null",
-          entry ? pathname : "/dev/null",
-          previous.toString(),
-          current.toString(),
-          undefined,
-          undefined,
-          { context },
-        )
-    const stat = { additions: 0, deletions: 0, binary }
-    for (const hunk of patch?.hunks ?? [])
-      for (const line of hunk.lines) {
-        if (line.startsWith("+")) stat.additions++
-        if (line.startsWith("-")) stat.deletions++
-      }
-    const mode =
-      before?.mode === (entry ? "120000" : undefined)
-        ? ""
-        : !before
-          ? "new file mode 120000\n"
-          : !entry
-            ? "deleted file mode 120000\n"
-            : `old mode ${before.mode}\nnew mode 120000\n`
-    result.set(pathname, { changed, code, status, stat, ...(patch ? { patch: mode + formatPatch(patch) } : {}) })
+      const changed = before?.mode !== (entry ? "120000" : undefined) || !previous.equals(current)
+      const code = !before ? "A" : !entry ? "D" : before.mode === "120000" ? "M" : "T"
+      const status = code === "A" ? "added" : code === "D" ? "deleted" : "modified"
+      const binary = !isUtf8(previous) || !isUtf8(current)
+      const patch = binary
+        ? undefined
+        : structuredPatch(
+            before ? pathname : "/dev/null",
+            entry ? pathname : "/dev/null",
+            previous.toString(),
+            current.toString(),
+            undefined,
+            undefined,
+            { context },
+          )
+      const stat = { additions: 0, deletions: 0, binary }
+      for (const hunk of patch?.hunks ?? [])
+        for (const line of hunk.lines) {
+          if (line.startsWith("+")) stat.additions++
+          if (line.startsWith("-")) stat.deletions++
+        }
+      const mode =
+        before?.mode === (entry ? "120000" : undefined)
+          ? ""
+          : !before
+            ? "new file mode 120000\n"
+            : !entry
+              ? "deleted file mode 120000\n"
+              : `old mode ${before.mode}\nnew mode 120000\n`
+      result.set(pathname, { changed, code, status, stat, ...(patch ? { patch: mode + formatPatch(patch) } : {}) })
+    }
   }
   return result
 }
@@ -131,11 +161,11 @@ export function normalizeGitSourceLinkStatus(text: string, links: Map<string, Gi
 /** Native porcelain shape, finite untracked entries and physical link comparison. */
 export async function gitSourceStatus(options: GitSourceOptions, format: "nul" | "lines" = "nul") {
   const run = gitSourceRunner(options)
-  const [native, source, links] = await Promise.all([
+  const [native, source] = await Promise.all([
     checkedSourceGit(run, gitSourceEntryArgs(["status", "--porcelain=v1", "-z", "--untracked-files=no"])),
-    gitSourcePaths(options.cwd, run),
-    gitSourceLinkDiffs(options),
+    gitSourceSnapshot(options.cwd, run),
   ])
+  const links = await gitSourceLinkDiffs(options, "index", undefined, { source })
   const normalized = normalizeGitSourceLinkStatus(native.text(), links)
   const records = [...nulRecords(Buffer.from(normalized)), ...source.untracked.map((pathname) => `?? ${pathname}`)]
   let text: string

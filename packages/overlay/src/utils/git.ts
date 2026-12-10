@@ -8,6 +8,7 @@ import { boardStore } from "../store/board"
 import { showAppDialog } from "../services/app-dialog"
 import { activeDirectory, clearProjectScopeData } from "../services/workspace"
 import { reloadProjectScope } from "../services/config"
+import { loadMeta } from "../services/meta"
 import { initializeProjectDirectoryGit } from "../services/project-git"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { AppLog } from "./log"
@@ -165,6 +166,8 @@ export async function initGitCurrent(options: { notify?: boolean; authority?: Ap
   try {
     clearProjectScopeData()
     await reloadProjectScope({ restoreWorkspace: false, authority })
+    if (!owns()) return true
+    await loadMeta(dir, authority, { joinPending: true })
     if (!owns()) return true
     if (options.notify !== false) {
       phase = "notification"

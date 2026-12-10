@@ -72,12 +72,15 @@ type MetadataRead = {
   authorityRevision: number
   selectionEpoch: number
   directoryEpoch: number
+  abort: AbortController
+  pathCompletion?: Promise<void>
   completion?: Promise<void>
 }
 
 let currentMetadataRead: MetadataRead | undefined
 
 export function retireMetaProjection(clear = true): void {
+  currentMetadataRead?.abort.abort()
   currentMetadataRead = undefined
   setBoardStore({
     metadataAuthorityRevision: null,
@@ -92,7 +95,7 @@ export function retireMetaProjection(clear = true): void {
 export async function loadMeta(
   directory = activeProjectDirectory(),
   authority = captureApiAuthority(),
-  { joinPending = false } = {},
+  { joinPending = false, awaitVcs = true } = {},
 ): Promise<void> {
   assertApiAuthorityCurrent(authority)
   if (directory !== activeProjectDirectory()) return
@@ -107,9 +110,17 @@ export async function loadMeta(
     joinPending && pending?.completion && pending.directory === directory &&
     pending.authorityRevision === authority.revision && pending.selectionEpoch === selectionEpoch &&
     pending.directoryEpoch === directoryEpoch
-  ) return pending.completion
+  ) return awaitVcs ? pending.completion : (pending.pathCompletion ?? pending.completion)
 
-  const read: MetadataRead = { directory, authorityRevision: authority.revision, selectionEpoch, directoryEpoch }
+  pending?.abort.abort()
+  const abort = new AbortController()
+  const read: MetadataRead = {
+    directory,
+    authorityRevision: authority.revision,
+    selectionEpoch,
+    directoryEpoch,
+    abort,
+  }
   currentMetadataRead = read
   const isCurrent = () =>
     isApiAuthorityCurrent(authority) &&
@@ -125,7 +136,7 @@ export async function loadMeta(
     vcsLoading: true,
     ...(!sameScope ? { path: null, vcs: null, pathError: null, vcsError: null } : {}),
   })
-  const pathRead = apiJson(projectScopedPath("path", directory), { authority }).then(
+  const pathRead = apiJson(projectScopedPath("path", directory), { authority, signal: abort.signal }).then(
     (path) => {
       if (!isCurrent()) return
       const resolved = path && typeof path.directory === "string" ? path.directory.trim() : ""
@@ -136,7 +147,7 @@ export async function loadMeta(
       throw cause
     },
   )
-  const vcsRead = apiJson(projectScopedPath("vcs", directory), { authority }).then(
+  const vcsRead = apiJson(projectScopedPath("vcs", directory), { authority, signal: abort.signal }).then(
     (vcs) => {
       if (isCurrent()) setBoardStore({ vcs: vcs ?? null, vcsLoading: false, vcsError: null })
     },
@@ -145,6 +156,7 @@ export async function loadMeta(
       throw cause
     },
   )
+  read.pathCompletion = pathRead
   read.completion = Promise.allSettled([pathRead, vcsRead]).then((results) => {
     if (!isCurrent()) {
       if (currentMetadataRead === read) setBoardStore({ pathLoading: false, vcsLoading: false })
@@ -158,6 +170,12 @@ export async function loadMeta(
   }).finally(() => {
     if (currentMetadataRead === read) currentMetadataRead = undefined
   })
+  if (!awaitVcs) {
+    // Allow slow or hung Git status scans to settle asynchronously into boardStore.vcs
+    // without blocking conversation hydration or surfacing unhandled rejections.
+    void read.completion.catch(() => undefined)
+    return read.pathCompletion
+  }
   return read.completion
 }
 
