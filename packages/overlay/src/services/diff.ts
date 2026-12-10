@@ -141,10 +141,32 @@ function object(value: unknown): { oid: string; bytes: number } | null | undefin
     return { oid: value.oid, bytes: value.bytes }
   return undefined
 }
+function immutableBuildIntervalSignature(group: ChangeGroup): string | undefined {
+  if (!group.diffBaseRef || !group.diffHeadRef) return undefined
+  const files = group.changes.map((change) => [
+    change.file,
+    change.status ?? null,
+    change.isText ?? null,
+    change.beforeObject ?? null,
+    change.afterObject ?? null,
+    change.additions,
+    change.deletions,
+    change.evidence.kind === "incomplete" ? change.evidence.reason : "complete",
+  ])
+  return JSON.stringify([
+    group.taskID ?? null,
+    group.diffBaseRef,
+    group.diffHeadRef,
+    group.commitRef ?? null,
+    group.publishedCommitRef ?? null,
+    files,
+  ])
+}
+
 export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
   if (!record(board) || !Array.isArray(board.artifacts)) return []
   const nodes = Array.isArray(board.sessionInvocationTopology?.nodes) ? board.sessionInvocationTopology.nodes : []
-  return board.artifacts.flatMap((artifact: any): ChangeGroup[] => {
+  const rawGroups = board.artifacts.flatMap((artifact: any): ChangeGroup[] => {
     if (
       !record(artifact) ||
       artifact.kind !== "build_host_observation" ||
@@ -208,6 +230,32 @@ export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
         ]
       : []
   })
+  // Concurrent current_project build workers can observe the exact same immutable
+  // git commit interval with byte-identical diffs. Deduplicate those exact interval
+  // observations while retaining every contributing artifact receipt.
+  const deduplicated: ChangeGroup[] = []
+  const bySignature = new Map<string, ChangeGroup>()
+  for (const group of rawGroups) {
+    const signature = immutableBuildIntervalSignature(group)
+    const existing = signature ? bySignature.get(signature) : undefined
+    if (!existing) {
+      deduplicated.push(group)
+      if (signature) bySignature.set(signature, group)
+      continue
+    }
+    for (let index = 0; index < existing.changes.length; index += 1) {
+      const target = existing.changes[index]
+      const incoming = group.changes[index]
+      if (!target || !incoming) continue
+      const receipts = [...target.evidence.receipts, ...incoming.evidence.receipts]
+      const uniqueReceipts = [...new Map(receipts.map((receipt) => [JSON.stringify(receipt), receipt])).values()]
+      target.evidence =
+        target.evidence.kind === "complete"
+          ? { kind: "complete", receipts: uniqueReceipts }
+          : { kind: "incomplete", reason: target.evidence.reason, receipts: uniqueReceipts }
+    }
+  }
+  return deduplicated
 }
 export function currentChangeGroups(): ChangeGroup[] {
   const board = boardStore.board as any

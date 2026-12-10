@@ -1,7 +1,11 @@
 import type { BoardSource } from "../store/board"
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
-import { conversationMessageDisplayStage, isDelegatedContextMessage } from "../utils/message-origin"
+import {
+  conversationMessageDisplayStage,
+  isCollapsedContextMessage,
+  isCompactionContextMessage,
+} from "../utils/message-origin"
 import {
   assistantMessageFailure,
   conversationMessageHasDisplayContent,
@@ -520,12 +524,19 @@ function messageSource(info: Record<string, any>): string {
   return String(info.originSource || info.source || extra.source || "")
 }
 
-function delegatedContextMessage(message: SubagentTranscriptMessage): boolean {
-  return isDelegatedContextMessage({
+function collapsedContextMessage(message: SubagentTranscriptMessage): boolean {
+  return isCollapsedContextMessage({
     role: String(message.info.role || ""),
     author: String(message.info.author || ""),
     channel: String(message.info.channel || message.stage),
     source: messageSource(message.info),
+  })
+}
+
+function compactionContextMessage(message: SubagentTranscriptMessage): boolean {
+  return isCompactionContextMessage({
+    role: String(message.info.role || ""),
+    author: String(message.info.author || ""),
   })
 }
 
@@ -581,7 +592,8 @@ export function projectSubagentConversationCard(
     title: last.agentID,
     parts,
     childIDs: [],
-    collapsedContextMessageIDs: messages.filter(delegatedContextMessage).map((message) => message.messageID),
+    collapsedContextMessageIDs: messages.filter(collapsedContextMessage).map((message) => message.messageID),
+    compactionContextMessageIDs: messages.filter(compactionContextMessage).map((message) => message.messageID),
     orderKey: first.orderKey,
   }
 }

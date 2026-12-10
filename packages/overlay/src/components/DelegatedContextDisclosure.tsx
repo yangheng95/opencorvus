@@ -5,10 +5,13 @@ import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
-export function DelegatedContextDisclosure(props: { id: string; kind: "message" | "control" | "input"; children: JSX.Element }) {
+export function DelegatedContextDisclosure(props: { id: string; kind: "message" | "control" | "input" | "compaction"; children: JSX.Element }) {
   const expanded = () => conversationDisclosureExpanded(props.id)
-  const label = () => t(props.kind === "control" ? "transcript.control_context"
-    : props.kind === "input" ? "transcript.input_context" : "transcript.delegated_context")
+  const label = () => t(
+    props.kind === "compaction" ? "transcript.compaction_context"
+      : props.kind === "control" ? "transcript.control_context"
+      : props.kind === "input" ? "transcript.input_context" : "transcript.delegated_context",
+  )
   return (
     <section class="msg-delegated-context" data-expanded={expanded() ? "true" : "false"}>
       <Button

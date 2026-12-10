@@ -2781,6 +2781,7 @@
   "transcript.execution_patch": "Changes {{count}}",
   "transcript.delegated_context": "Delegated message",
   "transcript.control_context": "Control context",
+  "transcript.compaction_context": "Compaction handoff",
   "transcript.input_context": "Input message",
   "file_editor.title": "Editor",
   "file_editor.find": "Find in file",

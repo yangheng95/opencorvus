@@ -258,4 +258,13 @@ describe("compaction evidence fidelity", () => {
       code: "COMPACTION_EVIDENCE_INVALID",
     })
   })
+
+  test("distinguishes a bound Message ID mistakenly passed as part_id with explicit guidance", async () => {
+    const reader = CompactionEvidenceReader.create(history().messages)
+    await expect(read(reader, { part_id: "msg_evidence", field: "text", offset: 0, limit: 100 })).rejects.toMatchObject({
+      name: "CompactionEvidenceReadError",
+      code: "COMPACTION_EVIDENCE_INVALID",
+      message: expect.stringContaining("is a Message ID, not a Part ID"),
+    })
+  })
 })

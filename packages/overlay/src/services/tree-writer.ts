@@ -41,7 +41,12 @@ import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/b
 import { acknowledgeChatRequestMessage } from "../store/messages"
 import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
-import { conversationMessageDisplayStage, isDelegatedContextMessage, type MessageOrigin } from "../utils/message-origin"
+import {
+  conversationMessageDisplayStage,
+  isCollapsedContextMessage,
+  isCompactionContextMessage,
+  type MessageOrigin,
+} from "../utils/message-origin"
 import { stageAccent } from "../utils/card-color"
 import { t } from "../utils/i18n"
 import { normalizeToolPartRecord } from "../utils/tool"
@@ -451,6 +456,7 @@ interface MessageInfo extends ProjectedMessageFacts {
   serverTimeConfirmed: boolean
   settlement?: ProjectedSessionStatus
   delegatedContext: boolean
+  compactionContext: boolean
 }
 
 interface PendingPartFirstMessageInfo extends MessageInfo {
@@ -1200,7 +1206,8 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     time: timeCreated,
     serverTimeConfirmed: true,
     settlement: assistantMessageSettlement(info),
-    delegatedContext: isDelegatedContextMessage(origin),
+    delegatedContext: isCollapsedContextMessage(origin),
+    compactionContext: isCompactionContextMessage(origin),
   }
   const runtimeStage = deriveRuntimeSessionStage(origin.channel)
   const session = ensureSessionProjection(sessionID, {
@@ -1236,6 +1243,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     author: origin.author,
     agentID: isUserStage(stage) ? undefined : canonicalAgentID,
     collapseContext: nextMessageInfo.delegatedContext,
+    compactionContext: nextMessageInfo.compactionContext,
     orderKey,
     time: timeCreated,
     stampServerTime: true,
@@ -1409,7 +1417,10 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
         resolvedRole: displayRoleForResolvedRole(meta.resolvedRole), agent: meta.resolvedRole,
         stage: deriveSessionStage(meta), parentSessionID: meta.parentSessionID, parentMessageID: meta.parentMessageID,
         orderKey: meta.orderKey, time: messageOrderKeyTime("message.part.updated", messageID, meta.orderKey),
-        serverTimeConfirmed: false, delegatedContext: isDelegatedContextMessage(meta), pendingPartFirst: true,
+        serverTimeConfirmed: false,
+        delegatedContext: isCollapsedContextMessage(meta),
+        compactionContext: isCompactionContextMessage(meta),
+        pendingPartFirst: true,
         metadataOnly: true,
       } as PendingPartFirstMessageInfo
       pendingPartFirstMessages.set(messageID, owner as PendingPartFirstMessageInfo)
@@ -1467,14 +1478,16 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
       orderKey: route.orderKey,
       time: messageTime,
       serverTimeConfirmed: false,
-      delegatedContext: isDelegatedContextMessage(route),
+      delegatedContext: isCollapsedContextMessage(route),
+      compactionContext: isCompactionContextMessage(route),
       pendingPartFirst: true,
     })
     cardID = ensureMessageTurnProjection(session, messageID, {
       stage: turnStage,
       author: route.author,
       agentID: isUserStage(turnStage) ? undefined : route.agentID,
-      collapseContext: isDelegatedContextMessage(route),
+      collapseContext: isCollapsedContextMessage(route),
+      compactionContext: isCompactionContextMessage(route),
       orderKey: route.orderKey,
       time: messageTime,
       stampServerTime: false,
@@ -2654,6 +2667,7 @@ interface EnsureTurnCardOpts {
   author: string
   agentID?: string
   collapseContext: boolean
+  compactionContext: boolean
   orderKey: string
   time: number
   /** message.updated carries the authoritative server time; a part-before-
@@ -2777,6 +2791,10 @@ function ensureMessageTurnProjection(session: SessionInfo, messageID: string, op
     if (opts.collapseContext) collapsed.add(messageID)
     else collapsed.delete(messageID)
     setCardTreeStore("cards", cardID, "collapsedContextMessageIDs", [...collapsed])
+    const compaction = new Set(projectedCard.compactionContextMessageIDs || [])
+    if (opts.compactionContext) compaction.add(messageID)
+    else compaction.delete(messageID)
+    setCardTreeStore("cards", cardID, "compactionContextMessageIDs", [...compaction])
   }
 
   session.messageCardIDs.set(messageID, cardID)
@@ -2944,6 +2962,7 @@ function projectedCardIsUnchanged(
     errorReason: string | undefined
     errorDetails: string | undefined
     collapsedContextMessageIDs: string[]
+    compactionContextMessageIDs: string[]
     messageFailures: NonNullable<CardNode["messageFailures"]>
     structuredResponses: NonNullable<CardNode["structuredResponses"]>
     pendingInputCount: number
@@ -2975,6 +2994,11 @@ function projectedCardIsUnchanged(
   if (collapsed.length !== fields.collapsedContextMessageIDs.length) return false
   for (let index = 0; index < collapsed.length; index += 1) {
     if (collapsed[index] !== fields.collapsedContextMessageIDs[index]) return false
+  }
+  const compaction = existing.compactionContextMessageIDs ?? []
+  if (compaction.length !== fields.compactionContextMessageIDs.length) return false
+  for (let index = 0; index < compaction.length; index += 1) {
+    if (compaction[index] !== fields.compactionContextMessageIDs[index]) return false
   }
   const failures = existing.messageFailures ?? []
   if (failures.length !== fields.messageFailures.length) return false
@@ -3213,6 +3237,9 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
       collapsedContextMessageIDs: displayMessages
         .filter((message) => message.delegatedContext)
         .map((message) => message.id),
+      compactionContextMessageIDs: displayMessages
+        .filter((message) => message.compactionContext)
+        .map((message) => message.id),
       messageFailures: displayMessages.flatMap(message => message.settlement?.errorReason ? [{
         messageID: message.id,
         reason: message.settlement.errorReason,
@@ -3449,7 +3476,10 @@ export function prepareConversationView(view: any, transcript: any[]): PreparedC
       stage: deriveSessionStage(origin), author: origin.author, channel: origin.channel, source: origin.source,
       resolvedRole: displayRoleForResolvedRole(info.resolvedRole), agent: typeof info.agent === "string" ? info.agent : "",
       parentSessionID: String(info.parentSessionID || ""), parentMessageID: String(info.parentID || ""),
-      serverTimeConfirmed: true, delegatedContext: isDelegatedContextMessage(origin), metadataOnly: true,
+      serverTimeConfirmed: true,
+      delegatedContext: isCollapsedContextMessage(origin),
+      compactionContext: isCompactionContextMessage(origin),
+      metadataOnly: true,
       settlement: assistantMessageSettlement(info),
     }
     replaceActualPartFacts(metadata, payload.parts)
@@ -3640,7 +3670,8 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
       time: timeCreated,
       serverTimeConfirmed: true,
       settlement: assistantMessageSettlement(info),
-      delegatedContext: isDelegatedContextMessage(origin),
+      delegatedContext: isCollapsedContextMessage(origin),
+      compactionContext: isCompactionContextMessage(origin),
     })
     session.messageIDs.add(messageID)
     retainMessageMetadata(session, messageID, info)
@@ -3649,7 +3680,8 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
       stage,
       author: origin.author,
       agentID: isUserStage(stage) ? undefined : canonicalAgentID,
-      collapseContext: isDelegatedContextMessage(origin),
+      collapseContext: isCollapsedContextMessage(origin),
+      compactionContext: isCompactionContextMessage(origin),
       orderKey: meta.orderKey,
       time: timeCreated,
       stampServerTime: true,

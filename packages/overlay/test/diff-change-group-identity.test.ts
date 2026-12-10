@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { changeGroupIdentity, type ChangeGroup } from "../src/services/diff"
+import { changeGroupIdentity, immutableBuildChangeGroups, type ChangeGroup } from "../src/services/diff"
 import { mergeChangeGroups } from "../src/utils/file-change-summary"
 
 const initial: ChangeGroup = {
@@ -69,4 +69,87 @@ test("identity encoding retains literal field boundaries", () => {
     ["group:one", "session"],
     ["group", "one:session"],
   ])
+})
+
+test("concurrent build_host_observation artifacts over the exact same git interval deduplicate while retaining all receipts", () => {
+  const sharedDiff = {
+    file: "dist/bastion.svg",
+    status: "added",
+    is_binary: false,
+    before: null,
+    after: { oid: "b".repeat(40), bytes: 256 },
+    additions: 1,
+    deletions: 0,
+  }
+  const secondIntervalDiff = {
+    file: "src/main.ts",
+    status: "modified",
+    is_binary: false,
+    before: { oid: "c".repeat(40), bytes: 100 },
+    after: { oid: "d".repeat(40), bytes: 120 },
+    additions: 5,
+    deletions: 2,
+  }
+  const groups = immutableBuildChangeGroups({
+    task: { id: "tsk_1" },
+    sessionInvocationTopology: {
+      nodes: [
+        { sessionID: "ses_1", agent: "implementation-engineer" },
+        { sessionID: "ses_2", agent: "implementation-engineer" },
+        { sessionID: "ses_3", agent: "implementation-engineer" },
+      ],
+    },
+    artifacts: [
+      {
+        id: "art_obs_1",
+        kind: "build_host_observation",
+        payload: {
+          task_id: "tsk_1",
+          session_id: "ses_1",
+          diff_base_ref: "9b592e63aaaa",
+          diff_head_ref: "bd2e6227bbbb",
+          contribution_commit_ref: "e3ad4361cccc",
+          published_commit_ref: "e3ad4361cccc",
+          diffs: [sharedDiff],
+        },
+      },
+      {
+        id: "art_obs_2",
+        kind: "build_host_observation",
+        payload: {
+          task_id: "tsk_1",
+          session_id: "ses_2",
+          diff_base_ref: "9b592e63aaaa",
+          diff_head_ref: "bd2e6227bbbb",
+          contribution_commit_ref: "e3ad4361cccc",
+          published_commit_ref: "e3ad4361cccc",
+          diffs: [sharedDiff],
+        },
+      },
+      {
+        id: "art_obs_3",
+        kind: "build_host_observation",
+        payload: {
+          task_id: "tsk_1",
+          session_id: "ses_3",
+          diff_base_ref: "bd2e6227bbbb",
+          diff_head_ref: "ffffffffdddd",
+          contribution_commit_ref: "11111111eeee",
+          published_commit_ref: "11111111eeee",
+          diffs: [secondIntervalDiff],
+        },
+      },
+    ],
+  })
+  expect(groups.length).toBe(2)
+  expect(groups[0].changes).toHaveLength(1)
+  expect(groups[0].changes[0].file).toBe("dist/bastion.svg")
+  expect(groups[0].changes[0].evidence).toEqual({
+    kind: "complete",
+    receipts: [
+      { artifactID: "art_obs_1", fileIndex: 0 },
+      { artifactID: "art_obs_2", fileIndex: 0 },
+    ],
+  })
+  expect(groups[1].changes[0].file).toBe("src/main.ts")
 })

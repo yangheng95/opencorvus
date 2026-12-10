@@ -528,7 +528,12 @@ export async function resolveConversationFileChangeSource(
 export function changeGroupLabel(group: ChangeGroup): string {
   const owner = group.agentID || group.sessionID || group.artifactID
   const source = t(`diff.source.${group.observationKind}`)
-  return owner ? `${source} · ${owner}` : source
+  const ref =
+    group.observationKind === "immutable_build_interval"
+      ? (group.publishedCommitRef || group.commitRef || group.diffHeadRef)?.slice(0, 7)
+      : undefined
+  const parts = [source, owner, ref].filter(Boolean)
+  return parts.join(" · ")
 }
 
 export function conversationArtifactFileRows(groups: readonly ChangeGroup[]): ArtifactFileRow[] {

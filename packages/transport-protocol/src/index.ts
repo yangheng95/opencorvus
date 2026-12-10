@@ -666,6 +666,22 @@ export function isDelegatedContextMessage(origin: ConversationMessageOrigin): bo
   return origin.role === "user" && origin.channel !== "main" && author !== "user" && author !== "goal-controller"
 }
 
+/** A compaction handoff summary is a real persisted assistant message owned by
+ * the compaction helper. It stays inspectable on demand, collapsed by default
+ * so internal continuation handoff context does not flood the user stream. */
+export function isCompactionContextMessage(origin: Pick<ConversationMessageOrigin, "role" | "author">): boolean {
+  const author = String(origin.author || "").trim()
+  if (!author) throw new Error("conversation message origin is missing author")
+  return origin.role === "assistant" && author === "compaction"
+}
+
+/** Single default-collapsed context predicate shared by Overlay conversation
+ * cards and subagent transcripts: delegated user/control prompts and compaction
+ * handoff summaries remain persisted and expandable behind a disclosure. */
+export function isCollapsedContextMessage(origin: ConversationMessageOrigin): boolean {
+  return isDelegatedContextMessage(origin) || isCompactionContextMessage(origin)
+}
+
 /** Single display-ownership projection shared by the server conversation view
  * and the Overlay live/hydrated transcript. Provider role is not authorship:
  * delegated user-role prompts belong to their receiving agent channel. */

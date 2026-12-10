@@ -513,11 +513,23 @@ function StructuredResponses(props: { messageID: string; structuredResponses?: C
   )
 }
 
-function DelegatedContextParts(props: PartCollectionProps & { messageID: string; structuredResponses?: CardNode["structuredResponses"] }) {
+function DelegatedContextParts(
+  props: PartCollectionProps & {
+    messageID: string
+    compaction?: boolean
+    structuredResponses?: CardNode["structuredResponses"]
+  },
+) {
   return (
     <DelegatedContextDisclosure
       id={`delegated-context:message:${props.messageID}`}
-      kind={props.parts.some((part) => part.type === "text" && part.kind === "control") ? "control" : "message"}
+      kind={
+        props.compaction
+          ? "compaction"
+          : props.parts.some((part) => part.type === "text" && part.kind === "control")
+            ? "control"
+            : "message"
+      }
     >
       <PartCollection {...props} />
       <StructuredResponses {...props} />
@@ -530,6 +542,7 @@ function DelegatedContextParts(props: PartCollectionProps & { messageID: string;
 export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
   attachmentParts?: CardNode["parts"]
   collapsedContextMessageIDs?: string[]
+  compactionContextMessageIDs?: string[]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
 }) {
@@ -584,6 +597,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
                       parts={run().parts}
                       streamingTextPart={streamingTextPart()}
                       messageID={run().messageID}
+                      compaction={props.compactionContextMessageIDs?.includes(run().messageID)}
                     />
                   </Show>
                   <Key each={(props.messageFailures || []).filter((failure) => failure.messageID === run().messageID)} by="messageID">

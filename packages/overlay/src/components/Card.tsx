@@ -227,6 +227,7 @@ export function Card(props: { node: CardNode; depth: number }) {
             <CardParts
               parts={bodyParts()}
               collapsedContextMessageIDs={props.node.collapsedContextMessageIDs}
+              compactionContextMessageIDs={props.node.compactionContextMessageIDs}
               collapseWorkDetails
               depth={props.depth}
               streaming={props.node.status === "running"}

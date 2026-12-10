@@ -19,6 +19,8 @@ import {
   conversationMessageDisplayStage,
   projectConversationAgentActivityPart,
   isConversationDisplayMessagePartType,
+  isCollapsedContextMessage,
+  isCompactionContextMessage,
   isDelegatedContextMessage,
   isConversationRenderableMessagePartType,
   parseConversationInteractiveArtifactMessagePart,
@@ -334,7 +336,21 @@ describe("conversation message display ownership", () => {
   test("assigns delegated provider user prompts to the receiving agent channel", () => {
     const origin = { role: "user", author: "orchestrator", channel: "architect", source: "" }
     expect(isDelegatedContextMessage(origin)).toBe(true)
+    expect(isCollapsedContextMessage(origin)).toBe(true)
+    expect(isCompactionContextMessage(origin)).toBe(false)
     expect(conversationMessageDisplayStage(origin)).toBe("architect")
+  })
+
+  test("marks compaction handoff assistant messages as collapsed compaction context without altering stage ownership", () => {
+    const origin = { role: "assistant", author: "compaction", channel: "orchestrator", source: "" }
+    expect(isCompactionContextMessage(origin)).toBe(true)
+    expect(isCollapsedContextMessage(origin)).toBe(true)
+    expect(isDelegatedContextMessage(origin)).toBe(false)
+    expect(conversationMessageDisplayStage(origin)).toBe("orchestrator")
+    expect(isCompactionContextMessage({ role: "assistant", author: "orchestrator" })).toBe(false)
+    expect(() => isCompactionContextMessage({ role: "assistant", author: " " })).toThrow(
+      "conversation message origin is missing author",
+    )
   })
 
   test("keeps main and explicit standalone human input user-owned", () => {
