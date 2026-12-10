@@ -11,7 +11,7 @@ import { timelineOrderKey } from "@/timeline/order"
 import { taskTerminalOccurrences } from "@/engine/task-lifecycle"
 import type { TaskTerminalOccurrence } from "@/engine/task-lifecycle-schema"
 
-export interface ConversationAgentSessionLedgerRow {
+interface ConversationAgentSessionLedgerRow {
   sessionID: string
   orderKey: string
   stage: SessionKind
@@ -31,7 +31,7 @@ export interface ConversationAgentSessionLedgerRow {
   }
 }
 
-export interface ConversationAgentSessionLedgerStatus {
+interface ConversationAgentSessionLedgerStatus {
   type: string
   reason?: string
   error?: string
@@ -357,7 +357,7 @@ export function isAgentInvocationSession(row: ConversationAgentSessionLedgerRow)
   return !NON_AGENT_SESSION_KINDS.has(row.stage)
 }
 
-export function sessionInvocationTopologyFromLedger(input: {
+function sessionInvocationTopologyFromLedger(input: {
   taskID: string
   rootSessionID?: string
   sessions: ConversationAgentSessionLedgerRow[]

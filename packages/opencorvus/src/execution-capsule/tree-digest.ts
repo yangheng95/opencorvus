@@ -44,7 +44,7 @@ type StableRoot = {
   stat: StableStat
 }
 
-export type ExecutionCapsuleDirectoryEntryIdentity = {
+type ExecutionCapsuleDirectoryEntryIdentity = {
   name: string
   type: "directory" | "file" | "symlink" | "other"
 }

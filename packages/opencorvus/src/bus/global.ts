@@ -1,4 +1,3 @@
-import { EventEmitter } from "events"
 import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
@@ -28,7 +27,6 @@ export class DurableBusSubscriptionIdentityConflictError extends Error {
 }
 
 class GlobalEventBus {
-  private readonly emitter = new EventEmitter<GlobalBusEvents>()
   private readonly registrations = new Set<{
     eventName: "event"
     callback: (...args: GlobalBusEvents["event"]) => unknown
@@ -84,14 +82,12 @@ class GlobalEventBus {
     }
     this.registrations.add(registration)
     if (options) this.durableListeners.set(`${eventName}\u0000${options.durableID}`, registration)
-    this.emitter.on(eventName, registration.wrapper)
     return this
   }
 
   off(eventName: "event", listener: (...args: GlobalBusEvents["event"]) => unknown | Promise<unknown>): this {
     for (const registration of [...this.registrations]) {
       if (registration.eventName !== eventName || registration.callback !== listener) continue
-      this.emitter.off(eventName, registration.wrapper)
       this.registrations.delete(registration)
       if (registration.durable) {
         const durableKey = `${eventName}\u0000${registration.id}`
@@ -106,7 +102,7 @@ class GlobalEventBus {
       return await this.emitAndWait(eventName, ...args)
     } catch (error) {
       log.warn("global bus listener failed", { error: errorMessage(error) })
-      return this.emitter.listenerCount(eventName) > 0
+      return [...this.registrations].some((registration) => registration.eventName === eventName)
     }
   }
 

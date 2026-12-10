@@ -91,10 +91,16 @@ function attachRequestAbort(c: Context, stream: SSEStreamingApi) {
   const originalOnAbort = stream.onAbort.bind(stream) as (listener: AbortListener) => void
 
   stream.onAbort = ((listener: AbortListener) => {
-    originalOnAbort(listener)
+    let invoked = false
+    const once: AbortListener = () => {
+      if (invoked) return
+      invoked = true
+      return listener()
+    }
+    originalOnAbort(once)
     if (stream.aborted || signal.aborted) {
       void Promise.resolve()
-        .then(listener)
+        .then(once)
         .catch((error) => {
           log.warn("SSE abort listener failed", { error: error instanceof Error ? error.message : String(error) })
         })

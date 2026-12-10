@@ -16,9 +16,9 @@ import { MissionBoardLane, missionBoardProjection } from "./board"
 import { MissionOutcomeFact } from "./completion"
 import { pendingTaskCancellationProjection } from "@/engine/cancellation-projection"
 
-export const MissionTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
+const MissionTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
 
-export const MissionTaskProjection = z.object({
+const MissionTaskProjection = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
@@ -36,7 +36,7 @@ export const MissionTaskProjection = z.object({
   completed: z.number().optional(),
 })
 
-export const MissionTaskStats = z.object({
+const MissionTaskStats = z.object({
   total: z.number(),
   running: z.number(),
   inactive: z.number(),
@@ -61,8 +61,8 @@ export const MissionRecord = z.object({
 })
 
 export type MissionTaskProjectionValue = z.infer<typeof MissionTaskProjection>
-export type MissionTaskStatsValue = z.infer<typeof MissionTaskStats>
-export type MissionRecordValue = z.infer<typeof MissionRecord>
+type MissionTaskStatsValue = z.infer<typeof MissionTaskStats>
+type MissionRecordValue = z.infer<typeof MissionRecord>
 
 export function missionTaskBinding(
   task: Pick<TaskRow, "source" | "metadata">,
@@ -79,7 +79,7 @@ export function missionTaskBinding(
   return { missionID, missionSessionID }
 }
 
-export function missionTaskStats(tasks: MissionTaskProjectionValue[]): MissionTaskStatsValue {
+function missionTaskStats(tasks: MissionTaskProjectionValue[]): MissionTaskStatsValue {
   return tasks.reduce(
     (stats, task) => {
       stats.total += 1
@@ -90,7 +90,7 @@ export function missionTaskStats(tasks: MissionTaskProjectionValue[]): MissionTa
   )
 }
 
-export function projectMissionTasks(session: MissionSession): MissionTaskProjectionValue[] {
+function projectMissionTasks(session: MissionSession): MissionTaskProjectionValue[] {
   return listTaskRows(
     listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
   ).map(({ task, directory }) => {

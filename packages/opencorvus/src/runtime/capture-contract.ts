@@ -1,4 +1,4 @@
-export const RUNTIME_CAPTURE_VIEWPORT_MAX = { width: 1440, height: 1080 } as const
+const RUNTIME_CAPTURE_VIEWPORT_MAX = { width: 1440, height: 1080 } as const
 export const RUNTIME_CAPTURE_DEFAULTS = {
   viewport_width: 1440,
   viewport_height: 1080,
@@ -6,29 +6,6 @@ export const RUNTIME_CAPTURE_DEFAULTS = {
   wait_timeout_ms: 30_000,
   settle_ms: 2_500,
 } as const
-
-export type RuntimeCaptureRequest = {
-  url: string
-  viewport_width?: number
-  viewport_height?: number
-  min_dom_descendants?: number
-  expect_selectors?: string[]
-  expect_texts?: string[]
-  wait_for_selector?: string
-  wait_timeout_ms?: number
-  settle_ms?: number
-}
-
-export type RuntimeCaptureInput = RuntimeCaptureRequest & {
-  processAuthority: import("@/browser/runtime/node-executor").BrowserNodeSidecarAuthority
-  outDir: string
-  referenceForViewport?: string
-  browserExecutable?: string
-  headless?: boolean
-  probeInteractions?: boolean
-  fileLabel?: string
-  signal?: AbortSignal
-}
 
 export type RuntimeCaptureLayers = {
   http: { passed: boolean; status: number; content_type: string; body_length: number; reason: string }
@@ -50,7 +27,7 @@ export type RuntimeCaptureLayers = {
   expected: { passed: boolean; missing_selectors: string[]; missing_texts: string[] }
 }
 
-export type RuntimeInteractionProbe = {
+type RuntimeInteractionProbe = {
   visibleControlCount: number
   textInputCount: number
   fileInputCount: number
@@ -61,7 +38,7 @@ export type RuntimeInteractionProbe = {
   errors: string[]
 }
 
-export type RuntimeCaptureFailure = {
+type RuntimeCaptureFailure = {
   captured: false
   passed: false
   url: string
@@ -71,7 +48,7 @@ export type RuntimeCaptureFailure = {
   summary: string
 }
 
-export type RuntimeCaptureSuccess = {
+type RuntimeCaptureSuccess = {
   captured: true
   passed: boolean
   url: string

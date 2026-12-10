@@ -18,25 +18,25 @@ import {
   type EngineArtifactLocator,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 
-export const IntegrityReviewArtifactPhaseSchema = z.enum(["pre_build", "post_build"])
+const IntegrityReviewArtifactPhaseSchema = z.enum(["pre_build", "post_build"])
 
 const IntegrityReviewArtifactFingerprintSchema = z.string().refine(isIntegrityFindingFingerprint, {
   message: "fingerprint must match if_[a-f0-9]{16}",
 })
 
-export const IntegrityReviewArtifactFindingPayloadSchema = IntegrityFindingSchema.safeExtend({
+const IntegrityReviewArtifactFindingPayloadSchema = IntegrityFindingSchema.safeExtend({
   fingerprint: IntegrityReviewArtifactFingerprintSchema,
   canonicalSymptom: z.string().min(1),
   verify: z.array(z.string().min(1)).min(1),
 }).strict()
 
-export const IntegrityReviewArtifactRequiredRepairPayloadSchema = IntegrityRequiredRepairSchema.safeExtend({
+const IntegrityReviewArtifactRequiredRepairPayloadSchema = IntegrityRequiredRepairSchema.safeExtend({
   fingerprint: IntegrityReviewArtifactFingerprintSchema,
   canonicalSymptom: z.string().min(1),
   verify: z.array(z.string().min(1)).min(1),
 }).strict()
 
-export const IntegrityPersistedReviewSchema = IntegrityReviewSchema.safeExtend({
+const IntegrityPersistedReviewSchema = IntegrityReviewSchema.safeExtend({
   findings: z.array(IntegrityReviewArtifactFindingPayloadSchema),
   requiredRepairs: z.array(IntegrityReviewArtifactRequiredRepairPayloadSchema),
 }).strict()
@@ -65,13 +65,9 @@ export const IntegrityReviewArtifactPayloadSchema = ArtifactConsumptionProvenanc
   completeness_findings: z.array(z.string()).default([]),
 })
 
-export type IntegrityReviewArtifactPayload = z.infer<typeof IntegrityReviewArtifactPayloadSchema>
-export type IntegrityReviewArtifactFindingPayload = z.infer<typeof IntegrityReviewArtifactFindingPayloadSchema>
-export type IntegrityReviewArtifactRequiredRepairPayload = z.infer<
-  typeof IntegrityReviewArtifactRequiredRepairPayloadSchema
->
+type IntegrityReviewArtifactPayload = z.infer<typeof IntegrityReviewArtifactPayloadSchema>
 
-export type IntegrityReviewArtifactPayloadInput = {
+type IntegrityReviewArtifactPayloadInput = {
   goalIDs: string[]
   requirementSetArtifactLocators: EngineArtifactLocator[]
   contractGraphArtifactLocators: EngineArtifactLocator[]

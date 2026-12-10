@@ -2,7 +2,7 @@ import z from "zod"
 
 const unknownOpenReason = /\b(tbd|unknown|unsure|unclear|n\/a|todo)\b/i
 
-export const ValueDomainSchema = z.discriminatedUnion("kind", [
+const ValueDomainSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z
       .literal("open")
@@ -49,19 +49,18 @@ export const ValueDomainSchema = z.discriminatedUnion("kind", [
   }).strict(),
 ])
 
-export type ValueDomain = z.infer<typeof ValueDomainSchema>
+type ValueDomain = z.infer<typeof ValueDomainSchema>
 
-export const TypeSpecSchema = z.object({
+const TypeSpecSchema = z.object({
   typeExpr: z.string().min(1),
   valueDomain: ValueDomainSchema,
   semantic: z.string().min(1).optional(),
 }).strict()
 export type TypeSpec = z.infer<typeof TypeSpecSchema>
 
-export const FieldSpecSchema = TypeSpecSchema.extend({
+const FieldSpecSchema = TypeSpecSchema.extend({
   name: z.string().min(1),
 })
-export type FieldSpec = z.infer<typeof FieldSpecSchema>
 
 export const ContractIRSchema = z.discriminatedUnion("kind", [
   z.object({

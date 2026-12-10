@@ -272,6 +272,7 @@ export namespace ACP {
     private sdk: OpenCorvusClient
     private sessionManager: ACPSessionManager
     private eventAbort = new AbortController()
+    private activeEventStream?: AsyncIterable<unknown>
     private eventStarted = false
     private bashSnapshots = new Map<string, string>()
     private toolStarts = new Set<string>()
@@ -282,13 +283,19 @@ export namespace ACP {
       this.config = config
       this.sdk = config.sdk
       this.sessionManager = new ACPSessionManager(this.sdk)
+      const abortEvents = (reason: unknown) => {
+        this.eventAbort.abort(reason)
+        const stream = this.activeEventStream as { return?: (value?: unknown) => Promise<unknown> } | undefined
+        this.activeEventStream = undefined
+        void stream?.return?.(undefined)?.catch(() => undefined)
+      }
       // AgentSideConnection invokes its Agent factory before its internal
       // transport field is assigned. Bind on the next microtask, once the
       // official SDK constructor has finished establishing the connection.
       queueMicrotask(() => {
-        if (connection.signal.aborted) this.eventAbort.abort(connection.signal.reason)
+        if (connection.signal.aborted) abortEvents(connection.signal.reason)
         else
-          connection.signal.addEventListener("abort", () => this.eventAbort.abort(connection.signal.reason), {
+          connection.signal.addEventListener("abort", () => abortEvents(connection.signal.reason), {
             once: true,
           })
       })
@@ -304,20 +311,55 @@ export namespace ACP {
       })
     }
 
-    private async runEventSubscription() {
-      while (true) {
-        if (this.eventAbort.signal.aborted) return
-        const events = await this.sdk.global.event({
-          signal: this.eventAbort.signal,
-        })
-        for await (const event of events.stream) {
-          if (this.eventAbort.signal.aborted) return
-          const payload = (event as any)?.payload
-          if (!payload) continue
-          await this.handleEvent(payload as Event).catch((error) => {
-            log.error("failed to handle event", { error, type: payload.type })
-          })
+    private async sleepBeforeReconnect(delayMs: number): Promise<void> {
+      const signal = this.eventAbort.signal
+      if (signal.aborted) return
+      await new Promise<void>((resolve) => {
+        const onAbort = () => {
+          clearTimeout(timer)
+          resolve()
         }
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", onAbort)
+          resolve()
+        }, delayMs)
+        ;(timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
+        signal.addEventListener("abort", onAbort, { once: true })
+      })
+    }
+
+    private async runEventSubscription() {
+      let backoffMs = 100
+      while (!this.eventAbort.signal.aborted) {
+        try {
+          const events = await this.sdk.global.event({
+            signal: this.eventAbort.signal,
+          })
+          if (this.eventAbort.signal.aborted) {
+            void (events.stream as { return?: (value?: unknown) => Promise<unknown> }).return?.(undefined)?.catch(() => undefined)
+            return
+          }
+          this.activeEventStream = events.stream
+          try {
+            for await (const event of events.stream) {
+              if (this.eventAbort.signal.aborted) return
+              backoffMs = 100
+              const payload = (event as any)?.payload
+              if (!payload) continue
+              await this.handleEvent(payload as Event).catch((error) => {
+                log.error("failed to handle event", { error, type: payload.type })
+              })
+            }
+          } finally {
+            if (this.activeEventStream === events.stream) this.activeEventStream = undefined
+          }
+        } catch (error) {
+          if (this.eventAbort.signal.aborted) return
+          log.error("event subscription error, reconnecting", { error, backoffMs })
+        }
+        if (this.eventAbort.signal.aborted) return
+        await this.sleepBeforeReconnect(backoffMs)
+        backoffMs = Math.min(backoffMs * 2, 5_000)
       }
     }
 
@@ -1429,15 +1471,21 @@ export namespace ACP {
         availableCommands.push({ name: "compact", description: "compact the session" })
       }
 
-      setTimeout(() => {
-        this.connection.sessionUpdate({
-          sessionId,
-          update: {
-            sessionUpdate: "available_commands_update",
-            availableCommands,
-          },
-        })
+      const availableCommandsTimer = setTimeout(() => {
+        if (this.eventAbort.signal.aborted) return
+        void this.connection
+          .sessionUpdate({
+            sessionId,
+            update: {
+              sessionUpdate: "available_commands_update",
+              availableCommands,
+            },
+          })
+          .catch((error) => {
+            log.error("failed to send available commands update", { error, sessionId })
+          })
       }, 0)
+      ;(availableCommandsTimer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
 
       return {
         sessionId,

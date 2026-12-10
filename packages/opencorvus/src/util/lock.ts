@@ -109,32 +109,7 @@ export namespace Lock {
   }
 
   export async function read(key: string, onAcquire?: () => void): Promise<Disposable> {
-    const lock = get(key)
-
-    return new Promise((resolve, reject) => {
-      const acquire = () => {
-        lock.readers++
-        try {
-          onAcquire?.()
-        } catch (error) {
-          lock.readers--
-          process(key)
-          reject(error)
-          return
-        }
-        resolve({
-          [Symbol.dispose]: () => {
-            lock.readers--
-            process(key)
-          },
-        })
-      }
-      if (!lock.writer && lock.waitingWriters.length === 0) {
-        acquire()
-      } else {
-        lock.waitingReaders.push(acquire)
-      }
-    })
+    return reserveRead(key, onAcquire).acquired
   }
 
   export function reserveRead(key: string, onAcquire?: () => void): { acquired: Promise<Disposable>; cancel(): void } {
