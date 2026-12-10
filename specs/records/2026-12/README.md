@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [0.1.64：阅读、附件与交互事实及新版发布](2026-12-10-release-0.1.64.md)
+
 - [OpenCorvus 自述系统论文旗舰案例（GPT-6.2 Sol 双专家团：撰写 + 独立同行审稿 + Camera-Ready 修订）](2026-12-08-opencorvus-self-paper-case.md)
 - [0.1.63：阅读与导出增量、执行诊断及新版发布](2026-12-08-release-0.1.63.md)
 

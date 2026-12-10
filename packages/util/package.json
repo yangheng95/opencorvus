@@ -1,6 +1,6 @@
 {
   "name": "@opencorvus-ai/util",
-  "version": "0.1.63",
+  "version": "0.1.64",
   "type": "module",
   "license": "MIT",
   "exports": {

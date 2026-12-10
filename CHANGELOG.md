@@ -4,6 +4,90 @@
 
 ## 未发布
 
+## 0.1.64 - 2026-12-10
+
+### zh-CN
+
+#### 新增
+
+- 文件编辑器提供完整路径复制；未保存文件的离开与比较决策可直接保存草稿副本，并显示实际副本位置。
+- 文件预览支持 JSON 树阅读，在保留原始文件内容的同时展开结构。
+- 文件比较可下载当前选中的前后版本文本；带原名的附件链接可直接发起下载，作品下载提供已发起反馈。
+- 原生替换操作展示实际成功与失败结果，帮助核对保存、重命名及历史版本替换后的文件状态。
+- 表格正文增加使用原标题命名的独立阅读焦点；键盘可直接进入正文并使用浏览器原生滚动，再进入原列头排序控件。
+
+#### 调整
+
+- 深色工作台采用更克制的中性色、紧凑来源与表格排版，减少用户消息和面板的装饰；菜单栏保持常驻可见。
+- 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
+- 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
+- 官网补充长时研究与双专家团自写论文案例，提供19页论文 PDF、交互 HTML、导航及阅读入口；修正静态论文和媒体的缓存加载。
+
+#### 修复
+
+- 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
+- 定时触发历史区分不可变创建时间 createdAt 与实际首次执行 startedAt；尚未执行时 startedAt 为 null，重试保留首次尝试时间，多个目标保留各自运行时间。
+- 内建记忆读取、搜索和列表以及定时任务列表、历史和事件查询按只读观察分类；修改和破坏性操作继续使用各自实际权限。
+- 问题回复保留稳定选项值和自定义文本中的空白、换行；模型结果以 JSON 字符串表示自定义回答，明确转义的还原方法。
+- 紧凑来源保留原始空白身份，对话气泡显示规范排队输入数量；侧聊引用和原始操作记录保持实际来源。
+- 停止消息按界面语言提示并保留完整诊断；已打开的任务摘要与邮箱相对时间持续更新。
+- 从 PDF 返回时恢复规范查找意图，同时保持已保存页面位置。
+- 同名附件保留原始预览标签，避免把不同上传混为同一文件。
+- 创建和编辑 Mission 草稿时保留项目上下文，避免控件失去实际项目归属。
+- 表格列宽保留可读内容尺寸，原生与原件表共用正文阅读区域的命名和焦点边界。
+- 将选择器解析器 css-what 固定为8.1.0、protobufjs固定为7.6.6，修复本轮锁定依赖审计报告的五项安全告警；真实优化与协议往返检查进入现有 CI。
+
+#### 升级影响与已知限制
+
+- 数据库仍为版本15，既有自动迁移保留用户数据。升级后刷新旧页面；混合版本编辑未单独验收。
+- 使用定时触发历史 API 的外部客户端须接收新增 createdAt 和 nullable startedAt；未开始不再借用创建时间表示已执行，Run 自身时间语义保持。
+- 阅读状态继续使用按真实服务、资源与发布内容隔离的有界进程内记忆，不保证页面刷新或进程重启恢复；下载已发起提示不等于已证明浏览器落盘完成。
+- 调度中止仍是协作式，忽略信号的物理执行保留所有权直至结清；本版时间投影修正不代表新增执行调度或强制终止能力。
+- Office 保持既有新建与检查范围；1904日期系统可检查但不能预览，新建使用1900。既有 Linux 字体、蜡烛图和 ZIP 资源预算限制保持。
+- 界面证据限定已记录的桌面交互，不代表所有主题、读屏器、比例或原生窗口组合；macOS 安装包仍为临时签名，未经 Apple 公证。官网案例是有范围的研究记录，不是所有任务的性能保证。
+- 旧剪贴板异常、桌面健康探测超时及一次 macOS 原生 OfficeCLI 检查无输出的底层原因仍未定案；新的安全修复和后续验收通过不能代替这些根因调查。
+
+### en-US
+
+#### Added
+
+- Copy full paths from file editors. Unsaved-file departure and comparison decisions can save draft copies directly and show the actual saved location.
+- Read JSON file previews as expandable trees while retaining the original file content.
+- Download the selected before/after comparison text. Named attachment links initiate downloads directly, and artifact downloads report initiation.
+- Native replacement actions display their actual success or failure outcomes, helping reconcile files after saving, renaming and historical replacement.
+- Table bodies have a separate reading focus named with the original title. Enter the body to use native browser scrolling, then continue to the existing sortable column headers.
+
+#### Changed
+
+- Use a restrained neutral dark palette, compact source references and editorial tables, reducing decoration around user messages and panels. Keep the menubar continuously visible.
+- Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
+- Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
+- The website adds long-horizon research and dual-squad self-authored paper cases, with a 19-page PDF, interactive HTML and reading/navigation links. Correct static paper and media cache loading.
+
+#### Fixed
+
+- Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.
+- Separate immutable Fire creation time, createdAt, from its first actual execution, startedAt. Unstarted fires return null; retries retain the first attempt, and target runs retain their own timestamps.
+- Classify built-in memory reads, search and lists, plus scheduled-task lists, history and event queries, as observations. Mutations and destructive actions retain their concrete permission effects.
+- Retain stable question-option values and whitespace/newlines in custom answers. Model results represent custom answers as JSON strings and describe how to recover their escaped text.
+- Retain original whitespace identity in compact sources and show canonical queued-input counts in conversation bubbles. Side-chat quotations and original-operation records retain their actual provenance.
+- Localize stopped-message guidance while preserving full diagnostics. Keep open work summaries and mailbox relative ages current.
+- Restore canonical PDF find intent on return while retaining the saved page position.
+- Retain original preview labels for same-name attachments, preserving the identity of distinct uploads.
+- Retain project context in Mission creation and draft-edit controls.
+- Preserve readable table column widths. Native and original-file tables share named body reading regions and visible focus boundaries.
+- Pin css-what to 8.1.0 and protobufjs to 7.6.6, addressing the five security advisories reported against this locked graph. Real optimizer and protocol round-trip checks join the existing CI.
+
+#### Upgrade impact and known limitations
+
+- The database remains at version 15 with data-preserving automatic migrations. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- External Fire-history API clients must accept added createdAt and nullable startedAt. Unstarted fires no longer report creation as execution; individual Run timestamps keep their existing meaning.
+- Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh/restart restoration is not guaranteed. Download initiation feedback does not prove completion on the browser's filesystem.
+- Scheduler cancellation remains cooperative. Physical work ignoring cancellation retains ownership until settlement; corrected time projection adds neither a new scheduler nor forced termination.
+- Office retains its declared authoring/inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Existing Linux-font, candlestick and ZIP resource-budget limitations remain.
+- Interface evidence covers recorded desktop interactions, not every theme, screen reader, scale or native-window combination. macOS installers remain ad-hoc signed without Apple notarization. Website cases are scoped research records, not performance guarantees for every task.
+- The underlying causes of older clipboard anomalies, desktop health-probe timeouts and one macOS native OfficeCLI inspection producing no output remain undetermined. New security fixes and later passing checks do not replace those investigations.
+
 ## 0.1.63 - 2026-12-08
 
 ### zh-CN

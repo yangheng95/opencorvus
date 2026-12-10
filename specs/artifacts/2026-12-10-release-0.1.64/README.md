@@ -1,0 +1,8 @@
+# 0.1.64 发布证据
+
+[方案与 Recall](../../records/2026-12/2026-12-10-release-0.1.64.md)。
+
+- [本机准备](preparation-qualification.json)：实际命令、聚焦后端及非界面依赖/工作流合同、原失败与修复、类型/日志/历史/文档/拓扑。
+- [发布前完整库存](release-inventory-before.json)：39对象，包含草稿，无本版候选。
+
+尚未创建tag/draft。准确来源完整CI、正式原生与配对官网及公开可见人工核验继续完成。

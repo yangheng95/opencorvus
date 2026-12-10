@@ -1,0 +1,268 @@
+{
+  "version": "0.1.64",
+  "verifiedAt": "2026-12-10T09:08:54.174349+00:00",
+  "preparationBase": "e04694c7376ed7c802a22a4a4bea9132ce19bcc0",
+  "focusedChecks": {
+    "focused-backend": {
+      "pass": 53,
+      "fail": 0,
+      "skip": 0,
+      "assertions": 783
+    },
+    "ci-contracts-final": {
+      "pass": 48,
+      "fail": 0,
+      "skip": 1,
+      "assertions": 283
+    }
+  },
+  "notesAndGraph": {
+    "baseCommit": "e04694c7376ed7c802a22a4a4bea9132ce19bcc0",
+    "verifiedAt": "2026-12-10T09:05:01.578Z",
+    "version": "0.1.64",
+    "date": "2026-12-10",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        5,
+        4,
+        11,
+        7
+      ],
+      "en-US": [
+        5,
+        4,
+        11,
+        7
+      ]
+    },
+    "resolvedPackageCount": 2121,
+    "changedResolvedPackages": [
+      "css-what",
+      "protobufjs"
+    ],
+    "scope": "Full authored history preservation and structural audit of the declared dependency graph; actual installation, functionality and frozen-source CI are separate evidence."
+  },
+  "commands": [
+    {
+      "label": "frozen-install",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "install",
+        "--frozen-lockfile"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 2.781,
+      "log": "frozen-install.log"
+    },
+    {
+      "label": "focused-backend",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/automation-fire-times.test.ts",
+        "test/conversation-schedule-identity.test.ts",
+        "test/memory/project-memory-context-authority.test.ts",
+        "test/permission-memory-actions.test.ts",
+        "test/permission-resource-description.test.ts",
+        "test/permission-schedule-actions.test.ts",
+        "test/question-answer-format.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 197.501,
+      "log": "focused-backend.log"
+    },
+    {
+      "label": "security-contract-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./packages/web/test/dependency-security.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.716,
+      "log": "security-contract-final.log"
+    },
+    {
+      "label": "ci-contracts-final",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "--timeout=60000",
+        "./script/ci-scope.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/install-ubuntu-packages.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./packages/web/test/dependency-security.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 41.882,
+      "log": "ci-contracts-final.log"
+    },
+    {
+      "label": "backend-types",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 125.565,
+      "log": "backend-types.log"
+    },
+    {
+      "label": "overlay-types",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 52.48,
+      "log": "overlay-types.log"
+    },
+    {
+      "label": "notes-and-graph",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-preparation.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 4.63,
+      "log": "notes-and-graph.log"
+    },
+    {
+      "label": "dependency-audit",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "audit"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.071,
+      "log": "dependency-audit.log"
+    },
+    {
+      "label": "version-check",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.547,
+      "log": "version-check.log"
+    },
+    {
+      "label": "release-notes",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/check-release-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.167,
+      "log": "release-notes.log"
+    },
+    {
+      "label": "i18n",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "--cwd",
+        "packages/overlay",
+        "check:i18n"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.609,
+      "log": "i18n.log"
+    },
+    {
+      "label": "docs",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 13.645,
+      "log": "docs.log"
+    },
+    {
+      "label": "architecture",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:architecture-index"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.579,
+      "log": "architecture.log"
+    },
+    {
+      "label": "topology",
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "check:package-topology"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.159,
+      "log": "topology.log"
+    }
+  ],
+  "initialCheckerFailures": {
+    "security-contract": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./packages/web/test/dependency-security.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 16.595,
+      "log": "security-contract.log"
+    },
+    "ci-contracts": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "test",
+        "./script/ci-scope.test.ts",
+        "./script/github-actions-workflow-contract.test.ts",
+        "./script/install-ubuntu-packages.test.ts",
+        "./script/i18next-resource-contract.test.ts",
+        "./packages/web/test/dependency-security.test.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 30.886,
+      "log": "ci-contracts.log"
+    }
+  },
+  "repair": {
+    "originalCI": 48494739299,
+    "auditJob": 148974825120,
+    "advisories": 5,
+    "fixedVersions": {
+      "css-what": "8.1.0",
+      "protobufjs": "7.6.6"
+    },
+    "cause": "The locked transitive versions remained within newly updated advisory ranges. SVG parser and workbook protocol consumers use root overrides as the single policy surface.",
+    "verification": "Real consumer SVG optimization and escaped selector round trip, malformed selector error, typed protobuf encode/decode and malformed field boundary RangeError. Audit checks1767 packages and reports zero vulnerabilities. Positive complete workflow command contract updated."
+  },
+  "scope": "Focused production backend and non-UI dependency/configuration contracts. No UI automated tests or real model requests. Local types also see shared workspace; frozen-source full CI and publication remain required."
+}
