@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtemp, rm, symlink } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
 import { Capability } from "../src/platform/capability"
 import { Sandbox } from "../src/sandbox"
 
@@ -89,6 +92,94 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
     expect(args).toContain("--bind")
     expect(args).toContain("--tmpfs")
     expect(args.slice(-3)).toEqual(["/bin/bash", "-c", "echo hi"])
+  })
+
+  test("Bubblewrap masks regular sensitive files with --ro-bind /dev/null and directories with --tmpfs", () => {
+    const args = Sandbox.buildBubblewrapArgs(
+      {
+        mode: "workspace-write",
+        workspaceRoot: "/work/project",
+        cwd: "/work/project",
+        allowNetwork: false,
+      },
+      ["/bin/sh", "-c", "true"],
+      {
+        homeDir: "/home/dev",
+        existsSync: (p) =>
+          p.endsWith(".ssh") || p.endsWith(".aws") || p.endsWith(".npmrc") || p.endsWith(".netrc"),
+      },
+    )
+    const sshIdx = args.findIndex((arg, idx) => arg === "--tmpfs" && args[idx + 1]?.endsWith(".ssh"))
+    const awsIdx = args.findIndex((arg, idx) => arg === "--tmpfs" && args[idx + 1]?.endsWith(".aws"))
+    const npmrcIdx = args.findIndex(
+      (arg, idx) => arg === "--ro-bind" && args[idx + 1] === "/dev/null" && args[idx + 2]?.endsWith(".npmrc"),
+    )
+    const netrcIdx = args.findIndex(
+      (arg, idx) => arg === "--ro-bind" && args[idx + 1] === "/dev/null" && args[idx + 2]?.endsWith(".netrc"),
+    )
+    expect(sshIdx).toBeGreaterThan(-1)
+    expect(awsIdx).toBeGreaterThan(-1)
+    expect(npmrcIdx).toBeGreaterThan(-1)
+    expect(netrcIdx).toBeGreaterThan(-1)
+
+    // Custom non-directory sensitive paths honor injected isDirectory.
+    const customArgs = Sandbox.buildBubblewrapArgs(
+      {
+        mode: "read-only",
+        workspaceRoot: "/work/project",
+        deniedSensitiveSubpaths: ["/home/dev/.git-credentials", "/home/dev/.secrets-dir"],
+      },
+      ["/bin/sh", "-c", "true"],
+      {
+        existsSync: () => true,
+        isDirectory: (p) => p.endsWith(".secrets-dir"),
+      },
+    )
+    expect(customArgs).toContain("/dev/null")
+    expect(
+      customArgs.findIndex(
+        (arg, idx) => arg === "--ro-bind" && customArgs[idx + 1] === "/dev/null" && customArgs[idx + 2] === "/home/dev/.git-credentials",
+      ),
+    ).toBeGreaterThan(-1)
+    expect(
+      customArgs.findIndex((arg, idx) => arg === "--tmpfs" && customArgs[idx + 1] === "/home/dev/.secrets-dir"),
+    ).toBeGreaterThan(-1)
+  })
+
+  test("Seatbelt fails closed on CR/LF/NUL path control characters and canonicalizes symlinked workspace roots", async () => {
+    expect(() =>
+      Sandbox.buildSeatbeltProfile({
+        mode: "read-only",
+        workspaceRoot: "/repo/app",
+        deniedSensitiveSubpaths: ["/Users/alice/.ssh\")\n(allow file-write*)"],
+      }),
+    ).toThrow("CR, LF, or NUL control characters")
+
+    const baseDir = await mkdtemp(path.join(os.tmpdir(), "oc-sandbox-canon-"))
+    try {
+      const realWorkspace = path.join(baseDir, "real-workspace")
+      const linkWorkspace = path.join(baseDir, "link-workspace")
+      const { mkdir } = await import("node:fs/promises")
+      await mkdir(realWorkspace, { recursive: true })
+      await symlink(realWorkspace, linkWorkspace, process.platform === "win32" ? "junction" : "dir")
+      const canonical = Sandbox.resolveCanonicalPathSync(realWorkspace)
+
+      const seatbelt = Sandbox.buildSeatbeltProfile(
+        { mode: "workspace-write", workspaceRoot: linkWorkspace, allowNetwork: true },
+        { homeDir: path.join(baseDir, "home"), tmpDir: path.join(baseDir, "tmp") },
+      )
+      expect(seatbelt).toContain(canonical.replace(/\\/g, "\\\\"))
+
+      const bwrap = Sandbox.buildBubblewrapArgs(
+        { mode: "workspace-write", workspaceRoot: linkWorkspace, allowNetwork: true },
+        ["/bin/sh", "-c", "true"],
+        { homeDir: path.join(baseDir, "home"), existsSync: () => false },
+      )
+      const bindIdx = bwrap.findIndex((arg, idx) => arg === "--bind" && bwrap[idx + 1] === canonical && bwrap[idx + 2] === canonical)
+      expect(bindIdx).toBeGreaterThan(-1)
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
   })
 
   test("fails closed with SANDBOX_UNAVAILABLE when isolation is requested on a host without kernel sandbox", () => {

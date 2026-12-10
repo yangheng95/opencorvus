@@ -20,6 +20,7 @@ import {
   conversationToolFileChanges,
   CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES,
 } from "@opencorvus-ai/transport-protocol"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -189,6 +190,12 @@ for (const mode of ["add", "update", "move", "delete"] as const)
               expect(await fs.readFile(mode === "move" ? expected.movePath! : first, "utf8")).toBe(after)
             else expect(observed).toEqual([{ file: first, event: "unlink" }])
             expect(await fs.readFile(second, "utf8")).toBe(stop === "cancel" ? shared : external)
+            // Rollback checkpoints for already-mutated sections are always persisted even when a later section fails or aborts.
+            const checkpoints = await FileCheckpoints.list(session.id)
+            expect(checkpoints.length).toBe(1)
+            expect(checkpoints[0]?.files.map((entry) => entry.filePath)).toEqual(
+              mode === "move" ? [path.resolve(first), path.resolve(expected.movePath!)] : [path.resolve(first)],
+            )
             const failed = await Session.updatePart({
               ...running,
               state: {

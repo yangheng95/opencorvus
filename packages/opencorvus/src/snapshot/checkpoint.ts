@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs
 import path from "node:path"
 import { Global } from "@/global"
 
-export const MAX_CHECKPOINTS_PER_SESSION = 100
+const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
 
 const sessionWriteQueues = new Map<string, Promise<void>>()
@@ -27,7 +27,7 @@ async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>):
   }
 }
 
-export interface FileCheckpointEntry {
+interface FileCheckpointEntry {
   filePath: string
   existedBefore: boolean
   beforeHash?: string
@@ -111,7 +111,7 @@ async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileC
   }
 }
 
-export async function recordFileCheckpoint(input: {
+async function recordFileCheckpoint(input: {
   sessionID: string
   messageID: string
   tool: string
@@ -156,11 +156,11 @@ export async function recordFileCheckpoint(input: {
   })
 }
 
-export async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
+async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
   return readManifest(sessionID)
 }
 
-export async function checkpointsForMessages(
+async function checkpointsForMessages(
   sessionID: string,
   messageIDs: ReadonlySet<string>,
 ): Promise<FileCheckpointRecord[]> {
@@ -169,7 +169,7 @@ export async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-export async function revertCheckpoints(
+async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
 ): Promise<{ revertedFiles: string[] }> {
@@ -203,7 +203,7 @@ export async function revertCheckpoints(
   return { revertedFiles: revertedFiles.sort() }
 }
 
-export async function clearSessionCheckpoints(sessionID: string): Promise<void> {
+async function clearSessionCheckpoints(sessionID: string): Promise<void> {
   await withSessionWriteLock(sessionID, async () => {
     await rm(sessionCheckpointRoot(sessionID), { recursive: true, force: true }).catch(() => undefined)
   })

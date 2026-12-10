@@ -14,7 +14,7 @@ const MAX_TIMEOUT_MS = 120_000
 const MAX_CAPTURE_BYTES = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 
-export const ALL_DECLARATIVE_HOOK_EVENTS = [
+const ALL_DECLARATIVE_HOOK_EVENTS = [
   "SessionStart",
   "SessionEnd",
   "UserPromptSubmit",
@@ -28,10 +28,10 @@ export const ALL_DECLARATIVE_HOOK_EVENTS = [
   "Notification",
 ] as const
 
-export const DeclarativeHookEventSchema = z.enum(ALL_DECLARATIVE_HOOK_EVENTS)
-export type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
+const DeclarativeHookEventSchema = z.enum(ALL_DECLARATIVE_HOOK_EVENTS)
+type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
 
-export const DeclarativeHookEntrySchema = z
+const DeclarativeHookEntrySchema = z
   .object({
     name: z.string().min(1).max(120).optional(),
     matcher: z
@@ -76,17 +76,17 @@ export const DeclarativeHookEntrySchema = z
     }
   })
 
-export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
+type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
 
-export const DeclarativeHooksFileSchema = z
+const DeclarativeHooksFileSchema = z
   .object({
     hooks: z.partialRecord(DeclarativeHookEventSchema, z.array(DeclarativeHookEntrySchema)).default({}),
   })
   .strict()
 
-export type DeclarativeHooksConfig = z.infer<typeof DeclarativeHooksFileSchema>
+type DeclarativeHooksConfig = z.infer<typeof DeclarativeHooksFileSchema>
 
-export class DeclarativeHookBlockedError extends Error {
+class DeclarativeHookBlockedError extends Error {
   readonly code = "DECLARATIVE_HOOK_BLOCKED"
   constructor(
     public readonly event: DeclarativeHookEvent,
@@ -100,13 +100,14 @@ export class DeclarativeHookBlockedError extends Error {
 
 type CachedFile = {
   mtimeMs: number
+  size: number
   config: DeclarativeHooksConfig
 }
 
 const fileCache = new Map<string, CachedFile | null>()
 
 async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig | undefined> {
-  let info: { mtimeMs: number }
+  let info: { mtimeMs: number; size: number }
   try {
     info = await stat(filePath)
   } catch {
@@ -114,11 +115,11 @@ async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig |
     return undefined
   }
   const cached = fileCache.get(filePath)
-  if (cached && cached.mtimeMs === info.mtimeMs) return cached.config
+  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.config
   try {
     const raw = await readFile(filePath, "utf8")
     const parsed = DeclarativeHooksFileSchema.parse(JSON.parse(raw))
-    fileCache.set(filePath, { mtimeMs: info.mtimeMs, config: parsed })
+    fileCache.set(filePath, { mtimeMs: info.mtimeMs, size: info.size, config: parsed })
     return parsed
   } catch (error) {
     log.warn("failed to parse declarative hooks file", {
@@ -139,7 +140,7 @@ function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined): Dec
   return parsed.data
 }
 
-export function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
+function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
   if (!matcher || matcher === "*") return true
   if (!toolName) return false
   const trimmed = matcher.trim()
@@ -163,7 +164,7 @@ export function matchesTool(matcher: string | undefined, toolName: string | unde
   })
 }
 
-export async function loadHooksForDirectory(
+async function loadHooksForDirectory(
   projectDir?: string,
   event?: DeclarativeHookEvent,
   inlineHooks?: Record<string, unknown>,
@@ -195,14 +196,48 @@ export async function loadHooksForDirectory(
   return resolved
 }
 
-export type HookExecutionResult = {
+type HookExecutionResult = {
   exitCode: number | null
   timedOut: boolean
   stdout: string
   stderr: string
 }
 
-export async function executeHttpHook(input: {
+async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) {
+    return (await response.text()).slice(0, maxBytes).trim()
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let capturedBytes = 0
+  let text = ""
+  try {
+    while (capturedBytes < maxBytes) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      const remaining = maxBytes - capturedBytes
+      if (value.byteLength < remaining) {
+        capturedBytes += value.byteLength
+        text += decoder.decode(value, { stream: true })
+      } else {
+        capturedBytes += remaining
+        text += decoder.decode(value.subarray(0, remaining), { stream: true })
+        await reader.cancel().catch(() => undefined)
+        break
+      }
+    }
+    text += decoder.decode()
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+  return text.trim()
+}
+
+async function executeHttpHook(input: {
   entry: DeclarativeHookEntry
   event: DeclarativeHookEvent
   payload: Record<string, unknown>
@@ -212,6 +247,7 @@ export async function executeHttpHook(input: {
   const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  timer.unref?.()
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -223,7 +259,7 @@ export async function executeHttpHook(input: {
       body: JSON.stringify(redacted),
       signal: controller.signal,
     })
-    const text = (await response.text()).slice(0, MAX_CAPTURE_BYTES).trim()
+    const text = await readBoundedResponseText(response, MAX_CAPTURE_BYTES)
     if (response.status === 403 || response.status === 422) {
       return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}` }
     }
@@ -244,7 +280,7 @@ export async function executeHttpHook(input: {
   }
 }
 
-export async function executeHookCommand(input: {
+async function executeHookCommand(input: {
   entry: DeclarativeHookEntry
   event: DeclarativeHookEvent
   payload: Record<string, unknown>
@@ -315,6 +351,7 @@ export async function executeHookCommand(input: {
     timedOut = true
     void child.terminate().catch(() => undefined)
   }, timeoutMs)
+  timer.unref?.()
 
   try {
     const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
@@ -356,11 +393,23 @@ export async function executeHookCommand(input: {
   }
 }
 
-export interface ParsedJsonHookDecision {
+interface ParsedJsonHookDecision {
   decision?: string
   reason?: string
   feedback?: string
   updatedInput?: Record<string, unknown>
+}
+
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
+function sanitizeUpdatedInput(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const safe: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (UNSAFE_OBJECT_KEYS.has(key)) continue
+    safe[key] = value
+  }
+  return safe
 }
 
 function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefined {
@@ -369,10 +418,7 @@ function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefin
     const parsed = JSON.parse(stdout)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
     const record = parsed as Record<string, unknown>
-    const updatedInput =
-      record.updatedInput && typeof record.updatedInput === "object" && !Array.isArray(record.updatedInput)
-        ? (record.updatedInput as Record<string, unknown>)
-        : undefined
+    const updatedInput = sanitizeUpdatedInput(record.updatedInput)
     return {
       decision: typeof record.decision === "string" ? record.decision : undefined,
       reason: typeof record.reason === "string" ? record.reason : undefined,
@@ -406,12 +452,12 @@ const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
   "PermissionRequest",
 ])
 
-export interface HookDispatchResult {
+interface HookDispatchResult {
   feedback: string[]
   updatedInput?: Record<string, unknown>
 }
 
-export async function dispatchPluginLifecycle(input: {
+async function dispatchPluginLifecycle(input: {
   name: string
   projectDir?: string
   inlineHooks?: Record<string, unknown>

@@ -166,7 +166,7 @@ type RepoEvent = (typeof REPO_EVENTS)[number]
 // - git@github.com:owner/repo
 // - ssh://git@github.com/owner/repo.git
 // - ssh://git@github.com/owner/repo
-export function parseGitHubRemote(url: string): { owner: string; repo: string } | null {
+function parseGitHubRemote(url: string): { owner: string; repo: string } | null {
   const match = url.match(/^(?:(?:https?|ssh):\/\/)?(?:git@)?github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/)
   if (!match) return null
   return { owner: match[1], repo: match[2] }
@@ -177,7 +177,7 @@ export function parseGitHubRemote(url: string): { owner: string; repo: string } 
  * Returns null for non-text responses (signals summary needed).
  * Throws only for truly empty responses.
  */
-export function extractResponseText(parts: Message.Part[]): string | null {
+function extractResponseText(parts: Message.Part[]): string | null {
   const textPart = parts.findLast((p) => p.type === "text")
   if (textPart) return textPart.text
 
@@ -191,7 +191,7 @@ export function extractResponseText(parts: Message.Part[]): string | null {
  * Formats a PROMPT_TOO_LARGE error message with details about files in the prompt.
  * Content is base64 encoded, so we calculate original size by multiplying by 0.75.
  */
-export function formatPromptTooLargeError(files: { filename: string; content: string }[]): string {
+function formatPromptTooLargeError(files: { filename: string; content: string }[]): string {
   const fileDetails =
     files.length > 0
       ? `\n\nFiles in prompt:\n${files.map((f) => `  - ${f.filename} (${((f.content.length * 0.75) / 1024).toFixed(0)} KB)`).join("\n")}`
@@ -199,7 +199,7 @@ export function formatPromptTooLargeError(files: { filename: string; content: st
   return `PROMPT_TOO_LARGE: The prompt exceeds the model's context limit.${fileDetails}`
 }
 
-export async function summarizeGitHubActionResponse(response: string, chat: (message: string) => Promise<string>) {
+async function summarizeGitHubActionResponse(response: string, chat: (message: string) => Promise<string>) {
   return await chat(`Summarize the following in less than 40 characters:\n\n${response}`)
 }
 
@@ -210,7 +210,7 @@ export const GithubCommand = cmd({
   async handler() {},
 })
 
-export const GithubInstallCommand = cmd({
+const GithubInstallCommand = cmd({
   command: "install",
   describe: "install the GitHub agent",
   async handler() {
@@ -417,7 +417,7 @@ jobs:
   },
 })
 
-export const GithubRunCommand = cmd({
+const GithubRunCommand = cmd({
   command: "run",
   describe: "run the GitHub agent",
   builder: (yargs) =>

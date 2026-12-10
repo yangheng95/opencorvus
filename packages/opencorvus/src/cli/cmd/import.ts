@@ -6,14 +6,14 @@ import { bootstrap } from "../bootstrap"
 import { EOL } from "os"
 import { Filesystem } from "../../util/filesystem"
 
-export class ImportFileMissingError extends Error {
+class ImportFileMissingError extends Error {
   constructor(file: string) {
     super(`Import file not found: ${file}`)
     this.name = "ImportFileMissingError"
   }
 }
 
-export class ImportFileInvalidJsonError extends Error {
+class ImportFileInvalidJsonError extends Error {
   constructor(file: string, options?: ErrorOptions) {
     super(`Import file is not valid JSON: ${file}`, options)
     this.name = "ImportFileInvalidJsonError"
@@ -34,7 +34,7 @@ function isEnoent(error: unknown): error is { code: "ENOENT" } {
   )
 }
 
-export async function readSessionImportFile(file: string): Promise<SessionImportData> {
+async function readSessionImportFile(file: string): Promise<SessionImportData> {
   let text: string
   try {
     text = await Filesystem.readText(file)
@@ -49,7 +49,7 @@ export async function readSessionImportFile(file: string): Promise<SessionImport
   }
 }
 
-export async function importSessionData(exportData: SessionImportData) {
+async function importSessionData(exportData: SessionImportData) {
   const snapshot = Session.importSnapshot.schema.parse(exportData)
   await Session.importSnapshot(snapshot)
 }

@@ -4,7 +4,7 @@ import { bindStageToolMaterializer } from "@/agent/stage-tool-materializer"
 import { Worktree } from "@/worktree"
 import { MergeBackToolOutputSchema } from "./merge-back-tool-contract"
 
-export function createMergeBackSingleFlight<T extends { status: string }>(execute: () => Promise<T>): () => Promise<T> {
+function createMergeBackSingleFlight<T extends { status: string }>(execute: () => Promise<T>): () => Promise<T> {
   let inFlight: Promise<T> | undefined
   let merged: T | undefined
   return async () => {

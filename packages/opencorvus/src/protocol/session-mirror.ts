@@ -20,19 +20,19 @@ import { Instance } from "@/project/instance"
 import { currentProjectDirectory } from "@/project/instance-context"
 import { isDeepStrictEqual } from "node:util"
 
-export type SessionBusEvent = {
+type SessionBusEvent = {
   occurrenceID?: string
   type: string
   properties: Record<string, unknown>
 }
 
-export type SessionMirrorEvent = {
+type SessionMirrorEvent = {
   type: string
   summary?: string
   payload?: Record<string, unknown>
 }
 
-export function permissionRequestOrderKey(request: Pick<PermissionAuthority.Request, "id" | "timeCreated">): string {
+function permissionRequestOrderKey(request: Pick<PermissionAuthority.Request, "id" | "timeCreated">): string {
   return timelineOrderKey({ domain: "interaction", time: request.timeCreated, id: request.id })
 }
 
@@ -49,7 +49,7 @@ export function standalonePendingPermission(request: PermissionAuthority.Request
   return { ...request, orderKey: permissionRequestOrderKey(request) }
 }
 
-export function standalonePendingQuestion(request: Question.Request, projectID: string) {
+function standalonePendingQuestion(request: Question.Request, projectID: string) {
   if (!isStandaloneInteractionSession(request.sessionID, projectID)) return
   return { ...request, orderKey: questionRequestOrderKey(request) }
 }
@@ -68,7 +68,7 @@ export function pendingPermissionSessionEvent(request: PermissionAuthority.Reque
   return mapped
 }
 
-export function sessionBusEventSessionID(event: SessionBusEvent): string | undefined {
+function sessionBusEventSessionID(event: SessionBusEvent): string | undefined {
   const props = event.properties
   if (typeof props.sessionID === "string" && props.sessionID.length > 0) return props.sessionID
   const info = props.info
@@ -261,7 +261,7 @@ export function enrichStandaloneSessionTranscript(messages: Message.WithParts[])
   })
 }
 
-export function mapSessionBusEvent(
+function mapSessionBusEvent(
   event: SessionBusEvent,
   input: { sessionID: string; questionRequest?: Question.Request },
 ): SessionMirrorEvent | undefined {

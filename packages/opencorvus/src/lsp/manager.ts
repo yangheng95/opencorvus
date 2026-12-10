@@ -7,7 +7,7 @@ import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPo
 
 const log = Log.create({ service: "lsp-manager" })
 
-export interface LspServerSpec {
+interface LspServerSpec {
   id: string
   command: readonly string[]
   extensions: readonly string[]
@@ -16,7 +16,7 @@ export interface LspServerSpec {
   initializationOptions?: Record<string, unknown>
 }
 
-export interface LspConfigInput {
+interface LspConfigInput {
   enabled?: boolean
   diagnostics_timeout_ms?: number
   idle_timeout_ms?: number
@@ -32,7 +32,7 @@ export interface LspConfigInput {
   >
 }
 
-export const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
+const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
   {
     id: "typescript",
     command: ["typescript-language-server", "--stdio"],
@@ -96,7 +96,7 @@ function resolveExecutable(command: readonly string[], whichFn: (bin: string) =>
   return whichFn(bin) ?? undefined
 }
 
-export function resolveServerCatalog(config?: LspConfigInput | false): LspServerSpec[] {
+function resolveServerCatalog(config?: LspConfigInput | false): LspServerSpec[] {
   if (config === false || config?.enabled === false) return []
   const byID = new Map<string, LspServerSpec>()
   for (const spec of BUILTIN_LSP_SERVERS) {
@@ -115,7 +115,7 @@ export function resolveServerCatalog(config?: LspConfigInput | false): LspServer
   return [...byID.values()].filter((spec) => spec.disabled !== true)
 }
 
-export function findServerForFile(
+function findServerForFile(
   filePath: string,
   config?: LspConfigInput | false,
   whichFn: (bin: string) => string | null = which,
@@ -155,7 +155,7 @@ function ensureIdleSweep(idleTimeoutMs: number) {
   sweepTimer.unref?.()
 }
 
-export async function getOrStartClient(input: {
+async function getOrStartClient(input: {
   workspaceRoot: string
   filePath: string
   config?: LspConfigInput | false
@@ -201,7 +201,7 @@ export async function getOrStartClient(input: {
   }
 }
 
-export function formatDiagnosticsFeedback(
+function formatDiagnosticsFeedback(
   filePath: string,
   diagnostics: readonly LspDiagnostic[],
   workspaceRoot?: string,
@@ -225,7 +225,7 @@ export function formatDiagnosticsFeedback(
  * Error-level diagnostics if reported within the bounded budget. Always fails
  * soft (returns "") when no server is configured or installed.
  */
-export async function postEditDiagnostics(input: {
+async function postEditDiagnostics(input: {
   workspaceRoot: string
   filePath: string
   content: string
@@ -268,7 +268,7 @@ export async function postEditDiagnostics(input: {
   }
 }
 
-export async function queryCodeIntelligence(input: {
+async function queryCodeIntelligence(input: {
   workspaceRoot: string
   action: "definition" | "references" | "hover" | "document_symbols" | "workspace_symbols" | "diagnostics"
   filePath?: string
@@ -349,7 +349,7 @@ export async function queryCodeIntelligence(input: {
   }
 }
 
-export async function disposeWorkspace(workspaceRoot: string): Promise<void> {
+async function disposeWorkspace(workspaceRoot: string): Promise<void> {
   const prefix = `${path.resolve(workspaceRoot)}\0`
   const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(prefix))
   for (const [key, client] of matching) {
@@ -358,7 +358,7 @@ export async function disposeWorkspace(workspaceRoot: string): Promise<void> {
   }
 }
 
-export async function disposeAll(): Promise<void> {
+async function disposeAll(): Promise<void> {
   if (sweepTimer) {
     clearInterval(sweepTimer)
     sweepTimer = undefined

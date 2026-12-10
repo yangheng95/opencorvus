@@ -10,26 +10,16 @@ import {
   normalizeHostname,
   startSandboxNetworkProxy,
   type SandboxNetworkProxy,
-  type SandboxNetworkProxyOptions,
-  type SandboxNetworkProxyStats,
 } from "./network-proxy"
 
-export {
-  isDomainAllowed,
-  isPrivateOrLoopbackHost,
-  normalizeHostname,
-  startSandboxNetworkProxy,
-  type SandboxNetworkProxy,
-  type SandboxNetworkProxyOptions,
-  type SandboxNetworkProxyStats,
-}
+export { type SandboxNetworkProxy }
 
-export const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
+const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
 export type SandboxMode = z.infer<typeof SandboxModeSchema>
 
-export const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", ".env"] as const
+const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", ".env"] as const
 
-export const SandboxPolicySchema = z
+const SandboxPolicySchema = z
   .object({
     mode: SandboxModeSchema,
     workspaceRoot: z.string().min(1),
@@ -42,9 +32,9 @@ export const SandboxPolicySchema = z
   })
   .strict()
 
-export type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
+type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
 
-export interface SandboxConfigInput {
+interface SandboxConfigInput {
   mode?: SandboxMode
   allow_network?: boolean
   allowed_domains?: string[]
@@ -53,9 +43,9 @@ export interface SandboxConfigInput {
   denied_sensitive_subpaths?: string[]
 }
 
-export type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
+type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
 
-export type SandboxBackendInfo = Readonly<{
+type SandboxBackendInfo = Readonly<{
   platform: NodeJS.Platform
   backend: SandboxBackendKind
   executable?: string
@@ -66,7 +56,7 @@ export type SandboxBackendInfo = Readonly<{
   hint?: string
 }>
 
-export class SandboxUnavailableError extends Error {
+class SandboxUnavailableError extends Error {
   readonly code = "SANDBOX_UNAVAILABLE" as const
   constructor(
     public readonly mode: SandboxMode,
@@ -81,7 +71,7 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
-export class SandboxWriteDeniedError extends Error {
+class SandboxWriteDeniedError extends Error {
   readonly code = "SANDBOX_WRITE_DENIED" as const
   constructor(
     public readonly mode: SandboxMode,
@@ -117,12 +107,12 @@ export function resolveCanonicalPathSync(targetPath: string): string {
   }
 }
 
-export function isProtectedDotenvPath(targetPath: string): boolean {
+function isProtectedDotenvPath(targetPath: string): boolean {
   const base = path.basename(targetPath).toLowerCase()
   return base === ".env" || (base.startsWith(".env.") && base !== ".env.example" && base !== ".env.sample" && base !== ".env.template")
 }
 
-export function resolvedProtectedWorkspacePaths(
+function resolvedProtectedWorkspacePaths(
   workspaceRoot: string,
   configured?: readonly string[],
 ): string[] {
@@ -138,7 +128,7 @@ export function resolvedProtectedWorkspacePaths(
   return [...unique]
 }
 
-export function assertFileWriteAllowed(
+function assertFileWriteAllowed(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   targetPath: string,
   options?: { homeDir?: string; tmpDir?: string },
@@ -199,12 +189,16 @@ export function assertFileWriteAllowed(
 }
 
 const DEFAULT_SENSITIVE_HOME_SUBDIRS = [".ssh", ".aws", ".gnupg", ".kube", ".npmrc", ".netrc"]
+const DEFAULT_SENSITIVE_HOME_FILES = new Set([".npmrc", ".netrc"])
 
 function escapeSeatbeltString(value: string): string {
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error("Seatbelt sandbox path cannot contain CR, LF, or NUL control characters")
+  }
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
 }
 
-export function defaultSensitivePaths(homeDir = os.homedir()): string[] {
+function defaultSensitivePaths(homeDir = os.homedir()): string[] {
   if (!homeDir) return []
   return DEFAULT_SENSITIVE_HOME_SUBDIRS.map((sub) => path.join(homeDir, sub))
 }
@@ -221,7 +215,7 @@ function detectLinuxLandlock(readFileSyncFn: (p: string, encoding: BufferEncodin
   }
 }
 
-export function detectBackend(options?: {
+function detectBackend(options?: {
   platform?: NodeJS.Platform
   existsSync?: (p: string) => boolean
   whichFn?: (bin: string) => string | null
@@ -304,13 +298,13 @@ export function detectBackend(options?: {
   }
 }
 
-export function buildSeatbeltProfile(
+function buildSeatbeltProfile(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   options?: { homeDir?: string; tmpDir?: string },
 ): string {
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  const workspace = path.resolve(policy.workspaceRoot)
-  const tmpDir = path.resolve(options?.tmpDir ?? os.tmpdir())
+  const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
+  const tmpDir = resolveCanonicalPathSync(options?.tmpDir ?? os.tmpdir())
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
 
   const lines: string[] = [
@@ -324,7 +318,9 @@ export function buildSeatbeltProfile(
     const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
       .map((entry) => entry.trim())
       .filter(Boolean)
-      .map((entry) => (path.isAbsolute(entry) ? path.resolve(entry) : path.resolve(workspace, entry)))
+      .map((entry) =>
+        path.isAbsolute(entry) ? resolveCanonicalPathSync(entry) : resolveCanonicalPathSync(path.join(workspace, entry)),
+      )
     const uniqueProtected = [...new Set(protectedEntries)]
     if (uniqueProtected.length > 0) {
       const exclusions = uniqueProtected.map((p) => `(require-not (subpath "${escapeSeatbeltString(p)}"))`).join(" ")
@@ -335,14 +331,26 @@ export function buildSeatbeltProfile(
     } else {
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(workspace)}"))`)
     }
-    const extraWritable = [tmpDir, "/private/tmp", ...policy.extraWritablePaths.map((p) => path.resolve(p))]
+    const extraWritable = [tmpDir, "/private/tmp", ...policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p))]
     for (const target of new Set(extraWritable)) {
       if (target === workspace) continue
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(target)}"))`)
     }
   }
 
+  const deniedSensitiveTargets = new Set<string>()
   for (const blocked of sensitive) {
+    deniedSensitiveTargets.add(blocked)
+    try {
+      const canonicalBlocked = fs.realpathSync.native(blocked)
+      if (canonicalBlocked && canonicalBlocked !== blocked) {
+        deniedSensitiveTargets.add(canonicalBlocked)
+      }
+    } catch {
+      // Synthetic or non-existent path; preserve the configured path verbatim.
+    }
+  }
+  for (const blocked of deniedSensitiveTargets) {
     lines.push(`(deny file-read* (subpath "${escapeSeatbeltString(blocked)}"))`)
     lines.push(`(deny file-write* (subpath "${escapeSeatbeltString(blocked)}"))`)
   }
@@ -355,15 +363,24 @@ export function buildSeatbeltProfile(
   return lines.join("\n")
 }
 
-export function buildBubblewrapArgs(
+function buildBubblewrapArgs(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   command: readonly string[],
-  options?: { homeDir?: string; existsSync?: (p: string) => boolean },
+  options?: { homeDir?: string; existsSync?: (p: string) => boolean; isDirectory?: (p: string) => boolean },
 ): string[] {
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  const workspace = path.resolve(policy.workspaceRoot)
-  const cwd = path.resolve(policy.cwd ?? workspace)
+  const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
+  const cwd = resolveCanonicalPathSync(policy.cwd ?? workspace)
   const exists = options?.existsSync ?? fs.existsSync
+  const isDir =
+    options?.isDirectory ??
+    ((p: string) => {
+      try {
+        return fs.statSync(p).isDirectory()
+      } catch {
+        return !DEFAULT_SENSITIVE_HOME_FILES.has(path.basename(p).toLowerCase())
+      }
+    })
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
 
   const args: string[] = [
@@ -386,13 +403,15 @@ export function buildBubblewrapArgs(
   if (policy.mode === "workspace-write") {
     args.push("--bind", workspace, workspace)
     for (const extra of policy.extraWritablePaths) {
-      const resolved = path.resolve(extra)
+      const resolved = resolveCanonicalPathSync(extra)
       args.push("--bind", resolved, resolved)
     }
     const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
       .map((entry) => entry.trim())
       .filter(Boolean)
-      .map((entry) => (path.isAbsolute(entry) ? path.resolve(entry) : path.resolve(workspace, entry)))
+      .map((entry) =>
+        path.isAbsolute(entry) ? resolveCanonicalPathSync(entry) : resolveCanonicalPathSync(path.join(workspace, entry)),
+      )
     for (const protectedTarget of new Set(protectedEntries)) {
       if (exists(protectedTarget)) {
         args.push("--ro-bind", protectedTarget, protectedTarget)
@@ -401,8 +420,11 @@ export function buildBubblewrapArgs(
   }
 
   for (const blocked of sensitive) {
-    if (exists(blocked)) {
+    if (!exists(blocked)) continue
+    if (isDir(blocked)) {
       args.push("--tmpfs", blocked)
+    } else {
+      args.push("--ro-bind", "/dev/null", blocked)
     }
   }
 
@@ -410,7 +432,7 @@ export function buildBubblewrapArgs(
   return args
 }
 
-export function resolvePolicy(
+function resolvePolicy(
   workspaceRoot: string,
   options?: {
     config?: SandboxConfigInput
@@ -457,7 +479,7 @@ export function resolvePolicy(
   })
 }
 
-export function resolveEnvPolicy(
+function resolveEnvPolicy(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
   cwd?: string,
@@ -465,14 +487,14 @@ export function resolveEnvPolicy(
   return resolvePolicy(workspaceRoot, { env, cwd })
 }
 
-export type WrappedShellCommand = Readonly<{
+type WrappedShellCommand = Readonly<{
   executable: string
   args: readonly string[]
   sandboxed: boolean
   backend: SandboxBackendKind
 }>
 
-export function wrapShellCommand(input: {
+function wrapShellCommand(input: {
   shell: string
   command: string
   policy: SandboxPolicy
@@ -481,6 +503,7 @@ export function wrapShellCommand(input: {
   homeDir?: string
   tmpDir?: string
   existsSync?: (p: string) => boolean
+  isDirectory?: (p: string) => boolean
 }): WrappedShellCommand {
   const policy = SandboxPolicySchema.parse(input.policy)
   if (policy.mode === "full-access") {
@@ -515,6 +538,7 @@ export function wrapShellCommand(input: {
     const bwrapArgs = buildBubblewrapArgs(policy, [input.shell, "-c", input.command], {
       homeDir: input.homeDir,
       existsSync: input.existsSync,
+      isDirectory: input.isDirectory,
     })
     return {
       executable: backend.executable,
@@ -527,11 +551,11 @@ export function wrapShellCommand(input: {
   throw new SandboxUnavailableError(policy.mode, backend)
 }
 
-export function posixQuote(arg: string): string {
+function posixQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`
 }
 
-export function toPosixShellCommand(wrapped: WrappedShellCommand): string {
+function toPosixShellCommand(wrapped: WrappedShellCommand): string {
   return `exec ${[wrapped.executable, ...wrapped.args].map(posixQuote).join(" ")}`
 }
 

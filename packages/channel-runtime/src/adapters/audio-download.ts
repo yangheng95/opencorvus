@@ -44,12 +44,19 @@ export async function downloadAudioBuffer(options: AudioDownloadOptions): Promis
     signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
   })
   if (!response.ok) {
+    await response.body?.cancel?.().catch(() => undefined)
     throw new Error(`Failed to download audio: ${response.status}`)
   }
 
-  const contentLength = parseContentLength(response.headers.get("content-length"))
-  if (contentLength !== undefined) {
-    assertSTTAudioSize(contentLength, maxFileSizeBytes)
+  let contentLength: number | undefined
+  try {
+    contentLength = parseContentLength(response.headers.get("content-length"))
+    if (contentLength !== undefined) {
+      assertSTTAudioSize(contentLength, maxFileSizeBytes)
+    }
+  } catch (err) {
+    await response.body?.cancel?.().catch(() => undefined)
+    throw err
   }
 
   if (!response.body) {
@@ -70,9 +77,7 @@ export async function downloadAudioBuffer(options: AudioDownloadOptions): Promis
       chunks.push(Buffer.from(value))
     }
   } catch (err) {
-    if (total > maxFileSizeBytes) {
-      await reader.cancel().catch(() => undefined)
-    }
+    await reader.cancel().catch(() => undefined)
     throw err
   } finally {
     reader.releaseLock()

@@ -163,102 +163,107 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const lspTargets: Array<{ filePath: string; content: string }> = []
 
     // Publish only sections whose mutation, formatting and readback completed.
-    for (const change of fileChanges) {
-      const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
-      const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
-      await FileTime.withLocks([change.filePath, ...(change.movePath ? [change.movePath] : [])], async () => {
-        ctx.abort.throwIfAborted()
-        if (change.oldBytes) {
-          await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)
-        }
-        ctx.abort.throwIfAborted()
-        switch (change.type) {
-          case "add":
-            // Create parent directories (recursive: true is safe on existing/root dirs)
-            await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-            await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
-            updates.push({ file: change.filePath, event: "add" })
-            break
-
-          case "update":
-            await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
-            updates.push({ file: change.filePath, event: "change" })
-            break
-
-          case "move":
-            if (change.movePath) {
+    // Always record rollback checkpoints for already-mutated files even if a later section fails or aborts.
+    try {
+      for (const change of fileChanges) {
+        const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
+        const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
+        await FileTime.withLocks([change.filePath, ...(change.movePath ? [change.movePath] : [])], async () => {
+          ctx.abort.throwIfAborted()
+          if (change.oldBytes) {
+            await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)
+          }
+          ctx.abort.throwIfAborted()
+          switch (change.type) {
+            case "add":
               // Create parent directories (recursive: true is safe on existing/root dirs)
-              await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
-              await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
-              await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes!, taskFileHost)
+              await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+              await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+              updates.push({ file: change.filePath, event: "add" })
+              break
+
+            case "update":
+              await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
+              updates.push({ file: change.filePath, event: "change" })
+              break
+
+            case "move":
+              if (change.movePath) {
+                // Create parent directories (recursive: true is safe on existing/root dirs)
+                await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
+                await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+                await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes!, taskFileHost)
+                await taskFileHost.rm(change.filePath)
+                updates.push({ file: change.filePath, event: "unlink" })
+                updates.push({ file: change.movePath, event: "add" })
+              }
+              break
+
+            case "delete":
               await taskFileHost.rm(change.filePath)
               updates.push({ file: change.filePath, event: "unlink" })
-              updates.push({ file: change.movePath, event: "add" })
+              break
+          }
+
+          if (edited) {
+            await Format.file(edited, processAuthority)
+            const afterBytes = await taskFileHost.readFile(edited)
+            const committed = afterBytes.toString("utf-8")
+            formatting.push(formattingFeedback(edited, change.newContent, committed))
+            change.newContent = committed
+            FileTime.read(ctx.sessionID, edited, afterBytes)
+            if (change.type === "move" && change.movePath) {
+              checkpointEntries.push({
+                filePath: change.filePath,
+                existedBefore: true,
+                beforeBytes: change.oldBytes,
+              })
+              checkpointEntries.push({
+                filePath: change.movePath,
+                existedBefore: false,
+                afterBytes,
+              })
+            } else {
+              checkpointEntries.push({
+                filePath: edited,
+                existedBefore: change.type !== "add",
+                ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
+                afterBytes,
+              })
             }
-            break
-
-          case "delete":
-            await taskFileHost.rm(change.filePath)
-            updates.push({ file: change.filePath, event: "unlink" })
-            break
-        }
-
-        if (edited) {
-          await Format.file(edited, processAuthority)
-          const afterBytes = await taskFileHost.readFile(edited)
-          const committed = afterBytes.toString("utf-8")
-          formatting.push(formattingFeedback(edited, change.newContent, committed))
-          change.newContent = committed
-          FileTime.read(ctx.sessionID, edited, afterBytes)
-          if (change.type === "move" && change.movePath) {
+            lspTargets.push({ filePath: edited, content: committed })
+          } else if (change.type === "delete") {
             checkpointEntries.push({
               filePath: change.filePath,
               existedBefore: true,
               beforeBytes: change.oldBytes,
             })
-            checkpointEntries.push({
-              filePath: change.movePath,
-              existedBefore: false,
-              afterBytes,
-            })
-          } else {
-            checkpointEntries.push({
-              filePath: edited,
-              existedBefore: change.type !== "add",
-              ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
-              afterBytes,
-            })
           }
-          lspTargets.push({ filePath: edited, content: committed })
-        } else if (change.type === "delete") {
-          checkpointEntries.push({
-            filePath: change.filePath,
-            existedBefore: true,
-            beforeBytes: change.oldBytes,
+        })
+
+        const files = [...metadata.files, comparison(change)]
+        metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
+        ctx.metadata({ metadata })
+        if (edited) {
+          await Bus.publish(File.Event.Edited, {
+            file: edited,
+            processAuthority,
           })
         }
-      })
-
-      const files = [...metadata.files, comparison(change)]
-      metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
-      ctx.metadata({ metadata })
-      if (edited) {
-        await Bus.publish(File.Event.Edited, {
-          file: edited,
-          processAuthority,
-        })
+        for (const update of updates) {
+          await Bus.publish(FileWatcher.Event.Updated, update)
+        }
       }
-      for (const update of updates) {
-        await Bus.publish(FileWatcher.Event.Updated, update)
+    } finally {
+      if (checkpointEntries.length > 0) {
+        await FileCheckpoints.record({
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          tool: "apply_patch",
+          files: checkpointEntries,
+        }).catch(() => undefined)
       }
     }
-
-    await FileCheckpoints.record({
-      sessionID: ctx.sessionID,
-      messageID: ctx.messageID,
-      tool: "apply_patch",
-      files: checkpointEntries,
-    }).catch(() => undefined)
 
     const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
       .catch(() => EffectiveConfig.effective())

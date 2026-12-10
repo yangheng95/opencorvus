@@ -5,7 +5,7 @@ import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoin
 import { Session } from "./index"
 import type { Message } from "./message"
 
-export const SessionRewindResultSchema = z.object({
+const SessionRewindResultSchema = z.object({
   sessionID: z.string(),
   targetMessageID: z.string(),
   messagesAfterTarget: z.number().int().nonnegative(),
@@ -16,7 +16,7 @@ export const SessionRewindResultSchema = z.object({
   forkedSession: Session.Info.optional(),
 })
 
-export interface SessionRewindPlan {
+interface SessionRewindPlan {
   sessionID: string
   targetMessageID: string
   messagesAfterTarget: number
@@ -27,7 +27,7 @@ export interface SessionRewindPlan {
   checkpoints: FileCheckpointRecord[]
 }
 
-export function planRewindFromMessages(
+function planRewindFromMessages(
   sessionID: string,
   messages: readonly Message.WithParts[],
   targetMessageID: string,
@@ -72,7 +72,7 @@ export function planRewindFromMessages(
   }
 }
 
-export async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
+async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
   const [messages, checkpoints] = await Promise.all([
     Session.messages({ sessionID }),
     FileCheckpoints.list(sessionID),
@@ -112,7 +112,7 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
   return applied
 }
 
-export async function rewindFiles(
+async function rewindFiles(
   sessionID: string,
   targetMessageID: string,
 ): Promise<SessionRewindPlan & { applied: boolean }> {
@@ -121,7 +121,7 @@ export async function rewindFiles(
   return { ...plan, applied }
 }
 
-export async function rewindAndFork(input: {
+async function rewindAndFork(input: {
   sessionID: string
   targetMessageID: string
   applyFiles?: boolean

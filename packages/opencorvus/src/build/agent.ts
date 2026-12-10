@@ -85,7 +85,7 @@ import { Tool } from "@/tool/tool"
 import { Plugin } from "@/plugin"
 import { InstructionPrompt } from "@/session/instruction"
 import { renderBuildPromptOverlays } from "./prompt-context"
-import { createMergeBackSingleFlight, materializeBuildMergeBackTool } from "./merge-back-tool"
+import { materializeBuildMergeBackTool } from "./merge-back-tool"
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import {
   buildTerminalFactObservationID,
@@ -100,7 +100,6 @@ import {
   resolveBuildObservationGitDir,
   settleBuildObservationCleanup,
 } from "@/engine/build-observation-cleanup"
-export { createMergeBackSingleFlight, materializeBuildMergeBackTool } from "./merge-back-tool"
 
 const log = Log.create({ service: "build-agent" })
 
@@ -287,7 +286,7 @@ async function resolveManagedRetryStagedReference(input: {
   )
 }
 
-export async function repairManagedBuildSessionStagedFileParts(input: {
+async function repairManagedBuildSessionStagedFileParts(input: {
   sessionID: string
   projectID: string
   worktreeDir: string
@@ -462,7 +461,7 @@ export async function repairManagedBuildSessionStagedFileParts(input: {
   return { checked, repaired }
 }
 
-export function currentProjectCommitPublication(input: { baselineHead?: string; terminalHead?: string }): {
+function currentProjectCommitPublication(input: { baselineHead?: string; terminalHead?: string }): {
   contributionCommitRef?: string
   publishedCommitRef?: string
 } {
@@ -1064,7 +1063,7 @@ export namespace BuildAgent {
   }
 }
 
-export function createBuildRuntimeReadyObserver(
+function createBuildRuntimeReadyObserver(
   observer?: (sessionID: string) => void | Promise<void>,
 ): (sessionID: string) => Promise<void> {
   let runtimeReadySessionID: string | undefined
@@ -1086,7 +1085,7 @@ export function createBuildRuntimeReadyObserver(
 // Diff collection
 // ---------------------------------------------------------------------------
 
-export interface ExecutionContributionRefs {
+interface ExecutionContributionRefs {
   contributionCommitRef: string
   diffBaseRef: string
   diffHeadRef: string
@@ -1142,7 +1141,7 @@ async function resolveRequiredGitHead(worktreeDir: string, env?: Record<string, 
   return head
 }
 
-export async function resolveExecutionContributionRefs(
+async function resolveExecutionContributionRefs(
   worktreeDir: string,
   baseRef: string,
 ): Promise<ExecutionContributionRefs> {

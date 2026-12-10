@@ -47,7 +47,7 @@ export const WriteTool = Tool.define("write", {
     await assertBuildWriteDirectory(ctx, filepath)
     await assertExternalDirectory(ctx, filepath)
 
-    return FileTime.withLock(filepath, async () => {
+    const written = await FileTime.withLock(filepath, async () => {
       ctx.abort.throwIfAborted()
       const files = executionFiles(ctx)
       const stat = await files.stat(filepath).catch(() => undefined)
@@ -125,31 +125,37 @@ export const WriteTool = Tool.define("write", {
           },
         ],
       }).catch(() => undefined)
-      const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-        .catch(() => EffectiveConfig.effective())
-        .catch(() => undefined)
-      const lspDiagnostics =
-        finalContentForLsp !== undefined
-          ? await LspManager.postEditDiagnostics({
-              workspaceRoot: Instance.directory,
-              filePath: filepath,
-              content: finalContentForLsp,
-              config: cfg?.lsp,
-            }).catch(() => "")
-          : ""
-
-      return {
-        title: path.relative(Instance.worktree, filepath),
-        metadata: {
-          filepath,
-          exists: exists,
-          ...(attachment ? { source: attachment, bytes: attachment.size } : {}),
-          ...textChange,
-        },
-        output: [attachment ? "Wrote attachment file successfully." : "Wrote file successfully.", formatting, lspDiagnostics]
-          .filter(Boolean)
-          .join("\n\n"),
-      }
+      return { exists, attachment, textChange, formatting, finalContentForLsp }
     })
+
+    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      .catch(() => EffectiveConfig.effective())
+      .catch(() => undefined)
+    const lspDiagnostics =
+      written.finalContentForLsp !== undefined
+        ? await LspManager.postEditDiagnostics({
+            workspaceRoot: Instance.directory,
+            filePath: filepath,
+            content: written.finalContentForLsp,
+            config: cfg?.lsp,
+          }).catch(() => "")
+        : ""
+
+    return {
+      title: path.relative(Instance.worktree, filepath),
+      metadata: {
+        filepath,
+        exists: written.exists,
+        ...(written.attachment ? { source: written.attachment, bytes: written.attachment.size } : {}),
+        ...written.textChange,
+      },
+      output: [
+        written.attachment ? "Wrote attachment file successfully." : "Wrote file successfully.",
+        written.formatting,
+        lspDiagnostics,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    }
   },
 })

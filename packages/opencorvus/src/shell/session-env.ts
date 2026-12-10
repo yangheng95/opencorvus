@@ -4,7 +4,7 @@ import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
 import { forbiddenShellEnvironmentKeys } from "./environment"
 
-export interface SessionShellSnapshot {
+interface SessionShellSnapshot {
   cwd?: string
   env: Record<string, string>
   updatedAt: number
@@ -47,7 +47,7 @@ function normalizeKey(name: string): string {
   return process.platform === "win32" ? name.toUpperCase() : name
 }
 
-export function isPersistableEnvKey(name: string): boolean {
+function isPersistableEnvKey(name: string): boolean {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return false
   const upper = name.toUpperCase()
   if (VOLATILE_SHELL_KEYS.has(upper)) return false
@@ -66,15 +66,15 @@ function evictOldestIfNeeded() {
   }
 }
 
-export function get(sessionID: string): SessionShellSnapshot | undefined {
+function get(sessionID: string): SessionShellSnapshot | undefined {
   return snapshots.get(sessionID)
 }
 
-export function getEnv(sessionID: string): Record<string, string> {
+function getEnv(sessionID: string): Record<string, string> {
   return { ...(snapshots.get(sessionID)?.env ?? {}) }
 }
 
-export function resolveCwd(sessionID: string, projectRoot: string): string {
+function resolveCwd(sessionID: string, projectRoot: string): string {
   const saved = snapshots.get(sessionID)?.cwd
   if (!saved) return projectRoot
   const nativeSaved = process.platform === "win32" ? Filesystem.windowsPath(saved) : saved
@@ -87,7 +87,7 @@ export function resolveCwd(sessionID: string, projectRoot: string): string {
   return projectRoot
 }
 
-export function update(
+function update(
   sessionID: string,
   input: {
     cwd?: string
@@ -125,15 +125,15 @@ export function update(
   return snapshot
 }
 
-export function clear(sessionID: string): void {
+function clear(sessionID: string): void {
   snapshots.delete(sessionID)
 }
 
-export function createCaptureMarker(): string {
+function createCaptureMarker(): string {
   return randomUUID().replace(/-/g, "")
 }
 
-export function wrapCommandForCapture(command: string, marker: string): string {
+function wrapCommandForCapture(command: string, marker: string): string {
   const startTag = `___OC_SHELL_STATE_${marker}_START___`
   const endTag = `___OC_SHELL_STATE_${marker}_END___`
   // Use a POSIX EXIT trap so state capture still runs when the user command calls `exit N`
@@ -154,7 +154,7 @@ export function wrapCommandForCapture(command: string, marker: string): string {
   ].join("\n")
 }
 
-export function extractAndApply(input: {
+function extractAndApply(input: {
   sessionID: string
   stdout: string
   marker: string

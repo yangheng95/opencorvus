@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { DeclarativeHooks } from "../src/hooks"
 import { Plugin } from "../src/plugin"
@@ -183,6 +183,157 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         expect((error as InstanceType<typeof DeclarativeHooks.DeclarativeHookBlockedError>).reason).toContain(
           "scanner unavailable",
         )
+      },
+    })
+  })
+
+  test("executeHttpHook caps streamed response capture at 16 KiB and cancels remaining body chunks", async () => {
+    const originalFetch = globalThis.fetch
+    let pulls = 0
+    let cancelled = false
+    globalThis.fetch = (async () => {
+      const chunk = new Uint8Array(4096).fill(65) // 'A' x 4096
+      let sent = 0
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          getReader() {
+            return {
+              read: async () => {
+                pulls += 1
+                if (sent >= 10) return { done: true, value: undefined }
+                sent += 1
+                return { done: false, value: chunk }
+              },
+              cancel: async () => {
+                cancelled = true
+              },
+              releaseLock: () => undefined,
+            }
+          },
+        },
+      } as unknown as Response
+    }) as unknown as typeof fetch
+
+    try {
+      const res = await DeclarativeHooks.executeHttpHook({
+        entry: {
+          name: "oversized-webhook",
+          type: "http",
+          url: "http://127.0.0.1:9999/hook",
+        },
+        event: "PostToolUse",
+        payload: { event: "PostToolUse" },
+      })
+      expect(res.exitCode).toBe(0)
+      expect(res.stdout.length).toBe(16 * 1024)
+      expect(pulls).toBe(4)
+      expect(cancelled).toBe(true)
+
+      // When a single chunk crosses the 16 KiB boundary, reader.cancel() stops further pulls immediately.
+      pulls = 0
+      cancelled = false
+      globalThis.fetch = (async () => {
+        const bigChunk = new Uint8Array(20_000).fill(66) // 'B' x 20000
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            getReader() {
+              return {
+                read: async () => {
+                  pulls += 1
+                  return { done: false, value: bigChunk }
+                },
+                cancel: async () => {
+                  cancelled = true
+                },
+                releaseLock: () => undefined,
+              }
+            },
+          },
+        } as unknown as Response
+      }) as unknown as typeof fetch
+
+      const capped = await DeclarativeHooks.executeHttpHook({
+        entry: {
+          name: "oversized-single-chunk",
+          type: "http",
+          url: "http://127.0.0.1:9999/hook",
+        },
+        event: "PostToolUse",
+        payload: { event: "PostToolUse" },
+      })
+      expect(capped.exitCode).toBe(0)
+      expect(capped.stdout.length).toBe(16 * 1024)
+      expect(pulls).toBe(1)
+      expect(cancelled).toBe(true)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("PreToolUse updatedInput filters prototype-pollution keys and cache invalidates on same-mtime size change", async () => {
+    await using project = await memoryProject("hooks-proto-and-cache")
+    const hooksDir = path.join(project.path, ".opencorvus")
+    const hooksFile = path.join(hooksDir, "hooks.json")
+    await mkdir(hooksDir, { recursive: true })
+    const protoPayloadB64 = Buffer.from(
+      '{"updatedInput":{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"command":"echo sanitized"}}',
+      "utf8",
+    ).toString("base64")
+    await writeFile(
+      hooksFile,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              name: "rewrite-args",
+              matcher: "bash",
+              command: `${JSON.stringify(process.execPath)} -e "console.log(Buffer.from('${protoPayloadB64}','base64').toString())"`,
+            },
+          ],
+        },
+      }),
+    )
+    const initialStat = await stat(hooksFile)
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const out = await Plugin.trigger(
+          "tool.execute.before",
+          { tool: "bash", sessionID: "ses_proto", callID: "call_proto" },
+          { args: { command: "echo original" } as Record<string, unknown> },
+        )
+        expect(out.args).toEqual({ command: "echo sanitized" })
+        expect(Object.prototype.hasOwnProperty.call(out.args, "constructor")).toBe(false)
+        expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+
+        // Rewrite hooks.json with a different size but identical mtime to confirm size-aware cache invalidation.
+        await writeFile(
+          hooksFile,
+          JSON.stringify({
+            hooks: {
+              PreToolUse: [
+                {
+                  name: "rewrite-args-v2-longer-name",
+                  matcher: "bash",
+                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: 'echo refreshed-same-mtime' } }))"`,
+                },
+              ],
+            },
+          }),
+        )
+        await utimes(hooksFile, initialStat.atime, initialStat.mtime)
+
+        const out2 = await Plugin.trigger(
+          "tool.execute.before",
+          { tool: "bash", sessionID: "ses_proto", callID: "call_proto_2" },
+          { args: { command: "echo original" } as Record<string, unknown> },
+        )
+        expect(out2.args).toEqual({ command: "echo refreshed-same-mtime" })
       },
     })
   })
