@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [未另存工具结果的历史恢复调查](2026-12-11-unsaved-tool-result-recovery.md)
+
 - [工具结果预览的执行结果中立性](2026-12-11-tool-preview-outcome-neutrality.md)
 
 - [脚本进程失败的结构化可见原因](2026-12-11-script-worker-failure-labels.md)
