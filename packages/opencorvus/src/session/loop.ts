@@ -1654,6 +1654,113 @@ export namespace SessionLoop {
     return input.control.kind === "manual_summarize" ? "stop" : "continue"
   }
 
+  const COMPACTION_THRASHING_MIN_HEADROOM_RATIO = 0.15
+  const COMPACTION_THRASHING_OVERFLOW_REPEAT_CAP = 3
+
+  export type CompactionThrashingCheck = {
+    thrashing: boolean
+    reason?: string
+    completedAutoCount: number
+    completedOverflowCount: number
+    postCompactionBaseTokens?: number
+    overflowLimit: number
+  }
+
+  /** Detect same-source compaction thrashing where non-compressible overhead
+   *  (system + tool schemas) leaves insufficient headroom after compaction,
+   *  so each single tool call immediately re-triggers overflow compaction. */
+  export function compactionThrashingOverflow(input: {
+    messages: Message.WithParts[]
+    sourceUserMessageID: string
+    overflowLimit: number
+    nonCompressibleTokensEst?: number
+  }): CompactionThrashingCheck {
+    const autoSummaries = input.messages.filter((msg) => {
+      if (msg.info.role !== "assistant") return false
+      if (msg.info.parentID !== input.sourceUserMessageID) return false
+      if (!CompactionHandoff.isValidSummaryMessage(msg.info)) return false
+      const marker = msg.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
+      return marker?.auto === true
+    })
+    const completedAutoCount = autoSummaries.length
+    const completedOverflowCount = autoSummaries.filter((msg) =>
+      msg.parts.some((part) => part.type === "compaction" && part.overflow === true),
+    ).length
+    if (completedAutoCount < 2 || input.overflowLimit <= 0) {
+      return {
+        thrashing: false,
+        completedAutoCount,
+        completedOverflowCount,
+        overflowLimit: input.overflowLimit,
+      }
+    }
+
+    // Measure the first assistant step-finish token reading after the latest
+    // completed auto-compaction (i.e. post-compaction base prompt usage).
+    const latestSummary = autoSummaries.at(-1)!
+    const latestSummaryOrderKey = timelineMessageOrderKey(latestSummary)
+    const latestMarker = latestSummary.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
+    const coverage = new Map(latestMarker?.covered_parts?.map((entry) => [entry.messageID, entry]))
+    let postCompactionBaseTokens: number | undefined
+    let postCompactionToolCalls = 0
+    for (const msg of input.messages) {
+      if (msg.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(msg.info)) continue
+      const entry = coverage.get(msg.info.id)
+      const matched = entry ? CompactionCoverage.matchingPartIDs(entry, msg) : undefined
+      const isOpenForSource =
+        msg.info.parentID === input.sourceUserMessageID && msg.info.time.completed === undefined
+      if (!entry && !isOpenForSource && compareTimelineOrderKeys(timelineMessageOrderKey(msg), latestSummaryOrderKey) <= 0) {
+        continue
+      }
+      for (const part of msg.parts) {
+        if (matched?.has(part.id)) continue
+        if (part.type === "tool") postCompactionToolCalls += 1
+        if (part.type === "step-finish" && postCompactionBaseTokens === undefined) {
+          const count = ContextBudget.usageCount(part.tokens)
+          if (count > 0) postCompactionBaseTokens = count
+        }
+      }
+    }
+
+    const effectiveBaseTokens = Math.max(postCompactionBaseTokens ?? 0, input.nonCompressibleTokensEst ?? 0)
+    const headroom = Math.max(0, input.overflowLimit - effectiveBaseTokens)
+    const minRequiredHeadroom = Math.floor(input.overflowLimit * COMPACTION_THRASHING_MIN_HEADROOM_RATIO)
+    if (effectiveBaseTokens > 0 && headroom < minRequiredHeadroom) {
+      return {
+        thrashing: true,
+        reason:
+          `Compaction thrashing detected after ${completedAutoCount} auto-compactions for source ` +
+          `${input.sourceUserMessageID}: post-compaction base prompt (${effectiveBaseTokens} tokens) ` +
+          `leaves only ${headroom} tokens below limit=${input.overflowLimit} (<${minRequiredHeadroom} minimum headroom).`,
+        completedAutoCount,
+        completedOverflowCount,
+        postCompactionBaseTokens,
+        overflowLimit: input.overflowLimit,
+      }
+    }
+
+    if (completedOverflowCount >= COMPACTION_THRASHING_OVERFLOW_REPEAT_CAP && postCompactionToolCalls <= 2) {
+      return {
+        thrashing: true,
+        reason:
+          `Compaction thrashing detected after ${completedOverflowCount} overflow compactions for source ` +
+          `${input.sourceUserMessageID} with only ${postCompactionToolCalls} tool call(s) in the latest epoch.`,
+        completedAutoCount,
+        completedOverflowCount,
+        postCompactionBaseTokens,
+        overflowLimit: input.overflowLimit,
+      }
+    }
+
+    return {
+      thrashing: false,
+      completedAutoCount,
+      completedOverflowCount,
+      postCompactionBaseTokens,
+      overflowLimit: input.overflowLimit,
+    }
+  }
+
   export function hasPostCompactionMaterialForSource(
     messages: Message.WithParts[],
     sourceUserMessageID: string,
@@ -2428,9 +2535,16 @@ export namespace SessionLoop {
           messagePayloadChars,
           topPayloadParts,
         })
+        const thrashingCheck = compactionThrashingOverflow({
+          messages: input.msgs,
+          sourceUserMessageID: input.lastUser.id,
+          overflowLimit: predictiveBudget.limit,
+          nonCompressibleTokensEst: systemTokensEst + toolSchemaTokensEst,
+        })
         if (
-          hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-          !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)
+          (hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
+            !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)) ||
+          thrashingCheck.thrashing
         ) {
           return stopTurnWithPredictiveBudgetError({
             processor,
@@ -2438,9 +2552,10 @@ export namespace SessionLoop {
             error: alreadyCompactedPromptBudgetError({
               sourceUserID: input.lastUser.id,
               reason:
+                thrashingCheck.reason ??
                 `Predictive compaction cannot recover this turn because the filtered ` +
-                `prompt is still estimated at ${totalTokensEst} tokens over ` +
-                `limit=${predictiveBudget.limit}`,
+                  `prompt is still estimated at ${totalTokensEst} tokens over ` +
+                  `limit=${predictiveBudget.limit}`,
               systemTokensEst,
               messagePayloadChars,
               toolSchemaChars,
@@ -2491,20 +2606,28 @@ export namespace SessionLoop {
 
     if (result === "stop") return "stop" as const
     if (result === "compact") {
+      const usableBudget = ContextBudget.usable({ config, model: input.model })
+      const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config }))
+      const thrashingCheck = compactionThrashingOverflow({
+        messages: input.msgs,
+        sourceUserMessageID: input.lastUser.id,
+        overflowLimit,
+        nonCompressibleTokensEst: systemTokensEst + toolSchemaTokensEst,
+      })
       if (
-        hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-        !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)
+        (hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
+          !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)) ||
+        thrashingCheck.thrashing
       ) {
-        const usableBudget = ContextBudget.usable({ config, model: input.model })
         const decision = alreadyCompactedPromptBudgetError({
           sourceUserID: input.lastUser.id,
-          reason: "Provider reported context overflow",
+          reason: thrashingCheck.reason ?? "Provider reported context overflow",
           systemTokensEst,
           messagePayloadChars,
           toolSchemaChars,
           systemChars,
           usableBudget,
-          limit: Math.floor(usableBudget * ContextBudget.threshold({ config })),
+          limit: overflowLimit,
           toolNames: Object.keys(tools).join(","),
         })
         await Session.updatePart({
@@ -3439,9 +3562,20 @@ export namespace SessionLoop {
                   // checkpoint. New tool/reasoning material after that checkpoint
                   // is a fresh compactable epoch and must not be mistaken for a
                   // duplicate control record.
+                  const preTurnConfig = await EffectiveConfig.effective({ sessionID })
+                  const preTurnLimit = Math.floor(
+                    ContextBudget.usable({ config: preTurnConfig, model }) *
+                      ContextBudget.threshold({ config: preTurnConfig }),
+                  )
+                  const preTurnThrashing = compactionThrashingOverflow({
+                    messages: msgs,
+                    sourceUserMessageID: lastUser.id,
+                    overflowLimit: preTurnLimit,
+                  })
                   if (
-                    !hasCompletedCompactionForSource(msgs, lastUser.id) ||
-                    hasPostCompactionMaterialForSource(msgs, lastUser.id)
+                    !preTurnThrashing.thrashing &&
+                    (!hasCompletedCompactionForSource(msgs, lastUser.id) ||
+                      hasPostCompactionMaterialForSource(msgs, lastUser.id))
                   ) {
                     await SessionCompaction.create({
                       sessionID,

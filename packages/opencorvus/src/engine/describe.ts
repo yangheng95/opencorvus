@@ -512,9 +512,17 @@ function listCompletedToolCallRefs(task: TaskRow): CompletedToolCallRefDesc[] {
       JOIN tool_part_outcome o ON o.request_part_id = p.id
       WHERE st.kind NOT IN ('root', 'orchestrator', 'mission', 'system')
         AND json_extract(o.data, '$.outcome') = 'completed'
+        AND (
+          json_extract(m.data, '$.role') != 'assistant'
+          OR json_extract(m.data, '$.time.completed') IS NULL
+          OR json_extract(m.data, '$.parentID') IS NULL
+          OR json_extract(m.data, '$.agent') IS NULL
+        )
       ORDER BY p.time_created, p.id
     `),
-  ).filter((row) => Boolean(row.tool_name && row.call_id))
+  )
+    .filter((row) => Boolean(row.tool_name && row.call_id))
+    .slice(-OPEN_TOOL_CALL_PROMPT_CAP)
 }
 
 function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
@@ -591,6 +599,12 @@ function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
         descriptorError = error instanceof Error ? error.message : String(error)
       }
     }
+    // Intermediate `finish === "tool-calls"` assistant steps can number in the
+    // hundreds across a long-horizon Task and remain readable on demand via
+    // `read_agent_message` (`inventory_before`). Keep the always-on system
+    // projection bounded to terminal/non-intermediate completions and any
+    // message carrying a worker-turn descriptor integrity error.
+    if (message.finish === "tool-calls" && !descriptorError) return []
     return [
       {
         time_completed: message.time_completed,
