@@ -257,7 +257,8 @@
 .browser-preview-evidence code {
   min-width: 0;
   overflow-wrap: anywhere;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-muted);
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
@@ -1312,9 +1313,9 @@
 
 .gwg-eval-summary {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  background: var(--gwg-surface-hover);
-  border-left: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--border) 84%, transparent);
-  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
   font-size: var(--ui-font-body);
   color: var(--text);
   line-height: var(--ui-line-height-normal);
@@ -1762,20 +1763,25 @@
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);
   overflow-wrap: anywhere;
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-left: calc(2px * var(--ui-scale)) solid var(--divider-soft);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
 }
 
 .integrity__evidence-row[data-status="passed"] {
-  border-left-color: var(--good);
+  border-color: color-mix(in srgb, var(--good) 28%, var(--divider-soft));
+  background: color-mix(in srgb, var(--good) 6%, var(--surface-inset));
 }
 
 .integrity__evidence-row[data-status="failed"] {
-  border-left-color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 32%, var(--divider-soft));
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
 }
 
 .integrity__evidence-row[data-status="inconclusive"] {
-  border-left-color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, var(--divider-soft));
+  background: color-mix(in srgb, var(--warn) 6%, var(--surface-inset));
 }
 
 .integrity__manifest-meta {
@@ -1797,13 +1803,13 @@
   background: color-mix(in srgb, var(--surface-inset) 88%, transparent);
 }
 
-/* Issue / correction / missing rows use the current integrity card's
-   flat left-rail pattern. */
+/* Issue / correction / missing rows use soft concentric inset cards
+   with tonal status rings instead of harsh left-rail borders. */
 :is(.integrity__issue, .integrity__correction, .integrity__missing) {
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  background: transparent;
-  border-left: calc(2px * var(--ui-scale)) solid var(--divider-soft);
-  border-radius: 0;
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);
 }
@@ -1843,11 +1849,13 @@
 }
 
 .integrity__issue[data-type="blocking"] {
-  border-left-color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 32%, var(--divider-soft));
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
 }
 
 .integrity__issue[data-type="advisory"] {
-  border-left-color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, var(--divider-soft));
+  background: color-mix(in srgb, var(--warn) 6%, var(--surface-inset));
 }
 
 /* Correction sub-block: head row layered on the shared chrome. */

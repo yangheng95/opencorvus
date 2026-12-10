@@ -3348,7 +3348,8 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-evolution-receipt {
-  border-left: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 52%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--divider-soft));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-inset));
 }
 
 .expert-squad-evolution-issues {
@@ -3643,8 +3644,9 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-agent-access-error {
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border-left: calc(2px * var(--ui-scale)) solid var(--bad);
-  background: color-mix(in srgb, var(--bad) 5%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--divider-soft));
+  border-radius: var(--oc-radius-medium);
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
   color: var(--bad);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);

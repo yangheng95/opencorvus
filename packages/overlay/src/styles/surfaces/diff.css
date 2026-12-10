@@ -4,7 +4,7 @@
   justify-content: center;
   min-height: calc(16px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   border: 0;
   background: transparent;
   color: var(--text-soft);
@@ -216,8 +216,8 @@
   margin: var(--ui-panel-padding-x);
   padding: var(--ui-panel-padding-x);
   border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-soft);
-  background: var(--subtle-1);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
 }
 
 .diff-recorded-file__name {

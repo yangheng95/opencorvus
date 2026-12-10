@@ -1933,7 +1933,7 @@
   );
   --project-runtime-icon-size: calc(16px * var(--ui-scale));
   --project-runtime-trailing-control-size: calc(22px * var(--ui-scale));
-  --project-runtime-divider-color: color-mix(in srgb, var(--border) 70%, transparent);
+  --project-runtime-divider-color: var(--divider-soft);
   min-width: 0;
   box-sizing: border-box;
   display: grid;
@@ -2574,6 +2574,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border-radius: var(--oc-radius-xs);
   color: var(--text-soft);
   transition:
     background var(--ui-duration-fast),
@@ -2608,6 +2609,7 @@
 .task-dir-empty {
   min-height: calc(24px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-xs);
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
@@ -2639,6 +2641,7 @@
 .task-dir-step {
   min-width: calc(18px * var(--ui-scale));
   height: calc(24px * var(--ui-scale));
+  border-radius: var(--oc-radius-xs);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   transition:
@@ -3345,13 +3348,13 @@
 .project-runtime-git-dialog-action.oc-button {
   --oc-button-height: calc(44px * var(--ui-scale));
   --oc-button-padding-x: calc(14px * var(--ui-scale));
-  --oc-button-bg: var(--surface);
+  --oc-button-bg: var(--surface-satin);
   --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: none;
+  --oc-button-shadow: var(--surface-highlight-bevel);
 
   width: 100%;
   justify-content: flex-start;
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
 }
 
 .project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled) {
@@ -3434,8 +3437,8 @@
   width: calc(22px * var(--ui-scale));
   height: calc(22px * var(--ui-scale));
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
 }
 

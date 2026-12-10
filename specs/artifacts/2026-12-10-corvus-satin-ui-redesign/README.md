@@ -18,7 +18,7 @@
 
 ## 真实运行应用实屏验收截图（1440×900 @ 2x，隔离实例 `OPENCORVUS_HOME` 可见 Chromium 窗口人工复核）
 
-以下 12 张截图截取自真实编译并运行在本地隔离实例上的 OpenCorvus 应用（已通过 `check:css-tokens`、`check:i18n`、`typecheck` 与 `build` / `check:renderer-surface` 全量静态与构建门禁，并历经多轮真实画面审阅与像素级返工）：
+以下 18 张截图截取自真实编译并运行在本地隔离实例上的 OpenCorvus 应用（已通过 `check:css-tokens`、`check:i18n`、`typecheck` 与 `build` / `check:renderer-surface` 全量静态与构建门禁，并历经多轮真实画面审阅与像素级返工）：
 
 1. [live-01-home-porcelain-light.png](live-01-home-porcelain-light.png) — 真实首页（雾瓷白 Porcelain Mist · 中文）：验证 20px 悬浮瓷面、钴蓝轻缎 `新对话` 按钮与纯白浮起激活导航胶囊的层次区分、22px 无内嵌凹影雕塑感主输入仪、纯圆钴蓝发送钮与 999px 真圆端起步建议胶囊。
 2. [live-02-paired-dock-light.png](live-02-paired-dock-light.png) — 真实配对双翼悬浮右侧工作台（雾瓷白）：验证主画布与右侧工作台（文件树 Explorer）之间 `8px` `--chrome` 呼吸通道与各自独立 `20px` 圆角瓷面，无旧式硬竖线切割感。
@@ -32,3 +32,9 @@
 10. [live-10-squad-installed-clean-light.png](live-10-squad-installed-clean-light.png) — 真实已安装专家团列表（雾瓷白）：验证清除 `.s-group-body` 残留外投影后的单层纯净瓷缎列表卡片与状态徽标。
 11. [live-11-composer-model-popover-light.png](live-11-composer-model-popover-light.png) — 真实主输入仪模型选择弹层（雾瓷白）：验证顶部搜索区、分组计数胶囊与底部 `Configure Provider...` 按钮的内边距与底角共心对齐。
 12. [live-12-multiagent-subagent-dock-obsidian-dark.png](live-12-multiagent-subagent-dock-obsidian-dark.png) — 真实深色多智能体编排与右侧多标签 Subagents 工作台（曜石缎黑）：验证深色模式下 3 张并行子代理卡片、`Agents / Review` 浮起胶囊标签、右侧子代理清单与右下角 KV Status HUD 胶囊的层次与对比度。
+13. [live-13-subagent-transcript-loaded-light.png](live-13-subagent-transcript-loaded-light.png) — 真实已加载子代理对话流（雾瓷白）：验证右侧 `Agents` 面板完整渲染 `architect` 子代理的提示词、丸形工具调用胶囊（`Read file Audit floating-status-hud.css`）与含行内代码芯片的正文排版，以及主画布激活态钴蓝 `Open ↗` 按钮。
+14. [live-14-side-chat-aligned-light.png](live-14-side-chat-aligned-light.png) — 真实 Side Chat 侧边对话面板（雾瓷白）：验证 `.side-chat-panel > .oc-feedback` 补齐左右留白后与顶栏严格对齐、不再紧贴右侧停靠栏外缘。
+15. [live-15-cmdk-concentric-light.png](live-15-cmdk-concentric-light.png) — 真实命令面板 `Ctrl+K`（雾瓷白）：验证 `.cmdk-item` 从 `18px` 胶囊修正为共心 `10px` 超椭圆行并与 `22px` 弹窗严格共心（`22 - 12 = 10px`），快捷键帽对齐利落。
+16. [live-16-scheduled-tasks-light.png](live-16-scheduled-tasks-light.png) — 真实定时任务页（雾瓷白）：验证建议卡片日程文案（`Weekdays at 8:00 AM` 等）改为右对齐后的舒展版式与分段筛选胶囊。
+17. [live-17-usage-heatmap-dark.png](live-17-usage-heatmap-dark.png) — 真实深色用量仪表盘（曜石缎黑）：验证 `Token activity` 热力图零值格子提亮后的清晰栅格可读性与 `--surface-satin` 顶部高光卡片层次。
+18. [live-18-cmdk-launcher-obsidian-dark.png](live-18-cmdk-launcher-obsidian-dark.png) — 真实深色命令面板与右侧空工作台启动器（曜石缎黑）：验证暗色共心 `10px` Spotlight 高亮行与右侧居中羽缎工具启动卡。

@@ -322,4 +322,27 @@
 - 全仓 `packages/overlay/src/styles/**` 扫描确认：**0 处 `backdrop-filter: blur`**、**0 处 `width`/`height`/`padding`/`margin`/`flex-basis`/`grid-template-*` 布局重排过渡**。
 - 新增 6 张真实多智能体与角落精修验证截图（`live-07` 至 `live-12`）已归档至 [specs/artifacts/2026-12-10-corvus-satin-ui-redesign/README.md](../../artifacts/2026-12-10-corvus-satin-ui-redesign/README.md)。
 
+---
+
+## 十一、第二轮深层角落与多智能体隐蔽状态全量复查（22 屏实屏巡检 + 13 份样式表精修）
+
+针对多智能体完整对话流与全站此前未展开的深层角落（已加载子代理对话流、Side Chat 侧边对话、Project Runtime 环境面板、Continuous Goal 持续目标弹窗、命令面板 `Ctrl+K`、Mailbox 收件箱、定时任务建议卡、用量暗色热力图及全部剩余设置子页）执行第二轮 22 屏可见桌面窗口实屏复查，精准定位并修复 **13 份样式表** 中的全部残留视觉与共心瑕疵（保留工作区并行任务正在演进的 `FloatingStatusHud*` 不触碰）：
+
+### 1. 实屏捕获的 5 项高感知缺陷根治
+1. **命令面板 `Ctrl+K` 反向共心圆角（`surfaces/cmdk.css`、`cascade/base.css`）**：将 `.cmdk-item` 与 `.cmdk-item[data-group-start][data-highlighted]::before` 从 `var(--oc-radius-large)`（`18px` 整行半圆胶囊）修正为 `var(--oc-radius-soft)`（`10px`，与 `22px` `.dialog-form.cmdk-panel` 和 `12px` 列表内边距严格共心），并纳入 `@supports (corner-shape: squircle)`。
+2. **Side Chat 反馈横幅贴边无边距与未缩放硬编码（`surfaces/side-chat.css`）**：新增 `.side-chat-panel > .oc-feedback { margin: var(--ui-gap-md) var(--ui-gap-lg) 0; }` 使错误/提示横幅与顶栏严格对齐；将 `.quotation-toolbar` 的 `z-index` 接入 `var(--ui-z-overlay)`，按 `--ui-scale` 缩放引用框与空态间距，并将 `.side-chat-composer:focus-within` 对齐标准 `3px` `--accent-ring` 与顶部高光唇边。
+3. **定时任务建议卡片日程居中错位（`surfaces/automations.css`）**：将 `.automation-suggestion__title` 从 `grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr)` 改为 `display: flex; justify-content: space-between;`，让日程文案干净右对齐。
+4. **暗色用量热力图空方格近乎不可见（`surfaces/usage.css`、`cascade/base.css`）**：将 `.usage-activity__cell` 默认底色由 `--surface-inset` 升级为 `color-mix(in srgb, var(--text-strong) 8%, var(--surface-inset))`，并将 `.usage-section` / `.usage-insight` 统一升级为 `--surface-satin` + `--shadow, var(--surface-highlight-bevel)` 与超椭圆连续曲率。
+5. **内存告警横幅双层内边框（`surfaces/conn-banner.css`）**：为 `.memory-banner__notice.oc-feedback` 显式清零 `border: 0; box-shadow: none;`，消除嵌套 `.oc-feedback` 带来的双层描边。
+
+### 2. 多智能体子视图与角落微件统一收口
+- **`surfaces/conversation.css`**：补齐 `.task-dir-tool` / `.task-dir-node` / `.task-dir-step` 的 `var(--oc-radius-xs)` 圆角（消除直角矩形）；修正 `22px` `.project-runtime-source-thumb` 圆角为 `--oc-radius-xs`；柔化 `--project-runtime-divider-color` 为 `var(--divider-soft)`；升级 `.project-runtime-git-dialog-action` 为 `14px` 羽缎按钮。
+- **`surfaces/inspector.css` & `surfaces/settings.css`**：补齐 `.browser-preview-evidence code` 圆角；将 `.gwg-eval-summary`、`.integrity__evidence-row`、`.integrity__issue` / `.integrity__correction` / `.integrity__missing`、`.expert-squad-evolution-receipt` 与 `.expert-squad-agent-access-error` 全部从旧式 `2px` 左竖杠升级为统一柔色调圆角内嵌卡。
+- **`surfaces/markdown.css`、`surfaces/diff.css`、`surfaces/mailbox.css`、`surfaces/continuous-goal.css`**：Markdown 引用块升级为 `14px` 全圆角柔井 + 内缩 `3px` 圆润强调竖标，媒体块圆角升级为 `14px`；Diff 统计标签升级为丸形、记录文件卡片升级为 `14px`；Mailbox 需关注项移除覆盖投影的 `inset 2px` 竖条改用暖色描边与柔和缎面洗色；持续目标横幅柔化分割线、消除硬编码字重 `600`、步骤序号采用纯圆徽标。
+
+### 3. 门禁与实屏复验
+- `bun run --cwd packages/overlay check:css-tokens`（`11234 references; 284 tokens; 61 stylesheets`）、`check:i18n`（`2 locales, 3703 top-level keys`）、`typecheck`、`build`（含 `check:renderer-surface`）及全仓多行重排过渡扫描（`0` 命中）全部通过。
+- 新增 6 张第二轮实屏复验截图（`live-13` 至 `live-18`）已归档至 [specs/artifacts/2026-12-10-corvus-satin-ui-redesign/README.md](../../artifacts/2026-12-10-corvus-satin-ui-redesign/README.md)。
+
+
 

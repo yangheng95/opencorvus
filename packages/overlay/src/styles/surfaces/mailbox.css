@@ -291,7 +291,8 @@
 }
 
 .mailbox-item[data-attention="true"] {
-  box-shadow: inset calc(2px * var(--ui-scale)) 0 0 var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 44%, var(--border));
+  background: color-mix(in srgb, var(--warn) 6%, var(--surface-satin));
 }
 
 .mailbox-item__select {

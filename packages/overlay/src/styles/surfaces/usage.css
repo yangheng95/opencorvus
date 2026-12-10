@@ -349,8 +349,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .usage-section--official[data-size="sm"] > .usage-section__head {
@@ -460,7 +460,7 @@
 }
 
 .usage-activity__cell {
-  --usage-cell-fill: var(--surface-inset);
+  --usage-cell-fill: color-mix(in srgb, var(--text-strong) 8%, var(--surface-inset));
   --usage-bar-ratio: 0;
 
   position: relative;
@@ -598,8 +598,8 @@
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .usage-insight > .usage-section__head {

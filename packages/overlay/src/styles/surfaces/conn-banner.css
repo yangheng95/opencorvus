@@ -94,8 +94,9 @@
 
 .memory-banner__notice.oc-feedback {
   padding: 0;
-  border-inline-start: 0;
+  border: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 .memory-banner__notice .oc-feedback__body {

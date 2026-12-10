@@ -270,11 +270,12 @@
 }
 
 .automation-suggestion__title {
-  display: grid;
-  grid-template-columns: minmax(calc(140px * var(--ui-scale)), 1fr) minmax(0, 2fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
   min-width: 0;
-  gap: var(--ui-gap-lg);
+  gap: var(--ui-gap-sm) var(--ui-gap-lg);
 }
 
 .automation-suggestion__title strong {

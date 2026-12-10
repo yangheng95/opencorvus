@@ -3,8 +3,8 @@
   min-width: 0;
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   color: var(--text);
-  background: color-mix(in srgb, var(--surface-inset) 48%, transparent);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--surface-inset) 56%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   font-size: var(--ui-font-caption);
 }
 .continuous-goal--idle {
@@ -20,7 +20,7 @@
 }
 .continuous-goal__name {
   flex-shrink: 0;
-  font-weight: 600;
+  font-weight: var(--ui-font-weight-strong);
 }
 .continuous-goal__objective {
   flex: 1 1 auto;
@@ -139,7 +139,7 @@
   place-items: center;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   color: var(--accent-fg);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
@@ -200,6 +200,7 @@
 .continuous-goal__evidence {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-soft);
 }
 .continuous-goal__totals {
