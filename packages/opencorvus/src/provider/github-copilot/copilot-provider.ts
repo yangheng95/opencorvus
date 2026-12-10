@@ -7,7 +7,7 @@ import { OpenAIResponsesLanguageModel } from "./responses/openai-responses-langu
 // Import the version or define it
 const VERSION = "0.1.0"
 
-export type OpenaiCompatibleModelId = string
+type OpenaiCompatibleModelId = string
 
 export interface OpenaiCompatibleProviderSettings {
   /**

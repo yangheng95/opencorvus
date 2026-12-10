@@ -4,7 +4,7 @@ import { ResearchBriefSchema } from "./schema"
 import { parseFrontendResearchBriefArtifactEnvelope } from "./frontend-research-artifact"
 import type { Database } from "@/storage/db"
 
-export type ResearchEvidenceSource = "deep_research" | "frontend_research"
+type ResearchEvidenceSource = "deep_research" | "frontend_research"
 
 function scopedResearchEvidenceRef(source: ResearchEvidenceSource, evidenceID: string): string {
   return `${source}:${evidenceID}`

@@ -273,13 +273,13 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
   try {
     while (true) {
       if (signal.aborted) throw signal.reason
+      const nextPromise = iter.next()
       let onAbort: (() => void) | null = null
       let result: IteratorResult<T>
       const abortPromise = new Promise<never>((_, reject) => {
         onAbort = () => reject(signal.reason)
         signal.addEventListener("abort", onAbort, { once: true })
       })
-      const nextPromise = iter.next()
       try {
         result = await Promise.race([nextPromise, abortPromise])
       } catch (error) {
@@ -343,6 +343,14 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     inactivity.abort(new DOMException(`stream idle > ${options.idleMs}ms (${label})`, "AbortError"))
   }
 
+  const safeDescribePause = (): string | undefined => {
+    try {
+      return options.describePause?.()
+    } catch {
+      return undefined
+    }
+  }
+
   const tripPause = () => {
     if (disposed || combined.aborted) return
     if (inactivity.signal.aborted) return
@@ -350,7 +358,7 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     // survivor of the stall, and an anonymous trip forces the next diagnosis
     // back to guessing which caller paused (luna9 cost a full isolated run to
     // learn there was no way to know).
-    const owners = options.describePause?.()
+    const owners = safeDescribePause()
     inactivity.abort(
       new DOMException(
         `stream paused > ${options.maxPauseMs}ms without resume (${label}${owners ? `; owners: ${owners}` : ""})`,
@@ -493,7 +501,7 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
       return inactivity.signal.aborted
     },
     diagnostics() {
-      const owners = options.describePause?.()
+      const owners = safeDescribePause()
       return {
         lastActivityAt: last,
         paused: !disposed && pauseDepth > 0,

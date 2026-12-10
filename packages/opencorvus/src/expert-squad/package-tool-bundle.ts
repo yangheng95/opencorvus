@@ -45,7 +45,7 @@ export default fileSystemFacade;
 `
 const SDK_PROJECT_PATH_IMPORT = "@opencorvus-ai/sdk/project-path"
 const PLUGIN_RUNTIME_NAMESPACE = "opencorvus-expert-squad-plugin-runtime"
-export const PACKAGE_TOOL_ALLOWED_PACKAGE_IMPORTS = ["typescript"] as const
+const PACKAGE_TOOL_ALLOWED_PACKAGE_IMPORTS = ["typescript"] as const
 const ALLOWED_PACKAGE_IMPORTS = new Set<string>(PACKAGE_TOOL_ALLOWED_PACKAGE_IMPORTS)
 const ALLOWED_LIBRARY_EXTENSIONS = new Set([".ts", ".js", ".json"])
 const TEXT_ASSET_EXTENSIONS = new Set([".html", ".md", ".txt", ".css", ".svg"])

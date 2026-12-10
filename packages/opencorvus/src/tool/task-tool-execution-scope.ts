@@ -179,7 +179,7 @@ function requireExecutionIdentity(options: unknown, toolName: string) {
   return { projectID, sessionID, messageID, toolCallID, toolPartID, executionSurface }
 }
 
-export async function resolvePersistedTaskToolCall(options: unknown, toolName: string) {
+async function resolvePersistedTaskToolCall(options: unknown, toolName: string) {
   const execution = requireExecutionIdentity(options, toolName)
   const owningTaskID = taskIDForSession(execution.sessionID)
   if (!owningTaskID) throw new Error(`${toolName}: session ${execution.sessionID} does not belong to a Task.`)

@@ -15,7 +15,7 @@ import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 
 const log = Log.create({ service: "fact-check-tool" })
 
-export type FactCheckToolInput = {
+type FactCheckToolInput = {
   target_session_id: string
   target_message_id: string
   target_agent?: string

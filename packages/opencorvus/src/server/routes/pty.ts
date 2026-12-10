@@ -18,7 +18,7 @@ type PtyOutputStream = SerializedSSEStream & {
   onAbort(listener: () => void): void
 }
 
-export async function streamPtyOutput(
+async function streamPtyOutput(
   stream: PtyOutputStream,
   preparedConnection: ReturnType<typeof Pty.prepareConnect>,
 ) {

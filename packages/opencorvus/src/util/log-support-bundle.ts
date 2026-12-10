@@ -17,7 +17,7 @@ type FormattedLog = {
   lastTimestamp: string | null
 }
 
-export type LogSupportBundleManifest = {
+type LogSupportBundleManifest = {
   schema: "opencorvus.log-support-bundle.v1"
   exportedAt: string
   application: {

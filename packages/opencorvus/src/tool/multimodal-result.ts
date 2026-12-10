@@ -1,7 +1,7 @@
 import path from "node:path"
 import { AttachmentStore } from "@/storage/attachment-store"
 
-export interface MultimodalToolAttachment {
+interface MultimodalToolAttachment {
   type: "file"
   mime: string
   url: string

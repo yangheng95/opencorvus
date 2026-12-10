@@ -50,4 +50,24 @@ describe("NamedError", () => {
     }
     expect(captured).toContain("concrete diagnostic")
   })
+
+  test("isInstance evaluates booleans safely across instances, serialized payloads, null, and primitives", () => {
+    const err = new SampleError({ message: "ok" })
+    const other = new MultiFieldError({ code: 1, reason: "other" })
+    expect(SampleError.isInstance(err)).toBe(true)
+    expect(SampleError.isInstance(err.toObject())).toBe(true)
+    expect(SampleError.isInstance(other)).toBe(false)
+    expect(SampleError.isInstance(null)).toBe(false)
+    expect(SampleError.isInstance(undefined)).toBe(false)
+    expect(SampleError.isInstance("SampleError")).toBe(false)
+  })
+
+  test("constructor formats null-prototype cyclic payloads with deterministic fallback text", () => {
+    const CycleError = NamedError.create("CycleError", z.unknown())
+    const cyclic = Object.create(null) as Record<string, unknown>
+    cyclic.self = cyclic
+    const err = new CycleError(cyclic)
+    expect(err.name).toBe("CycleError")
+    expect(err.message).toBe("CycleError: [Unserializable]")
+  })
 })

@@ -25,7 +25,7 @@ export const LLM_STREAM_EVENT_TYPES = [
   "file",
   "unknown",
 ] as const
-export const LLM_STREAM_REJECTION_REASONS = [
+const LLM_STREAM_REJECTION_REASONS = [
   "missing_id",
   "empty_delta",
   "unknown_tool",

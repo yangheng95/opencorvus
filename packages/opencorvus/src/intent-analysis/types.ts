@@ -48,7 +48,7 @@ export interface IntentSlot {
   confidence: number
 }
 
-export interface IntentClarificationOption {
+interface IntentClarificationOption {
   /** Stable answer value returned to the intent-analysis consumer. */
   value: string
   /** Short selectable answer label shown to the operator. */

@@ -9,7 +9,7 @@ export type SkillDisabledReason =
   | "platform_incompatible"
   | "missing_required_tool"
 
-export class SkillProjectionContractError extends Error {
+class SkillProjectionContractError extends Error {
   readonly code: "skill_loader_unprojected" | "skill_required_tool_unprojected"
   constructor(
     readonly capabilityRef: string,

@@ -73,7 +73,7 @@ const CONTINUATION_EXECUTION_IDENTITY_FIELDS = [
   "dispatchAdapterABIVersion",
 ] as const satisfies readonly (keyof ProjectedWorkerIdentity)[]
 
-export type ProjectedWorkerContinuationIdentityField = (typeof CONTINUATION_EXECUTION_IDENTITY_FIELDS)[number]
+type ProjectedWorkerContinuationIdentityField = (typeof CONTINUATION_EXECUTION_IDENTITY_FIELDS)[number]
 
 export interface ProjectedWorkerContinuationIdentityDifference {
   field: ProjectedWorkerContinuationIdentityField

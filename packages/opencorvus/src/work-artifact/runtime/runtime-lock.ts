@@ -102,7 +102,7 @@ const OfficeCliRuntimeSchema = z
     }
   })
 
-export const WorkArtifactRuntimeLockSchema = z
+const WorkArtifactRuntimeLockSchema = z
   .object({
     schema_version: z.literal(1),
     packaged_lock_path: z.literal(WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH),

@@ -28,7 +28,7 @@ export const VisualReviewArtifactPayloadSchema =
       .optional(),
   })
 
-export type VisualReviewArtifactPayload = z.infer<typeof VisualReviewArtifactPayloadSchema>
+type VisualReviewArtifactPayload = z.infer<typeof VisualReviewArtifactPayloadSchema>
 
 export type VisualReviewArtifact = {
   id: string

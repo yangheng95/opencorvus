@@ -1,6 +1,6 @@
 import z from "zod"
 
-export const TASK_CREATOR_METADATA_RESERVED_KEYS = ["actor", "actor_session_id", "mission"] as const
+const TASK_CREATOR_METADATA_RESERVED_KEYS = ["actor", "actor_session_id", "mission"] as const
 
 export const TaskCallerMetadata = z
   .object({

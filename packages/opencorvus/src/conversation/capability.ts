@@ -16,7 +16,7 @@ import { isConversationMcpRef } from "@opencorvus-ai/util/conversation-mcp-ref"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 
 const CHAT_AGENT_ID = "chat" as const
-export const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
+const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
 export type ConversationAgentID = (typeof CONVERSATION_AGENT_IDS)[number]
 const DEFAULT_ASSIGNMENTS: Readonly<Record<ConversationAgentID, Readonly<AssignmentSeed>>> = Object.freeze({
   chat: Object.freeze({

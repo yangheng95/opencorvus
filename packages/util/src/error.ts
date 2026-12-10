@@ -4,7 +4,11 @@ function safeStringify(value: unknown): string {
   try {
     return JSON.stringify(value)
   } catch {
-    return String(value)
+    try {
+      return String(value)
+    } catch {
+      return "[Unserializable]"
+    }
   }
 }
 
@@ -53,7 +57,7 @@ export abstract class NamedError extends Error {
       }
 
       static isInstance(input: any): input is InstanceType<typeof result> {
-        return typeof input === "object" && "name" in input && input.name === name
+        return input !== null && typeof input === "object" && "name" in input && input.name === name
       }
 
       schema() {

@@ -8,7 +8,7 @@
  * (anti-recursion — its report schema has no `fact_check_items` field).
  */
 
-export const FACT_CHECK_REGISTRATION_FRAGMENT = `## Fact-check item registration
+const FACT_CHECK_REGISTRATION_FRAGMENT = `## Fact-check item registration
 
 Before writing your visible final assistant message, register EVERY factual claim in your output that
 you have NOT directly verified via tool calls in this session, AND EVERY placeholder for

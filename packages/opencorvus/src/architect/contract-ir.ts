@@ -56,7 +56,7 @@ const TypeSpecSchema = z.object({
   valueDomain: ValueDomainSchema,
   semantic: z.string().min(1).optional(),
 }).strict()
-export type TypeSpec = z.infer<typeof TypeSpecSchema>
+type TypeSpec = z.infer<typeof TypeSpecSchema>
 
 const FieldSpecSchema = TypeSpecSchema.extend({
   name: z.string().min(1),

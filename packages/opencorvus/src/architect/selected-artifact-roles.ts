@@ -12,7 +12,7 @@ import {
   type RequirementSetArtifactRow,
 } from "@/engine/store"
 
-export type ArchitectSelectedEngineArtifact = {
+type ArchitectSelectedEngineArtifact = {
   locator: EngineArtifactLocator
   artifact: ArtifactRow
 }

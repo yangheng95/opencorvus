@@ -40,7 +40,7 @@ export type EventJobFireRow = typeof EventJobFireTable.$inferSelect & {
   retry_at: number | null
 }
 
-export const EVENT_FRONTIER_PAGE_SIZE = 64
+const EVENT_FRONTIER_PAGE_SIZE = 64
 
 export type EventFrontierQueryStage = "definitions" | "one_shot" | "head_definitions" | "heads" | "retries" | "leases"
 export type EventFrontierQueryObserver = (stage: EventFrontierQueryStage) => void

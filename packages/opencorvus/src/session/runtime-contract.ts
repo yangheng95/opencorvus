@@ -94,7 +94,7 @@ type ProjectedWorkerRuntimeContractBase = SessionRuntimeContractBase & {
   permissionContinuation?: Readonly<{ requestID: string; toolName: string }>
 }
 
-export type ProjectedWorkerSessionLoopRuntimeContract = ProjectedWorkerRuntimeContractBase &
+type ProjectedWorkerSessionLoopRuntimeContract = ProjectedWorkerRuntimeContractBase &
   SessionLoopRuntimeOptions
 
 export type ProjectedWorkerRuntimeContract = ProjectedWorkerSessionLoopRuntimeContract

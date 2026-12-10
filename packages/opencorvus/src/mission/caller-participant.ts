@@ -9,7 +9,7 @@ import { Database, and, eq } from "@/storage/db"
 import { PartTable, SessionTable } from "@/session/session.sql"
 import { MissionID } from "./schema"
 
-export const MissionTerminalReason = z.enum(["completed", "error", "aborted"])
+const MissionTerminalReason = z.enum(["completed", "error", "aborted"])
 
 export const MissionCallerMetadata = z
   .object({

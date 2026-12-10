@@ -149,7 +149,7 @@ async function persistProducedCheckpointOutcome(requestID: string, result: Recor
   settleCheckpointRequest(requestID, result)
 }
 
-export class GitCheckpointOutcomeUnknownError extends Error {
+class GitCheckpointOutcomeUnknownError extends Error {
   constructor(readonly requestID: string) {
     super(`Git checkpoint ${requestID} has an unknown outcome and requires repository reconciliation`)
     this.name = "GitCheckpointOutcomeUnknownError"

@@ -7,7 +7,7 @@ import {
 } from "./dispatch-adapter-input"
 import { DispatchOutcomeSchema } from "./dispatch-outcome"
 
-export interface DispatchAdapterContract {
+interface DispatchAdapterContract {
   /** Core-owned Application Binary Interface version for worker projection evidence. */
   readonly abiVersion: 1
   readonly inputSchema: z.ZodObject<any>

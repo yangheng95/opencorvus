@@ -51,7 +51,9 @@ function decodeBytes(
   options: { maxBytes?: number; fatal?: boolean; ignoreBOM?: boolean },
 ): string {
   const decoder = createTextDecoder(encoding, options)
-  const maxBytes = options.maxBytes ?? bytes.byteLength
+  const rawMax = options.maxBytes ?? bytes.byteLength
+  if (Number.isNaN(rawMax) || rawMax <= 0) return ""
+  const maxBytes = rawMax === Number.POSITIVE_INFINITY ? bytes.byteLength : Math.floor(rawMax)
   return decoder.decode(bytes.subarray(0, maxBytes), bytes.byteLength > maxBytes)
 }
 

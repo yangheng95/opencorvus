@@ -43,7 +43,7 @@ export function expertSquadGenerationAuthority(trace: ExpertSquadGenerationTrace
   })
 }
 
-export const ExpertSquadInstallationMetadataSchema = z
+const ExpertSquadInstallationMetadataSchema = z
   .object({
     schema_version: z.literal(1),
     generation: ExpertSquadGenerationMetadataSchema,

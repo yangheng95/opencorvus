@@ -1,4 +1,4 @@
-export const OBSERVABLE_WORK_NARRATIVE_HEADING = "## Observable work narrative"
+const OBSERVABLE_WORK_NARRATIVE_HEADING = "## Observable work narrative"
 
 export const OBSERVABLE_WORK_NARRATIVE = [
   OBSERVABLE_WORK_NARRATIVE_HEADING,

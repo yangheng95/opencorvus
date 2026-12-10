@@ -28,7 +28,7 @@ const ComputerOwnershipResponse = z
   })
   .strict()
 
-export function computerRuntimeScopeForSession(sessionID: string): string {
+function computerRuntimeScopeForSession(sessionID: string): string {
   const taskID = taskIDForSession(sessionID)
   if (!taskID) return computerRuntimeScopeIdentity({ ownerKind: "session", sessionID })
   return computerRuntimeScopeIdentity({

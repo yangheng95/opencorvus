@@ -90,7 +90,7 @@ function declarationCapabilityProjection(
   }
 }
 
-export function catalogProfileFromPackage(input: {
+function catalogProfileFromPackage(input: {
   pkg: ExpertSquadCatalogPackage
   builtIn: boolean
 }): ExpertSquadCatalogProfile {

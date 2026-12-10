@@ -193,7 +193,7 @@ function renderResearchBundleMarkdown(bundle: ResearchBundleInput): string {
     .join("\n\n")
 }
 
-export function materializeResearchBundle(bundle: ResearchBundleInput): ResearchBundle {
+function materializeResearchBundle(bundle: ResearchBundleInput): ResearchBundle {
   return ResearchBundleSchema.parse({
     full_markdown: renderResearchBundleMarkdown(bundle),
     evidence_json: JSON.stringify({ evidence_notes: bundle.evidence_notes }, null, 2),

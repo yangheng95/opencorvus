@@ -141,3 +141,17 @@ test("declared CSV charset preserves each source-byte prefix and its original se
   }
   expect(decodeText(bytes, mime)).toBe(original)
 })
+
+test("decodeText normalizes non-positive, NaN, fractional, and infinite maxBytes while preserving charset errors", () => {
+  const bytes = new TextEncoder().encode("A中文B")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: 0 })).toBe("")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: -1 })).toBe("")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: -100 })).toBe("")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: Number.NaN })).toBe("")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: 2.9 })).toBe("A")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: 4.7 })).toBe("A中")
+  expect(decodeText(bytes, "text/plain; charset=utf-8", { maxBytes: Number.POSITIVE_INFINITY })).toBe("A中文B")
+  expect(() => decodeText(bytes, 'text/plain; charset="x-owned-unsupported"', { maxBytes: 0 })).toThrow(
+    TextDecodingError,
+  )
+})

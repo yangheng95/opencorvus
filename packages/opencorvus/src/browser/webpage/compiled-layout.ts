@@ -6,7 +6,7 @@ import {
   type CompiledWebpageStructure,
 } from "@opencorvus-ai/plugin"
 
-export interface CompiledWebpageExtractedLayoutElement {
+interface CompiledWebpageExtractedLayoutElement {
   selector?: string
   tag: string
   role?: string

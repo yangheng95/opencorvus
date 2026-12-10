@@ -35,7 +35,7 @@ interface ActivityConfig {
   execution_progress_idle_ms: number
 }
 
-export interface EngineConfigType {
+interface EngineConfigType {
   activity: ActivityConfig
   max_executor_groups: number
 }
