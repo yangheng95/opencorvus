@@ -71,13 +71,27 @@ export function createUsageIntervalFormatter(locale: string, timeZone: string) {
  *  independent of the full `CardNode` interface so tests can build
  *  fixtures without importing the store. */
 export interface UsageCardLike {
+  time?: number
   contextTokens?: number
   contextTokensEstimated?: boolean
+  model?: {
+    providerID: string
+    modelID: string
+    display: string
+  }
   usage?: {
     inputTokens?: number
     outputTokens?: number
+    reasoningTokens?: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
     totalTokens?: number
     costUSD?: number
+    models?: ReadonlyArray<{
+      providerID: string
+      modelID: string
+      display: string
+    }>
   }
 }
 
@@ -85,6 +99,98 @@ export interface UsageAggregate {
   tokens: number
   costUSD: number
   estimated: boolean
+  inputTokens: number
+  outputTokens: number
+  reasoningTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  latestContextTokens: number
+  latestContextTime: number
+  latestModel: string
+}
+
+export function emptyUsageAggregate(): UsageAggregate {
+  return {
+    tokens: 0,
+    costUSD: 0,
+    estimated: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    latestContextTokens: 0,
+    latestContextTime: 0,
+    latestModel: "",
+  }
+}
+
+function finiteNonNegative(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+function cardObservedModelDisplay(card: UsageCardLike | undefined | null): string {
+  const direct = card?.model?.display?.trim()
+  if (direct) return direct
+  const models = card?.usage?.models
+  if (Array.isArray(models) && models.length > 0) {
+    for (let index = models.length - 1; index >= 0; index -= 1) {
+      const display = models[index]?.display?.trim()
+      if (display) return display
+    }
+  }
+  return ""
+}
+
+/** Combine multiple partial usage aggregates without scanning individual cards. */
+export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): UsageAggregate {
+  let tokens = 0
+  let costUSD = 0
+  let estimated = false
+  let inputTokens = 0
+  let outputTokens = 0
+  let reasoningTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  let latestContextTokens = 0
+  let latestContextTime = 0
+  let latestModel = ""
+
+  for (const aggregate of aggregates) {
+    tokens += aggregate.tokens
+    costUSD += aggregate.costUSD
+    estimated = estimated || aggregate.estimated
+    inputTokens += aggregate.inputTokens
+    outputTokens += aggregate.outputTokens
+    reasoningTokens += aggregate.reasoningTokens
+    cacheReadTokens += aggregate.cacheReadTokens
+    cacheWriteTokens += aggregate.cacheWriteTokens
+    if (
+      aggregate.latestContextTokens > 0 &&
+      (latestContextTokens === 0 || aggregate.latestContextTime >= latestContextTime)
+    ) {
+      latestContextTokens = aggregate.latestContextTokens
+      latestContextTime = aggregate.latestContextTime
+      if (aggregate.latestModel) latestModel = aggregate.latestModel
+    } else if (!latestModel && aggregate.latestModel) {
+      latestModel = aggregate.latestModel
+    }
+  }
+
+  return {
+    tokens,
+    costUSD,
+    estimated,
+    inputTokens,
+    outputTokens,
+    reasoningTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    latestContextTokens,
+    latestContextTime,
+    latestModel,
+  }
 }
 
 /** Aggregate whole-conversation usage by summing each card's own
@@ -98,23 +204,67 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
   let tokens = 0
   let costUSD = 0
   let estimated = false
+  let inputTokens = 0
+  let outputTokens = 0
+  let reasoningTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  let latestContextTokens = 0
+  let latestContextTime = 0
+  let latestModel = ""
+
   for (const card of cards) {
+    const cardTime = finiteNonNegative(card?.time)
+    const cardModel = cardObservedModelDisplay(card)
+    const contextTokens = finiteNonNegative(card?.contextTokens)
+    if (contextTokens > 0 && (latestContextTokens === 0 || cardTime >= latestContextTime)) {
+      latestContextTokens = contextTokens
+      latestContextTime = cardTime
+      if (cardModel) latestModel = cardModel
+    } else if (!latestModel && cardModel) {
+      latestModel = cardModel
+    }
+
     const usage = card?.usage
     if (usage) {
-      const total = (usage.totalTokens ?? 0) || (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-      if (total > 0 || (usage.costUSD ?? 0) > 0) {
+      const cardInput = finiteNonNegative(usage.inputTokens)
+      const cardOutput = finiteNonNegative(usage.outputTokens)
+      const cardReasoning = finiteNonNegative(usage.reasoningTokens)
+      const cardCacheRead = finiteNonNegative(usage.cacheReadTokens)
+      const cardCacheWrite = finiteNonNegative(usage.cacheWriteTokens)
+      const total =
+        finiteNonNegative(usage.totalTokens) ||
+        cardInput + cardOutput + cardCacheRead + cardCacheWrite
+      const cardCost = finiteNonNegative(usage.costUSD)
+      if (total > 0 || cardCost > 0 || cardInput > 0 || cardCacheRead > 0 || cardCacheWrite > 0) {
         tokens += total
-        costUSD += usage.costUSD ?? 0
+        costUSD += cardCost
+        inputTokens += cardInput
+        outputTokens += cardOutput
+        reasoningTokens += cardReasoning
+        cacheReadTokens += cardCacheRead
+        cacheWriteTokens += cardCacheWrite
         continue
       }
     }
-    const contextTokens = card?.contextTokens ?? 0
     if (contextTokens > 0) {
       tokens += contextTokens
       estimated = estimated || !!card?.contextTokensEstimated
     }
   }
-  return { tokens, costUSD, estimated }
+  return {
+    tokens,
+    costUSD,
+    estimated,
+    inputTokens,
+    outputTokens,
+    reasoningTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    latestContextTokens,
+    latestContextTime,
+    latestModel,
+  }
 }
 
 /** Format a `{tokens, costUSD}` aggregate as compact UI text. Empty

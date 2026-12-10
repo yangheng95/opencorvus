@@ -52,7 +52,7 @@ import {
   SCREENSHOT_BROWSER_ITEM_LIMIT,
   type ScreenshotBrowserItem,
 } from "../utils/screenshot-browser"
-import { aggregateUsageAcrossSessions, type UsageAggregate } from "../utils/format-usage"
+import { aggregateUsageAcrossSessions, combineUsageAggregates, type UsageAggregate } from "../utils/format-usage"
 import { isNoActionDecisionToolPart } from "../utils/message-part"
 import {
   cardTreeStore,
@@ -554,23 +554,35 @@ function flushTopLevelScreenshotItems(): void {
 }
 
 function equalUsageAggregate(a: UsageAggregate | undefined, b: UsageAggregate): boolean {
-  return a !== undefined && a.tokens === b.tokens && a.costUSD === b.costUSD && a.estimated === b.estimated
+  return (
+    a !== undefined &&
+    a.tokens === b.tokens &&
+    a.costUSD === b.costUSD &&
+    a.estimated === b.estimated &&
+    a.inputTokens === b.inputTokens &&
+    a.outputTokens === b.outputTokens &&
+    a.reasoningTokens === b.reasoningTokens &&
+    a.cacheReadTokens === b.cacheReadTokens &&
+    a.cacheWriteTokens === b.cacheWriteTokens &&
+    a.latestContextTokens === b.latestContextTokens &&
+    a.latestContextTime === b.latestContextTime &&
+    a.latestModel === b.latestModel
+  )
 }
 
 function isZeroUsageAggregate(aggregate: UsageAggregate): boolean {
-  return aggregate.tokens === 0 && aggregate.costUSD === 0 && !aggregate.estimated
-}
-
-function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): UsageAggregate {
-  let tokens = 0
-  let costUSD = 0
-  let estimated = false
-  for (const aggregate of aggregates) {
-    tokens += aggregate.tokens
-    costUSD += aggregate.costUSD
-    estimated = estimated || aggregate.estimated
-  }
-  return { tokens, costUSD, estimated }
+  return (
+    aggregate.tokens === 0 &&
+    aggregate.costUSD === 0 &&
+    !aggregate.estimated &&
+    aggregate.inputTokens === 0 &&
+    aggregate.outputTokens === 0 &&
+    aggregate.reasoningTokens === 0 &&
+    aggregate.cacheReadTokens === 0 &&
+    aggregate.cacheWriteTokens === 0 &&
+    aggregate.latestContextTokens === 0 &&
+    !aggregate.latestModel
+  )
 }
 
 function removeCardUsageAggregate(cardID: string): boolean {

@@ -24,7 +24,7 @@
 
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
-import type { UsageAggregate } from "../utils/format-usage"
+import { emptyUsageAggregate, type UsageAggregate } from "../utils/format-usage"
 import type { SessionStatus } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
 
@@ -342,7 +342,7 @@ export const [cardTreeStore, setCardTreeStore] = createStore<CardTreeStore>({
   order: [],
   cards: {},
   screenshotItems: [],
-  usageAggregate: { tokens: 0, costUSD: 0, estimated: false },
+  usageAggregate: emptyUsageAggregate(),
   treeEpoch: 0,
   treeReplacementScrollIntent: "preserve",
   treeReplacementCause: "init",

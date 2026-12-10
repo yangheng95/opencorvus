@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [全局悬浮 KV 缓存与运行态状态栏设计方案](2026-12-10-floating-kv-status-bar.md)
 - [OpenCorvus Harness UI/UX 重构方案：「Corvus Satin · 羽缎瓷感」设计系统与设计稿](2026-12-10-corvus-satin-ui-redesign.md)
 - [0.1.64：阅读、附件与交互事实及新版发布](2026-12-10-release-0.1.64.md)
 
