@@ -46,12 +46,5 @@ export const VISUAL_QA_RAW_RUNTIME_TOOL_IDS = [
   ...VISUAL_QA_OUTPUT_TOOL_IDS,
 ] as const
 
-export const VISUAL_QA_GENERAL_PROJECTED_TOOL_IDS = [
-  ...VISUAL_QA_CONTEXT_TOOL_IDS,
-  ...VISUAL_QA_UTILITY_TOOL_IDS,
-  ...VISUAL_QA_EVIDENCE_TOOL_IDS,
-  ...VISUAL_QA_OUTPUT_TOOL_IDS,
-] as const
-
 export type VisualQaStaticToolID = (typeof VISUAL_QA_STATIC_TOOL_IDS)[number]
 export type VisualQaRawRuntimeToolID = (typeof VISUAL_QA_RAW_RUNTIME_TOOL_IDS)[number]

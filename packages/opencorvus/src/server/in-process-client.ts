@@ -42,28 +42,3 @@ export function createInProcessFetch(input?: { authorization?: string }) {
     return serverApp().fetch(createInProcessRequest(request, init, input?.authorization))
   }) as typeof globalThis.fetch
 }
-
-export async function fetchInProcessServer(input: {
-  url: string
-  method: string
-  headers: Record<string, string>
-  body?: string
-  authorization?: string
-}) {
-  const response = await serverApp().fetch(
-    createInProcessRequest(
-      input.url,
-      {
-        method: input.method,
-        headers: input.headers,
-        body: input.body,
-      },
-      input.authorization,
-    ),
-  )
-  return {
-    status: response.status,
-    headers: Object.fromEntries(response.headers.entries()),
-    body: await response.text(),
-  }
-}

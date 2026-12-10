@@ -560,6 +560,7 @@ export namespace SessionLoop {
         leaseAbort.abort(error)
       }
     }, 30_000)
+    heartbeat.unref?.()
     const settlementLease = () => ({ leaseID: acquired.lease.id, ownerOccurrenceID, now: Date.now() })
     // A renewal failure means this owner is gone while the control is still
     // pending. Settlement cannot record that, so ownership goes back directly;
@@ -591,7 +592,6 @@ export namespace SessionLoop {
       }
       result = await input.run(leaseAbort.signal)
     } catch (error) {
-      clearInterval(heartbeat)
       if (renewalFailure) {
         abandonControlLease()
         throw renewalFailure
@@ -608,8 +608,9 @@ export namespace SessionLoop {
         throw compactionControlSettlementConflict({ control: input.control, intendedStatus: "failed", cause: error })
       }
       throw error
+    } finally {
+      clearInterval(heartbeat)
     }
-    clearInterval(heartbeat)
     if (renewalFailure) {
       abandonControlLease()
       throw renewalFailure

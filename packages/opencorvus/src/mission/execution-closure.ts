@@ -82,8 +82,6 @@ const MissionExecutionTerminalPayload = z
   })
   .strict()
 
-export const MissionExecutionClosurePayload = z.union([MissionExecutionOpenedPayload, MissionExecutionTerminalPayload])
-
 type MissionExecutionClosureBase = {
   missionID: string
   requestID: string

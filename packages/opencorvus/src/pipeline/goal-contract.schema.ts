@@ -95,8 +95,3 @@ export const GoalContractUpdateSchema = z
   .strict()
 
 export type GoalContractUpdate = z.infer<typeof GoalContractUpdateSchema>
-
-export function normalizeGoalContractUpdate(input: z.input<typeof GoalContractUpdateSchema>): GoalContractUpdate {
-  const parsed = GoalContractUpdateSchema.parse(input)
-  return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined)) as GoalContractUpdate
-}

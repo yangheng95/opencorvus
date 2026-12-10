@@ -30,8 +30,6 @@ export {
   rightSidebarConversationSelectedTaskID,
 } from "./identity"
 
-export const RIGHT_SIDEBAR_CHAT_METADATA = rightSidebarConversationMetadata("chat")
-export const RIGHT_SIDEBAR_WORK_METADATA = rightSidebarConversationMetadata("work")
 /** Canonical runtime source shared by right-sidebar Chat and Work conversations. */
 export const RIGHT_SIDEBAR_CONVERSATION_SOURCE = "right-sidebar-conversation"
 export const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [

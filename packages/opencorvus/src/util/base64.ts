@@ -13,20 +13,3 @@ export function decodeRawBase64Payload(payload: string, context: string): Buffer
   }
   return bytes
 }
-
-/** Decode only the canonical padded base64 emitted by durable exporters. */
-export function decodeCanonicalBase64Payload(payload: string, context: string): Buffer {
-  if (payload === "") return Buffer.alloc(0)
-  if (
-    typeof payload !== "string" ||
-    payload.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload)
-  ) {
-    throw new Error(`${context}: expected canonical padded base64 payload`)
-  }
-  const bytes = Buffer.from(payload, "base64")
-  if (bytes.toString("base64") !== payload) {
-    throw new Error(`${context}: expected canonical padded base64 payload`)
-  }
-  return bytes
-}

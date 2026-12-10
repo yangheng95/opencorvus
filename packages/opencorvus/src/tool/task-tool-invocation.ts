@@ -72,13 +72,6 @@ export async function withTaskToolInvocation<T>(
   }
 }
 
-export function assertCurrentTaskToolInvocation(
-  authority: unknown,
-  expected: TaskToolInvocationExpectedIdentity,
-): void {
-  currentTaskToolInvocationSurface(authority, expected)
-}
-
 export function currentTaskToolInvocationSurface(
   authority: unknown,
   expected: TaskToolInvocationExpectedIdentity,

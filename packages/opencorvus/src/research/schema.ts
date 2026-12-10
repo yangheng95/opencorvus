@@ -3,18 +3,6 @@ import { z } from "zod"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 
 export const RESEARCH_VOLATILE_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-export const RESEARCH_PROMPT_LIMITS = {
-  summaryChars: 1800,
-  itemChars: 600,
-  evidenceItems: 40,
-  factItems: 80,
-  problemItems: 40,
-  needItems: 40,
-  constraintItems: 40,
-  documentOutlineItems: 80,
-  webpageContractItems: 80,
-  openQuestionItems: 40,
-} as const
 export const RESEARCH_BUNDLE_LIMITS = {
   fullMarkdownChars: 200_000,
   evidenceJsonChars: 100_000,
@@ -250,11 +238,6 @@ export const ResearchBundleInputSchema = z.object({
   citation_map: z.array(ResearchBundleCitationEntrySchema).min(1).max(240),
 })
 export type ResearchBundleInput = z.infer<typeof ResearchBundleInputSchema>
-
-export type ResearchStaleness = {
-  stale: boolean
-  reasons: string[]
-}
 
 function ensureUnique(ids: string[], label: string): string | undefined {
   const seen = new Set<string>()

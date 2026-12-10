@@ -397,40 +397,6 @@ export function currentProcessPhysicalEvidence(): ProcessRecoveryPhysicalEvidenc
   return managedEvidence(file, envelope)
 }
 
-export function interruptedProcessPhysicalEvidence(): ProcessRecoveryPhysicalEvidence {
-  const predecessorFile = process.env.OPENCORVUS_PREDECESSOR_PROCESS_OCCURRENCE_PATH?.trim()
-  if (!predecessorFile) return unknownPhysicalEvidence()
-  const predecessor = readExactEnvelope(predecessorFile)
-  const currentID = process.env.OPENCORVUS_PROCESS_OCCURRENCE_ID?.trim()
-  const currentFile = process.env.OPENCORVUS_PROCESS_OCCURRENCE_PATH?.trim()
-  if (!currentID || !currentFile) {
-    throw new Error("Managed predecessor occurrence requires the replacement process occurrence identity")
-  }
-  const current = readExactEnvelope(currentFile)
-  if (current.process_occurrence_id !== currentID) {
-    throw new Error(
-      `Replacement occurrence ${currentID} does not match supervisor envelope ${current.process_occurrence_id}`,
-    )
-  }
-  if (current.pid !== process.pid || current.state !== "running") {
-    throw new Error(`Replacement occurrence ${currentID} is not the running backend process ${process.pid}`)
-  }
-  if (
-    current.predecessor_process_occurrence_id !== predecessor.process_occurrence_id ||
-    path.resolve(current.predecessor_envelope_path ?? "") !== path.resolve(predecessorFile)
-  ) {
-    throw new Error(
-      `Replacement occurrence ${currentID} does not name exact predecessor ${predecessor.process_occurrence_id}`,
-    )
-  }
-  if (!["running", "graceful_exit", "forced_exit", "early_exit"].includes(predecessor.state)) {
-    throw new Error(
-      `Supervisor predecessor ${predecessor.process_occurrence_id} is not interruption evidence: ${predecessor.state}`,
-    )
-  }
-  return managedEvidence(predecessorFile, predecessor)
-}
-
 const ProcessShutdownRequest = z
   .object({
     schema_version: z.literal(1),

@@ -385,14 +385,11 @@ const browserDiagnosticsIssues = (diagnostics: BrowserDiagnostics): string[] => 
     .map((item) => `http ${item.status} ${item.url}: ${item.statusText}`),
 ]
 
-export const browserDiagnosticsIssueCount = (diagnostics: BrowserDiagnostics): number =>
-  browserDiagnosticsIssues(diagnostics).length
-
 const browserMcpActivityLabel = (event: string, payload: unknown): string => {
   const candidate = payload as {
     url?: () => string
-    message?: () => string
-    text?: () => string
+    message?: string | (() => string)
+    text?: string | (() => string)
     status?: () => number
     statusText?: () => string
     failure?: () => { errorText?: string } | null
@@ -404,7 +401,9 @@ const browserMcpActivityLabel = (event: string, payload: unknown): string => {
     return `${event} ${candidate.url()}${status}${statusText}${failure}`.trim()
   }
   if (typeof candidate?.message === "function") return `${event} ${candidate.message()}`
+  if (typeof candidate?.message === "string" && candidate.message) return `${event} ${candidate.message}`
   if (typeof candidate?.text === "function") return `${event} ${candidate.text()}`
+  if (typeof candidate?.text === "string" && candidate.text) return `${event} ${candidate.text}`
   return event
 }
 

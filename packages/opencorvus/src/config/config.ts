@@ -27,7 +27,7 @@ import { BunProc } from "@/bun"
 import { Installation } from "@/installation"
 import { ConfigMarkdown } from "./markdown"
 import { constants, existsSync } from "fs"
-import { GlobalBus } from "@/bus/global"
+import { GlobalBus, GlobalDisposed } from "@/bus/global"
 import { BusEvent } from "@/bus/bus-event"
 import { Glob } from "../util/glob"
 import { PackageRegistry } from "@/bun/registry"
@@ -2115,11 +2115,10 @@ export namespace Config {
   let peerConvergenceRunning = false
 
   export async function publishGlobalConfigSettlement(): Promise<void> {
-    const { Event } = await import("@/server/event")
     await GlobalBus.emit("event", {
       directory: "global",
       payload: {
-        type: Event.Disposed.type,
+        type: GlobalDisposed.type,
         properties: {},
       },
     })

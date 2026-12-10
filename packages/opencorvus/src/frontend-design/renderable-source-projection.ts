@@ -9,8 +9,6 @@ import {
   type DesignResourceManifest,
 } from "./design-resource-manifest"
 
-export const RENDERABLE_DESIGN_SOURCE_INTENTS = ["design_source", "interaction_reference"] as const
-
 type RenderHtml = (input: {
   entrypointFile: string
   viewport: { width: number; height: number }

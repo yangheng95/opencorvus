@@ -394,10 +394,6 @@ export const MissionStateTool = Tool.define("mission_state", {
   },
 })
 
-export const MISSION_STATE_FILES = MISSION_FILES
-export const MISSION_STATE_DOCUMENT_FILENAME = MISSION_STATE_DOCUMENT
-export type MissionStateFile = MissionFile
-
 export const MissionStateTestHooks = {
   installAfterLegacyDocumentPublication(
     hook: (input: { missionID: string; filepath: string }) => void | Promise<void>,

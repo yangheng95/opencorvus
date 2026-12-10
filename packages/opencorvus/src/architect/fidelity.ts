@@ -95,11 +95,3 @@ export function emptyArchitectFidelityState(): ArchitectFidelityState {
     assemblyOwners: [],
   }
 }
-
-export function filterGoalFidelityState(input: { goalID: string; fidelity: ArchitectFidelityState }) {
-  return {
-    sourceCoverage: input.fidelity.sourceCoverage.filter((row) => row.goal_ids.includes(input.goalID)),
-    referenceCoverage: input.fidelity.referenceCoverage.filter((row) => row.goal_ids.includes(input.goalID)),
-    assemblyOwners: input.fidelity.assemblyOwners,
-  }
-}

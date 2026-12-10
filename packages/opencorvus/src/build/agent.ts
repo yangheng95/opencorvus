@@ -1171,10 +1171,6 @@ export async function resolveExecutionContributionRefs(
   }
 }
 
-export async function resolveExecutionContributionBaseRef(worktreeDir: string, baseRef: string): Promise<string> {
-  return (await resolveExecutionContributionRefs(worktreeDir, baseRef)).diffBaseRef
-}
-
 /**
  * Pin the exact worktree tree in the repository object database without
  * touching the user's index or branch. The private ref keeps every observed

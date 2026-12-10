@@ -19,10 +19,6 @@ export type RuntimeCaptureRequest = {
   settle_ms?: number
 }
 
-export type NormalizedRuntimeCaptureRequest = Required<Omit<RuntimeCaptureRequest, "wait_for_selector">> & {
-  wait_for_selector?: string
-}
-
 export type RuntimeCaptureInput = RuntimeCaptureRequest & {
   processAuthority: import("@/browser/runtime/node-executor").BrowserNodeSidecarAuthority
   outDir: string
@@ -113,20 +109,6 @@ export function normalizeRuntimeCaptureViewport(input: { width: number; height: 
     width,
     height,
     capped: width !== input.width || height !== input.height,
-  }
-}
-
-export function normalizeRuntimeCaptureRequest(args: RuntimeCaptureRequest): NormalizedRuntimeCaptureRequest {
-  return {
-    url: args.url,
-    viewport_width: args.viewport_width ?? RUNTIME_CAPTURE_DEFAULTS.viewport_width,
-    viewport_height: args.viewport_height ?? RUNTIME_CAPTURE_DEFAULTS.viewport_height,
-    min_dom_descendants: args.min_dom_descendants ?? RUNTIME_CAPTURE_DEFAULTS.min_dom_descendants,
-    expect_selectors: args.expect_selectors ?? [],
-    expect_texts: args.expect_texts ?? [],
-    wait_timeout_ms: args.wait_timeout_ms ?? RUNTIME_CAPTURE_DEFAULTS.wait_timeout_ms,
-    settle_ms: args.settle_ms ?? RUNTIME_CAPTURE_DEFAULTS.settle_ms,
-    ...(args.wait_for_selector ? { wait_for_selector: args.wait_for_selector } : {}),
   }
 }
 

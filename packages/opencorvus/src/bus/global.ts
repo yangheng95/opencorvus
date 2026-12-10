@@ -1,4 +1,6 @@
 import { EventEmitter } from "events"
+import z from "zod"
+import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
 import { randomUUID } from "node:crypto"
 
@@ -172,3 +174,4 @@ function errorMessage(error: unknown): string {
 }
 
 export const GlobalBus = new GlobalEventBus()
+export const GlobalDisposed = BusEvent.define("global.disposed", z.object({}))

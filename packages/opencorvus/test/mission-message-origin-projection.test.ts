@@ -5,9 +5,9 @@ import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import {
   enrichMessageEventProperties,
-  originSourceFromMessageExtra,
   projectPersistedSessionMessage,
 } from "@/orchestrator/protocol/message-bridge"
+import { originSourceFromMessageExtra } from "@/protocol/message-identity"
 import { Instance } from "@/project/instance"
 import { Server } from "@/server/server"
 import { Message, Session } from "@/session"

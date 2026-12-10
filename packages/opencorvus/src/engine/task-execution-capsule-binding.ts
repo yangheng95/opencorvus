@@ -269,26 +269,6 @@ export async function resolveTaskProcessExecution(input: {
   return Object.freeze({ kind: "task_capsule", capsule })
 }
 
-export async function assertTaskExecutionCapsuleRuntime(taskID: string): Promise<void> {
-  const binding = readTaskProcessBinding(taskID)
-  const deploymentMode = configuredTaskProcessMode()
-  const descriptorActive = Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
-  if (binding.protocol === TASK_NATIVE_PROCESS_BINDING_PROTOCOL) {
-    if (deploymentMode !== "native" || descriptorActive) {
-      throw new ExecutionCapsuleRuntimeUnavailableError(
-        `Task ${taskID} native process binding cannot run under an active Capsule descriptor`,
-      )
-    }
-    return
-  }
-  if (deploymentMode !== "capsule" || !descriptorActive) {
-    throw new ExecutionCapsuleRuntimeUnavailableError(
-      `Task ${taskID} Execution Capsule binding and runtime descriptor must both be present`,
-    )
-  }
-  await assertCurrentRuntimeBinding(binding)
-}
-
 export function assertTaskNetworkCapability(input: { taskID: string; capability: string }): void {
   const binding = readTaskProcessBinding(input.taskID)
   if (binding.protocol === TASK_NATIVE_PROCESS_BINDING_PROTOCOL) return

@@ -146,6 +146,3 @@ export function createComputerMcpServer(options: { backend?: ComputerControlBack
   )
   return { server, controller }
 }
-export function computerToolErrorCode(error: unknown): ComputerError["code"] {
-  return computerError(error).code
-}

@@ -498,6 +498,7 @@ export namespace SessionShell {
         leaseAbort.abort(error)
       }
     }, SHELL_LEASE_RENEWAL_MILLISECONDS)
+    heartbeat.unref?.()
     const executionAbort = AbortSignal.any([abort, leaseAbort.signal])
     try {
       return await (async () => {

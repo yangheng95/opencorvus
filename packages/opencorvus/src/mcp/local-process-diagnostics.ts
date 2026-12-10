@@ -134,8 +134,3 @@ export function createLocalMcpProcessDiagnostics(input: {
     },
   }
 }
-
-export const LocalMcpProcessDiagnosticsContract = {
-  defaultLineLimit: DEFAULT_LINE_LIMIT,
-  omittedLine: OMITTED_LINE,
-}

@@ -391,9 +391,3 @@ export async function permissionDescriptor(input: {
     }),
   }
 }
-
-export const PermissionInvocationInventory = Object.freeze({
-  builtinToolIDs: Object.freeze([...GLOBAL_TOOL_IDS]),
-  observationOnlyBuiltinToolIDs: Object.freeze([...OBSERVATION_ONLY_BUILTINS]),
-  permissionBearingBuiltinToolIDs: Object.freeze([...BUILTIN_EFFECTS.keys()]),
-})

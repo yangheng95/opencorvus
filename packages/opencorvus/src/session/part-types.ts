@@ -15,5 +15,3 @@ export const VISIBLE_PART_TYPE = {
   retry: "retry",
   compaction: "compaction",
 } as const
-
-export const VISIBLE_PART_TYPES = Object.values(VISIBLE_PART_TYPE)

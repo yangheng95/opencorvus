@@ -8,10 +8,10 @@ import { projectConversationView } from "../../src/conversation/view"
 import { Instance } from "../../src/project/instance"
 import { ProtocolStore } from "../../src/protocol/store"
 import { projectLifecycleProperties } from "../../src/protocol/lifecycle-projection"
+import { overlayMeta } from "../../src/protocol/message-identity"
 import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
-  overlayMeta,
   enrichMessageEventProperties,
   projectPersistedSessionMessage,
 } from "../../src/orchestrator/protocol/message-bridge"

@@ -12,10 +12,6 @@ const entries = new Map<string, TurnOwnershipEntry>()
  * prompt-to-terminal-publication boundaries where no prompt controller may
  * exist yet, but process-recovery must not claim the Turn as interrupted.
  */
-export function hasProjectedWorkerTurnOwnership(sessionID: string): boolean {
-  return entries.has(sessionID.trim())
-}
-
 function waitForPriorTurn(prior: Promise<void>, sessionID: string, signal?: AbortSignal): Promise<void> {
   if (!signal) return prior
   if (signal.aborted) {

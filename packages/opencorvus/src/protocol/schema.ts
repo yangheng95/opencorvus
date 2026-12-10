@@ -117,39 +117,3 @@ export const ProtocolDeliveryReceipt = z.discriminatedUnion("kind", [
   ...ProtocolInboxDeliveryResult.options,
 ])
 export type ProtocolDeliveryReceipt = z.infer<typeof ProtocolDeliveryReceipt>
-
-export const ProtocolEnvelope = z.object({
-  id: Identifier.schema("protocol_event"),
-  kind: ProtocolKind,
-  type: z.string().min(1),
-  aggregate: ProtocolAggregate,
-  aggregate_id: z.string().min(1),
-  task_id: Identifier.schema("task").optional(),
-  session_id: Identifier.schema("session").optional(),
-  interaction_id: Identifier.schema("interaction").optional(),
-  stream_id: z.string().min(1).optional(),
-  source: z.string().min(1),
-  target: z.string().min(1).optional(),
-  causation_id: Identifier.schema("protocol_event").optional(),
-  correlation_id: z.string().min(1).optional(),
-  reply_to: Identifier.schema("protocol_event").optional(),
-  seq: z.number().int().positive(),
-  deadline_ms: z.number().int().positive().optional(),
-  emitted_at: z.number().int().positive(),
-  payload: z.record(z.string(), z.unknown()).optional(),
-})
-
-export const ProtocolInboxMessage = z.object({
-  id: Identifier.schema("protocol_inbox"),
-  envelope_id: Identifier.schema("protocol_event"),
-  actor: ProtocolAggregate,
-  actor_id: z.string().min(1),
-  status: ProtocolInboxStatus,
-  lease_owner: z.string().min(1).optional(),
-  lease_until: z.number().int().positive().optional(),
-  attempt: z.number().int().nonnegative(),
-  visible_at: z.number().int().positive(),
-  last_error: z.string().min(1).optional(),
-  delivery_result: ProtocolInboxDeliveryResult.optional(),
-  time_completed: z.number().int().positive().optional(),
-})

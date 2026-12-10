@@ -11,7 +11,3 @@ export type WebpageEvidenceViewport = {
 export function defaultWebpageEvidenceViewport(): WebpageEvidenceViewport {
   return { ...DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT }
 }
-
-export function describeDefaultWebpageEvidenceViewport(): string {
-  return `${DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.width}x${DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.height}`
-}

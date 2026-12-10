@@ -1,15 +1,3 @@
-export type SharedPromptBudget = {
-  totalTokenCap: 12000
-  totalCharCap: 48000
-  maxRenderedPriorReviews: 8
-  latestReviewFullTextCharCap: 16000
-  persistentRootsCharCap: 12000
-  changedEvidenceCharCap: 10000
-  oldReviewSummaryCharCap: 800
-  findingDescriptionCharCap: 2400
-  findingRepairCharCap: 1600
-}
-
 export type SanitizedPromptTextReport = {
   text: string
   truncated: boolean
@@ -28,22 +16,6 @@ export type SanitizedPromptTextField =
   | "reviewer_text"
   | "changed_evidence"
   | "generic"
-
-const SHARED_INTEGRITY_PROMPT_BUDGET: SharedPromptBudget = {
-  totalTokenCap: 12000,
-  totalCharCap: 48000,
-  maxRenderedPriorReviews: 8,
-  latestReviewFullTextCharCap: 16000,
-  persistentRootsCharCap: 12000,
-  changedEvidenceCharCap: 10000,
-  oldReviewSummaryCharCap: 800,
-  findingDescriptionCharCap: 2400,
-  findingRepairCharCap: 1600,
-}
-
-export function getSharedIntegrityPromptBudget(): SharedPromptBudget {
-  return SHARED_INTEGRITY_PROMPT_BUDGET
-}
 
 export function sanitizeIntegrityPromptText(input: {
   text: string

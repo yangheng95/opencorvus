@@ -755,10 +755,6 @@ export function panelCapabilities(surface: Surface) {
   })
 }
 
-export function panelCapabilityActionSet(surface: Surface) {
-  return new Set(panelCapabilities(surface).actions.map((item) => item.action))
-}
-
 function panelCapabilityItemsForActor(actor: PanelActor, surface?: Surface): readonly Capability[] {
   const actorItems =
     actor === "mission"

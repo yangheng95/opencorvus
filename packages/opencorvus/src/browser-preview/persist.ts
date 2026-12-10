@@ -272,14 +272,6 @@ export const BrowserPreviewTargetCorruptionError = NamedError.create(
   }),
 )
 
-export function browserPreviewEvidenceIDFromRef(ref: string): string | undefined {
-  const trimmed = ref.trim()
-  const withoutPrefix = trimmed.startsWith("browser_preview_evidence:")
-    ? trimmed.slice("browser_preview_evidence:".length).trim()
-    : trimmed
-  return withoutPrefix.startsWith("art_") ? withoutPrefix : undefined
-}
-
 export const PersistedBrowserPreviewTarget = z.object({
   id: z.string(),
   taskID: z.string(),

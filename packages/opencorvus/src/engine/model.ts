@@ -57,8 +57,6 @@ export const ChannelBinding = z.object({
   payload: z.record(z.string(), z.any()).optional(),
 })
 
-export const GoalKind = z.enum(["bootstrap", "feature", "verification", "integration", "system"])
-
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 
 /**
@@ -1241,24 +1239,6 @@ export const TraceEventList = z.object({
    *  being written regardless of dir resolution; OPENCORVUS_AGENT_TRACE=0
    *  was set on the server process. */
   enabled: z.boolean(),
-})
-
-export const ArtifactAudit = z.object({
-  source_files_added: z.number(),
-  config_files_added: z.number(),
-  doc_files_added: z.number(),
-  source_file_count: z.number(),
-  doc_file_count: z.number(),
-  non_source_churn_ratio: z.number(),
-  readme_proliferation_count: z.number(),
-  out_of_scope_file_count: z.number(),
-  scaffold_noise_count: z.number(),
-  placeholder_count: z.number(),
-  out_of_scope_files: z.string().array(),
-  unmapped_files: z.string().array(),
-  placeholder_hits: z.string().array(),
-  duplicate_docs: z.string().array(),
-  scaffold_expansion_flags: z.string().array(),
 })
 
 export const ReviewStreamPhase = z.literal("integrity")

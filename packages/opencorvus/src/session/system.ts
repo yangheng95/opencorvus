@@ -54,10 +54,11 @@ export namespace SystemPrompt {
   )
 
   export function clearSession(sessionID: string) {
-    const snapshots = sessionEnvironmentState()
     const prefix = `${sessionID}\0`
-    for (const key of Array.from(snapshots.keys())) {
-      if (key.startsWith(prefix)) snapshots.delete(key)
+    for (const { state: snapshots } of sessionEnvironmentState.inspectAll()) {
+      for (const key of Array.from(snapshots.keys())) {
+        if (key.startsWith(prefix)) snapshots.delete(key)
+      }
     }
   }
 

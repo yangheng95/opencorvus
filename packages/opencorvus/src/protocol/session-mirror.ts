@@ -5,7 +5,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { Question } from "@/question"
 import { Message, Session } from "@/session"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import { originSourceFromMessageExtra, overlayMeta } from "@/orchestrator/protocol/message-bridge"
+import { originSourceFromMessageExtra, overlayMeta } from "./message-identity"
 import { Database, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import {

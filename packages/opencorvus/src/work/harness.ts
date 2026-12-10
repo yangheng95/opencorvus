@@ -3,8 +3,6 @@ import { CHAT_INTERACTIVE_ARTIFACT_GUIDANCE } from "@/prompt/fragments/interacti
 import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-scope"
 import PROMPT_SYSTEM from "@/session/prompt/system.txt"
 
-export const WORK_AGENT_ID = "work" as const
-
 export {
   WORK_ARTIFACT_TOOL_IDS,
   WORK_ARTIFACT_INSPECT_TOOL_ID,

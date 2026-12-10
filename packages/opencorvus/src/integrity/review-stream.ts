@@ -64,42 +64,6 @@ export function emitReviewStreamStarted(input: {
   )
 }
 
-export function emitReviewStreamProgress(input: {
-  taskID?: string
-  reviewID?: string
-  phase: ReviewStreamPhase
-  agentID: string
-  currentStep?: ReviewStreamStep
-  activity?: string
-  reviewerID?: string
-  roundID?: string
-  attempt: number
-  elapsedMs: number
-  summary?: string
-  source: string
-}): void {
-  if (!input.taskID || !input.reviewID) return
-  publishReviewEvent("progress", () =>
-    EngineProtocol.emit(
-      Event.ReviewStreamProgress,
-      {
-        taskID: input.taskID!,
-        reviewID: input.reviewID!,
-        phase: input.phase,
-        agentID: input.agentID,
-        currentStep: input.currentStep,
-        activity: input.activity,
-        reviewerID: input.reviewerID,
-        roundID: input.roundID,
-        attempt: input.attempt,
-        elapsedMs: input.elapsedMs,
-        summary: input.summary,
-      },
-      { source: input.source },
-    ),
-  )
-}
-
 export function emitReviewStreamChunk(input: {
   taskID?: string
   reviewID?: string

@@ -130,9 +130,4 @@ export function requireTimelineEntityOrderKey(value: unknown, domain: "message" 
   return value
 }
 
-export function compareTimelineOrderedItems(left: { orderKey?: unknown }, right: { orderKey?: unknown }): number {
-  const leftKey = typeof left?.orderKey === "string" ? left.orderKey : ""
-  const rightKey = typeof right?.orderKey === "string" ? right.orderKey : ""
-  return compareTimelineOrderKeys(leftKey, rightKey)
-}
 import { compareCanonicalStrings } from "@/util/canonical-digest"

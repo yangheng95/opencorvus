@@ -55,39 +55,3 @@ export function normalizeToolInput(raw: unknown): NormalizeResult {
     raw,
   }
 }
-
-/**
- * Serialize a tool-result output into the canonical `{ output: string, title,
- * metadata }` triplet expected by SessionProcessor. Matches the logic that
- * used to live inline in session-stream so the normalization rules live in
- * one place.
- */
-export interface NormalizedOutput {
-  output: string
-  title: string | undefined
-  metadata: Record<string, unknown>
-}
-
-export function normalizeToolOutput(raw: unknown, defaultTitle: string | undefined): NormalizedOutput {
-  if (typeof raw === "string") {
-    return { output: raw, title: defaultTitle, metadata: {} }
-  }
-  if (isPlainObject(raw)) {
-    const outputField = (raw as { output?: unknown }).output
-    const output =
-      typeof outputField === "string"
-        ? outputField
-        : outputField !== undefined
-          ? JSON.stringify(outputField)
-          : JSON.stringify(raw)
-    const titleField = (raw as { title?: unknown }).title
-    const title = typeof titleField === "string" ? titleField : defaultTitle
-    const metadataField = (raw as { metadata?: unknown }).metadata
-    const metadata = isPlainObject(metadataField) ? metadataField : {}
-    return { output, title, metadata }
-  }
-  if (raw === undefined || raw === null) {
-    return { output: "", title: defaultTitle, metadata: {} }
-  }
-  return { output: JSON.stringify(raw), title: defaultTitle, metadata: {} }
-}

@@ -95,16 +95,6 @@ export function redactInlinePayloads(
   return redacted
 }
 
-export function assertNoInlineBase64Payload(text: string, context: string): void {
-  assertNoInlineBase64DataUrl(text, context)
-  const match = inlineRawBase64PayloadMatch(text)
-  if (!match) return
-  throw new Error(
-    `${context}: refusing raw base64 binary payload; projected prompts and persisted parts must reference stored attachments. ` +
-      `Offending snippet: ${inlineRawBase64PayloadSnippet(text, match)}`,
-  )
-}
-
 function decodeStrictBase64Token(token: string): Buffer | undefined {
   if (token.length < 32) return undefined
   if (token.length % 4 === 1) return undefined

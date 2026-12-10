@@ -53,26 +53,6 @@ export function integrityFindingFingerprint(input: IntegrityFingerprintSource): 
   return `if_${createHash("sha256").update(JSON.stringify(seed)).digest("hex").slice(0, 16)}`
 }
 
-export function buildPriorManifestIndex(
-  priorReviews: Array<{
-    reviewNumber?: number
-    findings: IntegrityManifestSource[]
-    requiredRepairs: IntegrityManifestSource[]
-  }>,
-): Map<string, IntegrityPriorManifestRef> {
-  const out = new Map<string, IntegrityPriorManifestRef>()
-  for (const attempt of priorReviews) {
-    const items = [...attempt.findings, ...attempt.requiredRepairs]
-    for (const item of items) {
-      const id = normalizeDisplayText(item.id)
-      if (!id) continue
-      const fingerprint = assertIntegrityFindingFingerprint(item.fingerprint, `prior manifest item ${id} fingerprint`)
-      out.set(fingerprint, { id, fingerprint, reviewNumber: attempt.reviewNumber })
-    }
-  }
-  return out
-}
-
 export function stableList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return [...new Set(value.flatMap((item) => (typeof item === "string" ? [normalizeDisplayText(item)] : [])))]
