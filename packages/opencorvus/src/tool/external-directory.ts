@@ -5,6 +5,7 @@ import { Instance } from "../project/instance"
 import { Session } from "../session"
 import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
+import { EffectiveConfig } from "@/config/effective"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
 
 type Kind = "file" | "directory"
@@ -73,7 +74,10 @@ export async function assertBuildWriteDirectory(
       workspaceRoot = undefined
     }
     if (workspaceRoot) {
-      Sandbox.assertFileWriteAllowed(Sandbox.resolveEnvPolicy(workspaceRoot), target)
+      const cfg = await EffectiveConfig.effective(ctx.sessionID ? { sessionID: ctx.sessionID } : undefined)
+        .catch(() => EffectiveConfig.effective())
+        .catch(() => undefined)
+      Sandbox.assertFileWriteAllowed(Sandbox.resolvePolicy(workspaceRoot, { config: cfg?.sandbox }), target)
     }
   }
   let session: Awaited<ReturnType<typeof Session.get>> | undefined

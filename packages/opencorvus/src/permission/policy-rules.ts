@@ -1,0 +1,393 @@
+import os from "node:os"
+import path from "node:path"
+import z from "zod"
+import { shellCommandInvocations } from "./shell-scope"
+
+export const PermissionRulesConfigSchema = z
+  .object({
+    allow: z.array(z.string().min(1)).optional(),
+    ask: z.array(z.string().min(1)).optional(),
+    deny: z.array(z.string().min(1)).optional(),
+  })
+  .strict()
+
+export type PermissionRulesConfig = z.infer<typeof PermissionRulesConfigSchema>
+
+export type PermissionRuleOutcome =
+  | { decision: "deny"; rule: string; reason: string }
+  | { decision: "ask"; rule: string; reason: string }
+  | { decision: "allow"; rule: string; reason: string }
+  | { decision: "none" }
+
+export interface ParsedPermissionRule {
+  raw: string
+  toolPattern: string
+  specifier?: string
+}
+
+const TOOL_ALIASES: Readonly<Record<string, string>> = {
+  bash: "bash",
+  shell: "bash",
+  read: "read",
+  edit: "edit",
+  write: "write",
+  applypatch: "apply_patch",
+  apply_patch: "apply_patch",
+  webfetch: "webfetch",
+  websearch: "websearch",
+  glob: "glob",
+  grep: "search_code",
+  search_code: "search_code",
+  list: "list",
+  ls: "list",
+  process: "process",
+  code_intel: "code_intel",
+  codeintel: "code_intel",
+  run_script: "run_script",
+  runscript: "run_script",
+}
+
+function normalizeToolPattern(rawTool: string): string {
+  const trimmed = rawTool.trim()
+  const lower = trimmed.toLowerCase()
+  return TOOL_ALIASES[lower] ?? lower
+}
+
+export function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const openIdx = trimmed.indexOf("(")
+  if (openIdx === -1) {
+    return { raw: trimmed, toolPattern: normalizeToolPattern(trimmed) }
+  }
+  if (!trimmed.endsWith(")")) return undefined
+  const toolPart = trimmed.slice(0, openIdx).trim()
+  const specPart = trimmed.slice(openIdx + 1, -1).trim()
+  if (!toolPart) return undefined
+  return {
+    raw: trimmed,
+    toolPattern: normalizeToolPattern(toolPart),
+    specifier: specPart || undefined,
+  }
+}
+
+function globToRegExp(pattern: string, options?: { pathMode?: boolean }): RegExp {
+  const pathMode = options?.pathMode === true
+  let out = "^"
+  let i = 0
+  while (i < pattern.length) {
+    const ch = pattern[i]!
+    if (ch === "*") {
+      if (pathMode && pattern[i + 1] === "*") {
+        if (pattern[i + 2] === "/") {
+          out += "(?:.*/)?"
+          i += 3
+          continue
+        }
+        out += ".*"
+        i += 2
+        continue
+      }
+      out += pathMode ? "[^/]*" : ".*"
+      i += 1
+      continue
+    }
+    if (ch === "?") {
+      out += pathMode ? "[^/]" : "."
+      i += 1
+      continue
+    }
+    if (/[.+^${}()|[\]\\]/.test(ch)) {
+      out += `\\${ch}`
+    } else {
+      out += ch
+    }
+    i += 1
+  }
+  out += "$"
+  return new RegExp(out, "i")
+}
+
+function matchesToolName(toolPattern: string, toolName: string): boolean {
+  const actual = normalizeToolPattern(toolName)
+  if (toolPattern === "*") return true
+  if (!toolPattern.includes("*") && !toolPattern.includes("?")) {
+    return toolPattern === actual
+  }
+  return globToRegExp(toolPattern).test(actual)
+}
+
+function toPosixPath(value: string): string {
+  return value.replaceAll("\\", "/")
+}
+
+function matchesPathRule(specifier: string, targetPath: string, workspaceRoot?: string): boolean {
+  let normalizedSpec = specifier.trim()
+  if (normalizedSpec.startsWith("~/")) {
+    normalizedSpec = toPosixPath(path.join(os.homedir(), normalizedSpec.slice(2)))
+  } else {
+    normalizedSpec = toPosixPath(normalizedSpec)
+  }
+  const normalizedTarget = toPosixPath(path.resolve(targetPath))
+  const candidates = [normalizedTarget]
+  if (workspaceRoot) {
+    const rel = toPosixPath(path.relative(path.resolve(workspaceRoot), path.resolve(targetPath)))
+    if (rel && !rel.startsWith("..")) {
+      candidates.push(rel)
+      candidates.push(`./${rel}`)
+    }
+  }
+  const base = path.posix.basename(normalizedTarget)
+  if (!normalizedSpec.includes("/")) {
+    candidates.push(base)
+  }
+  const regex = globToRegExp(normalizedSpec.replace(/^\.\//, ""), { pathMode: true })
+  return candidates.some((candidate) => regex.test(candidate.replace(/^\.\//, "")))
+}
+
+function matchesBashCommandText(specifier: string, commandText: string): boolean {
+  const spec = specifier.trim()
+  const cmd = commandText.trim()
+  if (!spec || !cmd) return false
+  if (spec === "*") return true
+  // Claude Code / Codex prefix syntax: "git status:*" matches "git status" and "git status --short".
+  if (spec.endsWith(":*")) {
+    const prefix = spec.slice(0, -2).trim()
+    if (!prefix) return true
+    const lowerCmd = cmd.toLowerCase()
+    const lowerPrefix = prefix.toLowerCase()
+    return lowerCmd === lowerPrefix || lowerCmd.startsWith(`${lowerPrefix} `) || lowerCmd.startsWith(`${lowerPrefix}\t`)
+  }
+  if (spec.includes("*") || spec.includes("?")) {
+    return globToRegExp(spec).test(cmd)
+  }
+  return cmd.toLowerCase() === spec.toLowerCase()
+}
+
+function matchesWebFetchRule(specifier: string, urlValue: string): boolean {
+  const spec = specifier.trim()
+  if (!spec) return true
+  try {
+    const parsed = new URL(urlValue)
+    const host = parsed.hostname.toLowerCase()
+    if (spec.toLowerCase().startsWith("domain:")) {
+      const pattern = spec.slice("domain:".length).trim().toLowerCase()
+      if (!pattern) return false
+      if (pattern.startsWith("*.")) {
+        const suffix = pattern.slice(2)
+        return host.length > suffix.length + 1 && host.endsWith(`.${suffix}`)
+      }
+      return host === pattern
+    }
+    return globToRegExp(spec).test(urlValue)
+  } catch {
+    return globToRegExp(spec).test(urlValue)
+  }
+}
+
+export interface PermissionRuleEvaluationInput {
+  toolName: string
+  args: unknown
+  scope?: Record<string, unknown>
+  workspaceRoot?: string
+}
+
+function extractPaths(input: PermissionRuleEvaluationInput): string[] {
+  const paths: string[] = []
+  const resource =
+    input.scope && typeof input.scope.resource === "object" && input.scope.resource !== null
+      ? (input.scope.resource as Record<string, unknown>)
+      : undefined
+  if (resource && Array.isArray(resource.paths)) {
+    for (const item of resource.paths) {
+      if (typeof item === "string" && item.trim()) paths.push(item)
+    }
+  }
+  const args =
+    input.args && typeof input.args === "object" && !Array.isArray(input.args)
+      ? (input.args as Record<string, unknown>)
+      : undefined
+  if (args) {
+    for (const key of ["filePath", "file_path", "path", "targetPath", "workdir"]) {
+      const value = args[key]
+      if (typeof value === "string" && value.trim()) paths.push(value)
+    }
+    if (typeof args.patchText === "string") {
+      for (const match of args.patchText.matchAll(/^\*\*\* (?:Add|Update|Delete|Move to) File: (.+)$/gm)) {
+        const matched = match[1]?.trim()
+        if (matched) paths.push(matched)
+      }
+    }
+  }
+  return [...new Set(paths)]
+}
+
+function extractCommand(input: PermissionRuleEvaluationInput): string | undefined {
+  const args =
+    input.args && typeof input.args === "object" && !Array.isArray(input.args)
+      ? (input.args as Record<string, unknown>)
+      : undefined
+  if (args && typeof args.command === "string" && args.command.trim()) {
+    return args.command
+  }
+  return undefined
+}
+
+function extractUrl(input: PermissionRuleEvaluationInput): string | undefined {
+  const args =
+    input.args && typeof input.args === "object" && !Array.isArray(input.args)
+      ? (input.args as Record<string, unknown>)
+      : undefined
+  if (args && typeof args.url === "string" && args.url.trim()) return args.url
+  const resource =
+    input.scope && typeof input.scope.resource === "object" && input.scope.resource !== null
+      ? (input.scope.resource as Record<string, unknown>)
+      : undefined
+  if (resource && typeof resource.endpoint === "string" && resource.endpoint.trim()) return resource.endpoint
+  return undefined
+}
+
+function matchNonBashRule(
+  rule: ParsedPermissionRule,
+  input: PermissionRuleEvaluationInput,
+  mode: "any" | "all",
+): boolean {
+  if (!matchesToolName(rule.toolPattern, input.toolName)) return false
+  if (!rule.specifier) return true
+  const tool = normalizeToolPattern(input.toolName)
+  if (tool === "read" || tool === "edit" || tool === "write" || tool === "apply_patch") {
+    const paths = extractPaths(input)
+    if (paths.length === 0) return false
+    return mode === "all"
+      ? paths.every((p) => matchesPathRule(rule.specifier!, p, input.workspaceRoot))
+      : paths.some((p) => matchesPathRule(rule.specifier!, p, input.workspaceRoot))
+  }
+  if (tool === "webfetch") {
+    const url = extractUrl(input)
+    if (!url) return false
+    return matchesWebFetchRule(rule.specifier, url)
+  }
+  const serialized = JSON.stringify(input.args ?? {}) ?? ""
+  return globToRegExp(rule.specifier).test(serialized)
+}
+
+async function evaluateBashRules(
+  rules: { deny: ParsedPermissionRule[]; ask: ParsedPermissionRule[]; allow: ParsedPermissionRule[] },
+  command: string,
+): Promise<PermissionRuleOutcome> {
+  const bashDeny = rules.deny.filter((r) => matchesToolName(r.toolPattern, "bash"))
+  const bashAsk = rules.ask.filter((r) => matchesToolName(r.toolPattern, "bash"))
+  const bashAllow = rules.allow.filter((r) => matchesToolName(r.toolPattern, "bash"))
+
+  if (bashDeny.length === 0 && bashAsk.length === 0 && bashAllow.length === 0) {
+    return { decision: "none" }
+  }
+
+  let subcommands: string[] = []
+  let astParsed = false
+  try {
+    const invocations = await shellCommandInvocations(command)
+    subcommands = invocations.map((inv) => [inv.executable, ...inv.arguments].join(" ").trim()).filter(Boolean)
+    astParsed = true
+  } catch {
+    subcommands = [command.trim()]
+  }
+
+  // 1. Deny always wins: match full command OR any individual AST sub-command.
+  for (const rule of bashDeny) {
+    if (!rule.specifier) {
+      return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
+    }
+    if (matchesBashCommandText(rule.specifier, command)) {
+      return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
+    }
+    for (const sub of subcommands) {
+      if (matchesBashCommandText(rule.specifier, sub)) {
+        return { decision: "deny", rule: rule.raw, reason: `Denied sub-command '${sub}' by permission rule '${rule.raw}'` }
+      }
+    }
+  }
+
+  // 2. Ask wins over allow: any matching sub-command or full command forces operator prompt.
+  for (const rule of bashAsk) {
+    if (!rule.specifier) {
+      return { decision: "ask", rule: rule.raw, reason: `Confirmation required by permission rule '${rule.raw}'` }
+    }
+    if (matchesBashCommandText(rule.specifier, command)) {
+      return { decision: "ask", rule: rule.raw, reason: `Confirmation required by permission rule '${rule.raw}'` }
+    }
+    for (const sub of subcommands) {
+      if (matchesBashCommandText(rule.specifier, sub)) {
+        return { decision: "ask", rule: rule.raw, reason: `Confirmation required for '${sub}' by permission rule '${rule.raw}'` }
+      }
+    }
+  }
+
+  // 3. Allow requires AST-parsed sub-commands where EVERY sub-command matches an allow rule
+  //    (prevents `git status && evil_cmd` from auto-allowing just because `git status` matched).
+  if (bashAllow.length > 0 && astParsed && subcommands.length > 0) {
+    const matchedRules: string[] = []
+    let allAllowed = true
+    for (const sub of subcommands) {
+      const matched = bashAllow.find((rule) => !rule.specifier || matchesBashCommandText(rule.specifier, sub))
+      if (!matched) {
+        allAllowed = false
+        break
+      }
+      matchedRules.push(matched.raw)
+    }
+    if (allAllowed) {
+      const summaryRule = [...new Set(matchedRules)].join(", ")
+      return {
+        decision: "allow",
+        rule: summaryRule,
+        reason: `Allowed by permission rule(s): ${summaryRule}`,
+      }
+    }
+  }
+
+  return { decision: "none" }
+}
+
+export async function evaluatePermissionRules(
+  config: PermissionRulesConfig | undefined,
+  input: PermissionRuleEvaluationInput,
+): Promise<PermissionRuleOutcome> {
+  if (!config) return { decision: "none" }
+  const deny = (config.deny ?? []).map(parsePermissionRule).filter((r): r is ParsedPermissionRule => Boolean(r))
+  const ask = (config.ask ?? []).map(parsePermissionRule).filter((r): r is ParsedPermissionRule => Boolean(r))
+  const allow = (config.allow ?? []).map(parsePermissionRule).filter((r): r is ParsedPermissionRule => Boolean(r))
+  if (deny.length === 0 && ask.length === 0 && allow.length === 0) return { decision: "none" }
+
+  const tool = normalizeToolPattern(input.toolName)
+  if (tool === "bash") {
+    const command = extractCommand(input)
+    if (command) {
+      return evaluateBashRules({ deny, ask, allow }, command)
+    }
+  }
+
+  // Strict precedence: deny > ask > allow
+  for (const rule of deny) {
+    if (matchNonBashRule(rule, input, "any")) {
+      return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
+    }
+  }
+  for (const rule of ask) {
+    if (matchNonBashRule(rule, input, "any")) {
+      return { decision: "ask", rule: rule.raw, reason: `Confirmation required by permission rule '${rule.raw}'` }
+    }
+  }
+  for (const rule of allow) {
+    if (matchNonBashRule(rule, input, "all")) {
+      return { decision: "allow", rule: rule.raw, reason: `Allowed by permission rule '${rule.raw}'` }
+    }
+  }
+  return { decision: "none" }
+}
+
+export const PermissionPolicyRules = {
+  Schema: PermissionRulesConfigSchema,
+  parsePermissionRule,
+  evaluatePermissionRules,
+}

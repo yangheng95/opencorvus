@@ -14,6 +14,9 @@ import { Bus } from "../bus"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { Snapshot } from "@/snapshot"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { LspManager } from "@/lsp/manager"
+import { EffectiveConfig } from "@/config/effective"
 import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-directory"
 import { Patch } from "../patch"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
@@ -84,6 +87,12 @@ export const EditTool = Tool.define("edit", {
           event: "add",
         })
         FileTime.read(ctx.sessionID, filePath, afterBytes)
+        await FileCheckpoints.record({
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          tool: "edit",
+          files: [{ filePath, existedBefore: false, afterBytes }],
+        }).catch(() => undefined)
         return
       }
 
@@ -116,7 +125,23 @@ export const EditTool = Tool.define("edit", {
         event: "change",
       })
       FileTime.read(ctx.sessionID, filePath, afterBytes)
+      await FileCheckpoints.record({
+        sessionID: ctx.sessionID,
+        messageID: ctx.messageID,
+        tool: "edit",
+        files: [{ filePath, existedBefore: true, beforeBytes, afterBytes }],
+      }).catch(() => undefined)
     })
+
+    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      .catch(() => EffectiveConfig.effective())
+      .catch(() => undefined)
+    const lspDiagnostics = await LspManager.postEditDiagnostics({
+      workspaceRoot: Instance.directory,
+      filePath,
+      content: contentNew,
+      config: cfg?.lsp,
+    }).catch(() => "")
 
     const filediff: Snapshot.FileDiff = {
       file: filePath,
@@ -143,7 +168,7 @@ export const EditTool = Tool.define("edit", {
         filediff,
       },
       title: `${path.relative(Instance.worktree, filePath)}`,
-      output: ["Edit applied successfully.", formatting].filter(Boolean).join("\n\n"),
+      output: ["Edit applied successfully.", formatting, lspDiagnostics].filter(Boolean).join("\n\n"),
     }
   },
 })

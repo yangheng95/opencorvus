@@ -494,6 +494,8 @@ import type {
   SessionConfigGetResponses,
   SessionConfigUpdateErrors,
   SessionConfigUpdateResponses,
+  SessionContextErrors,
+  SessionContextResponses,
   SessionConversationErrors,
   SessionConversationHistoryErrors,
   SessionConversationHistoryResponses,
@@ -526,6 +528,8 @@ import type {
   SessionMessagesResponses,
   SessionPromptErrors,
   SessionPromptResponses,
+  SessionRewindErrors,
+  SessionRewindResponses,
   SessionShellErrors,
   SessionShellResponses,
   SessionSideChatsErrors,
@@ -12983,6 +12987,36 @@ export class Session4 extends HeyApiClient {
   }
 
   /**
+   * Inspect session context diagnostics
+   *
+   * Return token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.
+   */
+  public context<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionContextResponses, SessionContextErrors, ThrowOnError>({
+      url: "/session/{sessionID}/context",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Hydrate session conversation state
    *
    * Load the persisted conversation inputs needed to rebuild the overlay conversation tree for a supervisor session before SSE resumes.
@@ -13335,6 +13369,47 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}/part/{partID}",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Preview or apply session file rewind and conversation fork
+   *
+   * Preview or restore workspace files modified after targetMessageID from durable snapshots and file checkpoints, optionally forking the conversation without deleting audit history.
+   */
+  public rewind<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      applyFiles?: boolean
+      forkConversation?: boolean
+      targetMessageID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "applyFiles" },
+            { in: "body", key: "forkConversation" },
+            { in: "body", key: "targetMessageID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionRewindResponses, SessionRewindErrors, ThrowOnError>({
+      url: "/session/{sessionID}/rewind",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 

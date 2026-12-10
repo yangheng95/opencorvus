@@ -147,11 +147,29 @@ export namespace LLM {
     }
   }
 
+  const VOLATILE_SYSTEM_LABELS = new Set([
+    "session-state",
+    "continued-user-input",
+    "max-steps",
+    "task-root-decision-repair",
+    "runtime:orchestrator-live-task-render",
+  ])
+
+  function isVolatileSystemBlock(text: string, label?: string): boolean {
+    if (label && VOLATILE_SYSTEM_LABELS.has(label)) return true
+    const trimmed = text.trimStart()
+    return (
+      trimmed.startsWith("<session-state>") ||
+      trimmed.startsWith("<task-root-decision-repair>")
+    )
+  }
+
   export async function composeSystem(input: {
     agentID: string
     agent: SessionAgentRuntime
     model: Provider.Model
     system: string[]
+    systemLabels?: string[]
     user?: Message.User
     sessionID?: string
     runtimeSystemMode?: "complete"
@@ -163,26 +181,47 @@ export namespace LLM {
       : agent.prompt
         ? [[agent.prompt, agent.promptAppend].filter(Boolean).join("\n")]
         : await SystemPrompt.provider(input.model, { sessionID: input.sessionID })
-    const composed = [
+
+    const stableCallerSystem: string[] = []
+    const volatileCallerSystem: string[] = []
+    input.system.forEach((text, index) => {
+      if (!text) return
+      const label = input.systemLabels?.[index]
+      if (isVolatileSystemBlock(text, label)) {
+        volatileCallerSystem.push(text)
+      } else {
+        stableCallerSystem.push(text)
+      }
+    })
+
+    const dynamicRuntimeBlocks = [
+      ...(await (await import("@/chat/side-chat")).sideChatSystem(input.sessionID)),
+      ...(await import("@/continuous-goal/store")).continuousGoalSystem(input.sessionID),
+      ...volatileCallerSystem,
+    ].filter((x) => x)
+
+    const composedStable = [
       // use agent prompt otherwise provider prompt, unless caller supplied
       // a complete system prompt for this turn
       ...providerPrompt,
-      // any custom prompt passed into this call
-      ...input.system,
-      ...(await (await import("@/chat/side-chat")).sideChatSystem(input.sessionID)),
-      ...(await import("@/continuous-goal/store")).continuousGoalSystem(input.sessionID),
+      // session-stable custom prompt blocks
+      ...stableCallerSystem,
     ]
       .filter((x) => x)
       .join("\n")
     const executionPrompt =
       !completeSystemMode && HelperAgentRegistry.isID(input.agentID)
-        ? composed
-        : [composed, VERIFICATION_DISCIPLINE].filter(Boolean).join("\n\n")
-    return [
+        ? composedStable
+        : [composedStable, VERIFICATION_DISCIPLINE].filter(Boolean).join("\n\n")
+    const primaryHeader =
       !completeSystemMode && PrimaryAssistantRegistry.isID(input.agentID)
         ? withObservableWorkNarrative(executionPrompt)
-        : executionPrompt,
-    ]
+        : executionPrompt
+
+    if (dynamicRuntimeBlocks.length === 0) {
+      return [primaryHeader]
+    }
+    return [primaryHeader, dynamicRuntimeBlocks.join("\n\n")]
   }
 
   export function streamRequestIdentity(input: Pick<StreamInput, "user" | "requestID" | "agentID" | "model">) {
@@ -255,6 +294,7 @@ export namespace LLM {
         })
     const { instructions, options } = ProviderTransform.instructionOptions(input.model, {
       text: system.join("\n"),
+      parts: system,
       oauth: auth?.type === "oauth",
       options: pipe(base, mergeDeep(input.model.options), mergeDeep(agent.options), mergeDeep(variant)),
     })
@@ -432,11 +472,9 @@ export namespace LLM {
 
   async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
     const disabled = CapabilityRules.disabled(Object.keys(input.tools), input.agent.permission)
-    for (const tool of Object.keys(input.tools)) {
-      if (input.user?.tools?.[tool] === false || disabled.has(tool)) {
-        delete input.tools[tool]
-      }
-    }
-    return input.tools
+    const sortedEntries = Object.entries(input.tools)
+      .filter(([tool]) => input.user?.tools?.[tool] !== false && !disabled.has(tool))
+      .sort(([left], [right]) => left.localeCompare(right))
+    return Object.fromEntries(sortedEntries)
   }
 }

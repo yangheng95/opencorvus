@@ -1631,6 +1631,86 @@ export namespace Config {
         .describe(
           "Operator authorization mode. Full access is the default; Ask me pauses permission-bearing invocations for an operator decision.",
         ),
+      permission_rules: z
+        .object({
+          allow: z
+            .array(z.string().min(1))
+            .optional()
+            .describe("Declarative allow rules applied in ask mode (e.g. 'Bash(git status:*)', 'Read(**)')."),
+          ask: z
+            .array(z.string().min(1))
+            .optional()
+            .describe("Declarative ask rules that require explicit operator confirmation in ask mode."),
+          deny: z
+            .array(z.string().min(1))
+            .optional()
+            .describe("Declarative deny rules enforced across both ask and full_access modes (deny always wins)."),
+        })
+        .strict()
+        .optional()
+        .describe("Declarative tool and command permission rules evaluated with deny > ask > allow precedence."),
+      sandbox: z
+        .object({
+          mode: z.enum(["read-only", "workspace-write", "full-access"]).optional(),
+          allow_network: z.boolean().optional(),
+          allowed_domains: z
+            .array(z.string().min(1))
+            .optional()
+            .describe("Outbound domain allowlist enforced through the local sandbox network proxy when allow_network is false."),
+          extra_writable_paths: z.array(z.string().min(1)).optional(),
+          protected_workspace_subpaths: z
+            .array(z.string().min(1))
+            .optional()
+            .describe("Workspace-relative subpaths forced read-only in workspace-write mode (defaults to .git, .opencorvus, .husky, .env)."),
+          denied_sensitive_subpaths: z.array(z.string().min(1)).optional(),
+        })
+        .strict()
+        .optional()
+        .describe("OS sandbox isolation policy for shell and file-write tools."),
+      hooks: z
+        .object({
+          SessionStart: z.array(z.record(z.string(), z.unknown())).optional(),
+          SessionEnd: z.array(z.record(z.string(), z.unknown())).optional(),
+          UserPromptSubmit: z.array(z.record(z.string(), z.unknown())).optional(),
+          PreToolUse: z.array(z.record(z.string(), z.unknown())).optional(),
+          PostToolUse: z.array(z.record(z.string(), z.unknown())).optional(),
+          PostToolUseFailure: z.array(z.record(z.string(), z.unknown())).optional(),
+          PermissionRequest: z.array(z.record(z.string(), z.unknown())).optional(),
+          PreCompact: z.array(z.record(z.string(), z.unknown())).optional(),
+          Stop: z.array(z.record(z.string(), z.unknown())).optional(),
+          SubagentStop: z.array(z.record(z.string(), z.unknown())).optional(),
+          Notification: z.array(z.record(z.string(), z.unknown())).optional(),
+        })
+        .strict()
+        .optional()
+        .describe("Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events."),
+      lsp: z
+        .union([
+          z.literal(false),
+          z
+            .object({
+              enabled: z.boolean().optional(),
+              diagnostics_timeout_ms: z.number().int().min(50).max(5_000).optional(),
+              idle_timeout_ms: z.number().int().min(5_000).max(3_600_000).optional(),
+              servers: z
+                .record(
+                  z.string(),
+                  z
+                    .object({
+                      command: z.array(z.string().min(1)).min(1),
+                      extensions: z.array(z.string().min(1)).min(1),
+                      env: z.record(z.string(), z.string()).optional(),
+                      disabled: z.boolean().optional(),
+                      initialization_options: z.record(z.string(), z.unknown()).optional(),
+                    })
+                    .strict(),
+                )
+                .optional(),
+            })
+            .strict(),
+        ])
+        .optional()
+        .describe("On-demand Language Server Protocol (LSP) configuration for code intelligence and post-edit diagnostics."),
       permission_migration: z
         .object({
           version: z.literal(1),

@@ -42,7 +42,9 @@ import {
 } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionDecision } from "./decision"
+import { PermissionPolicyRules, type PermissionRulesConfig } from "./policy-rules"
 import { PermissionIdentity, PermissionMode, PermissionRequest } from "./types"
+import { DeclarativeHooks } from "@/hooks"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 // Type-only: the value import stays dynamic so the runtime module cycle with
 // SessionLoop is never created.
@@ -721,6 +723,41 @@ export namespace PermissionAuthority {
     }
     try {
       await Bus.publish(Event.Asked, request)
+      const inlineHooks = (await Config.get().catch(() => undefined))?.hooks
+      void DeclarativeHooks.dispatchPluginLifecycle({
+        name: "permission.request",
+        projectDir: Instance.directory,
+        inlineHooks,
+        input: {
+          sessionID: request.sessionID,
+          toolName: request.toolName,
+          toolCallID: request.toolCallID,
+          summary: request.summary,
+          args: request.scope,
+        },
+        output: {},
+      }).catch((hookError) => {
+        log.warn("permission.request declarative hook failed", {
+          requestID: request.id,
+          error: hookError instanceof Error ? hookError.message : String(hookError),
+        })
+      })
+      void DeclarativeHooks.dispatchPluginLifecycle({
+        name: "notification",
+        projectDir: Instance.directory,
+        inlineHooks,
+        input: {
+          sessionID: request.sessionID,
+          toolName: request.toolName,
+          message: `Permission approval required for ${request.toolName}: ${request.summary}`,
+        },
+        output: {},
+      }).catch((hookError) => {
+        log.warn("notification declarative hook failed", {
+          requestID: request.id,
+          error: hookError instanceof Error ? hookError.message : String(hookError),
+        })
+      })
     } catch (error) {
       current.waiters.delete(request.id)
       throw error
@@ -728,8 +765,20 @@ export namespace PermissionAuthority {
     return waiting
   }
 
-  async function authorize(request: Request): Promise<LedgerRow> {
+  async function authorize(
+    request: Request,
+    ruleContext?: { args: unknown; rules?: PermissionRulesConfig },
+  ): Promise<LedgerRow> {
+    const ruleOutcome = ruleContext?.rules
+      ? await PermissionPolicyRules.evaluatePermissionRules(ruleContext.rules, {
+          toolName: request.toolName,
+          args: ruleContext.args,
+          scope: request.scope,
+          workspaceRoot: Instance.directory,
+        })
+      : { decision: "none" as const }
     let publication: Bus.Publication | undefined
+    let rejectedReason: string | undefined
     const immediate = Database.immediateTransaction(db => {
       const facts = readPermissionRequestFacts(db, request.id)
       if (!facts) throw new PermissionLedgerIntegrityError("request_owner_missing", request.id)
@@ -739,8 +788,44 @@ export namespace PermissionAuthority {
         if (facts.decision === "deny") throw new RejectedError(request.id, facts.authority.reason ?? undefined)
         return facts.authority
       }
+      if (ruleOutcome.decision === "deny") {
+        const settled = settleDecisionInTransaction(db, request, "denied", {
+          decision_scope: "invocation",
+          actor_id: "permission-rule-policy",
+          reason: ruleOutcome.reason,
+        })
+        if (settled.won) {
+          publication = Bus.publishOwnedInTransaction(Event.Replied, {
+            sessionID: request.sessionID,
+            requestID: request.id,
+            decision: "deny",
+            actorID: "permission-rule-policy",
+            autoReply: true,
+          })
+        }
+        rejectedReason = settled.settled.reason ?? ruleOutcome.reason
+        return settled.settled
+      }
       if (request.mode === "full_access")
         return settleDecisionInTransaction(db, request, "allowed_once", { actor_id: "full-access-policy" }).settled
+      if (ruleOutcome.decision === "allow") {
+        const settled = settleDecisionInTransaction(db, request, "allowed_once", {
+          decision_scope: "invocation",
+          actor_id: "permission-rule-policy",
+          reason: ruleOutcome.reason,
+        })
+        if (settled.won) {
+          publication = Bus.publishOwnedInTransaction(Event.Replied, {
+            sessionID: request.sessionID,
+            requestID: request.id,
+            decision: "allow_once",
+            actorID: "permission-rule-policy",
+            autoReply: true,
+          })
+        }
+        return settled.settled
+      }
+      if (ruleOutcome.decision === "ask") return undefined
       const grant = activeGrant(db, request)
       if (!grant) return undefined
       const captured = settleDecisionInTransaction(db, request, "grant_used", {
@@ -753,6 +838,7 @@ export namespace PermissionAuthority {
       return captured.settled
     })
     if (publication) await publication.retry()
+    if (rejectedReason !== undefined) throw new RejectedError(request.id, rejectedReason)
     if (immediate) return immediate
     await waitForDecision(request)
     const settled = decisionFor(request.id)
@@ -845,8 +931,22 @@ export namespace PermissionAuthority {
         `Permission invocation project ${input.projectID} does not match active project ${Instance.project.id}`,
       )
     }
+    const currentConfig = await Config.get().catch(() => undefined)
     const descriptor = await permissionDescriptor(input)
     if (!descriptor) {
+      if (currentConfig?.permission_rules?.deny?.length) {
+        const deniedCheck = await PermissionPolicyRules.evaluatePermissionRules(
+          { deny: currentConfig.permission_rules.deny },
+          {
+            toolName: input.toolName,
+            args: input.args,
+            workspaceRoot: Instance.directory,
+          },
+        )
+        if (deniedCheck.decision === "deny") {
+          throw new RejectedError(input.toolCallID, deniedCheck.reason)
+        }
+      }
       const expectedRequestID = exactContinuation.getStore()
       if (expectedRequestID) {
         const expected = pendingOrRequestedRequest(expectedRequestID)
@@ -906,7 +1006,10 @@ export namespace PermissionAuthority {
         metadata: { choices: request.choices, projectGrantEligible: request.projectGrantEligible },
       }))
     })
-    const authority = await authorize(request)
+    const authority = await authorize(request, {
+      args: input.args,
+      rules: currentConfig?.permission_rules,
+    })
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {

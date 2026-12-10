@@ -720,6 +720,44 @@ export type Config = {
         }
       }
   /**
+   * Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events.
+   */
+  hooks?: {
+    Notification?: Array<{
+      [key: string]: unknown
+    }>
+    PermissionRequest?: Array<{
+      [key: string]: unknown
+    }>
+    PostToolUse?: Array<{
+      [key: string]: unknown
+    }>
+    PostToolUseFailure?: Array<{
+      [key: string]: unknown
+    }>
+    PreCompact?: Array<{
+      [key: string]: unknown
+    }>
+    PreToolUse?: Array<{
+      [key: string]: unknown
+    }>
+    SessionEnd?: Array<{
+      [key: string]: unknown
+    }>
+    SessionStart?: Array<{
+      [key: string]: unknown
+    }>
+    Stop?: Array<{
+      [key: string]: unknown
+    }>
+    SubagentStop?: Array<{
+      [key: string]: unknown
+    }>
+    UserPromptSubmit?: Array<{
+      [key: string]: unknown
+    }>
+  }
+  /**
    * Additional instruction files or patterns to include
    */
   instructions?: Array<string>
@@ -729,6 +767,29 @@ export type Config = {
    */
   locale?: "en-US" | "zh-CN"
   logLevel?: LogLevel
+  /**
+   * On-demand Language Server Protocol (LSP) configuration for code intelligence and post-edit diagnostics.
+   */
+  lsp?:
+    | false
+    | {
+        diagnostics_timeout_ms?: number
+        enabled?: boolean
+        idle_timeout_ms?: number
+        servers?: {
+          [key: string]: {
+            command: Array<string>
+            disabled?: boolean
+            env?: {
+              [key: string]: string
+            }
+            extensions: Array<string>
+            initialization_options?: {
+              [key: string]: unknown
+            }
+          }
+        }
+      }
   /**
    * MCP (Model Context Protocol) server configurations
    */
@@ -767,6 +828,23 @@ export type Config = {
    * Operator authorization mode. Full access is the default; Ask me pauses permission-bearing invocations for an operator decision.
    */
   permission_mode?: "full_access" | "ask"
+  /**
+   * Declarative tool and command permission rules evaluated with deny > ask > allow precedence.
+   */
+  permission_rules?: {
+    /**
+     * Declarative allow rules applied in ask mode (e.g. 'Bash(git status:*)', 'Read(**)').
+     */
+    allow?: Array<string>
+    /**
+     * Declarative ask rules that require explicit operator confirmation in ask mode.
+     */
+    ask?: Array<string>
+    /**
+     * Declarative deny rules enforced across both ask and full_access modes (deny always wins).
+     */
+    deny?: Array<string>
+  }
   plugin?: Array<string>
   /**
    * Project-owned Skill and MCP server assignments for fixed native primary assistants.
@@ -814,6 +892,23 @@ export type Config = {
       top_p?: number
       variant?: string
     }
+  }
+  /**
+   * OS sandbox isolation policy for shell and file-write tools.
+   */
+  sandbox?: {
+    allow_network?: boolean
+    /**
+     * Outbound domain allowlist enforced through the local sandbox network proxy when allow_network is false.
+     */
+    allowed_domains?: Array<string>
+    denied_sensitive_subpaths?: Array<string>
+    extra_writable_paths?: Array<string>
+    mode?: "read-only" | "workspace-write" | "full-access"
+    /**
+     * Workspace-relative subpaths forced read-only in workspace-write mode (defaults to .git, .opencorvus, .husky, .env).
+     */
+    protected_workspace_subpaths?: Array<string>
   }
   server?: ServerConfig
   /**
@@ -30278,6 +30373,102 @@ export type SessionConfigUpdateResponses = {
 
 export type SessionConfigUpdateResponse = SessionConfigUpdateResponses[keyof SessionConfigUpdateResponses]
 
+export type SessionContextData = {
+  body?: never
+  path: {
+    /**
+     * Session ID
+     */
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/context"
+}
+
+export type SessionContextErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionContextError = SessionContextErrors[keyof SessionContextErrors]
+
+export type SessionContextResponses = {
+  /**
+   * Session context diagnostics report
+   */
+  200: {
+    assistantMessages: number
+    cacheHealth: {
+      multiTurnSteps: number
+      stalledCacheSteps: number
+      status: "healthy" | "degraded" | "cold" | "insufficient_data"
+      uncachedInputTokens: number
+    }
+    compactionCount: number
+    latestStep?: {
+      cacheHitRatePct: number
+      cacheRead: number
+      finish: string | null
+      messageID: string
+      modelID: string
+      providerID: string
+      totalPromptTokens: number
+    }
+    messageCount: number
+    payloadChars: {
+      assistantTextChars: number
+      failedToolCalls: number
+      toolInputChars: number
+      toolOutputChars: number
+      totalToolCalls: number
+      userTextChars: number
+    }
+    sessionID: string
+    tokens: {
+      cacheHitRatePct: number
+      cacheRead: number
+      cacheWrite: number
+      input: number
+      output: number
+      reasoning: number
+      totalPromptTokens: number
+    }
+    topToolsByOutputChars: Array<{
+      calls: number
+      errors: number
+      outputChars: number
+      sharePct: number
+      tool: string
+    }>
+    userMessages: number
+  }
+}
+
+export type SessionContextResponse = SessionContextResponses[keyof SessionContextResponses]
+
 export type SessionConversationData = {
   body?: never
   path: {
@@ -32208,6 +32399,70 @@ export type PartUpdateResponses = {
 }
 
 export type PartUpdateResponse = PartUpdateResponses[keyof PartUpdateResponses]
+
+export type SessionRewindData = {
+  body: {
+    applyFiles?: boolean
+    forkConversation?: boolean
+    targetMessageID: string
+  }
+  path: {
+    /**
+     * Session ID
+     */
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/rewind"
+}
+
+export type SessionRewindErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionRewindError = SessionRewindErrors[keyof SessionRewindErrors]
+
+export type SessionRewindResponses = {
+  /**
+   * Session rewind result
+   */
+  200: {
+    affectedFiles: Array<string>
+    checkpointCount?: number
+    filesReverted: boolean
+    forkedSession?: Session
+    messagesAfterTarget: number
+    patchCount: number
+    sessionID: string
+    targetMessageID: string
+  }
+}
+
+export type SessionRewindResponse = SessionRewindResponses[keyof SessionRewindResponses]
 
 export type SessionShellData = {
   body: {

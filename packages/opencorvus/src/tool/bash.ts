@@ -19,7 +19,8 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
 } from "@/shell/timeout"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { Sandbox } from "@/sandbox"
+import { Sandbox, type SandboxNetworkProxy } from "@/sandbox"
+import { EffectiveConfig } from "@/config/effective"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
 
 import { BashArity } from "@/permission/arity"
@@ -31,6 +32,8 @@ import { assertBuildWriteDirectory } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { ShellSessionState } from "@/shell/session-env"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { randomUUID } from "node:crypto"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { ShellOutputAccumulator } from "@/shell/output"
@@ -310,6 +313,7 @@ export const BashTool = Tool.define("bash", async () => {
             output_bytes: 0,
             exit: null as number | null,
             pid: null as number | null,
+            process_id: null as string | null,
             background: false,
             description: params.description,
           },
@@ -386,20 +390,45 @@ export const BashTool = Tool.define("bash", async () => {
       const executionAuthority = Tool.requireExecutionAuthority(ctx)
       const executionCapsuleActive =
         executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
-      const sandboxPolicy = Sandbox.resolveEnvPolicy(Instance.directory, childEnv, cwd)
+      const effectiveConfig = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+        .catch(() => EffectiveConfig.effective())
+        .catch(() => undefined)
+      const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+        config: effectiveConfig?.sandbox,
+        env: childEnv,
+        cwd,
+      })
+      let sandboxProxy: SandboxNetworkProxy | undefined
+      if (
+        sandboxPolicy.mode !== "full-access" &&
+        !sandboxPolicy.allowNetwork &&
+        sandboxPolicy.allowedDomains.length > 0 &&
+        !executionCapsuleActive
+      ) {
+        sandboxProxy = await Sandbox.startSandboxNetworkProxy({
+          allowedDomains: sandboxPolicy.allowedDomains,
+        })
+        Object.assign(childEnv, sandboxProxy.proxyEnv())
+      }
       const captureMarker = params.persist_env === true && !params.background ? ShellSessionState.createCaptureMarker() : undefined
       const runnableCommand = captureMarker
         ? ShellSessionState.wrapCommandForCapture(localEnvironment.command, captureMarker)
         : localEnvironment.command
-      const sandboxWrapped =
-        sandboxPolicy.mode === "full-access"
-          ? undefined
-          : Sandbox.wrapShellCommand({
-              shell,
-              command: runnableCommand,
-              policy: sandboxPolicy,
-              executionCapsuleActive,
-            })
+      let sandboxWrapped: ReturnType<typeof Sandbox.wrapShellCommand> | undefined
+      try {
+        sandboxWrapped =
+          sandboxPolicy.mode === "full-access"
+            ? undefined
+            : Sandbox.wrapShellCommand({
+                shell,
+                command: runnableCommand,
+                policy: sandboxPolicy,
+                executionCapsuleActive,
+              })
+      } catch (error) {
+        await sandboxProxy?.close().catch(() => undefined)
+        throw error
+      }
       const effectiveCommand =
         sandboxWrapped && sandboxWrapped.backend !== "execution-capsule"
           ? Sandbox.toPosixShellCommand(sandboxWrapped)
@@ -408,6 +437,7 @@ export const BashTool = Tool.define("bash", async () => {
         ...spawnDiagnostics,
         sandboxMode: sandboxPolicy.mode,
         sandboxBackend: sandboxWrapped?.backend ?? "none",
+        ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
       })
       const processOptions = {
         command: effectiveCommand,
@@ -417,7 +447,8 @@ export const BashTool = Tool.define("bash", async () => {
       }
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
-        : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch((error) => {
+        : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch(async (error) => {
+        await sandboxProxy?.close().catch(() => undefined)
         log.error("spawn shell failed", { ...spawnDiagnostics, error })
         throw error
       })
@@ -436,9 +467,12 @@ export const BashTool = Tool.define("bash", async () => {
           ? (ctx.extra.bashOutputObserver as BashOutputObserver)
           : undefined
 
+      let backgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
+      let backgroundProcessID: string | undefined
       const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
         const text = liveOutput.append(stream, chunk)
         output += text
+        backgroundHandle?.append(text)
         outputObserver?.({ stream, chunk: text, output })
         const now = Date.now()
         if (!shouldPublishBashLiveProgress({ now, lastPublishedAt: lastProgressAt, outputBytes: liveOutput.outputBytes, lastPublishedBytes: lastProgressBytes })) {
@@ -487,29 +521,53 @@ export const BashTool = Tool.define("bash", async () => {
       let backgroundDisposePromise: Promise<number> | undefined
       const requestBackgroundDispose = (reason: string) => {
         if (!backgroundDisposePromise) {
-          backgroundDisposePromise = ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`)
+          backgroundDisposePromise = ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`).finally(
+            () => sandboxProxy?.close().catch(() => undefined),
+          )
           backgroundDisposePromise.catch(() => undefined)
         }
         return backgroundDisposePromise
       }
 
       if (params.background) {
+        backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+        backgroundHandle = BackgroundProcessRegistry.register({
+          id: backgroundProcessID,
+          sessionID: ctx.sessionID,
+          pid: supervisor.pid ?? null,
+          command: params.command,
+          description: params.description,
+          cwd,
+          stop: async (reason) => {
+            try {
+              const code = await requestBackgroundDispose(reason)
+              return code
+            } catch {
+              return null
+            }
+          },
+        })
+        if (output) backgroundHandle.append(output)
         const backgroundLease = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
         let backgroundLeaseTimer: ReturnType<typeof setTimeout> | undefined
         let backgroundExitError: unknown
         const backgroundAbortHandler = () => {
           aborted = true
-          void requestBackgroundDispose("abort").catch((error) => {
-            log.error("bash background abort cleanup failed", {
-              command: params.command,
-              error: error instanceof Error ? error.message : String(error),
+          void requestBackgroundDispose("abort")
+            .then((code) => backgroundHandle?.markExited(code, "stopped"))
+            .catch((error) => {
+              backgroundHandle?.markExited(null, "stopped")
+              log.error("bash background abort cleanup failed", {
+                command: params.command,
+                error: error instanceof Error ? error.message : String(error),
+              })
             })
-          })
         }
         supervisor.exited.then(
           (code) => {
             exited = true
             exitCode = code
+            backgroundHandle?.markExited(code, "exited")
             if (backgroundLeaseTimer) clearTimeout(backgroundLeaseTimer)
             void requestBackgroundDispose("natural exit").catch((error) => {
               log.error("bash background natural-exit cleanup failed", {
@@ -521,6 +579,7 @@ export const BashTool = Tool.define("bash", async () => {
           (error) => {
             exited = true
             exitCode = null
+            backgroundHandle?.markExited(null, "exited")
             backgroundExitError = error
             if (backgroundLeaseTimer) clearTimeout(backgroundLeaseTimer)
             void requestBackgroundDispose("failed exit").catch((cleanupError) => {
@@ -584,15 +643,17 @@ export const BashTool = Tool.define("bash", async () => {
         }
         const resultMetadata: string[] = exited
           ? [
+              `background process_id: ${backgroundProcessID}`,
               `background process exited before readiness window (exit=${exitCode})`,
               `background process PID: ${supervisor.pid ?? "unknown"}`,
               "background process is settled; no stop is required",
             ]
           : [
+              `background process_id: ${backgroundProcessID}`,
               `bash tool returned while command continues running in background (pid=${supervisor.pid ?? "unknown"})`,
               `background process lease timeout: ${backgroundLease} ms`,
               `OpenCorvus will terminate this process tree when the lease expires unless you stop it first`,
-              `stop it later with the process-specific PID ${supervisor.pid ?? "<pid>"} (or kill by port)`,
+              `use the 'process' tool with action='output' or action='stop' and process_id='${backgroundProcessID}' to monitor or stop this service`,
             ]
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
         if (aborted) resultMetadata.push(`background process aborted before readiness window`)
@@ -607,6 +668,7 @@ export const BashTool = Tool.define("bash", async () => {
             output_bytes: liveOutput.outputBytes,
             exit: exited ? exitCode : null,
             pid: supervisor.pid ?? null,
+            process_id: backgroundProcessID as string | null,
             background: true,
             description: params.description,
           },
@@ -662,6 +724,13 @@ export const BashTool = Tool.define("bash", async () => {
         } catch (error) {
           cleanupErrors.push(error)
         }
+        if (sandboxProxy) {
+          try {
+            await sandboxProxy.close()
+          } catch (error) {
+            cleanupErrors.push(error)
+          }
+        }
         if (cleanupErrors.length) {
           throw ProcessSupervisor.combineFailures("Bash execution and disposal failed", [
             ...(primaryError ? [primaryError] : []),
@@ -706,6 +775,7 @@ export const BashTool = Tool.define("bash", async () => {
           output_bytes: liveOutput.outputBytes,
           exit: exitCode,
           pid: null as number | null,
+          process_id: null as string | null,
           background: false,
           description: params.description,
         },

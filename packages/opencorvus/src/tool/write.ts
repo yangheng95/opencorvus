@@ -13,6 +13,9 @@ import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-d
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import type { FileDiff } from "../snapshot/types"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { LspManager } from "@/lsp/manager"
+import { EffectiveConfig } from "@/config/effective"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
@@ -53,6 +56,8 @@ export const WriteTool = Tool.define("write", {
       let textChange: { diff: string; filediff: FileDiff } | undefined
       let formatting = ""
       let committedBytes: Uint8Array
+      let priorBytesForCheckpoint: Uint8Array | undefined
+      let finalContentForLsp: string | undefined
       if ("attachmentUrl" in params) {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
         if (exists) throw conflict()
@@ -72,6 +77,7 @@ export const WriteTool = Tool.define("write", {
         committedBytes = snapshot.bytes
       } else {
         const beforeBytes = exists ? await files.readFile(filepath) : Buffer.alloc(0)
+        if (exists) priorBytesForCheckpoint = beforeBytes
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
         const contentOld = decodeUtf8Text(beforeBytes)
 
@@ -81,6 +87,7 @@ export const WriteTool = Tool.define("write", {
         const afterBytes = await files.readFile(filepath)
         committedBytes = afterBytes
         const contentNew = afterBytes.toString("utf8")
+        finalContentForLsp = contentNew
         formatting = formattingFeedback(filepath, params.content, contentNew)
         const filediff: FileDiff = {
           file: filepath,
@@ -105,6 +112,31 @@ export const WriteTool = Tool.define("write", {
         event: exists ? "change" : "add",
       })
       FileTime.read(ctx.sessionID, filepath, committedBytes)
+      await FileCheckpoints.record({
+        sessionID: ctx.sessionID,
+        messageID: ctx.messageID,
+        tool: "write",
+        files: [
+          {
+            filePath: filepath,
+            existedBefore: exists,
+            ...(priorBytesForCheckpoint ? { beforeBytes: priorBytesForCheckpoint } : {}),
+            afterBytes: committedBytes,
+          },
+        ],
+      }).catch(() => undefined)
+      const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+        .catch(() => EffectiveConfig.effective())
+        .catch(() => undefined)
+      const lspDiagnostics =
+        finalContentForLsp !== undefined
+          ? await LspManager.postEditDiagnostics({
+              workspaceRoot: Instance.directory,
+              filePath: filepath,
+              content: finalContentForLsp,
+              config: cfg?.lsp,
+            }).catch(() => "")
+          : ""
 
       return {
         title: path.relative(Instance.worktree, filepath),
@@ -114,7 +146,7 @@ export const WriteTool = Tool.define("write", {
           ...(attachment ? { source: attachment, bytes: attachment.size } : {}),
           ...textChange,
         },
-        output: [attachment ? "Wrote attachment file successfully." : "Wrote file successfully.", formatting]
+        output: [attachment ? "Wrote attachment file successfully." : "Wrote file successfully.", formatting, lspDiagnostics]
           .filter(Boolean)
           .join("\n\n"),
       }

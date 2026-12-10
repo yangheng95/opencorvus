@@ -45,6 +45,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { resolveAgentModel, resolveProjectedWorkerModel } from "@/agent/model"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
+import { DeclarativeHooks } from "@/hooks"
 import MAX_STEPS from "../session/prompt/max-steps.txt"
 import { defer } from "../util/defer"
 import { ToolRegistry } from "../tool/registry"
@@ -4096,6 +4097,21 @@ export namespace SessionLoop {
               rawResult = await item.execute(args, ctx)
               await liveMetadataSink?.close()
             } catch (primaryError) {
+              if (!integrityOwnedReveal) {
+                void DeclarativeHooks.dispatchPluginLifecycle({
+                  name: "tool.execute.failure",
+                  projectDir: Instance.directory,
+                  inlineHooks: input.config?.hooks,
+                  input: {
+                    tool: item.id,
+                    sessionID: ctx.sessionID,
+                    callID: ctx.callID,
+                    args,
+                    error: primaryError instanceof Error ? primaryError.message : String(primaryError),
+                  },
+                  output: {},
+                }).catch(() => undefined)
+              }
               try {
                 await liveMetadataSink?.close()
               } catch (metadataError) {

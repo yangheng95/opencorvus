@@ -14,14 +14,21 @@ const MAX_TIMEOUT_MS = 120_000
 const MAX_CAPTURE_BYTES = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 
-export const DeclarativeHookEventSchema = z.enum([
+export const ALL_DECLARATIVE_HOOK_EVENTS = [
+  "SessionStart",
+  "SessionEnd",
+  "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
   "PreCompact",
   "Stop",
   "SubagentStop",
   "Notification",
-])
+] as const
+
+export const DeclarativeHookEventSchema = z.enum(ALL_DECLARATIVE_HOOK_EVENTS)
 export type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
 
 export const DeclarativeHookEntrySchema = z
@@ -33,17 +40,41 @@ export const DeclarativeHookEntrySchema = z
       .max(256)
       .optional()
       .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),
-    command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin."),
+    type: z.enum(["command", "http"]).optional(),
+    command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin.").optional(),
+    url: z.string().url().describe("HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.").optional(),
+    headers: z.record(z.string(), z.string()).optional(),
     timeout_ms: z.number().int().min(100).max(MAX_TIMEOUT_MS).optional(),
     cwd: z.string().min(1).optional(),
     env: z.record(z.string(), z.string()).optional(),
     enabled: z.boolean().optional(),
+    async: z
+      .boolean()
+      .optional()
+      .describe("When true, execute asynchronously without blocking the triggering turn or tool execution."),
     fail_closed: z
       .boolean()
       .optional()
-      .describe("When true, unexpected non-zero exit codes or timeouts also block execution."),
+      .describe("When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution."),
   })
   .strict()
+  .superRefine((entry, ctx) => {
+    const kind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
+    if (kind === "command" && !entry.command) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["command"],
+        message: "command hook requires a non-empty 'command' field",
+      })
+    }
+    if (kind === "http" && !entry.url) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["url"],
+        message: "http hook requires a valid 'url' field",
+      })
+    }
+  })
 
 export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
 
@@ -98,6 +129,16 @@ async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig |
   }
 }
 
+function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined): DeclarativeHooksConfig | undefined {
+  if (!inlineHooks) return undefined
+  const parsed = DeclarativeHooksFileSchema.safeParse({ hooks: inlineHooks })
+  if (!parsed.success) {
+    log.warn("failed to parse inline config hooks", { error: parsed.error.message })
+    return undefined
+  }
+  return parsed.data
+}
+
 export function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
   if (!matcher || matcher === "*") return true
   if (!toolName) return false
@@ -125,22 +166,29 @@ export function matchesTool(matcher: string | undefined, toolName: string | unde
 export async function loadHooksForDirectory(
   projectDir?: string,
   event?: DeclarativeHookEvent,
+  inlineHooks?: Record<string, unknown>,
 ): Promise<Array<{ source: string; entry: DeclarativeHookEntry }>> {
+  const sources: Array<{ source: string; config: DeclarativeHooksConfig }> = []
   const candidates: string[] = [path.join(Global.Path.config, "hooks.json")]
   if (projectDir) {
     candidates.push(path.join(projectDir, ".opencorvus", "hooks.json"))
   }
-  const resolved: Array<{ source: string; entry: DeclarativeHookEntry }> = []
   for (const filePath of candidates) {
     const config = await readHooksFile(filePath)
-    if (!config) continue
-    const events: DeclarativeHookEvent[] = event
-      ? [event]
-      : ["PreToolUse", "PostToolUse", "PreCompact", "Stop", "SubagentStop", "Notification"]
+    if (config) sources.push({ source: filePath, config })
+  }
+  const parsedInline = parseInlineHooks(inlineHooks)
+  if (parsedInline) {
+    sources.push({ source: "config.hooks", config: parsedInline })
+  }
+
+  const events: readonly DeclarativeHookEvent[] = event ? [event] : ALL_DECLARATIVE_HOOK_EVENTS
+  const resolved: Array<{ source: string; entry: DeclarativeHookEntry }> = []
+  for (const { source, config } of sources) {
     for (const ev of events) {
       for (const entry of config.hooks[ev] ?? []) {
         if (entry.enabled === false) continue
-        resolved.push({ source: filePath, entry })
+        resolved.push({ source, entry })
       }
     }
   }
@@ -154,6 +202,48 @@ export type HookExecutionResult = {
   stderr: string
 }
 
+export async function executeHttpHook(input: {
+  entry: DeclarativeHookEntry
+  event: DeclarativeHookEvent
+  payload: Record<string, unknown>
+}): Promise<HookExecutionResult> {
+  const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
+  const url = input.entry.url!
+  const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-opencorvus-hook-event": input.event,
+        ...(input.entry.headers ?? {}),
+      },
+      body: JSON.stringify(redacted),
+      signal: controller.signal,
+    })
+    const text = (await response.text()).slice(0, MAX_CAPTURE_BYTES).trim()
+    if (response.status === 403 || response.status === 422) {
+      return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}` }
+    }
+    if (!response.ok) {
+      return { exitCode: 1, timedOut: false, stdout: text, stderr: `HTTP ${response.status}: ${text}` }
+    }
+    return { exitCode: 0, timedOut: false, stdout: text, stderr: "" }
+  } catch (error) {
+    const timedOut = controller.signal.aborted
+    return {
+      exitCode: timedOut ? null : 1,
+      timedOut,
+      stdout: "",
+      stderr: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function executeHookCommand(input: {
   entry: DeclarativeHookEntry
   event: DeclarativeHookEvent
@@ -161,6 +251,11 @@ export async function executeHookCommand(input: {
   projectDir?: string
   sessionID?: string
 }): Promise<HookExecutionResult> {
+  const kind = input.entry.type ?? (input.entry.url && !input.entry.command ? "http" : "command")
+  if (kind === "http") {
+    return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload })
+  }
+
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
   const cwd = input.entry.cwd
     ? path.isAbsolute(input.entry.cwd)
@@ -179,7 +274,7 @@ export async function executeHookCommand(input: {
     let timedOut = false
     let settled = false
 
-    const child = spawn(input.entry.command, {
+    const child = spawn(input.entry.command!, {
       cwd,
       env,
       shell: true,
@@ -235,16 +330,28 @@ export async function executeHookCommand(input: {
   })
 }
 
-function parseJsonHookDecision(stdout: string): { decision?: string; reason?: string; feedback?: string } | undefined {
+export interface ParsedJsonHookDecision {
+  decision?: string
+  reason?: string
+  feedback?: string
+  updatedInput?: Record<string, unknown>
+}
+
+function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefined {
   if (!stdout.startsWith("{")) return undefined
   try {
     const parsed = JSON.parse(stdout)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
     const record = parsed as Record<string, unknown>
+    const updatedInput =
+      record.updatedInput && typeof record.updatedInput === "object" && !Array.isArray(record.updatedInput)
+        ? (record.updatedInput as Record<string, unknown>)
+        : undefined
     return {
       decision: typeof record.decision === "string" ? record.decision : undefined,
       reason: typeof record.reason === "string" ? record.reason : undefined,
       feedback: typeof record.feedback === "string" ? record.feedback : undefined,
+      updatedInput,
     }
   } catch {
     return undefined
@@ -252,25 +359,44 @@ function parseJsonHookDecision(stdout: string): { decision?: string; reason?: st
 }
 
 const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
+  "session.start": "SessionStart",
+  "session.end": "SessionEnd",
+  "chat.message": "UserPromptSubmit",
+  "user.prompt.submit": "UserPromptSubmit",
   "tool.execute.before": "PreToolUse",
   "tool.execute.after": "PostToolUse",
+  "tool.execute.failure": "PostToolUseFailure",
+  "permission.request": "PermissionRequest",
   "experimental.session.compacting": "PreCompact",
   "experimental.text.complete": "Stop",
   "subagent.stop": "SubagentStop",
   notification: "Notification",
 }
 
+const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+])
+
+export interface HookDispatchResult {
+  feedback: string[]
+  updatedInput?: Record<string, unknown>
+}
+
 export async function dispatchPluginLifecycle(input: {
   name: string
   projectDir?: string
+  inlineHooks?: Record<string, unknown>
   input: unknown
   output: unknown
-}): Promise<void> {
+}): Promise<HookDispatchResult> {
   const event = PLUGIN_EVENT_MAP[input.name]
-  if (!event) return
+  if (!event) return { feedback: [] }
 
-  const hooks = await loadHooksForDirectory(input.projectDir, event)
-  if (hooks.length === 0) return
+  const hooks = await loadHooksForDirectory(input.projectDir, event, input.inlineHooks)
+  if (hooks.length === 0) return { feedback: [] }
 
   const meta =
     input.input && typeof input.input === "object" && !Array.isArray(input.input)
@@ -281,12 +407,26 @@ export async function dispatchPluginLifecycle(input: {
       ? (input.output as Record<string, unknown>)
       : {}
 
-  const toolName = typeof meta.tool === "string" ? meta.tool : undefined
+  const toolName =
+    typeof meta.tool === "string" ? meta.tool : typeof meta.toolName === "string" ? meta.toolName : undefined
   const sessionID = typeof meta.sessionID === "string" ? meta.sessionID : undefined
-  const callID = typeof meta.callID === "string" ? meta.callID : undefined
+  const callID =
+    typeof meta.callID === "string" ? meta.callID : typeof meta.toolCallID === "string" ? meta.toolCallID : undefined
+  const userPromptText =
+    typeof meta.text === "string"
+      ? meta.text
+      : event === "UserPromptSubmit" && Array.isArray(out.parts)
+        ? (out.parts as Array<{ type?: unknown; text?: unknown }>)
+            .filter((part) => part?.type === "text" && typeof part.text === "string")
+            .map((part) => part.text as string)
+            .join("\n")
+        : undefined
+
+  const collectedFeedback: string[] = []
+  let mergedUpdatedInput: Record<string, unknown> | undefined
 
   for (const { source, entry } of hooks) {
-    if ((event === "PreToolUse" || event === "PostToolUse") && !matchesTool(entry.matcher, toolName)) {
+    if (TOOL_MATCHED_EVENTS.has(event) && !matchesTool(entry.matcher, toolName)) {
       continue
     }
     const hookName = entry.name ?? `${event}(${entry.matcher ?? "*"})`
@@ -297,13 +437,41 @@ export async function dispatchPluginLifecycle(input: {
       ...(toolName ? { tool: toolName } : {}),
       ...(callID ? { call_id: callID } : {}),
       ...(event === "PreToolUse" && "args" in out ? { args: out.args } : {}),
-      ...(event === "PostToolUse" && "args" in meta ? { args: meta.args } : {}),
+      ...((event === "PostToolUse" || event === "PostToolUseFailure" || event === "PermissionRequest") && "args" in meta
+        ? { args: meta.args }
+        : {}),
       ...(event === "PostToolUse" && typeof out.output === "string"
         ? { output_preview: out.output.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
+      ...(event === "PostToolUseFailure" && typeof meta.error === "string"
+        ? { error: meta.error.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
+        : {}),
+      ...(event === "UserPromptSubmit" && userPromptText
+        ? { prompt_preview: userPromptText.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
+        : {}),
+      ...(event === "PermissionRequest" && typeof meta.summary === "string" ? { summary: meta.summary } : {}),
+      ...(event === "Notification" && typeof meta.message === "string" ? { message: meta.message } : {}),
       ...(event === "Stop" && typeof out.text === "string"
         ? { text_preview: out.text.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
+    }
+
+    if (entry.async === true) {
+      void executeHookCommand({
+        entry,
+        event,
+        payload,
+        projectDir: input.projectDir,
+        sessionID,
+      }).catch((err) => {
+        log.warn("async declarative hook failed", {
+          event,
+          hookName,
+          source,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      })
+      continue
     }
 
     const result = await executeHookCommand({
@@ -315,9 +483,18 @@ export async function dispatchPluginLifecycle(input: {
     })
 
     if (result.timedOut) {
-      log.warn("declarative hook timed out", { event, hookName, source, timeoutMs: entry.timeout_ms ?? DEFAULT_TIMEOUT_MS })
+      log.warn("declarative hook timed out", {
+        event,
+        hookName,
+        source,
+        timeoutMs: entry.timeout_ms ?? DEFAULT_TIMEOUT_MS,
+      })
       if (entry.fail_closed) {
-        throw new DeclarativeHookBlockedError(event, hookName, `Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`)
+        throw new DeclarativeHookBlockedError(
+          event,
+          hookName,
+          `Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`,
+        )
       }
       continue
     }
@@ -346,22 +523,45 @@ export async function dispatchPluginLifecycle(input: {
     }
 
     const parsed = parseJsonHookDecision(result.stdout)
-    if (parsed?.decision === "block") {
-      throw new DeclarativeHookBlockedError(event, hookName, parsed.reason ?? "Blocked by declarative hook JSON decision")
+    if (parsed?.decision === "block" || parsed?.decision === "deny") {
+      throw new DeclarativeHookBlockedError(
+        event,
+        hookName,
+        parsed.reason ?? `Blocked by declarative hook JSON decision (${parsed.decision})`,
+      )
+    }
+
+    if (event === "PreToolUse" && parsed?.updatedInput) {
+      if (out.args && typeof out.args === "object" && !Array.isArray(out.args)) {
+        Object.assign(out.args as Record<string, unknown>, parsed.updatedInput)
+      } else {
+        out.args = { ...parsed.updatedInput }
+      }
+      mergedUpdatedInput = { ...(mergedUpdatedInput ?? {}), ...parsed.updatedInput }
     }
 
     const feedback = parsed?.feedback ?? (parsed ? undefined : result.stdout)
     if (!feedback) continue
+    const formatted = `<hook-feedback hook="${hookName}">\n${feedback}\n</hook-feedback>`
+    collectedFeedback.push(formatted)
 
-    if (event === "PostToolUse" && typeof out.output === "string") {
-      out.output = `${out.output}\n\n<hook-feedback hook="${hookName}">\n${feedback}\n</hook-feedback>`
+    if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {
+      out.output = `${out.output}\n\n${formatted}`
     } else if (event === "PreCompact" && Array.isArray(out.context)) {
-      ;(out.context as string[]).push(`<hook-feedback hook="${hookName}">\n${feedback}\n</hook-feedback>`)
+      ;(out.context as string[]).push(formatted)
+    } else if (Array.isArray(out.feedback)) {
+      ;(out.feedback as string[]).push(formatted)
     }
+  }
+
+  return {
+    feedback: collectedFeedback,
+    ...(mergedUpdatedInput ? { updatedInput: mergedUpdatedInput } : {}),
   }
 }
 
 export const DeclarativeHooks = {
+  ALL_DECLARATIVE_HOOK_EVENTS,
   DeclarativeHookEventSchema,
   DeclarativeHookEntrySchema,
   DeclarativeHooksFileSchema,
@@ -369,6 +569,7 @@ export const DeclarativeHooks = {
   matchesTool,
   loadHooksForDirectory,
   executeHookCommand,
+  executeHttpHook,
   dispatchPluginLifecycle,
   clearCache: () => fileCache.clear(),
 }

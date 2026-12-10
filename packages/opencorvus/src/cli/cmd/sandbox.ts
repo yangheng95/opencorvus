@@ -30,13 +30,21 @@ export const SandboxCheckCommand = cmd({
       }),
   handler: async (args) => {
     const workspaceRoot = path.resolve(args.workspace ?? process.cwd())
-    const envPolicy = Sandbox.resolveEnvPolicy(workspaceRoot)
+    const envPolicy = Sandbox.resolvePolicy(workspaceRoot)
     const mode: SandboxMode = (args.mode as SandboxMode | undefined) ?? envPolicy.mode
     const policy = Sandbox.SandboxPolicySchema.parse({
       mode,
       workspaceRoot,
       cwd: workspaceRoot,
       allowNetwork: Boolean(args.network || envPolicy.allowNetwork),
+      allowedDomains: envPolicy.allowedDomains,
+      extraWritablePaths: envPolicy.extraWritablePaths,
+      ...(envPolicy.protectedWorkspaceSubpaths !== undefined
+        ? { protectedWorkspaceSubpaths: envPolicy.protectedWorkspaceSubpaths }
+        : {}),
+      ...(envPolicy.deniedSensitiveSubpaths !== undefined
+        ? { deniedSensitiveSubpaths: envPolicy.deniedSensitiveSubpaths }
+        : {}),
     })
     const backend = Sandbox.detectBackend()
     const report: Record<string, unknown> = {
@@ -45,6 +53,7 @@ export const SandboxCheckCommand = cmd({
       executable: backend.executable ?? null,
       kernelFilesystemIsolation: backend.kernelFilesystemIsolation,
       networkIsolation: backend.networkIsolation,
+      ...(backend.landlockSupported !== undefined ? { landlockSupported: backend.landlockSupported } : {}),
       detail: backend.detail,
       ...(backend.hint ? { hint: backend.hint } : {}),
       policy,

@@ -101,7 +101,7 @@ export const ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS = [
 // Ordinary Task-owner execution uses the same Registry leaves as other
 // authorized participants; only Task lifecycle/dispatch tools have root factories.
 export const TASK_OWNER_REGISTRY_TOOL_IDS: readonly string[] = [
-  "read", "glob", "search_code", "bash", "edit", "write", "apply_patch",
+  "read", "glob", "search_code", "bash", "process", "code_intel", "run_script", "edit", "write", "apply_patch",
   "webfetch", "websearch", "external_code_search", "todo",
   "browser_preview", "browser_preview_capture",
 ]
@@ -159,6 +159,9 @@ const primaryExecutionGlobal = [
   ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
   "question",
   "bash",
+  "process",
+  "code_intel",
+  "run_script",
   "publish_interactive_artifact",
   "read",
   "glob",
@@ -194,6 +197,9 @@ const delegatedWorkerGlobal = [
   ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
   "question",
   "bash",
+  "process",
+  "code_intel",
+  "run_script",
   "browser_preview",
   "publish_interactive_artifact",
   "read",

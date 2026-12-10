@@ -41,6 +41,9 @@ import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { DeclarativeHooks } from "@/hooks"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@/util/fn"
@@ -680,7 +683,14 @@ export namespace Session {
   }
 
   export async function createNext(input: Parameters<typeof prepareNext>[0]) {
-    return persistPreparedNext(await prepareNext(input))
+    const created = await persistPreparedNext(await prepareNext(input))
+    void DeclarativeHooks.dispatchPluginLifecycle({
+      name: "session.start",
+      projectDir: created.directory,
+      input: { sessionID: created.id },
+      output: {},
+    }).catch(() => undefined)
+    return created
   }
 
   const SessionProjectInput = z.object({
@@ -1406,13 +1416,17 @@ export namespace Session {
       )
     }
     let deletedCount = 0
+    const deletedDirs = new Map<string, string>()
     for (let offset = 0; offset < currentSessionIDs.length; offset += TREE_QUERY_PAGE_SIZE) {
       const sessionIDs = currentSessionIDs.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
       const deleted = tx
         .delete(SessionTable)
         .where(and(eq(SessionTable.project_id, input.projectID), inArray(SessionTable.id, sessionIDs)))
-        .returning({ id: SessionTable.id })
+        .returning({ id: SessionTable.id, directory: SessionTable.directory })
         .all()
+      for (const row of deleted) {
+        if (row.directory) deletedDirs.set(row.id, row.directory)
+      }
       input.observePage?.({ stage: "delete", inputCount: sessionIDs.length, rowCount: deleted.length })
       deletedCount += deleted.length
     }
@@ -1425,6 +1439,14 @@ export namespace Session {
       for (const sessionID of currentSessionIDs) {
         try {
           ShellSessionState.clear(sessionID)
+          await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
+          await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
+          void DeclarativeHooks.dispatchPluginLifecycle({
+            name: "session.end",
+            projectDir: deletedDirs.get(sessionID),
+            input: { sessionID },
+            output: {},
+          }).catch(() => undefined)
           SessionStatusLifecycle.release(sessionID)
         } finally {
           await SessionPromptState.release(sessionID)

@@ -1,0 +1,277 @@
+export interface BackgroundProcessSnapshot {
+  id: string
+  sessionID: string
+  pid: number | null
+  command: string
+  description: string
+  cwd: string
+  status: "running" | "exited" | "stopped"
+  exitCode: number | null
+  startedAt: number
+  endedAt: number | null
+  outputBytes: number
+  retainedBytes: number
+  droppedBytes: number
+}
+
+export interface BackgroundProcessReadResult {
+  snapshot: BackgroundProcessSnapshot
+  output: string
+  nextCursor: number
+  truncated: boolean
+}
+
+export interface RegisterBackgroundProcessInput {
+  id: string
+  sessionID: string
+  pid: number | null
+  command: string
+  description: string
+  cwd: string
+  stop: (reason: string) => Promise<number | null>
+}
+
+interface ManagedBackgroundProcess {
+  id: string
+  sessionID: string
+  pid: number | null
+  command: string
+  description: string
+  cwd: string
+  status: "running" | "exited" | "stopped"
+  exitCode: number | null
+  startedAt: number
+  endedAt: number | null
+  /** Ring buffer of retained UTF-8 output text. */
+  buffer: string
+  /** Monotonic total bytes received since process start. */
+  totalBytes: number
+  /** Byte offset of buffer[0] within totalBytes stream. */
+  bufferStartOffset: number
+  stopFn: (reason: string) => Promise<number | null>
+  waiters: Set<() => void>
+}
+
+const MAX_RETAINED_CHARS = 512 * 1024
+const MAX_ENTRIES_PER_SESSION = 32
+const MAX_READ_CHARS = 64 * 1024
+
+const byID = new Map<string, ManagedBackgroundProcess>()
+const bySession = new Map<string, Set<string>>()
+
+function notifyWaiters(entry: ManagedBackgroundProcess) {
+  const pending = [...entry.waiters]
+  entry.waiters.clear()
+  for (const resolve of pending) resolve()
+}
+
+function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot {
+  return {
+    id: entry.id,
+    sessionID: entry.sessionID,
+    pid: entry.pid,
+    command: entry.command,
+    description: entry.description,
+    cwd: entry.cwd,
+    status: entry.status,
+    exitCode: entry.exitCode,
+    startedAt: entry.startedAt,
+    endedAt: entry.endedAt,
+    outputBytes: entry.totalBytes,
+    retainedBytes: entry.buffer.length,
+    droppedBytes: entry.bufferStartOffset,
+  }
+}
+
+function pruneSessionOverflow(sessionID: string) {
+  const ids = bySession.get(sessionID)
+  if (!ids || ids.size <= MAX_ENTRIES_PER_SESSION) return
+  const entries = [...ids]
+    .map((id) => byID.get(id))
+    .filter((item): item is ManagedBackgroundProcess => Boolean(item))
+    .sort((left, right) => {
+      // Evict settled entries before running ones, oldest first.
+      const leftRunning = left.status === "running" ? 1 : 0
+      const rightRunning = right.status === "running" ? 1 : 0
+      return leftRunning - rightRunning || left.startedAt - right.startedAt
+    })
+  while (ids.size > MAX_ENTRIES_PER_SESSION && entries.length > 0) {
+    const victim = entries.shift()!
+    if (victim.status === "running") break
+    ids.delete(victim.id)
+    byID.delete(victim.id)
+  }
+}
+
+export function register(input: RegisterBackgroundProcessInput) {
+  const entry: ManagedBackgroundProcess = {
+    id: input.id,
+    sessionID: input.sessionID,
+    pid: input.pid,
+    command: input.command,
+    description: input.description,
+    cwd: input.cwd,
+    status: "running",
+    exitCode: null,
+    startedAt: Date.now(),
+    endedAt: null,
+    buffer: "",
+    totalBytes: 0,
+    bufferStartOffset: 0,
+    stopFn: input.stop,
+    waiters: new Set(),
+  }
+  byID.set(entry.id, entry)
+  let ids = bySession.get(entry.sessionID)
+  if (!ids) {
+    ids = new Set()
+    bySession.set(entry.sessionID, ids)
+  }
+  ids.add(entry.id)
+  pruneSessionOverflow(entry.sessionID)
+
+  return {
+    append(text: string) {
+      if (!text) return
+      entry.totalBytes += text.length
+      entry.buffer += text
+      if (entry.buffer.length > MAX_RETAINED_CHARS) {
+        const overflow = entry.buffer.length - MAX_RETAINED_CHARS
+        entry.buffer = entry.buffer.slice(overflow)
+        entry.bufferStartOffset += overflow
+      }
+      notifyWaiters(entry)
+    },
+    markExited(exitCode: number | null, status: "exited" | "stopped" = "exited") {
+      if (entry.status !== "running") return
+      entry.status = status
+      entry.exitCode = exitCode
+      entry.endedAt = Date.now()
+      notifyWaiters(entry)
+    },
+  }
+}
+
+export function list(sessionID: string): BackgroundProcessSnapshot[] {
+  const ids = bySession.get(sessionID)
+  if (!ids) return []
+  return [...ids]
+    .map((id) => byID.get(id))
+    .filter((item): item is ManagedBackgroundProcess => Boolean(item))
+    .sort((left, right) => right.startedAt - left.startedAt)
+    .map(toSnapshot)
+}
+
+export function find(sessionID: string, identifier: string | number): ManagedBackgroundProcess | undefined {
+  const ids = bySession.get(sessionID)
+  if (!ids) return undefined
+  if (typeof identifier === "string") {
+    const exact = byID.get(identifier)
+    if (exact && exact.sessionID === sessionID) return exact
+    const asPid = Number(identifier)
+    if (Number.isInteger(asPid)) {
+      for (const id of ids) {
+        const candidate = byID.get(id)
+        if (candidate?.pid === asPid) return candidate
+      }
+    }
+    return undefined
+  }
+  for (const id of ids) {
+    const candidate = byID.get(id)
+    if (candidate?.pid === identifier) return candidate
+  }
+  return undefined
+}
+
+export async function readOutput(input: {
+  sessionID: string
+  processID: string | number
+  cursor?: number
+  maxChars?: number
+  waitMs?: number
+  abort?: AbortSignal
+}): Promise<BackgroundProcessReadResult | undefined> {
+  const entry = find(input.sessionID, input.processID)
+  if (!entry) return undefined
+  const requestedCursor = Math.max(0, input.cursor ?? entry.bufferStartOffset)
+  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
+
+  if (waitMs > 0 && entry.status === "running" && requestedCursor >= entry.totalBytes && !input.abort?.aborted) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        entry.waiters.delete(done)
+        input.abort?.removeEventListener("abort", done)
+        resolve()
+      }
+      const timer = setTimeout(done, waitMs)
+      entry.waiters.add(done)
+      input.abort?.addEventListener("abort", done, { once: true })
+    })
+  }
+
+  const effectiveStart = Math.max(requestedCursor, entry.bufferStartOffset)
+  const truncated = requestedCursor < entry.bufferStartOffset
+  const sliceStart = Math.max(0, effectiveStart - entry.bufferStartOffset)
+  const maxChars = Math.max(256, Math.min(input.maxChars ?? MAX_READ_CHARS, MAX_READ_CHARS))
+  const output = entry.buffer.slice(sliceStart, sliceStart + maxChars)
+  const nextCursor = effectiveStart + output.length
+  return {
+    snapshot: toSnapshot(entry),
+    output,
+    nextCursor,
+    truncated,
+  }
+}
+
+export async function stop(input: {
+  sessionID: string
+  processID: string | number
+  reason?: string
+}): Promise<BackgroundProcessReadResult | undefined> {
+  const entry = find(input.sessionID, input.processID)
+  if (!entry) return undefined
+  if (entry.status === "running") {
+    const exitCode = await entry.stopFn(input.reason ?? "process tool stop")
+    if (entry.status === "running") {
+      entry.status = "stopped"
+      entry.exitCode = exitCode
+      entry.endedAt = Date.now()
+      notifyWaiters(entry)
+    }
+  }
+  return {
+    snapshot: toSnapshot(entry),
+    output: entry.buffer.slice(-Math.min(entry.buffer.length, 8_192)),
+    nextCursor: entry.totalBytes,
+    truncated: entry.buffer.length > 8_192 || entry.bufferStartOffset > 0,
+  }
+}
+
+export async function disposeSession(sessionID: string): Promise<void> {
+  const ids = bySession.get(sessionID)
+  if (!ids) return
+  const entries = [...ids]
+    .map((id) => byID.get(id))
+    .filter((item): item is ManagedBackgroundProcess => Boolean(item))
+  bySession.delete(sessionID)
+  for (const entry of entries) {
+    byID.delete(entry.id)
+    if (entry.status === "running") {
+      await entry.stopFn("session disposed").catch(() => undefined)
+      entry.status = "stopped"
+      entry.endedAt = Date.now()
+      notifyWaiters(entry)
+    }
+  }
+}
+
+export const BackgroundProcessRegistry = {
+  register,
+  list,
+  find,
+  readOutput,
+  stop,
+  disposeSession,
+}

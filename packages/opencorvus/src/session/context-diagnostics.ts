@@ -44,6 +44,12 @@ export const SessionContextDiagnosticsReportSchema = z.object({
     totalToolCalls: z.number().int().nonnegative(),
     failedToolCalls: z.number().int().nonnegative(),
   }),
+  cacheHealth: z.object({
+    status: z.enum(["healthy", "degraded", "cold", "insufficient_data"]),
+    multiTurnSteps: z.number().int().nonnegative(),
+    stalledCacheSteps: z.number().int().nonnegative(),
+    uncachedInputTokens: z.number().int().nonnegative(),
+  }),
   topToolsByOutputChars: z.array(ToolOutputBreakdownSchema),
 })
 
@@ -87,6 +93,12 @@ export interface SessionContextDiagnosticsReport {
     totalToolCalls: number
     failedToolCalls: number
   }
+  cacheHealth: {
+    status: "healthy" | "degraded" | "cold" | "insufficient_data"
+    multiTurnSteps: number
+    stalledCacheSteps: number
+    uncachedInputTokens: number
+  }
   topToolsByOutputChars: ToolOutputBreakdown[]
 }
 
@@ -125,6 +137,10 @@ export function analyzeMessages(
   let failedToolCalls = 0
 
   let latestStep: SessionContextDiagnosticsReport["latestStep"]
+  let multiTurnSteps = 0
+  let stalledCacheSteps = 0
+  let previousStepCacheRead: number | undefined
+  let previousStepTotalPrompt: number | undefined
   const byTool = new Map<string, { calls: number; errors: number; outputChars: number }>()
 
   for (const msg of messages) {
@@ -147,6 +163,20 @@ export function analyzeMessages(
     cacheWrite += t.cache.write
 
     const stepCache = computeCacheHitRatePct(t.input, t.cache.read, t.cache.write)
+    if (previousStepTotalPrompt !== undefined && stepCache.totalPromptTokens > 0) {
+      multiTurnSteps += 1
+      if (
+        stepCache.totalPromptTokens > previousStepTotalPrompt &&
+        t.cache.read <= (previousStepCacheRead ?? 0) &&
+        stepCache.cacheHitRatePct < 50
+      ) {
+        stalledCacheSteps += 1
+      }
+    }
+    if (stepCache.totalPromptTokens > 0) {
+      previousStepTotalPrompt = stepCache.totalPromptTokens
+      previousStepCacheRead = t.cache.read
+    }
     latestStep = {
       messageID: msg.info.id,
       providerID: msg.info.providerID,
@@ -180,6 +210,15 @@ export function analyzeMessages(
   }
 
   const aggCache = computeCacheHitRatePct(inputTokens, cacheRead, cacheWrite)
+  const uncachedInputTokens = inputTokens + cacheWrite
+  const cacheHealthStatus: SessionContextDiagnosticsReport["cacheHealth"]["status"] =
+    multiTurnSteps === 0
+      ? "insufficient_data"
+      : aggCache.cacheHitRatePct >= 75 && stalledCacheSteps === 0
+        ? "healthy"
+        : aggCache.cacheHitRatePct >= 25
+          ? "degraded"
+          : "cold"
   const topToolsByOutputChars: ToolOutputBreakdown[] = [...byTool.entries()]
     .map(([tool, stats]) => ({
       tool,
@@ -215,6 +254,12 @@ export function analyzeMessages(
       totalToolCalls,
       failedToolCalls,
     },
+    cacheHealth: {
+      status: cacheHealthStatus,
+      multiTurnSteps,
+      stalledCacheSteps,
+      uncachedInputTokens,
+    },
     topToolsByOutputChars,
   }
 }
@@ -230,6 +275,7 @@ export function formatReport(report: SessionContextDiagnosticsReport): string {
     `Messages: ${report.messageCount} (user=${report.userMessages}, assistant=${report.assistantMessages}, compactions=${report.compactionCount})`,
     `Tokens: prompt=${report.tokens.totalPromptTokens.toLocaleString()} (input=${report.tokens.input.toLocaleString()}, cache_read=${report.tokens.cacheRead.toLocaleString()}, cache_write=${report.tokens.cacheWrite.toLocaleString()}, hit_rate=${report.tokens.cacheHitRatePct}%) | output=${report.tokens.output.toLocaleString()} | reasoning=${report.tokens.reasoning.toLocaleString()}`,
     `Payload chars: user=${report.payloadChars.userTextChars.toLocaleString()}, assistant=${report.payloadChars.assistantTextChars.toLocaleString()}, tool_in=${report.payloadChars.toolInputChars.toLocaleString()}, tool_out=${report.payloadChars.toolOutputChars.toLocaleString()} (calls=${report.payloadChars.totalToolCalls}, errors=${report.payloadChars.failedToolCalls})`,
+    `Cache health: status=${report.cacheHealth.status} (multi_turn_steps=${report.cacheHealth.multiTurnSteps}, stalled=${report.cacheHealth.stalledCacheSteps}, uncached_input=${report.cacheHealth.uncachedInputTokens.toLocaleString()})`,
   ]
   if (report.latestStep) {
     lines.push(

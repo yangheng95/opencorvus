@@ -4,9 +4,30 @@ import path from "node:path"
 import z from "zod"
 import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
+import {
+  isDomainAllowed,
+  isPrivateOrLoopbackHost,
+  normalizeHostname,
+  startSandboxNetworkProxy,
+  type SandboxNetworkProxy,
+  type SandboxNetworkProxyOptions,
+  type SandboxNetworkProxyStats,
+} from "./network-proxy"
+
+export {
+  isDomainAllowed,
+  isPrivateOrLoopbackHost,
+  normalizeHostname,
+  startSandboxNetworkProxy,
+  type SandboxNetworkProxy,
+  type SandboxNetworkProxyOptions,
+  type SandboxNetworkProxyStats,
+}
 
 export const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
 export type SandboxMode = z.infer<typeof SandboxModeSchema>
+
+export const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", ".env"] as const
 
 export const SandboxPolicySchema = z
   .object({
@@ -14,12 +35,23 @@ export const SandboxPolicySchema = z
     workspaceRoot: z.string().min(1),
     cwd: z.string().min(1).optional(),
     allowNetwork: z.boolean().default(false),
+    allowedDomains: z.array(z.string().min(1)).default([]),
     extraWritablePaths: z.array(z.string().min(1)).default([]),
+    protectedWorkspaceSubpaths: z.array(z.string().min(1)).optional(),
     deniedSensitiveSubpaths: z.array(z.string().min(1)).optional(),
   })
   .strict()
 
 export type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
+
+export interface SandboxConfigInput {
+  mode?: SandboxMode
+  allow_network?: boolean
+  allowed_domains?: string[]
+  extra_writable_paths?: string[]
+  protected_workspace_subpaths?: string[]
+  denied_sensitive_subpaths?: string[]
+}
 
 export type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
 
@@ -29,6 +61,7 @@ export type SandboxBackendInfo = Readonly<{
   executable?: string
   kernelFilesystemIsolation: boolean
   networkIsolation: boolean
+  landlockSupported?: boolean
   detail: string
   hint?: string
 }>
@@ -60,6 +93,51 @@ export class SandboxWriteDeniedError extends Error {
   }
 }
 
+/**
+ * Resolve a filesystem path through its nearest existing ancestor using native
+ * realpath so symlinks inside the workspace cannot escape sandbox boundaries.
+ */
+export function resolveCanonicalPathSync(targetPath: string): string {
+  let current = path.resolve(targetPath)
+  const missingSegments: string[] = []
+  while (true) {
+    try {
+      const real = fs.realpathSync.native(current)
+      return path.resolve(real, ...missingSegments)
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return path.resolve(targetPath)
+      }
+      const parent = path.dirname(current)
+      if (parent === current) return path.resolve(targetPath)
+      missingSegments.unshift(path.basename(current))
+      current = parent
+    }
+  }
+}
+
+export function isProtectedDotenvPath(targetPath: string): boolean {
+  const base = path.basename(targetPath).toLowerCase()
+  return base === ".env" || (base.startsWith(".env.") && base !== ".env.example" && base !== ".env.sample" && base !== ".env.template")
+}
+
+export function resolvedProtectedWorkspacePaths(
+  workspaceRoot: string,
+  configured?: readonly string[],
+): string[] {
+  const workspace = resolveCanonicalPathSync(workspaceRoot)
+  const list = configured ?? DEFAULT_PROTECTED_WORKSPACE_SUBPATHS
+  const unique = new Set<string>()
+  for (const entry of list) {
+    const trimmed = entry.trim()
+    if (!trimmed) continue
+    const candidate = path.isAbsolute(trimmed) ? resolveCanonicalPathSync(trimmed) : resolveCanonicalPathSync(path.join(workspace, trimmed))
+    unique.add(candidate)
+  }
+  return [...unique]
+}
+
 export function assertFileWriteAllowed(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   targetPath: string,
@@ -67,7 +145,7 @@ export function assertFileWriteAllowed(
 ): void {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   if (policy.mode === "full-access") return
-  const resolvedTarget = path.resolve(targetPath)
+  const resolvedTarget = resolveCanonicalPathSync(targetPath)
   if (policy.mode === "read-only") {
     throw new SandboxWriteDeniedError(
       policy.mode,
@@ -77,7 +155,7 @@ export function assertFileWriteAllowed(
   }
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
   for (const blocked of sensitive) {
-    const resolvedBlocked = path.resolve(blocked)
+    const resolvedBlocked = resolveCanonicalPathSync(blocked)
     if (Filesystem.contains(resolvedBlocked, resolvedTarget)) {
       throw new SandboxWriteDeniedError(
         policy.mode,
@@ -86,16 +164,34 @@ export function assertFileWriteAllowed(
       )
     }
   }
+  const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
+  const protectedPaths = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)
+  for (const protectedPath of protectedPaths) {
+    if (Filesystem.contains(protectedPath, resolvedTarget)) {
+      throw new SandboxWriteDeniedError(
+        policy.mode,
+        resolvedTarget,
+        `OS sandbox policy '${policy.mode}' denies write to protected workspace path ${resolvedTarget}`,
+      )
+    }
+  }
+  if (policy.protectedWorkspaceSubpaths === undefined && Filesystem.contains(workspace, resolvedTarget) && isProtectedDotenvPath(resolvedTarget)) {
+    throw new SandboxWriteDeniedError(
+      policy.mode,
+      resolvedTarget,
+      `OS sandbox policy '${policy.mode}' denies write to protected dotenv file ${resolvedTarget}`,
+    )
+  }
   const allowedRoots = [
-    path.resolve(policy.workspaceRoot),
-    path.resolve(options?.tmpDir ?? os.tmpdir()),
-    ...policy.extraWritablePaths.map((p) => path.resolve(p)),
+    workspace,
+    resolveCanonicalPathSync(options?.tmpDir ?? os.tmpdir()),
+    ...policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p)),
   ]
   if (allowedRoots.some((root) => Filesystem.contains(root, resolvedTarget))) return
   throw new SandboxWriteDeniedError(
     policy.mode,
     resolvedTarget,
-    `OS sandbox policy '${policy.mode}' denies file write outside workspace root ${path.resolve(policy.workspaceRoot)}: ${resolvedTarget}`,
+    `OS sandbox policy '${policy.mode}' denies file write outside workspace root ${workspace}: ${resolvedTarget}`,
   )
 }
 
@@ -110,14 +206,28 @@ export function defaultSensitivePaths(homeDir = os.homedir()): string[] {
   return DEFAULT_SENSITIVE_HOME_SUBDIRS.map((sub) => path.join(homeDir, sub))
 }
 
+function detectLinuxLandlock(readFileSyncFn: (p: string, encoding: BufferEncoding) => string): boolean {
+  try {
+    const lsm = readFileSyncFn("/sys/kernel/security/lsm", "utf8")
+    return lsm
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .includes("landlock")
+  } catch {
+    return false
+  }
+}
+
 export function detectBackend(options?: {
   platform?: NodeJS.Platform
   existsSync?: (p: string) => boolean
   whichFn?: (bin: string) => string | null
+  readFileSync?: (p: string, encoding: BufferEncoding) => string
 }): SandboxBackendInfo {
   const platform = options?.platform ?? process.platform
   const exists = options?.existsSync ?? fs.existsSync
   const resolveBin = options?.whichFn ?? which
+  const readText = options?.readFileSync ?? ((p: string, encoding: BufferEncoding) => fs.readFileSync(p, encoding))
 
   if (platform === "darwin") {
     const seatbeltPath = "/usr/bin/sandbox-exec"
@@ -142,6 +252,7 @@ export function detectBackend(options?: {
   }
 
   if (platform === "linux") {
+    const landlockSupported = detectLinuxLandlock(readText)
     const bwrapPath = resolveBin("bwrap")
     if (bwrapPath) {
       return {
@@ -150,7 +261,10 @@ export function detectBackend(options?: {
         executable: bwrapPath,
         kernelFilesystemIsolation: true,
         networkIsolation: true,
-        detail: `Linux Bubblewrap (${bwrapPath})`,
+        landlockSupported,
+        detail: landlockSupported
+          ? `Linux Bubblewrap (${bwrapPath}; kernel Landlock LSM also active)`
+          : `Linux Bubblewrap (${bwrapPath})`,
       }
     }
     return {
@@ -158,7 +272,10 @@ export function detectBackend(options?: {
       backend: "none",
       kernelFilesystemIsolation: false,
       networkIsolation: false,
-      detail: "Linux bubblewrap (bwrap) not found in PATH",
+      landlockSupported,
+      detail: landlockSupported
+        ? "Linux bubblewrap (bwrap) not found in PATH (kernel Landlock LSM detected)"
+        : "Linux bubblewrap (bwrap) not found in PATH",
       hint: "Install bubblewrap (e.g. `sudo apt install bubblewrap` or `pacman -S bubblewrap`) to enable kernel sandbox modes.",
     }
   }
@@ -169,8 +286,9 @@ export function detectBackend(options?: {
       backend: "windows-process-tree-only",
       kernelFilesystemIsolation: false,
       networkIsolation: false,
-      detail: "Windows ProcessSupervisor Job-Object process-tree cleanup active; kernel FS/network confinement requires WSL2 + bwrap or Linux Execution Capsule",
-      hint: "Use WSL2 with bubblewrap (bwrap) for strict read-only/workspace-write kernel sandboxing.",
+      detail:
+        "Windows ProcessSupervisor Job-Object process-tree cleanup active; file-tool write sandbox enforced in-process, kernel shell confinement requires WSL2 + bwrap or Linux Execution Capsule",
+      hint: "Use WSL2 with bubblewrap (bwrap) for strict read-only/workspace-write kernel shell sandboxing.",
     }
   }
 
@@ -196,12 +314,27 @@ export function buildSeatbeltProfile(
     "(version 1)",
     "(allow default)",
     "(deny file-write*)",
-    "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/zero\"))",
+    '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/zero"))',
   ]
 
   if (policy.mode === "workspace-write") {
-    const writable = [workspace, tmpDir, "/private/tmp", ...policy.extraWritablePaths.map((p) => path.resolve(p))]
-    for (const target of new Set(writable)) {
+    const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => (path.isAbsolute(entry) ? path.resolve(entry) : path.resolve(workspace, entry)))
+    const uniqueProtected = [...new Set(protectedEntries)]
+    if (uniqueProtected.length > 0) {
+      const exclusions = uniqueProtected.map((p) => `(require-not (subpath "${escapeSeatbeltString(p)}"))`).join(" ")
+      lines.push(`(allow file-write* (require-all (subpath "${escapeSeatbeltString(workspace)}") ${exclusions}))`)
+      for (const protectedTarget of uniqueProtected) {
+        lines.push(`(deny file-write* (subpath "${escapeSeatbeltString(protectedTarget)}"))`)
+      }
+    } else {
+      lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(workspace)}"))`)
+    }
+    const extraWritable = [tmpDir, "/private/tmp", ...policy.extraWritablePaths.map((p) => path.resolve(p))]
+    for (const target of new Set(extraWritable)) {
+      if (target === workspace) continue
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(target)}"))`)
     }
   }
@@ -213,7 +346,7 @@ export function buildSeatbeltProfile(
 
   if (!policy.allowNetwork) {
     lines.push("(deny network*)")
-    lines.push("(allow network* (local ip \"localhost:*\"))")
+    lines.push('(allow network* (local ip "localhost:*"))')
   }
 
   return lines.join("\n")
@@ -253,6 +386,15 @@ export function buildBubblewrapArgs(
       const resolved = path.resolve(extra)
       args.push("--bind", resolved, resolved)
     }
+    const protectedEntries = (policy.protectedWorkspaceSubpaths ?? [...DEFAULT_PROTECTED_WORKSPACE_SUBPATHS])
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => (path.isAbsolute(entry) ? path.resolve(entry) : path.resolve(workspace, entry)))
+    for (const protectedTarget of new Set(protectedEntries)) {
+      if (exists(protectedTarget)) {
+        args.push("--ro-bind", protectedTarget, protectedTarget)
+      }
+    }
   }
 
   for (const blocked of sensitive) {
@@ -265,24 +407,59 @@ export function buildBubblewrapArgs(
   return args
 }
 
+export function resolvePolicy(
+  workspaceRoot: string,
+  options?: {
+    config?: SandboxConfigInput
+    env?: NodeJS.ProcessEnv
+    cwd?: string
+  },
+): SandboxPolicy {
+  const env = options?.env ?? process.env
+  const cfg = options?.config
+  const rawEnvMode = env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
+  const envMode: SandboxMode | undefined =
+    rawEnvMode === "read-only" || rawEnvMode === "workspace-write" || rawEnvMode === "full-access"
+      ? rawEnvMode
+      : undefined
+  const mode: SandboxMode = envMode ?? cfg?.mode ?? "full-access"
+
+  const rawEnvNet = env.OPENCORVUS_SANDBOX_NETWORK?.trim().toLowerCase()
+  const envNet =
+    rawEnvNet === "1" || rawEnvNet === "true" || rawEnvNet === "yes"
+      ? true
+      : rawEnvNet === "0" || rawEnvNet === "false" || rawEnvNet === "no"
+        ? false
+        : undefined
+  const allowNetwork = envNet ?? cfg?.allow_network ?? false
+
+  const envDomains = env.OPENCORVUS_SANDBOX_ALLOWED_DOMAINS?.split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const allowedDomains = envDomains && envDomains.length > 0 ? envDomains : (cfg?.allowed_domains ?? [])
+
+  return SandboxPolicySchema.parse({
+    mode,
+    workspaceRoot,
+    ...(options?.cwd ? { cwd: options.cwd } : {}),
+    allowNetwork,
+    allowedDomains,
+    extraWritablePaths: cfg?.extra_writable_paths ?? [],
+    ...(cfg?.protected_workspace_subpaths !== undefined
+      ? { protectedWorkspaceSubpaths: cfg.protected_workspace_subpaths }
+      : {}),
+    ...(cfg?.denied_sensitive_subpaths !== undefined
+      ? { deniedSensitiveSubpaths: cfg.denied_sensitive_subpaths }
+      : {}),
+  })
+}
+
 export function resolveEnvPolicy(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
   cwd?: string,
 ): SandboxPolicy {
-  const rawMode = env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
-  const mode: SandboxMode =
-    rawMode === "read-only" || rawMode === "workspace-write" || rawMode === "full-access"
-      ? rawMode
-      : "full-access"
-  const rawNet = env.OPENCORVUS_SANDBOX_NETWORK?.trim().toLowerCase()
-  const allowNetwork = rawNet === "1" || rawNet === "true" || rawNet === "yes"
-  return SandboxPolicySchema.parse({
-    mode,
-    workspaceRoot,
-    ...(cwd ? { cwd } : {}),
-    allowNetwork,
-  })
+  return resolvePolicy(workspaceRoot, { env, cwd })
 }
 
 export type WrappedShellCommand = Readonly<{
@@ -356,17 +533,26 @@ export function toPosixShellCommand(wrapped: WrappedShellCommand): string {
 }
 
 export const Sandbox = {
+  DEFAULT_PROTECTED_WORKSPACE_SUBPATHS,
   SandboxModeSchema,
   SandboxPolicySchema,
   SandboxUnavailableError,
   SandboxWriteDeniedError,
+  resolveCanonicalPathSync,
+  isProtectedDotenvPath,
+  resolvedProtectedWorkspacePaths,
   assertFileWriteAllowed,
   defaultSensitivePaths,
   detectBackend,
   buildSeatbeltProfile,
   buildBubblewrapArgs,
+  resolvePolicy,
   resolveEnvPolicy,
   wrapShellCommand,
   posixQuote,
   toPosixShellCommand,
+  isDomainAllowed,
+  isPrivateOrLoopbackHost,
+  normalizeHostname,
+  startSandboxNetworkProxy,
 }

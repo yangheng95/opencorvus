@@ -34,7 +34,6 @@ import { PermissionCommand } from "./cli/cmd/permission"
 import { QuestionCommand } from "./cli/cmd/question"
 import { TaskCommand } from "./cli/cmd/task"
 import { LedgerCommand } from "./cli/cmd/ledger"
-import { Capability } from "./platform/capability"
 import { installProcessErrorLogging } from "./util/process-error-logging"
 import { errorDiagnostic } from "./util/error-diagnostics"
 import { isJsonRun, writeRunError } from "./cli/run-error"
@@ -73,26 +72,6 @@ let cli = yargs(hideBin(process.argv))
       version: Installation.VERSION,
       args: process.argv.slice(2),
     })
-    const report = await Capability.preflight().catch((error) => {
-      Log.Default.warn("capability.preflight.failed", {
-        error: error instanceof Error ? error.message : String(error),
-      })
-      return undefined
-    })
-    if (report) {
-      const issues = report.items.filter((item) => item.state !== "ok")
-      if (issues.length > 0) {
-        Log.Default.warn("capability.preflight.issues", {
-          total: report.total,
-          issues: issues.map((item) => ({ id: item.id, state: item.state, detail: item.detail })),
-        })
-        if (process.stderr.isTTY && process.argv[2] !== "doctor") {
-          process.stderr.write(
-            `Capability warnings detected (${report.total.fail} fail, ${report.total.warn} warn). Run "opencorvus doctor" for details.${EOL}`,
-          )
-        }
-      }
-    }
   })
   .usage("\n" + UI.logo())
   .completion("completion", "generate shell completion script")

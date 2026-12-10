@@ -1,5 +1,6 @@
 import z from "zod"
 import { Snapshot } from "@/snapshot"
+import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
 import { Session } from "./index"
 import type { Message } from "./message"
 
@@ -8,6 +9,7 @@ export const SessionRewindResultSchema = z.object({
   targetMessageID: z.string(),
   messagesAfterTarget: z.number().int().nonnegative(),
   patchCount: z.number().int().nonnegative(),
+  checkpointCount: z.number().int().nonnegative().optional(),
   affectedFiles: z.array(z.string()),
   filesReverted: z.boolean(),
   forkedSession: Session.Info.optional(),
@@ -18,14 +20,17 @@ export interface SessionRewindPlan {
   targetMessageID: string
   messagesAfterTarget: number
   patchCount: number
+  checkpointCount: number
   affectedFiles: string[]
   patches: Snapshot.Patch[]
+  checkpoints: FileCheckpointRecord[]
 }
 
 export function planRewindFromMessages(
   sessionID: string,
   messages: readonly Message.WithParts[],
   targetMessageID: string,
+  checkpoints: readonly FileCheckpointRecord[] = [],
 ): SessionRewindPlan {
   const ordered = [...messages].sort(
     (left, right) => left.info.time.created - right.info.time.created || left.info.id.localeCompare(right.info.id),
@@ -36,6 +41,7 @@ export function planRewindFromMessages(
   }
 
   const after = ordered.slice(targetIndex + 1)
+  const afterMessageIDs = new Set(after.map((msg) => msg.info.id))
   const patches: Snapshot.Patch[] = []
   const affectedFiles = new Set<string>()
   for (const msg of after) {
@@ -46,19 +52,31 @@ export function planRewindFromMessages(
     }
   }
 
+  const matchedCheckpoints = checkpoints.filter((record) => afterMessageIDs.has(record.messageID))
+  for (const record of matchedCheckpoints) {
+    for (const file of record.files) {
+      affectedFiles.add(file.filePath)
+    }
+  }
+
   return {
     sessionID,
     targetMessageID,
     messagesAfterTarget: after.length,
     patchCount: patches.length,
+    checkpointCount: matchedCheckpoints.length,
     affectedFiles: [...affectedFiles].sort(),
     patches,
+    checkpoints: matchedCheckpoints,
   }
 }
 
 export async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
-  const messages = await Session.messages({ sessionID })
-  return planRewindFromMessages(sessionID, messages, targetMessageID)
+  const [messages, checkpoints] = await Promise.all([
+    Session.messages({ sessionID }),
+    FileCheckpoints.list(sessionID),
+  ])
+  return planRewindFromMessages(sessionID, messages, targetMessageID, checkpoints)
 }
 
 export async function rewindFiles(
@@ -66,10 +84,16 @@ export async function rewindFiles(
   targetMessageID: string,
 ): Promise<SessionRewindPlan & { applied: boolean }> {
   const plan = await preview(sessionID, targetMessageID)
+  let applied = false
   if (plan.patches.length > 0) {
     await Snapshot.revert(plan.patches)
+    applied = true
   }
-  return { ...plan, applied: plan.patches.length > 0 }
+  if (plan.checkpoints.length > 0) {
+    await FileCheckpoints.revert(sessionID, plan.checkpoints)
+    applied = true
+  }
+  return { ...plan, applied }
 }
 
 export async function rewindAndFork(input: {
@@ -80,9 +104,15 @@ export async function rewindAndFork(input: {
 }) {
   const plan = await preview(input.sessionID, input.targetMessageID)
   let filesReverted = false
-  if (input.applyFiles === true && plan.patches.length > 0) {
-    await Snapshot.revert(plan.patches)
-    filesReverted = true
+  if (input.applyFiles === true) {
+    if (plan.patches.length > 0) {
+      await Snapshot.revert(plan.patches)
+      filesReverted = true
+    }
+    if (plan.checkpoints.length > 0) {
+      await FileCheckpoints.revert(input.sessionID, plan.checkpoints)
+      filesReverted = true
+    }
   }
   const forkedSession =
     input.forkConversation === true
@@ -93,6 +123,7 @@ export async function rewindAndFork(input: {
     targetMessageID: plan.targetMessageID,
     messagesAfterTarget: plan.messagesAfterTarget,
     patchCount: plan.patchCount,
+    checkpointCount: plan.checkpointCount,
     affectedFiles: plan.affectedFiles,
     filesReverted,
     ...(forkedSession ? { forkedSession } : {}),

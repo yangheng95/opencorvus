@@ -38,6 +38,7 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "glob",
   "search_code",
   "list",
+  "code_intel",
   "todo",
   "planner",
   ...PANEL_QUERY_TOOL_IDS,
@@ -51,6 +52,7 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
 const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
   ["memory", new Set(["session_read", "project_read", "search", "get", "list"])],
   ["schedule", new Set(["list", "history", "list_event"])],
+  ["process", new Set(["list", "output"])],
 ])
 
 const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
@@ -61,6 +63,8 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["panel_delete_session", "destructive"],
   ["delegate_agent", "external_effect"],
   ["bash", "process"],
+  ["process", "process"],
+  ["run_script", "process"],
   ["browser_preview", "process"],
   ["browser_preview_capture", "network_read"],
   ["browser_preview_capture_interaction_state", "network_read"],

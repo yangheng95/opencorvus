@@ -1088,13 +1088,26 @@ export namespace ProviderTransform {
     return {}
   }
 
-  /** Project trusted instructions through the provider's existing authentication contract. */
+  /** Project trusted instructions through the provider's existing authentication contract.
+   *  Preserves multi-block system arrays (`[stablePrefix, volatileTail]`) when the provider
+   *  supports SystemModelMessage[] so `applyCaching` can anchor its 1h TTL breakpoint on the
+   *  immutable prefix without invalidation from per-turn state updates. */
   export function instructionOptions(
     model: ProviderModel,
-    input: { text: string; oauth: boolean; options: Record<string, any> },
-  ) {
+    input: { text: string; parts?: readonly string[]; oauth: boolean; options: Record<string, any> },
+  ): {
+    instructions: string | Array<{ role: "system"; content: string }> | undefined
+    options: Record<string, any>
+  } {
     if (model.providerID === "openai" && input.oauth) {
       return { instructions: undefined, options: { ...input.options, instructions: input.text } }
+    }
+    const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
+    if (nonEmptyParts && nonEmptyParts.length >= 2) {
+      return {
+        instructions: nonEmptyParts.map((content) => ({ role: "system" as const, content })),
+        options: input.options,
+      }
     }
     return { instructions: input.text, options: input.options }
   }

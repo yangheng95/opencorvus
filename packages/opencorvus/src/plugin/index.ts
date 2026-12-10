@@ -758,14 +758,17 @@ export namespace Plugin {
       }
     }
     let projectDir: string | undefined
+    let inlineHooks: Record<string, unknown> | undefined
     try {
       projectDir = Instance.directory
+      inlineHooks = (await Config.get().catch(() => undefined))?.hooks
     } catch {
       projectDir = undefined
     }
     await DeclarativeHooks.dispatchPluginLifecycle({
       name: String(name),
       projectDir,
+      inlineHooks,
       input,
       output,
     })

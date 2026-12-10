@@ -136,14 +136,21 @@ export function createCaptureMarker(): string {
 export function wrapCommandForCapture(command: string, marker: string): string {
   const startTag = `___OC_SHELL_STATE_${marker}_START___`
   const endTag = `___OC_SHELL_STATE_${marker}_END___`
+  // Use a POSIX EXIT trap so state capture still runs when the user command calls `exit N`
+  // or aborts early under `set -e`, and emit NUL-delimited `env -0` records when supported
+  // so multiline environment variable values never corrupt line splitting.
   return [
+    `__oc_state_capture() {`,
+    `  __oc_rc=$?`,
+    `  trap - EXIT`,
+    `  printf '\\n%s\\n' '${startTag}'`,
+    `  printf 'CWD=%s\\0' "$(pwd)"`,
+    `  if env -0 >/dev/null 2>&1; then env -0; else env; fi`,
+    `  printf '\\0%s\\n' '${endTag}'`,
+    `  exit $__oc_rc`,
+    `}`,
+    `trap '__oc_state_capture' EXIT`,
     command,
-    `__oc_rc=$?`,
-    `printf '\\n%s\\n' '${startTag}'`,
-    `printf 'CWD=%s\\n' "$(pwd)"`,
-    `env`,
-    `printf '%s\\n' '${endTag}'`,
-    `exit $__oc_rc`,
   ].join("\n")
 }
 
@@ -177,17 +184,21 @@ export function extractAndApply(input: {
 
   let capturedCwd: string | undefined
   const envDelta: Record<string, string> = {}
-  for (const rawLine of block.split(/\r?\n/)) {
-    const line = rawLine.trimEnd()
-    if (!line) continue
-    if (line.startsWith("CWD=") && capturedCwd === undefined) {
-      capturedCwd = line.slice(4)
+  const usesNul = block.includes("\0")
+  const records = usesNul
+    ? block.replace(/^\r?\n/, "").split("\0")
+    : block.split(/\r?\n/).map((line) => line.trimEnd())
+  for (const rawRecord of records) {
+    const record = usesNul ? rawRecord.replace(/^\r?\n/, "") : rawRecord
+    if (!record) continue
+    if (record.startsWith("CWD=") && capturedCwd === undefined) {
+      capturedCwd = record.slice(4).trimEnd()
       continue
     }
-    const eqIdx = line.indexOf("=")
+    const eqIdx = record.indexOf("=")
     if (eqIdx <= 0) continue
-    const key = line.slice(0, eqIdx)
-    const value = line.slice(eqIdx + 1)
+    const key = record.slice(0, eqIdx)
+    const value = record.slice(eqIdx + 1)
     if (!isPersistableEnvKey(key)) continue
     if (baselineByNorm.get(normalizeKey(key)) === value) continue
     envDelta[key] = value

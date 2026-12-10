@@ -98,6 +98,8 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
 import { SessionContext } from "@/session/context"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { SessionRewind } from "@/session/rewind"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
 import { projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import {
@@ -2274,6 +2276,86 @@ export const SessionRoutes = lazy(() =>
           converge: () => convergeShellExecution(sessionID, body.messageID),
         })
         return c.json(msg)
+      },
+    )
+    .get(
+      "/:sessionID/context",
+      describeRoute({
+        summary: "Inspect session context diagnostics",
+        description:
+          "Return token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.",
+        operationId: "session.context",
+        responses: {
+          200: {
+            description: "Session context diagnostics report",
+            content: {
+              "application/json": {
+                schema: resolver(SessionContextDiagnostics.ReportSchema),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        const report = await SessionContextDiagnostics.inspect(sessionID)
+        return c.json(report)
+      },
+    )
+    .post(
+      "/:sessionID/rewind",
+      describeRoute({
+        summary: "Preview or apply session file rewind and conversation fork",
+        description:
+          "Preview or restore workspace files modified after targetMessageID from durable snapshots and file checkpoints, optionally forking the conversation without deleting audit history.",
+        operationId: "session.rewind",
+        responses: {
+          200: {
+            description: "Session rewind result",
+            content: {
+              "application/json": {
+                schema: resolver(SessionRewind.ResultSchema),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      validator(
+        "json",
+        z
+          .object({
+            targetMessageID: z.string().min(1),
+            applyFiles: z.boolean().optional(),
+            forkConversation: z.boolean().optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const body = c.req.valid("json")
+        await assertActiveProjectSession(sessionID)
+        const result = await SessionRewind.rewindAndFork({
+          sessionID,
+          targetMessageID: body.targetMessageID,
+          applyFiles: body.applyFiles === true,
+          forkConversation: body.forkConversation === true,
+        })
+        return c.json(result)
       },
     ),
 )

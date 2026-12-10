@@ -15,6 +15,9 @@ import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { FileTime } from "../file/time"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { LspManager } from "@/lsp/manager"
+import { EffectiveConfig } from "@/config/effective"
 
 const PatchParams = z.object({
   patchText: z.string().describe("The full patch text that describes all changes to be made"),
@@ -151,6 +154,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
     let metadata = { files: [] as ReturnType<typeof comparison>[], diff: "" }
     const formatting: string[] = []
+    const checkpointEntries: Array<{
+      filePath: string
+      existedBefore: boolean
+      beforeBytes?: Uint8Array
+      afterBytes?: Uint8Array
+    }> = []
+    const lspTargets: Array<{ filePath: string; content: string }> = []
 
     // Publish only sections whose mutation, formatting and readback completed.
     for (const change of fileChanges) {
@@ -200,6 +210,32 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           formatting.push(formattingFeedback(edited, change.newContent, committed))
           change.newContent = committed
           FileTime.read(ctx.sessionID, edited, afterBytes)
+          if (change.type === "move" && change.movePath) {
+            checkpointEntries.push({
+              filePath: change.filePath,
+              existedBefore: true,
+              beforeBytes: change.oldBytes,
+            })
+            checkpointEntries.push({
+              filePath: change.movePath,
+              existedBefore: false,
+              afterBytes,
+            })
+          } else {
+            checkpointEntries.push({
+              filePath: edited,
+              existedBefore: change.type !== "add",
+              ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
+              afterBytes,
+            })
+          }
+          lspTargets.push({ filePath: edited, content: committed })
+        } else if (change.type === "delete") {
+          checkpointEntries.push({
+            filePath: change.filePath,
+            existedBefore: true,
+            beforeBytes: change.oldBytes,
+          })
         }
       })
 
@@ -215,6 +251,27 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       for (const update of updates) {
         await Bus.publish(FileWatcher.Event.Updated, update)
       }
+    }
+
+    await FileCheckpoints.record({
+      sessionID: ctx.sessionID,
+      messageID: ctx.messageID,
+      tool: "apply_patch",
+      files: checkpointEntries,
+    }).catch(() => undefined)
+
+    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      .catch(() => EffectiveConfig.effective())
+      .catch(() => undefined)
+    const lspFeedback: string[] = []
+    for (const target of lspTargets) {
+      const diag = await LspManager.postEditDiagnostics({
+        workspaceRoot: Instance.directory,
+        filePath: target.filePath,
+        content: target.content,
+        config: cfg?.lsp,
+      }).catch(() => "")
+      if (diag) lspFeedback.push(diag)
     }
 
     // Generate output summary
@@ -233,7 +290,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     return {
       title: output,
       metadata,
-      output: [output, ...formatting].filter(Boolean).join("\n\n"),
+      output: [output, ...formatting, ...lspFeedback].filter(Boolean).join("\n\n"),
     }
   },
 })
