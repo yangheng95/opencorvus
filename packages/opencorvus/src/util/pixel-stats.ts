@@ -4,18 +4,12 @@
  * transparent-pixel handling have one implementation here.
  */
 import { PNG } from "pngjs"
-import fs from "node:fs/promises"
 
 export interface DecodedPNG {
   width: number
   height: number
   /** RGBA 连续字节，长度 = width * height * 4。 */
   data: Buffer
-}
-
-export async function decodePNG(filePath: string): Promise<DecodedPNG> {
-  const buf = await fs.readFile(filePath)
-  return decodePNGBuffer(buf)
 }
 
 export function decodePNGBuffer(buf: Buffer): Promise<DecodedPNG> {
@@ -110,31 +104,4 @@ export function uniqueColorBucketCount(img: DecodedPNG): number {
     buckets.add((r << 8) | (g << 4) | b)
   }
   return buckets.size
-}
-
-/**
- * Top-K 主色调色板（十六进制，4bit/ch bucket 代表色）。
- * 取桶中心的 8bit 表示：`(r*16+8, g*16+8, b*16+8)`。
- */
-export function topKPalette(img: DecodedPNG, k: number): string[] {
-  if (k <= 0) return []
-  const counts = new Map<number, number>()
-  for (let i = 0; i < img.data.length; i += 4) {
-    if (img.data[i + 3] < 16) continue
-    const r = img.data[i] >> 4
-    const g = img.data[i + 1] >> 4
-    const b = img.data[i + 2] >> 4
-    const key = (r << 8) | (g << 4) | b
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  const sorted = Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, k)
-  return sorted.map(([key]) => {
-    const r = ((key >> 8) & 0xf) * 16 + 8
-    const g = ((key >> 4) & 0xf) * 16 + 8
-    const b = (key & 0xf) * 16 + 8
-    const hex = (n: number) => n.toString(16).padStart(2, "0")
-    return `#${hex(r)}${hex(g)}${hex(b)}`
-  })
 }

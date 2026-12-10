@@ -31,14 +31,27 @@ export function normalizeHostname(raw: string): string {
   return unbracketed.replace(/\.+$/, "")
 }
 
+function decodeIpv6MappedIpv4(lowerIpv6: string): string | undefined {
+  const prefix = "::ffff:"
+  if (!lowerIpv6.startsWith(prefix)) return undefined
+  const tail = lowerIpv6.slice(prefix.length)
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(tail)) return tail
+  const hexPair = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail)
+  if (!hexPair) return undefined
+  const hi = Number.parseInt(hexPair[1]!, 16)
+  const lo = Number.parseInt(hexPair[2]!, 16)
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
+}
+
 export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const host = normalizeHostname(hostname)
   if (!host) return true
   if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "0.0.0.0") return true
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
   if (ipv4) {
-    const a = Number(ipv4[1])
-    const b = Number(ipv4[2])
+    const octets = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])]
+    if (octets.some((n) => n > 255)) return true
+    const [a, b] = octets as [number, number, number, number]
     if (a === 10 || a === 127 || a === 0) return true
     if (a === 169 && b === 254) return true
     if (a === 192 && b === 168) return true
@@ -48,16 +61,14 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
   }
   if (host.includes(":")) {
     const lower = host.toLowerCase()
+    const mappedIpv4 = decodeIpv6MappedIpv4(lower)
+    if (mappedIpv4) return isPrivateOrLoopbackHost(mappedIpv4)
     if (
       lower === "::" ||
       lower === "::1" ||
       lower.startsWith("fe80:") ||
       lower.startsWith("fc") ||
-      lower.startsWith("fd") ||
-      lower.startsWith("::ffff:127.") ||
-      lower.startsWith("::ffff:10.") ||
-      lower.startsWith("::ffff:192.168.") ||
-      lower.startsWith("::ffff:169.254.")
+      lower.startsWith("fd")
     ) {
       return true
     }
@@ -72,26 +83,24 @@ export function isDomainAllowed(
 ): boolean {
   const host = normalizeHostname(hostname)
   if (!host) return false
-  let exactMatch = false
-  let wildcardMatch = false
+  let matched = false
   for (const rawPattern of allowedDomains) {
     const pattern = normalizeHostname(rawPattern)
     if (!pattern) continue
     if (pattern.startsWith("*.")) {
       const suffix = pattern.slice(2)
       if (suffix && host.length > suffix.length + 1 && host.endsWith(`.${suffix}`)) {
-        wildcardMatch = true
+        matched = true
+        break
       }
     } else if (host === pattern) {
-      exactMatch = true
+      matched = true
+      break
     }
   }
-  if (!exactMatch && !wildcardMatch) return false
-  if (isPrivateOrLoopbackHost(host) && !options?.allowPrivateTargets && !exactMatch) {
-    return false
-  }
+  if (!matched) return false
   if (isPrivateOrLoopbackHost(host) && !options?.allowPrivateTargets) {
-    // Only allow a private/loopback target if explicitly allowed by allowPrivateTargets.
+    // Only allow a private/loopback target when explicitly opted in via allowPrivateTargets.
     return false
   }
   return true
@@ -177,8 +186,13 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
     upstream.on("error", (err) => {
       if (!clientRes.headersSent) {
         clientRes.writeHead(502, { "content-type": "text/plain" })
+        clientRes.end(`Sandbox proxy upstream error: ${err.message}`)
+        return
       }
-      clientRes.end(`Sandbox proxy upstream error: ${err.message}`)
+      clientRes.destroy(err)
+    })
+    clientReq.on("error", () => {
+      if (!upstream.destroyed) upstream.destroy()
     })
     clientReq.pipe(upstream)
   })

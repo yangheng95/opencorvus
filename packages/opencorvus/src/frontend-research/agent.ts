@@ -26,7 +26,3 @@ function frontendResearchSessionConfig(): ResearchSessionConfig {
       "Do not create the frontend implementation template, do not build source, do not produce final REQ-N, acceptance specs, goal graph, implementation plan, or next-tool routing instructions.",
   }
 }
-
-export const FrontendResearchTestHooks = {
-  frontendResearchSessionConfig,
-}

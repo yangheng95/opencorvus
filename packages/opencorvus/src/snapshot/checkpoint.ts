@@ -1,10 +1,31 @@
 import { createHash, randomUUID } from "node:crypto"
-import { mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
 
 export const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
+
+const sessionWriteQueues = new Map<string, Promise<void>>()
+
+async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionWriteQueues.get(sessionID) ?? Promise.resolve()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tail = prev.then(() => gate)
+  sessionWriteQueues.set(sessionID, tail)
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (sessionWriteQueues.get(sessionID) === tail) {
+      sessionWriteQueues.delete(sessionID)
+    }
+  }
+}
 
 export interface FileCheckpointEntry {
   filePath: string
@@ -64,9 +85,13 @@ async function writeManifest(sessionID: string, records: FileCheckpointRecord[])
   const root = sessionCheckpointRoot(sessionID)
   await mkdir(root, { recursive: true })
   const temp = path.join(root, `manifest.${randomUUID()}.tmp`)
-  await writeFile(temp, JSON.stringify(records), "utf8")
-  const { rename } = await import("node:fs/promises")
-  await rename(temp, manifestPath(sessionID))
+  try {
+    await writeFile(temp, JSON.stringify(records), "utf8")
+    await rename(temp, manifestPath(sessionID))
+  } catch (error) {
+    await unlink(temp).catch(() => undefined)
+    throw error
+  }
 }
 
 async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileCheckpointRecord[]): Promise<void> {
@@ -78,7 +103,6 @@ async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileC
     }
   }
   const blobsDir = path.join(sessionCheckpointRoot(sessionID), "blobs")
-  const { readdir } = await import("node:fs/promises")
   const entries = await readdir(blobsDir).catch(() => [] as string[])
   for (const name of entries) {
     if (!keep.has(name)) {
@@ -119,15 +143,17 @@ export async function recordFileCheckpoint(input: {
     createdAt: Date.now(),
     files: entries,
   }
-  const existing = await readManifest(input.sessionID)
-  existing.push(record)
-  const pruned = existing.length > MAX_CHECKPOINTS_PER_SESSION
-  const bounded = pruned ? existing.slice(existing.length - MAX_CHECKPOINTS_PER_SESSION) : existing
-  await writeManifest(input.sessionID, bounded)
-  if (pruned) {
-    await pruneUnreferencedBlobs(input.sessionID, bounded)
-  }
-  return record
+  return withSessionWriteLock(input.sessionID, async () => {
+    const existing = await readManifest(input.sessionID)
+    existing.push(record)
+    const pruned = existing.length > MAX_CHECKPOINTS_PER_SESSION
+    const bounded = pruned ? existing.slice(existing.length - MAX_CHECKPOINTS_PER_SESSION) : existing
+    await writeManifest(input.sessionID, bounded)
+    if (pruned) {
+      await pruneUnreferencedBlobs(input.sessionID, bounded)
+    }
+    return record
+  })
 }
 
 export async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
@@ -147,8 +173,12 @@ export async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
 ): Promise<{ revertedFiles: string[] }> {
-  // Replay in reverse chronological order so the earliest pre-change state wins for each file.
-  const ordered = [...records].sort((left, right) => right.createdAt - left.createdAt)
+  // Replay in strict reverse chronological order (using manifest append index as tiebreaker
+  // when multiple edits occur within the same millisecond) so the earliest pre-change state wins.
+  const ordered = records
+    .map((record, index) => ({ record, index }))
+    .sort((left, right) => right.record.createdAt - left.record.createdAt || right.index - left.index)
+    .map((item) => item.record)
   const earliestByFile = new Map<string, FileCheckpointEntry>()
   for (const record of ordered) {
     for (const file of record.files) {
@@ -174,7 +204,9 @@ export async function revertCheckpoints(
 }
 
 export async function clearSessionCheckpoints(sessionID: string): Promise<void> {
-  await rm(sessionCheckpointRoot(sessionID), { recursive: true, force: true }).catch(() => undefined)
+  await withSessionWriteLock(sessionID, async () => {
+    await rm(sessionCheckpointRoot(sessionID), { recursive: true, force: true }).catch(() => undefined)
+  })
 }
 
 export const FileCheckpoints = {

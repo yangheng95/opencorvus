@@ -831,35 +831,6 @@ type TaskCancellationOperation = {
 const cancellationOperations = new Map<string, TaskCancellationOperation>()
 const CANCELLATION_CONVERGENCE_LEASE_MS = 10_000
 const CANCELLATION_CONVERGENCE_HEARTBEAT_MS = 2_000
-let cancellationConvergenceHeartbeatFailureForTest: "zero-row" | "exception" | undefined
-let beforeLateCancellationStageForTest:
-  | ((input: { signal: AbortSignal; failHeartbeat(mode: "zero-row" | "exception"): void }) => void | Promise<void>)
-  | undefined
-
-export const TaskCancellationConvergenceTestHooks = {
-  failNextHeartbeat(mode: "zero-row" | "exception"): Disposable {
-    if (cancellationConvergenceHeartbeatFailureForTest) {
-      throw new Error("Task cancellation convergence heartbeat failure is already armed")
-    }
-    cancellationConvergenceHeartbeatFailureForTest = mode
-    return {
-      [Symbol.dispose]() {
-        cancellationConvergenceHeartbeatFailureForTest = undefined
-      },
-    }
-  },
-  installBeforeLateStage(
-    hook: (input: { signal: AbortSignal; failHeartbeat(mode: "zero-row" | "exception"): void }) => void | Promise<void>,
-  ): Disposable {
-    if (beforeLateCancellationStageForTest) throw new Error("Task cancellation late-stage hook is already installed")
-    beforeLateCancellationStageForTest = hook
-    return {
-      [Symbol.dispose]() {
-        if (beforeLateCancellationStageForTest === hook) beforeLateCancellationStageForTest = undefined
-      },
-    }
-  },
-}
 
 async function acquireCancellationConvergence(taskID: string) {
   // The durable lease guarantees some process eventually acquires, so waiting
@@ -892,19 +863,14 @@ async function acquireCancellationConvergence(taskID: string) {
       const leaseFence = new AbortController()
       const renew = () => {
         if (leaseFence.signal.aborted) return
-        const injectedFailure = cancellationConvergenceHeartbeatFailureForTest
-        cancellationConvergenceHeartbeatFailureForTest = undefined
         try {
-          if (injectedFailure === "exception")
-            throw new Error("injected Task cancellation convergence heartbeat failure")
           const renewedAt = Date.now()
           Database.immediateTransaction((db) =>
             renewControlLeaseInTransaction(db, {
               target: "lifecycle",
               targetID: claimed.requestEventID,
               leaseID: claimed.activationID,
-              ownerOccurrenceID:
-                injectedFailure === "zero-row" ? `${claimed.ownerOccurrenceID}:stale` : claimed.ownerOccurrenceID,
+              ownerOccurrenceID: claimed.ownerOccurrenceID,
               now: renewedAt,
               expiresAt: renewedAt + CANCELLATION_CONVERGENCE_LEASE_MS,
             }),
@@ -915,16 +881,8 @@ async function acquireCancellationConvergence(taskID: string) {
       }
       const heartbeat = setInterval(renew, CANCELLATION_CONVERGENCE_HEARTBEAT_MS)
       heartbeat.unref?.()
-      if (cancellationConvergenceHeartbeatFailureForTest) renew()
       return {
         signal: leaseFence.signal,
-        failHeartbeatForTest(mode: "zero-row" | "exception") {
-          if (cancellationConvergenceHeartbeatFailureForTest) {
-            throw new Error("Task cancellation convergence heartbeat failure is already armed")
-          }
-          cancellationConvergenceHeartbeatFailureForTest = mode
-          renew()
-        },
         assertActive() {
           leaseFence.signal.throwIfAborted()
           try {
@@ -3196,18 +3154,6 @@ export namespace EngineService {
         reason:
           "Task cancellation proved every task-owned physical prompt handle stopped before terminal status; historical lifecycle and coordination facts are not retention gates.",
       })
-      convergenceOwner.assertActive()
-      if (beforeLateCancellationStageForTest) {
-        await awaitWithAbort(
-          Promise.resolve(
-            beforeLateCancellationStageForTest({
-              signal: convergenceOwner.signal,
-              failHeartbeat: (mode) => convergenceOwner.failHeartbeatForTest(mode),
-            }),
-          ),
-          convergenceOwner.signal,
-        )
-      }
       convergenceOwner.assertActive()
       logConvergenceStage("task_root_ingress_waiting")
       await SessionPromptState.waitForTaskRootIngressIdle(

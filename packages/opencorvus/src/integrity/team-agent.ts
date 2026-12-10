@@ -488,11 +488,3 @@ async function createIntegrityTool(info: Tool.Info, input: { agentID: string; ta
     signal: input.signal,
   })
 }
-
-export const IntegrityTestHooks = {
-  createSingleSessionIntegrityToolKit,
-  emptyConsensusCollector,
-  normalizeIntegrityReview,
-  renderIntegrityEvidencePrompt,
-  renderSingleSessionIntegrityPrompt,
-}

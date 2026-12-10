@@ -2182,22 +2182,6 @@ export function taskControlDriverSnapshot() {
 }
 
 /**
- * Request one Task's scan and report the activations *this call* owned.
- *
- * Zero does not mean no drain will happen: when another caller already owns
- * this Task's scan, the demand is recorded in its revision and this call
- * returns immediately rather than joining. Callers deciding whether work is
- * pending must consult the durable ingress state, not this number.
- */
-export async function deliverTaskRootIngress(taskID: string): Promise<number> {
-  return reconcileTaskControlPlane(taskID)
-}
-
-export async function deliverPendingTaskRootIngresses(): Promise<number> {
-  return reconcileTaskControlPlane()
-}
-
-/**
  * How many infrastructure-failure wakes one epoch may auto-retry.
  *
  * Retry budgets are frozen per ingress, but an infrastructure failure *mints a
@@ -2347,16 +2331,6 @@ export function requestTaskControlScanInBackground(taskID: string, operation: st
   completionHooks.add(completion)
 }
 
-export function dispatchTaskLoopInBackground(input: DispatchTaskLoopInput, operation: string): void {
-  const completion = runDetachedFromCallerLease(() => dispatchTaskLoop(input))
-    .then(() => undefined)
-    .catch((error) => {
-      log.error("background Task-root reconciliation failed", { taskID: input.taskID, operation, error })
-    })
-    .finally(() => completionHooks.delete(completion))
-  completionHooks.add(completion)
-}
-
 /** Acknowledge durable ingress, then request its existing project-owned scan.
  * HTTP and scheduler acceptance must not await the model Turn they enable. */
 export async function dispatchPersistedTaskLoop(
@@ -2373,17 +2347,6 @@ export async function dispatchPersistedTaskLoop(
   if (!exists) throw new Error(`Task ${taskID} has no persisted ingress ${expectedWakeID}`)
   requestTaskControlScanInBackground(taskID, "persisted-ingress-accepted")
   return "accepted"
-}
-
-export function taskRootIngressStats(taskID?: string) {
-  const rows = Database.use((db) =>
-    db
-      .select({ taskID: EngineTaskRootIngressTable.task_id })
-      .from(EngineTaskRootIngressTable)
-      .where(taskID ? eq(EngineTaskRootIngressTable.task_id, taskID) : undefined)
-      .all(),
-  )
-  return { tasks: new Set(rows.map((row) => row.taskID)).size, events: rows.length }
 }
 
 export function taskRootIngressDebugProjection(taskID: string, now = Date.now()) {

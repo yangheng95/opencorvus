@@ -166,10 +166,12 @@ export function find(sessionID: string, identifier: string | number): ManagedBac
   const ids = bySession.get(sessionID)
   if (!ids) return undefined
   if (typeof identifier === "string") {
-    const exact = byID.get(identifier)
+    const trimmed = identifier.trim()
+    if (!trimmed) return undefined
+    const exact = byID.get(trimmed)
     if (exact && exact.sessionID === sessionID) return exact
-    const asPid = Number(identifier)
-    if (Number.isInteger(asPid)) {
+    if (/^\d+$/.test(trimmed)) {
+      const asPid = Number(trimmed)
       for (const id of ids) {
         const candidate = byID.get(id)
         if (candidate?.pid === asPid) return candidate
@@ -177,6 +179,7 @@ export function find(sessionID: string, identifier: string | number): ManagedBac
     }
     return undefined
   }
+  if (!Number.isInteger(identifier) || identifier <= 0) return undefined
   for (const id of ids) {
     const candidate = byID.get(id)
     if (candidate?.pid === identifier) return candidate
@@ -258,13 +261,16 @@ export async function disposeSession(sessionID: string): Promise<void> {
   bySession.delete(sessionID)
   for (const entry of entries) {
     byID.delete(entry.id)
-    if (entry.status === "running") {
+  }
+  await Promise.allSettled(
+    entries.map(async (entry) => {
+      if (entry.status !== "running") return
       await entry.stopFn("session disposed").catch(() => undefined)
       entry.status = "stopped"
       entry.endedAt = Date.now()
       notifyWaiters(entry)
-    }
-  }
+    }),
+  )
 }
 
 export const BackgroundProcessRegistry = {

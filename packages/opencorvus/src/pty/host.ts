@@ -681,21 +681,6 @@ async function settlePendingBridgeCleanup(owner: ReturnType<typeof state>) {
   }
 }
 
-export function retainPtyBridgeCleanupForTest(cleanup: () => Promise<void>) {
-  state().bridgeCleanupPending.add(cleanup)
-}
-
-type HostProcessFactory = typeof hostProcess
-let createHostProcess: HostProcessFactory = hostProcess
-
-export function setPtyHostProcessFactoryForTest(next: HostProcessFactory | undefined) {
-  const previous = createHostProcess
-  createHostProcess = next ?? hostProcess
-  return () => {
-    createHostProcess = previous
-  }
-}
-
 async function spawnPrepared(input: {
   command: PtyPreparedCommand
   cols: number
@@ -732,7 +717,7 @@ async function spawnPrepared(input: {
     }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   )
   await settlePendingBridgeCleanup(owner)
-  const proc = await createHostProcess({
+  const proc = await hostProcess({
     command: input.command,
     cols: input.cols,
     rows: input.rows,

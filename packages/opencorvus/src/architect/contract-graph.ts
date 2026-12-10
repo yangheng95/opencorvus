@@ -1,5 +1,5 @@
 import z from "zod"
-import { ContractIRSchema, renderContractIR, type ContractIR } from "./contract-ir"
+import { ContractIRSchema } from "./contract-ir"
 
 export const ArchitectContractKindSchema = z.enum([
   "type",
@@ -99,18 +99,6 @@ export function emptyArchitectContractGraph(): ArchitectContractGraph {
   return { contracts: [] }
 }
 
-export function parseArchitectContractGraph(input: unknown): ArchitectContractGraph {
-  return ArchitectContractGraphSchema.parse(input ?? emptyArchitectContractGraph())
-}
-
-export function contractGraphIRIndex(graph: ArchitectContractGraph): Map<string, ContractIR> {
-  return new Map(
-    graph.contracts
-      .filter((contract): contract is ArchitectContractRef & { ir: ContractIR } => !!contract.ir)
-      .flatMap((contract) => [[contract.id, contract.ir] as const, [contract.name, contract.ir] as const]),
-  )
-}
-
 export function remapArchitectContractGraphGoalIDs(
   graph: ArchitectContractGraph,
   mapGoalID: (goalID: string) => string | undefined,
@@ -127,51 +115,4 @@ export function remapArchitectContractGraphGoalIDs(
       consumer_goal_ids: contract.consumer_goal_ids.map(remap),
     })),
   }
-}
-
-export function renderContractGraphForPrompt(graph: ArchitectContractGraph, goalID?: string): string {
-  const contracts = goalID
-    ? graph.contracts.filter(
-        (contract) => contract.producer_goal_id === goalID || contract.consumer_goal_ids.includes(goalID),
-      )
-    : graph.contracts
-  const lines: string[] = []
-  lines.push("## Contract Graph")
-  if (contracts.length === 0) {
-    lines.push("No graph contracts registered for this scope.")
-  } else {
-    for (const contract of contracts) {
-      lines.push(
-        `- ${contract.id} [${contract.kind}] ${contract.name}: producer=${contract.producer_goal_id}; consumers=${contract.consumer_goal_ids.join(", ") || "(none)"}; ${contract.summary}`,
-      )
-      if (contract.ir) lines.push(indent(renderContractIR(contract.ir), "  "))
-      if (contract.route) lines.push(`  route ${contract.route.method} ${contract.route.path}`)
-      if (contract.component) lines.push(`  component props=${contract.component.props ?? "(unspecified)"}`)
-      if ((contract.artifact_paths ?? []).length > 0)
-        lines.push(`  artifacts=${(contract.artifact_paths ?? []).join(", ")}`)
-      if ((contract.evidence_refs ?? []).length > 0)
-        lines.push(`  evidence_refs=${(contract.evidence_refs ?? []).join(", ")}`)
-    }
-  }
-  return lines.join("\n")
-}
-
-export function graphContractsForGoal(
-  graph: ArchitectContractGraph,
-  goalID: string,
-): {
-  produced: ArchitectContractRef[]
-  consumed: ArchitectContractRef[]
-} {
-  return {
-    produced: graph.contracts.filter((contract) => contract.producer_goal_id === goalID),
-    consumed: graph.contracts.filter((contract) => contract.consumer_goal_ids.includes(goalID)),
-  }
-}
-
-function indent(value: string, prefix: string): string {
-  return value
-    .split("\n")
-    .map((line) => `${prefix}${line}`)
-    .join("\n")
 }

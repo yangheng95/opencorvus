@@ -1,3 +1,4 @@
+import path from "node:path"
 import z from "zod"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
@@ -79,20 +80,44 @@ export async function preview(sessionID: string, targetMessageID: string): Promi
   return planRewindFromMessages(sessionID, messages, targetMessageID, checkpoints)
 }
 
+async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
+  let applied = false
+  const gitCoveredFiles = new Set<string>()
+  if (plan.patches.length > 0) {
+    await Snapshot.revert(plan.patches)
+    for (const patch of plan.patches) {
+      for (const file of patch.files) {
+        gitCoveredFiles.add(path.resolve(file))
+      }
+    }
+    applied = true
+  }
+  if (plan.checkpoints.length > 0) {
+    // Only replay incremental FileCheckpoints for files not already reverted by Git Snapshot.Patch,
+    // preventing a later edit checkpoint from overwriting an earlier bash mutation reverted by Git.
+    const uncoveredCheckpoints =
+      gitCoveredFiles.size === 0
+        ? plan.checkpoints
+        : plan.checkpoints
+            .map((record) => ({
+              ...record,
+              files: record.files.filter((file) => !gitCoveredFiles.has(path.resolve(file.filePath))),
+            }))
+            .filter((record) => record.files.length > 0)
+    if (uncoveredCheckpoints.length > 0) {
+      await FileCheckpoints.revert(plan.sessionID, uncoveredCheckpoints)
+      applied = true
+    }
+  }
+  return applied
+}
+
 export async function rewindFiles(
   sessionID: string,
   targetMessageID: string,
 ): Promise<SessionRewindPlan & { applied: boolean }> {
   const plan = await preview(sessionID, targetMessageID)
-  let applied = false
-  if (plan.patches.length > 0) {
-    await Snapshot.revert(plan.patches)
-    applied = true
-  }
-  if (plan.checkpoints.length > 0) {
-    await FileCheckpoints.revert(sessionID, plan.checkpoints)
-    applied = true
-  }
+  const applied = await applyRewindPlan(plan)
   return { ...plan, applied }
 }
 
@@ -103,17 +128,7 @@ export async function rewindAndFork(input: {
   forkConversation?: boolean
 }) {
   const plan = await preview(input.sessionID, input.targetMessageID)
-  let filesReverted = false
-  if (input.applyFiles === true) {
-    if (plan.patches.length > 0) {
-      await Snapshot.revert(plan.patches)
-      filesReverted = true
-    }
-    if (plan.checkpoints.length > 0) {
-      await FileCheckpoints.revert(input.sessionID, plan.checkpoints)
-      filesReverted = true
-    }
-  }
+  const filesReverted = input.applyFiles === true ? await applyRewindPlan(plan) : false
   const forkedSession =
     input.forkConversation === true
       ? await Session.fork({ sessionID: input.sessionID, messageID: input.targetMessageID })

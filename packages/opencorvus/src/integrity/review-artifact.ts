@@ -132,12 +132,3 @@ export function createIntegrityReviewArtifactPayload(
     completeness_findings: input.completenessFindings,
   })
 }
-
-export function parseIntegrityReviewArtifactPayload(value: unknown, context: string): IntegrityReviewArtifactPayload {
-  const parsed = IntegrityReviewArtifactPayloadSchema.safeParse(value)
-  if (parsed.success) return parsed.data
-  const issue = parsed.error.issues[0]
-  const path = issue?.path.length ? ` at ${issue.path.join(".")}` : ""
-  const detail = issue ? `: ${issue.message}` : ""
-  throw new Error(`${context} is invalid${path}${detail}`)
-}

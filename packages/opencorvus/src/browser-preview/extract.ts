@@ -7,10 +7,6 @@ const ANSI_ESCAPE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g
 const MAX_PREVIEW_OUTPUT_SCAN_CHARS = 65_536
 const MAX_EXTRACTED_PREVIEW_URLS = 16
 
-export function extractBrowserPreviewUrlFromText(text: string): string | undefined {
-  return extractBrowserPreviewUrlsFromText(text)[0]
-}
-
 export function extractBrowserPreviewUrlsFromText(text: string): string[] {
   const clean = text.replace(ANSI_ESCAPE, "")
   const scan = clean.length > MAX_PREVIEW_OUTPUT_SCAN_CHARS ? clean.slice(-MAX_PREVIEW_OUTPUT_SCAN_CHARS) : clean

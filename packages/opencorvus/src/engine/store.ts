@@ -24,8 +24,6 @@ import {
   sql,
 } from "@/storage/db"
 import type { SQL } from "@/storage/db"
-import { parseIntegrityReviewArtifactPayload, type IntegrityReviewArtifactPayload } from "@/integrity/review-artifact"
-import { parseAcceptanceSpecs } from "@/acceptance/types"
 import {
   EngineArtifactTable,
   EngineGoalTable,
@@ -42,12 +40,6 @@ import { pendingTaskCancellationProjection, taskCancellationProjection } from ".
 import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "@/goal-workload-analyst/types"
 import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/goal-workload-analyst/relational-integrity"
 import { RequirementSetArtifactPayloadSchema, type RequirementSet } from "@/requirements/types"
-import {
-  ResearchBriefSchema,
-  validateResearchBriefIntegrity,
-  validateResearchBriefTaskBoundary,
-  type ResearchBrief,
-} from "@/research/schema"
 import {
   BuildFileObservation as SnapshotBuildFileObservation,
   type BuildFileObservation as SnapshotBuildFileObservationData,
@@ -74,7 +66,6 @@ import { emptyArchitectFidelityState } from "@/architect/fidelity"
 import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
 import { type ArchitectContractGraph } from "@/architect/contract-graph"
 import { requireTaskPackageRevisionBinding } from "./task-package-revision-binding"
-import { parseFrontendResearchBriefArtifactEnvelope } from "@/research/frontend-research-artifact"
 import { resolveDeliverySliceRevisionIdentity, type DeliverySliceRevisionIdentity } from "./delivery-slice"
 import { taskLifecycleProjectionAtInTransaction, taskLifecycleProjectionInTransaction, type TaskLifecycleProjection } from "./task-lifecycle"
 
@@ -119,7 +110,6 @@ export type GoalGraphProjectionArtifactRow = Omit<ArtifactRow, "kind" | "payload
   kind: "goal_graph_projection"
   payload: GoalGraphProjectionArtifactPayload
 }
-export type ResearchBriefArtifactRow = ArtifactRow & { payload: ResearchBrief }
 export type GoalWorkloadArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
   kind: "goal_workload"
   payload: GoalWorkloadArtifact
@@ -429,57 +419,6 @@ export function listRequirementSetArtifacts(taskID: string): RequirementSetArtif
   ).map(parseRequirementSetArtifact)
 }
 
-export function findRequirementSetArtifact(input: {
-  taskID: string
-  artifactID: string
-}): RequirementSetArtifactRow | undefined {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "requirement_set"),
-        ),
-      )
-      .get(),
-  )
-  return row ? parseRequirementSetArtifact(row) : undefined
-}
-
-export function listArchitectContractGraphArtifacts(taskID: string): ContractGraphArtifactRow[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "architect_contract_graph")))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all(),
-  ).map(parseContractGraphArtifact)
-}
-
-export function findArchitectContractGraphArtifact(input: {
-  taskID: string
-  artifactID: string
-}): ContractGraphArtifactRow | undefined {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "architect_contract_graph"),
-        ),
-      )
-      .get(),
-  )
-  return row ? parseContractGraphArtifact(row) : undefined
-}
-
 export function listGoalGraphProjectionArtifacts(taskID: string): GoalGraphProjectionArtifactRow[] {
   return Database.use((db) =>
     db
@@ -489,26 +428,6 @@ export function listGoalGraphProjectionArtifacts(taskID: string): GoalGraphProje
       .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
       .all(),
   ).map(parseGoalGraphProjectionArtifact)
-}
-
-export function findGoalGraphProjectionArtifact(input: {
-  taskID: string
-  artifactID: string
-}): GoalGraphProjectionArtifactRow | undefined {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "goal_graph_projection"),
-        ),
-      )
-      .get(),
-  )
-  return row ? parseGoalGraphProjectionArtifact(row) : undefined
 }
 
 export function listGoalWorkloadArtifacts(taskID: string): GoalWorkloadArtifactRow[] {
@@ -529,78 +448,6 @@ export function listGoalWorkloadArtifacts(taskID: string): GoalWorkloadArtifactR
         }),
       })),
   )
-}
-
-export function findGoalWorkloadArtifact(input: {
-  taskID: string
-  artifactID: string
-}): GoalWorkloadArtifactRow | undefined {
-  return Database.use((db) => {
-    const row = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "goal_workload"),
-        ),
-      )
-      .get()
-    return row
-      ? {
-          ...row,
-          kind: "goal_workload",
-          payload: validateGoalWorkloadArtifactRelationalIntegrity({
-            db,
-            row,
-            payload: GoalWorkloadArtifactSchema.parse(row.payload),
-          }),
-        }
-      : undefined
-  })
-}
-
-export function listResearchBriefArtifacts(taskID: string): ResearchBriefArtifactRow[] {
-  return listResearchBriefArtifactsByKind(taskID, "research_brief")
-}
-
-export function listFrontendResearchBriefArtifacts(taskID: string): ResearchBriefArtifactRow[] {
-  return listResearchBriefArtifactsByKind(taskID, "frontend_research_brief")
-}
-
-function listResearchBriefArtifactsByKind(
-  taskID: string,
-  kind: "research_brief" | "frontend_research_brief",
-): ResearchBriefArtifactRow[] {
-  const rows = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, kind)))
-      .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
-      .all(),
-  )
-  return rows.flatMap((row) => {
-    const parsed = parseResearchBriefArtifactRow(row, taskID)
-    return parsed ? [parsed] : []
-  })
-}
-
-function parseResearchBriefArtifactRow(row: ArtifactRow, taskID: string): ResearchBriefArtifactRow | undefined {
-  let rawBrief: unknown = row.payload
-  if (row.kind === "frontend_research_brief") {
-    try {
-      rawBrief = parseFrontendResearchBriefArtifactEnvelope(row.payload).payload.brief
-    } catch {
-      return undefined
-    }
-  }
-  const parsed = ResearchBriefSchema.safeParse(rawBrief)
-  if (!parsed.success) return undefined
-  if (validateResearchBriefIntegrity(parsed.data)) return undefined
-  if (validateResearchBriefTaskBoundary(parsed.data, taskID)) return undefined
-  return { ...row, payload: parsed.data }
 }
 
 // ---------------------------------------------------------------------------
@@ -765,103 +612,8 @@ export function projectInteractionRowInTransaction(db: Database.TxOrDb, row: Per
   }
 }
 
-export function findBuildHostObservationsForTask(taskID: string): BuildHostObservationRow[] {
-  const rows = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "build_host_observation")))
-      .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
-      .all(),
-  )
-  return rows.map(viewBuildHostObservationArtifact)
-}
-
 export function findGoal(goalID: string) {
   return Database.use((db) => db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, goalID)).get())
-}
-
-export type IntegrityReviewArtifactQuery = {
-  taskID: string
-  artifactIDs?: string[]
-  /** Filter by recorded evidence chronology (`pre_build` | `post_build`).
-   *  Omit to match any phase. This marker does not define scheduler order or
-   *  task completion. */
-  phase?: "pre_build" | "post_build"
-}
-
-export type IntegrityReviewArtifactTaskQuery = {
-  taskID: string
-  phase?: "pre_build" | "post_build"
-}
-
-export type IntegrityReviewArtifactRow = Omit<ArtifactRow, "payload"> & {
-  artifactID: string
-  taskID: string
-  timeCreated: number
-  payload: IntegrityReviewArtifactPayload
-}
-
-export function listIntegrityReviewArtifacts(input: IntegrityReviewArtifactQuery): IntegrityReviewArtifactRow[] {
-  return selectIntegrityReviewArtifacts({
-    taskID: input.taskID,
-    artifactIDs: input.artifactIDs,
-    phase: input.phase,
-  })
-}
-
-/** List every persisted IntegrityReview fact for a Task without selecting a
- * Task-current Spec snapshot or collapsing conflicting reviews. */
-export function listIntegrityReviewArtifactsForTask(
-  input: IntegrityReviewArtifactTaskQuery,
-): IntegrityReviewArtifactRow[] {
-  return selectIntegrityReviewArtifacts({
-    taskID: input.taskID,
-    phase: input.phase,
-  })
-}
-
-function selectIntegrityReviewArtifacts(input: {
-  taskID: string
-  artifactIDs?: string[]
-  phase?: "pre_build" | "post_build"
-}): IntegrityReviewArtifactRow[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "integrity_review"),
-          input.artifactIDs
-            ? input.artifactIDs.length === 0
-              ? sql`0 = 1`
-              : inArray(EngineArtifactTable.id, input.artifactIDs)
-            : sql`1 = 1`,
-          input.phase ? sql`json_extract(${EngineArtifactTable.payload}, '$.phase') = ${input.phase}` : sql`1 = 1`,
-        ),
-      )
-      .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
-      .all()
-      .map(toIntegrityReviewArtifactRow),
-  )
-}
-
-export function integrityReviewVerdict(row: ArtifactRow | undefined | null) {
-  if (!row) return undefined
-  return parseIntegrityReviewArtifactPayload(row.payload, `integrity review artifact ${row.id}`).verdict
-}
-
-function toIntegrityReviewArtifactRow(row: ArtifactRow): IntegrityReviewArtifactRow {
-  const payload = parseIntegrityReviewArtifactPayload(row.payload, `integrity review artifact ${row.id}`)
-  return {
-    ...row,
-    payload,
-    artifactID: row.id,
-    taskID: row.task_id,
-    timeCreated: row.time_created,
-  }
 }
 
 /**
@@ -1425,31 +1177,6 @@ export function viewTaskListTask(row: TaskRow, input?: { directory?: string }) {
   }
 }
 
-// Pure Delivery Slice revision row → DTO mapping. Independent activity,
-// evidence, review associations, and acceptance are projected from their exact
-// Task/Session/Artifact facts rather than stored on the revision.
-export function viewGoal(row: GoalRow) {
-  return {
-    id: row.id,
-    taskID: row.task_id,
-    requirementSetArtifactLocator: goalBirthRequirementSetArtifactLocator(row),
-    contractGraphArtifactLocator: goalBirthContractGraphArtifactLocator(row),
-    supersedeOf: row.supersede_of,
-    title: row.title,
-    objective: row.objective,
-    acceptance_specs: parseAcceptanceSpecs(row.acceptance_specs, `engine_goal ${row.id}.acceptance_specs`),
-    owned_paths: row.owned_paths,
-    kind: row.kind,
-    priority: row.priority,
-    source: row.source,
-    orderIndex: row.order_index,
-    time: {
-      created: row.time_created,
-      updated: row.time_updated,
-    },
-  }
-}
-
 export function viewInteraction(row: InteractionRow) {
   return {
     id: row.id,
@@ -1479,26 +1206,6 @@ export function viewInteraction(row: InteractionRow) {
       created: row.time_created,
       updated: row.time_updated,
       resolved: row.time_resolved ?? undefined,
-    },
-  }
-}
-
-export function viewArtifact(row: ArtifactRow) {
-  return {
-    id: row.id,
-    taskID: row.task_id,
-    locator: {
-      source: "engine_artifact" as const,
-      artifact_id: row.id,
-      catalog_revision: row.catalog_revision,
-      expected_sha256: row.payload_sha256,
-    },
-    kind: row.kind,
-    label: row.label,
-    payload: row.payload ?? undefined,
-    time: {
-      created: row.time_created,
-      updated: row.time_updated,
     },
   }
 }

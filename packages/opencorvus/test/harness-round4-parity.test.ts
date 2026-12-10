@@ -186,6 +186,15 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       expect(Sandbox.isDomainAllowed("api.github.com", ["*.github.com"])).toBe(true)
       expect(Sandbox.isDomainAllowed("evilgithub.com", ["*.github.com"])).toBe(false)
       expect(Sandbox.isDomainAllowed("127.0.0.1", ["127.0.0.1"])).toBe(false)
+      // IPv6-mapped IPv4 addresses (both dotted and WHATWG URL hex-normalized) are blocked for private ranges.
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:127.0.0.1")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:7f00:1")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:172.16.0.5")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:ac10:5")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:a9fe:a9fe")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:100.64.0.1")).toBe(true)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:93.184.216.34")).toBe(false)
+      expect(Sandbox.isPrivateOrLoopbackHost("::ffff:5db8:d822")).toBe(false)
     } finally {
       await proxy.close()
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
@@ -571,6 +580,9 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
 
     const listRes = await initialized.execute({ action: "list" }, fakeCtx)
     expect(listRes.output).toContain("bg_test_1")
+    expect(BackgroundProcessRegistry.find("ses_bg_1", "42424")?.id).toBe("bg_test_1")
+    expect(BackgroundProcessRegistry.find("ses_bg_1", "")).toBeUndefined()
+    expect(BackgroundProcessRegistry.find("ses_bg_1", "   ")).toBeUndefined()
 
     const firstRead = await initialized.execute({ action: "output", process_id: "bg_test_1" }, fakeCtx)
     expect(firstRead.output).toContain("line 1: booting")
@@ -797,7 +809,9 @@ process.stdin.on("data", (chunk) => {
           finish: "stop",
         })
 
-        // Simulate two mutations after m1 recorded via FileCheckpoints.
+        // Simulate two sequential edits to the same file (potentially within the same millisecond)
+        // plus concurrent checkpoint recordings across separate files to verify mutex serialization
+        // and strict reverse-chronological restore order.
         await FileCheckpoints.record({
           sessionID: session.id,
           messageID: m2.id,
@@ -816,7 +830,37 @@ process.stdin.on("data", (chunk) => {
             },
           ],
         })
-        await writeFile(existingFile, "version-2\n", "utf8")
+        await FileCheckpoints.record({
+          sessionID: session.id,
+          messageID: m2.id,
+          tool: "edit",
+          files: [
+            {
+              filePath: existingFile,
+              existedBefore: true,
+              beforeBytes: Buffer.from("version-2\n", "utf8"),
+              afterBytes: Buffer.from("version-3\n", "utf8"),
+            },
+          ],
+        })
+        await Promise.all(
+          Array.from({ length: 4 }, (_, index) =>
+            FileCheckpoints.record({
+              sessionID: session.id,
+              messageID: m2.id,
+              tool: "write",
+              files: [
+                {
+                  filePath: path.join(project.path, `parallel-${index}.txt`),
+                  existedBefore: false,
+                  afterBytes: Buffer.from(`p-${index}\n`, "utf8"),
+                },
+              ],
+            }),
+          ),
+        )
+        expect((await FileCheckpoints.list(session.id)).length).toBe(6)
+        await writeFile(existingFile, "version-3\n", "utf8")
         await writeFile(createdFile, "new-file\n", "utf8")
 
         const result = await SessionRewind.rewindAndFork({
@@ -826,7 +870,7 @@ process.stdin.on("data", (chunk) => {
           forkConversation: true,
         })
         expect(result.filesReverted).toBe(true)
-        expect(result.checkpointCount).toBe(1)
+        expect(result.checkpointCount).toBe(6)
         expect(await readFile(existingFile, "utf8")).toBe("version-1\n")
         const createdExists = await readFile(createdFile, "utf8").then(
           () => true,

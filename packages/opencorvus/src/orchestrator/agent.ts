@@ -332,10 +332,6 @@ async function settleOrchestratorExecutionFailure(input: {
   )
 }
 
-export const OrchestratorTestHooks = {
-  renderTaskAttachmentInventory,
-}
-
 type TaskAttachmentInventoryRef = {
   sha?: string
   url?: string

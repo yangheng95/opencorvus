@@ -1870,7 +1870,3 @@ export function schedulerSessionWakeNeedsRecovery(input: {
     })
   })
 }
-
-export const SchedulerMessageProtocol = {
-  eventType: SCHEDULER_MESSAGE_EVENT_TYPE,
-}

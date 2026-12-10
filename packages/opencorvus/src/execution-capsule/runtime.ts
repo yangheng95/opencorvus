@@ -286,7 +286,3 @@ export async function disposeTaskExecutionCapsule(taskID: string): Promise<void>
     brokerEnvironment: brokerEnvironment(),
   })
 }
-
-export function resetExecutionCapsuleRuntimeForTest() {
-  cached = undefined
-}
