@@ -24,6 +24,10 @@ const {
   heroCaption,
   caseHref,
   caseLabel,
+  primaryHref,
+  primaryLabel,
+  ctaKicker,
+  ctaText,
   paperHtmlHref,
   paperPdfHref,
   paperReviewHref,
@@ -32,7 +36,7 @@ const zh = locale === "zh-cn"
 const copy = landingCopy[locale]
 const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 const withBase = (href?: string) => (href && href.startsWith("/") ? `${base}${href}` : href)
-const heroLinkHref = withBase(paperPdfHref ?? heroImage)
+const heroLinkHref = withBase(primaryHref ?? paperPdfHref ?? heroImage)
 ---
 <OcLayout {locale} current="blog" title={`${title} · OpenCorvus`} {description}
   languageHref={publicPath(zh ? "root" : "zh-cn", `/blog/${key}/`)}>
@@ -50,8 +54,13 @@ const heroLinkHref = withBase(paperPdfHref ?? heroImage)
       </div>
       <h1 class:list={[editorial ? "editorial-title" : "oc-text-h1"]}>{title}</h1>
       <p class:list={[editorial ? "editorial-deck" : "oc-text-body oc-text-description"]}>{description}</p>
-      {(paperHtmlHref || paperPdfHref || paperReviewHref) && (
-        <div class="paper-actions" aria-label={zh ? "直接阅读论文全文" : "Read the full paper"}>
+      {(primaryHref || paperHtmlHref || paperPdfHref || paperReviewHref) && (
+        <div class="paper-actions" aria-label={zh ? "快速入口" : "Quick actions"}>
+          {primaryHref && (
+            <a class="paper-btn paper-btn--primary" href={withBase(primaryHref)} target="_blank" rel="noopener">
+              {primaryLabel ?? (zh ? "立即体验" : "Open Live")} ↗
+            </a>
+          )}
           {paperHtmlHref && (
             <a class="paper-btn paper-btn--primary" href={withBase(paperHtmlHref)} target="_blank" rel="noopener">
               {zh ? "在线阅读交互式论文（HTML）" : "Read Interactive Paper (HTML)"} ↗
@@ -100,17 +109,24 @@ const heroLinkHref = withBase(paperPdfHref ?? heroImage)
       {visual === "research" && <><OcResearchPaper {locale} /><OcMissionCase study={selfPaperComposition(locale)} caseLabel={copy.compose.paperCaseLabel} copy={copy.compose} /></>}
     </div>
 
-    {(caseHref || paperPdfHref || paperHtmlHref) && (
+    {(primaryHref || caseHref || paperPdfHref || paperHtmlHref) && (
       <aside class="editorial-cta-box">
         <div>
-          <p class="editorial-cta-kicker">{zh ? "阅读原版论文与完整实证档案" : "Read the Paper & Primary Evidence Archive"}</p>
+          <p class="editorial-cta-kicker">
+            {ctaKicker ?? (zh ? "阅读原版论文与完整实证档案" : "Read the Paper & Primary Evidence Archive")}
+          </p>
           <p class="editorial-cta-text">
-            {zh
+            {ctaText ?? (zh
               ? "直接打开 19 页编译版 LaTeX 论文 PDF、6.39 MB 交互式 HTML 论文，或查看三阶段任务编号、耗时统计与完整实拍档案。"
-              : "Open the compiled 19-page LaTeX PDF, explore the 6.39 MB interactive HTML edition, or inspect every task ID and capture."}
+              : "Open the compiled 19-page LaTeX PDF, explore the 6.39 MB interactive HTML edition, or inspect every task ID and capture.")}
           </p>
         </div>
         <div class="editorial-cta-actions">
+          {primaryHref && (
+            <a class="paper-btn paper-btn--primary" href={withBase(primaryHref)} target="_blank" rel="noopener">
+              {primaryLabel ?? (zh ? "立即体验" : "Open Live")} ↗
+            </a>
+          )}
           {paperHtmlHref && (
             <a class="paper-btn paper-btn--primary" href={withBase(paperHtmlHref)} target="_blank" rel="noopener">
               {zh ? "交互式论文" : "Interactive HTML"} ↗

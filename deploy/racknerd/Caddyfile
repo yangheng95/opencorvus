@@ -25,11 +25,11 @@
 		-Last-Modified
 	}
 
-	# Unhashed media and papers also carry 1980-01-01 mtimes; prevent multi-year
-	# RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
+	# Unhashed media, papers, and playable games also carry 1980-01-01 mtimes; prevent
+	# multi-year RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
 	@mutable_media {
 		method GET HEAD
-		path /media/* /papers/*
+		path /media/* /papers/* /games/*
 		not path */ *.html
 	}
 	request_header @mutable_media -If-Modified-Since

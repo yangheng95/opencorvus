@@ -188,6 +188,7 @@ export default defineConfig({
           translations: { en: "Cases", "zh-CN": "案例实录" },
           items: [
             "cases/self-authored-paper",
+            "cases/obsidian-bastion",
             "cases/long-horizon-research",
             "cases/webapp-browser-preview",
             "cases/revenue-audit",

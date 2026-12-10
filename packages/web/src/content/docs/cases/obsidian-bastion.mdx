@@ -1,0 +1,75 @@
+---
+title: "Flagship Case: Obsidian Bastion — Destructible-Terrain Power-Grid Tactical Game"
+description: "Built end-to-end on OpenCorvus + GPT-6.2 Sol: a 116 KB zero-dependency TypeScript + Canvas2D + Web Audio tactical siege game with 39/39 deterministic tests (2,053 assertions) that simultaneously stress-tested and drove 6 commits of OpenCorvus Harness upgrades."
+---
+
+This flagship engineering case pairs a **live playable browser game** with an **unvarnished harness stress-test record**. Executed on **`openai/gpt-6.2-sol`** using the **`builtin/advanced`** multi-expert engineering workflow, **Obsidian Bastion** demonstrates both what a multi-agent engineering squad can build from scratch—and how real long-horizon runs expose and cure runtime bottlenecks in the orchestration harness itself.
+
+> **Play it directly in your browser:** [Play Obsidian Bastion Live (116 KB · Zero Dependencies) ↗](/games/obsidian-bastion/)
+>
+> **Behind-the-scenes engineering story:** Want the full narrative of how building this game exposed five concurrent worker aborts, zero Key-Value (KV) cache reuse, and directory collisions—driving six consecutive OpenCorvus Harness upgrades? [Read the engineering essay →](/blog/obsidian-bastion/)
+
+![Obsidian Bastion live combat on Shattered Crossing with multi-hop power grid links, parabolic mortar fire, twin chasm bridges, and tactical inspector](/media/showcase/case-obsidian-bastion-combat.png)
+
+## Verified deliverable & engineering telemetry
+
+| Metric | Verified Result |
+| --- | --- |
+| **Expert Squad / Model** | `builtin/advanced` · `openai/gpt-6.2-sol` |
+| **Source Codebase** | `25` files · `3,509` lines of TypeScript / CSS / HTML (`0` external runtime dependencies) |
+| **Test Suite** | `7` files (`6` suites + fixtures · `804` LOC) · **`39 / 39` deterministic tests passing (`2,053` assertions)** |
+| **Static Web Bundle** | **`116 KB`** total (`index.html` 636 B, `main.js` 103 KB, `main.css` 12.8 KB, `bastion.svg` 256 B) |
+| **Gameplay Content** | `6` authored campaigns across `3` biomes, Endless Siege, `6` turrets + Relays + Geothermal Reactors + Seismic Charges, `3` multi-phase bosses, real-time Map Editor with UTF-8 share-code codec, instant EN/ZH UI |
+| **Static Mount Verification** | Passed `scripts/check-static.ts` under subpath `/games/obsidian-bastion/` (relative asset paths, zero broken links) |
+| **Harness Upgrades Triggered** | **6 commits** landed on `main` (`7ecb29dac`, `32373766a`, `878744c42`, `37ac8f778`, `43c176afb`, `7aafa95d6`) |
+
+![Obsidian Bastion live-canvas title screen with autonomous battle simulation background and instant language toggle](/media/showcase/case-obsidian-bastion-title-en.png)
+
+## Architectural highlights & zero-dependency engineering
+
+Rather than wrapping a pre-built game engine, Obsidian Bastion separates pure deterministic simulation (`src/core/`) from Canvas2D rendering (`src/render/`), procedural Web Audio synthesis (`src/audio/`), map authoring (`src/editor/`), and User Interface (UI) shell (`src/ui/`):
+
+1. **True Ballistics & Destructible Terrain (`ballistics.ts`, `terrain.ts`, `pathfinding.ts`)**:
+   - Gravity-arc mortar projectiles calculate moving-target lead, gain `+20%` range on elevated terrain, and deform the battlefield into craters that slow ground units by `25%`.
+   - Cracked rock tiles fracture across three damage stages to open new firing lanes or chokepoints; seismic charges and overlapping heavy artillery demolish bridges across lava chasms, triggering immediate multi-source flow-field path recomputation.
+   - Railguns pierce lined-up targets, while Cryo emitters apply brittle debuffs that amplify follow-up Arc and kinetic bursts.
+2. **Multi-Hop Power-Grid Topology (`power-grid.ts`, `simulation.ts`)**:
+   - The fortress begins with a `60 MW` base capacitor. Power flows across multi-hop Relay nodes spanning chasms and expands by `+40 MW` per captured Geothermal Reactor.
+   - Saboteur and Iron Colossus waves actively threaten grid links, forcing players to build redundant loops or trigger Grid Overdrive (`+45%` fire rate) under surge pressure.
+3. **Six Authored Campaigns, Three Multi-Phase Bosses & Map Editor (`levels.ts`, `level-code.ts`, `level-validation.ts`, `editor/draft.ts`)**:
+   - Six hand-crafted levels span **Cinder Basalt**, **Lava Rift**, and **Frostfire Fault**, culminating in Level 6 **Obsidian Citadel** against a four-vector siege and the **Leviathan** boss (alongside the **Siege Driller** and **Iron Colossus**).
+   - The built-in Map Editor validates spawn-to-core reachability live and encodes custom maps into compact, shareable UTF-8 codes that decode identically across sessions.
+4. **Procedural Audio & Headless Determinism (`synth.ts`, `prng.ts`)**:
+   - Every turret shot, crater detonation, cryo shatter, power outage alarm, and adaptive synth soundtrack is synthesized in real time via Web Audio Application Programming Interface (API)—zero `.mp3` or `.wav` downloads.
+   - A seeded Pseudo-Random Number Generator (PRNG) keeps simulation ticks 100% deterministic, enabling full replay consistency checks in `simulation.test.ts`.
+
+![Level 6 Obsidian Citadel endgame arena showing four-vector enemy approach lanes and geothermal nexus defense](/media/showcase/case-obsidian-bastion-citadel.png)
+
+![Campaign selection screen across Cinder Basalt, Lava Rift, and Frostfire Fault biomes](/media/showcase/case-obsidian-bastion-campaign.png)
+
+## Deterministic verification suite (39 / 39 passing · 2,053 assertions)
+
+Every core rule is verified headlessly via `bun test` without relying on fragile visual mocks:
+
+- **`ballistics.test.ts`** (`153` LOC): parabolic mortar trajectories, moving-target lead calculation, high-ground `+20%` range bonus, and splash radius falloff.
+- **`terrain.test.ts`** (`97` LOC): three-stage cracked-rock fracturing, seismic & overlapping-shell bridge demolition, crater `25%` movement slow, and live flow-field rerouting.
+- **`power.test.ts`** (`94` LOC): `60 MW` base capacity, multi-hop relay connectivity across chasms, geothermal `+40 MW` expansion, relay destruction outage propagation, and Grid Overdrive cadence boost.
+- **`combat.test.ts`** (`100` LOC): railgun multi-target piercing, cryo-brittle combo multipliers, and enemy armor/resistance interactions.
+- **`levels.test.ts`** (`173` LOC): campaign geometry integrity across all 6 levels, boss phase transitions (Siege Driller, Iron Colossus, Leviathan), live reachability validator, and UTF-8 share-code round-trip encoding/decoding.
+- **`simulation.test.ts`** (`144` LOC): fixed-timestep determinism, seed-locked replay equivalence, economy accounting, and win/loss terminal conditions.
+
+## Honest harness stress-test findings & six commits of production hardening
+
+Running a sprawling, multi-worker software engineering mission on `openai/gpt-6.2-sol` exposed real orchestration defects that short demos never trigger. Instead of burying those failures, we audited the OpenCorvus harness head-to-head against mature coding-agent runtimes and landed **six consecutive hardening commits on `main`**:
+
+![OpenCorvus dark workbench trace of the Obsidian Bastion engineering mission on GPT-6.2 Sol](/media/showcase/case-obsidian-bastion-workbench-en.png)
+
+1. **Bounded projection & compaction loop fix (`7ecb29dac`, `32373766a`)**: Stopped same-source compaction thrashing, collapsed internal handoff disclosures out of the main user chat surface, and deduplicated identical build-interval events.
+2. **Detached worker isolation & KV cache prefix stability (`878744c42`)**: Fixed an abort propagation defect where single-wake aborts could prematurely cancel parallel background workers, and stabilized compaction and orchestrator system prompts to preserve prompt-cache prefixes.
+3. **Mid-stream durable resume, worktree guards, compact digests, Hooks & OS Sandbox (`37ac8f778`, `f4c0f2cf6`)**: Added half-stream durable sealing with transient auto-resume (`allowMidStreamToolContinuation`), `managed_worktree` isolation when multiple workers edit the same repository concurrently, compact `digest` / `reads_only` message reads to cut coordination token tax, declarative lifecycle Hooks, and cross-platform Operating System (OS) sandbox enforcement.
+4. **Prompt-cache keys, context diagnostics, persistent shell env, turn rewind & workspace `MEMORY.md` (`43c176afb`, `7aafa95d6`)**: Fixed `promptCacheKey` propagation across OpenAI / Azure / OpenCorvus providers (including GPT-6.x), added `opencorvus session context` and `opencorvus session rewind --fork`, introduced opt-in `persist_env`, unified sandbox write guards across file tools, wired `SubagentStop` hooks, and closed bidirectional `.opencorvus/MEMORY.md` memory persistence.
+
+## Explicit scope & limitations
+
+- **Playable build vs. live mission polish**: The original `builtin/advanced` mission established the core architecture and simulation, while the final `1440×900` Map Editor viewport polish and static subpath packaging (`/games/obsidian-bastion/`) were completed and verified with `39/39` tests and visible browser review before web publication.
+- **Desktop tactical focus**: The interface is tuned for desktop (`1440×900` zero-scroll tactical canvas with keyboard hotkeys `1–9`, `Space`, and `E`). It runs in modern desktop browsers with Canvas2D and Web Audio support.

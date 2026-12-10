@@ -1,0 +1,75 @@
+---
+title: "旗舰案例：《黑曜防线：弹道堡垒》可破坏地形电网塔防游戏"
+description: "由 OpenCorvus + GPT-6.2 Sol 驱动完成的 116 KB 零外部依赖 TypeScript + Canvas2D + Web Audio 战略塔防游戏：39/39 确定性单测（2,053 断言）全绿、在线即玩，并在真实长程压测中直接催生 6 批 OpenCorvus Harness 底层升级。"
+---
+
+本旗舰工程案例同时交付两样可验证的硬成果：**一款点击即可在浏览器 60fps 畅玩的零依赖战术游戏**，以及**一份毫不粉饰的长程多 Agent 框架压力测试实录**。全流程在 **`openai/gpt-6.2-sol`** 与 **`builtin/advanced`** 多专家工程流中推进，完整呈现多 Agent 工程协作如何从零构建复杂实时系统，又如何在真实高压负载下倒逼编排底座完成自我进化。
+
+> **立即在浏览器直接畅玩：** [在线试玩《黑曜防线：弹道堡垒》（116 KB · 零外部依赖）↗](/games/obsidian-bastion/)
+>
+> **幕后工程实录特稿：** 想以叙事视角了解这款游戏在开发过程中如何揪出 5 路并行 Worker 连坐中止、Key-Value（KV，键值）缓存命中率归零与同目录文件踩踏，进而推动 6 轮 Harness 底层升级？[阅读完整工程故事博客 →](/zh-cn/blog/obsidian-bastion/)
+
+![《黑曜防线：弹道堡垒》断桥河湾实机战斗：金色多跳电网拓扑、迫击炮重力抛物线、熔岩双桥与右侧电弧塔战术面板](/media/showcase/case-obsidian-bastion-combat.png)
+
+## 经实测核验的交付物与工程指标
+
+| 指标 | 实测核验结果 |
+| --- | --- |
+| **专家团 / 模型** | `builtin/advanced` · `openai/gpt-6.2-sol` |
+| **源码规模** | `25` 个源文件 · `3,509` 行 TypeScript / CSS / HTML（`0` 个外部运行时依赖） |
+| **确定性单测套件** | `7` 个测试文件（`6` 个测试套件 + 夹具 · `804` 行）· **`39 / 39` 全绿（`2,053` 次断言）** |
+| **静态 Web 构建产物** | 总计仅 **`116 KB`**（`index.html` 636 B、`main.js` 103 KB、`main.css` 12.8 KB、`bastion.svg` 256 B） |
+| **完整玩法内容** | `3` 种地貌 `6` 大手写战役 + 无尽围攻、`6` 种炮塔 + 中继塔 + 地热反应堆 + 地震炸药、`3` 名多阶段 Boss、带 UTF-8 分享码与实时路线校验的地图编辑器、中英双语实时切换 |
+| **子路径静态挂载校验** | 通过 `scripts/check-static.ts` 在 `/games/obsidian-bastion/` 路径下的相对资源与零死链核验 |
+| **直接催生的 Harness 升级** | **6 批提交**已合入 `main`（`7ecb29dac`、`32373766a`、`878744c42`、`37ac8f778`、`43c176afb`、`7aafa95d6`） |
+
+![《黑曜防线：弹道堡垒》实时自主模拟战场背景标题屏与一键中英双语切换](/media/showcase/case-obsidian-bastion-title-zh.png)
+
+## 核心架构亮点与零依赖工程设计
+
+《黑曜防线》没有套壳现成游戏引擎，而是将纯确定性仿真内核（`src/core/`）、Canvas2D 渲染器（`src/render/`）、程序化 Web Audio 合成器（`src/audio/`）、地图编辑器（`src/editor/`）与用户界面（UI，User Interface）交互层（`src/ui/`）清晰解耦：
+
+1. **真实物理弹道与可破坏地形（`ballistics.ts`、`terrain.ts`、`pathfinding.ts`）**：
+   - 迫击炮发射遵循重力抛物线方程并计算移动目标提前量；高地部署获得 `+20%` 射程加成；重炮落点会形成永久弹坑，令地面敌军移动减速 `25%`。
+   - 裂岩地块历经三阶段爆破崩解，可打通射界或改写防线结构；地震炸药与重炮集火可炸毁熔岩峡谷桥梁，触发多源流场（Flow Field）实时重算敌军绕行路径。
+   - 磁轨炮支持直线穿透多个目标，冰霜发射器可施加“冰冻脆化”状态，与电弧塔和动能炮塔形成联动增伤。
+2. **多跳电网拓扑系统（`power-grid.ts`、`simulation.ts`）**：
+   - 要塞初始拥有 `60 MW` 基础电容，通过中继塔跨越峡谷建立多跳供电链路，占领地热反应堆后额外扩容 `+40 MW`。
+   - 破坏者（Saboteur）与铁巨像（Iron Colossus）会主动攻击关键供电节点，迫使玩家构建冗余环网，或在危机波次开启电网超载（`+45%` 射速）换取爆发火力。
+3. **6 大手写战役、3 名多阶段 Boss 与实时地图编辑器（`levels.ts`、`level-code.ts`、`level-validation.ts`、`editor/draft.ts`）**：
+   - 6 个手写关卡横跨**余烬玄武岩**、**熔岩裂谷**与**冰火断层**三大地貌，终局第 6 关《黑曜要塞》需要依托地热核心抵御四向围攻，正面迎战**利维坦（Leviathan）**（另含**钻地领主**与**铁巨像**两位多阶段 Boss）。
+   - 内置地图编辑器实时校验出生点到核心的可达路径，支持将自定义地图编解码为紧凑的 UTF-8 分享码并即时试玩。
+4. **程序化音频合成与完全确定性仿真（`synth.ts`、`prng.ts`）**：
+   - 所有开火音效、弹坑爆破、冰霜碎裂、断电警报与动态背景合成乐均由 Web Audio 应用程序接口（API，Application Programming Interface）实时合成，零音频文件下载。
+   - 基于确定性伪随机数生成器（PRNG，Pseudo-Random Number Generator）驱动固定时间步仿真，保证同种子回放结果逐帧一致。
+
+![第 6 关黑曜要塞终局战场：中央地热枢纽、四向进攻路线与利维坦 Boss 围攻前哨](/media/showcase/case-obsidian-bastion-citadel.png)
+
+![余烬玄武岩、熔岩裂谷与冰火断层三大地貌 6 大手写战役总览与星级评分界面](/media/showcase/case-obsidian-bastion-campaign.png)
+
+## 39 项确定性仿真单测全绿（2,053 次断言）
+
+全部核心玩法机制均通过无头 `bun test` 确定性验证，不依赖脆弱的假断言：
+
+- **`ballistics.test.ts`**（`153` 行）：重力抛物线轨迹、移动目标提前量求解、高地 `+20%` 射程与溅射衰减校验。
+- **`terrain.test.ts`**（`97` 行）：裂岩三阶段破坏、地震炸药与重叠炮火拆桥、弹坑 `25%` 减速及实时流场重算。
+- **`power.test.ts`**（`94` 行）：`60 MW` 基础容量、跨峡谷多跳供电连通性、地热 `+40 MW` 扩容、节点损毁断电传播与电网超载射速加成。
+- **`combat.test.ts`**（`100` 行）：磁轨炮多目标穿透、冰冻脆化连携倍率与敌方护甲/抗性结算。
+- **`levels.test.ts`**（`173` 行）：6 关几何完整性、3 名 Boss 阶段切换、实时可达性校验与 UTF-8 地图分享码往返编解码一致性。
+- **`simulation.test.ts`**（`144` 行）：固定时间步确定性、同种子回放一致性、经济资源核算与胜负终态判定。
+
+## 真实长程压测暴露的 Harness 缺陷与 6 轮底层升级
+
+在 `openai/gpt-6.2-sol` 上运行大型多 Worker 工程任务，把短平快 Demo 从未触发过的底层并发与缓存缺陷彻底暴露了出来。我们没有掩盖问题，而是借此对标成熟编程 Agent 底座做了一次全面体检，并在 `main` 分支连续落地 **6 批核心升级提交**：
+
+![OpenCorvus 暗色工作台展示 GPT-6.2 Sol 驱动的黑曜防线工程任务编排轨迹与变更审阅](/media/showcase/case-obsidian-bastion-workbench-zh.png)
+
+1. **有界投影与压缩死循环根治（`7ecb29dac`、`32373766a`）**：终结同源上下文压缩抖动，将内部交接上下文折叠退出主对话界面，并对重复构建轮询事件去重。
+2. **后台 Worker 隔离与 KV 缓存前缀保活（`878744c42`）**：修复单次唤醒中止波及并行后台 Worker 的连坐中止缺陷，稳定压缩与编排器系统提示词前缀，显著恢复 Prompt Cache 命中率。
+3. **半截流断点续跑、并发 Worktree 护栏、精简摘要、Hooks 与操作系统沙箱（`37ac8f778`、`f4c0f2cf6`）**：实现半截流持久化封存与瞬断自动续跑（`allowMidStreamToolContinuation`）、多 Worker 并发写同仓时的 `managed_worktree` 隔离护栏、`read_agent_message` 精简 `digest`/`reads_only` 模式、声明式生命周期 Hooks 以及跨平台操作系统（OS，Operating System）沙箱隔离。
+4. **Prompt Cache Key 修复、上下文诊断、持久 Shell 环境、轮次回溯与工作区 `MEMORY.md`（`43c176afb`、`7aafa95d6`）**：打通 OpenAI / Azure / OpenCorvus 全链路 `promptCacheKey`（覆盖 GPT-6.x）、新增 `opencorvus session context` 与 `opencorvus session rewind --fork`、支持可选 `persist_env`、将沙箱写保护统一接入文件写入工具、接入 `SubagentStop` 钩子并完成 `.opencorvus/MEMORY.md` 双向读写闭环。
+
+## 明确的范围与局限说明
+
+- **初始实跑与发布前打磨**：核心仿真引擎、6 大战役与 39 项单测主体诞生于 `builtin/advanced` 真实多专家任务，发布前进一步完成了 `1440×900` 地图编辑器零滚动排版调优与 `/games/obsidian-bastion/` 静态子路径构建，并经 `39/39` 单测与可见浏览器人工视觉验收确认无误。
+- **桌面端战术交互定位**：画面与键鼠交互面向桌面端（`1440×900` 零滚动战场，支持 `1–9` 建造快捷键、`Space` 暂停与 `E` 电网超载），在支持 Canvas2D 与 Web Audio 的现代桌面浏览器中均可即开即玩。
