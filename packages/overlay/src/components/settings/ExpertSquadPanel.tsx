@@ -14,6 +14,7 @@ import { Feedback } from "../ui/Feedback"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
 import { expertSquadDescription } from "../../utils/expert-squad-description"
+import { squadAgentVisual } from "../../utils/squad-visual"
 import { renderMarkdown } from "../../utils/markdown"
 import {
   clearSessionExpertSquadOverride,
@@ -2116,16 +2117,26 @@ export default function ExpertSquadPanel() {
                                             indicatorPosition="end"
                                           >
                                             <div class="expert-squad-agent-identity">
-                                              <span class="expert-squad-agent-icon" aria-hidden="true">
-                                                <Icon name="config-agent-models" size="medium" />
-                                              </span>
+                                              {(() => {
+                                                const visual = squadAgentVisual({ id: agentID })
+                                                return (
+                                                  <span
+                                                    class="expert-squad-agent-icon"
+                                                    data-accented="true"
+                                                    style={{ "--agent-icon-accent": visual.accent }}
+                                                    aria-hidden="true"
+                                                  >
+                                                    <Icon name={visual.icon} size="compact" />
+                                                  </span>
+                                                )
+                                              })()}
                                               <div>
                                                 <span class="expert-squad-agent-title">{declaredProjection.label}</span>
                                               </div>
                                             </div>
                                             <Show when={resolvedAccess()}>
                                               {(access) => (
-                                                <Badge tone={access().source === "effective" ? "accent" : "muted"}>
+                                                <Badge tone={access().source === "effective" ? "accent" : "neutral"}>
                                                   {access().source === "effective"
                                                     ? t("expert_squad.effective_access")
                                                     : t("expert_squad.declared_access")}
@@ -2214,7 +2225,16 @@ export default function ExpertSquadPanel() {
                                 </div>
                                 <div class="expert-squad-source-grid-agents">
                                   <span class="expert-squad-technical-label">{t("expert_squad.projected_agents")}</span>
-                                  <code>{Object.keys(squad.capability_projection.agents).join(", ") || "-"}</code>
+                                  <Show
+                                    when={Object.keys(squad.capability_projection.agents).length > 0}
+                                    fallback={<code>-</code>}
+                                  >
+                                    <div class="expert-squad-agent-chips">
+                                      <For each={Object.keys(squad.capability_projection.agents)}>
+                                        {(agentID) => <code>{agentID}</code>}
+                                      </For>
+                                    </div>
+                                  </Show>
                                 </div>
                                 <Show when={generationTrace(squad)} keyed>
                                   {(generation) => (

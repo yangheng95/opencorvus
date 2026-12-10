@@ -8,7 +8,7 @@
   gap: var(--ui-gap-3xs);
   padding: var(--oc-segmented-gap);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   box-shadow: none;
 }
@@ -26,7 +26,7 @@
   padding: 0;
   gap: var(--ui-gap-xs);
   border: 0;
-  border-radius: var(--oc-radius-sm);
+  border-radius: var(--oc-radius-pill);
   background: transparent;
   color: var(--text-soft);
   font: var(--ui-font-weight-medium) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);

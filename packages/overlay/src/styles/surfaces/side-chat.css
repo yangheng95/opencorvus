@@ -60,21 +60,35 @@
 .side-chat-panel__header {
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-md);
-  padding: var(--ui-gap-lg);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-xs);
 }
 .side-chat-panel__header > :first-child {
   flex: 1;
   min-width: 0;
 }
+.side-chat-panel__header .oc-select-trigger {
+  border-color: var(--divider-soft);
+  background: var(--surface-inset);
+  box-shadow: none;
+}
+.side-chat-panel__header .oc-select-trigger:hover:not([data-disabled]):not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+.side-chat-panel__header .oc-select-trigger:is([data-expanded], :focus-visible) {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+}
 .side-chat-panel__selection {
   display: flex;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   align-items: center;
 }
 .side-chat-panel__hint {
   margin: 0;
-  padding: 0 var(--ui-gap-xl) var(--ui-gap-lg);
+  padding: 0 var(--ui-gap-lg) var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);

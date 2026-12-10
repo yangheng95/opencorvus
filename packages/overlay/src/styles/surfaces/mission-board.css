@@ -102,12 +102,6 @@ body {
   box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
-.mission-board__controls .oc-segmented,
-.mission-board__controls .oc-segmented__item {
-  border-radius: var(--oc-radius-pill);
-  corner-shape: round;
-}
-
 .mission-board__project-context,
 .mission-board__search-hint {
   flex-basis: 100%;
@@ -849,6 +843,8 @@ body {
 
 #missionCreateDialog .dialog-actions {
   flex: 0 0 auto;
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .mission-create-form {
@@ -907,10 +903,33 @@ body {
   gap: var(--ui-gap-md);
 }
 
+.mission-create-form__context .oc-combobox-control {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.mission-create-form__context .oc-combobox-control:hover:not([data-disabled]) {
+  border-color: var(--border-hover);
+  background: var(--surface-strong);
+}
+
+.mission-create-form__context .oc-combobox-control:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+}
+
+.mission-create-form__context .search-field {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+}
+
 .mission-create-form__mission-type .oc-segmented {
   width: 100%;
   border: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--border) 32%, var(--surface-inset));
+  background: color-mix(in srgb, var(--border) 28%, var(--surface));
 }
 
 .mission-create-form__mission-type .oc-segmented__item {

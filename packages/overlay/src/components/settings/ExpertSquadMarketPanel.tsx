@@ -33,10 +33,8 @@ import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
 import { LinkButton } from "../ui/LinkButton"
-import { Icon, type IconName } from "../ui/Icon"
-import { avatarIconName } from "../Avatar"
-import { normalizeAgentRole } from "../../utils/message"
-import { stageAccent } from "../../utils/card-color"
+import { Icon } from "../ui/Icon"
+import { squadAgentVisual, squadMarkAccent, squadMonogram } from "../../utils/squad-visual"
 import { SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
@@ -68,54 +66,6 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   if (!crypto.subtle) throw new Error(secureContextFailure("secure_context.subject.package_digest"))
   const digest = await crypto.subtle.digest("SHA-256", bytes)
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
-}
-
-const MARKET_MARK_STAGES = [
-  "architect",
-  "build",
-  "visual-qa",
-  "deep-research",
-  "frontend-design",
-  "planner",
-] as const
-
-const MONOGRAM_STOP_WORDS = new Set(["and", "of", "the", "for", "in", "on", "to", "a", "an"])
-
-function squadMarkAccent(id: string): string {
-  let hash = 0
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
-  }
-  return `var(--card-stage-${MARKET_MARK_STAGES[hash % MARKET_MARK_STAGES.length]})`
-}
-
-function squadMonogram(label: string): string {
-  const words = label
-    .replace(/[^A-Za-z0-9\u4e00-\u9fff]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter((word) => word && !MONOGRAM_STOP_WORDS.has(word.toLowerCase()))
-  if (words.length >= 2) {
-    const first = words[0]
-    if (/^[A-Z0-9]{2}$/.test(first)) return first
-    return `${first[0]}${words[1][0]}`.toUpperCase()
-  }
-  const single = words[0] || label.trim()
-  return single.slice(0, 2).toUpperCase()
-}
-
-function previewAgentVisual(agent: { id: string; base_role?: string }): { icon: IconName; accent: string } {
-  const normalized = normalizeAgentRole(agent.base_role || "")
-  if (normalized !== "assistant" && normalized !== "user") {
-    return {
-      icon: avatarIconName(normalized),
-      accent: stageAccent(normalized) ?? squadMarkAccent(agent.id),
-    }
-  }
-  return {
-    icon: "config-agent-models",
-    accent: squadMarkAccent(agent.id),
-  }
 }
 
 export default function ExpertSquadMarketPanel() {
@@ -935,11 +885,12 @@ export default function ExpertSquadMarketPanel() {
                           <div class="expert-squad-market-preview__agent-list">
                             <For each={detail.agents}>
                               {(agent) => {
-                                const visual = previewAgentVisual(agent)
+                                const visual = squadAgentVisual(agent)
                                 return (
                                   <div class="expert-squad-market-preview__agent-row">
                                     <span
                                       class="expert-squad-agent-icon"
+                                      data-accented="true"
                                       style={{ "--agent-icon-accent": visual.accent }}
                                       aria-hidden="true"
                                     >
