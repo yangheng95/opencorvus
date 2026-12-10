@@ -66,7 +66,7 @@ export interface StreamActivityMonitor {
   dispose(): void
 }
 
-export interface StreamActivityOptions {
+interface StreamActivityOptions {
   /** Maximum idle window before the monitor aborts itself. Must be > 0. */
   idleMs: number
   /** Caller-owned signal that the monitor propagates alongside its own. */
@@ -129,14 +129,14 @@ export function transportErrorFacts(error: unknown): TransportErrorFacts {
   }
 }
 
-export interface ActivityTrackedReadableStreamOptions<T> {
+interface ActivityTrackedReadableStreamOptions<T> {
   source: ReadableStream<T>
   activity: StreamActivityMonitor
   onChunk?: (chunk: T) => void
   onSettlement?: (settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) => void
 }
 
-export interface SettlementTrackedReadableStreamOptions<T> {
+interface SettlementTrackedReadableStreamOptions<T> {
   source: ReadableStream<T>
   signal?: AbortSignal
   onChunk?: (chunk: T) => void
@@ -279,8 +279,12 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
         onAbort = () => reject(signal.reason)
         signal.addEventListener("abort", onAbort, { once: true })
       })
+      const nextPromise = iter.next()
       try {
-        result = await Promise.race([iter.next(), abortPromise])
+        result = await Promise.race([nextPromise, abortPromise])
+      } catch (error) {
+        if (signal.aborted) void nextPromise.catch(() => undefined)
+        throw error
       } finally {
         if (onAbort) signal.removeEventListener("abort", onAbort)
       }
@@ -334,13 +338,13 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
   const holds = new Map<symbol, number>()
 
   const trip = () => {
-    if (disposed) return
+    if (disposed || combined.aborted) return
     if (inactivity.signal.aborted) return
     inactivity.abort(new DOMException(`stream idle > ${options.idleMs}ms (${label})`, "AbortError"))
   }
 
   const tripPause = () => {
-    if (disposed) return
+    if (disposed || combined.aborted) return
     if (inactivity.signal.aborted) return
     // Name the live pause owners in the trip itself: this error is the only
     // survivor of the stall, and an anonymous trip forces the next diagnosis
@@ -369,30 +373,66 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     }
   }
 
+  const armBoundedTimer = (
+    deadlineAt: number,
+    stillActive: () => boolean,
+    onFire: () => void,
+    assign: (handle: ReturnType<typeof setTimeout> | null) => void,
+  ) => {
+    const arm = () => {
+      if (disposed || combined.aborted || !stillActive()) {
+        assign(null)
+        return
+      }
+      const remaining = deadlineAt - Date.now()
+      if (remaining <= 0) {
+        assign(null)
+        onFire()
+        return
+      }
+      // Timer is intentionally ref'd: unref would let Bun idle out while an
+      // async iterator is parked on `await new Promise`, defeating the monitor.
+      assign(setTimeout(arm, Math.min(remaining, 2_147_483_647)))
+    }
+    arm()
+  }
+
   const schedule = () => {
-    if (disposed) return
+    if (disposed || combined.aborted) return
     clear()
     if (pauseDepth > 0) return
-    timer = setTimeout(trip, options.idleMs)
-    // Timer is intentionally ref'd: unref would let Bun idle out while an
-    // async iterator is parked on `await new Promise`, defeating the monitor.
+    armBoundedTimer(
+      Date.now() + options.idleMs,
+      () => pauseDepth === 0,
+      trip,
+      (handle) => {
+        timer = handle
+      },
+    )
   }
 
   const schedulePause = () => {
-    if (disposed) return
+    if (disposed || combined.aborted) return
     clearPause()
     if (pauseDepth <= 0 || options.maxPauseMs === undefined) return
     const deadlineAt = Math.max(Date.now() + options.maxPauseMs, ...holds.values())
-    const arm = () => {
-      if (disposed || pauseDepth <= 0) return
-      const remaining = deadlineAt - Date.now()
-      if (remaining <= 0) {
-        tripPause()
-        return
-      }
-      pauseTimer = setTimeout(arm, Math.min(remaining, 2_147_483_647))
-    }
-    arm()
+    armBoundedTimer(
+      deadlineAt,
+      () => pauseDepth > 0,
+      tripPause,
+      (handle) => {
+        pauseTimer = handle
+      },
+    )
+  }
+
+  const onExternalAbort = () => {
+    clear()
+    clearPause()
+  }
+  if (options.signal) {
+    if (options.signal.aborted) onExternalAbort()
+    else options.signal.addEventListener("abort", onExternalAbort, { once: true })
   }
 
   schedule()
@@ -470,12 +510,15 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     },
     abort(reason?: unknown) {
       if (disposed) return
+      clear()
+      clearPause()
       if (manual.signal.aborted) return
       manual.abort(reason ?? new DOMException(`stream aborted (${label})`, "AbortError"))
     },
     dispose() {
       if (disposed) return
       disposed = true
+      options.signal?.removeEventListener("abort", onExternalAbort)
       holds.clear()
       clear()
       clearPause()

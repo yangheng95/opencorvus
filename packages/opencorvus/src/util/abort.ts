@@ -8,7 +8,7 @@
  * @param ms Timeout in milliseconds
  * @returns Object with controller, signal, and clearTimeout function
  */
-export function abortAfter(ms: number) {
+function abortAfter(ms: number) {
   const controller = new AbortController()
   const id = setTimeout(controller.abort.bind(controller), ms)
   return {
@@ -28,9 +28,15 @@ export function abortAfter(ms: number) {
 export function abortAfterAny(ms: number, ...signals: AbortSignal[]) {
   const timeout = abortAfter(ms)
   const signal = AbortSignal.any([timeout.signal, ...signals])
+  const clear = () => {
+    signal.removeEventListener("abort", timeout.clearTimeout)
+    timeout.clearTimeout()
+  }
+  if (signal.aborted) clear()
+  else signal.addEventListener("abort", timeout.clearTimeout, { once: true })
   return {
     signal,
-    clearTimeout: timeout.clearTimeout,
+    clearTimeout: clear,
   }
 }
 

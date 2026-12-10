@@ -9,14 +9,14 @@ import {
   renderAcceptanceRepairEvidenceGuidance,
 } from "@/mission/acceptance-gap"
 
-export const ControlTextPartAuthoritySchema = z
+const ControlTextPartAuthoritySchema = z
   .object({
     part_id: Identifier.schema("part"),
     text_sha256: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict()
 
-export const ControlTextPartAuthorityListSchema = z
+const ControlTextPartAuthorityListSchema = z
   .array(ControlTextPartAuthoritySchema)
   .superRefine((parts, context) => {
     const identities = new Set<string>()
@@ -33,7 +33,7 @@ export const ControlTextPartAuthorityListSchema = z
     }
   })
 
-export const TaskAuthorityAnchorSchema = z
+const TaskAuthorityAnchorSchema = z
   .object({
     task_id: Identifier.schema("task"),
     root_session_id: Identifier.schema("session"),
@@ -61,7 +61,6 @@ export const WorkerInputMessageAuthoritySchema = z
     }),
   })
   .strict()
-export type WorkerInputMessageAuthority = z.infer<typeof WorkerInputMessageAuthoritySchema>
 
 const DispatchTurnBaseSchema = z.object({
   current_dispatch_id: z.string().min(1),
@@ -94,7 +93,7 @@ const AcceptanceRepairObligationSchema = z
       ids.add(criterion.criterion_id)
     }
   })
-export const AcceptanceRepairDispatchSchema = AcceptanceRepairObligationSchema.safeExtend({
+const AcceptanceRepairDispatchSchema = AcceptanceRepairObligationSchema.safeExtend({
   checkpoint_required: z.literal(true),
 })
 export type AcceptanceRepairDispatch = z.infer<typeof AcceptanceRepairDispatchSchema>

@@ -32,10 +32,24 @@ function failure(status: number, code: string, message: string) {
   return Response.json({ name: "StreamTransportError", data: { code, message } }, { status })
 }
 
+const MAX_PENDING_TICKETS = 256
+
 /** One listener's temporary admissions and response readers, never a business event source. */
 export function createStreamSocketTransport(dispatch: (request: Request) => Promise<Response> | Response) {
   const tickets = new Map<string, Ticket>()
   const owners = new Set<StreamSocketOwner>()
+
+  function retireTicket(token: string, ticket: Ticket) {
+    tickets.delete(token)
+    clearTimeout(ticket.timer)
+    ticket.controller.abort()
+  }
+
+  function evictExpiredTickets(now = Date.now()) {
+    for (const [token, ticket] of [...tickets]) {
+      if (now >= ticket.expiresAt) retireTicket(token, ticket)
+    }
+  }
 
   async function prepare(request: Request): Promise<Response> {
     const method = request.headers.get(STREAM_SOCKET_METHOD_HEADER)
@@ -49,6 +63,9 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     const body = await request.arrayBuffer()
     if (method === "GET" && body.byteLength)
       return failure(400, "invalid-body", "GET streams require an empty request body")
+    evictExpiredTickets()
+    if (tickets.size >= MAX_PENDING_TICKETS)
+      return failure(429, "too-many-tickets", "Too many pending stream tickets; retry shortly")
     const headers = new Headers(request.headers)
     for (const name of [STREAM_SOCKET_METHOD_HEADER, STREAM_SOCKET_TARGET_HEADER, "content-length", "connection"])
       headers.delete(name)
@@ -95,12 +112,9 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
       .find((item) => item.startsWith(STREAM_SOCKET_TICKET_PREFIX))
       ?.slice(STREAM_SOCKET_TICKET_PREFIX.length)
     const ticket = token ? tickets.get(token) : undefined
-    if (
-      !protocols.includes(STREAM_SOCKET_PROTOCOL) ||
-      !ticket ||
-      ticket.origin !== origin ||
-      Date.now() >= ticket.expiresAt
-    )
+    const expired = ticket !== undefined && Date.now() >= ticket.expiresAt
+    if (expired) retireTicket(token!, ticket)
+    if (!protocols.includes(STREAM_SOCKET_PROTOCOL) || !ticket || expired || ticket.origin !== origin)
       return failure(401, "ticket-required", "A current stream ticket from the same Origin is required")
     tickets.delete(token!)
     clearTimeout(ticket.timer)

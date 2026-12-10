@@ -57,7 +57,7 @@ export const SessionCommand = cmd({
   async handler() {},
 })
 
-export const SessionContextCommand = cmd({
+const SessionContextCommand = cmd({
   command: "context <sessionID>",
   describe: "inspect token budget, cache hit rate, and tool output breakdown for a session",
   builder: (yargs: Argv) =>
@@ -84,7 +84,7 @@ export const SessionContextCommand = cmd({
   },
 })
 
-export const SessionRewindCommand = cmd({
+const SessionRewindCommand = cmd({
   command: "rewind <sessionID>",
   describe: "preview or revert workspace file snapshots made after a target message",
   builder: (yargs: Argv) =>
@@ -151,7 +151,7 @@ export function assertSessionDeleteTargets(targets: Session.Info[]): void {
   }
 }
 
-export const SessionDeleteCommand = cmd({
+const SessionDeleteCommand = cmd({
   command: "delete [sessionID]",
   aliases: ["rm", "remove"],
   describe: "delete sessions",
@@ -266,7 +266,7 @@ export const SessionDeleteCommand = cmd({
   },
 })
 
-export const SessionListCommand = cmd({
+const SessionListCommand = cmd({
   command: "list",
   describe: "list sessions",
   builder: (yargs: Argv) => {

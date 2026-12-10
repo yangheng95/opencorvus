@@ -15,13 +15,13 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
 }
 
-export const OVERLAY_UI_SOURCE_HEADER = "X-Opencorvus-Overlay-Ui-Source"
-export const OVERLAY_UI_ASSETS_HEADER = "X-Opencorvus-Overlay-Ui-Assets"
+const OVERLAY_UI_SOURCE_HEADER = "X-Opencorvus-Overlay-Ui-Source"
+const OVERLAY_UI_ASSETS_HEADER = "X-Opencorvus-Overlay-Ui-Assets"
 export const OVERLAY_UI_IDENTITY_HEADER = "X-Opencorvus-Overlay-Ui-Identity"
 
 type OverlayUiConcreteSource = "directory" | "embedded"
 
-export function overlayUiAssetRefs(html: string): string[] {
+function overlayUiAssetRefs(html: string): string[] {
   return Array.from(
     new Set(
       Array.from(html.matchAll(/\b(?:src|href)=["'](?:\.?\/)?(assets\/[^"']+\.(?:js|css))["']/g), (match) => match[1]),

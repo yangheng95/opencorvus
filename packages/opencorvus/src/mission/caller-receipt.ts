@@ -113,11 +113,11 @@ export async function attachMissionCaller(input: {
   })
 }
 
-export function missionCaller(session: Session.Info): MissionCallerMetadata | undefined {
+function missionCaller(session: Session.Info): MissionCallerMetadata | undefined {
   return missionCallerFromMetadata(session.metadata)
 }
 
-export function missionReceipt(session: Session.Info): MissionReceiptMetadata | undefined {
+function missionReceipt(session: Session.Info): MissionReceiptMetadata | undefined {
   const raw = missionMetadata(session)?.receipt
   if (raw === undefined) return undefined
   return MissionReceiptMetadata.parse(raw)

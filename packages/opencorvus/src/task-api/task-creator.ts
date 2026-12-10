@@ -12,22 +12,22 @@ import { Database } from "@/storage/db"
 import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
 import { and, eq } from "drizzle-orm"
 
-export const MissionTaskCreationOpenedOccurrence = z
+const MissionTaskCreationOpenedOccurrence = z
   .object({
     eventID: Identifier.schema("protocol_event"),
     operationID: z.string().uuid(),
   })
   .strict()
-export type MissionTaskCreationOpenedOccurrence = z.infer<typeof MissionTaskCreationOpenedOccurrence>
+type MissionTaskCreationOpenedOccurrence = z.infer<typeof MissionTaskCreationOpenedOccurrence>
 
-export const TaskCreatorActor = z.enum([
+const TaskCreatorActor = z.enum([
   "user",
   "control_agent",
   "mission",
   "right_sidebar_conversation",
   "orchestrator",
 ])
-export type TaskCreatorActor = z.infer<typeof TaskCreatorActor>
+type TaskCreatorActor = z.infer<typeof TaskCreatorActor>
 
 const SessionTaskCreatorActor = z.enum(["control_agent", "right_sidebar_conversation", "orchestrator"])
 
