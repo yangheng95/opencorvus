@@ -1,11 +1,16 @@
-// ── Floating Status HUD ──
+// ── Composer & Global Telemetry Dock (aligned with DeepSeek Harness `dsh`) ──
 //
-// Globally visible floating frosted-glass telemetry capsule inspired by
-// DeepSeek Harness (`dsh`), elevated to OpenCorvus's multi-theme design
-// language. Surfaces real-time Key-Value (KV) prefix cache hit rate, context
-// window occupancy, active model & running agent pulse, cumulative tokens/cost,
-// and an interactive diagnostic Popover with stacked bucket breakdown and
-// on-demand session context diagnostics.
+// Three independent, whisper-quiet inline controls matching `dsh`'s
+// `StatsPills.tsx` (ActivityPill, UsagePill) and `ContextMeter.tsx`:
+//   1. Activity pill:   [gauge]    N turns M steps (· N active) -> Session statistics popover
+//   2. Usage / KV pill: [database] 577K tok · Cache hit 64%     -> Token usage popover
+//   3. Context meter:   [14px SVG ring] 21%                     -> Context occupancy popover
+//
+// Primary variant ("composer") sits centered directly beneath the floating
+// composer card inside `.chat-composer-stack` (exact `dsh` `InputBar.tsx`
+// `.dock` geometry). Secondary variant ("floating") renders centered at the
+// bottom only on non-composer pages (Mission Board / Settings) so KV cache
+// telemetry remains globally observable without corner clutter.
 
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { appStore } from "../store/app"
@@ -21,60 +26,27 @@ import {
 } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
-import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../utils/format-usage"
+import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
-  type KvCacheSegment,
+  formatCompactTokens,
+  formatExactTokens,
+  type ContextBreakdownSegment,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
 import { localeTag, t, tc } from "../utils/i18n"
-import { Badge } from "./ui/Badge"
-import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
-import { SegmentedControl, type SegmentedControlOption } from "./ui/SegmentedControl"
 
-const COLLAPSED_STORAGE_KEY = "oc.floatingStatusHud.collapsed"
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
+/** Ring geometry matching `dsh` ContextMeter.tsx: 14px viewBox, r=5.5, 2px stroke. */
+const RING_RADIUS = 5.5
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+type OpenPill = "activity" | "usage" | "context" | null
 
 export interface FloatingStatusHudProps {
-  collapsed: boolean
-  onCollapsedChange: (collapsed: boolean) => void
-}
-
-export function readInitialFloatingHudCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1"
-  } catch {
-    return false
-  }
-}
-
-export function persistFloatingHudCollapsed(collapsed: boolean): void {
-  try {
-    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0")
-  } catch {
-    // Ignore restricted storage contexts.
-  }
-}
-
-function formatPercent(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: value >= 100 || Number.isInteger(value) ? 0 : 1,
-    maximumFractionDigits: 1,
-  }).format(value) + "%"
-}
-
-function formatExactInteger(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(value))
-}
-
-function formatCharacterCount(chars: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
-    notation: "compact",
-    compactDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(chars)
+  variant: "composer" | "floating"
 }
 
 function activeConversationSessionTarget(): { sessionID: string; directory: string } | null {
@@ -94,53 +66,34 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
   return sessionID && directory ? { sessionID, directory } : null
 }
 
-function segmentLabelKey(key: KvCacheSegment["key"]): string {
+function formatTokenCountCompact(value: number): string {
+  return t("floating_hud.token_count", { count: formatCompactTokens(value) })
+}
+
+function formatTokenCountExact(value: number, locale: string): string {
+  return t("floating_hud.token_count", { count: formatExactTokens(value, locale) })
+}
+
+function formatCompactChars(chars: number): string {
+  return formatCompactTokens(chars)
+}
+
+function contextSegmentLabelKey(key: ContextBreakdownSegment["key"]): string {
   switch (key) {
     case "cacheRead":
       return "floating_hud.bucket.cache_read"
-    case "cacheWrite":
-      return "floating_hud.bucket.cache_write"
     case "uncachedInput":
       return "floating_hud.bucket.uncached_input"
-    case "output":
-      return "floating_hud.bucket.output"
-  }
-}
-
-function kvVerdictBadgeTone(verdict: string): "ok" | "warn" | "bad" | "muted" {
-  switch (verdict) {
-    case "healthy":
-      return "ok"
-    case "degraded":
-      return "warn"
-    case "cold":
-      return "bad"
-    default:
-      return "muted"
-  }
-}
-
-function kvVerdictLabelKey(verdict: string): string {
-  switch (verdict) {
-    case "healthy":
-      return "floating_hud.verdict.healthy"
-    case "degraded":
-      return "floating_hud.verdict.degraded"
-    case "cold":
-      return "floating_hud.verdict.cold"
-    default:
-      return "floating_hud.verdict.warming"
+    case "cacheWrite":
+      return "floating_hud.bucket.cache_write"
   }
 }
 
 export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
-  const [popoverOpen, setPopoverOpen] = createSignal(false)
+  const [openPill, setOpenPill] = createSignal<OpenPill>(null)
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
   const [globalToday, setGlobalToday] = createSignal<UsageStatistics | null>(null)
-  const [globalLoading, setGlobalLoading] = createSignal(false)
-  const [globalError, setGlobalError] = createSignal("")
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
-  const [sessionContextLoading, setSessionContextLoading] = createSignal(false)
 
   let globalController: AbortController | undefined
   let contextController: AbortController | undefined
@@ -197,8 +150,6 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     const controller = new AbortController()
     globalController = controller
     const authority = captureApiAuthority()
-    setGlobalLoading(true)
-    setGlobalError("")
     try {
       const stats = await loadUsageStatistics({
         period: "day",
@@ -208,14 +159,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setGlobalToday(stats)
       lastGlobalLoadedAt = Date.now()
-    } catch (error) {
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setGlobalError(error instanceof Error ? error.message : String(error || ""))
+    } catch {
+      // Keep previous reading quietly if unavailable.
     } finally {
-      if (globalController === controller) {
-        globalController = undefined
-        setGlobalLoading(false)
-      }
+      if (globalController === controller) globalController = undefined
     }
   }
 
@@ -229,7 +176,6 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     const controller = new AbortController()
     contextController = controller
     const authority = captureApiAuthority()
-    setSessionContextLoading(true)
     try {
       const report = await loadSessionContextDiagnostics({
         sessionID: target.sessionID,
@@ -243,14 +189,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(null)
     } finally {
-      if (contextController === controller) {
-        contextController = undefined
-        setSessionContextLoading(false)
-      }
+      if (contextController === controller) contextController = undefined
     }
   }
 
-  // Initial load of global daily totals when the server connects.
   createEffect(() => {
     if (!appStore.connected) {
       cancelGlobalRefresh()
@@ -260,7 +202,6 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     void refreshGlobalToday(false)
   })
 
-  // Gently refresh global totals after conversation usage advances (debounced so live streams stay zero-overhead).
   createEffect(() => {
     const tokens = cardTreeStore.usageAggregate.tokens
     if (!appStore.connected || tokens <= 0) return
@@ -271,25 +212,25 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     }, GLOBAL_USAGE_SOFT_DEBOUNCE_MS)
   })
 
-  // Reset cached session diagnostics whenever the selected session changes.
   createEffect(() => {
-    const key = sessionTarget()
-    void key
+    const target = sessionTarget()
+    void target
     setSessionContext(null)
-    if (popoverOpen() && snapshot().effectiveScope === "session") {
+    if (openPill() !== null && snapshot().effectiveScope === "session") {
       void refreshSessionContext()
     }
   })
 
-  // On-demand diagnostics fetch ONLY when the user opens the Popover.
   createEffect(() => {
-    if (!popoverOpen()) {
+    const active = openPill()
+    if (active === null) {
       cancelContextRefresh()
       return
     }
-    if (snapshot().effectiveScope === "session") {
+    if (active === "activity" || active === "context" || snapshot().effectiveScope === "session") {
       void refreshSessionContext()
-    } else {
+    }
+    if (active === "usage" && snapshot().effectiveScope === "global") {
       void refreshGlobalToday(true)
     }
   })
@@ -299,535 +240,430 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     cancelContextRefresh()
   })
 
-  const scopeOptions = createMemo<SegmentedControlOption<TelemetryScope>[]>(() => [
-    {
-      value: "session",
-      label: t("floating_hud.scope.session"),
-      title: snapshot().canInspectSession
-        ? t("floating_hud.scope.session_hint")
-        : t("floating_hud.scope.session_unavailable"),
-      disabled: !snapshot().canInspectSession,
-    },
-    {
-      value: "global",
-      label: t("floating_hud.scope.global"),
-      title: t("floating_hud.scope.global_hint"),
-    },
-  ])
-
   const locale = createMemo(() => localeTag())
-
-  const kvHitRateDisplay = createMemo(() => {
-    const pct = snapshot().kv.hitRatePct
-    return pct === null ? "—" : formatPercent(pct, locale())
-  })
-
-  const compactTokensDisplay = createMemo(() => {
-    const total = snapshot().totalTokens
-    if (total <= 0) return ""
-    const prefix = snapshot().estimated ? "~" : ""
-    return `${prefix}${formatTokenCount(total, locale())}`
-  })
-
-  const compactCostDisplay = createMemo(() => {
-    const cost = snapshot().costUSD
-    return cost > 0 ? formatCostUSD(cost) : ""
-  })
-
-  const detailedCostDisplay = createMemo(() => {
-    const cost = snapshot().costUSD
-    return cost > 0 ? formatDetailedCostUSD(cost) : "$0"
-  })
-
-  const contextOccupancyDisplay = createMemo(() => {
-    const ctx = snapshot().context
-    if (ctx.occupancyPct !== null) return formatPercent(ctx.occupancyPct, locale())
-    if (ctx.usedTokens > 0) return formatTokenCount(ctx.usedTokens, locale())
-    return ""
-  })
-
-  const activePermissionLabel = createMemo(() => {
-    const mode = snapshot().permissionMode
-    if (mode === "full_access") return t("permissions.mode_full_access")
-    if (mode === "ask") return t("permissions.mode_ask")
-    return "—"
-  })
-
   const liveRunning = createMemo(() => snapshot().activeAgentCount > 0)
 
-  const summaryAriaLabel = createMemo(() =>
-    t("floating_hud.trigger_aria", {
-      hitRate: kvHitRateDisplay(),
-      scope:
-        snapshot().effectiveScope === "session"
-          ? t("floating_hud.scope.session")
-          : t("floating_hud.scope.global"),
-    }),
-  )
-
-  const effectiveVerdict = createMemo(() => {
-    if (snapshot().effectiveScope === "session") {
-      const diag = sessionContext()?.cacheHealth.status
-      if (diag === "healthy" || diag === "degraded" || diag === "cold") return diag
-      if (diag === "insufficient_data" && snapshot().kv.hitRatePct === null) return "warming"
-    }
-    return snapshot().kv.verdict
+  const displayTurns = createMemo(() => {
+    const diag = sessionContext()
+    if (diag && diag.userMessages > 0) return diag.userMessages
+    return snapshot().turnCount
   })
 
-  const latestStepInfo = createMemo(() =>
-    snapshot().effectiveScope === "session" ? sessionContext()?.latestStep ?? null : null,
+  const displaySteps = createMemo(() => {
+    const diag = sessionContext()
+    if (diag && diag.assistantMessages > 0) return diag.assistantMessages
+    return snapshot().stepCount
+  })
+
+  const activityCountsText = createMemo(() => {
+    const turns = displayTurns()
+    const steps = displaySteps()
+    if (steps <= 0 && !liveRunning()) return ""
+    const safeTurns = Math.max(1, turns)
+    const safeSteps = Math.max(1, steps)
+    return t("floating_hud.stats_counts", {
+      turns: tc("floating_hud.turns_count", safeTurns, { count: safeTurns }),
+      steps: tc("floating_hud.steps_count", safeSteps, { count: safeSteps }),
+    })
+  })
+
+  const showActivityPill = createMemo(
+    () => snapshot().canInspectSession && snapshot().effectiveScope === "session" && Boolean(activityCountsText()),
   )
 
-  const topTools = createMemo(() =>
-    snapshot().effectiveScope === "session"
-      ? (sessionContext()?.topToolsByOutputChars ?? []).slice(0, 3)
-      : [],
+  const showUsagePill = createMemo(
+    () => snapshot().kv.billedInputTokens > 0 || snapshot().kv.outputTokens > 0 || snapshot().totalTokens > 0,
   )
 
-  function handleScopeChange(next: TelemetryScope): void {
+  const showContextMeter = createMemo(
+    () => snapshot().canInspectSession && snapshot().context.usedTokens > 0,
+  )
+
+  const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
+
+  const usageTotalCompact = createMemo(() => {
+    const total = snapshot().kv.totalAllTokens > 0 ? snapshot().kv.totalAllTokens : snapshot().totalTokens
+    return formatTokenCountCompact(total)
+  })
+
+  const usageTotalExact = createMemo(() => {
+    const total = snapshot().kv.totalAllTokens > 0 ? snapshot().kv.totalAllTokens : snapshot().totalTokens
+    return formatTokenCountExact(total, locale())
+  })
+
+  const cacheHitPillText = createMemo(() => {
+    const pct = snapshot().kv.hitRateCompact
+    return pct === null ? null : t("floating_hud.cache_hit_pill", { percent: pct })
+  })
+
+  const contextReading = createMemo(() => {
+    const ctx = snapshot().context
+    if (ctx.occupancyPct !== null) return `${ctx.occupancyPct}%`
+    return `~${formatCompactTokens(ctx.usedTokens)}`
+  })
+
+  const ringStrokeDasharray = createMemo(() => {
+    const pct = snapshot().context.occupancyPct
+    if (pct === null) {
+      // Unknown capacity: subtle 28% accent arc so the ring reads cleanly without claiming a fake % limit.
+      return `${RING_CIRCUMFERENCE * 0.28} ${RING_CIRCUMFERENCE}`
+    }
+    return `${(RING_CIRCUMFERENCE * pct) / 100} ${RING_CIRCUMFERENCE}`
+  })
+
+  const topTools = createMemo(() => (sessionContext()?.topToolsByOutputChars ?? []).slice(0, 3))
+
+  function setPillOpen(pill: Exclude<OpenPill, null>, next: boolean): void {
+    setOpenPill(next ? pill : openPill() === pill ? null : openPill())
+  }
+
+  function handleScopeSwitch(next: TelemetryScope): void {
     setPreferredScope(next)
     if (next === "global") {
       void refreshGlobalToday(true)
-    } else if (popoverOpen()) {
+    } else {
       void refreshSessionContext()
     }
-  }
-
-  function handleToggleCollapsed(event: MouseEvent): void {
-    event.stopPropagation()
-    const next = !props.collapsed
-    persistFloatingHudCollapsed(next)
-    props.onCollapsedChange(next)
   }
 
   function handleOpenFullUsage(): void {
-    setPopoverOpen(false)
+    setOpenPill(null)
     void openConfigDialog("usage").catch(() => {})
   }
 
-  function handleManualRefresh(): void {
-    if (snapshot().effectiveScope === "session") {
-      void refreshSessionContext()
-      void refreshGlobalToday(true)
-    } else {
-      void refreshGlobalToday(true)
-    }
-  }
-
-  return (
+  const dockContent = () => (
     <div
-      class="floating-status-hud-layer"
+      class={props.variant === "composer" ? "oc-composer-dock" : "oc-global-dock"}
       data-ui="floating-status-hud"
-      data-collapsed={String(props.collapsed)}
-      data-tone={snapshot().kv.tone}
-      data-running={String(liveRunning())}
+      data-variant={props.variant}
+      role="region"
+      aria-label={t("floating_hud.region_aria")}
     >
-      <Popover.Root
-        open={popoverOpen()}
-        onOpenChange={setPopoverOpen}
-        placement="top-end"
-        gutter={10}
-      >
-        <div class="floating-status-hud__dock" role="region" aria-label={t("floating_hud.region_aria")}>
+      {/* 1. Activity Pill — exact dsh ActivityPill (`gauge` icon + turns/steps + running pulse) */}
+      <Show when={showActivityPill()}>
+        <Popover.Root
+          open={openPill() === "activity"}
+          onOpenChange={(next) => setPillOpen("activity", next)}
+          placement="top"
+          gutter={8}
+        >
           <Popover.Trigger
             as="button"
             type="button"
-            class="floating-status-hud__trigger"
-            data-ui="floating-status-hud-trigger"
-            data-tone={snapshot().kv.tone}
+            class="oc-stat-pill"
+            data-ui="floating-status-hud-activity"
             data-running={String(liveRunning())}
-            aria-label={summaryAriaLabel()}
-            title={t("floating_hud.trigger_tooltip")}
+            aria-label={activityCountsText()}
           >
-            <span class="floating-status-hud__kv-segment">
-              <span class="floating-status-hud__dot" aria-hidden="true" />
-              <span class="floating-status-hud__kv-tag">{t("floating_hud.kv_short")}</span>
-              <span class="floating-status-hud__kv-value">{kvHitRateDisplay()}</span>
+            <Icon name="gauge" size="standard" />
+            <span class="oc-stat-pill__label">
+              {activityCountsText()}
+              <Show when={liveRunning()}>
+                <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                <span class="oc-stat-pill__live">
+                  {tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
+                    count: snapshot().activeAgentCount,
+                  })}
+                </span>
+              </Show>
             </span>
-
-            <Show when={!props.collapsed}>
-              <Show when={snapshot().context.usedTokens > 0}>
-                <span class="floating-status-hud__divider" aria-hidden="true" />
-                <span
-                  class="floating-status-hud__context-segment"
-                  data-tone={snapshot().context.tone}
-                >
-                  <span class="floating-status-hud__metric-tag">{t("floating_hud.ctx_short")}</span>
-                  <Show when={snapshot().context.occupancyPct !== null}>
-                    <span class="floating-status-hud__context-track" aria-hidden="true">
-                      <span
-                        class="floating-status-hud__context-fill"
-                        style={{ width: `${snapshot().context.occupancyPct ?? 0}%` }}
-                      />
-                    </span>
-                  </Show>
-                  <span class="floating-status-hud__mono">{contextOccupancyDisplay()}</span>
-                </span>
-              </Show>
-
-              <Show when={snapshot().modelCompact || liveRunning()}>
-                <span class="floating-status-hud__divider" aria-hidden="true" />
-                <span class="floating-status-hud__model-segment">
-                  <Show when={snapshot().modelCompact}>
-                    <span class="floating-status-hud__model-name">{snapshot().modelCompact}</span>
-                  </Show>
-                  <Show when={liveRunning()}>
-                    <span class="floating-status-hud__agent-pill">
-                      <span class="floating-status-hud__agent-pulse" aria-hidden="true" />
-                      <span>{snapshot().activeAgentCount}</span>
-                    </span>
-                  </Show>
-                </span>
-              </Show>
-
-              <Show when={compactTokensDisplay() || compactCostDisplay()}>
-                <span class="floating-status-hud__divider" aria-hidden="true" />
-                <span class="floating-status-hud__usage-segment floating-status-hud__mono">
-                  <Show when={compactTokensDisplay()}>
-                    <span>{compactTokensDisplay()}</span>
-                  </Show>
-                  <Show when={compactTokensDisplay() && compactCostDisplay()}>
-                    <span class="floating-status-hud__dot-sep" aria-hidden="true">·</span>
-                  </Show>
-                  <Show when={compactCostDisplay()}>
-                    <span class="floating-status-hud__cost">{compactCostDisplay()}</span>
-                  </Show>
-                </span>
-              </Show>
-            </Show>
           </Popover.Trigger>
-
-          <span class="floating-status-hud__divider floating-status-hud__divider--edge" aria-hidden="true" />
-
-          <button
-            type="button"
-            class="floating-status-hud__collapse-btn"
-            data-ui="floating-status-hud-collapse"
-            aria-label={props.collapsed ? t("floating_hud.expand") : t("floating_hud.collapse")}
-            title={props.collapsed ? t("floating_hud.expand") : t("floating_hud.collapse")}
-            onClick={handleToggleCollapsed}
-          >
-            <Icon name={props.collapsed ? "chevron-up" : "chevron-down"} size="compact" />
-          </button>
-        </div>
-
-        <Popover.Portal>
-          <Popover.Content class="floating-status-hud__popover" data-ui="floating-status-hud-popover">
-            <header class="floating-status-hud__pop-head">
-              <div class="floating-status-hud__pop-title-wrap">
-                <span class="floating-status-hud__pop-icon" aria-hidden="true">
-                  <Icon name="usage-metrics" size="standard" />
+          <Popover.Portal>
+            <Popover.Content class="oc-stat-dialog" data-ui="floating-status-hud-activity-popover">
+              <div class="oc-stat-dialog__title">
+                <span class="oc-stat-dialog__title-label">
+                  <Icon name="gauge" size="standard" />
+                  <span>{t("floating_hud.activity_title")}</span>
                 </span>
-                <div class="floating-status-hud__pop-titles">
-                  <h2 class="floating-status-hud__pop-title">{t("floating_hud.title")}</h2>
-                  <span class="floating-status-hud__pop-subtitle">
-                    {snapshot().effectiveScope === "session"
-                      ? t("floating_hud.subtitle.session")
-                      : t("floating_hud.subtitle.global")}
-                  </span>
-                </div>
+                <span class="oc-stat-dialog__title-value">{activityCountsText()}</span>
               </div>
-              <SegmentedControl
-                size="sm"
-                class="floating-status-hud__scope-switch"
-                ariaLabel={t("floating_hud.scope.aria")}
-                options={scopeOptions()}
-                value={snapshot().effectiveScope}
-                onChange={handleScopeChange}
-              />
-            </header>
-
-            <section class="floating-status-hud__hero" data-tone={snapshot().kv.tone}>
-              <div class="floating-status-hud__hero-top">
-                <div class="floating-status-hud__hero-metric">
-                  <span class="floating-status-hud__hero-value">{kvHitRateDisplay()}</span>
-                  <span class="floating-status-hud__hero-label">{t("floating_hud.kv_hit_rate")}</span>
+              <div class="oc-stat-dialog__rule" aria-hidden="true" />
+              <dl class="oc-stat-dialog__details">
+                <dt>{t("floating_hud.meta.agents")}</dt>
+                <dd>
+                  {liveRunning()
+                    ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
+                        count: snapshot().activeAgentCount,
+                      })
+                    : snapshot().totalAgentCount > 0
+                      ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
+                          count: snapshot().totalAgentCount,
+                        })
+                      : t("floating_hud.meta.idle")}
+                </dd>
+                <Show when={sessionContext()?.latestStep}>
+                  {(step) => (
+                    <>
+                      <dt>{t("floating_hud.diag.latest_step")}</dt>
+                      <dd>{`${step().cacheHitRatePct}%`}</dd>
+                    </>
+                  )}
+                </Show>
+                <Show when={sessionContext()}>
+                  {(diag) => (
+                    <>
+                      <dt>{t("floating_hud.diag.multi_turn")}</dt>
+                      <dd>{diag().cacheHealth.multiTurnSteps}</dd>
+                      <dt>{t("floating_hud.diag.stalled")}</dt>
+                      <dd>{diag().cacheHealth.stalledCacheSteps}</dd>
+                      <dt>{t("floating_hud.diag.compactions")}</dt>
+                      <dd>{diag().compactionCount}</dd>
+                    </>
+                  )}
+                </Show>
+                <Show when={snapshot().gitBranch}>
+                  <dt>{t("floating_hud.meta.branch")}</dt>
+                  <dd class="oc-stat-dialog__mono">{snapshot().gitBranch}</dd>
+                </Show>
+              </dl>
+              <Show when={topTools().length > 0}>
+                <div class="oc-stat-dialog__subrule" aria-hidden="true" />
+                <div class="oc-stat-dialog__subhead">
+                  <span>{t("floating_hud.top_tools")}</span>
+                  <span>{t("floating_hud.top_tools_hint")}</span>
                 </div>
-                <div class="floating-status-hud__hero-badges">
-                  <Badge tone={kvVerdictBadgeTone(effectiveVerdict())}>
-                    {t(kvVerdictLabelKey(effectiveVerdict()))}
-                  </Badge>
-                  <Show when={snapshot().kv.cacheReadTokens > 0}>
-                    <span class="floating-status-hud__saved-chip floating-status-hud__mono">
-                      {t("floating_hud.cached_saved", {
-                        count: formatTokenCount(snapshot().kv.cacheReadTokens, locale()),
+                <dl class="oc-stat-dialog__details">
+                  <For each={topTools()}>
+                    {(tool) => (
+                      <>
+                        <dt class="oc-stat-dialog__mono">{tool.tool}</dt>
+                        <dd>
+                          {`${tool.calls}× · ${formatCompactChars(tool.outputChars)} · ${tool.sharePct}%`}
+                        </dd>
+                      </>
+                    )}
+                  </For>
+                </dl>
+              </Show>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </Show>
+
+      {/* 2. Usage & KV Cache Pill — exact dsh UsagePill (`database` icon + total tok · Cache hit N%) */}
+      <Show when={showUsagePill()}>
+        <Popover.Root
+          open={openPill() === "usage"}
+          onOpenChange={(next) => setPillOpen("usage", next)}
+          placement="top"
+          gutter={8}
+        >
+          <Popover.Trigger
+            as="button"
+            type="button"
+            class="oc-stat-pill"
+            data-ui="floating-status-hud-trigger"
+            aria-label={
+              cacheHitPillText()
+                ? `${usageTotalCompact()} · ${cacheHitPillText()}`
+                : usageTotalCompact()
+            }
+          >
+            <Icon name="database" size="standard" />
+            <span class="oc-stat-pill__label">
+              <Show when={snapshot().effectiveScope === "global"}>
+                <span>{t("floating_hud.scope.global_prefix")}</span>
+                <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+              </Show>
+              <span>{usageTotalCompact()}</span>
+              <Show when={cacheHitPillText()}>
+                {(hitText) => (
+                  <>
+                    <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                    <span>{hitText()}</span>
+                  </>
+                )}
+              </Show>
+            </span>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content class="oc-stat-dialog" data-ui="floating-status-hud-popover">
+              <div class="oc-stat-dialog__title">
+                <span class="oc-stat-dialog__title-label">
+                  <Icon name="database" size="standard" />
+                  <span>
+                    {snapshot().effectiveScope === "session"
+                      ? t("floating_hud.usage_title")
+                      : t("floating_hud.usage_title_global")}
+                  </span>
+                </span>
+                <span class="oc-stat-dialog__title-value">{usageTotalExact()}</span>
+              </div>
+              <div class="oc-stat-dialog__rule" aria-hidden="true" />
+              <dl class="oc-stat-dialog__details">
+                <Show when={snapshot().modelFull}>
+                  <dt>{t("floating_hud.meta.model")}</dt>
+                  <dd class="oc-stat-dialog__route">{snapshot().modelFull}</dd>
+                </Show>
+                <Show when={snapshot().kv.hitRateDetailed !== null}>
+                  <dt>{t("floating_hud.kv_hit_rate")}</dt>
+                  <dd>{`${snapshot().kv.hitRateDetailed}%`}</dd>
+                </Show>
+                <dt>{t("floating_hud.bucket.uncached_input")}</dt>
+                <dd>{formatTokenCountExact(snapshot().kv.uncachedInputTokens, locale())}</dd>
+                <dt>{t("floating_hud.bucket.cache_read")}</dt>
+                <dd>{formatTokenCountExact(snapshot().kv.cacheReadTokens, locale())}</dd>
+                <Show when={snapshot().kv.cacheWriteTokens !== 0}>
+                  <dt>{t("floating_hud.bucket.cache_write")}</dt>
+                  <dd>{formatTokenCountExact(snapshot().kv.cacheWriteTokens, locale())}</dd>
+                </Show>
+                <dt>{t("floating_hud.bucket.output")}</dt>
+                <dd>
+                  {formatTokenCountExact(snapshot().kv.outputTokens, locale())}
+                  <Show when={snapshot().kv.reasoningTokens > 0}>
+                    <span class="oc-stat-dialog__reasoning">
+                      {t("floating_hud.bucket.reasoning_inline", {
+                        tokens: formatTokenCountExact(snapshot().kv.reasoningTokens, locale()),
                       })}
                     </span>
                   </Show>
-                </div>
-              </div>
-
-              <div
-                class="floating-status-hud__stack-bar"
-                role="img"
-                aria-label={t("floating_hud.stack_bar_aria")}
-              >
-                <Show
-                  when={snapshot().kv.totalAllTokens > 0}
-                  fallback={<div class="floating-status-hud__stack-empty" />}
-                >
-                  <For each={snapshot().kv.segments}>
-                    {(segment) => (
-                      <Show when={segment.tokens > 0}>
-                        <div
-                          class="floating-status-hud__stack-seg"
-                          data-bucket={segment.key}
-                          style={{ width: `${segment.barWidthPct}%` }}
-                          title={`${t(segmentLabelKey(segment.key))}: ${formatExactInteger(segment.tokens, locale())} (${formatPercent(segment.sharePct, locale())})`}
-                        />
-                      </Show>
-                    )}
-                  </For>
+                </dd>
+                <Show when={snapshot().effectiveScope === "global" && snapshot().requests !== null}>
+                  <dt>{t("floating_hud.meta.requests")}</dt>
+                  <dd>{formatExactTokens(snapshot().requests!, locale())}</dd>
                 </Show>
+                <Show when={snapshot().costUSD > 0}>
+                  <dt>{t("floating_hud.meta.cost")}</dt>
+                  <dd>{formatDetailedCostUSD(snapshot().costUSD)}</dd>
+                </Show>
+              </dl>
+              <div class="oc-stat-dialog__foot">
+                <div class="oc-stat-dialog__scopes" role="group" aria-label={t("floating_hud.scope.aria")}>
+                  <Show when={snapshot().canInspectSession}>
+                    <button
+                      type="button"
+                      class="oc-stat-dialog__scope-btn"
+                      data-active={String(snapshot().effectiveScope === "session")}
+                      onClick={() => handleScopeSwitch("session")}
+                    >
+                      {t("floating_hud.scope.session")}
+                    </button>
+                    <span class="oc-stat-dialog__scope-sep" aria-hidden="true">·</span>
+                  </Show>
+                  <button
+                    type="button"
+                    class="oc-stat-dialog__scope-btn"
+                    data-active={String(snapshot().effectiveScope === "global")}
+                    onClick={() => handleScopeSwitch("global")}
+                  >
+                    {t("floating_hud.scope.global")}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="oc-stat-dialog__link"
+                  onClick={handleOpenFullUsage}
+                >
+                  <span>{t("floating_hud.open_usage")}</span>
+                  <Icon name="arrow-up-right" size="compact" />
+                </button>
+              </div>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </Show>
+
+      {/* 3. Context Meter — exact dsh ContextMeter (`14px SVG circular ring` + reading) */}
+      <Show when={showContextMeter()}>
+        <Popover.Root
+          open={openPill() === "context"}
+          onOpenChange={(next) => setPillOpen("context", next)}
+          placement="top"
+          gutter={8}
+        >
+          <Popover.Trigger
+            as="button"
+            type="button"
+            class="oc-stat-pill oc-ctx-pill"
+            data-ui="floating-status-hud-context"
+            data-tone={snapshot().context.tone}
+            aria-label={t("floating_hud.context_aria", { value: contextReading() })}
+          >
+            <svg
+              class="oc-ctx-ring"
+              viewBox="0 0 14 14"
+              width="14"
+              height="14"
+              aria-hidden="true"
+            >
+              <circle class="oc-ctx-ring__track" cx="7" cy="7" r={RING_RADIUS} />
+              <circle
+                class="oc-ctx-ring__fill"
+                cx="7"
+                cy="7"
+                r={RING_RADIUS}
+                stroke-dasharray={ringStrokeDasharray()}
+                transform="rotate(-90 7 7)"
+              />
+            </svg>
+            <span>{contextReading()}</span>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content class="oc-ctx-dialog" data-ui="floating-status-hud-context-popover">
+              <div class="oc-ctx-dialog__header">
+                <span class="oc-ctx-dialog__headline">
+                  {snapshot().context.occupancyPct !== null
+                    ? t("floating_hud.context_used_label")
+                    : t("floating_hud.context_window")}
+                </span>
+                <Show when={snapshot().context.occupancyPct !== null}>
+                  <span class="oc-ctx-dialog__percent">{`${snapshot().context.occupancyPct}%`}</span>
+                </Show>
+                <span class="oc-ctx-dialog__figures">
+                  <Show
+                    when={snapshot().context.limitTokens}
+                    fallback={`~${formatCompactTokens(snapshot().context.usedTokens)}`}
+                  >
+                    {(limit) => `~${formatCompactTokens(snapshot().context.usedTokens)} / ${formatCompactTokens(limit())}`}
+                  </Show>
+                </span>
               </div>
 
-              <div class="floating-status-hud__buckets">
-                <For each={snapshot().kv.segments}>
+              <div class="oc-ctx-dialog__bar" aria-hidden="true">
+                <For each={snapshot().context.segments}>
                   {(segment) => (
-                    <div class="floating-status-hud__bucket-row">
-                      <span class="floating-status-hud__bucket-name">
-                        <span
-                          class="floating-status-hud__bucket-swatch"
-                          data-bucket={segment.key}
-                          aria-hidden="true"
-                        />
-                        <span>{t(segmentLabelKey(segment.key))}</span>
-                      </span>
-                      <span
-                        class="floating-status-hud__bucket-count floating-status-hud__mono"
-                        title={formatExactInteger(segment.tokens, locale())}
-                      >
-                        {formatTokenCount(segment.tokens, locale())}
-                      </span>
-                      <span class="floating-status-hud__bucket-pct floating-status-hud__mono">
-                        {snapshot().kv.totalAllTokens > 0 ? formatPercent(segment.sharePct, locale()) : "—"}
-                      </span>
-                    </div>
+                    <div
+                      class="oc-ctx-dialog__segment"
+                      data-bucket={segment.key}
+                      style={{ width: `${segment.widthPct}%` }}
+                    />
                   )}
                 </For>
               </div>
 
-              <Show when={snapshot().kv.reasoningTokens > 0}>
-                <div class="floating-status-hud__reasoning-note">
-                  <span>{t("floating_hud.bucket.reasoning")}</span>
-                  <span class="floating-status-hud__mono">
-                    {formatTokenCount(snapshot().kv.reasoningTokens, locale())}
-                  </span>
-                </div>
-              </Show>
-            </section>
-
-            <Show when={snapshot().effectiveScope === "session" && (snapshot().context.usedTokens > 0 || sessionContext())}>
-              <section class="floating-status-hud__section">
-                <div class="floating-status-hud__section-head">
-                  <span class="floating-status-hud__section-label">{t("floating_hud.context_window")}</span>
-                  <span class="floating-status-hud__mono floating-status-hud__section-val">
-                    <Show
-                      when={snapshot().context.limitTokens}
-                      fallback={formatTokenCount(snapshot().context.usedTokens, locale())}
-                    >
-                      {(limit) => (
-                        <>
-                          {formatTokenCount(snapshot().context.usedTokens, locale())} /{" "}
-                          {formatTokenCount(limit(), locale())}
-                          <Show when={snapshot().context.occupancyPct !== null}>
-                            {" "}({formatPercent(snapshot().context.occupancyPct!, locale())})
-                          </Show>
-                        </>
-                      )}
-                    </Show>
-                  </span>
-                </div>
-
-                <Show when={snapshot().context.occupancyPct !== null}>
-                  <div class="floating-status-hud__ctx-bar" data-tone={snapshot().context.tone}>
-                    <div
-                      class="floating-status-hud__ctx-fill"
-                      style={{ width: `${snapshot().context.occupancyPct ?? 0}%` }}
-                    />
-                  </div>
-                </Show>
-
-                <Show when={sessionContext()}>
-                  {(diag) => (
-                    <div class="floating-status-hud__diag-chips">
-                      <Show when={latestStepInfo()}>
-                        {(step) => (
-                          <span class="floating-status-hud__diag-chip">
-                            <span class="floating-status-hud__diag-key">{t("floating_hud.diag.latest_step")}</span>
-                            <strong class="floating-status-hud__mono">
-                              {formatPercent(step().cacheHitRatePct, locale())}
-                            </strong>
-                          </span>
-                        )}
-                      </Show>
-                      <span class="floating-status-hud__diag-chip">
-                        <span class="floating-status-hud__diag-key">{t("floating_hud.diag.multi_turn")}</span>
-                        <strong class="floating-status-hud__mono">{diag().cacheHealth.multiTurnSteps}</strong>
-                      </span>
-                      <span
-                        class="floating-status-hud__diag-chip"
-                        data-alert={String(diag().cacheHealth.stalledCacheSteps > 0)}
-                      >
-                        <span class="floating-status-hud__diag-key">{t("floating_hud.diag.stalled")}</span>
-                        <strong class="floating-status-hud__mono">{diag().cacheHealth.stalledCacheSteps}</strong>
-                      </span>
-                      <span class="floating-status-hud__diag-chip">
-                        <span class="floating-status-hud__diag-key">{t("floating_hud.diag.compactions")}</span>
-                        <strong class="floating-status-hud__mono">{diag().compactionCount}</strong>
-                      </span>
+              <dl class="oc-ctx-dialog__rows">
+                <For each={snapshot().context.segments}>
+                  {(segment) => (
+                    <div class="oc-ctx-dialog__row">
+                      <dt>
+                        <span class="oc-ctx-dialog__swatch" data-bucket={segment.key} aria-hidden="true" />
+                        <span>{t(contextSegmentLabelKey(segment.key))}</span>
+                      </dt>
+                      <dd>{`~${formatCompactTokens(segment.tokens)}`}</dd>
+                    </div>
+                  )}
+                </For>
+                <Show when={sessionContext()?.compactionCount}>
+                  {(count) => (
+                    <div class="oc-ctx-dialog__row">
+                      <dt>{t("floating_hud.diag.compactions")}</dt>
+                      <dd>{count()}</dd>
                     </div>
                   )}
                 </Show>
-              </section>
-            </Show>
-
-            <section class="floating-status-hud__meta-grid">
-              <div class="floating-status-hud__meta-tile">
-                <span class="floating-status-hud__meta-label">
-                  <Icon name="model-metadata" size="compact" />
-                  <span>{t("floating_hud.meta.model")}</span>
-                </span>
-                <span
-                  class="floating-status-hud__meta-value floating-status-hud__mono"
-                  title={snapshot().modelFull || undefined}
-                >
-                  {snapshot().modelFull || "—"}
-                </span>
-              </div>
-
-              <div class="floating-status-hud__meta-tile">
-                <span class="floating-status-hud__meta-label">
-                  <Icon name="status-active" size="compact" />
-                  <span>
-                    {snapshot().effectiveScope === "session"
-                      ? t("floating_hud.meta.agents")
-                      : t("floating_hud.meta.requests")}
-                  </span>
-                </span>
-                <span class="floating-status-hud__meta-value floating-status-hud__mono">
-                  <Show
-                    when={snapshot().effectiveScope === "session"}
-                    fallback={
-                      snapshot().requests !== null
-                        ? formatExactInteger(snapshot().requests!, locale())
-                        : "—"
-                    }
-                  >
-                    {liveRunning()
-                      ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
-                          count: snapshot().activeAgentCount,
-                        })
-                      : snapshot().totalAgentCount > 0
-                        ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
-                            count: snapshot().totalAgentCount,
-                          })
-                        : t("floating_hud.meta.idle")}
-                  </Show>
-                </span>
-              </div>
-
-              <div class="floating-status-hud__meta-tile">
-                <span class="floating-status-hud__meta-label">
-                  <Icon name="git-branch" size="compact" />
-                  <span>{t("floating_hud.meta.branch")}</span>
-                </span>
-                <span
-                  class="floating-status-hud__meta-value floating-status-hud__mono"
-                  title={snapshot().gitBranch || undefined}
-                >
-                  {snapshot().gitBranch || "—"}
-                </span>
-              </div>
-
-              <div class="floating-status-hud__meta-tile">
-                <span class="floating-status-hud__meta-label">
-                  <Icon
-                    name={
-                      snapshot().permissionMode === "full_access"
-                        ? "permission-full-access"
-                        : "interaction-permission"
-                    }
-                    size="compact"
-                  />
-                  <span>{t("floating_hud.meta.permission_cost")}</span>
-                </span>
-                <span class="floating-status-hud__meta-value" title={detailedCostDisplay()}>
-                  <span>{activePermissionLabel()}</span>
-                  <Show when={snapshot().costUSD > 0}>
-                    <span class="floating-status-hud__dot-sep" aria-hidden="true">·</span>
-                    <span class="floating-status-hud__mono">{compactCostDisplay()}</span>
-                  </Show>
-                </span>
-              </div>
-            </section>
-
-            <Show when={topTools().length > 0}>
-              <section class="floating-status-hud__section floating-status-hud__tools">
-                <div class="floating-status-hud__section-head">
-                  <span class="floating-status-hud__section-label">{t("floating_hud.top_tools")}</span>
-                  <span class="floating-status-hud__section-hint">{t("floating_hud.top_tools_hint")}</span>
-                </div>
-                <div class="floating-status-hud__tool-list">
-                  <For each={topTools()}>
-                    {(tool) => (
-                      <div class="floating-status-hud__tool-row">
-                        <span class="floating-status-hud__tool-name floating-status-hud__mono">{tool.tool}</span>
-                        <span class="floating-status-hud__tool-meta floating-status-hud__mono">
-                          {tool.calls}× · {formatCharacterCount(tool.outputChars, locale())} ·{" "}
-                          {formatPercent(tool.sharePct, locale())}
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </section>
-            </Show>
-
-            <Show when={globalError() && snapshot().effectiveScope === "global"}>
-              <p class="floating-status-hud__error">{t("floating_hud.global_unavailable")}</p>
-            </Show>
-
-            <footer class="floating-status-hud__pop-foot">
-              <div class="floating-status-hud__pop-foot-left">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  class="floating-status-hud__foot-btn"
-                  disabled={globalLoading() || sessionContextLoading() || !appStore.connected}
-                  aria-label={t("floating_hud.refresh")}
-                  title={t("floating_hud.refresh")}
-                  onClick={handleManualRefresh}
-                >
-                  <Icon
-                    name="refresh"
-                    size="compact"
-                    class={globalLoading() || sessionContextLoading() ? "floating-status-hud__spin" : undefined}
-                  />
-                  <span>
-                    {snapshot().effectiveScope === "session"
-                      ? t("floating_hud.live_stream")
-                      : t("floating_hud.refresh")}
-                  </span>
-                </Button>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                class="floating-status-hud__foot-btn floating-status-hud__foot-link"
-                onClick={handleOpenFullUsage}
-              >
-                <span>{t("floating_hud.open_usage")}</span>
-                <Icon name="arrow-up-right" size="compact" />
-              </Button>
-            </footer>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+              </dl>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </Show>
     </div>
+  )
+
+  return (
+    <Show when={props.variant === "composer" || hasAnyPill()}>
+      <Show when={props.variant === "floating"} fallback={dockContent()}>
+        <div class="oc-global-dock-layer">{dockContent()}</div>
+      </Show>
+    </Show>
   )
 }

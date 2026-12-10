@@ -8,12 +8,14 @@ import {
   computeContextWindowMetrics,
   computeKvCacheMetrics,
   deriveFloatingTelemetrySnapshot,
+  formatCacheHitPercent,
   formatCompactModelName,
+  formatCompactTokens,
   resolveModelContextLimit,
 } from "../src/utils/floating-status-telemetry"
 
-describe("UsageAggregate bucket and latest context projection", () => {
-  test("aggregates disjoint token buckets, cost, and latest context across cards", () => {
+describe("UsageAggregate bucket, turn/step, and latest context projection", () => {
+  test("aggregates disjoint token buckets, turn/step counts, cost, and latest context across cards", () => {
     const agg = aggregateUsageAcrossSessions([
       {
         time: 1000,
@@ -27,6 +29,7 @@ describe("UsageAggregate bucket and latest context projection", () => {
           cacheWriteTokens: 0,
           totalTokens: 25_600,
           costUSD: 0.04,
+          models: [{ providerID: "openai", modelID: "gpt-6.2-sol", display: "openai/gpt-6.2-sol", messageCount: 3 }],
         },
       },
       {
@@ -40,7 +43,7 @@ describe("UsageAggregate bucket and latest context projection", () => {
           cacheWriteTokens: 0,
           totalTokens: 48_900,
           costUSD: 0.06,
-          models: [{ providerID: "openai", modelID: "gpt-6.2-sol", display: "openai/gpt-6.2-sol" }],
+          models: [{ providerID: "openai", modelID: "gpt-6.2-sol", display: "openai/gpt-6.2-sol", messageCount: 4 }],
         },
       },
     ])
@@ -55,9 +58,11 @@ describe("UsageAggregate bucket and latest context projection", () => {
     expect(agg.latestContextTokens).toBe(48_000)
     expect(agg.latestContextTime).toBe(2000)
     expect(agg.latestModel).toBe("openai/gpt-6.2-sol")
+    expect(agg.turnCount).toBe(2)
+    expect(agg.stepCount).toBe(7)
   })
 
-  test("combines partial subtree aggregates while preserving the newest context timestamp", () => {
+  test("combines partial subtree aggregates while preserving turns, steps, and newest context", () => {
     const older = aggregateUsageAcrossSessions([
       {
         time: 100,
@@ -80,67 +85,32 @@ describe("UsageAggregate bucket and latest context projection", () => {
     expect(combined.cacheWriteTokens).toBe(1_000)
     expect(combined.inputTokens).toBe(3_000)
     expect(combined.outputTokens).toBe(1_500)
+    expect(combined.turnCount).toBe(2)
+    expect(combined.stepCount).toBe(2)
     expect(combined.latestContextTokens).toBe(92_000)
     expect(combined.latestModel).toBe("openai/gpt-6.2-sol")
   })
 })
 
-describe("Floating status telemetry kernel", () => {
-  test("computes exact KV cache hit rate, healthy verdict, and normalized stacked segments", () => {
-    const metrics = computeKvCacheMetrics({
-      inputTokens: 1_800,
-      outputTokens: 600,
-      reasoningTokens: 200,
-      cacheReadTokens: 98_200,
-      cacheWriteTokens: 0,
-    })
-
-    expect(metrics.totalPromptTokens).toBe(100_000)
-    expect(metrics.hitRatePct).toBe(98.2)
-    expect(metrics.tone).toBe("good")
-    expect(metrics.verdict).toBe("healthy")
-    expect(metrics.segments.find((s) => s.key === "cacheRead")?.sharePct).toBe(97.6)
-    expect(metrics.segments.find((s) => s.key === "output")?.barWidthPct).toBeGreaterThanOrEqual(1.9)
-    const widthSum = metrics.segments.reduce((sum, segment) => sum + segment.barWidthPct, 0)
-    expect(widthSum).toBeLessThanOrEqual(100.2)
+describe("dsh-aligned honest cache hit and token formatters", () => {
+  test("never rounds a partial hit up to 100% and hides zero billed input", () => {
+    expect(formatCacheHitPercent(0, 0, 0)).toBeNull()
+    expect(formatCacheHitPercent(100_000, 100_000, 0)).toBe("100")
+    expect(formatCacheHitPercent(85_200, 100_000, 0)).toBe("85")
+    expect(formatCacheHitPercent(85_200, 100_000, 1)).toBe("85.2")
+    expect(formatCacheHitPercent(99_600, 100_000, 0)).toBe("99.6")
+    expect(formatCacheHitPercent(99_960, 100_000, 1)).toBe("99.96")
+    expect(formatCacheHitPercent(999_960, 1_000_000, 0)).toBe("99.996")
   })
 
-  test("classifies degraded, cold, and empty warming KV cache states deterministically", () => {
-    const degraded = computeKvCacheMetrics({
-      inputTokens: 4_000,
-      outputTokens: 200,
-      reasoningTokens: 0,
-      cacheReadTokens: 5_000,
-      cacheWriteTokens: 1_000,
-    })
-    expect(degraded.hitRatePct).toBe(50)
-    expect(degraded.tone).toBe("warn")
-    expect(degraded.verdict).toBe("degraded")
-
-    const cold = computeKvCacheMetrics({
-      inputTokens: 8_000,
-      outputTokens: 300,
-      reasoningTokens: 0,
-      cacheReadTokens: 1_000,
-      cacheWriteTokens: 1_000,
-    })
-    expect(cold.hitRatePct).toBe(10)
-    expect(cold.tone).toBe("bad")
-    expect(cold.verdict).toBe("cold")
-
-    const empty = computeKvCacheMetrics({
-      inputTokens: 0,
-      outputTokens: 0,
-      reasoningTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-    })
-    expect(empty.hitRatePct).toBeNull()
-    expect(empty.tone).toBe("neutral")
-    expect(empty.verdict).toBe("warming")
+  test("formats compact K/M token readings cleanly", () => {
+    expect(formatCompactTokens(517)).toBe("517")
+    expect(formatCompactTokens(12_240)).toBe("12.2K")
+    expect(formatCompactTokens(577_342)).toBe("577K")
+    expect(formatCompactTokens(72_138_400)).toBe("72.1M")
   })
 
-  test("computes context window pressure tiers and resolves provider catalog context limits", () => {
+  test("computes context ring occupancy, pressure tiers, and proportional bar segments", () => {
     const catalog = {
       all: [
         {
@@ -156,17 +126,23 @@ describe("Floating status telemetry kernel", () => {
     expect(resolveModelContextLimit(catalog, "gpt-6.2-sol")).toBe(500_000)
     expect(formatCompactModelName("openai/gpt-6.2-sol")).toBe("gpt-6.2-sol")
 
-    expect(computeContextWindowMetrics({ usedTokens: 105_000, limitTokens: 500_000 })).toEqual({
+    const normal = computeContextWindowMetrics({
       usedTokens: 105_000,
       limitTokens: 500_000,
-      occupancyPct: 21,
-      tone: "accent",
+      cacheReadTokens: 84_000,
+      uncachedInputTokens: 21_000,
+      cacheWriteTokens: 0,
     })
-    expect(computeContextWindowMetrics({ usedTokens: 375_000, limitTokens: 500_000 }).tone).toBe("warn")
+    expect(normal.occupancyPct).toBe(21)
+    expect(normal.tone).toBe("normal")
+    expect(normal.segments.map((s) => s.key)).toEqual(["cacheRead", "uncachedInput"])
+    expect(normal.segments[0]!.widthPct + normal.segments[1]!.widthPct).toBeCloseTo(21, 1)
+
+    expect(computeContextWindowMetrics({ usedTokens: 380_000, limitTokens: 500_000 }).tone).toBe("warn")
     expect(computeContextWindowMetrics({ usedTokens: 460_000, limitTokens: 500_000 }).tone).toBe("bad")
   })
 
-  test("switches gracefully between live session scope and global daily scope in auto mode", () => {
+  test("derives session and global telemetry snapshots cleanly", () => {
     const globalToday = {
       tokens: {
         input: 10_000,
@@ -180,7 +156,6 @@ describe("Floating status telemetry kernel", () => {
       calls: 19,
     }
 
-    // On Home (no selected conversation), auto mode surfaces global daily totals.
     const homeSnap = deriveFloatingTelemetrySnapshot({
       preferredScope: "auto",
       hasSelectedConversation: false,
@@ -194,12 +169,9 @@ describe("Floating status telemetry kernel", () => {
       permissionMode: "full_access",
     })
     expect(homeSnap.effectiveScope).toBe("global")
-    expect(homeSnap.canInspectSession).toBe(false)
-    expect(homeSnap.kv.hitRatePct).toBe(95)
+    expect(homeSnap.kv.hitRateCompact).toBe("95")
     expect(homeSnap.requests).toBe(19)
-    expect(homeSnap.modelCompact).toBe("gpt-6.2-sol")
 
-    // Inside an active conversation with usage, auto mode prioritizes live session telemetry.
     const sessionSnap = deriveFloatingTelemetrySnapshot({
       preferredScope: "auto",
       hasSelectedConversation: true,
@@ -229,8 +201,20 @@ describe("Floating status telemetry kernel", () => {
       permissionMode: "full_access",
     })
     expect(sessionSnap.effectiveScope).toBe("session")
-    expect(sessionSnap.kv.hitRatePct).toBe(98.9)
+    expect(sessionSnap.kv.hitRateCompact).toBe("99")
+    expect(sessionSnap.kv.hitRateDetailed).toBe("98.9")
     expect(sessionSnap.context.occupancyPct).toBe(25)
-    expect(sessionSnap.activeAgentCount).toBe(2)
+    expect(sessionSnap.turnCount).toBe(1)
+    expect(sessionSnap.stepCount).toBe(1)
+
+    const kvZero = computeKvCacheMetrics({
+      inputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    })
+    expect(kvZero.hitRateCompact).toBeNull()
+    expect(kvZero.hitRateDetailed).toBeNull()
   })
 })

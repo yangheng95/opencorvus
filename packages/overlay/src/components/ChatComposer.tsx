@@ -74,6 +74,7 @@ import { currentUIScale } from "../utils/layout-tokens"
 import { ComposerModelSelector } from "./ComposerModelSelector"
 import { ComposerPermissionControl } from "./ComposerPermissionControl"
 import { ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
+import { FloatingStatusHud } from "./FloatingStatusHud"
 import { appStore } from "../store/app"
 import { currentProjectConfigRequestOptions, patchConfig } from "../services/config"
 import {
@@ -1973,6 +1974,7 @@ export function ChatComposer(props: ChatComposerProps) {
           </div>
         </div>
       </form>
+      <FloatingStatusHud variant="composer" />
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { CommandPalette } from "./CommandPalette"
 import { ConnectionBadge } from "./ConnectionBadge"
 import { ConfigDialogHost } from "./ConfigDialogHost"
 import { ConnectionBanner } from "./ConnectionBanner"
-import { FloatingStatusHud, readInitialFloatingHudCollapsed } from "./FloatingStatusHud"
+import { FloatingStatusHud } from "./FloatingStatusHud"
 import { ProjectMemoryBanner } from "./ProjectMemoryBanner"
 import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
 import { ConversationAgentRail } from "./ConversationAgentRail"
@@ -535,7 +535,6 @@ export function App(props: AppProps) {
   let mailboxHoverCloseTimer: number | undefined
   const [mailboxHoverPreview, setMailboxHoverPreview] = createSignal(false)
   const [mailboxPinned, setMailboxPinned] = createSignal(false)
-  const [floatingHudCollapsed, setFloatingHudCollapsed] = createSignal(readInitialFloatingHudCollapsed())
   const mailboxVisible = () => mailboxPinned() || mailboxHoverPreview()
 
   function cancelMailboxHoverOpen(): void {
@@ -606,11 +605,7 @@ export function App(props: AppProps) {
 
       <main class="panel">
         <div class="panel-body" id="panelBody">
-          <div
-            class="workspace-page-stack"
-            id="workspacePageStack"
-            data-floating-hud={floatingHudCollapsed() ? "collapsed" : "expanded"}
-          >
+          <div class="workspace-page-stack" id="workspacePageStack">
             <div
               class="workspace-primary-page"
               data-active={String(!dialogStore.config.open)}
@@ -1003,10 +998,9 @@ export function App(props: AppProps) {
               onOpenAutomationSession={props.onOpenAutomationSession}
               onOpenArchivedItem={props.onOpenArchivedItem}
             />
-            <FloatingStatusHud
-              collapsed={floatingHudCollapsed()}
-              onCollapsedChange={setFloatingHudCollapsed}
-            />
+            <Show when={props.primarySurface() !== "conversation" || dialogStore.config.open}>
+              <FloatingStatusHud variant="floating" />
+            </Show>
           </div>
         </div>
       </main>

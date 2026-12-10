@@ -91,6 +91,7 @@ export interface UsageCardLike {
       providerID: string
       modelID: string
       display: string
+      messageCount?: number
     }>
   }
 }
@@ -107,6 +108,8 @@ export interface UsageAggregate {
   latestContextTokens: number
   latestContextTime: number
   latestModel: string
+  turnCount: number
+  stepCount: number
 }
 
 export function emptyUsageAggregate(): UsageAggregate {
@@ -122,6 +125,8 @@ export function emptyUsageAggregate(): UsageAggregate {
     latestContextTokens: 0,
     latestContextTime: 0,
     latestModel: "",
+    turnCount: 0,
+    stepCount: 0,
   }
 }
 
@@ -156,6 +161,8 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
   let latestContextTokens = 0
   let latestContextTime = 0
   let latestModel = ""
+  let turnCount = 0
+  let stepCount = 0
 
   for (const aggregate of aggregates) {
     tokens += aggregate.tokens
@@ -166,6 +173,8 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
     reasoningTokens += aggregate.reasoningTokens
     cacheReadTokens += aggregate.cacheReadTokens
     cacheWriteTokens += aggregate.cacheWriteTokens
+    turnCount += aggregate.turnCount
+    stepCount += aggregate.stepCount
     if (
       aggregate.latestContextTokens > 0 &&
       (latestContextTokens === 0 || aggregate.latestContextTime >= latestContextTime)
@@ -190,6 +199,8 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
     latestContextTokens,
     latestContextTime,
     latestModel,
+    turnCount,
+    stepCount,
   }
 }
 
@@ -212,6 +223,8 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
   let latestContextTokens = 0
   let latestContextTime = 0
   let latestModel = ""
+  let turnCount = 0
+  let stepCount = 0
 
   for (const card of cards) {
     const cardTime = finiteNonNegative(card?.time)
@@ -244,6 +257,11 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
         reasoningTokens += cardReasoning
         cacheReadTokens += cardCacheRead
         cacheWriteTokens += cardCacheWrite
+        turnCount += 1
+        const modelSteps = Array.isArray(usage.models)
+          ? usage.models.reduce((sum, entry) => sum + finiteNonNegative(entry?.messageCount), 0)
+          : 0
+        stepCount += modelSteps > 0 ? modelSteps : 1
         continue
       }
     }
@@ -264,6 +282,8 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
     latestContextTokens,
     latestContextTime,
     latestModel,
+    turnCount,
+    stepCount,
   }
 }
 

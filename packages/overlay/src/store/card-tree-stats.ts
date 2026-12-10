@@ -566,7 +566,9 @@ function equalUsageAggregate(a: UsageAggregate | undefined, b: UsageAggregate): 
     a.cacheWriteTokens === b.cacheWriteTokens &&
     a.latestContextTokens === b.latestContextTokens &&
     a.latestContextTime === b.latestContextTime &&
-    a.latestModel === b.latestModel
+    a.latestModel === b.latestModel &&
+    a.turnCount === b.turnCount &&
+    a.stepCount === b.stepCount
   )
 }
 
@@ -581,7 +583,9 @@ function isZeroUsageAggregate(aggregate: UsageAggregate): boolean {
     aggregate.cacheReadTokens === 0 &&
     aggregate.cacheWriteTokens === 0 &&
     aggregate.latestContextTokens === 0 &&
-    !aggregate.latestModel
+    !aggregate.latestModel &&
+    aggregate.turnCount === 0 &&
+    aggregate.stepCount === 0
   )
 }
 

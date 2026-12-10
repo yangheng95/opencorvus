@@ -1,15 +1,13 @@
-// ── Floating Status HUD Telemetry Kernel ──
+// ── Composer & Global Telemetry Kernel (aligned with DeepSeek Harness `dsh`) ──
 //
-// Pure calculations for the global floating Key-Value (KV) prefix cache and
-// runtime status bar. Independent of SolidJS and the Document Object Model
-// (DOM) so every formula can be verified with deterministic unit tests.
+// Pure calculations for the Key-Value (KV) prefix cache hit rate, session
+// activity counts, and context-window occupancy meter. Independent of SolidJS
+// and the Document Object Model (DOM) for deterministic unit testing.
 
 import type { UsageAggregate } from "./format-usage"
 
 export type TelemetryScope = "session" | "global"
-export type KvCacheTone = "good" | "warn" | "bad" | "neutral"
-export type KvCacheHealthVerdict = "healthy" | "degraded" | "cold" | "warming"
-export type ContextPressureTone = "accent" | "warn" | "bad" | "neutral"
+export type ContextPressureTone = "normal" | "warn" | "bad"
 
 export interface TokenBucketSnapshot {
   inputTokens: number
@@ -19,33 +17,33 @@ export interface TokenBucketSnapshot {
   cacheWriteTokens: number
 }
 
-export interface KvCacheSegment {
-  key: "cacheRead" | "cacheWrite" | "uncachedInput" | "output"
+export interface ContextBreakdownSegment {
+  key: "cacheRead" | "uncachedInput" | "cacheWrite"
   tokens: number
-  sharePct: number
-  barWidthPct: number
+  widthPct: number
 }
 
 export interface KvCacheMetrics {
-  totalPromptTokens: number
+  billedInputTokens: number
   totalAllTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
   uncachedInputTokens: number
   outputTokens: number
   reasoningTokens: number
-  /** Percentage of prompt tokens served from KV prefix cache, or null when no prompt tokens exist yet. */
-  hitRatePct: number | null
-  tone: KvCacheTone
-  verdict: KvCacheHealthVerdict
-  segments: KvCacheSegment[]
+  /** Compact honest percentage string (integer unless rounding hits 100 on partial hit), or null when no billed input exists. */
+  hitRateCompact: string | null
+  /** Detailed honest percentage string (up to 1 decimal place, extending precision on near-100 partial hits), or null. */
+  hitRateDetailed: string | null
 }
 
 export interface ContextWindowMetrics {
   usedTokens: number
   limitTokens: number | null
+  /** Whole-number occupancy percentage (0–100) when model context limit is known, or null. */
   occupancyPct: number | null
   tone: ContextPressureTone
+  segments: ContextBreakdownSegment[]
 }
 
 export interface GlobalTodayTotalsLike {
@@ -89,6 +87,8 @@ export interface FloatingTelemetrySnapshot {
   totalTokens: number
   costUSD: number
   estimated: boolean
+  turnCount: number
+  stepCount: number
   requests: number | null
   modelFull: string
   modelCompact: string
@@ -98,28 +98,103 @@ export interface FloatingTelemetrySnapshot {
   permissionMode: "ask" | "full_access" | null
 }
 
-export const KV_HEALTHY_THRESHOLD_PCT = 80
-export const KV_DEGRADED_THRESHOLD_PCT = 40
-export const CONTEXT_WARN_THRESHOLD_PCT = 70
-export const CONTEXT_CRITICAL_THRESHOLD_PCT = 88
+export const CONTEXT_WARN_THRESHOLD_PCT = 75
+export const CONTEXT_CRITICAL_THRESHOLD_PCT = 90
 
 function finiteNonNegative(value: unknown): number {
   const numeric = Number(value)
   return Number.isFinite(numeric) && numeric > 0 ? numeric : 0
 }
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10
+function roundedPercentUnits(cacheReadTokens: number, denominator: number, decimalPlaces: 0 | 1): number {
+  const unitsPerPercent = decimalPlaces === 0 ? 1 : 10
+  const scale = unitsPerPercent * 100
+  const doubledScale = scale * 2
+  const denominatorQuotient = Math.floor(denominator / doubledScale)
+  const denominatorRemainder = denominator % doubledScale
+  let lower = 0
+  let upper = scale
+  while (lower < upper) {
+    const candidate = Math.floor((lower + upper + 1) / 2)
+    const factor = candidate * 2 - 1
+    const threshold =
+      factor * denominatorQuotient + Math.ceil((factor * denominatorRemainder) / doubledScale)
+    if (cacheReadTokens >= threshold) lower = candidate
+    else upper = candidate - 1
+  }
+  return lower
 }
 
-/** Format a provider/model reference into a compact model identifier for the resting pill. */
+function displayPercentUnits(units: number, decimalPlaces: 0 | 1): string {
+  if (decimalPlaces === 0) return String(units)
+  const whole = Math.floor(units / 10)
+  const tenths = units % 10
+  return tenths === 0 ? String(whole) : `${whole}.${tenths}`
+}
+
+/**
+ * Honest cache-hit percentage matching DeepSeek Harness (`dsh` `token-format.ts`).
+ * Never rounds a partial hit up to "100": when standard rounding would reach 100
+ * with non-zero missed tokens, extends precision to the minimum honest digits
+ * (e.g., "99.5", "99.95"). Returns null when no prompt tokens were billed.
+ */
+export function formatCacheHitPercent(
+  cacheReadTokens: number,
+  promptTokens: number,
+  decimalPlaces: 0 | 1 = 0,
+): string | null {
+  const prompt = Math.round(finiteNonNegative(promptTokens))
+  if (prompt === 0) return null
+  const cached = Math.min(prompt, Math.round(finiteNonNegative(cacheReadTokens)))
+  const missedInputTokens = prompt - cached
+  if (missedInputTokens === 0) return "100"
+
+  const roundedUnits = roundedPercentUnits(cached, prompt, decimalPlaces)
+  const fullHitUnits = decimalPlaces === 0 ? 100 : 1_000
+  if (roundedUnits < fullHitUnits) return displayPercentUnits(roundedUnits, decimalPlaces)
+
+  let distinguishingPlaces = 1
+  let scaledDoubleGap = missedInputTokens * 200
+  const denominatorTens = Math.floor(prompt / 10)
+  while (scaledDoubleGap <= denominatorTens && distinguishingPlaces < 6) {
+    scaledDoubleGap *= 10
+    distinguishingPlaces += 1
+  }
+  const denominatorOnes = prompt % 10
+  let roundedLoss = 5
+  for (let loss = 1; loss < 5; loss += 1) {
+    const factor = loss * 2 + 1
+    const threshold = factor * denominatorTens + Math.floor((factor * denominatorOnes) / 10)
+    if (scaledDoubleGap <= threshold) {
+      roundedLoss = loss
+      break
+    }
+  }
+  return `99.${"9".repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`
+}
+
+/** Compact K/M token reading matching `dsh`: 517 / 12.2K / 577K / 1.2M. */
+export function formatCompactTokens(value: number): string {
+  const n = Math.round(finiteNonNegative(value))
+  if (n < 1_000) return String(n)
+  const scaled = (candidate: number): string =>
+    candidate >= 100 ? String(Math.round(candidate)) : String(Math.round(candidate * 10) / 10)
+  if (n < 1_000_000) return `${scaled(n / 1_000)}K`
+  if (n < 1_000_000_000) return `${scaled(n / 1_000_000)}M`
+  return `${scaled(n / 1_000_000_000)}B`
+}
+
+/** Exact integer token count with locale-appropriate digit grouping. */
+export function formatExactTokens(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(finiteNonNegative(value)))
+}
+
+/** Strip leading provider prefix for compact resting display (`openai/gpt-6.2-sol` -> `gpt-6.2-sol`). */
 export function formatCompactModelName(modelRef: string): string {
   const trimmed = String(modelRef || "").trim()
   if (!trimmed) return ""
   const slash = trimmed.indexOf("/")
-  if (slash > 0 && slash < trimmed.length - 1) {
-    return trimmed.slice(slash + 1)
-  }
+  if (slash > 0 && slash < trimmed.length - 1) return trimmed.slice(slash + 1)
   return trimmed
 }
 
@@ -166,11 +241,6 @@ export function resolveModelContextLimit(
   return null
 }
 
-/**
- * Compute Key-Value (KV) prefix cache metrics matching backend `SessionContextDiagnostics`:
- *   totalPromptTokens = inputTokens + cacheReadTokens + cacheWriteTokens
- *   hitRatePct        = (cacheReadTokens / totalPromptTokens) * 100
- */
 export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetrics {
   const uncachedInputTokens = finiteNonNegative(buckets.inputTokens)
   const outputTokens = finiteNonNegative(buckets.outputTokens)
@@ -178,71 +248,28 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
   const cacheReadTokens = finiteNonNegative(buckets.cacheReadTokens)
   const cacheWriteTokens = finiteNonNegative(buckets.cacheWriteTokens)
 
-  const totalPromptTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
-  const totalAllTokens = totalPromptTokens + outputTokens
-
-  const hitRatePct = totalPromptTokens > 0 ? round1((cacheReadTokens / totalPromptTokens) * 100) : null
-
-  let tone: KvCacheTone = "neutral"
-  let verdict: KvCacheHealthVerdict = "warming"
-  if (hitRatePct !== null) {
-    if (hitRatePct >= KV_HEALTHY_THRESHOLD_PCT) {
-      tone = "good"
-      verdict = "healthy"
-    } else if (hitRatePct >= KV_DEGRADED_THRESHOLD_PCT) {
-      tone = "warn"
-      verdict = "degraded"
-    } else {
-      tone = "bad"
-      verdict = "cold"
-    }
-  }
-
-  const rawSegments: Array<{ key: KvCacheSegment["key"]; tokens: number }> = [
-    { key: "cacheRead", tokens: cacheReadTokens },
-    { key: "cacheWrite", tokens: cacheWriteTokens },
-    { key: "uncachedInput", tokens: uncachedInputTokens },
-    { key: "output", tokens: outputTokens },
-  ]
-
-  const shares = rawSegments.map((item) =>
-    totalAllTokens > 0 ? (item.tokens / totalAllTokens) * 100 : 0,
-  )
-
-  // Apply a modest visual floor (2%) to non-zero tiny slices while keeping total width <= 100%.
-  const MIN_VISIBLE_WIDTH = 2
-  const barWidths = shares.map((share, idx) =>
-    rawSegments[idx]!.tokens > 0 && share < MIN_VISIBLE_WIDTH ? MIN_VISIBLE_WIDTH : share,
-  )
-  const barSum = barWidths.reduce((sum, width) => sum + width, 0)
-  const normalizedWidths =
-    barSum > 100 ? barWidths.map((width) => round1((width / barSum) * 100)) : barWidths.map(round1)
-
-  const segments: KvCacheSegment[] = rawSegments.map((item, idx) => ({
-    key: item.key,
-    tokens: item.tokens,
-    sharePct: round1(shares[idx]!),
-    barWidthPct: item.tokens > 0 ? normalizedWidths[idx]! : 0,
-  }))
+  const billedInputTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
+  const totalAllTokens = billedInputTokens + outputTokens
 
   return {
-    totalPromptTokens,
+    billedInputTokens,
     totalAllTokens,
     cacheReadTokens,
     cacheWriteTokens,
     uncachedInputTokens,
     outputTokens,
     reasoningTokens,
-    hitRatePct,
-    tone,
-    verdict,
-    segments,
+    hitRateCompact: formatCacheHitPercent(cacheReadTokens, billedInputTokens, 0),
+    hitRateDetailed: formatCacheHitPercent(cacheReadTokens, billedInputTokens, 1),
   }
 }
 
 export function computeContextWindowMetrics(input: {
   usedTokens: number
   limitTokens: number | null
+  cacheReadTokens?: number
+  uncachedInputTokens?: number
+  cacheWriteTokens?: number
 }): ContextWindowMetrics {
   const usedTokens = finiteNonNegative(input.usedTokens)
   const limitTokens =
@@ -250,32 +277,50 @@ export function computeContextWindowMetrics(input: {
       ? input.limitTokens
       : null
 
-  if (usedTokens <= 0) {
-    return { usedTokens: 0, limitTokens, occupancyPct: null, tone: "neutral" }
-  }
-  if (!limitTokens) {
-    return { usedTokens, limitTokens: null, occupancyPct: null, tone: "accent" }
-  }
+  const occupancyPct =
+    usedTokens > 0 && limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null
 
-  const rawPct = (usedTokens / limitTokens) * 100
-  const occupancyPct = Math.min(100, round1(rawPct))
   const tone: ContextPressureTone =
-    occupancyPct >= CONTEXT_CRITICAL_THRESHOLD_PCT
+    occupancyPct !== null && occupancyPct >= CONTEXT_CRITICAL_THRESHOLD_PCT
       ? "bad"
-      : occupancyPct >= CONTEXT_WARN_THRESHOLD_PCT
+      : occupancyPct !== null && occupancyPct >= CONTEXT_WARN_THRESHOLD_PCT
         ? "warn"
-        : "accent"
+        : "normal"
 
-  return { usedTokens, limitTokens, occupancyPct, tone }
+  // Proportion the 4px bar's colored parts within the overall occupied bar length
+  // (when capacity is known, parts sum to occupancyPct; when capacity is unknown, parts sum to 100%).
+  const totalBarSpan = occupancyPct ?? (usedTokens > 0 ? 100 : 0)
+  const read = finiteNonNegative(input.cacheReadTokens)
+  const uncached = finiteNonNegative(input.uncachedInputTokens)
+  const write = finiteNonNegative(input.cacheWriteTokens)
+  const bucketTotal = read + uncached + write
+
+  const rawParts: Array<{ key: ContextBreakdownSegment["key"]; tokens: number }> = [
+    { key: "cacheRead", tokens: read },
+    { key: "uncachedInput", tokens: uncached },
+    { key: "cacheWrite", tokens: write },
+  ]
+  const segments: ContextBreakdownSegment[] =
+    totalBarSpan > 0 && bucketTotal > 0
+      ? rawParts
+          .filter((part) => part.tokens > 0)
+          .map((part) => ({
+            key: part.key,
+            tokens: Math.round((usedTokens * part.tokens) / bucketTotal),
+            widthPct: Math.round(((totalBarSpan * part.tokens) / bucketTotal) * 10) / 10,
+          }))
+      : []
+
+  return { usedTokens, limitTokens, occupancyPct, tone, segments }
 }
 
 /** Combine active session telemetry and global daily usage into one UI view model. */
 export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): FloatingTelemetrySnapshot {
-  const sessionPromptTokens =
+  const sessionBilled =
     finiteNonNegative(input.sessionUsage.inputTokens) +
     finiteNonNegative(input.sessionUsage.cacheReadTokens) +
     finiteNonNegative(input.sessionUsage.cacheWriteTokens)
-  const sessionHasMetrics = sessionPromptTokens > 0 || finiteNonNegative(input.sessionUsage.tokens) > 0
+  const sessionHasMetrics = sessionBilled > 0 || finiteNonNegative(input.sessionUsage.tokens) > 0
   const globalHasMetrics =
     !!input.globalToday &&
     (finiteNonNegative(input.globalToday.tokens.total) > 0 ||
@@ -289,8 +334,6 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
   } else if (input.preferredScope === "global") {
     effectiveScope = "global"
   } else {
-    // Auto mode: show live session metrics whenever a conversation is open and has data
-    // (or global has nothing yet); gracefully surface Today Global on Home / Mission Board / cold chats.
     effectiveScope = canInspectSession && (sessionHasMetrics || !globalHasMetrics) ? "session" : "global"
   }
 
@@ -318,10 +361,15 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
       context: computeContextWindowMetrics({
         usedTokens: canInspectSession ? input.sessionUsage.latestContextTokens : 0,
         limitTokens: modelLimit,
+        cacheReadTokens: input.sessionUsage.cacheReadTokens,
+        uncachedInputTokens: input.sessionUsage.inputTokens,
+        cacheWriteTokens: input.sessionUsage.cacheWriteTokens,
       }),
       totalTokens: finiteNonNegative(t.total),
       costUSD: finiteNonNegative(input.globalToday.costUSD),
       estimated: false,
+      turnCount: input.sessionUsage.turnCount,
+      stepCount: input.sessionUsage.stepCount,
       requests: finiteNonNegative(input.globalToday.calls),
       modelFull,
       modelCompact,
@@ -342,6 +390,9 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
   const context = computeContextWindowMetrics({
     usedTokens: input.sessionUsage.latestContextTokens,
     limitTokens: modelLimit,
+    cacheReadTokens: kv.cacheReadTokens,
+    uncachedInputTokens: kv.uncachedInputTokens,
+    cacheWriteTokens: kv.cacheWriteTokens,
   })
 
   return {
@@ -352,6 +403,8 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     totalTokens: finiteNonNegative(input.sessionUsage.tokens),
     costUSD: finiteNonNegative(input.sessionUsage.costUSD),
     estimated: Boolean(input.sessionUsage.estimated),
+    turnCount: input.sessionUsage.turnCount,
+    stepCount: input.sessionUsage.stepCount,
     requests: null,
     modelFull,
     modelCompact,
