@@ -127,7 +127,7 @@
 .dialog-form > .dialog-header {
   margin: calc(-1 * var(--dialog-form-padding-block)) calc(-1 * var(--dialog-form-padding-inline)) 0;
   padding: var(--ui-gap-lg) max(var(--dialog-form-padding-inline), var(--ui-gap-lg));
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
   box-shadow: none;
   flex-shrink: 0;
@@ -160,7 +160,7 @@
 .dialog-form > .dialog-actions:not(.compact) {
   margin: auto calc(-1 * var(--dialog-form-padding-inline)) calc(-1 * var(--dialog-form-padding-block));
   padding: var(--ui-gap-lg) max(var(--dialog-form-padding-inline), var(--ui-gap-lg));
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   background: transparent;
 }
 

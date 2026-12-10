@@ -1631,13 +1631,12 @@ export default function ProvidersPanel() {
             </Disclosure.Root>
 
             <TextField.Root>
-              <TextField.Label id={modelsLabelID}>{t("provider.form.models_label")}</TextField.Label>
-              <TextField.Description class="provider-form-hint">{t("provider.form.models_hint")}</TextField.Description>
               <div class="provider-model-field-head">
+                <TextField.Label id={modelsLabelID}>{t("provider.form.models_label")}</TextField.Label>
                 <Button
                   type="button"
                   variant="outline"
-                  size="md"
+                  size="sm"
                   tone="neutral"
                   onClick={() => void handleDiscoverModels()}
                   disabled={discoveringModels() || !validateProviderFormApi(formApi()).ok}
@@ -1647,6 +1646,7 @@ export default function ProvidersPanel() {
                   {discoveringModels() ? t("provider.form.discover.running") : t("provider.form.discover.button")}
                 </Button>
               </div>
+              <TextField.Description class="provider-form-hint">{t("provider.form.models_hint")}</TextField.Description>
               <AutoGrowTextarea
                 class="provider-models-textarea"
                 aria-labelledby={modelsLabelID}

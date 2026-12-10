@@ -660,16 +660,16 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
               <Disclosure.Content>
                 <SettingsSurface>
                   <Show when={capabilities.nativeCommands["devtools.toggle"]}>
-                    <SettingsRow align="center" title={<kbd>F12</kbd>} actions={t("about.shortcut_devtools")} />
+                    <SettingsRow align="center" title={t("about.shortcut_devtools")} actions={<kbd>F12</kbd>} />
                   </Show>
                   <Show when={capabilities.ui.overlayZoomHotkeys}>
-                    <SettingsRow align="center" title={<kbd>Ctrl +</kbd>} actions={t("about.shortcut_zoom_in")} />
-                    <SettingsRow align="center" title={<kbd>Ctrl -</kbd>} actions={t("about.shortcut_zoom_out")} />
-                    <SettingsRow align="center" title={<kbd>Ctrl 0</kbd>} actions={t("about.shortcut_zoom_reset")} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_in")} actions={<kbd>Ctrl +</kbd>} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>Ctrl -</kbd>} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
                   </Show>
-                  <SettingsRow align="center" title={<kbd>Enter</kbd>} actions={t("about.shortcut_send")} />
-                  <SettingsRow align="center" title={<kbd>Shift+Enter</kbd>} actions={t("about.shortcut_newline")} />
-                  <SettingsRow align="center" title={<kbd>Esc</kbd>} actions={t("about.shortcut_close")} />
+                  <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_close")} actions={<kbd>Esc</kbd>} />
                 </SettingsSurface>
               </Disclosure.Content>
             </Disclosure.Root>

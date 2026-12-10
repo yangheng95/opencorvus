@@ -185,7 +185,11 @@ function AgentCapabilityGroup(props: {
   items: CapabilityItem[]
 }) {
   return (
-    <section class="expert-squad-capability-group" data-capability={props.kind}>
+    <section
+      class="expert-squad-capability-group"
+      data-capability={props.kind}
+      data-empty={props.items.length === 0 ? "true" : undefined}
+    >
       <header class="expert-squad-capability-head">
         <span class="expert-squad-capability-icon" aria-hidden="true">
           <Icon name={props.icon} size="medium" />

@@ -245,9 +245,9 @@
 .chat-home-suggestion.oc-button {
   --oc-button-height: auto;
   --oc-button-padding-x: var(--ui-gap-lg);
-  --oc-button-border: var(--oc-border-width) solid transparent;
-  --oc-button-bg: var(--surface-inset);
-  --oc-button-shadow: none;
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-bg: var(--surface-satin);
+  --oc-button-shadow: var(--shadow-pill);
   --oc-button-color: var(--text-soft);
 
   border-radius: var(--oc-radius-pill);
@@ -264,10 +264,15 @@
 
 .chat-home-suggestion.oc-button:hover,
 .chat-home-suggestion.oc-button:focus-visible {
-  --oc-button-bg: var(--surface-satin);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-shadow: var(--shadow), var(--surface-highlight-bevel);
   --oc-button-color: var(--text-strong);
+}
+
+.chat-home-suggestion.oc-button:hover .chat-home-suggestion-icon,
+.chat-home-suggestion.oc-button:focus-visible .chat-home-suggestion-icon {
+  color: var(--accent-fg);
 }
 
 .chat-home-suggestion-icon {

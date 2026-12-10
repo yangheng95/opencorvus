@@ -681,7 +681,7 @@ export function ContinuousGoalControl(props: {
             <Show when={mode() !== "about"}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 tone="neutral"
                 class="continuous-goal__footer-guide"
@@ -694,7 +694,7 @@ export function ContinuousGoalControl(props: {
             <Show when={mode() === "about" && guideReturn()}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 tone="neutral"
                 class="continuous-goal__footer-guide"

@@ -32,7 +32,7 @@
   -webkit-appearance: none;
   width: 100%;
   min-width: 0;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   color: var(--text-strong);
@@ -45,6 +45,11 @@
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.oc-text-field__input:hover:not(:disabled):not(:focus-visible),
+.oc-text-field__textarea:hover:not(:disabled):not(:focus-visible) {
+  border-color: var(--border-hover);
 }
 
 .oc-text-field[data-variant="multiline"] {
