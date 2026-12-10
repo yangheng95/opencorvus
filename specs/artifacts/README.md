@@ -2783,3 +2783,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [空查询精确激活、停用及多项目真实业务验收](2026-12-10-capability-empty-query-review.zip)
 
 - [能力查找摘要、完整原件披露与重载验收](2026-12-10-capability-result-reading-review.zip)
+
+- [run_script 完整原件、历史压缩与真实退出码验收](2026-12-10-run-script-integrity-review.zip)

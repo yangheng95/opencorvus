@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { Sandbox } from "@/sandbox"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { Process } from "@/util/process"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Tool } from "./tool"
 import { ReadTool } from "./read"
 import { GlobTool } from "./glob"
@@ -18,7 +19,16 @@ import { CodeIntelTool } from "./code-intel"
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
 const MAX_RPC_CALLS = 100
-const MAX_OUTPUT_CHARS = 48_000
+const WorkerResult = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: z.unknown().refine((value) => value !== undefined) }).strict(),
+  z.object({ ok: z.literal(false), error: z.string() }).strict(),
+])
+const WorkerFailureReason = z.enum(["worker_exit", "worker_result", "output_read"])
+const RunScriptWorkerError = NamedError.create("RunScriptWorkerError", z.object({
+  reason: WorkerFailureReason,
+  exitCode: z.number().int().nullable(),
+  message: z.string(),
+}))
 
 const PTC_ALLOWED_TOOLS = {
   read: ReadTool,
@@ -147,17 +157,21 @@ export const RunScriptTool = Tool.define("run_script", {
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const tempDir = await mkdtemp(path.join(os.tmpdir(), "oc-ptc-"))
-    const scriptPath = path.join(tempDir, "script.cjs")
+    const scriptPath = path.join(tempDir, "script.cts")
     await writeFile(scriptPath, buildWorkerHarness(params.code), "utf8")
 
     const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
       .catch(() => EffectiveConfig.effective())
       .catch(() => undefined)
     const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, { config: cfg?.sandbox, cwd: Instance.directory })
-    const cleanEnv = sanitizeShellEnvironment({}, { NODE_NO_WARNINGS: "1" })
+    const cleanEnv = sanitizeShellEnvironment({}, {
+      NODE_NO_WARNINGS: "1",
+      ...(process.versions.bun ? { BUN_BE_BUN: "1" } : {}),
+    })
+    const workerCommand = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : []), scriptPath]
 
-    let executable = process.execPath
-    let args: string[] = [scriptPath]
+    let executable = workerCommand[0]!
+    let args = workerCommand.slice(1)
     if (sandboxPolicy.mode !== "full-access") {
       const backend = Sandbox.detectBackend()
       if (backend.kernelFilesystemIsolation && backend.executable) {
@@ -170,10 +184,10 @@ export const RunScriptTool = Tool.define("run_script", {
         if (backend.backend === "seatbelt") {
           const profile = Sandbox.buildSeatbeltProfile(readOnlyPolicy)
           executable = backend.executable
-          args = ["-p", profile, process.execPath, scriptPath]
+          args = ["-p", profile, ...workerCommand]
         } else if (backend.backend === "bubblewrap") {
           executable = backend.executable
-          args = Sandbox.buildBubblewrapArgs(readOnlyPolicy, [process.execPath, scriptPath])
+          args = Sandbox.buildBubblewrapArgs(readOnlyPolicy, workerCommand)
         }
       }
     }
@@ -181,7 +195,9 @@ export const RunScriptTool = Tool.define("run_script", {
     let rpcCount = 0
     const logs: string[] = []
     let stderr = ""
-    let finalPayload: { ok: boolean; value?: unknown; error?: string } | undefined
+    let finalPayload: unknown
+    let workerExit: PromiseSettledResult<number> | undefined
+    let outputReadFailures: unknown[] = []
     let timedOut = false
 
     let aborted = false
@@ -261,49 +277,38 @@ export const RunScriptTool = Tool.define("run_script", {
           } catch {}
           return
         }
-        if (logs.join("\n").length < MAX_OUTPUT_CHARS) {
-          logs.push(line)
-        }
+        logs.push(line)
       }
 
       const drainStdout = async () => {
         if (!child.stdout) return
         const decoder = new TextDecoder()
         let stdoutBuf = ""
-        try {
-          for await (const chunk of child.stdout) {
-            stdoutBuf += decoder.decode(chunk, { stream: true })
-            let nl = stdoutBuf.indexOf("\n")
-            while (nl !== -1) {
-              const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
-              stdoutBuf = stdoutBuf.slice(nl + 1)
-              handleLine(line)
-              nl = stdoutBuf.indexOf("\n")
-            }
+        for await (const chunk of child.stdout) {
+          stdoutBuf += decoder.decode(chunk, { stream: true })
+          let nl = stdoutBuf.indexOf("\n")
+          while (nl !== -1) {
+            const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
+            stdoutBuf = stdoutBuf.slice(nl + 1)
+            handleLine(line)
+            nl = stdoutBuf.indexOf("\n")
           }
-          stdoutBuf += decoder.decode()
-          if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
-        } catch {}
+        }
+        stdoutBuf += decoder.decode()
+        if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
       }
 
       const drainStderr = async () => {
         if (!child.stderr) return
         const decoder = new TextDecoder()
-        try {
-          for await (const chunk of child.stderr) {
-            if (stderr.length < MAX_OUTPUT_CHARS) {
-              stderr += decoder.decode(chunk, { stream: true }).slice(0, MAX_OUTPUT_CHARS - stderr.length)
-            }
-          }
-          const tail = decoder.decode()
-          if (tail && stderr.length < MAX_OUTPUT_CHARS) {
-            stderr += tail.slice(0, MAX_OUTPUT_CHARS - stderr.length)
-          }
-        } catch {}
+        for await (const chunk of child.stderr) stderr += decoder.decode(chunk, { stream: true })
+        stderr += decoder.decode()
       }
 
       try {
-        await Promise.all([child.exited.catch(() => 1), drainStdout(), drainStderr()])
+        const outcomes = await Promise.allSettled([child.exited, drainStdout(), drainStderr()] as const)
+        workerExit = outcomes[0]
+        outputReadFailures = outcomes.slice(1).flatMap((outcome) => outcome.status === "rejected" ? [outcome.reason] : [])
         stdinClosed = true
         await Promise.allSettled([...pendingRpcs, writeQueue])
       } finally {
@@ -315,39 +320,46 @@ export const RunScriptTool = Tool.define("run_script", {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
     }
 
-    if (aborted) {
-      throw new Error("PTC script aborted")
-    }
+    const stdoutSection = logs.length ? `Stdout:\n${logs.join("\n")}` : undefined
+    const stderrSection = stderr.trim() ? `Stderr:\n${stderr.trim()}` : undefined
+    const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
+    const workerError = (reason: z.infer<typeof WorkerFailureReason>, exitCode: number | null, message: string) =>
+      new RunScriptWorkerError({ reason, exitCode, message: diagnostic(message) })
 
-    if (timedOut) {
-      throw new Error(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`)
+    if (aborted) throw new Error(diagnostic("PTC script aborted"))
+    if (timedOut) throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
+    if (!workerExit || workerExit.status === "rejected") {
+      const detail = workerExit?.status === "rejected" ? String(workerExit.reason) : "Exit was not observed"
+      throw workerError("worker_exit", null, `PTC worker exit could not be observed: ${detail}`)
     }
-    if (finalPayload && !finalPayload.ok) {
-      throw new Error(`PTC run_script failed: ${finalPayload.error ?? "unknown error"}`)
+    const exitCode = workerExit.value
+    if (outputReadFailures.length) {
+      throw workerError("output_read", exitCode, `PTC worker output could not be read: ${outputReadFailures.map(String).join("; ")}`)
     }
+    const frame = WorkerResult.safeParse(finalPayload)
+    if (!frame.success) throw workerError(exitCode === 0 ? "worker_result" : "worker_exit", exitCode,
+      `PTC worker exited with code ${exitCode} without a valid result frame`)
+    if (!frame.data.ok) throw new Error(diagnostic(`PTC run_script failed: ${frame.data.error}`))
+    if (exitCode !== 0) throw workerError("worker_exit", exitCode, `PTC worker exited with code ${exitCode} after a success frame`)
 
     const sections: string[] = []
-    if (logs.length > 0) {
-      sections.push(`Stdout:\n${logs.join("\n")}`)
-    }
-    if (finalPayload?.ok && finalPayload.value !== null && finalPayload.value !== undefined) {
+    if (stdoutSection) sections.push(stdoutSection)
+    if (frame.data.value !== null) {
       const rendered =
-        typeof finalPayload.value === "string" ? finalPayload.value : JSON.stringify(finalPayload.value, null, 2)
+        typeof frame.data.value === "string" ? frame.data.value : JSON.stringify(frame.data.value, null, 2)
       sections.push(`Result:\n${rendered}`)
     }
-    if (stderr.trim()) {
-      sections.push(`Stderr:\n${stderr.trim()}`)
-    }
+    if (stderrSection) sections.push(stderrSection)
     if (sections.length === 0) {
       sections.push("(script completed with no output)")
     }
-    const output = sections.join("\n\n").slice(0, MAX_OUTPUT_CHARS)
+    const output = sections.join("\n\n")
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
       output,
       metadata: {
         rpcCalls: rpcCount,
-        hasResult: finalPayload?.ok === true,
+        hasResult: true,
       },
     }
   },

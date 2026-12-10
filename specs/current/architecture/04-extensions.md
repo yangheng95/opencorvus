@@ -82,6 +82,15 @@ lineage；Delivery Slice 不记录、复用或回收 workspace。
 Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、权限 invocation、
 结果物化、取消及生命周期所有者保持不变。
 
+`run_script` 的 JavaScript/TypeScript 正文在同一 CommonJS TypeScript（`.cts`）
+worker 中执行；Bun 宿主使用当前可执行文件的解释器模式，sandbox 包装复用同一
+启动参数。工具在真实进程退出和两个输出流读取结束后验证私有结果帧，只有退出码
+为零且具有合法成功帧才返回成功。未成帧退出、无法读取的输出和无效结果以
+`RunScriptWorkerError` 保留 `reason` 与 `exitCode`，沿既有工具错误合同持久化。
+完整日志和返回值直接交给 `Tool.define` 的统一 `Truncate.output` 保存原件并生成
+预览；历史上下文压缩仅改变后续模型投影，不截断此原件，不增加持久格式或第二套
+输出策略。历史上已在 producer 丢失的内容不能由保存路径恢复。
+
 ## Plugin —— 进程内插件
 
 The public `artifact-read-locator-key` entry owns the existing exact locator
