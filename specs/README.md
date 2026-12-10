@@ -5794,3 +5794,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [共享表格的具名阅读焦点](records/2026-12/2026-12-10-table-keyboard-reading.md)
 
 - [Task 应收交付与原文件路径显示](records/2026-12/2026-12-10-task-receivable-review.md)
+
+- [工具结果压缩：DeepSeek Harness 调查与方案纠正](records/2026-12/2026-12-10-tool-result-trimming.md)
