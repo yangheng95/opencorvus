@@ -784,11 +784,6 @@ button.mission-skill-item:focus-visible {
   border: 0 solid transparent;
   border-radius: 0;
   background: transparent;
-  transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base),
-    box-shadow var(--ui-duration-base),
-    transform var(--ui-duration-base);
 }
 
 .knowledge-toolbar:hover,
@@ -1084,11 +1079,6 @@ button.mission-skill-item:focus-visible {
   border: 0 solid transparent;
   border-radius: 0;
   background: transparent;
-  transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base),
-    box-shadow var(--ui-duration-base),
-    transform var(--ui-duration-base);
 }
 
 .extension-head:hover,
@@ -1169,9 +1159,8 @@ button.mission-skill-item:focus-visible {
   background: var(--surface-inset);
   box-shadow: none;
   transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base),
-    box-shadow var(--ui-duration-base);
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .channel-doc-copy {
@@ -1905,11 +1894,6 @@ button.mission-skill-item:focus-visible {
   border: 0 solid transparent;
   border-top: none;
   border-radius: 0;
-  transition:
-    background var(--ui-duration-base) var(--ui-timing-standard),
-    border-color var(--ui-duration-base) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-base) var(--ui-timing-standard),
-    transform var(--ui-duration-base) var(--ui-timing-standard);
 }
 
 .extension-settings-group + .extension-settings-group {
@@ -2237,9 +2221,9 @@ button.release-notes-row:focus-visible {
   flex: 0 0 auto;
   padding: var(--ui-gap-sm);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
 .about-hero__mark .brand-logo {
@@ -2436,11 +2420,11 @@ button.release-notes-row:focus-visible {
 }
 
 .about-shortcuts {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .about-shortcuts > .oc-disclosure__content {
@@ -2492,9 +2476,11 @@ button.release-notes-row:focus-visible {
 
 #configDialog .expert-squad-panel > .s-group > .s-group-body {
   overflow: visible;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 .expert-squad-type-title {
@@ -2548,7 +2534,7 @@ button.release-notes-row:focus-visible {
     color-mix(in srgb, var(--accent) 7%, var(--surface)) 0%,
     var(--surface) 64%
   );
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);
 }
 
 .expert-squad-market-entry-header {
@@ -2565,11 +2551,11 @@ button.release-notes-row:focus-visible {
   width: calc(44px * var(--ui-scale));
   height: calc(44px * var(--ui-scale));
   flex: 0 0 auto;
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
   color: var(--accent-fg);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
 .expert-squad-market-entry-copy {
@@ -2691,7 +2677,6 @@ button.release-notes-row:focus-visible {
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-base) var(--ui-timing-spring),
     transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
 
@@ -2832,8 +2817,8 @@ button.release-notes-row:focus-visible {
   min-width: 0;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   overflow: hidden;
 }
 
@@ -3033,11 +3018,11 @@ button.release-notes-row:focus-visible {
 .expert-squad-overview-list {
   display: grid;
   margin: 0;
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-overview-list > div {
@@ -3186,8 +3171,9 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-md);
   align-items: center;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: 1px solid var(--border);
-  border-radius: calc(7px * var(--ui-scale));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-satin);
   min-width: 0;
 }
 
@@ -3475,8 +3461,8 @@ button.release-notes-row:focus-visible {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-agent-access {
@@ -3673,11 +3659,11 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-source-grid {
   display: grid;
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-source-grid > div {
@@ -3742,8 +3728,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-markdown > :first-child {
@@ -4054,9 +4040,8 @@ button.release-notes-row:focus-visible {
   border-radius: 0;
   background: transparent;
   transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base),
-    box-shadow var(--ui-duration-base);
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 .provider-row-main {
   grid-area: main;
@@ -4327,11 +4312,11 @@ button.release-notes-row:focus-visible {
 }
 
 [data-ui="archive-panel"] .s-detail-section > .s-surface {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .archive-row {
@@ -4440,8 +4425,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .config-inline-form .dialog-actions {
@@ -4497,8 +4482,10 @@ button.release-notes-row:focus-visible {
   align-items: start;
   margin-bottom: var(--ui-gap-2xl);
   padding: var(--ui-gap-2xl);
-  border-inline-start: calc(4px * var(--ui-scale)) solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, var(--settings-surface-base));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-strong));
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-hosted-handoff-copy {
@@ -4667,8 +4654,7 @@ button.release-notes-row:focus-visible {
   cursor: pointer;
   transition:
     transform var(--ui-duration-base) var(--ui-timing-spring),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-base) var(--ui-timing-standard);
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .appearance-theme-card:hover {
@@ -5036,9 +5022,9 @@ button.release-notes-row:focus-visible {
   display: grid;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .expert-squad-market-preview__agent-row {

@@ -341,12 +341,12 @@
 
 .changes-status-strip
   .oc-segmented__item[data-ui="file-changes-status-filter-option"][data-status="added"][data-checked] {
-  background: color-mix(in srgb, var(--diff-add-fg) 12%, transparent);
+  background: color-mix(in srgb, var(--diff-add-fg) 14%, var(--surface-pill-active));
 }
 
 .changes-status-strip
   .oc-segmented__item[data-ui="file-changes-status-filter-option"][data-status="deleted"][data-checked] {
-  background: color-mix(in srgb, var(--diff-del-fg) 12%, transparent);
+  background: color-mix(in srgb, var(--diff-del-fg) 14%, var(--surface-pill-active));
 }
 
 .changes-status-option-label,
@@ -434,9 +434,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
-  padding: var(--ui-gap-sm) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 55%, transparent);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
   color: var(--text-soft);
   font-weight: var(--ui-font-weight-strong);
 }
@@ -531,9 +531,9 @@
   align-items: center;
   justify-content: center;
   white-space: nowrap;
-  min-height: calc(16px * var(--ui-scale));
+  min-height: calc(18px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   border: var(--oc-border-width) solid transparent;
   background: transparent;
   color: var(--text-soft);

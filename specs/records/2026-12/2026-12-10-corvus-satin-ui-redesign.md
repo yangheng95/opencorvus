@@ -290,3 +290,36 @@
 
 最终 6 张真实运行应用验证截图已归档至 [specs/artifacts/2026-12-10-corvus-satin-ui-redesign/README.md](../../artifacts/2026-12-10-corvus-satin-ui-redesign/README.md)（`live-01` 至 `live-06`）。
 
+---
+
+## 十、多智能体面板与全站角落深度排查与精修记录
+
+继全面重构落地后，按用户要求「继续排查多 agent 面板，各种角落」，对全部 **61 个应用样式表** 开展了针对多智能体编排面板与遗留角落的横向审计与实屏复核，共精修 **21 个样式表文件**：
+
+### 1. 多智能体编排面与右侧工作台全量升级
+- **并行子代理进度卡片与导轨（`surfaces/conversation.css`）**：将 `.subagent-progress-card` 升级为 `14px` 羽缎瓷面（`--surface-satin` + `--shadow, var(--surface-highlight-bevel)`），移除悬停 `box-shadow` 重绘过渡与生硬 `inset 2px` 运行态竖条，`.subagent-progress-card__activation` 升级为圆角胶囊按钮；移除 `.conversation-agent-rail` 的 `padding` 布局重排过渡，并将 `.conversation-agent-rail-tooltip` 升级为带状态丸形徽标的瓷缎浮卡；同步补齐 `.conversation-artifact-summary`、`.project-runtime-operation-error` 与 `.computer-control-surface` 的共心圆角与边距。
+- **嵌套子代理气泡与执行审批卡（`surfaces/chat-bubble.css`、`surfaces/card.css`）**：`.chat-bubble__child[data-kind="agent"]` 改为 `14px` 羽缎瓷面配内缩 `3px` 圆润阶段竖标（消除贴边圆角裁切），`.chat-avatar[data-status="running"]` 增加低开销运行态轻光环；恢复 `.card[data-depth="0"]` 的羽缎浮起层次，清除 `.card__agent-summary` 与 `.interaction-card` 的旧式 `3px` 左竖杠，升级 `.interaction-dialog-form`、`OperatorSteerBox` 与 `.trace-panel`。
+- **右侧多标签停靠栏与子代理面板（`surfaces/workspace.css`、`surfaces/inspector.css`、`surfaces/changes.css`）**：将激活态 `.right-dock-tab.oc-tab[data-selected]` 升级为浮起 `--surface-pill-active` + `--shadow-pill, var(--surface-highlight-bevel)` 胶囊，并将标签条改为 `overflow-x: clip; overflow-y: visible` 避免裁切胶囊底部微影；升级 `.subagent-conversation-panel__agent-row` 羽缎列表项与丸形状态徽标、补齐 `.browser-preview-empty` 缺失圆角、替换 `.integrity__reviewer` 生硬 `border-left: 2px` 方框、改为不透明 `--chat-canvas` 的 `.changes-group-header`。
+
+### 2. 全站隐蔽角落与严格零模糊 / 零重排渲染合同清零
+- **Floating Status HUD 零模糊重构（`surfaces/floating-status-hud.css`）**：彻底移除全站最后 2 处实时 `backdrop-filter: blur(16px / 20px)`、悬停 `box-shadow` 过渡及 3 处 `width` 布局重排过渡，修正外层弹层（`18px`）→ Hero 卡片（`14px`）→ 元数据瓦片（`10px`）共心圆角倒挂。
+- **交互式产物与其余角落表面（`surfaces/messages.css`、`surfaces/settings.css`、`surfaces/composer.css`、`surfaces/{activity,automations,mailbox,mission-board,side-chat,usage,work-ledger}.css`、`primitives/{feedback,file-row,listbox}.css`、`cascade/base.css`）**：修正 `.msg-artifact` 共心圆角并移除顶部 `3px` 旧色条；清除全站剩余全部 `width`/`height`/`padding`/`grid-template-rows` 布局重排过渡与悬停 `box-shadow` 过渡；修正专家团市场/详情/演化/归档页与 `composer-reference-option-selection` 复选框圆角，并在 `base.css` 同步纳入 `@supports (corner-shape: squircle)` 容器清单。
+
+### 3. 真实多智能体场景实屏验收与 6 项像素级根治
+在隔离 `OPENCORVUS_HOME` 实例中写入包含主会话与 `architect` / `build`（含 2/3 待办进度条）/ `visual-qa` 3 个并行子代理的真实多智能体会话，并在可见 GUI Chromium 窗口（`1440×900 @ 2x`）全量目视检查，根治以下 6 处实屏暴露的细微瑕疵并重编复验全绿：
+1. **`.oc-feedback` 圆角框左侧粗弧竖条（`primitives/feedback.css`）**：移除 `border-inline-start: 3px`，改用统一柔色调边框。
+2. **已安装专家团双层幽灵投影（`surfaces/settings.css`）**：为 `#configDialog .expert-squad-panel > .s-group > .s-group-body` 显式清零 `padding: 0; box-shadow: none`。
+3. **Floating HUD 右下角贴边与长模型名硬截断（`surfaces/floating-status-hud.css`）**：底边距调至 `var(--ui-gap-lg)` 避让 `20px` 画布角半径，并将纯文本 `.floating-status-hud__meta-value` 改为块级单行省略（`display: block` + `:has(> *)` 弹性回退），使 `anthropic/claude-sonnet-4-5` 优雅显示省略号。
+4. **模型选择弹层搜索区与底部按钮对齐（`surfaces/composer.css`）**：统一 `.model-selector-search` 与 `.composer-model-configure-provider` 横向内边距及 `14px` 共心底角。
+5. **展开态执行胶囊左侧导轨线突兀（`surfaces/messages.css`）**：将 `.msg-work-details__body` 导轨线内缩至 `var(--ui-gap-lg)` 并柔化为 `1.5px` `--divider-soft`。
+6. **右侧多标签栏激活胶囊底部微影裁切（`surfaces/workspace.css`）**：改用 `overflow-x: clip; overflow-y: visible` 完整呈现悬浮标签高光与柔和阴影。
+
+### 4. 最终门禁与实屏证据
+- `bun run --cwd packages/overlay check:css-tokens`：通过（`11302 references across 2 documents; 284 global tokens; 61 application stylesheets`）。
+- `bun run --cwd packages/overlay check:i18n`：通过（`2 locales, 3715 top-level keys`）。
+- `bun run --cwd packages/overlay typecheck`：通过（0 错误）。
+- `bun run --cwd packages/overlay build`（含 `build:vite` 与 `check:renderer-surface`）：通过。
+- 全仓 `packages/overlay/src/styles/**` 扫描确认：**0 处 `backdrop-filter: blur`**、**0 处 `width`/`height`/`padding`/`margin`/`flex-basis`/`grid-template-*` 布局重排过渡**。
+- 新增 6 张真实多智能体与角落精修验证截图（`live-07` 至 `live-12`）已归档至 [specs/artifacts/2026-12-10-corvus-satin-ui-redesign/README.md](../../artifacts/2026-12-10-corvus-satin-ui-redesign/README.md)。
+
+

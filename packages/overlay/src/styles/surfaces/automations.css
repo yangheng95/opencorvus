@@ -244,8 +244,7 @@
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-base) var(--ui-timing-spring),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
     transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
 
@@ -847,7 +846,7 @@
   margin: var(--ui-gap-xs) 0 0;
   padding: var(--ui-gap-xs);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-elevated);
   list-style: none;
 }

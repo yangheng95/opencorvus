@@ -1037,7 +1037,7 @@
 
 .composer-reference-search,
 .model-selector-search {
-  padding: var(--ui-gap-md);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: var(--menu-panel-bg);
 }
@@ -1099,7 +1099,7 @@
   justify-content: center;
   align-self: center;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-xs);
   color: transparent;
 }
 
@@ -1365,14 +1365,14 @@ div:has(> .composer-model-selector-popover) {
 
 .composer-model-configure-provider.oc-button {
   --oc-button-height: auto;
-  --oc-button-padding-x: calc(8px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-lg);
 
   justify-content: flex-start;
   width: 100%;
   margin-top: var(--ui-gap-sm);
   padding-block: var(--ui-gap-md);
   border-top: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: 0 0 var(--oc-radius-soft) var(--oc-radius-soft);
+  border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
   text-align: left;
 }
 

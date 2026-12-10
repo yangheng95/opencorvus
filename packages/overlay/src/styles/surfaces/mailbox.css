@@ -266,8 +266,7 @@
   background: transparent;
   transition:
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .mailbox-item:hover,

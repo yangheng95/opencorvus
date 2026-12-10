@@ -18,12 +18,15 @@
   padding: 0 var(--oc-file-row-padding-end) 0
     calc(var(--oc-file-row-padding-start) + var(--oc-file-row-depth) * var(--oc-file-row-indent));
   border: 0;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .oc-file-row:hover,

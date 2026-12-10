@@ -420,9 +420,7 @@
   padding: 0;
   overflow: hidden;
   color: var(--text-muted);
-  transition:
-    width var(--ui-duration-base) var(--ui-timing-standard),
-    opacity var(--ui-duration-base) var(--ui-timing-standard);
+  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
 }
 
 .work-row-loading-icon > .oc-icon {
@@ -442,9 +440,6 @@
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition:
-    grid-template-rows var(--ui-duration-slow) var(--ui-timing-standard),
-    visibility var(--ui-duration-instant) linear var(--ui-duration-slow);
 }
 
 .work-row-child-list {

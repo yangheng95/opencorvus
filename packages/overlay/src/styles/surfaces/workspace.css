@@ -966,7 +966,8 @@ body[data-resizing="true"] .pane-resizer::after {
   flex: 1 1 0;
   min-width: 0;
   align-self: center;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .right-dock-tab-shell {
@@ -1010,12 +1011,13 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab.oc-tab[data-selected] {
-  --oc-tab-bg: var(--surface-inset);
+  --oc-tab-bg: var(--surface-pill-active);
   --oc-tab-color: var(--text-strong);
 
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-highlight-tone) 60%, transparent);
+  background: var(--surface-pill-active);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
   font-weight: var(--ui-font-weight-medium);
 }
 
@@ -1024,7 +1026,7 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-tab.oc-tab[data-selected]:hover {
-  background: var(--surface-hover);
+  background: var(--surface-strong);
 }
 
 .right-dock-tab.oc-tab:not([data-selected]):is(:hover, :focus-visible) {

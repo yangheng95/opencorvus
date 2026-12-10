@@ -501,9 +501,7 @@
   height: max(calc(4px * var(--ui-scale)), calc(var(--usage-bar-ratio, 0) * 100%));
   border-radius: var(--oc-radius-xs) var(--oc-radius-xs) 0 0;
   background: var(--usage-cell-fill);
-  transition:
-    height var(--ui-duration-base) var(--ui-timing-spring),
-    background var(--ui-duration-fast) var(--ui-timing-standard);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .usage-panel .sr-only {

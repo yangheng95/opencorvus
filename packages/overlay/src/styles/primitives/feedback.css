@@ -6,8 +6,7 @@
   gap: var(--ui-gap-lg);
   min-width: 0;
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--oc-feedback-tone) 18%, var(--border));
-  border-inline-start: calc(3 * var(--oc-border-width)) solid var(--oc-feedback-tone);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--oc-feedback-tone) 24%, var(--divider-soft));
   border-radius: var(--oc-radius-medium);
   background: var(--oc-feedback-fill);
   box-shadow: var(--surface-highlight-bevel);

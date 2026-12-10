@@ -1,7 +1,7 @@
 /* ── Floating Status HUD Surface ──
- * Globally visible frosted-glass Key-Value (KV) prefix cache and runtime
- * status bar. Consumes only canonical design tokens so all 7 themes stay
- * balanced and contrast-verified. */
+ * Globally visible zero-blur Corvus Satin Key-Value (KV) prefix cache and
+ * runtime status bar. Consumes only canonical design tokens so all 7 themes
+ * stay balanced, crisp, low-resource, and contrast-verified. */
 
 .workspace-page-stack[data-floating-hud="expanded"] #solidChatComposer > .chat-composer-stack {
   margin-bottom: calc(var(--ui-capsule-height) + var(--ui-gap-xl));
@@ -20,7 +20,7 @@
   justify-self: end;
   position: relative;
   z-index: var(--ui-z-overlay);
-  margin: 0 var(--ui-gap-xl) var(--ui-gap-md) 0;
+  margin: 0 var(--ui-gap-xl) var(--ui-gap-lg) 0;
   pointer-events: none;
   max-width: calc(100% - var(--ui-gap-4xl));
 }
@@ -50,26 +50,24 @@
   overflow: hidden;
   border-radius: var(--oc-radius-pill);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--hud-dot) 22%, var(--border-strong));
-  background: color-mix(in srgb, var(--surface-strong) 88%, transparent);
-  backdrop-filter: blur(16px) saturate(145%);
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   color: var(--text);
   transition:
-    border-color var(--ui-duration-base) ease,
-    box-shadow var(--ui-duration-base) ease,
-    transform var(--ui-duration-base) ease,
-    background-color var(--ui-duration-base) ease;
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    transform var(--ui-duration-fast) var(--ui-timing-spring),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .floating-status-hud__dock:hover {
   border-color: color-mix(in srgb, var(--hud-dot) 38%, var(--border-hover));
-  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
+  background: var(--surface-strong);
   transform: translateY(-1px);
 }
 
 .floating-status-hud__dock:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border-hover));
-  box-shadow: 0 0 0 var(--ui-gap-3xs) var(--accent-ring), var(--shadow-md), var(--surface-highlight-bevel);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring), var(--shadow-lg), var(--surface-highlight-bevel);
 }
 
 .floating-status-hud__trigger {
@@ -177,7 +175,6 @@
   height: 100%;
   border-radius: var(--oc-radius-pill);
   background: var(--ctx-fill);
-  transition: width var(--ui-duration-slow) var(--ui-timing-standard);
 }
 
 .floating-status-hud__model-segment {
@@ -275,8 +272,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-md);
-  background: color-mix(in srgb, var(--dialog-bg) 94%, transparent);
-  backdrop-filter: blur(20px) saturate(140%);
+  border-radius: var(--oc-radius-large);
+  background: var(--dialog-bg);
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
 }
 
@@ -340,9 +337,9 @@
   flex-direction: column;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  border: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 78%, transparent);
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
 }
 
 .floating-status-hud__hero[data-tone="good"] {
@@ -420,7 +417,6 @@
 .floating-status-hud__stack-seg {
   height: 100%;
   border-radius: var(--oc-radius-pill);
-  transition: width var(--ui-duration-slow) var(--ui-timing-standard);
 }
 
 .floating-status-hud__stack-seg[data-bucket="cacheRead"],
@@ -547,7 +543,6 @@
   height: 100%;
   border-radius: var(--oc-radius-pill);
   background: var(--ctx-fill);
-  transition: width var(--ui-duration-slow) var(--ui-timing-standard);
 }
 
 .floating-status-hud__diag-chips {
@@ -562,8 +557,8 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
-  background: var(--subtle-2);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
   font-size: var(--ui-font-caption);
   color: var(--text-soft);
 }
@@ -599,7 +594,7 @@
   min-width: 0;
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border-radius: var(--oc-radius-soft);
-  background: var(--subtle-1);
+  background: var(--surface-inset);
   border: var(--oc-border-width) solid var(--divider-soft);
 }
 
@@ -612,16 +607,21 @@
 }
 
 .floating-status-hud__meta-value {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-xs);
+  display: block;
   min-width: 0;
+  max-width: 100%;
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-medium);
   color: var(--text-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.floating-status-hud__meta-value:has(> *) {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
 }
 
 .floating-status-hud__tools {

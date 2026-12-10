@@ -19,7 +19,7 @@
   min-height: var(--oc-listbox-item-height);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border: 0;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   outline: none;
   background: transparent;
   color: var(--text-soft);

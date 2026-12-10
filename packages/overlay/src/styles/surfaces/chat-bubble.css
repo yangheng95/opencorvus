@@ -229,6 +229,7 @@
 
 .chat-avatar[data-status="running"]::after {
   border-color: var(--accent);
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .chat-avatar__icon {
@@ -610,20 +611,23 @@
 }
 
 .chat-bubble__child[data-kind="agent"] {
-  padding: var(--ui-gap-lg) var(--ui-gap-lg) var(--ui-gap-lg) var(--ui-gap-xl);
-  border-radius: var(--oc-radius-soft);
-  background: color-mix(in srgb, var(--surface-inset) 72%, var(--surface));
+  padding: var(--ui-gap-lg) var(--ui-gap-xl) var(--ui-gap-lg) var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  overflow: hidden;
 }
 
 .chat-bubble__child[data-kind="agent"]::after {
   content: "";
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: calc(2px * var(--ui-scale));
+  left: calc(6px * var(--ui-scale));
+  top: calc(10px * var(--ui-scale));
+  bottom: calc(10px * var(--ui-scale));
+  width: calc(3px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--card-stage, var(--accent)) 54%, transparent);
+  background: color-mix(in srgb, var(--card-stage, var(--accent)) 68%, transparent);
   pointer-events: none;
 }
 
