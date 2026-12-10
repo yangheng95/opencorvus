@@ -20,7 +20,7 @@
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) {
-  --conversation-card-background: var(--subtle-3);
+  --conversation-card-background: color-mix(in srgb, var(--accent) 4.5%, var(--surface-inset));
   --conversation-card-edge: transparent;
 }
 
@@ -75,11 +75,11 @@
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .chat-bubble {
   overflow: hidden;
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  padding: var(--ui-gap-md) var(--ui-gap-xl);
   border: 0 solid transparent;
-  border-radius: var(--oc-radius-xl);
+  border-radius: var(--oc-radius-large);
   background: var(--conversation-card-background);
-  box-shadow: none;
+  box-shadow: var(--surface-highlight-bevel);
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .conversation-turn-control {

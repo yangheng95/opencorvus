@@ -206,8 +206,8 @@
   flex-direction: column;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-xl);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 84%, transparent);
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   box-shadow: none;
 }
@@ -229,8 +229,8 @@
 .app-dialog-form > .dialog-header {
   margin: 0;
   padding: var(--ui-gap-xl) var(--ui-gap-2xl) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 82%, transparent);
-  background: var(--surface);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: transparent;
   box-shadow: none;
 }
 
@@ -262,15 +262,15 @@
 .app-dialog-form > .dialog-actions:not(.compact) {
   margin: 0;
   padding: var(--ui-gap-lg) var(--ui-gap-2xl) var(--ui-gap-xl);
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 82%, transparent);
-  background: color-mix(in srgb, var(--surface-inset) 64%, transparent);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
 }
 
 .app-dialog-body {
   min-height: calc(72px * var(--ui-scale));
   padding: var(--ui-gap-xl) var(--ui-gap-xl);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 84%, transparent);
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   box-shadow: none;
   white-space: pre-wrap;

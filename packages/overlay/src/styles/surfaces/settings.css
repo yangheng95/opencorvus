@@ -204,11 +204,11 @@
 }
 
 .s-group:has(> .s-section-head) > .s-group-body {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .s-section-head {
@@ -1164,15 +1164,14 @@ button.mission-skill-item:focus-visible {
   gap: var(--ui-gap-md);
   flex-wrap: wrap;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--divider-soft);
   background: var(--surface-inset);
   box-shadow: none;
   transition:
     border-color var(--ui-duration-base),
     background var(--ui-duration-base),
-    box-shadow var(--ui-duration-base),
-    transform var(--ui-duration-base);
+    box-shadow var(--ui-duration-base);
 }
 
 .channel-doc-copy {
@@ -1712,15 +1711,16 @@ button.mission-skill-item:focus-visible {
 }
 
 .config-sidebar .oc-tab[data-selected] {
-  --oc-tab-bg: var(--ui-list-selected-bg);
+  --oc-tab-bg: var(--surface-pill-active);
   --oc-tab-color: var(--text-strong);
 
   background: var(--oc-tab-bg);
   color: var(--oc-tab-color);
+  box-shadow: var(--shadow-pill);
 }
 
 .config-sidebar .oc-tab[data-selected]:is(:hover, :focus-visible, [data-highlighted]) {
-  --oc-tab-bg: var(--ui-list-selected-hover-bg);
+  --oc-tab-bg: var(--surface-pill-active);
   --oc-tab-color: var(--text-strong);
 }
 
@@ -1749,6 +1749,7 @@ button.mission-skill-item:focus-visible {
 }
 
 .config-sidebar .oc-tab[data-selected] .config-nav-icon {
+  color: var(--accent-fg);
   opacity: var(--ui-opacity-full);
 }
 
@@ -1758,11 +1759,11 @@ button.mission-skill-item:focus-visible {
   min-width: calc(20px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   background: var(--settings-surface-muted);
   color: var(--text-soft);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -1791,9 +1792,9 @@ button.mission-skill-item:focus-visible {
   margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
   padding: var(--settings-content-inset);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
   container-name: settings-content;
   container-type: inline-size;
 }
@@ -2116,10 +2117,11 @@ button.mission-skill-item:focus-visible {
 }
 
 .release-notes-list {
+  overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .release-notes-row {
@@ -2167,8 +2169,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .release-notes-heading {
@@ -2210,14 +2212,14 @@ button.release-notes-row:focus-visible {
   display: grid;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-2xl);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 16%, var(--border));
   border-radius: var(--oc-radius-large);
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--accent) 7%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 6%, var(--surface)) 0%,
     var(--surface) 64%
   );
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);
 }
 
 .about-hero__identity {
@@ -2325,8 +2327,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-sm) 0;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .about-runtime__summary > div {
@@ -2362,19 +2364,19 @@ button.release-notes-row:focus-visible {
 }
 
 .about-card {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .about-disclosure {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .about-disclosure > .oc-disclosure__trigger {
@@ -2684,9 +2686,9 @@ button.release-notes-row:focus-visible {
   min-width: 0;
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-base) var(--ui-timing-spring),
@@ -2696,7 +2698,7 @@ button.release-notes-row:focus-visible {
 .expert-squad-market-card:hover,
 .expert-squad-market-card:focus-within {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border-hover));
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
   transform: translateY(-1px);
 }
 
@@ -3864,11 +3866,11 @@ button.release-notes-row:focus-visible {
 }
 
 .conversation-capability-tools-disclosure {
-  padding-inline: var(--ui-gap-lg);
+  padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .conversation-capability-tools-disclosure > .oc-disclosure__trigger {
@@ -4028,6 +4030,11 @@ button.release-notes-row:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0;
+  padding: 0 var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   overflow: visible;
 }
 .provider-settings-row {
@@ -4193,8 +4200,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 .provider-add-card input[type="url"],
 .provider-add-card input[type="password"] {
@@ -4582,6 +4589,14 @@ button.release-notes-row:focus-visible {
   background: var(--subtle-2);
 }
 
+.general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body {
+  padding: var(--ui-gap-xs) var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
 .general-panel .s-row {
   padding: var(--ui-gap-lg) 0;
 }
@@ -4633,11 +4648,11 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card {
-  --preview-chrome: #f4f3ef;
-  --preview-canvas: #fcfcfa;
+  --preview-chrome: #f3f5f8;
+  --preview-canvas: #ffffff;
   --preview-surface: #ffffff;
-  --preview-border: rgba(23, 25, 30, 0.12);
-  --preview-ink: rgba(23, 25, 30, 0.22);
+  --preview-border: rgba(15, 23, 42, 0.09);
+  --preview-ink: rgba(20, 24, 36, 0.22);
   --preview-accent: #2946d3;
 
   position: relative;
@@ -4646,9 +4661,9 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   cursor: pointer;
   transition:
     transform var(--ui-duration-base) var(--ui-timing-spring),
@@ -4689,12 +4704,12 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="dark"] {
-  --preview-chrome: #0f1116;
-  --preview-canvas: #14171f;
-  --preview-surface: #202533;
-  --preview-border: rgba(226, 232, 248, 0.14);
-  --preview-ink: rgba(244, 246, 251, 0.22);
-  --preview-accent: #5e82ff;
+  --preview-chrome: #0e1015;
+  --preview-canvas: #151821;
+  --preview-surface: #1d2230;
+  --preview-border: rgba(226, 232, 248, 0.12);
+  --preview-ink: rgba(243, 245, 251, 0.24);
+  --preview-accent: #567bff;
 }
 
 .appearance-theme-card[data-theme-preview="vscode-dark"] {
@@ -4743,11 +4758,11 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="system"] {
-  --preview-chrome: linear-gradient(90deg, #0f1116 0%, #0f1116 34%, #f4f3ef 34%, #f4f3ef 100%);
-  --preview-canvas: #fcfcfa;
+  --preview-chrome: linear-gradient(90deg, #0e1015 0%, #0e1015 34%, #f3f5f8 34%, #f3f5f8 100%);
+  --preview-canvas: #ffffff;
   --preview-surface: #ffffff;
-  --preview-border: rgba(110, 120, 140, 0.22);
-  --preview-ink: rgba(120, 130, 150, 0.36);
+  --preview-border: rgba(110, 120, 140, 0.18);
+  --preview-ink: rgba(120, 130, 150, 0.34);
   --preview-accent: #2946d3;
 }
 
@@ -4766,7 +4781,7 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-xs);
   height: calc(68px * var(--ui-scale));
   padding: var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   border: var(--oc-border-width) solid var(--preview-border);
   background: var(--preview-chrome);
 }

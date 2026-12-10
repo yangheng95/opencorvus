@@ -21,8 +21,8 @@
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--bad) 18%, var(--surface-strong));
   color: var(--text-strong);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 56%, transparent);
-  box-shadow: 0 calc(18px * var(--ui-scale)) calc(40px * var(--ui-scale)) var(--ui-shadow-tone);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 36%, var(--border));
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   font-size: var(--ui-font-body);
   pointer-events: auto;
 }
@@ -69,11 +69,11 @@
   gap: var(--ui-gap-md);
   width: min(calc(760px * var(--ui-scale)), calc(100vw - calc(40px * var(--ui-scale))));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 58%, transparent);
-  background: color-mix(in srgb, var(--warn) 16%, var(--surface-strong));
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 36%, var(--border));
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-strong));
   color: var(--text-strong);
-  box-shadow: 0 calc(18px * var(--ui-scale)) calc(40px * var(--ui-scale)) var(--ui-shadow-tone);
+  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
 }
 
 .memory-banner__dot {

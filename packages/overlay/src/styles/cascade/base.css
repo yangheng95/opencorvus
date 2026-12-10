@@ -199,6 +199,30 @@ a {
   }
 }
 
+/* Progressive superellipse continuity on rectangular surfaces supporting CSS
+ * corner-shape. Deliberately excludes circular/pill buttons (.oc-button) so
+ * border-radius: 999px pills and round icon controls retain true circular arcs. */
+@supports (corner-shape: squircle) {
+  .conversation-workspace,
+  .right-dock,
+  .config-content,
+  .chat-input,
+  .side-chat-composer,
+  .dialog-form,
+  .cmdk-panel,
+  .oc-popover,
+  .oc-menu,
+  .oc-select-content,
+  .oc-segmented,
+  .oc-segmented__item,
+  .mission-board-lane__cards,
+  .mission-board-card,
+  .s-group-body,
+  .appearance-theme-card {
+    corner-shape: squircle;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card__spinner {
     animation: none !important;

@@ -262,26 +262,29 @@
   min-width: 0;
   padding: var(--ui-gap-md);
   border: var(--oc-border-width) solid transparent;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-medium);
   background: transparent;
   transition:
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .mailbox-item:hover,
 .mailbox-item:focus-within {
-  background: var(--ui-list-hover-bg);
+  background: var(--hover-wash);
 }
 
 .mailbox-item[data-unread="true"] {
-  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  border-color: var(--border);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow-pill);
 }
 
 .mailbox-item[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--ui-list-selected-bg));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  background: var(--surface-pill-active);
+  box-shadow: var(--shadow-pill);
 }
 
 .mailbox-item[data-selected="true"]:is(:hover, :focus-within) {
@@ -481,8 +484,7 @@
   width: var(--mailbox-progress);
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
-  transition: width var(--ui-duration-base) var(--ui-timing-standard);
+  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
 }
 
 .mailbox-item__meta {

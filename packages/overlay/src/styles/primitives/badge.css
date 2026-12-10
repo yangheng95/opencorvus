@@ -5,14 +5,10 @@
   flex: 0 0 auto;
   gap: var(--ui-gap-xs);
   max-width: 100%;
-  /* max-width caps the pill's rounded background, but a nowrap flex line
-   * inside keeps laying out past it, so long content painted *outside* the
-   * coloured shape. Two call sites already added this clip by hand
-   * (composer, mailbox); the ones that did not are where it showed. */
   min-width: 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 90%, transparent);
-  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid transparent;
+  border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
   font-family: var(--font);
@@ -25,37 +21,37 @@
 }
 
 .oc-badge[data-size="sm"] {
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
 }
 
 .oc-badge[data-size="md"] {
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
 }
 
 .oc-badge[data-tone="accent"] {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
-  color: color-mix(in srgb, var(--accent) 64%, var(--text-strong));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-strong));
 }
 
 .oc-badge[data-tone="ok"] {
   background: color-mix(in srgb, var(--good) 12%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--good) 26%, transparent);
-  color: color-mix(in srgb, var(--good) 64%, var(--text-strong));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--good) 72%, var(--text-strong));
 }
 
 .oc-badge[data-tone="warn"] {
   background: color-mix(in srgb, var(--warn) 12%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--warn) 26%, transparent);
-  color: color-mix(in srgb, var(--warn) 60%, var(--text-strong));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--warn) 70%, var(--text-strong));
 }
 
 .oc-badge[data-tone="bad"] {
   background: color-mix(in srgb, var(--bad) 12%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--bad) 26%, transparent);
-  color: color-mix(in srgb, var(--bad) 64%, var(--text-strong));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--bad) 72%, var(--text-strong));
 }
 
 .oc-badge[data-tone="muted"] {

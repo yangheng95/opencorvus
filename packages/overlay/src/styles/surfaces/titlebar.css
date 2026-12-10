@@ -224,10 +224,12 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(22px * var(--ui-scale));
-  height: calc(22px * var(--ui-scale));
-  border-radius: var(--oc-radius-xs);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-sm);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow-pill);
   flex-shrink: 0;
 }
 

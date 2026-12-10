@@ -32,13 +32,13 @@
 }
 
 .chat-header.oc-surface-header {
-  --oc-header-height: var(--ui-panel-header-height);
+  --oc-header-height: calc(44px * var(--ui-scale));
   --oc-header-padding-x: var(--ui-chat-header-padding-x);
   --oc-header-gap: calc(10px * var(--ui-scale));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   background: var(--chat-canvas);
-  border-block-end: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 65%, transparent);
+  border-block-end: 0;
   box-shadow: none;
 }
 

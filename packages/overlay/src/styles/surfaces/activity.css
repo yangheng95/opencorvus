@@ -23,11 +23,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  transition:
-    flex-basis var(--ui-duration-slow) var(--ui-timing-spring),
-    width var(--ui-duration-slow) var(--ui-timing-spring),
-    min-width var(--ui-duration-slow) var(--ui-timing-spring),
-    max-width var(--ui-duration-slow) var(--ui-timing-spring);
 }
 
 .left-activity-shell > .sidebar {
@@ -228,14 +223,20 @@
   display: grid;
   grid-template-rows: auto 1fr;
   overflow: hidden;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 66%, transparent);
-  border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  transition: border-color var(--ui-duration-base) var(--ui-timing-standard);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    transform var(--ui-duration-fast) var(--ui-timing-spring),
+    box-shadow var(--ui-duration-base) var(--ui-timing-standard);
 }
 
 .screenshot-browser-card:is(:hover, :focus-within) {
   border-color: var(--border-hover);
+  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  transform: translateY(calc(-1px * var(--ui-scale)));
 }
 
 .screenshot-browser__thumb-slot {

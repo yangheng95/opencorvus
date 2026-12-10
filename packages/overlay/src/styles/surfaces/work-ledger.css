@@ -199,11 +199,12 @@
 }
 
 .work-row[data-active="true"] {
-  background-color: var(--subtle-4);
+  background-color: var(--surface-pill-active);
+  box-shadow: var(--shadow-pill);
 }
 
 .work-row[data-active="true"]:is(:hover, :focus-within) {
-  background-color: var(--subtle-5);
+  background-color: var(--surface-pill-active);
 }
 
 .work-row[data-active="true"] .oc-button[data-ui="ledger-row-main"] .work-row-title {

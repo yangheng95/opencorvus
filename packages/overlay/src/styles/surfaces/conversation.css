@@ -38,7 +38,6 @@
   -webkit-user-select: text;
   cursor: default;
   background: var(--chat-canvas);
-  transition: padding-inline var(--ui-duration-slow) var(--ui-timing-standard);
 }
 
 .conversation-body {
@@ -97,7 +96,6 @@
   box-sizing: border-box;
   pointer-events: none;
   background: transparent;
-  transition: grid-template-columns var(--ui-duration-slow) var(--ui-timing-standard);
 }
 
 #solidChatComposer > .chat-composer-stack {
@@ -150,7 +148,6 @@
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  transition: grid-template-columns var(--ui-duration-slow) var(--ui-timing-spring);
 }
 
 .chat:has(#solidChatHomePromptMount:not(:empty)) .chat-home-composition > div {
@@ -210,9 +207,9 @@
 }
 
 .chat-home-action.oc-button {
-  --oc-button-bg: color-mix(in srgb, var(--surface-inset) 72%, transparent);
+  --oc-button-bg: var(--surface-satin);
   --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: none;
+  --oc-button-shadow: var(--shadow-pill);
   --oc-button-color: var(--text-soft);
   border-radius: var(--oc-radius-pill);
   padding-inline: var(--ui-gap-lg);
@@ -225,6 +222,7 @@
   --oc-button-bg: var(--surface-strong);
   --oc-button-border: var(--oc-border-width) solid var(--border-hover);
   --oc-button-color: var(--text-strong);
+  --oc-button-shadow: var(--shadow-md), var(--surface-highlight-bevel);
 }
 
 .chat-home-after {
@@ -252,16 +250,24 @@
   --oc-button-shadow: none;
   --oc-button-color: var(--text-soft);
 
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-pill);
   justify-content: flex-start;
   min-width: 0;
-  min-height: calc(36px * var(--ui-scale));
-  padding-block: var(--ui-gap-md);
+  min-height: calc(34px * var(--ui-scale));
+  padding-block: var(--ui-gap-sm);
   white-space: normal;
   text-align: start;
   align-self: stretch;
   line-height: var(--ui-line-height-tight);
-  font-weight: var(--ui-font-weight-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.chat-home-suggestion.oc-button:hover,
+.chat-home-suggestion.oc-button:focus-visible {
+  --oc-button-bg: var(--surface-satin);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-color: var(--text-strong);
 }
 
 .chat-home-suggestion-icon {
@@ -449,36 +455,20 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Zero-rasterization compositor opacity breath replaces background-clip text loop. */
   .conversation-thinking[data-status="running"] .conversation-thinking__text {
-    color: transparent;
-    background-image: linear-gradient(
-      90deg,
-      var(--text-muted) 0%,
-      var(--text-muted) 45.5%,
-      var(--text-soft) 47.5%,
-      var(--text) 49%,
-      var(--text-strong) 50%,
-      var(--text) 51%,
-      var(--text-soft) 52.5%,
-      var(--text-muted) 54.5%,
-      var(--text-muted) 100%
-    );
-    background-position: 130% 50%;
-    background-size: 360% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    will-change: background-position;
-    animation: conversation-thinking-color-wave var(--ui-duration-loop-tool-wave) linear infinite;
+    color: var(--text-soft);
+    animation: conversation-thinking-breath var(--ui-duration-loop-pulse) ease-in-out infinite;
   }
 }
 
-@keyframes conversation-thinking-color-wave {
-  from {
-    background-position: 130% 50%;
+@keyframes conversation-thinking-breath {
+  0%,
+  100% {
+    opacity: 0.96;
   }
-  to {
-    background-position: -180% 50%;
+  50% {
+    opacity: 0.48;
   }
 }
 

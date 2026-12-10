@@ -1,17 +1,17 @@
 :root {
-  /* Radius scale — 5 tokens, single source. The positive CSS token checker
-   * verifies current token references without restoring retired aliases. The legacy
-   * `--oc-radius-panel`, `--oc-radius-card`, `--oc-radius-control`,
-   * `--radius`, `--radius-lg`, `--panel-radius`, `--card-radius`,
-   * `--section-corner`, `--oc-button-radius`, `--oc-titlebar-status-radius`
-   * were retired here on 2026-05-04 (flat-redesign Step 1) — see
-   * deleted overlay flat redesign plan and the migration script
-   * `packages/overlay/script/migrate-flat-redesign-step1.ts`. */
+  /* Corvus Satin concentric radius ladder — single source.
+   * Strict inner/outer optical math: R_inner = R_outer - pad
+   * (e.g. 22px composer, 20px floating wings, 18px bubbles/lanes/groups,
+   * 14px cards/popovers/menus, 10px controls/rows/tracks, 8px segmented
+   * thumb inside 10px track with 2px pad, 6px micro chips, 999px pills). */
   --oc-radius-none: 0;
   --oc-radius-xs: calc(6px * var(--ui-scale, 1));
-  --oc-radius-soft: calc(8px * var(--ui-scale, 1));
-  --oc-radius-large: calc(12px * var(--ui-scale, 1));
-  --oc-radius-xl: calc(18px * var(--ui-scale, 1));
+  --oc-radius-sm: calc(8px * var(--ui-scale, 1));
+  --oc-radius-soft: calc(10px * var(--ui-scale, 1));
+  --oc-radius-medium: calc(14px * var(--ui-scale, 1));
+  --oc-radius-large: calc(18px * var(--ui-scale, 1));
+  --oc-radius-xl: calc(20px * var(--ui-scale, 1));
+  --oc-radius-2xl: calc(22px * var(--ui-scale, 1));
   --oc-radius-pill: 999px;
 
   /* Spacing ladder — 9 rungs, the single vocabulary for padding / gap /
@@ -57,8 +57,8 @@
    * 700/720/760/780/bold → strong (down-tier the heaviest weights so
    * the overlay reads calm, not shouty). Surface declarations consume
    * these semantic tokens instead of literal weights. */
-  --ui-font-weight-body: 400;
-  --ui-font-weight-medium: 500;
+  --ui-font-weight-body: 420;
+  --ui-font-weight-medium: 520;
   --ui-font-weight-strong: 600;
 
   /* Desktop controls share a calm studio rhythm with generous pointer targets. */
@@ -96,7 +96,7 @@
   --ui-duration-loop-skeleton-shimmer: 1.6s;
   --ui-duration-loop-tool-wave: 6.8s;
   --ui-duration-loop-terminal-wave: 5.6s;
-  --ui-timing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ui-timing-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ui-timing-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Elevation scale — 9 z-index tokens. Step 8a (2026-05-04).
@@ -260,10 +260,10 @@
      for each available theme. These previews are metadata about *other*
      themes, not the active one, so the gradients are deliberately fixed
      hex literals routed through tokens instead of palette tokens. */
-  --oc-theme-swatch-dark: linear-gradient(135deg, #0f1116 50%, #5e82ff 50%);
-  --oc-theme-swatch-light: linear-gradient(135deg, #f4f3ef 50%, #2946d3 50%);
+  --oc-theme-swatch-dark: linear-gradient(135deg, #0e1015 50%, #567bff 50%);
+  --oc-theme-swatch-light: linear-gradient(135deg, #f3f5f8 50%, #2946d3 50%);
   --oc-theme-swatch-vscode-dark: linear-gradient(135deg, #1e1e1e 50%, #007acc 50%);
-  --oc-theme-swatch-system: linear-gradient(135deg, #0f1116 50%, #f4f3ef 50%);
+  --oc-theme-swatch-system: linear-gradient(135deg, #0e1015 50%, #f3f5f8 50%);
   --oc-theme-swatch-ivory: linear-gradient(135deg, #f5eee2 50%, #94602f 50%);
   --oc-theme-swatch-sage: linear-gradient(135deg, #edf3e9 50%, #356e52 50%);
   --oc-theme-swatch-mist: linear-gradient(135deg, #edf3f9 50%, #356ba1 50%);

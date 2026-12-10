@@ -10,31 +10,37 @@
 .oc-slider-fill {
   position: absolute;
   inset-inline: 0;
-  height: calc(4px * var(--ui-scale));
+  height: calc(5px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
 }
 
 .oc-slider-track::before {
   content: "";
-  background: var(--text-muted);
+  background: color-mix(in srgb, var(--text-strong) 14%, var(--surface-inset));
 }
 
 .oc-slider-fill {
   inset-inline-end: auto;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
   box-shadow: none;
 }
 
 .oc-slider-thumb {
-  width: calc(16px * var(--ui-scale));
-  height: calc(16px * var(--ui-scale));
-  border: calc(3px * var(--ui-scale)) solid var(--surface-elevated);
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  border: 0;
   border-radius: var(--oc-radius-pill);
-  background: var(--accent);
+  background: #ffffff;
   box-shadow:
-    0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 34%, var(--border)),
-    0 calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale)) color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
+    0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 32%, var(--border)),
+    0 calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale)) color-mix(in srgb, var(--ui-shadow-tone) 28%, transparent);
   cursor: grab;
+  transition: transform var(--ui-duration-fast) var(--ui-timing-spring);
+}
+
+.oc-slider-thumb:active {
+  transform: scale(1.08);
+  cursor: grabbing;
 }
 
 .oc-slider-thumb:focus-visible {

@@ -11,6 +11,8 @@
   --surface-hover: #f1eadd;
   --surface-inset: #efe8dc;
   --surface-strong: #fffdf8;
+  --surface-satin: linear-gradient(180deg, #fffdf8 0%, #faf4e9 100%);
+  --surface-pill-active: #fffdf8;
   --rail-surface: #f5eee2;
   --chat-canvas: #fcfaf5;
   --workspace-ambient-fill: transparent;
@@ -18,11 +20,11 @@
     radial-gradient(ellipse at 0% 15%, rgb(220 194 155 / 0.48), transparent 54%),
     radial-gradient(ellipse at 100% 70%, rgb(234 214 198 / 0.4), transparent 60%), var(--bg);
   --chrome: #f5eee2;
-  --border: rgb(80 60 40 / 0.12);
-  --border-hover: rgb(80 60 40 / 0.28);
-  --border-strong: rgb(80 60 40 / 0.22);
-  --ui-focused-popup-border: var(--oc-border-width) solid var(--border-strong);
-  --ui-focused-popup-shadow: var(--shadow-lg);
+  --border: rgb(80 60 40 / 0.09);
+  --border-hover: rgb(80 60 40 / 0.2);
+  --border-strong: rgb(80 60 40 / 0.16);
+  --ui-focused-popup-border: var(--oc-border-width) solid rgb(80 60 40 / 0.12);
+  --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   --ui-focused-popup-scrim: color-mix(in srgb, var(--text-strong) 14%, transparent);
   --text: #3b342b;
   --text-strong: #29251f;
@@ -46,9 +48,10 @@
   --shadow: 0 1px 2px rgba(32, 38, 40, 0.08);
   --shadow-md: 0 4px 12px rgba(32, 38, 40, 0.1);
   --shadow-lg: 0 12px 32px rgba(32, 38, 40, 0.12);
-  --shadow-canvas: 0 1px 3px rgba(80, 60, 40, 0.05), 0 6px 20px rgba(80, 60, 40, 0.04);
-  --shadow-composer: 0 1px 2px rgba(80, 60, 40, 0.05), 0 6px 20px rgba(80, 60, 40, 0.06);
-  --surface-highlight-bevel: inset 0 1px 0 rgba(255, 253, 248, 0.9);
+  --shadow-canvas: 0 1px 2px rgba(80, 60, 40, 0.045), 0 8px 24px rgba(80, 60, 40, 0.045);
+  --shadow-composer: 0 1px 2px rgba(80, 60, 40, 0.05), 0 10px 26px rgba(80, 60, 40, 0.06);
+  --shadow-pill: 0 1px 2px rgba(80, 60, 40, 0.07), inset 0 1px 0 rgba(255, 253, 248, 0.92);
+  --surface-highlight-bevel: inset 0 1px 0 rgba(255, 253, 248, 0.92);
   --scrollbar-thumb: rgba(32, 38, 40, 0.18);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 34%, transparent);
   --session-scrollbar-track: color-mix(in srgb, var(--surface-strong) 48%, transparent);

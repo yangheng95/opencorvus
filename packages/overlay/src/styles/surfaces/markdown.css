@@ -52,14 +52,17 @@
 
 .md-content th,
 .md-content td {
-  padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 .md-content thead th {
-  background: var(--subtle-2);
-  color: var(--text-strong);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
-  border-bottom: var(--oc-border-width) solid var(--border-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 .md-content tbody tr:last-child td {
   border-bottom: none;
@@ -158,8 +161,8 @@
 .msg-text pre,
 .md-content pre {
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   margin: var(--ui-gap-md) 0;
   overflow-x: auto;
@@ -244,10 +247,10 @@
 .md-code {
   margin: var(--ui-gap-md) 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--surface-highlight-bevel);
 }
 .md-code-toolbar {
   display: flex;

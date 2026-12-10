@@ -5,8 +5,9 @@
   border-radius: var(--oc-radius-soft);
   background: transparent;
   transition:
-    background-color var(--ui-duration-base) var(--ui-timing-standard),
-    color var(--ui-duration-base) var(--ui-timing-standard);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .oc-navigation-row[data-density="compact"] {
@@ -15,14 +16,15 @@
 }
 
 .oc-navigation-row:is(:hover, :focus-within):not([data-active="true"]) {
-  background-color: var(--ui-list-hover-bg);
+  background-color: var(--hover-wash);
 }
 
 .oc-navigation-row[data-active="true"] {
-  background-color: var(--ui-list-selected-bg);
+  background-color: var(--surface-pill-active);
   color: var(--text-strong);
+  box-shadow: var(--shadow-pill);
 }
 
 .oc-navigation-row[data-active="true"]:is(:hover, :focus-within) {
-  background-color: var(--ui-list-selected-hover-bg);
+  background-color: var(--surface-pill-active);
 }

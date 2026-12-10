@@ -4,7 +4,7 @@
   min-width: calc(120px * var(--ui-scale));
   max-width: min(calc(360px * var(--ui-scale)), calc(100cqw - (var(--ui-gap-md) * 2)));
   border: var(--ui-focused-popup-border);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: var(--menu-panel-bg);
   color: var(--text-strong);
   box-shadow: var(--ui-focused-popup-shadow);
@@ -20,12 +20,12 @@
   width: 100%;
   min-width: 0;
   height: var(--oc-density-control-height);
-  padding: 0 var(--ui-gap-md);
+  padding: 0 var(--ui-gap-lg);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-strong);
+  background: var(--surface-satin);
   color: var(--text-strong);
-  box-shadow: none;
+  box-shadow: var(--shadow-pill);
   font: inherit;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
@@ -57,8 +57,8 @@
 .oc-select-trigger:focus-visible,
 .oc-combobox-control:focus-within {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .oc-select-trigger[data-disabled],
@@ -96,7 +96,7 @@
   gap: var(--ui-gap-md);
   min-height: var(--oc-density-button-height);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-tight);

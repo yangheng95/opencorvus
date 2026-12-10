@@ -100,8 +100,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .automation-list-row {
@@ -225,7 +225,7 @@
 }
 
 .automation-suggestion.oc-button {
-  --oc-button-bg: var(--surface);
+  --oc-button-bg: var(--surface-satin);
   --oc-button-border: var(--oc-border-width) solid var(--border);
 
   display: grid;
@@ -236,12 +236,12 @@
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   min-height: 0;
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   justify-content: stretch;
   white-space: normal;
   text-align: start;
   line-height: var(--ui-line-height-normal);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background var(--ui-duration-fast) var(--ui-timing-standard),

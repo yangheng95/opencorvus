@@ -2,7 +2,7 @@
  * The primitive owns their container shape while feature surfaces arrange
  * domain content and choose semantic icon color. */
 .oc-action-tile {
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   text-align: left;
   white-space: normal;
 }

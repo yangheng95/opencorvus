@@ -250,6 +250,43 @@
 2. **默认深浅主题起点与命名**：
    - **选项 A（推荐）—— 直接升级现有 `light` 与 `dark` 默认值**：分别演化为「雾瓷白 Porcelain Mist」与「曜石缎黑 Anodized Obsidian」，保持 7 主题 ID（`OVERLAY_THEME_IDS`）不变，老用户零迁移成本直接享受全新默认观感。
    - **选项 B —— 仅升级 `light`/`dark`，同时把 `ivory`/`graphite` 调整为极低对比度柔和阅读主题**。
-3. **首页主标题与起步建议区留白重心**：
+### 3. 首页主标题与起步建议区留白重心
    - **选项 A（推荐）—— 居中雕塑重心 + 3 枚轻盈丸形起步胶囊 + `更多 ▾`**：延续 12-08 确认过的简洁克制基调，同时赋予精致瓷缎质感。
    - **选项 B —— 居中雕塑重心 + 极简无起步建议（仅保留 Composer 与下方 2 枚功能入口胶囊）**，追求极致空白。
+
+---
+
+## 八、全页面全面重构落盘矩阵（用户明确授权全覆盖）
+
+用户已明确指示「**每一个页面都要跟着改，重构要全面**」。本轮实施按推荐选项 A（配对双翼悬浮瓷面、直接升级默认 `light/dark` 为雾瓷白/曜石缎黑、首页轻盈丸形起步胶囊）落地，**覆盖全部 4 层共 59 个样式与关键组件面**（严格保留工作区并行未跟踪文件 `FloatingStatusHud` 不触碰）：
+
+| 层次 | 覆盖页面与文件清单 | 核心重构项 |
+| :--- | :--- | :--- |
+| **Tier 0 · 设计令牌** | `styles/tokens/design-language.css` | 共心圆角阶梯（`6 / 8 / 10 / 14 / 18 / 20 / 22 / 999px`）、可变字重精调（`420 / 520 / 600`）、弹簧缓动与主题缩略色标同步 |
+| **Tier 1 · 全局与 7 主题** | `styles/cascade/{base,typography,light,dark,ivory,sage,mist,graphite,vscode-dark}.css` | 7 主题 100% 对称升级（默认 `light`→雾瓷白、`dark`→曜石缎黑），统一新增 `--surface-satin` / `--surface-pill-active` / `--shadow-pill` 零模糊光学令牌，并在 `base.css` 渐进启用 `@supports (corner-shape: squircle)` |
+| **Tier 2 · 21 个共享基元** | `styles/primitives/{button,segmented-control,selection-control,text-field,select-control,tabs,popover,dropdown-menu,navigation-row,badge,panel,section,action-tile,command-menu,disclosure,feedback,file-row,icon,listbox,slider,tooltip}.css` | 全基元统一共心几何、瓷缎顶部高光、无框色调平面、光滑 `38×22px` 开关滑块、按压微缩放 `:active` 触觉反馈与纯合成器弹层动效 |
+| **Tier 3A · 壳体、导航、首页、对话流、输入仪与双翼工作台** | `styles/surfaces/{workspace,titlebar,sidebar,activity,work-ledger,header,conversation,composer,chat-bubble,messages,card,markdown,inline-pill,inspector,diff,changes,side-chat}.css` | 配对双翼悬浮瓷面（主画布 `20px` + `8px` 通道 + Right Dock `20px`）、移除全部布局重排过渡与文字背景循环重绘、22px 雕塑感输入仪、999px 轻盈起步胶囊、无框用户气泡、无竖线表格与现代执行胶囊/来源卡片 |
+| **Tier 3B · 任务看板、定时任务、全量设置子页、用量、收件箱与弹窗** | `styles/surfaces/{mission-board,automations,settings,usage,mailbox,dialog,cmdk,continuous-goal,conn-banner,empty-state,field,native-menu}.css` | 5 列无框色调泳道看板、静谧内嵌圆角设置分组与全部 18 个设置子页（通用/外观 8 主题预览卡/代码与办公能力/多步任务技能/定时任务/专家团市场与详情/服务商/技能与 MCP/通道/记忆/网络/用量仪表盘/归档/更新日志/关于）、Spotlight 命令面板、权限审批与持续目标对话框及原生弹出菜单 |
+
+---
+
+## 九、全页面实施结果与真实运行页面目视验收记录
+
+本轮已完成全部 4 层 **51 个核心样式表文件**（`tokens/design-language.css`、`cascade/*.css` 全部 8 个文件、`primitives/*.css` 17 个共享基元、`surfaces/*.css` 25 个页面与壳体表面）的全面重构，且严格保持 0 侵入并行工作区文件（如 `FloatingStatusHud*`）。
+
+### 1. 静态门禁与生产构建验证
+- `bun run --cwd packages/overlay check:css-tokens`：通过（`11232 references across 2 documents; 284 global tokens; 61 application stylesheets and 453 application TS/TSX files`），全 7 主题令牌 100% 对称。
+- `bun run --cwd packages/overlay check:i18n`：通过（`2 locales, 3715 top-level keys`），完整保留中英双语覆盖。
+- `bun run --cwd packages/overlay build`（含 `build:vite` 与 `check:renderer-surface`）：通过（`renderer public surface check passed (1 assignment, 1 declared global)`）。
+- 零新增、修改或运行 UI 自动化测试；全站零 `backdrop-filter` 实时模糊，移除侧栏/右侧工作台/对话滚动区布局重排（`width` / `flex-basis` / `padding-inline` / `grid-template-columns`）过渡及运行态 `background-clip: text` 无限循环重绘。
+
+### 2. 可见桌面浏览器实屏目视验收与 5 项像素级精修
+通过隔离 `OPENCORVUS_HOME` 启动真实 OpenCorvus 服务，并在用户可见 GUI（Graphical User Interface，图形用户界面）Chromium 窗口中以 `1440×900 @ 2x` 完整检视了浅色雾瓷白（Porcelain Mist）、深色曜石缎黑（Anodized Obsidian）及中英双语下的 20+ 真实页面（首页、配对双翼右侧工作台、任务看板与新建弹窗、命令面板 `Ctrl+K`、收件箱及全部设置子页），历经 3 轮目视复核并根治以下 5 处真实视觉瑕疵：
+1. **超椭圆 `corner-shape: squircle` 压方丸形/圆形按钮**：将 `cascade/base.css` 中的渐进式超椭圆限定为矩形容器，排除 `.oc-button` 并在 `composer.css` 显式保留 `var(--oc-radius-pill)`，使首页起步胶囊与圆形发送按钮恢复真正圆弧端头。
+2. **输入仪内部文本域残留凹陷阴影**：在 `primitives/text-field.css` 为 `.oc-text-field__textarea[data-surface="composer"]` 清零 `border`、`border-radius`、`background` 与 `box-shadow`，消除雕塑输入仪内部的双重框感。
+3. **服务商设置页双重卡片套娃**：在 `surfaces/settings.css` 精准限定 `.general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body`，避免为 `ProvidersPanel` 外层叠加多余分组外卡。
+4. **侧栏 `新对话` 与激活导航胶囊主次层次**：在 `surfaces/sidebar.css` 为 `新对话` 赋予淡钴蓝瓷缎底色与高光描边，与下方纯白/曜石浮起激活导航胶囊清晰分层。
+5. **凹陷柔井内分段控件底槽辨识度**：在 `primitives/segmented-control.css` 改用 `color-mix(in srgb, var(--text-strong) 6.5%, transparent)` 中性透底，确保分段控件无论位于纯白/曜石主画布还是 `--surface-inset` 凹陷柔井（如新建任务弹窗“执行设置”中的“工作类型”）内都保持清晰边界。
+
+最终 6 张真实运行应用验证截图已归档至 [specs/artifacts/2026-12-10-corvus-satin-ui-redesign/README.md](../../artifacts/2026-12-10-corvus-satin-ui-redesign/README.md)（`live-01` 至 `live-06`）。
+

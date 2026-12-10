@@ -15,3 +15,14 @@
 5. [05-settings-obsidian-dark.png](05-settings-obsidian-dark.png) — 静谧分组设置与 8 主题材质画廊（曜石黑 · 中文）：圆角方标分类导航、无重框内嵌分组瓷面、8 主题双翼缩略卡与丝滑开关。
 6. [06-overlays-porcelain-light.png](06-overlays-porcelain-light.png) — 悬浮命令面板（`Ctrl+K`）与 `Ask me` 权限审批浮卡（雾瓷白 · 中文）：零实时背景模糊、22px/20px 柔和浮影与克制余烬橙风险徽标。
 7. [07-design-system-spec.png](07-design-system-spec.png) — 光学材质、共心圆角数学（`R_inner = R_outer - pad`）、低资源渲染预算与可交互控件规范板。
+
+## 真实运行应用实屏验收截图（1440×900 @ 2x，隔离实例 `OPENCORVUS_HOME` 可见 Chromium 窗口人工复核）
+
+以下 6 张截图截取自真实编译并运行在本地隔离实例上的 OpenCorvus 应用（已通过 `check:css-tokens`、`check:i18n` 与 `build` / `check:renderer-surface` 全量静态与构建门禁，并历经 3 轮真实画面审阅与像素级返工）：
+
+1. [live-01-home-porcelain-light.png](live-01-home-porcelain-light.png) — 真实首页（雾瓷白 Porcelain Mist · 中文）：验证 20px 悬浮瓷面、钴蓝轻缎 `新对话` 按钮与纯白浮起激活导航胶囊的层次区分、22px 无内嵌凹影雕塑感主输入仪、纯圆钴蓝发送钮与 999px 真圆端起步建议胶囊。
+2. [live-02-paired-dock-light.png](live-02-paired-dock-light.png) — 真实配对双翼悬浮右侧工作台（雾瓷白）：验证主画布与右侧工作台（文件树 Explorer）之间 `8px` `--chrome` 呼吸通道与各自独立 `20px` 圆角瓷面，无旧式硬竖线切割感。
+3. [live-03-settings-providers-light.png](live-03-settings-providers-light.png) — 真实设置页与服务商页（雾瓷白）：验证 20px 浮起设置内容面、无重复外框套娃的服务商列表、丝滑开关与分段控件。
+4. [live-04-mission-dialog-light.png](live-04-mission-dialog-light.png) — 真实多步任务看板与新建任务弹窗（雾瓷白）：验证 18px 无框柔井泳道、20px 对话框与柔井内部高对比度共心分段控件（`工作类型`）。
+5. [live-05-settings-appearance-dark.png](live-05-settings-appearance-dark.png) — 真实外观设置与 8 主题预览画廊（曜石缎黑 Anodized Obsidian）：验证深色瓷缎平面阶梯、顶部 1px 镜面高光唇边、8 主题双翼缩略卡及深色共心控件对比度。
+6. [live-06-paired-dock-obsidian-dark.png](live-06-paired-dock-obsidian-dark.png) — 真实深色配对双翼悬浮工作台（曜石缎黑）：验证深色双翼悬浮瓷面、钴蓝强调色与高可读性代码/文件浏览器表面。

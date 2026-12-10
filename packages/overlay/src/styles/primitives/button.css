@@ -44,7 +44,14 @@
     background var(--ui-duration-fast) var(--ui-timing-standard),
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     color var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard),
+    transform var(--ui-duration-fast) var(--ui-timing-spring);
+}
+
+.oc-button:active:not(:disabled):not([aria-disabled="true"]):not([data-chrome="window-control"]):not(
+    [data-chrome="text-disclosure"]
+  ):not([data-chrome="row-action"]) {
+  transform: scale(0.975);
 }
 
 .oc-button[data-size="mini"] {
@@ -75,11 +82,11 @@
 }
 
 .oc-button[data-chrome="workspace-split-primary"] {
-  border-radius: var(--oc-radius-large) 0 0 var(--oc-radius-large);
+  border-radius: var(--oc-radius-soft) 0 0 var(--oc-radius-soft);
 }
 
 .oc-button[data-chrome="workspace-split-menu"] {
-  border-radius: 0 var(--oc-radius-large) var(--oc-radius-large) 0;
+  border-radius: 0 var(--oc-radius-soft) var(--oc-radius-soft) 0;
 }
 
 /* Icon actions are glyph-only controls. Background, border, and shadow stay
@@ -131,14 +138,15 @@
 
 .oc-button[data-variant="solid"] {
   --oc-button-bg: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-strong);
+  --oc-button-shadow: var(--shadow-pill);
 }
 
 .oc-button[data-variant="outline"] {
-  --oc-button-bg: var(--surface-strong);
+  --oc-button-bg: var(--surface-satin);
   --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: none;
+  --oc-button-shadow: var(--shadow-pill);
 }
 
 .oc-button[data-variant="ghost"] {
@@ -166,20 +174,26 @@
  * `danger` had always had its own fill; these two now do too. */
 .oc-button[data-variant="solid"][data-tone="neutral"] {
   --oc-button-bg: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-strong);
+  --oc-button-shadow: var(--shadow-pill);
 }
 
 .oc-button[data-variant="solid"][data-tone="accent"] {
-  --oc-button-bg: var(--accent);
-  --oc-button-border: var(--oc-border-width) solid var(--accent);
+  --oc-button-bg: linear-gradient(180deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-accent);
+  --oc-button-shadow:
+    0 1px 2px color-mix(in srgb, var(--accent) 34%, transparent),
+    0 4px 12px color-mix(in srgb, var(--accent) 22%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.22);
 }
 
 .oc-button[data-variant="solid"][data-tone="danger"] {
   --oc-button-bg: var(--bad);
-  --oc-button-border: var(--oc-border-width) solid var(--bad);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-danger);
+  --oc-button-shadow: 0 1px 2px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.18);
 }
 
 .oc-button[data-tone="danger"]:hover,
@@ -244,8 +258,8 @@
 .oc-button[data-variant="outline"]:not([data-tone="danger"]):hover,
 .oc-button[data-variant="outline"]:not([data-tone="danger"]):focus-visible {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: none;
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-shadow: var(--shadow-pill);
 }
 
 .oc-button[data-variant="outline"][data-chrome="context-disclosure"]:hover,
@@ -301,8 +315,12 @@
 .oc-button[data-variant="solid"][data-tone="accent"]:hover,
 .oc-button[data-variant="solid"][data-tone="accent"]:focus-visible {
   --oc-button-bg: var(--accent-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--accent-hover);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-accent);
+  --oc-button-shadow:
+    0 2px 6px color-mix(in srgb, var(--accent) 36%, transparent),
+    0 6px 16px color-mix(in srgb, var(--accent) 24%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.24);
 }
 
 .oc-button[data-variant="solid"][data-tone="danger"]:hover,

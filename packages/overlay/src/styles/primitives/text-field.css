@@ -1,7 +1,7 @@
 .oc-text-field {
   --oc-text-field-height: var(--oc-density-control-height);
-  --oc-text-field-padding-x: var(--ui-gap-md);
-  --oc-text-field-surface: var(--surface-strong);
+  --oc-text-field-padding-x: var(--ui-gap-lg);
+  --oc-text-field-surface: var(--surface-inset);
 
   display: flex;
   min-width: 0;
@@ -32,11 +32,11 @@
   -webkit-appearance: none;
   width: 100%;
   min-width: 0;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   color: var(--text-strong);
-  box-shadow: none;
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
   font: inherit;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
@@ -61,7 +61,9 @@
 
 .oc-text-field__textarea[data-surface="composer"] {
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
   font-size: var(--ui-font-reading);
   line-height: var(--ui-line-height-normal);
@@ -114,8 +116,9 @@
 .oc-text-field__textarea:focus-visible,
 .oc-text-field[data-variant="group"]:focus-within {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .oc-text-field[data-disabled] .oc-text-field__input,
@@ -146,15 +149,21 @@
   flex-direction: row;
   align-items: center;
   gap: var(--ui-gap-sm);
-  padding: 0 var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  padding: 0 var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .oc-text-field[data-variant="search"]:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .search-field-icon {

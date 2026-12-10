@@ -14,10 +14,9 @@
   opacity: 0;
   transform: translateY(calc(-3px * var(--ui-scale)));
   transition:
-    block-size var(--ui-duration-slow) var(--ui-timing-standard),
     opacity var(--ui-duration-base) var(--ui-timing-standard),
-    transform var(--ui-duration-slow) var(--ui-timing-standard),
-    content-visibility var(--ui-duration-slow) allow-discrete;
+    transform var(--ui-duration-base) var(--ui-timing-spring),
+    content-visibility var(--ui-duration-base) allow-discrete;
 }
 
 .oc-disclosure[data-animated="true"][open]::details-content {

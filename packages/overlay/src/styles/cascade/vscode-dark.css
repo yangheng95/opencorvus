@@ -35,16 +35,18 @@
   --surface-hover: rgb(42, 45, 46);
   --surface-inset: rgb(24, 24, 24);
   --surface-strong: rgb(51, 51, 51);
+  --surface-satin: linear-gradient(180deg, rgb(44, 44, 46) 0%, rgb(37, 37, 38) 100%);
+  --surface-pill-active: rgb(54, 54, 58);
   --rail-surface: var(--surface);
   --chat-canvas: var(--bg);
   --workspace-ambient-fill: var(--chat-canvas);
   --body-bg: var(--rail-surface);
   --chrome: rgb(60, 60, 60);
-  --border: rgba(255, 255, 255, 0.12);
-  --border-hover: rgba(255, 255, 255, 0.24);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --ui-focused-popup-border: var(--oc-border-width) solid var(--border-strong);
-  --ui-focused-popup-shadow: var(--shadow-lg);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-hover: rgba(255, 255, 255, 0.2);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ui-focused-popup-border: var(--oc-border-width) solid rgba(255, 255, 255, 0.13);
+  --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   --ui-focused-popup-scrim: color-mix(in srgb, var(--text-strong) 14%, transparent);
 
   --text: #d6d6d6;
@@ -82,9 +84,10 @@
   --shadow: 0 calc(1px * var(--ui-scale)) calc(2px * var(--ui-scale)) color-mix(in srgb, black 24%, transparent);
   --shadow-md: 0 calc(4px * var(--ui-scale)) calc(12px * var(--ui-scale)) color-mix(in srgb, black 30%, transparent);
   --shadow-lg: 0 calc(12px * var(--ui-scale)) calc(32px * var(--ui-scale)) color-mix(in srgb, black 38%, transparent);
-  --shadow-canvas: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 6px 20px rgba(0, 0, 0, 0.28);
-  --shadow-composer: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 20px rgba(0, 0, 0, 0.28);
-  --surface-highlight-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-canvas: 0 2px 10px rgba(0, 0, 0, 0.26), 0 10px 26px rgba(0, 0, 0, 0.24);
+  --shadow-composer: 0 4px 14px rgba(0, 0, 0, 0.3), 0 10px 26px rgba(0, 0, 0, 0.24);
+  --shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --surface-highlight-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.065);
 
   --scrollbar-thumb: color-mix(in srgb, #797979 40%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, #646464 70%, transparent);

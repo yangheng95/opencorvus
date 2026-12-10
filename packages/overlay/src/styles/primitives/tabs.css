@@ -85,8 +85,9 @@
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color var(--ui-duration-base) var(--ui-timing-standard),
-    color var(--ui-duration-base) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard),
     opacity var(--ui-duration-base) var(--ui-timing-standard);
 }
 

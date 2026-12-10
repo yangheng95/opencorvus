@@ -113,11 +113,11 @@ body {
   display: block;
   min-width: max(var(--card-min-inline-size), min(100%, var(--card-sticky-inline-size, calc(0px * var(--ui-scale)))));
   max-width: 100%;
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--card-border);
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--divider-soft);
   background: var(--conversation-card-background);
   margin: var(--card-gap) 0;
-  box-shadow: none;
+  box-shadow: var(--surface-highlight-bevel);
   overflow: hidden;
   transform: none;
   transition:
@@ -603,8 +603,7 @@ body {
   width: var(--kb-progress-fill-width);
   height: 100%;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--todo-progress-accent, var(--accent)) 76%, var(--text));
-  transition: width var(--ui-duration-slow) var(--ui-timing-standard);
+  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
 }
 
 .todo-progress__count {

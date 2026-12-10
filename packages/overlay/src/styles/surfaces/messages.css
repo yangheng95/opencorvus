@@ -22,10 +22,10 @@
   align-items: center;
   gap: var(--ui-gap-sm) var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--surface-inset) 76%, var(--surface));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 78%, transparent);
-  box-shadow: none;
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  box-shadow: var(--surface-highlight-bevel);
   font-size: var(--ui-font-body);
 }
 
@@ -77,32 +77,14 @@
   padding-top: var(--ui-gap-3xs);
 }
 
-/* Each execution group owns activity from its actual card and Tool state,
-   including Mission and subagent conversations. Results remain static. */
+/* Zero-rasterization compositor opacity pulse replaces background-clip text loop. */
 @media (prefers-reduced-motion: no-preference) {
   .msg-work-details[data-active="true"] > [data-ui="work-details-toggle"] .msg-work-details__tool-name {
-    background: linear-gradient(
-      90deg,
-      var(--text-muted) 0%,
-      var(--text-muted) 45.5%,
-      var(--text-soft) 47.5%,
-      var(--text) 49%,
-      var(--text-strong) 50%,
-      var(--text) 51%,
-      var(--text-soft) 52.5%,
-      var(--text-muted) 54.5%,
-      var(--text-muted) 100%
-    );
-    background-size: 360% 100%;
-    background-position: 130% 50%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    will-change: background-position;
-    animation: msg-terminal-activity-wave var(--ui-duration-loop-terminal-wave) linear infinite;
+    color: var(--text-strong);
+    animation: msg-tool-pulse var(--ui-duration-loop-pulse) ease-in-out infinite;
   }
   .msg-work-details[data-active="true"] > [data-ui="work-details-toggle"] .msg-work-details__tool-icon {
-    animation: msg-tool-pulse var(--ui-duration-loop-terminal-wave) ease-in-out infinite;
+    animation: msg-tool-pulse var(--ui-duration-loop-pulse) ease-in-out infinite;
   }
 }
 
@@ -112,16 +94,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.35;
-  }
-}
-
-@keyframes msg-terminal-activity-wave {
-  from {
-    background-position: 130% 50%;
-  }
-  to {
-    background-position: -180% 50%;
+    opacity: 0.45;
   }
 }
 
@@ -149,9 +122,9 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 76%, transparent);
-  border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--surface-inset) 82%, var(--surface));
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
   color: var(--text);
   font-family: var(--font);
   font-size: var(--ui-font-code);
@@ -1565,11 +1538,11 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-3xs);
   min-width: 0;
   max-width: 100%;
-  min-height: calc(24px * var(--ui-scale));
-  padding: 0 var(--ui-gap-3xs);
+  min-height: calc(26px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
   border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-soft);
-  background: var(--subtle-1);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
 }
 
 .msg-source-entry__row > .msg-source-chip {
@@ -1831,11 +1804,10 @@ button.msg-source-chip .msg-source-chip__filename {
   min-width: 0;
   margin: var(--ui-gap-lg) 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: 0 calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale))
-    color-mix(in srgb, var(--text-strong) 3%, transparent);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .msg-tool-complete circle {
@@ -3566,31 +3538,41 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"] {
-  --oc-button-height: var(--transcript-activity-row-height);
-  --oc-button-padding-x: var(--ui-gap-sm);
+  --oc-button-height: calc(30px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-md);
   --oc-button-padding-y: 0;
   --oc-button-gap: var(--ui-gap-sm);
-  --oc-button-bg: transparent;
-  --oc-button-color: var(--transcript-tool-foreground);
+  --oc-button-bg: var(--surface-inset);
+  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-color: var(--text-soft);
 
   align-self: flex-start;
   width: auto;
   max-width: 100%;
   min-width: 0;
-  margin-inline-start: calc(-1 * var(--ui-gap-sm));
-  border-radius: var(--oc-radius-soft);
+  margin-inline-start: 0;
+  border-radius: var(--oc-radius-medium);
   justify-content: flex-start;
   text-align: left;
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
   transition:
-    color var(--ui-duration-base) var(--ui-timing-standard),
-    background var(--ui-duration-fast) var(--ui-timing-standard);
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:hover,
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible {
-  --oc-button-bg: var(--subtle-1);
+  --oc-button-bg: var(--surface-satin);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-color: var(--text-strong);
+  --oc-button-shadow: var(--shadow-pill);
+}
+
+.msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 7%, var(--surface-inset));
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
   --oc-button-color: var(--text-strong);
 }
 

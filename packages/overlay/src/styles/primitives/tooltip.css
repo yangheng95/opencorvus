@@ -10,16 +10,16 @@
   box-sizing: border-box;
   max-width: min(calc(360px * var(--ui-scale)), calc(100cqw - calc(32px * var(--ui-scale))));
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface-elevated);
+  border: var(--ui-focused-popup-border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--menu-panel-bg);
   color: var(--text-strong);
   font-family: var(--font);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
   white-space: normal;
   overflow-wrap: anywhere;
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--ui-focused-popup-shadow);
   z-index: calc(var(--ui-z-dialog) + 2);
 }
 

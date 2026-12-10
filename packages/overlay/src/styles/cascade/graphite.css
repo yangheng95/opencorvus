@@ -11,6 +11,8 @@
   --surface-hover: #39333f;
   --surface-inset: #2f2a37;
   --surface-strong: #332d3d;
+  --surface-satin: linear-gradient(180deg, #332d3d 0%, #2a2533 100%);
+  --surface-pill-active: #393245;
   --rail-surface: #1c1822;
   --chat-canvas: #211d27;
   --workspace-ambient-fill: transparent;
@@ -18,11 +20,11 @@
     radial-gradient(ellipse at 0% 15%, rgb(126 99 151 / 0.24), transparent 54%),
     radial-gradient(ellipse at 100% 70%, rgb(79 86 129 / 0.2), transparent 60%), var(--bg);
   --chrome: #26212e;
-  --border: rgb(232 222 250 / 0.12);
-  --border-hover: rgb(232 222 250 / 0.24);
-  --border-strong: rgb(232 222 250 / 0.28);
-  --ui-focused-popup-border: var(--oc-border-width) solid var(--border-strong);
-  --ui-focused-popup-shadow: var(--shadow-lg);
+  --border: rgb(232 222 250 / 0.09);
+  --border-hover: rgb(232 222 250 / 0.2);
+  --border-strong: rgb(232 222 250 / 0.22);
+  --ui-focused-popup-border: var(--oc-border-width) solid rgb(232 222 250 / 0.14);
+  --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
   --ui-focused-popup-scrim: color-mix(in srgb, var(--text-strong) 14%, transparent);
   --text: #e1dce9;
   --text-strong: #f1edf7;
@@ -46,9 +48,10 @@
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.42);
-  --shadow-canvas: 0 0 0 1px rgba(232, 222, 250, 0.06), 0 8px 28px rgba(0, 0, 0, 0.34);
-  --shadow-composer: inset 0 1px 0 rgba(232, 222, 250, 0.07), 0 8px 24px rgba(0, 0, 0, 0.32);
-  --surface-highlight-bevel: inset 0 1px 0 rgba(232, 222, 250, 0.07);
+  --shadow-canvas: 0 2px 10px rgba(0, 0, 0, 0.28), 0 12px 30px rgba(0, 0, 0, 0.28);
+  --shadow-composer: 0 4px 14px rgba(0, 0, 0, 0.32), 0 12px 28px rgba(0, 0, 0, 0.26);
+  --shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(232, 222, 250, 0.09);
+  --surface-highlight-bevel: inset 0 1px 0 rgba(232, 222, 250, 0.08);
   --scrollbar-thumb: rgba(255, 255, 255, 0.12);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
   --session-scrollbar-track: rgba(255, 255, 255, 0.03);

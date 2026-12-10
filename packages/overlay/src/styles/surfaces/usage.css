@@ -35,10 +35,10 @@
   grid-row: span 2;
   width: calc(38px * var(--ui-scale));
   height: calc(38px * var(--ui-scale));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-pill);
 }
 
 .usage-profile-mark .brand-logo {
@@ -65,8 +65,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
 .usage-period-meta {
@@ -160,7 +160,7 @@
   min-width: 0;
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--divider-soft);
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
 

@@ -72,8 +72,8 @@ body {
   flex: 0 0 auto;
   align-items: center;
   gap: var(--ui-gap-md);
-  padding: 0 var(--ui-gap-xl) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  padding: 0 var(--ui-gap-xl) var(--ui-gap-md);
+  border-bottom: 0;
   flex-wrap: wrap;
 }
 
@@ -154,8 +154,8 @@ body {
   padding: var(--ui-gap-3xl) var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-composer);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);
 }
 
 .mission-board__empty-mark {
@@ -163,11 +163,11 @@ body {
   place-items: center;
   width: calc(48px * var(--ui-scale));
   height: calc(48px * var(--ui-scale));
-  border-radius: var(--oc-radius-large);
+  border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
   color: var(--accent-fg);
-  box-shadow: var(--shadow-canvas);
+  box-shadow: var(--shadow-pill);
 }
 
 .mission-board__state strong {
@@ -289,9 +289,9 @@ body {
   gap: var(--ui-gap-md);
   overflow-y: auto;
   padding: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 55%, transparent);
+  border: 0;
   border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--surface-inset) 56%, transparent);
+  background: var(--surface-inset);
 }
 
 .mission-board-lane__empty {
@@ -307,11 +307,9 @@ body {
   flex-direction: column;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow:
-    inset 0 calc(2px * var(--ui-scale)) 0 0 color-mix(in srgb, var(--mission-board-lane-accent) 72%, transparent),
-    var(--shadow-canvas);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background var(--ui-duration-fast) var(--ui-timing-standard),
@@ -321,11 +319,9 @@ body {
 
 .mission-board-card:hover,
 .mission-board-card:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-hover));
-  background: var(--surface-hover);
-  box-shadow:
-    inset 0 calc(2px * var(--ui-scale)) 0 0 var(--mission-board-lane-accent),
-    var(--shadow-composer);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-hover));
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
   transform: translateY(-1px);
 }
 

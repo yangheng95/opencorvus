@@ -12,12 +12,12 @@
 
 .native-menu-card {
   width: calc(208px * var(--ui-scale));
-  padding: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm);
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
+  border: var(--ui-focused-popup-border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--menu-panel-bg);
+  box-shadow: var(--ui-focused-popup-shadow);
 }
 
 .native-menu-card:has(.native-menu-group[data-layout="toolbar"]) {
@@ -62,7 +62,7 @@
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border: 0;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   background: transparent;
   text-align: start;
   cursor: default;
@@ -140,8 +140,8 @@
   align-items: center;
   gap: 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-large);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
 }
 
