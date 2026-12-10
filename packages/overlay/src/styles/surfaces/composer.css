@@ -623,8 +623,14 @@
 
 .composer-attachment-menu-command {
   margin-inline-start: var(--ui-gap-lg);
-  color: var(--text-muted);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
   white-space: nowrap;
 }
 
@@ -763,12 +769,20 @@
 }
 
 .composer-runtime-menu-value {
-  min-width: calc(20px * var(--ui-scale));
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(22px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border-radius: var(--oc-radius-pill);
+  background: var(--accent-dim);
+  color: var(--accent-fg);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  line-height: var(--ui-line-height-tight);
+  text-align: center;
 }
 
 .composer-parallelism-menu {

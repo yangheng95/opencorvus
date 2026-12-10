@@ -1825,8 +1825,13 @@
 }
 
 .chat-empty--task-error .chat-empty-marker {
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  border-radius: var(--oc-radius-medium);
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 34%, var(--border));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--bad) 32%, var(--border));
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
 .chat-empty--task-error {
@@ -1834,6 +1839,7 @@
 }
 
 .chat-empty--task-error .chat-empty-copy {
+  justify-items: center;
   gap: var(--ui-gap-md);
 }
 
@@ -1848,6 +1854,7 @@
 .chat-empty-actions {
   display: flex;
   align-items: center;
+  justify-content: center;
   margin-top: var(--ui-gap-xs);
 }
 
@@ -1858,6 +1865,10 @@
   width: calc(30px * var(--ui-scale));
   height: calc(30px * var(--ui-scale));
   color: color-mix(in srgb, var(--accent) 72%, var(--text-soft));
+}
+
+.chat-empty--task-error .chat-empty-marker .chat-empty-icon {
+  color: var(--bad);
 }
 
 /* ── TaskDirBar (chat header working-directory bar) ──────── */

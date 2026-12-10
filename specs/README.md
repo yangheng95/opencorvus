@@ -8,6 +8,7 @@
 
 - [工具完整原件的只读入口](records/2026-12/2026-12-11-tool-original-navigation.md)
 
+- [多 Agent 遥测 HUD 诊断浮层、任务错误空态、并行度菜单与权限/专家团概览第十一轮深度对比改进方案（Corvus Satin Round 11）](records/2026-12/2026-12-11-multiagent-corners-round11-audit.md)
 - [全局命令面板、多 Agent 工具能力芯片、项目菜单与深层设置角落第十轮深度对比改进方案（Corvus Satin Round 10）](records/2026-12/2026-12-11-multiagent-corners-round10-audit.md)
 - [多 Agent 专家能力栅格、持续目标弹层、全仓表单与次级角落第九轮深度对比改进方案（Corvus Satin Round 9）](records/2026-12/2026-12-11-multiagent-corners-round9-audit.md)
 - [多 Agent 专家能力页、任务创建弹层与全仓表单材质第八轮深度对比改进方案（Corvus Satin Round 8）](records/2026-12/2026-12-11-multiagent-corners-round8-audit.md)
