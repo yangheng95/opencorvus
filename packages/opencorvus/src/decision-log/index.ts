@@ -34,12 +34,12 @@ export interface DecisionEntry {
   timeCreated: number
 }
 
-export interface DecisionLogWriter {
+interface DecisionLogWriter {
   /** Append a decision entry. Safe to call concurrently. */
   append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string }): void
 }
 
-export interface DecisionLogReader {
+interface DecisionLogReader {
   /** Read all decisions for this task, ordered by creation time. */
   read(): DecisionEntry[]
   /** Read all decisions for a specific phase (e.g., "architect", "requirements"). */

@@ -17,7 +17,7 @@ import {
   type MissionAcceptanceOpenCriterion,
 } from "./acceptance-gap"
 
-export const TaskAcceptanceLedgerRevisionSchema = z
+const TaskAcceptanceLedgerRevisionSchema = z
   .object({
     protocol: z.literal("task-acceptance-ledger-v2"),
     revision: z.number().int().positive(),
@@ -29,7 +29,7 @@ export const TaskAcceptanceLedgerRevisionSchema = z
   })
   .strict()
 
-export type TaskAcceptanceLedgerRevision = z.infer<typeof TaskAcceptanceLedgerRevisionSchema>
+type TaskAcceptanceLedgerRevision = z.infer<typeof TaskAcceptanceLedgerRevisionSchema>
 
 export interface TaskAcceptanceLedgerProjection {
   artifactID: string

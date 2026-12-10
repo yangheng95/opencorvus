@@ -76,7 +76,7 @@ async function resolveSupportingFile(dir: string, relativePath: string) {
   return { candidate }
 }
 
-export function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSurfaceFamily; label: string }) {
+function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSurfaceFamily; label: string }) {
   return Tool.define(input.id, async (ctx) => {
     const surface = ctx?.skillSurface
     if (!surface || surface.family !== input.family || surface.tool_id !== input.id) {
@@ -298,7 +298,7 @@ export const MissionSkillTool = createSkillLoaderTool({
   label: "Mission Skill",
 })
 
-export const SKILL_FAMILY_TOOL_IDS: readonly SkillSurfaceToolID[] = ["skill", "mission_skill"]
+const SKILL_FAMILY_TOOL_IDS: readonly SkillSurfaceToolID[] = ["skill", "mission_skill"]
 
 export function isSkillFamilyToolID(toolID: string): toolID is SkillSurfaceToolID {
   return (SKILL_FAMILY_TOOL_IDS as readonly string[]).includes(toolID)

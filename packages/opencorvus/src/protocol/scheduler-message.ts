@@ -365,7 +365,7 @@ async function drainTaskRecipient(taskID: string, signal?: AbortSignal): Promise
   }
 }
 
-export async function drainSchedulerMessagesForCurrentProject(input?: {
+async function drainSchedulerMessagesForCurrentProject(input?: {
   excludeSessionIDs?: ReadonlySet<string>
   signal?: AbortSignal
 }): Promise<void> {
@@ -652,7 +652,7 @@ async function pollSchedulerMessageDeliveries(signal: AbortSignal): Promise<void
   if (signal.aborted) throw signal.reason
 }
 
-export function requestSchedulerMessageDrain(): void {
+function requestSchedulerMessageDrain(): void {
   const current = Instance.current()
   if (!current) return
   void drainSchedulerMessagesForCurrentProject().catch((error) => {

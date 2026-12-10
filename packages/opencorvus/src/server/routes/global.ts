@@ -105,7 +105,7 @@ const AutomationView = z
   })
   .strict()
 
-export const AutomationRunViewSchema = z
+const AutomationRunViewSchema = z
   .object({
     id: z.string(),
     automationId: z.string(),
@@ -129,7 +129,7 @@ export const AutomationRunViewSchema = z
   })
   .strict()
 
-export const AutomationFireHistoryViewSchema = z
+const AutomationFireHistoryViewSchema = z
   .object({
     fireId: z.string(),
     automationId: z.string(),

@@ -69,7 +69,7 @@ export type TerminalTaskOptions = TaskUpdateOptions & {
   }>
 }
 
-export type TerminalTaskStatus = "completed" | "failed" | "cancelled"
+type TerminalTaskStatus = "completed" | "failed" | "cancelled"
 export type TerminalTaskValues = Partial<typeof EngineTaskTable.$inferInsert> & {
   status: TerminalTaskStatus
   error?: string | null
@@ -369,7 +369,7 @@ async function applyTaskUpdate(
   return result.task
 }
 
-export async function refreshTerminalTaskDecisionLog(task: TaskRow) {
+async function refreshTerminalTaskDecisionLog(task: TaskRow) {
   // Terminal final-write of the complete decision-log projection. This seam
   // is reached on BOTH updateTask exit paths (the no-op / already-terminal
   // guard AND the main write path) for every terminal intent, so the on-disk

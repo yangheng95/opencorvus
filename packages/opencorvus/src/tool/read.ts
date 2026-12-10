@@ -54,8 +54,8 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
   }
 }
 
-export const READ_TOOL_DESCRIPTION = DESCRIPTION
-export const ReadToolParameters = z.object({
+const READ_TOOL_DESCRIPTION = DESCRIPTION
+const ReadToolParameters = z.object({
   filePath: z
     .string()
     .describe(

@@ -26,7 +26,7 @@ const listOptions = <T>(yargs: Argv<T>) =>
     .option("cursor-pinned", { type: "boolean", describe: "nextCursor.pinned from the preceding page" })
     .option("cursor-row-key", { type: "string", describe: "nextCursor.rowKey from the preceding page" })
 
-export const LedgerListCommand = cmd({
+const LedgerListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list active Work Ledger rows",
@@ -66,7 +66,7 @@ export const LedgerListCommand = cmd({
   },
 })
 
-export const LedgerArchiveCommand = cmd({
+const LedgerArchiveCommand = cmd({
   command: "archive",
   describe: "list archived Work Ledger rows",
   builder: (yargs: Argv) => listOptions(yargs),

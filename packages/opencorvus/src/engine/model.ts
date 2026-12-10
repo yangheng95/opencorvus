@@ -50,7 +50,7 @@ export const Budget = z.object({
   maxExecutorGroups: z.number().int().positive().optional(),
 })
 
-export const ChannelBinding = z.object({
+const ChannelBinding = z.object({
   platform: z.string(),
   channel: z.string(),
   thread: z.string(),
@@ -65,7 +65,7 @@ import { AcceptanceSpecSchema } from "@/acceptance/types"
  * The orchestrator decodes them exactly once at task-creation time, writes them
  * to AttachmentStore, and never carries base64 further into the system.
  */
-export const UserUploadBytesInput = z
+const UserUploadBytesInput = z
   .object({
     /** MIME type, e.g. "image/png", "application/pdf", "audio/mpeg" */
     mime: z.string().min(1),
@@ -253,7 +253,7 @@ export const Task = z.object({
   }),
 })
 
-export const TaskListTask = Task.pick({
+const TaskListTask = Task.pick({
   id: true,
   orderKey: true,
   projectID: true,
@@ -337,7 +337,7 @@ const ProgressSnapshot = z.object({
 })
 
 /** Session prompts physically owned by this process for one Task. */
-export const OwnedPromptSession = z.object({
+const OwnedPromptSession = z.object({
   sessionID: Identifier.schema("session"),
   kind: z.string(),
   lastActivityMs: z.number(),
@@ -485,7 +485,7 @@ export const TaskBrief = z.object({
   ),
 })
 
-export const TaskChannelBinding = z.object({
+const TaskChannelBinding = z.object({
   id: z.string(),
   platform: z.string(),
   channel: z.string(),
@@ -497,19 +497,19 @@ export const TaskChannelBinding = z.object({
   }),
 })
 
-export const TaskBoardFailure = z.object({
+const TaskBoardFailure = z.object({
   source: z.enum(["task", "interaction"]),
   title: z.string(),
   summary: z.string(),
 })
 
-export const TaskBoardNextStep = z.object({
+const TaskBoardNextStep = z.object({
   kind: z.enum(["resolve_blocker", "observe", "review_acceptance", "message"]),
   title: z.string(),
   detail: z.string().optional(),
 })
 
-export const TaskBoardOverview = z.object({
+const TaskBoardOverview = z.object({
   headline: z.string(),
   summary: z.string(),
   currentFailure: TaskBoardFailure.optional(),
@@ -519,7 +519,7 @@ export const TaskBoardOverview = z.object({
   }),
 })
 
-export const TaskBoardRequirement = z.object({
+const TaskBoardRequirement = z.object({
   id: z.string(),
   description: z.string(),
   type: z.enum(["explicit", "inferred", "system"]),
@@ -532,7 +532,7 @@ export const TaskBoardRequirement = z.object({
   }),
 })
 
-export const TaskBoardArchitect = z.object({
+const TaskBoardArchitect = z.object({
   summary: z.string(),
   contractCount: z.number(),
   categories: z.array(z.string()),
@@ -548,24 +548,24 @@ export const TaskBoardArchitect = z.object({
     .optional(),
 })
 
-export const TaskBoardDeliverySliceActivity = z.object({
+const TaskBoardDeliverySliceActivity = z.object({
   sessionIDs: z.array(Identifier.schema("session")),
   activeSessionIDs: z.array(Identifier.schema("session")),
   evidenceArtifactIDs: z.array(Identifier.schema("artifact")),
 })
 
-export const TaskBoardDeliverySliceReviewAssociation = z.object({
+const TaskBoardDeliverySliceReviewAssociation = z.object({
   artifactID: Identifier.schema("artifact"),
   deliverySliceRevisionID: Identifier.schema("goal"),
   judgment: z.enum(["accepted", "rejected", "inconclusive"]),
 })
 
-export const TaskBoardDeliverySliceAcceptance = z.object({
+const TaskBoardDeliverySliceAcceptance = z.object({
   accepted: z.boolean(),
   completionDecisionArtifactID: Identifier.schema("artifact").optional(),
 })
 
-export const TaskBoardGoal = z.object({
+const TaskBoardGoal = z.object({
   goalID: z.string(),
   deliverySliceID: Identifier.schema("goal"),
   deliverySliceRevisionID: Identifier.schema("goal"),
@@ -606,7 +606,7 @@ export const TaskBoardGoal = z.object({
   }),
 })
 
-export const TaskBoardProcessIncident = z.object({
+const TaskBoardProcessIncident = z.object({
   id: z.string().min(1),
   streamRequest: StreamRequestIdentity.optional(),
   source: z.enum(["session_stream", "execution_lifecycle", "infrastructure"]),
@@ -627,7 +627,7 @@ export const TaskBoardProcessIncident = z.object({
   emittedAt: z.number().int().positive(),
 })
 
-export const AgentInvocationStatus = z.object({
+const AgentInvocationStatus = z.object({
   type: z.string(),
   reason: z.string().optional(),
   error: z.string().optional(),
@@ -686,7 +686,7 @@ export const TaskExecutionProjection = z.object({
   terminalOccurrences: TaskTerminalOccurrenceSchema.array(),
 })
 
-export const TaskRootIngressReducerProjection = z.union([
+const TaskRootIngressReducerProjection = z.union([
   z.object({
     state: z.literal("host_fault"),
     reason: z.enum([
@@ -719,7 +719,7 @@ export const TaskRootIngressReducerProjection = z.union([
   z.object({ state: z.literal("ready") }),
 ])
 
-export const TaskRootIngressDebugEntry = z.object({
+const TaskRootIngressDebugEntry = z.object({
   ingressID: z.string(),
   source: z.enum(["message", "protocol_event", "engine_artifact", "task", "inline"]),
   sourceID: z.string(),
@@ -757,7 +757,7 @@ export const TaskRootIngressDebugProjection = z.discriminatedUnion("status", [
 // TaskBoard — full board projection
 // ---------------------------------------------------------------------------
 
-export const TaskProject = z.object({
+const TaskProject = z.object({
   id: z.string(),
   name: z.string().optional(),
   worktree: z.string(),
@@ -797,7 +797,7 @@ export const Progress = z.object({
   ownedPromptSessions: OwnedPromptSession.array(),
 })
 
-export const ProjectTaskSummary = z.object({
+const ProjectTaskSummary = z.object({
   task: TaskListTask,
   project: TaskProject.nullable().optional(),
   owned_prompt_sessions: OwnedPromptSession.array(),
@@ -806,7 +806,7 @@ export const ProjectTaskSummary = z.object({
   updated_at: z.number(),
 })
 
-export const TaskListSummary = z.object({
+const TaskListSummary = z.object({
   total_tasks: z.number().int(),
   open_tasks: z.number().int(),
   running_tasks: z.number().int(),
@@ -853,7 +853,7 @@ const ConversationSourceActivityIdentity = {
   orderKey: z.string().min(1),
 }
 
-export const TaskConversationAgentActivityItem = z.discriminatedUnion("type", [
+const TaskConversationAgentActivityItem = z.discriminatedUnion("type", [
   z.object({
     id: z.string().min(1),
     messageID: z.string().min(1),
@@ -948,7 +948,7 @@ export const TaskConversationSessionView = z.union([
   TaskConversationSessionViewBase.strict(),
 ])
 
-export const TaskConversationMessageView = z.object({
+const TaskConversationMessageView = z.object({
   messageID: z.string(),
   inputMessageID: Identifier.schema("message"),
   orderKey: z.string().min(1),
@@ -961,13 +961,13 @@ export const TaskConversationMessageView = z.object({
   placement: z.literal("top_level"),
 })
 
-export const TaskConversationView = z.object({
+const TaskConversationView = z.object({
   topLevelSessionIDs: z.array(z.string()),
   sessions: TaskConversationSessionView.array(),
   messages: TaskConversationMessageView.array(),
 })
 
-export const TaskConversationAgentView = z.object({
+const TaskConversationAgentView = z.object({
   topLevelExecutionIDs: z.array(Identifier.schema("message")),
   sessions: TaskConversationSessionView.array(),
   messages: TaskConversationMessageView.array(),
@@ -1002,7 +1002,7 @@ export const ConversationTurnArtifactSummary = z
   })
   .strict()
 
-export const TaskConversationEventReplay = z.object({
+const TaskConversationEventReplay = z.object({
   cursor: z.number().int().nonnegative(),
   latestSequence: z.number().int().nonnegative(),
   complete: z.boolean(),
@@ -1010,7 +1010,7 @@ export const TaskConversationEventReplay = z.object({
   sinceTimestamp: z.number().nullable().optional(),
 })
 
-export const TaskConversationHistoryState = z.object({
+const TaskConversationHistoryState = z.object({
   oldestTimestamp: z.number().nullable(),
   oldestOrderKey: z.string().nullable(),
   oldestMessageID: z.string().nullable().optional(),
@@ -1030,7 +1030,7 @@ export const TaskConversationHydration = z.object({
   turnArtifacts: ConversationTurnArtifactSummary.array(),
 })
 
-export const SessionBoardEnvelope = z.object({
+const SessionBoardEnvelope = z.object({
   kind: z.literal("session"),
   sessionID: z.string(),
   status: z.string(),
@@ -1050,7 +1050,7 @@ export const SessionBoardEnvelope = z.object({
   ),
 })
 
-export const SessionPendingPermission = PermissionRequest.safeExtend({ orderKey: z.string().min(1) })
+const SessionPendingPermission = PermissionRequest.safeExtend({ orderKey: z.string().min(1) })
 
 export const SessionPendingQuestion = QuestionRequest.extend({
   orderKey: z.string().min(1),

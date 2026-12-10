@@ -74,7 +74,7 @@ type AssistantMessage = Extract<VisibleMessage, { role: "assistant" }>
 
 const DEFAULT_VARIANT_VALUE = "default"
 
-export function resolveAcpPrimaryMode(input: {
+function resolveAcpPrimaryMode(input: {
   availableModes: readonly ModeOption[]
   currentModeID?: string
   defaultModeID: string
@@ -87,7 +87,7 @@ export function resolveAcpPrimaryMode(input: {
   return selected
 }
 
-export function resolvePersistedAcpPrimaryMode(
+function resolvePersistedAcpPrimaryMode(
   input: AcpPrimarySurface & {
     messages: readonly { info: { id?: string; role: string; agent?: unknown } }[]
   },

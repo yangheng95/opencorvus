@@ -33,9 +33,8 @@ export const MissionAcceptanceExtensionRequestSchema = z
     time_accepted: z.number().int().positive(),
   })
   .strict()
-export type MissionAcceptanceExtensionRequest = z.infer<typeof MissionAcceptanceExtensionRequestSchema>
 
-export const MissionAcceptanceExtensionOutcomeSchema = z
+const MissionAcceptanceExtensionOutcomeSchema = z
   .object({
     protocol: z.literal("mission-acceptance-extension-outcome"),
     request_artifact_id: z.string().min(1),

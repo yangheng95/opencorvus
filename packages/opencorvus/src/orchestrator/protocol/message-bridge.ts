@@ -483,7 +483,7 @@ function ephemeralEnvelopeOrderKey(type: string, payload: Record<string, unknown
  * they do not have an authoring message and therefore must not enter
  * `infoForEvent()`.
  */
-export function enrichLifecycleProperties(
+function enrichLifecycleProperties(
   properties: Record<string, unknown>,
   sessionID: string,
   input?: { orderKey?: string },
@@ -499,7 +499,7 @@ export function enrichLifecycleProperties(
  * message execution facts; a worker's latest durable Turn descriptor supplies
  * its projected identity while the Session row remains the routing authority.
  */
-export function enrichSessionErrorProperties(
+function enrichSessionErrorProperties(
   properties: Record<string, unknown>,
   sessionID: string,
   input: { orderKey: string },

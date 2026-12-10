@@ -9,7 +9,7 @@ import { MissionID } from "@/mission/schema"
  * User-interface-specific actor names are normalized before they enter this
  * protocol.
  */
-export const TaskCancellationActor = z.enum([
+const TaskCancellationActor = z.enum([
   "user",
   "control_agent",
   "mission",
@@ -22,7 +22,7 @@ export const TaskCancellationActor = z.enum([
  * remains a separate required field because one source can be invoked from
  * multiple product surfaces.
  */
-export const TaskCancellationSource = z.enum([
+const TaskCancellationSource = z.enum([
   "task.cancel",
   "task.delete",
   "task.archive",

@@ -18,11 +18,11 @@ function serverApp(): InProcessServerApp {
   return installedServerApp
 }
 
-export function serverAuthorizationHeader() {
+function serverAuthorizationHeader() {
   const password = process.env.OPENCORVUS_SERVER_PASSWORD?.trim()
   if (!password) return undefined
   const username = process.env.OPENCORVUS_SERVER_USERNAME?.trim() || "opencorvus"
-  return `Basic ${btoa(`${username}:${password}`)}`
+  return `Basic ${Buffer.from(`${username}:${password}`, "utf8").toString("base64")}`
 }
 
 export function createInProcessRequest(

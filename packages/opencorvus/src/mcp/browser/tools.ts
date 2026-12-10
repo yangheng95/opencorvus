@@ -165,7 +165,7 @@ const screenshotPixelSummarySchema = modelImagePixelSummarySchema
 
 type ScreenshotPixelSummary = ModelImagePixelSummary
 
-export const screenshotPixelSummary = modelImagePixelSummary
+const screenshotPixelSummary = modelImagePixelSummary
 
 // 图片响应：content 放 image 类型（模型可视化）+ 像素摘要文本（防止模型压缩图片后坐标失准），structuredContent 放 base64 数据（script.ts 可编程访问）
 const okImage = (
@@ -538,7 +538,7 @@ export const browserMcpLiveViewUrl = (origin: string, sessionId: string): string
   return url.toString()
 }
 
-export const registerTools = (server: McpServer, options: BrowserMcpToolOptions) => {
+const registerTools = (server: McpServer, options: BrowserMcpToolOptions) => {
   const sessionLiveViewUrl = (sessionId: string) => browserMcpLiveViewUrl(options.liveViewOrigin, sessionId)
   // 拦截所有 registerTool 调用，自动注入 tracing
   const origRegister = server.registerTool.bind(server)

@@ -10,7 +10,7 @@ const ModelReferenceSchema = z.string().refine(isModelReference, {
 })
 
 /** Operator-owned execution overrides. Identity and capability grants are intentionally absent. */
-export const RuntimeExecutionOverrideSchema = z
+const RuntimeExecutionOverrideSchema = z
   .object({
     model: ModelReferenceSchema.optional(),
     variant: z.string().min(1).optional(),
@@ -24,7 +24,7 @@ export const RuntimeExecutionOverrideSchema = z
 
 export type RuntimeExecutionOverride = z.output<typeof RuntimeExecutionOverrideSchema>
 
-export const RuntimeExecutionOverlaySchema = z
+const RuntimeExecutionOverlaySchema = z
   .object({
     model: ModelReferenceSchema.nullable().optional(),
     variant: z.string().min(1).nullable().optional(),
