@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import z from "zod"
 import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
+import { mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
 import { HostAgentRegistry } from "../../src/agent/host-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { Config } from "../../src/config/config"
@@ -56,6 +57,8 @@ for (const [family, representation] of [
   ["default-mcp", "text"],
   ["package-mcp", "structured"],
   ["default-mcp", "structured"],
+  ["package-mcp", "error-text"],
+  ["default-mcp", "error-text"],
 ] as const)
   test(`${family} preserves oversized ${representation} output in its exact Task and Session directory`, async () => {
     await using project = await memoryProject()
@@ -78,7 +81,7 @@ for (const [family, representation] of [
             calls.push(text)
             return representation === "structured"
               ? { content: [], structuredContent: { report: text } }
-              : { content: [{ type: "text" as const, text }] }
+              : { isError: representation === "error-text", content: [{ type: "text" as const, text }] }
           },
         )
         const transport = new WebStandardStreamableHTTPServerTransport({
@@ -287,6 +290,9 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                   metadata: { truncated: boolean; outputPath?: string }
                 }
                 executedBodies.push(text)
+                if (family !== "package-tool") {
+                  expect(mcpToolResultMetadata(result.metadata)).toEqual({ is_error: representation === "error-text" })
+                }
                 expect(result.metadata.truncated).toBe(over)
                 if (!over) expect(result.output).toBe(body)
                 else {
@@ -295,10 +301,10 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                     ProjectRuntimePaths.toolOutputDir(project.path, taskID, session.id),
                   )
                   expect(await fs.readFile(outputPath, "utf8")).toBe(body)
-                  const preview = boundary === "bytes" ? "" : body.split("\n").slice(1).join("\n")
-                  const removed = boundary === "bytes" ? "51201 bytes" : "1 lines"
+                  const preview = boundary === "bytes" ? body.slice(1) : body.split("\n").slice(1).join("\n")
+                  const removed = boundary === "bytes" ? "1 bytes" : "1 lines"
                   expect(result.output).toBe(
-                    `...${removed} truncated...\n\nThe tool call succeeded but the output was truncated. Full output saved to: ${outputPath}\nUse Read with offset/limit to view the required sections.\n\n${preview}`,
+                    `...${removed} truncated...\n\nThe tool output was truncated. Full output saved to: ${outputPath}\nUse Read with offset/limit to view the required sections.\n\n${preview}`,
                   )
                   recovered.push({ sessionID: session.id, path: outputPath })
                 }

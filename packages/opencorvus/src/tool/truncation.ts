@@ -284,7 +284,7 @@ export namespace Truncate {
     }
     await Filesystem.write(filepath, text)
 
-    const hint = `The tool call succeeded but the output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
+    const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
     const message =
       direction === "head"
         ? `${preview}\n\n...${removed} ${unit} truncated...\n\n${hint}`

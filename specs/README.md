@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [工具结果预览的执行结果中立性](records/2026-12/2026-12-11-tool-preview-outcome-neutrality.md)
+
 - [脚本进程失败的结构化可见原因](records/2026-12/2026-12-11-script-worker-failure-labels.md)
 
 - [单行JSON工具大结果的历史裁剪与真实续读](records/2026-12/2026-12-11-tool-result-json-recovery.md)

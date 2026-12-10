@@ -26,7 +26,7 @@ for (const example of [
         sessionID: session.id, executionAuthority, maxBytes: example.budget, direction: example.direction,
       }, Tool.executionSurface(["read"], []))
       if (!result.truncated) throw new Error("Expected a saved complete result and bounded preview")
-      const hint = `The tool call succeeded but the output was truncated. Full output saved to: ${result.outputPath}\nUse Read with offset/limit to view the required sections.`
+      const hint = `The tool output was truncated. Full output saved to: ${result.outputPath}\nUse Read with offset/limit to view the required sections.`
       expect(result).toEqual({
         truncated: true,
         outputPath: result.outputPath,
@@ -55,7 +55,7 @@ test("line-limited output retains its complete selected line and recoverable sou
       sessionID: session.id, executionAuthority, maxLines: 1,
     }, Tool.executionSurface(["read"], []))
     if (!result.truncated) throw new Error("Expected a line-limited result")
-    expect(result.content).toBe(`...2 lines truncated...\n\nThe tool call succeeded but the output was truncated. Full output saved to: ${result.outputPath}\nUse Read with offset/limit to view the required sections.\n\n丙`)
+    expect(result.content).toBe(`...2 lines truncated...\n\nThe tool output was truncated. Full output saved to: ${result.outputPath}\nUse Read with offset/limit to view the required sections.\n\n丙`)
     expect(await fs.readFile(result.outputPath, "utf8")).toBe("甲\n乙\n丙")
   } })
 })
