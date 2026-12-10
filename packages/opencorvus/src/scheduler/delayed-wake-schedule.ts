@@ -1,8 +1,7 @@
-import { findTask } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { PanelSurface } from "@/panel/capability"
 import { Session } from "@/session"
-import { Database, NotFoundError, eq } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { AutomationTable } from "./automation.sql"
 import { ensureScheduledAutomationFireFrontierInTransaction } from "./automation-fire-frontier"
 import {
@@ -32,16 +31,6 @@ async function assertSessionInProject(input: { sessionId?: string; projectId: st
   const sessionId = input.sessionId
   if (!sessionId) return
   await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
-}
-
-export async function assertTaskRootSessionInProject(input: { taskId: string; projectId: string }) {
-  const task = findTask(input.taskId)
-  if (!task || task.project_id !== input.projectId) {
-    throw new NotFoundError({ message: `Task not found: ${input.taskId}` })
-  }
-  if (!task.session_id) throw new Error(`Task ${input.taskId} has no root session; cannot schedule task wake.`)
-  const rootSession = await Session.assertLineageInProject({ sessionID: task.session_id, projectID: input.projectId })
-  return { ...task, sessionID: task.session_id, rootSession }
 }
 
 export async function createDelayedSessionWake(input: CreateDelayedSessionWakeInput): Promise<{

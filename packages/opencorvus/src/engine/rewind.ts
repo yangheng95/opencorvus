@@ -147,21 +147,6 @@ export async function clearRewindCursorForSession(sessionID: string): Promise<vo
   await clearRewindCursor(taskID)
 }
 
-/**
- * Pure helper for UI / describe layer: filter typed events by the current
- * task rewind cursor. Events without a timestamp pass through because there
- * is no task-time fact to compare.
- */
-export function applyRewindCursor<T extends { time_created?: number | null }>(taskID: string, events: T[]): T[] {
-  const cursor = taskRewindCursor(taskID)
-  if (cursor == null) return events
-  return events.filter((e) => {
-    const t = e.time_created
-    if (t == null) return true
-    return t <= cursor
-  })
-}
-
 export function taskRewindCursor(taskID: string): number | null {
   return Database.use((db) => {
     const event = db.select({ payload: ProtocolEventTable.payload }).from(ProtocolEventTable)

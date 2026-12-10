@@ -1347,23 +1347,28 @@ export const GlobalRoutes = lazy(() =>
           handler = bind((event: any) => {
             void writeData(JSON.stringify(event))
           })
-          await writeData(JSON.stringify(globalEnvelope("global", ServerEvent.Connected, {})))
-          if (closed) return
-          GlobalBus.on("event", handler)
+          try {
+            await writeData(JSON.stringify(globalEnvelope("global", ServerEvent.Connected, {})))
+            if (closed) return
+            GlobalBus.on("event", handler)
 
-          // Send heartbeat every 10s to prevent stalled proxy streams.
-          heartbeat = setInterval(
-            bind(() => {
-              void writeData(JSON.stringify(globalEnvelope("global", ServerEvent.Heartbeat, {})))
-            }),
-            10_000,
-          )
+            // Send heartbeat every 10s to prevent stalled proxy streams.
+            heartbeat = setInterval(
+              bind(() => {
+                void writeData(JSON.stringify(globalEnvelope("global", ServerEvent.Heartbeat, {})))
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
 
-          stream.onAbort(() => {
+            stream.onAbort(() => {
+              cleanup()
+              log.info("global event disconnected")
+            })
+            await finished
+          } finally {
             cleanup()
-            log.info("global event disconnected")
-          })
-          await finished
+          }
         })
       },
     )

@@ -185,26 +185,33 @@ export const InteractiveArtifactRoutes = lazy(() =>
             GlobalBus.on("event", listener)
             stops.push(() => GlobalBus.off("event", listener))
           }
-          subscribe(MCP.ToolsChanged, "tools/list_changed")
-          subscribe(MCP.ResourcesChanged, "resources/list_changed")
-          subscribe(MCP.PromptsChanged, "prompts/list_changed")
-          {
-            const listener = bind((envelope: { directory?: string; payload: any }) => {
-              if (envelope.directory !== directory) return
-              if (envelope.payload?.type !== McpAppLifecycleChanged.type) return
-              if (envelope.payload?.properties?.sessionID !== sessionID) return
-              const changedArtifactID = envelope.payload?.properties?.artifactID
-              if (typeof changedArtifactID !== "string") return
-              write({ type: "mcp-app.lifecycle_changed", artifactID: changedArtifactID })
-            })
-            GlobalBus.on("event", listener)
-            stops.push(() => GlobalBus.off("event", listener))
+          try {
+            subscribe(MCP.ToolsChanged, "tools/list_changed")
+            subscribe(MCP.ResourcesChanged, "resources/list_changed")
+            subscribe(MCP.PromptsChanged, "prompts/list_changed")
+            {
+              const listener = bind((envelope: { directory?: string; payload: any }) => {
+                if (envelope.directory !== directory) return
+                if (envelope.payload?.type !== McpAppLifecycleChanged.type) return
+                if (envelope.payload?.properties?.sessionID !== sessionID) return
+                const changedArtifactID = envelope.payload?.properties?.artifactID
+                if (typeof changedArtifactID !== "string") return
+                write({ type: "mcp-app.lifecycle_changed", artifactID: changedArtifactID })
+              })
+              GlobalBus.on("event", listener)
+              stops.push(() => GlobalBus.off("event", listener))
+            }
+            write({ type: "mcp-app.connected" })
+            if (!closed) {
+              heartbeat = setInterval(bind(() => write({ type: "mcp-app.heartbeat" })), 10_000)
+              heartbeat.unref?.()
+            }
+            stream.onAbort(() => cleanup())
+            await finished
+            await writes
+          } finally {
+            cleanup()
           }
-          write({ type: "mcp-app.connected" })
-          heartbeat = setInterval(bind(() => write({ type: "mcp-app.heartbeat" })), 10_000)
-          stream.onAbort(() => cleanup())
-          await finished
-          await writes
         })
       },
     ),

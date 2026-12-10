@@ -6,7 +6,6 @@ import { EngineInteractionOutcomeTable, EngineInteractionRequestTable, type Engi
 import type { TaskRow } from "./store"
 import { listInteractions } from "./store"
 
-export const ORCHESTRATOR_POLL_INTERVAL_MS = 500
 export { deriveTitle } from "@/title/derive"
 
 // orchestratorState moved to ./orchestrator-state — see that file's header

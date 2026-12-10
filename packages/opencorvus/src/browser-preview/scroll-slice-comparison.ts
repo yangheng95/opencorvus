@@ -23,6 +23,7 @@ import { BrowserPreviewSourceImageArtifactRef } from "./region-schema"
 import { BrowserPreviewViewportID } from "./viewport"
 import { BrowserPreviewComparisonGuidance, BrowserPreviewComparisonGuidanceSchema } from "./comparison-guidance"
 import { readBrowserPreviewArtifactFile } from "./artifact-file"
+import { BROWSER_PREVIEW_SIDECAR_PRELUDE } from "./sidecar-helpers"
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 const SCROLL_SLICE_CAPTURE_EXTRA_TIMEOUT_MS = 45_000
@@ -496,31 +497,7 @@ if (!playwrightRequirePath) throw new Error("Browser Node sidecar argv[3] Playwr
 const { chromium } = require(playwrightRequirePath);
 
 const input = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
-
-function browserActivityLabel(event, payload) {
-  if (payload && typeof payload.url === "function") return event + " " + payload.url();
-  if (payload && typeof payload.message === "function") return event + " " + payload.message();
-  if (payload && typeof payload.message === "string") return event + " " + payload.message;
-  if (payload && typeof payload.text === "function") return event + " " + payload.text();
-  if (payload && typeof payload.text === "string") return event + " " + payload.text;
-  if (payload && typeof payload.errorText === "string") return event + " " + payload.errorText;
-  return event;
-}
-
-function isBrowserImplicitAssetRequest(rawUrl) {
-  try {
-    return new URL(rawUrl).pathname === "/favicon.ico";
-  } catch {
-    return false;
-  }
-}
-
-function taggedBrowserInactivityError(message) {
-  const error = new Error(message);
-  error.opencorvusBrowserInactivity = true;
-  return error;
-}
-
+${BROWSER_PREVIEW_SIDECAR_PRELUDE}
 function installBrowserFailureTracker(page, label) {
   const failures = [];
   const listeners = [];
@@ -554,65 +531,6 @@ function installBrowserFailureTracker(page, label) {
   };
 }
 
-async function withBrowserInactivity(page, label, inactivityTimeoutMs, action) {
-  let settled = false;
-  let lastActivity = "start";
-  let timer;
-  let rejectInactive;
-  let rejectFailure;
-  const listeners = [];
-  const inactive = new Promise((_, reject) => {
-    rejectInactive = reject;
-  });
-  const browserFailure = new Promise((_, reject) => {
-    rejectFailure = reject;
-  });
-  const clearTimer = () => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-  };
-  const reset = (source) => {
-    if (settled) return;
-    lastActivity = source;
-    clearTimer();
-    timer = setTimeout(() => {
-      rejectInactive(taggedBrowserInactivityError(label + " browser inactive for " + inactivityTimeoutMs + "ms after " + lastActivity));
-    }, inactivityTimeoutMs);
-  };
-  const fail = (source) => {
-    if (settled) return;
-    rejectFailure(new Error(label + " browser failure before scroll-slice capture: " + source));
-  };
-  const on = (event, handler) => {
-    page.on(event, handler);
-    listeners.push([event, handler]);
-  };
-  on("console", (payload) => reset(browserActivityLabel("console", payload)));
-  on("response", (payload) => {
-    const status = typeof payload.status === "function" ? payload.status() : 0;
-    const url = typeof payload.url === "function" ? payload.url() : "";
-    if (status >= 400 && status < 600 && !isBrowserImplicitAssetRequest(url)) {
-      fail(browserActivityLabel("response", payload) + " HTTP " + status);
-      return;
-    }
-    reset(browserActivityLabel("response", payload));
-  });
-  on("requestfailed", (payload) => {
-    const url = typeof payload.url === "function" ? payload.url() : "";
-    if (isBrowserImplicitAssetRequest(url)) return;
-    fail(browserActivityLabel("requestfailed", payload));
-  });
-  on("pageerror", (payload) => fail(browserActivityLabel("pageerror", payload)));
-  reset("start");
-  try {
-    return await Promise.race([action(), inactive, browserFailure]);
-  } finally {
-    settled = true;
-    clearTimer();
-    for (const [event, handler] of listeners) page.off(event, handler);
-  }
-}
-
 (async () => {
   let browser;
   try {
@@ -635,12 +553,14 @@ async function withBrowserInactivity(page, label, inactivityTimeoutMs, action) {
         "navigate " + routeUrl,
         ${SCROLL_SLICE_ROUTE_NAVIGATION_INACTIVITY_MS},
         () => page.goto(routeUrl, { waitUntil: "domcontentloaded", timeout: 0 }),
+        { failureStage: "scroll-slice capture" },
       );
       await withBrowserInactivity(
         page,
         "networkidle " + routeUrl,
         ${SCROLL_SLICE_NETWORK_IDLE_INACTIVITY_MS},
         () => page.waitForLoadState("networkidle", { timeout: 0 }),
+        { failureStage: "scroll-slice capture" },
       );
       browserFailures.assertNoFailures("scroll-slice capture");
       const status = response ? response.status() : undefined;

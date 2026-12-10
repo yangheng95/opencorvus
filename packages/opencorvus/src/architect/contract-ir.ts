@@ -102,18 +102,10 @@ export const ContractIRSchema = z.discriminatedUnion("kind", [
 ])
 
 export type ContractIR = z.infer<typeof ContractIRSchema>
-export type ContractCategory = "type_contract" | "function_contract" | "enum_contract"
-
 export interface AuditEligibleField {
   contractName: string
   fieldName: string
   expectedValues: string[]
-}
-
-export function contractCategory(ir: ContractIR): ContractCategory {
-  if (ir.kind === "type") return "type_contract"
-  if (ir.kind === "function") return "function_contract"
-  return "enum_contract"
 }
 
 export function auditEligibleFieldsForSymbols(input: {
@@ -141,12 +133,6 @@ export function auditEligibleFieldsForSymbols(input: {
     }
   }
   return fields
-}
-
-export function auditEligibleSymbols(input: { index: Map<string, ContractIR>; symbols: readonly string[] }): string[] {
-  return input.symbols.filter(
-    (symbol) => auditEligibleFieldsForSymbols({ index: input.index, symbols: [symbol] }).length > 0,
-  )
 }
 
 export function closedStringValuesForValueDomain(

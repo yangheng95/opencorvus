@@ -25,6 +25,7 @@ import {
 } from "./region-schema"
 import { browserPreviewViewportByID, BrowserPreviewViewportID } from "./viewport"
 import { readBrowserPreviewArtifactFile } from "./artifact-file"
+import { BROWSER_PREVIEW_SIDECAR_PRELUDE } from "./sidecar-helpers"
 
 export type BrowserEvidenceManifestSummary = {
   manifestPath: string
@@ -809,90 +810,14 @@ function requireExactBrowserPreviewEvidenceCaptureSet(input: {
   return input.viewports.map((viewport) => actual.get(viewport.id)!)
 }
 
-const BROWSER_PREVIEW_BATCH_SCRIPT = String.raw`
+const BROWSER_PREVIEW_BATCH_SCRIPT =
+  String.raw`
 const playwrightRequirePath = process.argv[3];
 if (!playwrightRequirePath) throw new Error("Browser Node sidecar argv[3] Playwright module path is required.");
 const { chromium } = require(playwrightRequirePath);
-
-function isBrowserImplicitAssetRequest(rawUrl) {
-  try {
-    return new URL(rawUrl).pathname === "/favicon.ico";
-  } catch {
-    return false;
-  }
-}
-
-function isResourceLoadConsoleError(text) {
-  return String(text || "").trimStart().startsWith("Failed to load resource:");
-}
-
-function browserActivityLabel(event, payload) {
-  if (payload && typeof payload.url === "function") return event + " " + payload.url();
-  if (payload && typeof payload.message === "function") return event + " " + payload.message();
-  if (payload && typeof payload.text === "function") return event + " " + payload.text();
-  if (payload && typeof payload.errorText === "string") return event + " " + payload.errorText;
-  return event;
-}
-
-async function withBrowserInactivity(page, label, inactivityTimeoutMs, action) {
-  let settled = false;
-  let lastActivity = "start";
-  let timer;
-  let rejectInactive;
-  let rejectFailure;
-  const listeners = [];
-  const inactive = new Promise((_, reject) => {
-    rejectInactive = reject;
-  });
-  const browserFailure = new Promise((_, reject) => {
-    rejectFailure = reject;
-  });
-  const clearTimer = () => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-  };
-  const reset = (source) => {
-    if (settled) return;
-    lastActivity = source;
-    clearTimer();
-    timer = setTimeout(() => {
-      rejectInactive(new Error(label + " browser inactive for " + inactivityTimeoutMs + "ms after " + lastActivity));
-    }, inactivityTimeoutMs);
-  };
-  const fail = (source) => {
-    if (settled) return;
-    rejectFailure(new Error(label + " browser failure before evidence capture: " + source));
-  };
-  const on = (event, handler) => {
-    page.on(event, handler);
-    listeners.push([event, handler]);
-  };
-  on("console", (payload) => reset(browserActivityLabel("console", payload)));
-  on("response", (payload) => {
-    const status = typeof payload.status === "function" ? payload.status() : 0;
-    const url = typeof payload.url === "function" ? payload.url() : "";
-    if (status >= 400 && status < 600 && !isBrowserImplicitAssetRequest(url)) {
-      fail(browserActivityLabel("response", payload) + " HTTP " + status);
-      return;
-    }
-    reset(browserActivityLabel("response", payload));
-  });
-  on("requestfailed", (payload) => {
-    const url = typeof payload.url === "function" ? payload.url() : "";
-    if (isBrowserImplicitAssetRequest(url)) return;
-    fail(browserActivityLabel("requestfailed", payload));
-  });
-  on("pageerror", (payload) => fail(browserActivityLabel("pageerror", payload)));
-  reset("start");
-  try {
-    return await Promise.race([action(), inactive, browserFailure]);
-  } finally {
-    settled = true;
-    clearTimer();
-    for (const [event, handler] of listeners) page.off(event, handler);
-  }
-}
-
+` +
+  BROWSER_PREVIEW_SIDECAR_PRELUDE +
+  String.raw`
 async function collectDom(page) {
   return page.evaluate(() => {
     const body = document.body;
@@ -911,28 +836,6 @@ async function collectDom(page) {
       return sole.querySelectorAll("*").length <= 1;
     })();
     return { textLength: text.length, nodeCount, bodyDescendantCount, hasBodyChildren, isEmptyRootShell };
-  });
-}
-
-async function collectPageSize(page) {
-  return page.evaluate(() => {
-    const root = document.documentElement;
-    const body = document.body;
-    const width = Math.max(
-      window.innerWidth,
-      root ? root.scrollWidth : 0,
-      body ? body.scrollWidth : 0,
-      root ? root.offsetWidth : 0,
-      body ? body.offsetWidth : 0,
-    );
-    const height = Math.max(
-      window.innerHeight,
-      root ? root.scrollHeight : 0,
-      body ? body.scrollHeight : 0,
-      root ? root.offsetHeight : 0,
-      body ? body.offsetHeight : 0,
-    );
-    return { width, height };
   });
 }
 
@@ -1192,77 +1095,18 @@ async function main() {
 main();
 `
 
-const BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT = String.raw`
+const BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT =
+  String.raw`
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const playwrightRequirePath = process.argv[3];
 if (!playwrightRequirePath) throw new Error("Browser Node sidecar argv[3] Playwright module path is required.");
 const { chromium } = require(playwrightRequirePath);
-
-function isBrowserImplicitAssetRequest(rawUrl) {
-  try {
-    return new URL(rawUrl).pathname === "/favicon.ico";
-  } catch {
-    return false;
-  }
-}
-
+` +
+  BROWSER_PREVIEW_SIDECAR_PRELUDE +
+  String.raw`
 function routeUrl(base, route) {
   return new URL(route, base).toString();
-}
-
-function browserActivityLabel(event, payload) {
-  if (payload && typeof payload.url === "function") return event + " " + payload.url();
-  if (payload && typeof payload.message === "function") return event + " " + payload.message();
-  if (payload && typeof payload.text === "function") return event + " " + payload.text();
-  if (payload && typeof payload.errorText === "string") return event + " " + payload.errorText;
-  return event;
-}
-
-function isResourceLoadConsoleError(text) {
-  return String(text || "").trimStart().startsWith("Failed to load resource:");
-}
-
-async function withBrowserInactivity(page, label, inactivityTimeoutMs, action) {
-  let settled = false;
-  let lastActivity = "start";
-  let timer;
-  let rejectInactive;
-  const listeners = [];
-  const inactive = new Promise((_, reject) => {
-    rejectInactive = reject;
-  });
-  const clearTimer = () => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-  };
-  const reset = (source) => {
-    if (settled) return;
-    lastActivity = source;
-    clearTimer();
-    timer = setTimeout(() => {
-      rejectInactive(new Error(label + " browser inactive for " + inactivityTimeoutMs + "ms after " + lastActivity));
-    }, inactivityTimeoutMs);
-  };
-  const on = (event, handler) => {
-    page.on(event, handler);
-    listeners.push([event, handler]);
-  };
-  on("console", (payload) => reset(browserActivityLabel("console", payload)));
-  on("response", (payload) => {
-    const status = typeof payload.status === "function" ? payload.status() : 0;
-    const url = typeof payload.url === "function" ? payload.url() : "";
-    if (status >= 400 && status < 600 && isBrowserImplicitAssetRequest(url)) return;
-    reset(browserActivityLabel("response", payload));
-  });
-  reset("start");
-  try {
-    return await Promise.race([action(), inactive]);
-  } finally {
-    settled = true;
-    clearTimer();
-    for (const [event, handler] of listeners) page.off(event, handler);
-  }
 }
 
 async function collectDom(page) {
@@ -1274,28 +1118,6 @@ async function collectDom(page) {
       node_count: document.querySelectorAll("*").length,
       body_descendant_count: body ? body.getElementsByTagName("*").length : 0,
     };
-  });
-}
-
-async function collectPageSize(page) {
-  return page.evaluate(() => {
-    const root = document.documentElement;
-    const body = document.body;
-    const width = Math.max(
-      window.innerWidth,
-      root ? root.scrollWidth : 0,
-      body ? body.scrollWidth : 0,
-      root ? root.offsetWidth : 0,
-      body ? body.offsetWidth : 0,
-    );
-    const height = Math.max(
-      window.innerHeight,
-      root ? root.scrollHeight : 0,
-      body ? body.scrollHeight : 0,
-      root ? root.offsetHeight : 0,
-      body ? body.offsetHeight : 0,
-    );
-    return { width, height };
   });
 }
 
@@ -1345,6 +1167,7 @@ async function navigateAndDiagnose(page, recorder, input, route, screenshotPath)
       "navigate " + targetUrl,
       input.navigationTimeoutMs,
       () => page.goto(targetUrl, { waitUntil: "load", timeout: 0 }),
+      { failOnBrowserFailure: false },
     );
   } catch (error) {
     navigationError = error?.message || String(error);

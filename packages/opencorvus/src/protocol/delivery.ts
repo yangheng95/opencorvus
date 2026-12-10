@@ -22,7 +22,6 @@ import {
   acquireControlLease,
   currentControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
-  renewControlLease,
 } from "@/engine/control-lease"
 import {
   ProtocolInboxDeliveryResult,
@@ -1380,27 +1379,6 @@ export function settleSchedulerDeliveryInTransaction(
     .values({ id: Identifier.ascending("protocol_inbox"), inbox_id: input.inboxID, receipt: result, time_created: now })
     .run()
   return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, current, now))
-}
-
-export function renewSchedulerDeliveryLease(input: {
-  inboxID: string
-  ownerID: string
-  leaseMilliseconds: number
-  now?: number
-}) {
-  const now = input.now ?? Date.now()
-  const lease = Database.use((db) => currentControlLeaseInTransaction(db, "protocol_delivery", input.inboxID))
-  if (!lease || lease.owner_occurrence_id !== input.ownerID || lease.expires_at <= now)
-    throw new Error(`Scheduler delivery ${input.inboxID} is not leased by ${input.ownerID}`)
-  renewControlLease({
-    target: "protocol_delivery",
-    targetID: input.inboxID,
-    leaseID: lease.id,
-    ownerOccurrenceID: input.ownerID,
-    now,
-    expiresAt: now + input.leaseMilliseconds,
-  })
-  return findSchedulerDelivery(input.inboxID)!
 }
 
 export function deadLetterSchedulerDelivery(input: { inboxID: string; ownerID: string; error: unknown; now?: number }) {

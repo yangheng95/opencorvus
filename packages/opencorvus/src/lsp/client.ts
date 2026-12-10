@@ -1,8 +1,8 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import path from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { Log } from "@/util/log"
+import { Process } from "@/util/process"
 
 const log = Log.create({ service: "lsp-client" })
 
@@ -94,18 +94,19 @@ export function languageIdForPath(filePath: string): string {
 export class LspClient {
   readonly id: string
   readonly cwd: string
-  private readonly proc: ChildProcessWithoutNullStreams
+  private proc?: Process.Child
+  private readonly spawnPromise: Promise<Process.Child | undefined>
   private readonly requestTimeoutMs: number
   private nextID = 1
   private pending = new Map<number, PendingRequest>()
   private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
+  private writeQueue: Promise<void> = Promise.resolve()
   private documentVersions = new Map<string, number>()
   private diagnosticsByUri = new Map<string, LspDiagnostic[]>()
   private diagnosticWaiters = new Map<string, Set<() => void>>()
   private closed = false
   private exited = false
   private disposePromise?: Promise<void>
-  private readonly exitPromise: Promise<void>
   private lastActivityAt = Date.now()
   private initializedPromise: Promise<void>
 
@@ -118,46 +119,95 @@ export class LspClient {
       throw new Error(`LSP server ${options.id} requires a non-empty command`)
     }
     const env = sanitizeShellEnvironment(process.env, options.env ?? {})
-    this.proc = spawn(executable, args, {
-      cwd: this.cwd,
-      env,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
+
+    let resolveSpawn!: (child: Process.Child | undefined) => void
+    this.spawnPromise = new Promise<Process.Child | undefined>((resolve) => {
+      resolveSpawn = resolve
     })
 
-    let resolveExit!: () => void
-    this.exitPromise = new Promise<void>((resolve) => {
-      resolveExit = resolve
-    })
-    const markExited = () => {
-      if (this.exited) return
+    this.initializedPromise = this.startAndInitialize([executable, ...args], env, options.initializationOptions, resolveSpawn)
+    // Prevent unhandled rejection if caller disposes before awaiting ready().
+    this.initializedPromise.catch(() => {})
+  }
+
+  private async startAndInitialize(
+    command: string[],
+    env: NodeJS.ProcessEnv,
+    initializationOptions: Record<string, unknown> | undefined,
+    resolveSpawn: (child: Process.Child | undefined) => void,
+  ): Promise<void> {
+    let proc: Process.Child
+    try {
+      proc = await Process.spawnHost(command, {
+        cwd: this.cwd,
+        exactEnv: env,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+    } catch (error) {
       this.exited = true
-      resolveExit()
+      resolveSpawn(undefined)
+      const wrapped = new Error(
+        `LSP server ${this.id} spawn error: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      this.handleShutdown(wrapped)
+      throw wrapped
     }
 
-    this.proc.stdin.on("error", (err) => {
-      this.handleShutdown(new Error(`LSP server ${this.id} stdin error: ${err.message}`))
-    })
-    this.proc.stdout.on("error", () => {})
-    this.proc.stderr.on("error", () => {})
-    this.proc.stdout.on("data", (chunk: Buffer) => {
-      this.lastActivityAt = Date.now()
-      this.onData(chunk)
-    })
-    this.proc.stderr.on("data", (chunk: Buffer) => {
-      const msg = chunk.toString("utf8").trim()
-      if (msg) log.debug("lsp stderr", { id: this.id, message: msg.slice(0, 400) })
-    })
-    this.proc.on("error", (err) => {
-      markExited()
-      this.handleShutdown(new Error(`LSP server ${this.id} spawn error: ${err.message}`))
-    })
-    this.proc.on("close", (code) => {
-      markExited()
-      this.handleShutdown(new Error(`LSP server ${this.id} exited with code ${code ?? "null"}`))
-    })
+    this.proc = proc
+    resolveSpawn(proc)
 
-    this.initializedPromise = this.initialize(options.initializationOptions)
+    if (this.closed) {
+      await proc.terminate().catch(() => undefined)
+      this.exited = true
+      throw new Error(`LSP server ${this.id} disposed before initialization`)
+    }
+
+    void proc.exited.then(
+      (code) => {
+        this.exited = true
+        this.handleShutdown(new Error(`LSP server ${this.id} exited with code ${code}`))
+      },
+      (error) => {
+        this.exited = true
+        this.handleShutdown(
+          new Error(`LSP server ${this.id} exit error: ${error instanceof Error ? error.message : String(error)}`),
+        )
+      },
+    )
+
+    if (proc.stdout) {
+      const stdout = proc.stdout
+      void (async () => {
+        try {
+          for await (const chunk of stdout) {
+            this.lastActivityAt = Date.now()
+            this.onData(Buffer.from(chunk))
+          }
+        } catch (error) {
+          if (!this.closed) {
+            this.handleShutdown(
+              new Error(`LSP server ${this.id} stdout error: ${error instanceof Error ? error.message : String(error)}`),
+            )
+          }
+        }
+      })()
+    }
+
+    if (proc.stderr) {
+      const stderr = proc.stderr
+      void (async () => {
+        try {
+          for await (const chunk of stderr) {
+            const msg = Buffer.from(chunk).toString("utf8").trim()
+            if (msg) log.debug("lsp stderr", { id: this.id, message: msg.slice(0, 400) })
+          }
+        } catch {}
+      })()
+    }
+
+    await this.initialize(initializationOptions)
   }
 
   get isClosed(): boolean {
@@ -199,14 +249,21 @@ export class LspClient {
   }
 
   private writeMessage(payload: Record<string, unknown>) {
-    if (this.closed || this.exited || this.proc.stdin.destroyed || !this.proc.stdin.writable) {
+    const sink = this.proc?.stdin
+    if (this.closed || this.exited || !sink) {
       throw new Error(`LSP server ${this.id} is closed`)
     }
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...payload }), "utf8")
     const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "ascii")
-    this.proc.stdin.write(Buffer.concat([header, body]), (err) => {
-      if (err) {
-        this.handleShutdown(new Error(`LSP server ${this.id} write error: ${err.message}`))
+    const frame = Buffer.concat([header, body])
+    this.writeQueue = this.writeQueue.then(async () => {
+      if (this.closed || this.exited) return
+      try {
+        await sink.write(frame)
+      } catch (error) {
+        this.handleShutdown(
+          new Error(`LSP server ${this.id} write error: ${error instanceof Error ? error.message : String(error)}`),
+        )
       }
     })
   }
@@ -404,29 +461,28 @@ export class LspClient {
   dispose(): Promise<void> {
     if (this.disposePromise) return this.disposePromise
     this.disposePromise = (async () => {
-      if (!this.closed && !this.exited) {
+      if (!this.closed && !this.exited && this.proc?.stdin) {
         try {
           await Promise.race([
             this.sendRequest("shutdown", null, 800).catch(() => undefined),
             new Promise((resolve) => setTimeout(resolve, 800)),
           ])
-          if (!this.closed && !this.exited && !this.proc.stdin.destroyed && this.proc.stdin.writable) {
+          if (!this.closed && !this.exited && this.proc?.stdin) {
             this.sendNotification("exit", null)
+            await Promise.race([this.writeQueue, new Promise((resolve) => setTimeout(resolve, 200))])
           }
         } catch {}
       }
       this.handleShutdown(new Error(`LSP server ${this.id} disposed`))
-      try {
-        if (!this.proc.stdin.destroyed) this.proc.stdin.end()
-      } catch {}
+      const proc = await this.spawnPromise
+      if (!proc) return
+      await proc.stdin?.close().catch(() => undefined)
       if (!this.exited) {
-        await Promise.race([this.exitPromise, new Promise((resolve) => setTimeout(resolve, 400))])
+        await Promise.race([proc.exited.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 400))])
       }
       if (!this.exited) {
-        try {
-          this.proc.kill("SIGKILL")
-        } catch {}
-        await Promise.race([this.exitPromise, new Promise((resolve) => setTimeout(resolve, 1_500))])
+        await proc.terminate().catch(() => undefined)
+        await Promise.race([proc.exited.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 1_500))])
       }
     })()
     return this.disposePromise

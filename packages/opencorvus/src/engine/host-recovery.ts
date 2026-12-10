@@ -94,17 +94,6 @@ function discoverStartedTaskExecutionDirectories(input?: {
   return { directories, failures }
 }
 
-export function listStartedTaskExecutionDirectories(input?: { scopeProjectWorktree?: string }): string[] {
-  const discovery = discoverStartedTaskExecutionDirectories(input)
-  if (discovery.failures.length > 0) {
-    throw new AggregateError(
-      discovery.failures.map((failure) => new Error(`${failure.taskID}: ${failure.error}`)),
-      `Failed to resolve ${discovery.failures.length} started Task execution director${discovery.failures.length === 1 ? "y" : "ies"}`,
-    )
-  }
-  return discovery.directories
-}
-
 async function reconcileMissionRetention(sessionID: string): Promise<boolean> {
   const deleteIntent = currentMissionDeleteRetentionIntent(sessionID)
   if (deleteIntent) {

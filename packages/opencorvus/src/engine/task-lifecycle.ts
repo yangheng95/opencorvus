@@ -1,6 +1,6 @@
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { Database, and, asc, desc, eq, inArray } from "@/storage/db"
+import { Database, and, asc, eq, inArray } from "@/storage/db"
 import type { TaskLifecycleProjection, TaskTerminalOccurrence } from "./task-lifecycle-schema"
 
 export type { TaskLifecycleProjection } from "./task-lifecycle-schema"
@@ -159,15 +159,4 @@ export function appendTaskReopenedInTransaction(input: {
     payload: { execution_epoch: current.epoch + 1 },
   })
   return taskLifecycleProjectionInTransaction(input.db, input.taskID)
-}
-
-export function latestTaskLifecycleRequestInTransaction(db: Database.TxOrDb, taskID: string) {
-  const projection = taskLifecycleProjectionInTransaction(db, taskID)
-  if (!projection.requestEventID) return undefined
-  return db
-    .select()
-    .from(ProtocolEventTable)
-    .where(eq(ProtocolEventTable.id, projection.requestEventID))
-    .orderBy(desc(ProtocolEventTable.seq))
-    .get()
 }

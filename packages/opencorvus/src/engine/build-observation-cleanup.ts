@@ -255,6 +255,7 @@ export async function settleBuildObservationCleanup(input: {
       owner.abort(error)
     }
   }, options?.renewalMilliseconds ?? 40_000)
+  renewal.unref?.()
   try {
     await (options?.deleteRefs ?? deleteOwnedRefs)(row, owner.signal)
     if (renewalFailure) throw renewalFailure

@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import os from "node:os"
 import path from "node:path"
 import { Config } from "@/config/config"
+import { BROWSER_PREVIEW_SIDECAR_PRELUDE } from "@/browser-preview/sidecar-helpers"
 import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
 import { LspManager } from "@/lsp/manager"
@@ -884,5 +885,117 @@ process.stdin.on("data", (chunk) => {
         await FileCheckpoints.clearSession(session.id)
       },
     })
+  })
+
+  test("9. Shared Browser Preview sidecar prelude preserves pageerror messages, supports fail-fast vs diagnostic modes, and LSP concurrent startup fails soft", async () => {
+    const loadPrelude = new Function(
+      `${BROWSER_PREVIEW_SIDECAR_PRELUDE}\nreturn { isBrowserImplicitAssetRequest, isResourceLoadConsoleError, browserActivityLabel, withBrowserInactivity };`,
+    )
+    const prelude = loadPrelude() as {
+      isBrowserImplicitAssetRequest: (rawUrl: string) => boolean
+      isResourceLoadConsoleError: (text: string) => boolean
+      browserActivityLabel: (event: string, payload: unknown) => string
+      withBrowserInactivity: (
+        page: {
+          on(event: string, handler: (payload: unknown) => void): void
+          off(event: string, handler: (payload: unknown) => void): void
+        },
+        label: string,
+        inactivityTimeoutMs: number,
+        action: () => Promise<string>,
+        options?: { failOnBrowserFailure?: boolean; failureStage?: string },
+      ) => Promise<string>
+    }
+
+    expect(prelude.browserActivityLabel("pageerror", new Error("boom"))).toBe("pageerror boom")
+    expect(prelude.browserActivityLabel("console", { text: "script warning" })).toBe("console script warning")
+    expect(prelude.isBrowserImplicitAssetRequest("http://127.0.0.1:3000/favicon.ico")).toBe(true)
+    expect(prelude.isBrowserImplicitAssetRequest("http://127.0.0.1:3000/app.js")).toBe(false)
+    expect(prelude.isResourceLoadConsoleError("  Failed to load resource: 404")).toBe(true)
+
+    const createFakePage = () => {
+      const listeners = new Map<string, Set<(payload: unknown) => void>>()
+      return {
+        on(event: string, handler: (payload: unknown) => void) {
+          let set = listeners.get(event)
+          if (!set) {
+            set = new Set()
+            listeners.set(event, set)
+          }
+          set.add(handler)
+        },
+        off(event: string, handler: (payload: unknown) => void) {
+          listeners.get(event)?.delete(handler)
+        },
+        emit(event: string, payload: unknown) {
+          for (const handler of listeners.get(event) ?? []) handler(payload)
+        },
+      }
+    }
+
+    // Fail-fast mode preserves pageerror message and ignores 404 /favicon.ico.
+    const failPage = createFakePage()
+    await expect(
+      prelude.withBrowserInactivity(
+        failPage,
+        "navigate /",
+        2_000,
+        async () => {
+          failPage.emit("response", { status: () => 404, url: () => "http://127.0.0.1:3000/favicon.ico" })
+          failPage.emit("pageerror", new Error("boom"))
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return "unreachable"
+        },
+        { failureStage: "evidence capture" },
+      ),
+    ).rejects.toThrow("navigate / browser failure before evidence capture: pageerror boom")
+
+    // Diagnostic mode (region comparison) allows navigation to finish so routeDiagnostics can record errors.
+    const diagPage = createFakePage()
+    const diagResult = await prelude.withBrowserInactivity(
+      diagPage,
+      "navigate /broken",
+      2_000,
+      async () => {
+        diagPage.emit("response", { status: () => 500, url: () => "http://127.0.0.1:3000/api" })
+        diagPage.emit("pageerror", new Error("non-fatal in diagnostic mode"))
+        return "captured-diagnostics"
+      },
+      { failOnBrowserFailure: false },
+    )
+    expect(diagResult).toBe("captured-diagnostics")
+
+    // Inactivity timeout tags the thrown Error with opencorvusBrowserInactivity = true.
+    const idlePage = createFakePage()
+    let timeoutError: (Error & { opencorvusBrowserInactivity?: boolean }) | undefined
+    try {
+      await prelude.withBrowserInactivity(idlePage, "navigate /slow", 25, () => new Promise(() => {}))
+    } catch (error) {
+      timeoutError = error as Error & { opencorvusBrowserInactivity?: boolean }
+    }
+    expect(timeoutError?.opencorvusBrowserInactivity).toBe(true)
+    expect(timeoutError?.message).toContain("navigate /slow browser inactive for 25ms after start")
+
+    // Concurrent LSP startup against a server that immediately exits fails soft for all callers.
+    await using project = await memoryProject("lsp-concurrent-failsoft")
+    const failingServer = path.join(project.path, "fail-lsp.cjs")
+    await writeFile(failingServer, "process.exit(1);\n", "utf8")
+    const brokenConfig = {
+      enabled: true,
+      servers: {
+        broken: {
+          command: [process.execPath, failingServer],
+          extensions: [".broken"],
+        },
+      },
+    }
+    const targetFile = path.join(project.path, "sample.broken")
+    await writeFile(targetFile, "x\n", "utf8")
+    const [first, second] = await Promise.all([
+      LspManager.getOrStartClient({ workspaceRoot: project.path, filePath: targetFile, config: brokenConfig }),
+      LspManager.getOrStartClient({ workspaceRoot: project.path, filePath: targetFile, config: brokenConfig }),
+    ])
+    expect(first).toBeUndefined()
+    expect(second).toBeUndefined()
   })
 })

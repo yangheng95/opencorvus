@@ -643,10 +643,11 @@ export const EngineRoutes = lazy(() =>
             else liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
             void writeData(data)
           })
-          stop = ProtocolStore.subscribeEvents(enqueueProtocolEvent, {
-            aggregate: "task",
-            taskID,
-          })
+          try {
+            stop = ProtocolStore.subscribeEvents(enqueueProtocolEvent, {
+              aggregate: "task",
+              taskID,
+            })
           const replayed = ProtocolStore.listTaskEventsAfter(taskID, after)
           for (const event of replayed) {
             const data = JSON.stringify(protocolTaskEvent(event))
@@ -697,26 +698,30 @@ export const EngineRoutes = lazy(() =>
             await writes
             return
           }
-          heartbeat = setInterval(
-            bind(() => {
-              const data = JSON.stringify(
-                taskEvent(taskID, {
-                  type: "task.heartbeat",
-                  properties: {
-                    taskID,
-                    summary: "Task event stream heartbeat",
-                  },
-                }),
-              )
-              void writeData(data)
-            }),
-            10_000,
-          )
-          stream.onAbort(() => {
+            heartbeat = setInterval(
+              bind(() => {
+                const data = JSON.stringify(
+                  taskEvent(taskID, {
+                    type: "task.heartbeat",
+                    properties: {
+                      taskID,
+                      summary: "Task event stream heartbeat",
+                    },
+                  }),
+                )
+                void writeData(data)
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
+            stream.onAbort(() => {
+              cleanup()
+            })
+            await finished
+            await writes
+          } finally {
             cleanup()
-          })
-          await finished
-          await writes
+          }
         })
       },
     )

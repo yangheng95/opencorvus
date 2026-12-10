@@ -628,6 +628,7 @@ export const RunCommand = cmd({
                 },
                 Math.min(5000, Math.max(1000, Math.floor(stallMs / 6))),
               )
+        probe?.unref?.()
 
         const loopTask = loop().catch((cause) => {
           error ??= cause

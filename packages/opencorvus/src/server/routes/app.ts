@@ -910,28 +910,33 @@ export function AppRoutes() {
               closeAfterDelivery: () => cleanup({ closeStream: true }),
             }),
           )
-          GlobalBus.on("event", listener)
-          unsub = () => GlobalBus.off("event", listener)
+          try {
+            GlobalBus.on("event", listener)
+            unsub = () => GlobalBus.off("event", listener)
 
-          await writeData(JSON.stringify(serverEventPayload(ServerEvent.Connected, {})))
-          if (closed) {
+            await writeData(JSON.stringify(serverEventPayload(ServerEvent.Connected, {})))
+            if (closed) {
+              await writes
+              return
+            }
+
+            heartbeat = setInterval(
+              bind(() => {
+                void writeData(JSON.stringify(serverEventPayload(ServerEvent.Heartbeat, {})))
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
+
+            stream.onAbort(() => {
+              cleanup()
+              log.info("event disconnected")
+            })
+            await finished
             await writes
-            return
-          }
-
-          heartbeat = setInterval(
-            bind(() => {
-              void writeData(JSON.stringify(serverEventPayload(ServerEvent.Heartbeat, {})))
-            }),
-            10_000,
-          )
-
-          stream.onAbort(() => {
+          } finally {
             cleanup()
-            log.info("event disconnected")
-          })
-          await finished
-          await writes
+          }
         })
       },
     )

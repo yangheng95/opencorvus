@@ -46,53 +46,6 @@ export type FactCheckToolDependencies = {
   runFactCheck?: typeof FactCheckAgent.run
 }
 
-export function renderFactCheckReview(review: FactCheckReview): string {
-  const sections: string[] = []
-  sections.push(
-    `**scope**: target_session=\`${review.scope.target_session_id}\` agent=\`${review.scope.target_agent}\` ` +
-      `items=${review.scope.items_inspected}/${review.scope.items_total} verdict=\`${review.overall_verdict}\``,
-  )
-  if (review.corrected.length > 0) {
-    sections.push(
-      `### Corrected (${review.corrected.length})\n` +
-        review.corrected
-          .map(
-            (item, index) =>
-              `${index + 1}. [${item.severity}] ${item.claim}\n` +
-              `   → **${item.correction}**\n` +
-              `   impact: ${item.impact}\n` +
-              item.evidence
-                .map((evidence) => `   - [${evidence.kind}] ${evidence.pointer}: ${evidence.excerpt.slice(0, 240)}`)
-                .join("\n"),
-          )
-          .join("\n\n"),
-    )
-  }
-  if (review.unresolved.length > 0) {
-    sections.push(
-      `### Unresolved (${review.unresolved.length})\n` +
-        review.unresolved
-          .map((item, index) => `${index + 1}. [${item.severity}, ${item.why_unresolved}] ${item.claim}`)
-          .join("\n"),
-    )
-  }
-  if (review.verified.length > 0) {
-    sections.push(
-      `### Verified (${review.verified.length})\n` +
-        review.verified
-          .map(
-            (item, index) =>
-              `${index + 1}. ${item.claim}\n` +
-              item.evidence
-                .map((evidence) => `   - [${evidence.kind}] ${evidence.pointer}: ${evidence.excerpt.slice(0, 240)}`)
-                .join("\n"),
-          )
-          .join("\n\n"),
-    )
-  }
-  return sections.join("\n\n")
-}
-
 function factCheckReviewScopeMatchesTarget(
   review: FactCheckReview,
   target: FactCheckStageInput,

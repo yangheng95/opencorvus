@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
 import { completedToolOutcomeOutput } from "./tool-outcome-facts"
 import {
-  PartTable,
   MessageTable,
   ToolPartRequestTable,
   ToolPartProgressTable,
@@ -94,21 +93,6 @@ export function projectToolPartInTransaction(
   })
 }
 
-export function projectPartInTransaction(
-  db: Database.TxOrDb,
-  row: typeof PartTable.$inferSelect,
-): Message.Part {
-  const message = db.select({ sessionID: MessageTable.session_id }).from(MessageTable)
-    .where(eq(MessageTable.id, row.message_id)).get()
-  if (!message) throw new Error(`Part ${row.id} has no parent Message`)
-  return Message.Part.parse({
-    ...row.data,
-    id: row.id,
-    sessionID: message.sessionID,
-    messageID: row.message_id,
-  })
-}
-
 export function toolRequestData(part: Message.ToolPart): ToolRequestPartData {
   return {
     type: "tool-request",
@@ -141,10 +125,6 @@ export function toolOutcomeData(part: Message.ToolPart): ToolOutcomePartData | u
     }
   }
   return undefined
-}
-
-export function equivalentToolRequest(left: ToolRequestPartData, right: ToolRequestPartData): boolean {
-  return toolRequestDivergence(left, right).length === 0
 }
 
 const TOOL_REQUEST_DIVERGENCE_FIELD_BYTES = 600

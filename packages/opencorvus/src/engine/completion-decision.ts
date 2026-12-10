@@ -222,10 +222,3 @@ export function allocateTaskCompletionDecisionTime(taskID: string, now = Date.no
   )
   return Math.max(now, (prior?.timeCreated ?? -1) + 1)
 }
-
-export async function assertTaskCompletionEvidenceLocators(input: {
-  taskID: string
-  evidenceLocators: readonly EvidenceLocator[]
-}): Promise<EvidenceLocator[]> {
-  return assertTaskEvidenceLocators(input)
-}

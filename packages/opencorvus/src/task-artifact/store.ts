@@ -2140,19 +2140,3 @@ export async function publishTaskArtifactGitCommitSubtree(input: {
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
 }
-
-export async function removeTaskArtifactRoot(input: { projectDirectory: string; taskID: string }): Promise<void> {
-  const root = ProjectRuntimePaths.taskArtifactRoot(input.projectDirectory, input.taskID)
-  try {
-    await assertManagedDirectoryPath({
-      projectDirectory: input.projectDirectory,
-      target: root,
-      create: false,
-      context: "TaskArtifactStore committed Task deletion",
-    })
-  } catch (cause) {
-    if (missing(cause)) return
-    throw cause
-  }
-  await removeExact(root, "TaskArtifactStore committed Task deletion")
-}

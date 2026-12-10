@@ -212,17 +212,6 @@ export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow)
   return { ...sessionTree, artifacts, interactions, activity, latest: latestActivity(activity) }
 }
 
-export function readTaskDurableActivity(input: { projectID: string; taskID: string }): DurableActivityCursor {
-  return Database.transaction((db) => {
-    const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
-    if (!persistedTask || persistedTask.project_id !== input.projectID) {
-      throw new Error(`Task ${input.taskID} is not owned by Project ${input.projectID}`)
-    }
-    const task = projectTaskRowInTransaction(db, persistedTask)
-    return readTaskDurableActivityScope(db, task).latest
-  })
-}
-
 export const MissionDurableActivityCursorSchema = z
   .object({
     mission_id: z.string().min(1),

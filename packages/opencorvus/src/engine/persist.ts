@@ -1196,15 +1196,6 @@ export type ApplyGoalGraphMutationResult =
       goalGraphProjectionArtifactLocator: EngineArtifactLocator
     }
 
-/**
- * Apply one operator or Orchestrator Goal command through the sole immutable
- * membership writer. This function owns the transaction; callers cannot
- * commit a Goal revision without its exact projection or vice versa.
- */
-export function applyGoalGraphMutation(input: ApplyGoalGraphMutationInput): ApplyGoalGraphMutationResult {
-  return Database.transaction((db) => applyGoalGraphMutationInTransaction(db, input))
-}
-
 export function applyGoalGraphMutationInTransaction(
   db: Database.TxOrDb,
   input: ApplyGoalGraphMutationInput,

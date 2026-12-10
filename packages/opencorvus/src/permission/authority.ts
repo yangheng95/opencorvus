@@ -363,6 +363,7 @@ export namespace PermissionAuthority {
         renewalFailure ??= error
       }
     }, 30_000)
+    heartbeat.unref?.()
     try {
       const result = await execute()
       if (renewalFailure) throw renewalFailure
@@ -706,6 +707,8 @@ export namespace PermissionAuthority {
   }
 
   async function waitForDecision(request: Request): Promise<void> {
+    const projectDir = Instance.directory
+    const inlineHooks = (await Config.get().catch(() => undefined))?.hooks
     const current = await state()
     const waiting = new Promise<void>((resolve, reject) => {
       const waiters = current.waiters.get(request.id) ?? []
@@ -723,45 +726,44 @@ export namespace PermissionAuthority {
     }
     try {
       await Bus.publish(Event.Asked, request)
-      const inlineHooks = (await Config.get().catch(() => undefined))?.hooks
-      void DeclarativeHooks.dispatchPluginLifecycle({
-        name: "permission.request",
-        projectDir: Instance.directory,
-        inlineHooks,
-        input: {
-          sessionID: request.sessionID,
-          toolName: request.toolName,
-          toolCallID: request.toolCallID,
-          summary: request.summary,
-          args: request.scope,
-        },
-        output: {},
-      }).catch((hookError) => {
-        log.warn("permission.request declarative hook failed", {
-          requestID: request.id,
-          error: hookError instanceof Error ? hookError.message : String(hookError),
-        })
-      })
-      void DeclarativeHooks.dispatchPluginLifecycle({
-        name: "notification",
-        projectDir: Instance.directory,
-        inlineHooks,
-        input: {
-          sessionID: request.sessionID,
-          toolName: request.toolName,
-          message: `Permission approval required for ${request.toolName}: ${request.summary}`,
-        },
-        output: {},
-      }).catch((hookError) => {
-        log.warn("notification declarative hook failed", {
-          requestID: request.id,
-          error: hookError instanceof Error ? hookError.message : String(hookError),
-        })
-      })
     } catch (error) {
       current.waiters.delete(request.id)
       throw error
     }
+    void DeclarativeHooks.dispatchPluginLifecycle({
+      name: "permission.request",
+      projectDir,
+      inlineHooks,
+      input: {
+        sessionID: request.sessionID,
+        toolName: request.toolName,
+        toolCallID: request.toolCallID,
+        summary: request.summary,
+        args: request.scope,
+      },
+      output: {},
+    }).catch((hookError) => {
+      log.warn("permission.request declarative hook failed", {
+        requestID: request.id,
+        error: hookError instanceof Error ? hookError.message : String(hookError),
+      })
+    })
+    void DeclarativeHooks.dispatchPluginLifecycle({
+      name: "notification",
+      projectDir,
+      inlineHooks,
+      input: {
+        sessionID: request.sessionID,
+        toolName: request.toolName,
+        message: `Permission approval required for ${request.toolName}: ${request.summary}`,
+      },
+      output: {},
+    }).catch((hookError) => {
+      log.warn("notification declarative hook failed", {
+        requestID: request.id,
+        error: hookError instanceof Error ? hookError.message : String(hookError),
+      })
+    })
     return waiting
   }
 

@@ -26,7 +26,6 @@ import {
   artifactProvenanceForSessionInTransaction,
   artifactReadReferenceLocatorsBeforeActionInTransaction,
   assistantActionFactScopeInTransaction,
-  assistantTurnFactScopeInTransaction,
   completeArtifactReadLocatorsForSessionInTransaction,
   completeArtifactReadsBeforePanelActionInTransaction,
   completeArtifactReadsBeforePublicationInTransaction,
@@ -35,7 +34,6 @@ import {
   resolveMissionArtifactReadAcceptancesBeforeCompletionInTransaction,
   resolvePanelArtifactReadReferencesBeforeActionInTransaction,
   selectedArtifactLocatorsBeforePublicationInTransaction,
-  selectedArtifactFactsForSessionInTransaction,
   type ArtifactFactScope,
   type ArtifactSelectionFact,
   type MissionArtifactReadAcceptanceInput,
@@ -78,10 +76,6 @@ const PanelArtifactContinuationFactSchema = z.object({
     }),
   ),
 })
-
-export function assistantTurnFactScope(sessionID: string, assistantMessageID: string) {
-  return Database.use((db) => assistantTurnFactScopeInTransaction(db, sessionID, assistantMessageID))
-}
 
 export function assistantActionFactScope(sessionID: string, assistantMessageID: string, toolPartID: string) {
   return Database.use((db) => assistantActionFactScopeInTransaction(db, sessionID, assistantMessageID, toolPartID))
@@ -242,13 +236,6 @@ export function completeArtifactReadLocatorsForSession(
   },
 ): ArtifactReadLocator[] {
   return Database.use((db) => completeArtifactReadLocatorsForSessionInTransaction(db, sessionID, options))
-}
-
-export function selectedArtifactFactsForSession(
-  sessionID: string,
-  options?: ArtifactFactScope,
-): ArtifactSelectionFact[] {
-  return Database.use((db) => selectedArtifactFactsForSessionInTransaction(db, sessionID, options))
 }
 
 export function artifactProvenanceForSession(

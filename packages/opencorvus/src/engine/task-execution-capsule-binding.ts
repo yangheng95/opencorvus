@@ -187,11 +187,6 @@ export function activeTaskProcessBindingRoots(input: {
   return roots
 }
 
-export function readTaskExecutionCapsuleBinding(taskID: string): TaskExecutionCapsuleBindingPayload | undefined {
-  const binding = readTaskProcessBinding(taskID)
-  return binding.protocol === TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL ? binding : undefined
-}
-
 async function assertCurrentRuntimeBinding(binding: TaskExecutionCapsuleBindingPayload) {
   const runtime = await activeExecutionCapsuleRuntimeFact()
   if (!runtime) {
@@ -292,24 +287,6 @@ export async function assertTaskExecutionCapsuleRuntime(taskID: string): Promise
     )
   }
   await assertCurrentRuntimeBinding(binding)
-}
-
-export async function assertTaskExecutionCapsuleReplay(input: {
-  taskID: string
-  requestedRoot: string
-}): Promise<void> {
-  await assertTaskExecutionCapsuleRuntime(input.taskID)
-  const binding = readTaskProcessBinding(input.taskID)
-  const bindingRoot = binding.protocol === TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL
-    ? binding.workspace.root
-    : binding.workspace_root
-  const requestedRoot = Filesystem.normalizePath(await realpath(input.requestedRoot))
-  const boundRoot = Filesystem.normalizePath(await realpath(bindingRoot))
-  if (requestedRoot !== boundRoot) {
-    throw new ExecutionCapsuleRuntimeUnavailableError(
-      `Task ${input.taskID} replay root ${requestedRoot} does not match immutable Capsule root ${boundRoot}`,
-    )
-  }
 }
 
 export function assertTaskNetworkCapability(input: { taskID: string; capability: string }): void {

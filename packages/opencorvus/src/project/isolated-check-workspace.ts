@@ -302,22 +302,6 @@ export async function recoverOrphanedIsolatedCheckWorkspaces(input: {
   return result
 }
 
-export async function withIsolatedProjectCheckWorkspace<T>(
-  input: {
-    projectDir: string
-    sourceCwd: string
-    taskID?: string
-  },
-  fn: (workspace: string) => Promise<T>,
-): Promise<T> {
-  const isolated = await createIsolatedProjectCheckWorkspace(input)
-  try {
-    return await fn(isolated.workspace)
-  } finally {
-    await isolated.dispose()
-  }
-}
-
 async function copyTreeIntoCheckWorkspace(
   source: string,
   destination: string,

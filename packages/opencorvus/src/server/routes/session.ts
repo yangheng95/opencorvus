@@ -1292,10 +1292,11 @@ export const SessionRoutes = lazy(() =>
             }
             void writeData(JSON.stringify(protocolSessionEvent(event)))
           })
-          const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
-            aggregate: "session",
-            types: SessionProtocolEventType.options,
-          })
+          try {
+            const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
+              aggregate: "session",
+              types: SessionProtocolEventType.options,
+            })
           const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
             aggregate: "task",
             types: ["agent.execution.lifecycle", "session.error"],
@@ -1376,37 +1377,41 @@ export const SessionRoutes = lazy(() =>
             await writes
             return
           }
-          heartbeat = setInterval(
-            bind(() => {
-              const now = Date.now()
-              const eventID = `session-heartbeat-${now}`
-              void writeData(
-                JSON.stringify(
-                  SessionProtocolEvent.parse({
-                    event_id: eventID,
-                    session_id: sessionID,
-                    orderKey: timelineOrderKey({
-                      domain: "session",
-                      time: session.time.created,
-                      id: sessionID,
+            heartbeat = setInterval(
+              bind(() => {
+                const now = Date.now()
+                const eventID = `session-heartbeat-${now}`
+                void writeData(
+                  JSON.stringify(
+                    SessionProtocolEvent.parse({
+                      event_id: eventID,
+                      session_id: sessionID,
+                      orderKey: timelineOrderKey({
+                        domain: "session",
+                        time: session.time.created,
+                        id: sessionID,
+                      }),
+                      type: "session.heartbeat",
+                      emittedAt: now,
+                      timestamp: now,
+                      sequence: 0,
+                      summary: "Session event stream heartbeat",
+                      payload: { sessionID },
                     }),
-                    type: "session.heartbeat",
-                    emittedAt: now,
-                    timestamp: now,
-                    sequence: 0,
-                    summary: "Session event stream heartbeat",
-                    payload: { sessionID },
-                  }),
-                ),
-              )
-            }),
-            10_000,
-          )
-          stream.onAbort(() => {
+                  ),
+                )
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
+            stream.onAbort(() => {
+              cleanup()
+            })
+            await finished
+            await writes
+          } finally {
             cleanup()
-          })
-          await finished
-          await writes
+          }
         })
       },
     )

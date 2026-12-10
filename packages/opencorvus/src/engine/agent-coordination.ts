@@ -1176,19 +1176,6 @@ export function countPendingAgentCoordinationRequests(taskID: string): number {
   })
 }
 
-/**
- * A2A (Agent-to-Agent) session-control request query.
- * Any pending worker request for the same Session must be answered
- * through respond_agent_coordination before a direct control surface may abort
- * that worker.
- */
-export function listPendingAgentCoordinationSessionControlRequests(input: {
-  taskID: string
-  sessionID: string
-}): AgentCoordinationRequestRow[] {
-  return listPendingAgentCoordinationRequests(input.taskID, undefined, { sessionID: input.sessionID })
-}
-
 export function findAgentCoordinationRequest(input: {
   taskID: string
   requestID: string

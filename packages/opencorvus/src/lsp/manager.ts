@@ -166,8 +166,12 @@ export async function getOrStartClient(input: {
   const key = clientKey(input.workspaceRoot, spec.id)
   const existing = activeClients.get(key)
   if (existing && !existing.isClosed) {
-    await existing.ready()
-    return existing
+    try {
+      await existing.ready()
+      return existing
+    } catch {
+      return undefined
+    }
   }
   const idleTimeoutMs =
     input.config && typeof input.config === "object" && input.config.idle_timeout_ms

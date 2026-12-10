@@ -61,11 +61,13 @@ export namespace State {
         }
         const state = await resolveEntryState(key, init, entry)
         if (entry.dispose) {
-          await entry.dispose(state).catch((error) => {
-            const failure = lifecycleError(error, `State ${entry.label} disposal for key ${key}`)
-            log.error("Error while disposing state:", { error: failure, key, init: entry.label })
-            throw failure
-          })
+          await Promise.resolve()
+            .then(() => entry.dispose!(state))
+            .catch((error) => {
+              const failure = lifecycleError(error, `State ${entry.label} disposal for key ${key}`)
+              log.error("Error while disposing state:", { error: failure, key, init: entry.label })
+              throw failure
+            })
         }
         removeEntry(key, init, entry)
       } finally {

@@ -1,12 +1,11 @@
-import { inferFamily } from "@/check/policy"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { CheckConfig, NamedCheckConfig, NamedCheckFamily } from "@/engine"
+import { CheckConfig } from "@/engine"
 import { Filesystem } from "@/util/filesystem"
 import fs from "fs/promises"
 import path from "path"
 import z from "zod"
-import type { ProjectCheckCommand, CommandGroup } from "./types"
+import type { ProjectCheckCommand } from "./types"
 
 export async function resolveConfig(metadata?: Record<string, unknown>) {
   return CheckConfig.parse(metadata?.checks ?? {})
@@ -15,11 +14,6 @@ export async function resolveConfig(metadata?: Record<string, unknown>) {
 /** Auto-enable judge check — always active at standard+ tier. */
 export function autoJudge(): Record<string, unknown> {
   return { judge: { enabled: true, mode: "strict" } }
-}
-
-/** Auto-enable code review — always active at standard+ tier. */
-export function autoCodeReview(): Record<string, unknown> {
-  return { code_review: { enabled: true, mode: "strict" } }
 }
 
 /** Auto-enable artifact check — always active at standard+ tier. */
@@ -80,13 +74,6 @@ export async function discoverChecks(changedFiles?: unknown) {
   const json = await readPackageJson(pkgPath)
   const scripts = json?.scripts ?? {}
   const run = packageScriptRunner(json, cwd)
-  const files = Array.isArray(changedFiles)
-    ? changedFiles
-        .filter((item): item is string => typeof item === "string" && /\.(spec|test)\.[cm]?[jt]sx?$/.test(item))
-        .map((item) => path.resolve(Instance.directory, item))
-        .filter((item) => Filesystem.contains(cwd, item))
-        .map((item) => path.relative(cwd, item).replaceAll("\\", "/"))
-    : []
   const named = {
     ...(run && scripts.typecheck
       ? {
@@ -156,91 +143,6 @@ function packageManagerName(pkg: { packageManager?: string } | undefined) {
   const raw = pkg?.packageManager?.trim()
   if (!raw) return undefined
   return raw.split("@", 1)[0]
-}
-
-export function commandGroups(
-  config: z.infer<typeof CheckConfig>,
-  discovered: Awaited<ReturnType<typeof discoverChecks>>,
-) {
-  return [
-    ...(
-      [
-        { name: "build", label: "Build", family: "build" },
-        { name: "test", label: "Unit Tests", family: "test" },
-        { name: "lint", label: "Lint", family: "lint" },
-        { name: "verify_cmd", label: "Verify Command", family: "verify_cmd" },
-      ] as const
-    ).map((item) =>
-      group(
-        item.name,
-        config[item.name],
-        item.name === "build"
-          ? discovered.build
-          : item.name === "test"
-            ? discovered.test
-            : item.name === "lint"
-              ? config.lint === undefined
-                ? []
-                : discovered.lint
-              : [],
-        item.label,
-        item.family,
-      ),
-    ),
-    ...namedGroups(config.named, discovered.named),
-  ].flatMap((item) => item ?? [])
-}
-
-function commandSpecs(configured?: string[] | false, discovered: ProjectCheckCommand[] = []) {
-  if (configured === false) return []
-  if (configured && configured.length > 0) {
-    return configured.map((command) => ({ command }))
-  }
-  return discovered
-}
-
-function group(
-  name: "build" | "test" | "lint" | "verify_cmd",
-  configured: string[] | false | undefined,
-  discovered: ProjectCheckCommand[],
-  label: string,
-  family: z.infer<typeof NamedCheckFamily>,
-) {
-  const commands = commandSpecs(configured, discovered)
-  if (commands.length === 0) return
-  return {
-    name,
-    label,
-    family,
-    commands,
-  } satisfies CommandGroup
-}
-
-function namedGroups(
-  configured: Record<string, z.infer<typeof NamedCheckConfig>> | undefined,
-  discovered: Record<string, CommandGroup>,
-) {
-  const keys = new Set([...Object.keys(discovered), ...Object.keys(configured ?? {})])
-  return [...keys].flatMap((key) => {
-    const current = configured?.[key]
-    if (current?.enabled === false) return []
-    if (current) {
-      return [
-        {
-          name: key,
-          label: current.label ?? discovered[key]?.label ?? checkLabel(key),
-          family: current.family ?? discovered[key]?.family ?? inferFamily(key),
-          commands: current.commands.map((command) => ({
-            command,
-            cwd: current.cwd,
-          })),
-        } satisfies CommandGroup,
-      ]
-    }
-    const discoveredGroup = discovered[key]
-    if (!discoveredGroup) return []
-    return [discoveredGroup]
-  })
 }
 
 function checkLabel(key: string) {

@@ -1,5 +1,5 @@
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { sessionParentID, taskIDForSession } from "@/engine/task-session-lineage"
+import { sessionParentID } from "@/engine/task-session-lineage"
 import { PersistedWorkerTurnDescriptorIncompatibleError } from "@/agent/worker-turn-descriptor-facts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
@@ -88,18 +88,6 @@ export interface SessionInvocationTopology {
   nodes: AgentInvocationNode[]
   edges: AgentInvocationEdge[]
   topLevelSessionIDs: string[]
-}
-
-export function matchesTaskEvent(
-  event: { type: string; properties: Record<string, unknown> },
-  taskID: string,
-  sessionID?: string,
-) {
-  if (event.properties?.taskID === taskID) return true
-  const evtSession = eventSession(event.properties)
-  if (!evtSession) return false
-  if (evtSession === sessionID) return true
-  return taskIDForSession(evtSession) === taskID
 }
 
 function toConversationAgentSessionLedgerRows(
@@ -577,17 +565,4 @@ export function sessionInvocationTopologyForTask(taskID: string): SessionInvocat
       projectID: row.projectID,
     }),
   })
-}
-
-function eventSession(properties: Record<string, unknown>) {
-  if (typeof properties.sessionID === "string") return properties.sessionID
-  const info = properties.info
-  if (info && typeof info === "object" && "sessionID" in info && typeof info.sessionID === "string") {
-    return info.sessionID
-  }
-  const part = properties.part
-  if (part && typeof part === "object" && "sessionID" in part && typeof part.sessionID === "string") {
-    return part.sessionID
-  }
-  return undefined
 }

@@ -102,28 +102,3 @@ export function listFrontendDesignArtifacts(taskID: string): FrontendDesignArtif
     timeCreated: row.time_created,
   }))
 }
-
-export function findFrontendDesignArtifactByID(input: {
-  taskID: string
-  artifactID: string
-}): FrontendDesignArtifactRecord | undefined {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.kind, "frontend_design"),
-        ),
-      )
-      .get(),
-  )
-  if (!row) return undefined
-  return {
-    id: row.id,
-    payload: FrontendDesignArtifactSchema.parse(row.payload),
-    timeCreated: row.time_created,
-  }
-}

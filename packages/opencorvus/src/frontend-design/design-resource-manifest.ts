@@ -1,9 +1,7 @@
 import { z } from "zod"
-import { EngineArtifactTable } from "@/engine/engine.sql"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { Identifier } from "@/id/id"
 import { DesignResourceIntentSchema, type DesignResourceIntent } from "@/protocol/design-resource-intent"
-import { Database, and, eq } from "@/storage/db"
 
 export const DesignResourceKindSchema = z.enum([
   "image",
@@ -230,62 +228,4 @@ export function recordDesignResourceManifest(input: {
     timeCreated: now,
   })
   return id
-}
-
-export type DesignResourceManifestArtifact = {
-  id: string
-  manifest: DesignResourceManifest
-}
-
-export function listDesignResourceManifests(taskID: string): DesignResourceManifestArtifact[] {
-  const rows = Database.use((db) =>
-    db
-      .select({ id: EngineArtifactTable.id, payload: EngineArtifactTable.payload })
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "design_resource_manifest")))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all(),
-  )
-  return rows.map((row) => {
-    const parsed = DesignResourceManifestSchema.safeParse(row.payload)
-    if (!parsed.success) {
-      throw new Error(`design_resource_manifest artifact ${row.id} is malformed: ${parsed.error.message}`)
-    }
-    if (parsed.data.task_id !== taskID) {
-      throw new Error(
-        `design_resource_manifest artifact ${row.id} belongs to task ${parsed.data.task_id}, expected ${taskID}`,
-      )
-    }
-    return { id: row.id, manifest: parsed.data }
-  })
-}
-
-export function findDesignResourceManifestByID(input: {
-  taskID: string
-  artifactID: string
-}): DesignResourceManifestArtifact | undefined {
-  const row = Database.use((db) =>
-    db
-      .select({ id: EngineArtifactTable.id, payload: EngineArtifactTable.payload })
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.id, input.artifactID),
-          eq(EngineArtifactTable.kind, "design_resource_manifest"),
-        ),
-      )
-      .get(),
-  )
-  if (!row) return undefined
-  const parsed = DesignResourceManifestSchema.safeParse(row.payload)
-  if (!parsed.success) {
-    throw new Error(`design_resource_manifest artifact ${row.id} is malformed: ${parsed.error.message}`)
-  }
-  if (parsed.data.task_id !== input.taskID) {
-    throw new Error(
-      `design_resource_manifest artifact ${row.id} belongs to task ${parsed.data.task_id}, expected ${input.taskID}`,
-    )
-  }
-  return { id: row.id, manifest: parsed.data }
 }

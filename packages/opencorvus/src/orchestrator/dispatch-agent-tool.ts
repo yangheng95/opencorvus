@@ -255,19 +255,6 @@ export function hasLiveDetachedDispatchPipeline(dispatchLineageID: string): bool
   return detachedDispatchPipelinesInFlight.has(dispatchLineageID)
 }
 
-/**
- * Clear one process-local failed pipeline barrier only after the exact durable
- * dispatch occurrence has acquired a replacement root-delivery authority.
- * Callers must prove that authority from the committed lineage/ingress; this
- * function deliberately accepts no Session-wide or Task-wide fallback key.
- */
-export function settleDetachedDispatchPipelineRecovery(dispatchLineageID: string): void {
-  const exactID = dispatchLineageID.trim()
-  if (!exactID) throw new Error("Detached dispatch recovery requires an exact dispatch lineage Artifact ID")
-  detachedDispatchPipelineFailures.delete(exactID)
-  detachedDispatchPipelineGenerations.delete(exactID)
-}
-
 export type DetachedDispatchSettlementGate = Disposable & {
   waitForIdle(): Promise<void>
 }

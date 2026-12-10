@@ -1192,7 +1192,3 @@ export function currentDueAutomationFrontiersInTransaction(
     return { fireID: entry.fire_id, effectiveDueAt: entry.available_at, row }
   })
 }
-
-export function projectAutomations(rows: Array<typeof AutomationTable.$inferSelect>): AutomationRow[] {
-  return Database.use((db) => rows.map((row) => projectAutomationInTransaction(db, row)))
-}
