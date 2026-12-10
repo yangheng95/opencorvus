@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 export const ExecutionCancellationSource = z.enum(["session_prompt", "dispatch_preparation"])
 export type ExecutionCancellationSource = z.infer<typeof ExecutionCancellationSource>
 
-export const ExecutionCancellationActor = z.enum([
+const ExecutionCancellationActor = z.enum([
   "user",
   "mission",
   "control_agent",
@@ -14,7 +14,7 @@ export const ExecutionCancellationActor = z.enum([
   "runtime",
 ])
 
-export const ExecutionCancellationSourceIdentity = z.enum([
+const ExecutionCancellationSourceIdentity = z.enum([
   "control.message_stream_disconnect",
   "mission.abort",
   "mission.archive",
@@ -41,7 +41,7 @@ export const ExecutionCancellationSourceIdentity = z.enum([
   "runtime.prompt_owner",
 ])
 
-export const ExecutionCancellationSurface = z.string().trim().min(1)
+const ExecutionCancellationSurface = z.string().trim().min(1)
 
 export const ExecutionCancellationOrigin = z
   .object({

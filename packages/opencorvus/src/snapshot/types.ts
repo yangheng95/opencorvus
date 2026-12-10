@@ -38,7 +38,7 @@ export type FileDiff = z.infer<typeof FileDiff>
 export const SavedSnapshotFileDiff = FileDiff.required({ comparisonKind: true })
 export type SavedSnapshotFileDiff = z.infer<typeof SavedSnapshotFileDiff>
 
-export const GitObjectContent = z
+const GitObjectContent = z
   .object({
     oid: z.string().regex(/^[0-9a-f]{40,64}$/),
     bytes: z.number().int().nonnegative(),
@@ -47,7 +47,6 @@ export const GitObjectContent = z
   .meta({
     ref: "GitObjectContent",
   })
-export type GitObjectContent = z.infer<typeof GitObjectContent>
 
 /**
  * Compact immutable changed-file evidence for a Build Host observation.
@@ -79,8 +78,8 @@ export const Patch = z.object({
 export type Patch = z.infer<typeof Patch>
 
 export const EMPTY_TREE_HASH = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-export const PATCH_EVIDENCE_PREVIEW_HEAD = 20
-export const PATCH_EVIDENCE_PREVIEW_TAIL = 20
+const PATCH_EVIDENCE_PREVIEW_HEAD = 20
+const PATCH_EVIDENCE_PREVIEW_TAIL = 20
 export const EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT = 1_000
 
 export type PatchEvidenceSummary = {

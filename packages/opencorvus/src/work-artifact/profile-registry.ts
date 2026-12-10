@@ -1,8 +1,8 @@
 export const WORK_ARTIFACT_PROFILE_IDS = ["office.presentation@1", "office.document@1", "office.spreadsheet@1"] as const
 export type WorkArtifactProfileID = (typeof WORK_ARTIFACT_PROFILE_IDS)[number]
 
-export const WORK_ARTIFACT_OPERATION_IDS = ["inspect", "author", "validate", "deliver"] as const
-export type WorkArtifactOperationID = (typeof WORK_ARTIFACT_OPERATION_IDS)[number]
+const WORK_ARTIFACT_OPERATION_IDS = ["inspect", "author", "validate", "deliver"] as const
+type WorkArtifactOperationID = (typeof WORK_ARTIFACT_OPERATION_IDS)[number]
 
 export const WORK_ARTIFACT_TOOL_IDS = [
   "work_artifact_inspect",
@@ -28,7 +28,7 @@ export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as c
 export const WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS = WORK_ARTIFACT_TOOL_IDS.filter(
   (id) => !(WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS as readonly string[]).includes(id),
 )
-export const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@22" as const
+const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@22" as const
 export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({
   sheets: 16,
   columns: 26,

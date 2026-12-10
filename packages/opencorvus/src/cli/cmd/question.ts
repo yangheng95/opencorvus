@@ -21,7 +21,7 @@ export const QuestionCommand = cmd({
   async handler() {},
 })
 
-export const QuestionListCommand = cmd({
+const QuestionListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: "list pending question requests",
@@ -66,7 +66,7 @@ export const QuestionListCommand = cmd({
   },
 })
 
-export const QuestionReplyCommand = cmd({
+const QuestionReplyCommand = cmd({
   command: "reply <requestID>",
   describe: "answer a pending question request",
   builder: (yargs: Argv) =>
@@ -92,7 +92,7 @@ export const QuestionReplyCommand = cmd({
   },
 })
 
-export const QuestionRejectCommand = cmd({
+const QuestionRejectCommand = cmd({
   command: "reject <requestID>",
   describe: "reject a pending question request without answering it",
   builder: (yargs: Argv) =>

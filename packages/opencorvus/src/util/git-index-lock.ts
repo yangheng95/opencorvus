@@ -13,7 +13,7 @@ export type GitIndexFingerprint = Readonly<{
 
 export type OwnedGitIndexLock = Readonly<{ path: string; fingerprint: GitIndexFingerprint }>
 
-export function gitIndexFingerprint(stat: BigIntStats): GitIndexFingerprint {
+function gitIndexFingerprint(stat: BigIntStats): GitIndexFingerprint {
   return {
     device: stat.dev,
     inode: stat.ino,
@@ -24,7 +24,7 @@ export function gitIndexFingerprint(stat: BigIntStats): GitIndexFingerprint {
   }
 }
 
-export function sameGitIndexFingerprint(left: GitIndexFingerprint, right: GitIndexFingerprint) {
+function sameGitIndexFingerprint(left: GitIndexFingerprint, right: GitIndexFingerprint) {
   return Object.keys(left).every(
     (key) => left[key as keyof GitIndexFingerprint] === right[key as keyof GitIndexFingerprint],
   )
@@ -37,7 +37,7 @@ export async function readOptionalGitIndex(file: string) {
   })
 }
 
-export async function writeSyncedGitIndex(handle: Awaited<ReturnType<typeof fs.open>>, bytes: Uint8Array) {
+async function writeSyncedGitIndex(handle: Awaited<ReturnType<typeof fs.open>>, bytes: Uint8Array) {
   await handle.truncate(0)
   await handle.writeFile(bytes)
   await handle.sync()

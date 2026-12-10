@@ -12,12 +12,12 @@ export async function resolveConfig(metadata?: Record<string, unknown>) {
 }
 
 /** Auto-enable judge check — always active at standard+ tier. */
-export function autoJudge(): Record<string, unknown> {
+function autoJudge(): Record<string, unknown> {
   return { judge: { enabled: true, mode: "strict" } }
 }
 
 /** Auto-enable artifact check — always active at standard+ tier. */
-export function autoArtifact(): Record<string, unknown> {
+function autoArtifact(): Record<string, unknown> {
   return { artifact: { require_changed_files: true, require_diff: true, mode: "strict" } }
 }
 
@@ -163,7 +163,7 @@ function checkLabel(key: string) {
     .join(" ")
 }
 
-export async function discoverPackageRoot(changedFiles?: unknown) {
+async function discoverPackageRoot(changedFiles?: unknown) {
   const root = Instance.directory
   const candidates = new Map<string, number>()
   const items = Array.isArray(changedFiles)

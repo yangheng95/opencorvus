@@ -1,7 +1,7 @@
 import { Process } from "@/util/process"
 import type { ProcessSupervisor } from "@/shell/process-supervisor"
 
-export const DEFAULT_FORMATTER_TIMEOUT_MS = 30_000
+const DEFAULT_FORMATTER_TIMEOUT_MS = 30_000
 const MAX_CAPTURED_OUTPUT_BYTES = 64 * 1024
 
 export function formatterTimeout(timeout: number | undefined) {
@@ -57,11 +57,11 @@ async function run(
   }
 }
 
-export function runHostFormatterProcess(input: FormatterProcessInput): Promise<FormatterProcessResult> {
+function runHostFormatterProcess(input: FormatterProcessInput): Promise<FormatterProcessResult> {
   return run(input, Process.runHost)
 }
 
-export function runTaskFormatterProcess(
+function runTaskFormatterProcess(
   identity: ProcessSupervisor.TaskProcessIdentity,
   input: Omit<FormatterProcessInput, "cwd">,
 ): Promise<FormatterProcessResult> {

@@ -19,16 +19,18 @@
  * re-throwing.
  */
 export function safeStringify(value: unknown): string {
-  const seen = new WeakSet<object>()
+  const ancestors: object[] = []
   try {
     return (
-      JSON.stringify(value, (_key, v) => {
-        if (typeof v === "object" && v !== null) {
-          if (seen.has(v)) return "[Circular]"
-          seen.add(v)
-        }
+      JSON.stringify(value, function (_key, v) {
         if (typeof v === "bigint") return `${v.toString()}n`
         if (typeof v === "function") return `[Function: ${v.name || "anonymous"}]`
+        if (typeof v !== "object" || v === null) return v
+        while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+          ancestors.pop()
+        }
+        if (ancestors.includes(v)) return "[Circular]"
+        ancestors.push(v)
         return v
       }) ?? "undefined"
     )
@@ -37,18 +39,33 @@ export function safeStringify(value: unknown): string {
   }
 }
 
+function coerceLogText(input: unknown): string {
+  if (typeof input === "string") return input
+  if (typeof input === "symbol") return input.toString()
+  try {
+    return String(input)
+  } catch {
+    return safeStringify(input)
+  }
+}
+
 /**
  * Log-injection guard. Pre-fix, a user-controlled message containing
  * `\n` (or worse, ANSI / CR) split across multiple visible log lines,
  * masking malicious input as synthetic log entries that ops dashboards
- * then parsed as legitimate. Replace control chars with their `\xNN`
- * form so each log call produces exactly one physical line.
+ * then parsed as legitimate. Replace control chars and Unicode line
+ * separators with their `\xNN` / `\uNNNN` form so each log call
+ * produces exactly one physical line.
  *
  * The character class explicitly EXCLUDES `\n` (0x0a) from being
  * preserved — even though logger appends its own trailing `\n`, the
  * sanitised output must not contain mid-message newlines.
  */
 export function sanitizeMessage(input: unknown): string {
-  const s = typeof input === "string" ? input : String(input)
-  return s.replace(/[\x00-\x1f\x7f]/g, (ch) => "\\x" + ch.charCodeAt(0).toString(16).padStart(2, "0"))
+  return coerceLogText(input).replace(/[\x00-\x1f\x7f\u2028\u2029]/g, (ch) => {
+    const code = ch.charCodeAt(0)
+    return code <= 0xff
+      ? "\\x" + code.toString(16).padStart(2, "0")
+      : "\\u" + code.toString(16).padStart(4, "0")
+  })
 }

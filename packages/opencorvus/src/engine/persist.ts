@@ -106,7 +106,7 @@ function artifactConsumptionProvenance(input: {
  * Derive a human-readable slug from a goal title. Display-only — goal_id
  * remains the sole identity. Immutable once set.
  */
-export function goalSlug(title: string): string {
+function goalSlug(title: string): string {
   return (
     title
       .toLowerCase()
@@ -335,7 +335,7 @@ export function persistIntentAnalysisArtifact(
 
 type ArchitectGoalInput = GoalRowInput & { llmID: string }
 
-export const ArchitectReferenceIntegrityError = NamedError.create(
+const ArchitectReferenceIntegrityError = NamedError.create(
   "ArchitectReferenceIntegrityError",
   z.object({
     code: z.enum([
@@ -1427,7 +1427,7 @@ export function applyGoalGraphMutationInTransaction(
   }
 }
 
-export function persistResearchBrief(
+function persistResearchBrief(
   db: Database.TxOrDb,
   input: {
     taskID: string
@@ -1444,7 +1444,7 @@ export function persistResearchBrief(
   })
 }
 
-export function persistFrontendResearchBrief(
+function persistFrontendResearchBrief(
   db: Database.TxOrDb,
   input: {
     taskID: string
