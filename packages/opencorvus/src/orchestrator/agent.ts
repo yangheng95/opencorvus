@@ -75,14 +75,18 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { cancelSessionPromptInScope } from "@/engine/cancellation-scope"
-import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
+import {
+  createExecutionCancellationOrigin,
+  isExecutionCancellationError,
+  isTaskWideCancellationReason,
+} from "@/session/prompt/cancellation"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 import { createExactOrchestratorTool } from "./tools"
 import { attachmentPromptSection } from "@/agent/prompt-projection"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { requireTask, type TaskRow } from "@/engine/store"
 import { terminalTask } from "@/engine/state"
-import { Database, NotFoundError, eq } from "@/storage/db"
+import { Database, NotFoundError, desc, eq } from "@/storage/db"
 import { MessageTable, PartTable } from "@/session/session.sql"
 import { recordTaskInfrastructureError } from "@/engine/persist"
 import { taskRootIngressSourceKind, type TaskRootIngressSourceKind } from "@/engine/task-root-ingress-source"
@@ -371,6 +375,42 @@ function renderTaskAttachmentInventory(
   ].join("\n")
 }
 
+const SESSION_BASELINE_CACHE_LIMIT = 128
+const sessionBaselineTaskProjections = new Map<string, { compactionBoundaryID: string; baseline: TaskDesc }>()
+
+function latestCompactionBoundaryID(sessionID: string): string {
+  const rows = Database.use((db) =>
+    db
+      .select({ id: MessageTable.id, data: MessageTable.data })
+      .from(MessageTable)
+      .where(eq(MessageTable.session_id, sessionID))
+      .orderBy(desc(MessageTable.time_created))
+      .all(),
+  )
+  // Fast scan from newest: return the newest completed compaction summary message ID.
+  for (const item of rows) {
+    const data = item.data as { role?: string; author?: string; summary?: boolean; finish?: string }
+    if (data.role === "assistant" && data.author === "compaction" && data.summary === true && data.finish === "stop") {
+      return item.id
+    }
+  }
+  return ""
+}
+
+function readCachedSessionBaseline(sessionID: string, compactionBoundaryID: string): TaskDesc | undefined {
+  const cached = sessionBaselineTaskProjections.get(sessionID)
+  if (!cached || cached.compactionBoundaryID !== compactionBoundaryID) return undefined
+  return cached.baseline
+}
+
+function rememberSessionBaseline(sessionID: string, compactionBoundaryID: string, baseline: TaskDesc): void {
+  if (sessionBaselineTaskProjections.size >= SESSION_BASELINE_CACHE_LIMIT && !sessionBaselineTaskProjections.has(sessionID)) {
+    const oldestKey = sessionBaselineTaskProjections.keys().next().value
+    if (oldestKey) sessionBaselineTaskProjections.delete(oldestKey)
+  }
+  sessionBaselineTaskProjections.set(sessionID, { compactionBoundaryID, baseline })
+}
+
 export namespace Orchestrator {
   export async function processTask(
     taskID: string,
@@ -537,7 +577,12 @@ export namespace Orchestrator {
         schedulerProjectDirectory,
       )
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
-      let baselineTaskProjection: TaskDesc | undefined
+      const wakeIngressDetails = systemContext.wakeIngressDetails
+      let activeCompactionBoundaryID = latestCompactionBoundaryID(agentSession.id)
+      let baselineTaskProjection: TaskDesc | undefined = readCachedSessionBaseline(
+        agentSession.id,
+        activeCompactionBoundaryID,
+      )
       const appendUserMessage = !(await sessionHasCreatorMessage(agentSession.id))
       const hasTypedControlOccurrence = Boolean(event && wakeID && isCurrentWakeIngress(event) && !event.rootMessage)
       const materializeCreatorBeforeTypedControl = appendUserMessage && hasTypedControlOccurrence
@@ -568,18 +613,26 @@ export namespace Orchestrator {
       executionInputMessageID = currentVisibleInputMessageID
       const resolveRuntimeSystem = async () => {
         requireTask(taskID)
+        const liveCompactionBoundaryID = latestCompactionBoundaryID(agentSession.id)
+        if (liveCompactionBoundaryID !== activeCompactionBoundaryID) {
+          activeCompactionBoundaryID = liveCompactionBoundaryID
+          baselineTaskProjection = undefined
+        }
         const liveTaskProjection = await describeTask(taskID)
         const taskProjection = renderTaskProjectionContext(baselineTaskProjection, liveTaskProjection)
         baselineTaskProjection = taskProjection.baseline
+        rememberSessionBaseline(agentSession.id, activeCompactionBoundaryID, baselineTaskProjection)
         systemContext = {
           parts: [...stableSystemPrefix, ...taskProjection.parts],
           snapshot: liveTaskProjection,
+          wakeIngressDetails,
         }
-        const currentIngressSystemNotice = currentControlMessage
+        const currentIngressBase = currentControlMessage
           ? "The last visible input Message is the exact current Orchestrator-authored control occurrence. Resolve that Message before using older conversation history; its durable identities and facts are authoritative for this decision pass."
           : currentSchedulerInputMessageID
             ? "The last visible input Message is the exact current Mission/Orchestrator scheduler message. Respond to that real participant Message before using older conversation history."
             : wakeProvenanceNotice
+        const currentIngressSystemNotice = [wakeIngressDetails, currentIngressBase].filter(Boolean).join("\n\n")
         const baseLabels = [
           "runtime:orchestrator-instructions",
           "runtime:orchestrator-wake-and-capabilities",
@@ -632,18 +685,11 @@ export namespace Orchestrator {
       })
 
       // Abort hooks translate external interrupts to SessionPrompt.cancel on
-      // the child session so the loop releases its processor cleanly. We
-      // ALSO cascade the cancel to every descendant session: projected
-      // dispatch_agent targets spawn their own SessionPrompt loops, and the
-      // Orchestrator wake signal is not threaded into them — without
-      // cascading here, an aborted physical wake returns from the Orchestrator
-      // while every in-flight subagent
-      // keeps burning tokens producing results no one is awaiting. The
-      // task-api cancelTask path ALREADY walks the session tree
-      // (task-api/index.ts cancelTask), so this brings the in-process
-      // interrupt path in line with the explicit-cancel API path.
-      // Cancel order is descendants-first so a parent's processor sees its
-      // tool's child session already terminal when it unwinds.
+      // the orchestrator session so the loop releases its processor cleanly.
+      // Only Task/Mission/Project/Process-wide destructive cancellation cascades
+      // to descendant sessions; a single ephemeral Orchestrator wake abort
+      // (e.g. wake preemption or compaction interruption) must not kill detached
+      // Task-owned background workers that will deliver their own durable wakes.
       const abortProjectID = Instance.project.id
       const abortPrompt = () => {
         void (async () => {
@@ -657,6 +703,16 @@ export namespace Orchestrator {
                 targetSessionID: agentSession.id,
                 taskID,
               })
+          if (!isTaskWideCancellationReason(executionSignal.reason)) {
+            cancelSessionPromptInScope({
+              session: agentSession,
+              taskID,
+              handle: "orchestrator.wake-abort",
+              origin: { ...origin, targetSessionID: agentSession.id },
+              settleBeforeReuse: false,
+            })
+            return
+          }
           try {
             const ids = await Session.treeInProject({
               sessionID: agentSession.id,
@@ -1764,7 +1820,7 @@ async function buildSystemParts(
   schedulerCapability: PromptProfileResolver.ResolvedSchedulerCapability,
   projectedAgents: readonly PromptProfileResolver.ResolvedProjectedAgent[],
   projectDirectory: string,
-): Promise<{ parts: string[]; snapshot: TaskDesc }> {
+): Promise<{ parts: string[]; snapshot: TaskDesc; wakeIngressDetails: string }> {
   await assertTaskRootSessionLineage(task)
   const instructions = appendSchedulerProjectSourceBoundary(
     await PromptProfileResolver.composeResolvedAgentPrompt({
@@ -1779,10 +1835,14 @@ async function buildSystemParts(
   ctx.push("")
   ctx.push(renderTaskRuntimeDirectory(projectDirectory))
   ctx.push("")
+  // Per-wake root message & acceptance-repair headers change across wakes.
+  // Keep them out of `runtime:orchestrator-wake-and-capabilities` (system[1])
+  // so system[0..2] stay byte-identical across wakes for KV prefix caching.
+  const wakeIngress: string[] = []
   if (event?.rootMessage) {
-    ctx.push("## Current Wake Root Message")
-    ctx.push(`- message_id=${event.rootMessage.messageID}; kind=${event.rootMessage.kind}`)
-    ctx.push(
+    wakeIngress.push("## Current Wake Root Message")
+    wakeIngress.push(`- message_id=${event.rootMessage.messageID}; kind=${event.rootMessage.kind}`)
+    wakeIngress.push(
       "- This exact real-participant Message is the visible current input in the Orchestrator conversation. Its original role, author and body remain in this one Message/Part authority. Read it directly; read_task_message retrieves the same authorized source when needed.",
     )
     if (event.rootMessage.schedulerDelivery) {
@@ -1813,30 +1873,30 @@ async function buildSystemParts(
         .join("\n")
         .trim()
       if (!body) throw new Error(`Task ${task.id} current scheduler Message has no visible text body.`)
-      ctx.push(
+      wakeIngress.push(
         `- scheduler_event_id=${event.rootMessage.schedulerDelivery.eventID}; scheduler_inbox_id=${event.rootMessage.schedulerDelivery.inboxID}; thread_id=${event.rootMessage.schedulerDelivery.threadID}`,
       )
-      ctx.push(
+      wakeIngress.push(
         `- message_kind=${schedulerPayload.message_kind}; subject=${JSON.stringify(schedulerPayload.subject)}; source_endpoint=${schedulerEvent.source}; reply_to=${schedulerEvent.replyTo ?? "<none>"}`,
       )
-      ctx.push(
+      wakeIngress.push(
         `- The canonical Message is the visible current user input in the Orchestrator Session (body length ${body.length}). Act on this exact envelope and body now.${schedulerPayload.message_kind === "request" ? ` Reply through scheduler_message with kind=reply and reply_to=${event.rootMessage.schedulerDelivery.eventID}.` : ""}`,
       )
     }
-    ctx.push("")
+    wakeIngress.push("")
   }
   if (missionAcceptanceRepairForEvent(event)) {
-    ctx.push("## Current Mission Acceptance Repair")
-    ctx.push(
+    wakeIngress.push("## Current Mission Acceptance Repair")
+    wakeIngress.push(
       `- message_id=${missionAcceptanceRepairForEvent(event)!.messageID}; mission_id=${missionAcceptanceRepairForEvent(event)!.missionID}`,
     )
-    ctx.push(
+    wakeIngress.push(
       "- Read the exact visible Mission message before deciding. This is a current same-Task repair authority tied to the reviewed terminal occurrence and evidence locators shown in Wake Provenance.",
     )
-    ctx.push(
+    wakeIngress.push(
       "- The canonical repair ledger remains the Task obligation; an input receipt alone does not discharge it; dispatch the responsible existing lineage, or record the evidence-backed complete/fail lifecycle decision when no further physical progress authority remains.",
     )
-    ctx.push("")
+    wakeIngress.push("")
   }
   ctx.push("## Active Projected Worker Identities")
   const usesDispatchFrontier = schedulerCapability.builtInToolIDs.includes("dispatch_agents")
@@ -1908,5 +1968,9 @@ async function buildSystemParts(
   // cannot separate a changed Task state from a changed wake header. That
   // distinction is the first question the context-economics work has to answer,
   // and a single block makes it unanswerable.
-  return { parts: [instructions, ctx.join("\n"), renderTaskDescription(snapshot)], snapshot }
+  return {
+    parts: [instructions, ctx.join("\n"), renderTaskDescription(snapshot)],
+    snapshot,
+    wakeIngressDetails: wakeIngress.join("\n").trim(),
+  }
 }

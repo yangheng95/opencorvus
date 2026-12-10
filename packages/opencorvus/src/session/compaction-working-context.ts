@@ -101,12 +101,14 @@ export namespace CompactionWorkingContext {
 
   export function create(input: {
     render: (request: LLM.PreparedRequest, maxTokens: number, expandFields: boolean, completedSteps: number) => ModelMessage[]
+    renderProgress?: (completedSteps: number) => ModelMessage
   }) {
     let request: LLM.PreparedRequest | undefined
     let remainingReadTokens = 0
     let currentMessages: ModelMessage[] = []
     let workspace = { responseTokens: 0, readTokens: 0 }
     let sourceFloorTokens = 0
+    let initialMaxTokens = 0
     const required = () => {
       if (!request) throw new Error("Compaction working context requires the final request envelope")
       return request
@@ -176,14 +178,19 @@ export namespace CompactionWorkingContext {
           ),
       )
       if (lastNote >= 0) tail = [...CompactionUserText.pinBefore(tail, lastNote), ...tail.slice(lastNote)]
-      const tailTokens = RequestBudget.estimate({ messages: tail }).totalTokensEst
-      const base = input.render(
-        envelope,
-        Math.max(sourceFloorTokens, envelope.capacityTokens - tailTokens - workspace.responseTokens - workspace.readTokens),
-        true,
-        completedSteps,
+      const progressMessage = input.renderProgress?.(completedSteps)
+      const tailWithProgress = progressMessage ? [...tail, progressMessage] : tail
+      const tailTokens = RequestBudget.estimate({ messages: tailWithProgress }).totalTokensEst
+      // `initialMaxTokens` already reserves `workspace.readTokens` for evidence reads.
+      // As long as `tailWithProgress` stays within that reserved window, passing the
+      // unchanged `initialMaxTokens` into `input.render` keeps deterministic source
+      // transcripts byte-for-byte identical so provider KV prefix caching hits across steps.
+      const availableForBase = Math.min(
+        initialMaxTokens,
+        Math.max(sourceFloorTokens, envelope.capacityTokens - tailTokens - workspace.responseTokens),
       )
-      const projected = [...base, ...tail]
+      const base = input.render(envelope, availableForBase, true, completedSteps)
+      const projected = [...base, ...tailWithProgress]
       currentMessages = projected
       remainingReadTokens = Math.max(
         0,
@@ -213,6 +220,10 @@ export namespace CompactionWorkingContext {
           0,
         )
         sourceFloorTokens = RequestBudget.estimate({ ...envelope, messages: inventory }).totalTokensEst
+        initialMaxTokens = Math.max(
+          sourceFloorTokens,
+          envelope.capacityTokens - workspace.responseTokens - workspace.readTokens,
+        )
         return project([], 0)
       },
       project,

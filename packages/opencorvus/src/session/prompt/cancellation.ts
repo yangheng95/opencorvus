@@ -110,3 +110,23 @@ export function isExecutionCancellationError(value: unknown): value is Execution
       ExecutionCancellationOrigin.safeParse(candidate.origin).success,
   )
 }
+
+const TASK_WIDE_CANCELLATION_SOURCES = new Set<ExecutionCancellationOrigin["source"]>([
+  "mission.abort",
+  "mission.archive",
+  "mission.delete",
+  "project.delete",
+  "task.cancel",
+  "task.delete",
+  "task.archive",
+  "panel.cancel_task",
+  "orchestrator.cancel_task",
+  "process.shutdown",
+])
+
+/** True only when the abort reason represents a Task/Mission/Project/Process-wide
+ * destructive cancellation rather than a single ephemeral Orchestrator wake abort. */
+export function isTaskWideCancellationReason(value: unknown): boolean {
+  if (!isExecutionCancellationError(value)) return false
+  return TASK_WIDE_CANCELLATION_SOURCES.has(value.origin.source)
+}

@@ -13,6 +13,7 @@ import {
   ExecutionCancellationError,
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
+  isTaskWideCancellationReason,
 } from "@/session/prompt/cancellation"
 import {
   DispatchOutcome,
@@ -672,6 +673,8 @@ export function createDispatchAgentTool(input: {
       let childSessionID: string | undefined
       let dispatchID: string | undefined
       let openedDispatch: DispatchAgentLineageHandle | undefined
+      let cleanupSignalForwarding: (() => void) | undefined
+      let detachedExecutionStarted = false
       try {
         const dispatch = await input.openLineage({
           taskID: input.taskID,
@@ -698,7 +701,28 @@ export function createDispatchAgentTool(input: {
         if (dispatch.replayOutcome) return dispatch.replayOutcome
         if (!dispatch.turn) throw new Error(`dispatch_agent ${target} live dispatch has no exact Turn authority`)
         const dispatchTurn = dispatch.turn
-        const executionSignal = input.signal ? AbortSignal.any([input.signal, dispatch.signal]) : dispatch.signal
+        const workerAbortController = new AbortController()
+        let sessionCommitted = false
+        const forwardDispatchAbort = () => {
+          if (!workerAbortController.signal.aborted) workerAbortController.abort(dispatch.signal.reason)
+        }
+        const forwardCallerAbort = () => {
+          if (!input.signal || workerAbortController.signal.aborted) return
+          // Once the detached worker Session commits onto the Task, a single
+          // Orchestrator wake abort must not kill the background worker; only
+          // Task/Mission/Project/Process-wide cancellation propagates.
+          if (sessionCommitted && !isTaskWideCancellationReason(input.signal.reason)) return
+          workerAbortController.abort(input.signal.reason)
+        }
+        cleanupSignalForwarding = () => {
+          dispatch.signal.removeEventListener("abort", forwardDispatchAbort)
+          input.signal?.removeEventListener("abort", forwardCallerAbort)
+        }
+        if (dispatch.signal.aborted) forwardDispatchAbort()
+        else dispatch.signal.addEventListener("abort", forwardDispatchAbort, { once: true })
+        if (input.signal?.aborted) forwardCallerAbort()
+        else input.signal?.addEventListener("abort", forwardCallerAbort, { once: true })
+        const executionSignal = workerAbortController.signal
         executionSignal.throwIfAborted()
         dispatchID = dispatch.dispatchID
         if (input.signal?.aborted) {
@@ -772,6 +796,7 @@ export function createDispatchAgentTool(input: {
           commitSession: (sessionID, descriptor) => {
             trackedDispatch.observeSession(sessionID)
             const committed = dispatch.commitSession(sessionID, descriptor)
+            sessionCommitted = true
             resolveCommittedLineage({ sessionID, artifactID: committed.artifactID })
             return committed
           },
@@ -809,25 +834,30 @@ export function createDispatchAgentTool(input: {
           return parsed
         }
         const executeDetached = async () => {
-          if (
-            useWorktree &&
-            !DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
-          ) {
-            const worktreeSessionID = dispatch.existingSessionID ?? preparedSessionID
-            if (!worktreeSessionID) {
-              throw new Error(`dispatch_agent ${target} did not allocate its managed-worktree Session identity`)
+          try {
+            if (
+              useWorktree &&
+              !DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
+            ) {
+              const worktreeSessionID = dispatch.existingSessionID ?? preparedSessionID
+              if (!worktreeSessionID) {
+                throw new Error(`dispatch_agent ${target} did not allocate its managed-worktree Session identity`)
+              }
+              return await input.runInWorktree({
+                taskID: input.taskID,
+                sessionID: worktreeSessionID,
+                existingSessionID: dispatch.existingSessionID,
+                targetAgentID: target,
+                dispatchID: dispatch.dispatchID,
+                run,
+              })
             }
-            return await input.runInWorktree({
-              taskID: input.taskID,
-              sessionID: worktreeSessionID,
-              existingSessionID: dispatch.existingSessionID,
-              targetAgentID: target,
-              dispatchID: dispatch.dispatchID,
-              run,
-            })
+            return await run()
+          } finally {
+            cleanupSignalForwarding?.()
           }
-          return await run()
         }
+        detachedExecutionStarted = true
         return await detachDispatchExecution({
           execute: executeDetached,
           runDetached: input.runDetached,
@@ -1023,6 +1053,7 @@ export function createDispatchAgentTool(input: {
           },
         })
       } catch (error) {
+        if (!detachedExecutionStarted) cleanupSignalForwarding?.()
         try {
           if (error instanceof ControlLeaseFenceLostError) throw error
           if (error instanceof WorkerTurnSettlementError) {

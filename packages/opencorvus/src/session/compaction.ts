@@ -705,22 +705,26 @@ export namespace SessionCompaction {
     return text
   }
 
+  export function renderProviderProgress(progress: { completedSteps: number; stepLimit: number }) {
+    return `<compaction-provider-progress>${JSON.stringify({
+      completedSteps: progress.completedSteps,
+      stepLimit: progress.stepLimit,
+      remainingSteps: Math.max(0, progress.stepLimit - progress.completedSteps),
+    })}</compaction-provider-progress>`
+  }
+
   export function buildPrompt(input: {
     context: string[]
     runtime: string
     dispatchAnchor?: DispatchAnchorReference
-    progress: { completedSteps: number; stepLimit: number }
+    progress?: { completedSteps: number; stepLimit: number }
   }) {
     const dispatchAnchorBlock = input.dispatchAnchor ? renderDispatchAnchorReference(input.dispatchAnchor) : undefined
     return [
       dispatchAnchorBlock,
       "Write a concise natural-language continuation summary as an ordinary assistant message.",
-      `<compaction-provider-progress>${JSON.stringify({
-        completedSteps: input.progress.completedSteps,
-        stepLimit: input.progress.stepLimit,
-        remainingSteps: Math.max(0, input.progress.stepLimit - input.progress.completedSteps),
-      })}</compaction-provider-progress>`,
-      "This is the helper's existing configured Provider-step allowance, including evidence reads, user-text retention, working notes and the ordinary summary. Completed steps come from the SDK, even when saved notes replace earlier read history. It is not a business budget or action authorization. Plan the remaining work so the ordinary summary fits this allowance; prioritize current user authority, current work and materially unresolved evidence, retain exact references for resolved history and preserve uncertainty for unread sources.",
+      input.progress ? renderProviderProgress(input.progress) : undefined,
+      "The <compaction-provider-progress> counter reports the helper's existing configured Provider-step allowance, including evidence reads, user-text retention, working notes and the ordinary summary. Completed steps come from the SDK, even when saved notes replace earlier read history. It is not a business budget or action authorization. Plan the remaining work so the ordinary summary fits this allowance; prioritize current user authority, current work and materially unresolved evidence, retain exact references for resolved history and preserve uncertainty for unread sources.",
       "Preserve concrete requirements, stable identifiers and references, completed work, unresolved blockers, and useful next actions.",
       "Consolidate the current Session MEMORY.MD with the durable conversation evidence into one self-contained continuation summary. Exclude credentials, application programming interface (API) keys, tokens, passwords, private keys, and other secrets.",
       "Inline text and JSON fields carry their complete indicated values; original_user_excerpt identifies a selected range rather than the complete archived field. A compaction_evidence_reference identifies an omitted field; its optional preview or digest is not the complete source. Only call ReadCompactionEvidence with exact locators from a compaction_evidence_reference or compaction_catalog_reference in this Session's compaction transcript—never pass child-session/subagent Part IDs quoted inside tool results or pass a Message ID as part_id. Read omitted user text through ReadCompactionEvidence(field=text) by its exact Part ID before summarizing its requirements. Retrieve relevant omitted Tool input, output, failure and metadata fields by their exact Part IDs.",
@@ -1181,17 +1185,21 @@ export namespace SessionCompaction {
       selectedHead: selected.head,
       focus: input.focus ?? compactionPart?.focus,
     })
-    const promptText = (completedSteps: number) => buildPrompt({
+    const staticPromptText = buildPrompt({
       context: compacting.context,
       runtime,
       dispatchAnchor,
-      progress: { completedSteps, stepLimit },
+    })
+    const progressMessage = (completedSteps: number): ModelMessage => ({
+      role: "user",
+      content: [{ type: "text", text: renderProviderProgress({ completedSteps, stepLimit }) }],
     })
     await CompactionEvidenceReader.assertSources(selected.head)
     const transcript = createCompactionTranscript(selected.head, msg)
     const working = CompactionWorkingContext.create({
-      render: (request, maxTokens, expandFields, completedSteps) =>
-        transcript.render({ ...request, promptText: promptText(completedSteps), maxTokens, expandFields }),
+      render: (request, maxTokens, expandFields) =>
+        transcript.render({ ...request, promptText: staticPromptText, maxTokens, expandFields }),
+      renderProgress: progressMessage,
     })
     const tools = {
       [CompactionEvidenceReader.TOOL_NAME]: processRuntime.prepareProviderTool({
@@ -1221,7 +1229,10 @@ export namespace SessionCompaction {
       sessionID: input.sessionID,
       tools,
       system: [],
-      messages: transcript.render({ system: [], tools: {}, promptText: promptText(0), maxTokens: 0 }),
+      messages: [
+        ...transcript.render({ system: [], tools: {}, promptText: staticPromptText, maxTokens: 0 }),
+        progressMessage(0),
+      ],
       prepareMessages: working.prepare,
       prepareStep: (step) => ({ messages: working.project(step.responseMessages, step.steps.length) }),
       model,
