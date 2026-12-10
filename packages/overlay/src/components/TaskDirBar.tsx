@@ -77,7 +77,8 @@ import {
 import { loadConfigInfo } from "../services/config-load"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
-import { isSubagentActivityRecord } from "../utils/subagent-presentation"
+import { isSubagentActivityRecord, subagentDisplayRole } from "../utils/subagent-presentation"
+import { stageAccent } from "../utils/card-color"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/command-menu-surface"
 import { occludeNativeSurfaces, revealNativeSurfaces } from "../services/native-surface-occlusion"
@@ -1791,22 +1792,34 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               >
                 <span class="project-runtime-subagent-avatars" aria-hidden="true">
                   <For each={subagentRecords()}>
-                    {(record) => <Avatar role={record.stage} status={record.status} />}
+                    {(record) => {
+                      const role = subagentDisplayRole(record)
+                      return (
+                        <span class="project-runtime-subagent-avatar" style={{ "--card-stage": stageAccent(role) }}>
+                          <Avatar role={role} status={record.status} />
+                        </span>
+                      )
+                    }}
                   </For>
                 </span>
-                <Show when={workingSubagentCount() > 0}>
-                  <span class="project-runtime-subagent-working">
-                    {t("project_runtime.subagents_working", { count: workingSubagentCount() })}
-                  </span>
-                </Show>
-                <Show when={doneSubagentCount() > 0}>
-                  <span class="project-runtime-subagent-done">
-                    {t("project_runtime.subagents_done", { count: doneSubagentCount() })}
-                  </span>
-                </Show>
-                <Show when={recordedSubagentCount() > 0}>
-                  <span>{t("project_runtime.subagents_recorded", { count: recordedSubagentCount() })}</span>
-                </Show>
+                <span class="project-runtime-subagent-counts">
+                  <Show when={workingSubagentCount() > 0}>
+                    <span class="project-runtime-subagent-working">
+                      {t("project_runtime.subagents_working", { count: workingSubagentCount() })}
+                    </span>
+                  </Show>
+                  <Show when={doneSubagentCount() > 0}>
+                    <span class="project-runtime-subagent-done">
+                      {t("project_runtime.subagents_done", { count: doneSubagentCount() })}
+                    </span>
+                  </Show>
+                  <Show when={recordedSubagentCount() > 0}>
+                    <span class="project-runtime-subagent-done">
+                      {t("project_runtime.subagents_recorded", { count: recordedSubagentCount() })}
+                    </span>
+                  </Show>
+                </span>
+                <Icon class="project-runtime-subagent-chevron" name="chevron" size="compact" />
               </Button>
             </section>
           </Show>

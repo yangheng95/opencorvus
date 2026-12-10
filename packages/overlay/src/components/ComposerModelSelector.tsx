@@ -580,6 +580,7 @@ export function ComposerModelSelector() {
               <span>{t("model_selector.configure_provider")}</span>
               <small>{t("model_selector.configure_provider_description")}</small>
             </span>
+            <Icon class="composer-model-configure-provider-chevron" name="chevron" size="compact" />
           </Button>
         </Popover.Content>
       </Popover.Portal>

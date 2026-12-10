@@ -2,6 +2,7 @@
 
 - [工具完整原件的只读入口](2026-12-11-tool-original-navigation.md)
 
+- [多 Agent 角落与工作台次级表面第六轮深度对比改进方案（Corvus Satin Round 6）](2026-12-11-multiagent-corners-round6-audit.md)
 - [多 Agent 扩展面板与全仓角落深度排查及第五轮对比改进方案（Corvus Satin Round 5）](2026-12-11-multiagent-corners-round5-audit.md)
 - [多 Agent 面板与各角落深度排查及第四轮对比改进方案（Corvus Satin Round 4）](2026-12-11-multiagent-corners-round4-audit.md)
 - [Office 产物引擎重构、网页生成质量与按需开源 Skill 体系升级及多 Agent UI 角落收尾方案](2026-12-11-office-web-craft-skills-and-ui-corners.md)

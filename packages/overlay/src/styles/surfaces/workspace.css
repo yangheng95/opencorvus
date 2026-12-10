@@ -282,48 +282,65 @@ code .file-link:focus-visible {
 .file-editor-header {
   flex: 0 0 auto;
   min-height: calc(36px * var(--ui-scale));
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  background: transparent;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  background: var(--surface-satin);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .file-editor-identity {
-  flex: 1 1 auto;
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   max-width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-xs);
+}
+
+.file-editor-header:has(.file-editor-title-path) .file-editor-identity {
+  grid-column: 1 / -1;
 }
 
 .file-editor-title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-xs);
   font-family: var(--mono);
   font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
   color: var(--text-strong);
 }
 
 .file-editor-actions {
-  flex: 0 0 auto;
-  max-width: 100%;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--ui-gap-sm);
-  margin-inline-start: auto;
+  gap: var(--ui-gap-xs);
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.file-editor-header:has(.file-editor-title-path) .file-editor-actions {
+  grid-row: 3;
+}
+
+.file-editor-actions > :is([data-ui="file-editor-save"], .oc-badge) {
+  margin-inline-end: auto;
 }
 
 .file-editor-header[data-text-navigation] {
-  column-gap: var(--ui-gap-xs);
+  column-gap: var(--ui-gap-sm);
 }
 
 .file-editor-header[data-text-navigation] .file-editor-actions {
@@ -331,12 +348,20 @@ code .file-link:focus-visible {
 }
 
 .file-editor-meta {
-  flex: 0 0 100%;
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: flex-end;
   column-gap: var(--ui-gap-sm);
   min-width: 0;
+}
+
+.file-editor-meta:has(.file-editor-title-path) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-content: space-between;
 }
 
 .file-editor-title-path {

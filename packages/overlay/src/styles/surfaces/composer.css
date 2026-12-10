@@ -1037,9 +1037,15 @@
 
 .composer-reference-search,
 .model-selector-search {
+  display: grid;
+  gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: var(--menu-panel-bg);
+}
+
+.model-selector-search .settings-search-keyboard-hint {
+  margin: 0;
 }
 
 .composer-reference-results {
@@ -1366,14 +1372,32 @@ div:has(> .composer-model-selector-popover) {
 .composer-model-configure-provider.oc-button {
   --oc-button-height: auto;
   --oc-button-padding-x: var(--ui-gap-lg);
+  --oc-button-bg: var(--surface-inset);
+  --oc-button-border: 0 solid transparent;
 
-  justify-content: flex-start;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-gap-md);
   width: 100%;
-  margin-top: var(--ui-gap-sm);
+  margin-top: 0;
   padding-block: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
   text-align: left;
+}
+
+.composer-model-configure-provider.oc-button:is(:hover, :focus-visible) {
+  --oc-button-bg: var(--surface-strong);
+}
+
+.composer-model-configure-provider-chevron {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.composer-model-configure-provider.oc-button:is(:hover, :focus-visible) .composer-model-configure-provider-chevron {
+  color: var(--text-strong);
 }
 
 .composer-model-configure-provider-copy {
@@ -1407,7 +1431,8 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-popover-body {
   display: grid;
-  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: var(--ui-gap-md);
   max-height: calc(390px * var(--ui-scale));
   overflow-y: auto;

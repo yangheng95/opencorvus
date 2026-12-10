@@ -67,6 +67,40 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
 }
 
+const MARKET_MARK_STAGES = [
+  "architect",
+  "build",
+  "visual-qa",
+  "deep-research",
+  "frontend-design",
+  "planner",
+] as const
+
+const MONOGRAM_STOP_WORDS = new Set(["and", "of", "the", "for", "in", "on", "to", "a", "an"])
+
+function squadMarkAccent(id: string): string {
+  let hash = 0
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
+  }
+  return `var(--card-stage-${MARKET_MARK_STAGES[hash % MARKET_MARK_STAGES.length]})`
+}
+
+function squadMonogram(label: string): string {
+  const words = label
+    .replace(/[^A-Za-z0-9\u4e00-\u9fff]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word && !MONOGRAM_STOP_WORDS.has(word.toLowerCase()))
+  if (words.length >= 2) {
+    const first = words[0]
+    if (/^[A-Z0-9]{2}$/.test(first)) return first
+    return `${first[0]}${words[1][0]}`.toUpperCase()
+  }
+  const single = words[0] || label.trim()
+  return single.slice(0, 2).toUpperCase()
+}
+
 export default function ExpertSquadMarketPanel() {
   const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>("global")
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
@@ -529,8 +563,12 @@ export default function ExpertSquadMarketPanel() {
                 return (
                   <article class="expert-squad-market-card" data-installed={installed() ? "true" : "false"}>
                     <div class="expert-squad-market-card__head">
-                      <span class="expert-squad-market-card__mark" aria-hidden="true">
-                        {(entry.name || entry.label || entry.id).slice(0, 1).toUpperCase()}
+                      <span
+                        class="expert-squad-market-card__mark"
+                        style={{ "--squad-mark-accent": squadMarkAccent(entry.id) }}
+                        aria-hidden="true"
+                      >
+                        {squadMonogram(entry.name || entry.label || entry.id)}
                       </span>
                       <div class="expert-squad-market-card__identity">
                         <strong>{entry.name || entry.label}</strong>

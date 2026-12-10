@@ -6,13 +6,17 @@
   gap: var(--ui-gap-lg);
   min-width: 0;
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--oc-feedback-tone) 24%, var(--divider-soft));
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--oc-feedback-fill);
   box-shadow: var(--surface-highlight-bevel);
   color: var(--text-soft);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);
+}
+
+.oc-feedback[data-tone]:not([data-tone="neutral"]) {
+  border-color: color-mix(in srgb, var(--oc-feedback-tone) 24%, var(--divider-soft));
 }
 
 .oc-feedback[data-tone="info"] {

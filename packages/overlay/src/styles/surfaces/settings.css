@@ -473,21 +473,44 @@ button.s-row:focus-visible {
   flex-basis: 100%;
 }
 
-.mission-skill-filters {
+:is(.mission-skill-filters, .expert-squad-market-filters, .expert-squad-filter-list) {
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-gap-xs);
   flex-wrap: wrap;
-}
-
-.mission-skill-filter {
+  min-width: 0;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
 }
 
-.mission-skill-filter[data-selected="true"] {
-  color: var(--accent-fg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+:is(.mission-skill-filter, .expert-squad-market-filter, .expert-squad-filter-chip).oc-button {
+  --oc-button-height: calc(28px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-md);
+  --oc-button-bg: transparent;
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text-soft);
+  --oc-button-shadow: none;
+
+  border-radius: var(--oc-radius-pill);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+:is(.mission-skill-filter, .expert-squad-market-filter, .expert-squad-filter-chip).oc-button:hover:not([data-selected="true"]) {
+  --oc-button-bg: var(--hover-wash);
+  --oc-button-color: var(--text-strong);
+}
+
+:is(.mission-skill-filter, .expert-squad-market-filter, .expert-squad-filter-chip).oc-button[data-selected="true"] {
+  --oc-button-bg: var(--surface-pill-active);
+  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-color: var(--text-strong);
+  --oc-button-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 }
 
 .mission-skill-catalog-surface {
@@ -2638,23 +2661,6 @@ button.release-notes-row:focus-visible {
   min-width: calc(200px * var(--ui-scale));
 }
 
-.expert-squad-market-filters {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-xs);
-  flex-wrap: wrap;
-}
-
-.expert-squad-market-filter.oc-button {
-  border-radius: var(--oc-radius-pill);
-}
-
-.expert-squad-market-filter.oc-button[data-selected="true"] {
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent-fg);
-}
-
 .expert-squad-market-empty {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
@@ -2704,17 +2710,20 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-market-card__mark {
+  --squad-mark-accent: var(--accent);
+
   display: grid;
   place-items: center;
   width: calc(34px * var(--ui-scale));
   height: calc(34px * var(--ui-scale));
   flex: 0 0 auto;
   border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: var(--accent-fg);
-  font-size: var(--ui-font-body);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--squad-mark-accent) 26%, var(--border));
+  background: color-mix(in srgb, var(--squad-mark-accent) 13%, var(--surface));
+  color: color-mix(in srgb, var(--squad-mark-accent) 84%, var(--text-strong));
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  letter-spacing: 0.02em;
 }
 
 .expert-squad-market-card[data-installed="true"] .expert-squad-market-card__mark {
@@ -2798,28 +2807,6 @@ button.release-notes-row:focus-visible {
   flex-wrap: wrap;
   row-gap: var(--ui-gap-xs);
   margin-bottom: calc(-2px * var(--ui-scale));
-}
-
-.expert-squad-filter-list {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ui-gap-xs);
-}
-
-.expert-squad-filter-chip.oc-button {
-  color: var(--text-soft);
-}
-
-.expert-squad-filter-chip.oc-button {
-  border-radius: var(--oc-radius-pill);
-}
-
-.expert-squad-filter-chip.oc-button[data-selected="true"] {
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent-fg);
 }
 
 .expert-squad-list {
@@ -4277,9 +4264,12 @@ button.release-notes-row:focus-visible {
   grid-template-areas:
     "main summary actions"
     "key key key";
-  padding-inline: var(--ui-gap-md);
+  margin-block: var(--ui-gap-xs);
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  row-gap: var(--ui-gap-sm);
+  background: var(--surface-inset);
+  row-gap: var(--ui-gap-md);
 }
 .provider-catalog-row .provider-row-main,
 .provider-catalog-row .provider-row-summary {
@@ -4295,6 +4285,8 @@ button.release-notes-row:focus-visible {
 .provider-catalog-row .provider-row-key {
   display: grid;
   gap: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 .provider-catalog-connect {
   justify-self: start;
