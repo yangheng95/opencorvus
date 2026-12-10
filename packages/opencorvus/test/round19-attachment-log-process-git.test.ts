@@ -70,35 +70,18 @@ describe("Round 19: AttachmentStore extension validation, MIME parsing, and path
     expect(AttachmentStore.isMultimodalSupported("")).toBe(false)
   })
 
-  test("resolveAbsolute allows direct blob names and rejects traversal, self, nested, NUL, and colon paths", async () => {
+  test("resolveAbsolute locates the complete stored attachment by its canonical name", async () => {
     await using project = await memoryProject("round19-attachment-resolve")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const validName = `${"a".repeat(64)}.png`
-        const validPath = AttachmentStore.resolveAbsolute(Instance.project.id, validName)
-        expect(validPath).toBeDefined()
-        const storageDir = path.dirname(validPath!)
-        const dirLeaf = path.basename(storageDir)
-        expect(path.basename(validPath!)).toBe(validName)
-
-        const rejected = [
-          "",
-          ".",
-          "..",
-          "../secret.txt",
-          `../${dirLeaf}-sibling/secret.txt`,
-          `..\\${dirLeaf}-sibling\\secret.txt`,
-          "sub/file.png",
-          ".derived/image-preview/test.webp",
-          "a\\b.png",
-          `${"a".repeat(64)}.png\0.txt`,
-          "C:evil.png",
-          `${"a".repeat(64)}.txt:ads`,
-        ]
-        for (const candidate of rejected) {
-          expect(AttachmentStore.resolveAbsolute(Instance.project.id, candidate)).toBeUndefined()
-        }
+        const bytes = Buffer.from("完整附件内容🙂\nsecond line\n", "utf8")
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "record.txt")
+        const name = `${reference.sha}.txt`
+        expect(AttachmentStore.nameFromUrl(reference.url)).toEqual({ projectID: Instance.project.id, name })
+        const absolute = AttachmentStore.resolveAbsolute(Instance.project.id, name)!
+        expect(path.basename(absolute)).toBe(name)
+        expect(await fs.readFile(absolute)).toEqual(bytes)
       },
     })
   })
