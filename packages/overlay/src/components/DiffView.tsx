@@ -175,7 +175,7 @@ export function changeStatusLabel(status: FileChange["status"], previousPath?: s
   return t("files.status.changed")
 }
 
-export function ChangeLineStats(props: { additions: number | null; deletions: number | null; isText?: boolean; labelled?: boolean }) {
+export function ChangeLineStats(props: { additions: number | null; deletions: number | null; isText?: boolean; labelled?: boolean; aggregate?: boolean }) {
   const number = (value: number | null) => value?.toLocaleString(localeTag()) ?? ""
   const addedLabel = () => tc("diff.lines_added", props.additions!, { count: number(props.additions) })
   const deletedLabel = () => tc("diff.lines_deleted", props.deletions!, { count: number(props.deletions) })
@@ -185,9 +185,9 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
       fallback={
         <span
           class="diff-dialog-stat"
-          title={props.isText === false ? t("diff.non_text") : t("diff.counts_unavailable_detail")}
+          title={props.isText === false ? t("diff.non_text") : t(props.aggregate ? "files.total_counts_unavailable" : "diff.counts_unavailable_detail")}
         >
-          {props.isText === false ? t("diff.non_text_short") : t("diff.counts_unavailable")}
+          {props.isText === false ? t("diff.non_text_short") : t(props.aggregate ? "diff.total_counts_unavailable" : "diff.counts_unavailable")}
         </span>
       }
     >

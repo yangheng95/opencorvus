@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)
+
 - [对话导出的工具诊断交接](2026-12-11-conversation-error-export.md)
 
 - [WebUI 任务加载卡死、`Failed to set directory` 报错、原始堆栈泄漏与顶部菜单栏折叠根因修复](2026-12-11-webui-task-load-stall-and-ui-fixes.md)

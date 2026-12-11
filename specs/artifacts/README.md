@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [文件修改汇总、精确比较与真实金额修订复核](2026-12-11-change-evidence-review.zip)
+
 - [对话导出双语言工具诊断与真实附件交接复核](2026-12-11-conversation-error-export-review.zip)
 
 - [MCP错误状态、图片与历史压缩验收](2026-12-11-mcp-error-context-projection-review.zip)
