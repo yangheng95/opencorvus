@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [交互进程跨轮与 Unicode 输出：真实任务复核](2026-12-12-interactive-process-turns-review.zip)
+
 - [上游收敛：真实业务、页面与交付证据](2026-12-12-upstream-convergence-review.zip)
 
 - [文件读取期间的导航反馈：真实页面与业务交付复核](2026-12-12-file-navigation-feedback-review.zip)

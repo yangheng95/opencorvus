@@ -59,3 +59,19 @@ Step07b-1 的代码和本机真实工具检查证明 stdin（standard input，�
 Registry 已按方案修复 UTF-8 字节统计与三个代理对裁剪点；未改游标协议、生命周期或并行 stopEntry/private export/timer 修改。聚焦正式运行器原 32940→742b32/0：Unicode 四项 4 pass/18 assertions，既有真实后台回执与交互 9 pass/61 assertions，共 13 pass/79 assertions。stop 检查最初漏计公开回执的 Recent output tail 前缀，已按真实 Tool 契约修正；截断正文仍在原失败输出中可见。未把检查器格式错误当作产品缺陷。
 
 候选实例是全新项目/数据库/凭据副本，复用已实际 join 的正式 Node 静态界面构建，没有复用旧运行态。可见 IAB2/tab94、64002 端口；Provider 凭据可用、模型目录投影与实际请求准确 gpt-6.1-sol/streaming 均在第一条业务请求前验证。三轮复验进行中，尚不宣称候选端到端完成。
+
+## 最终验证与交付范围
+
+候选三轮及独立项目读取已全部完成。同一 bg_mxjf2oh0_acb707、runID e25bab6e-2997-4a8d-88ec-db0b83e909e2、Node PID 28192、shell PID 31844 接收三次真实 put 输入和最终 EOF，事件顺序 READY/ACK/ACK/ACK/FINAL，原合计 4825、修订合计 7325。真实正文 1530 字节、snapshot.outputBytes/retainedBytes 均为 1530，字符游标仍为 1442。逐字节核对输入/程序/另一部门文件；公开审批改动与原报告恰为一次文字替换，459 字节报告及 91 字节 CSV 下载与最终文件原件相等。
+
+独立检查器第一次错误地假定每个 process action 都有 process_id，第二次正则漏掉紧接 <content> 的第一行；两次均为检查器格式假设错误。修复后原真实记录通过，没有修改项目数据或重做模型请求。检查器也按公开任务支持 edit/write、重复读取与两份最终附件身份，不以固定模型调用次数作为功能标准。
+
+候选 12 张、基线 11 张原始截图均已人工查看；候选第 07 张是加载中观察，第 08 张明确显示加载后的报告，不把加载画面当通过。实际展开/收起过程、核对真实 edit 差异、打开报告、相对 CSV、返回及焦点、最终交付均通过。浏览器操作前后 32 条规范消息及完整 part/tool-request/tool-outcome 行相等；基线相同核对为 30 条。没有运行或新增 UI 自动化测试。
+
+候选原 93301→af5b04/0 正常 join，32 个准确 Sol 流式 HTTP200 reader 全部结束，27 个逻辑活动 done，失败/中止/重试均为 0。成对凭据副本退役且源字节相等；只冻结一次（102 表/306 文件/624 trace/32 消息），原 27694→212285/0 只读复核通过。tab94/候选运行根永久只读。原 74146→8c59a8/0 已完整复核前 66 数据库源/3 档案/3343 消息；加入候选后最终唯一保护清单 delivery-protected-manifest.json 为 67 源/3 档案/3375 消息。
+
+聚焦验证命令为 packages/opencorvus 下 `bun script/run-tests.ts test/background-output-unicode.test.ts test/background-command-receipt.test.ts`（13 pass/79 assertions）及 `bun run typecheck`（原 32969→58f0e4/0），根目录 `bun run docs:check` 直接完成 8f99fe/0。正式 Node UI 原构建 36147→792d4d/0，候选没有界面代码变化，复用该已核验静态构建。对待推并行提交 bf47ef822 的授权来源、11 路径差异、公开扩展生命周期已审查；额外通过两个真实 Plugin/InstanceBootstrap 装配契约（原 9019→9b5b5a/0，2 pass/9 assertions）和现有真实 ExtensionHost 注册、hook 输出、重载、部分失败清理后恢复、重复服务明确错误、逆序释放及错误 Profile 契约（9007d0/0）。这些检查用于待推集合核对，不声称完成整个 Step14 计划。
+
+实现独立提交 46dfe81c6，仅包含 Unicode 输出修复、聚焦正向检查、三份违规 UI 自动化测试删除及本规格。Registry 的 private export、stopEntry、timer unref 等并行生命周期差异和 Bash 内容保留原样，暂存投影只取本批数据修复；没有修改 inbox-runner.ts 或混入用户既有删除。Git 暂存投影初次 patch 检查因 Windows 换行拒绝，未写入索引；随后从已保存差异精确构造本批投影并复核，未覆盖工作区。
+
+公开复核包：[interactive-process-turns-review.zip](../../artifacts/2026-12-12-interactive-process-turns-review.zip)，49 项/23 张原图/1,571,248 字节，包含公开输入、原始业务 Tool 回执、实际报告/CSV/事件、聚焦日志与正常 join、脱敏汇总；不含凭据、数据库或 Provider 请求载荷。当前正确性证据覆盖真实字符边界与有界保留输出，不宣称完整 grapheme cluster（用户可见字素簇）分页或全量吞吐基准。最终使用 fresh fetch、普通 upstream merge、完整待推集合审查、必要 hook 与正常 push；远端结果以实际 Git 回执为准，不创建 Release/tag/PR。
