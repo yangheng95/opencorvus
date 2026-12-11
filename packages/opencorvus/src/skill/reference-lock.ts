@@ -1,10 +1,21 @@
 import { Lock, withKeyedLock } from "@/util/lock"
 import { Context } from "@/util/context"
+import { Filesystem } from "@/util/filesystem"
 
 const skillSourceLocks = new Map<string, Promise<unknown>>()
 const SKILL_CATALOG_REFERENCE_LOCK = "skill-catalog-reference"
 const skillCatalogMutationContext = Context.create<boolean>("skill-catalog-mutation")
 const skillCatalogReadContext = Context.create<boolean>("skill-catalog-read")
+const SYNTHETIC_OR_URI_SOURCE_KEY = /^[a-z][a-z0-9+.-]+:/i
+
+function compareCodePoints(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function normalizeSkillSourceKey(source: string): string {
+  if (SYNTHETIC_OR_URI_SOURCE_KEY.test(source)) return source
+  return Filesystem.normalizeForCompare(source)
+}
 
 export function runOutsideSkillCatalogReferences<T>(run: () => T): T {
   return skillCatalogMutationContext.without(() => skillCatalogReadContext.without(run))
@@ -19,7 +30,7 @@ async function withCatalogOwner<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export function withSkillSourceMutation<T>(source: string, run: () => Promise<T>): Promise<T> {
-  return withKeyedLock(skillSourceLocks, source, run)
+  return withKeyedLock(skillSourceLocks, normalizeSkillSourceKey(source), run)
 }
 
 export function withSkillCatalogMutation<T>(run: () => Promise<T>): Promise<T> {
@@ -42,10 +53,10 @@ export function withSkillCatalogReferenceRead<T>(run: () => Promise<T>): Promise
 }
 
 export function withSkillSourceMutations<T>(sources: readonly string[], run: () => Promise<T>): Promise<T> {
-  const ordered = [...new Set(sources)].sort()
+  const ordered = [...new Set(sources.map(normalizeSkillSourceKey))].sort(compareCodePoints)
   const acquire = (index: number): Promise<T> => {
     const source = ordered[index]
-    return source === undefined ? run() : withSkillSourceMutation(source, () => acquire(index + 1))
+    return source === undefined ? run() : withKeyedLock(skillSourceLocks, source, () => acquire(index + 1))
   }
   return acquire(0)
 }

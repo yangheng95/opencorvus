@@ -45,11 +45,15 @@ export namespace BusEvent {
     return descriptor ? NotifyDescriptorSchema.parse(descriptor) : undefined
   }
 
+  function compareEventTypes(left: string, right: string): number {
+    return left.localeCompare(right, "en-US")
+  }
+
   export function notifyTypes(): string[] {
     return [...registry.values()]
       .filter((definition) => definition.notify !== undefined)
       .map((definition) => definition.type)
-      .sort((left, right) => left.localeCompare(right))
+      .sort(compareEventTypes)
   }
 
   export function parseProperties<Properties extends ZodType>(
@@ -60,10 +64,8 @@ export namespace BusEvent {
   }
 
   export function payloads() {
-    const payloadSchemas = registry
-      .entries()
-      .toArray()
-      .sort(([left], [right]) => left.localeCompare(right))
+    const payloadSchemas = [...registry.entries()]
+      .sort(([left], [right]) => compareEventTypes(left, right))
       .map(([type, def]) => {
         return z
           .object({

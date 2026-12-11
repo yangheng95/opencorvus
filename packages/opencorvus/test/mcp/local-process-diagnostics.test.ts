@@ -108,4 +108,50 @@ describe("local MCP process diagnostics", () => {
 
     expect(diagnostics).toEqual(["authorization: <redacted>", "unicode 你 <redacted>"])
   })
+
+  test("redacts longer overlapping environment secrets before shorter prefixes across entries", () => {
+    const diagnostics: string[] = []
+    const collector = createLocalMcpProcessDiagnostics({
+      environment: { API_KEY: "abc", SECRET_TOKEN: "abcdef" },
+      onDiagnostic: (line) => diagnostics.push(line),
+    })
+    collector.write("leaked abcdef and abc\n")
+    collector.finish()
+
+    expect(diagnostics).toEqual(["leaked <redacted> and <redacted>"])
+    expect(collector.tail()).toBe("leaked <redacted> and <redacted>")
+  })
+
+  test("strips trailing carriage return when flushing an unterminated final diagnostic line", () => {
+    const diagnostics: string[] = []
+    const collector = createLocalMcpProcessDiagnostics({
+      environment: {},
+      onDiagnostic: (line) => diagnostics.push(line),
+    })
+    collector.write("final-line\r")
+    collector.finish()
+
+    expect(diagnostics).toEqual(["final-line"])
+    expect(collector.tail()).toBe("final-line")
+  })
+
+  test("rejects non-positive or non-integer lineLimit and tailLimit values with RangeError", () => {
+    const invalidLimits = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]
+    for (const value of invalidLimits) {
+      expect(() =>
+        createLocalMcpProcessDiagnostics({
+          environment: {},
+          onDiagnostic: () => {},
+          lineLimit: value,
+        }),
+      ).toThrow(RangeError)
+      expect(() =>
+        createLocalMcpProcessDiagnostics({
+          environment: {},
+          onDiagnostic: () => {},
+          tailLimit: value,
+        }),
+      ).toThrow(RangeError)
+    }
+  })
 })

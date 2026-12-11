@@ -89,25 +89,39 @@ export namespace SystemTerminal {
   }
 
   function shellQuote(value: string): string {
+    if (value.includes("\0")) {
+      throw new ConfigError({ message: "System terminal shell argument cannot contain NUL bytes" })
+    }
     return `'${value.replaceAll("'", "'\"'\"'")}'`
   }
 
   function powerShellQuote(value: string): string {
+    if (value.includes("\0")) {
+      throw new ConfigError({ message: "System terminal PowerShell argument cannot contain NUL bytes" })
+    }
     return `'${value.replaceAll("'", "''")}'`
   }
 
   function cmdQuote(value: string): string {
+    if (value.includes("\0") || value.includes("\r") || value.includes("\n")) {
+      throw new ConfigError({
+        message: "System terminal cmd.exe argument cannot contain NUL or newline characters",
+      })
+    }
     const escaped = value.replaceAll("^", "^^").replaceAll("%", "%%").replaceAll("!", "^!").replaceAll('"', '""')
     return `"${escaped}"`
   }
 
   function appleScriptString(value: string): string {
-    return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
+    if (value.includes("\0")) {
+      throw new ConfigError({ message: "System terminal AppleScript argument cannot contain NUL bytes" })
+    }
+    return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\r", "\\r").replaceAll("\n", "\\n")}"`
   }
 
   function interactiveShellArgv(options: BuildOptions): string[] {
     if (options.profile) return [unwrapCommandQuotes(options.profile.command), ...options.profile.args]
-    return [options.defaultShell?.trim() ?? process.env.SHELL?.trim() ?? "sh"]
+    return [options.defaultShell?.trim() || process.env.SHELL?.trim() || "sh"]
   }
 
   function commandArgv(options: BuildOptions): string[] {
@@ -230,6 +244,7 @@ export namespace SystemTerminal {
           cleanup()
           resolve(undefined)
         }, 300)
+        timeout.unref?.()
         const cleanup = () => {
           clearTimeout(timeout)
         }

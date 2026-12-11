@@ -2,7 +2,6 @@ import { StringDecoder } from "node:string_decoder"
 
 const DEFAULT_LINE_LIMIT = 4_000
 const DEFAULT_TAIL_LIMIT = 4_000
-const OMITTED_LINE = `[local MCP stderr line omitted: exceeded ${DEFAULT_LINE_LIMIT} characters]`
 const SENSITIVE_ENVIRONMENT_KEY =
   /(?:^|_)(?:authorization|cookie|password|passwd|secret|token|api_?key|access_?key|private_?key|client_?secret|credential|oauth|code|state)(?:_|$)/i
 
@@ -46,17 +45,29 @@ export type LocalMcpProcessDiagnostics = {
   tail(): string
 }
 
+function validatePositiveIntegerLimit(name: string, value: number): number {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError(`Local MCP process diagnostics ${name} must be a positive integer, received ${value}`)
+  }
+  return value
+}
+
 export function createLocalMcpProcessDiagnostics(input: {
   environment: Readonly<Record<string, string>>
   onDiagnostic(line: string): void
   lineLimit?: number
   tailLimit?: number
 }): LocalMcpProcessDiagnostics {
-  const lineLimit = input.lineLimit ?? DEFAULT_LINE_LIMIT
-  const tailLimit = input.tailLimit ?? DEFAULT_TAIL_LIMIT
-  const exactSecrets = Object.entries(input.environment)
-    .filter(([key, value]) => SENSITIVE_ENVIRONMENT_KEY.test(key) && value.length > 0)
-    .flatMap(([, value]) => replacementForms(value))
+  const lineLimit = validatePositiveIntegerLimit("lineLimit", input.lineLimit ?? DEFAULT_LINE_LIMIT)
+  const tailLimit = validatePositiveIntegerLimit("tailLimit", input.tailLimit ?? DEFAULT_TAIL_LIMIT)
+  const exactSecrets = [
+    ...new Set(
+      Object.entries(input.environment)
+        .filter(([key, value]) => SENSITIVE_ENVIRONMENT_KEY.test(key) && value.length > 0)
+        .flatMap(([, value]) => replacementForms(value))
+        .map((secret) => secret.replaceAll("\u0000", "\\x00")),
+    ),
+  ].sort((left, right) => right.length - left.length)
   const decoder = new StringDecoder("utf8")
   let pending = ""
   let droppingLine = false
@@ -70,10 +81,7 @@ export function createLocalMcpProcessDiagnostics(input: {
       .map((segment) =>
         PROTECTED_DIAGNOSTIC_SEGMENT.test(segment)
           ? segment
-          : exactSecrets.reduce(
-              (safe, secret) => safe.replaceAll(secret.replaceAll("\u0000", "\\x00"), "<redacted>"),
-              segment,
-            ),
+          : exactSecrets.reduce((safe, secret) => safe.replaceAll(secret, "<redacted>"), segment),
       )
       .join("")
     return exact.replace(PROTECTED_DIAGNOSTIC, (_marker, index: string) => protectedDiagnostic.values[Number(index)]!)
@@ -112,7 +120,7 @@ export function createLocalMcpProcessDiagnostics(input: {
     }
     if (!final) return
     if (droppingLine) emit(`[local MCP stderr line omitted: exceeded ${lineLimit} characters]`)
-    else if (pending) emit(pending)
+    else if (pending) emit(pending.endsWith("\r") ? pending.slice(0, -1) : pending)
     pending = ""
     droppingLine = false
   }
