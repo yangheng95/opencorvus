@@ -10,7 +10,6 @@ export * from "./helpers"
 export * from "./model"
 export * from "./config"
 export * from "./protocol"
-export * from "./task-status"
 export * from "./agent-coordination"
 export {
   EngineTaskTable,
@@ -24,7 +23,6 @@ export {
 export type {
   EngineBudget,
   EngineMetadata,
-  EngineTaskStatus,
   EngineTaskPriority,
   EngineInteractionStatus,
   EngineArtifactKind,

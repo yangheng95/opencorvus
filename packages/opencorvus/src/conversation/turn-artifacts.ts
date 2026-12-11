@@ -12,23 +12,16 @@ import { TaskArtifactRefSchema, type TaskArtifactRef } from "@opencorvus-ai/plug
 import { EngineService } from "@/task-api"
 import { conversationMessageHasDisplay, type ConversationView } from "./view"
 import { ConversationTurnArtifactSummary } from "@/engine/model"
-import {
-  findTaskCompletionDecisionForTerminalTime,
-  requireTaskCompletionDecisionArtifact,
-} from "@/engine/completion-decision-read"
-import { requireTerminalLifecycleReferenceEvent, resolveTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
 import { artifactCatalogAuthority } from "@/artifact-catalog"
 import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
 import { readTaskArtifactSnapshotManifest, taskArtifactSnapshotResourceRefs } from "@/task-artifact/store"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
+import type { EngineArtifactKind } from "@/engine/engine.sql"
 import { SchedulerMessagePayload } from "@/protocol/schema"
 import { ProtocolStore } from "@/protocol/store"
-import {
-  TerminalLifecycleReferenceSchema,
-  requireCurrentTerminalLifecycleReference,
-} from "@/engine/terminal-lifecycle-reference"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { Database, and, asc, eq } from "@/storage/db"
 import { findTask } from "@/engine/store"
-import { taskTerminalOccurrences } from "@/engine/task-lifecycle"
 
 function exactString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined
@@ -198,47 +191,38 @@ async function completeTaskCatalog(taskID: string): Promise<{
 type MissionChildTaskResultWake = {
   taskID: string
   taskTitle: string
-  taskStatus: "completed" | "failed" | "cancelled"
-  terminalLifecycleReference: ReturnType<typeof requireCurrentTerminalLifecycleReference>
-  completionDecisionArtifactID?: string
+  taskStatus: "settled" | "stopped"
+  settlementEventID: string
+  reason?: string
+}
+
+function isUserVisibleDeliverableEntry(entry: ArtifactCatalogEntry): boolean {
+  if (entry.locator.source === "task_artifact_snapshot" || entry.locator.source === "task_artifact_resource") {
+    return true
+  }
+  return entry.source === "engine_artifact" && engineArtifactUsesTransportEnvelope(entry.kind as EngineArtifactKind)
 }
 
 async function missionTaskDelivery(wake: MissionChildTaskResultWake) {
-  const reference = resolveTerminalLifecycleReference(wake.taskID, wake.terminalLifecycleReference)
-  if (wake.taskStatus !== reference.terminalStatus) {
-    throw new Error(
-      `Mission child Task ${wake.taskID} status ${wake.taskStatus} conflicts with terminal occurrence ${reference.terminalEventID}`,
-    )
-  }
-  if (wake.taskStatus !== "completed" && wake.completionDecisionArtifactID) {
-    throw new Error(
-      `Mission child Task ${wake.taskID} terminal occurrence ${reference.terminalEventID} has invalid completion decision authority`,
-    )
-  }
-  requireTerminalLifecycleReferenceEvent(wake.taskID, wake.terminalLifecycleReference)
-  const decision = wake.completionDecisionArtifactID
-    ? requireTaskCompletionDecisionArtifact({
-        taskID: wake.taskID,
-        artifactID: wake.completionDecisionArtifactID,
-        timeCompleted: reference.timeCompleted,
-      })
-    : undefined
-  const locators = (decision?.payload.deliverable_artifact_locators ?? []).map((locator: unknown) =>
-    ArtifactReadLocatorSchema.parse(locator),
-  )
-  if (locators.length === 0) {
+  if (wake.taskStatus === "stopped") {
     return {
       wake,
-      terminalReference: reference,
-      locators,
+      locators: [] as ArtifactReadLocator[],
       entries: [] as ArtifactCatalogEntry[],
       catalogComplete: true,
       providerErrors: [] as Array<{ source: "engine_artifact" | "task_artifact"; message: string }>,
     }
   }
   const catalog = await completeTaskCatalog(wake.taskID)
-  const entries = resolveCompletionArtifactEntries(wake.taskID, locators, catalog.entries)
-  return { wake, terminalReference: reference, locators, entries, catalogComplete: catalog.catalogComplete, providerErrors: catalog.providerErrors }
+  const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
+  const locators = entries.map((entry) => entry.locator)
+  return {
+    wake,
+    locators,
+    entries,
+    catalogComplete: catalog.catalogComplete,
+    providerErrors: catalog.providerErrors,
+  }
 }
 
 export function resolveCompletionArtifactEntries(
@@ -287,40 +271,29 @@ function missionChildResultWake(message: any): MissionChildTaskResultWake | unde
   if (wake.source !== "scheduler.message" || wake.messageKind !== "notification") return undefined
   const deliveryEvent = ProtocolStore.requireEvent(wake.eventID)
   const deliveryPayload = SchedulerMessagePayload.parse(deliveryEvent.payload)
-  if (!deliveryPayload.source_terminal_event_id || deliveryEvent.causationID !== deliveryPayload.source_terminal_event_id) {
+  if (!deliveryPayload.source_settlement_event_id || deliveryEvent.causationID !== deliveryPayload.source_settlement_event_id) {
     return undefined
   }
-  const terminalEvent = ProtocolStore.requireEvent(deliveryPayload.source_terminal_event_id)
-  const payload = terminalEvent.payload ?? {}
-  if (!terminalEvent.taskID) return undefined
-  const terminalStatus = terminalEvent.type === "task.completed"
-    ? "completed"
-    : terminalEvent.type === "task.failed"
-      ? "failed"
-      : terminalEvent.type === "task.cancelled"
-        ? "cancelled"
+  const settlementEvent = ProtocolStore.requireEvent(deliveryPayload.source_settlement_event_id)
+  if (!settlementEvent.taskID) return undefined
+  const taskStatus =
+    settlementEvent.type === "task.settled"
+      ? ("settled" as const)
+      : settlementEvent.type === "task.stop.settled"
+        ? ("stopped" as const)
         : undefined
-  if (!terminalStatus) return undefined
-  // The scheduler notification names one immutable terminal occurrence. Never
-  // reinterpret it through the Task's current row: the Task may have resumed
-  // into a later lifecycle or been physically deleted before Mission drain.
-  const reference = TerminalLifecycleReferenceSchema.parse({ terminalEventID: terminalEvent.id })
-  const resolvedReference = resolveTerminalLifecycleReference(terminalEvent.taskID, reference)
-  requireTerminalLifecycleReferenceEvent(terminalEvent.taskID, reference)
-  const task = findTask(terminalEvent.taskID)
-  const completionDecision =
-    resolvedReference.terminalStatus === "completed"
-      ? findTaskCompletionDecisionForTerminalTime({
-          taskID: terminalEvent.taskID,
-          timeCompleted: resolvedReference.timeCompleted,
-        })
+  if (!taskStatus) return undefined
+  const task = findTask(settlementEvent.taskID)
+  const reason =
+    taskStatus === "stopped" && typeof settlementEvent.payload?.reason === "string"
+      ? settlementEvent.payload.reason
       : undefined
   return {
-    taskID: terminalEvent.taskID,
-    taskTitle: task?.title ?? `Task ${terminalEvent.taskID}`,
-    taskStatus: resolvedReference.terminalStatus,
-    terminalLifecycleReference: reference,
-    ...(completionDecision ? { completionDecisionArtifactID: completionDecision.id } : {}),
+    taskID: settlementEvent.taskID,
+    taskTitle: task?.title ?? `Task ${settlementEvent.taskID}`,
+    taskStatus,
+    settlementEventID: settlementEvent.id,
+    ...(reason ? { reason } : {}),
   }
 }
 
@@ -335,9 +308,7 @@ export async function projectMissionTurnArtifacts(input: { transcript: readonly 
           id: delivery.wake.taskID,
           title: delivery.wake.taskTitle,
           status: delivery.wake.taskStatus,
-          ...(delivery.wake.taskStatus !== "completed" && delivery.terminalReference.terminalError
-            ? { reason: delivery.terminalReference.terminalError }
-            : {}),
+          ...(delivery.wake.reason ? { reason: delivery.wake.reason } : {}),
         },
         declaredOutputs: await projectDeclaredTurnOutputs({
           taskID: delivery.wake.taskID,
@@ -372,48 +343,68 @@ export async function projectTaskTurnArtifacts(input: {
   transcript: readonly any[]
   view: ConversationView
 }) {
-  // Delivery belongs to the immutable completion occurrence and its real
-  // assistant Message, even while a later operator input is being handled.
   const task = await EngineService.getTask(input.taskID)
   const visibleMessageIDs = new Set(input.view.messages.map((message) => message.messageID))
   const transcriptByID = new Map(input.transcript.map((message) => [message?.info?.id, message]))
-  const owners = taskTerminalOccurrences(input.taskID).flatMap((terminal) => {
-    if (terminal.status !== "completed") return []
-    const decision = findTaskCompletionDecisionForTerminalTime({
-      taskID: input.taskID, timeCompleted: terminal.terminalAt,
-    })
-    if (!decision || !visibleMessageIDs.has(decision.payload.orchestrator_message_id)) return []
-    const assistant = transcriptByID.get(decision.payload.orchestrator_message_id)
+  const settledEvents = Database.use((db) =>
+    db
+      .select({
+        id: ProtocolEventTable.id,
+        emittedAt: ProtocolEventTable.emitted_at,
+        payload: ProtocolEventTable.payload,
+      })
+      .from(ProtocolEventTable)
+      .where(
+        and(
+          eq(ProtocolEventTable.aggregate_type, "task"),
+          eq(ProtocolEventTable.aggregate_id, input.taskID),
+          eq(ProtocolEventTable.type, "task.settled"),
+        ),
+      )
+      .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
+      .all(),
+  )
+  const owners: Array<{ messageID: string; userMessageID: string; startTime: number; endTime: number }> = []
+  let previousSettledAt = 0
+  for (const event of settledEvents) {
+    const assistantMessageID = exactString((event.payload as { assistantMessageID?: unknown } | null)?.assistantMessageID)
+    const startTime = previousSettledAt
+    previousSettledAt = event.emittedAt
+    if (!assistantMessageID || !visibleMessageIDs.has(assistantMessageID)) continue
+    const assistant = transcriptByID.get(assistantMessageID)
     const userMessageID = exactString(assistant?.info?.parentID)
-    if (assistant?.info?.role !== "assistant" || !userMessageID) return []
-    if (assistant.info.sessionID !== decision.payload.orchestrator_session_id) {
-      throw new Error(`Task ${input.taskID} completion Message has conflicting Session ownership`)
-    }
-    return [{ decision, userMessageID }]
-  })
+    if (assistant?.info?.role !== "assistant" || !userMessageID) continue
+    owners.push({ messageID: assistantMessageID, userMessageID, startTime, endTime: event.emittedAt })
+  }
   if (owners.length === 0) return []
-  const catalog = owners.some(({ decision }) => decision.payload.deliverable_artifact_locators.length > 0)
-    ? await completeTaskCatalog(input.taskID)
-    : { entries: [], catalogComplete: true, providerErrors: [] }
-  return Promise.all(owners.map(async ({ decision, userMessageID }) => {
-    const locators = decision.payload.deliverable_artifact_locators
-    const entries = resolveCompletionArtifactEntries(input.taskID, locators, catalog.entries)
-    return ConversationTurnArtifactSummary.parse({
-      messageID: decision.payload.orchestrator_message_id,
-      userMessageID,
-      task: {
-        id: task.id,
-        title: task.title,
-        status: "completed",
-      },
-      declaredOutputs: await projectDeclaredTurnOutputs({
-        taskID: task.id,
-        locators,
-        entries,
+  const catalog = await completeTaskCatalog(input.taskID)
+  const deliverables = catalog.entries.filter(isUserVisibleDeliverableEntry)
+  const summaries: Array<z.infer<typeof ConversationTurnArtifactSummary>> = []
+  for (const owner of owners) {
+    const turnEntries = deliverables.filter(
+      (entry) => entry.created_at_ms > owner.startTime && entry.created_at_ms <= owner.endTime,
+    )
+    if (turnEntries.length === 0 && catalog.providerErrors.length === 0) continue
+    const locators = turnEntries.map((entry) => entry.locator)
+    summaries.push(
+      ConversationTurnArtifactSummary.parse({
+        messageID: owner.messageID,
+        userMessageID: owner.userMessageID,
+        task: {
+          id: task.id,
+          title: task.title,
+          status: "settled",
+        },
+        declaredOutputs: await projectDeclaredTurnOutputs({
+          taskID: task.id,
+          locators,
+          entries: turnEntries,
+        }),
+        entries: turnEntries,
+        catalogComplete: catalog.catalogComplete,
+        providerErrors: catalog.providerErrors,
       }),
-      entries,
-      catalogComplete: catalog.catalogComplete,
-      providerErrors: catalog.providerErrors,
-    })
-  }))
+    )
+  }
+  return summaries
 }

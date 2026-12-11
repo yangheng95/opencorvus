@@ -123,7 +123,7 @@ export type DispatchAdapterExecutors = Readonly<Record<AgentDispatchAdapterID, D
 type AcceptanceRepairSelection = Readonly<{
   gap_id: string
   ledger_revision_artifact_id: string
-  execution_epoch: number
+  ledger_revision: number
   criterion_ids: string[]
 }>
 
@@ -696,7 +696,7 @@ export function createDispatchAgentTool(input: {
           ? {
               gap_id: turn.acceptance_gap_id,
               ledger_revision_artifact_id: input.acceptanceRepair.artifactID,
-              execution_epoch: input.acceptanceRepair.executionEpoch,
+              ledger_revision: input.acceptanceRepair.ledgerRevision,
               criterion_ids: turn.criterion_ids,
             }
           : undefined

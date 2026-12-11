@@ -4,7 +4,6 @@ import path from "node:path"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { ConfigPaths } from "@/config/paths"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { Server } from "@/server/server"
@@ -84,7 +83,6 @@ test("cold Task titles and Chat/Work/Task pin controls persist their original me
         source: "test", product_pillar: "work", title: "Original Task", request: "Retain this original request",
         time_created: Date.now(), metadata: { actor: "user" },
       }).run()
-      appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: Date.now(), source: "test.authoring" })
     })
     return {
       taskID,

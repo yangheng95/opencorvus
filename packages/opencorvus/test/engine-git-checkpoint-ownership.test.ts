@@ -3,7 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { EngineGit, ensureGitProjectMetadata } from "@/engine/git"
 import { requireTask } from "@/engine/store"
-import { terminalTask, updateTask } from "@/engine/state"
+import { updateTask } from "@/engine/state"
 import { Instance } from "@/project/instance"
 import { hostGit } from "@/util/git"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
@@ -71,7 +71,7 @@ test("baseline, acceptance and result retain exact snapshots with the user's sta
         "declared artifact\n",
       )
       expect(await userState(project.path)).toEqual(expected)
-      const completed = await EngineGit.complete(requireTask(taskID))
+      const completed = await EngineGit.captureCheckpoint(requireTask(taskID))
       const result = (completed.task.metadata as any).git.result
       await captured(project.path, result, "result working\n")
       expect((await git(project.path, ["show", `${result.commit}:declared.log`])).toString()).toBe(
@@ -107,7 +107,7 @@ test("parallel Tasks retain distinct checkpoint anchors within and across Projec
           expect(await userState(project.path)).toEqual(before)
           await fs.writeFile(path.join(project.path, "user.txt"), `project ${index} result\n`)
           const expected = await userState(project.path)
-          const results = await Promise.all(tasks.map((taskID) => EngineGit.complete(requireTask(taskID))))
+          const results = await Promise.all(tasks.map((taskID) => EngineGit.captureCheckpoint(requireTask(taskID))))
           expect(await userState(project.path)).toEqual(expected)
           const checkpoints = [
             ...baselines.map((row) => (row.task.metadata as any).git.baseline),
@@ -128,7 +128,7 @@ test("parallel Tasks retain distinct checkpoint anchors within and across Projec
   expect(new Set(refs.flat()).size).toBe(8)
 }, 180_000)
 
-test("a real failed terminal transition retains readable evidence and the original user staging", async () => {
+test("capturing a workspace result checkpoint retains readable evidence and the original user staging", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -136,28 +136,23 @@ test("a real failed terminal transition retains readable evidence and the origin
       await ensureGitProjectMetadata(project.path)
       await fs.writeFile(path.join(project.path, "user.txt"), "original\n")
       await git(project.path, ["add", ".gitattributes", ".gitignore", "user.txt"])
-      await git(project.path, ["commit", "-m", "terminal predecessor"])
+      await git(project.path, ["commit", "-m", "checkpoint predecessor"])
       await fs.writeFile(path.join(project.path, "user.txt"), "user staged\n")
       await git(project.path, ["add", "user.txt"])
-      await fs.writeFile(path.join(project.path, "user.txt"), "failed working\n")
+      await fs.writeFile(path.join(project.path, "user.txt"), "working result\n")
       const taskID = await createEngineGitCheckpointTask({
         projectPath: project.path,
-        title: "Failed terminal snapshot",
+        title: "Result snapshot",
       })
       await updateTask(requireTask(taskID), { metadata: { actor: "user" } }, "Establish actual fixture creator")
+      const prepared = await EngineGit.prepare(requireTask(taskID))
+      expect(prepared.error).toBeUndefined()
       const before = await userState(project.path)
-      await terminalTask(
-        requireTask(taskID),
-        { status: "failed", error: "Provider failed after saving work" },
-        "Actual failed terminal",
-      )
+      const outcome = await EngineGit.captureCheckpoint(requireTask(taskID))
+      expect(outcome.error).toBeUndefined()
       const task = requireTask(taskID)
-      expect(structuredClone(task)).toMatchObject({
-        error: "Provider failed after saving work",
-        time_completed: expect.any(Number),
-      })
       expect(await userState(project.path)).toEqual(before)
-      await captured(project.path, EngineGit.terminalEvidenceCheckpoint(task), "failed working\n")
+      await captured(project.path, EngineGit.resultCheckpoint(task), "working result\n")
     },
   })
 }, 120_000)

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { insertEngineArtifact, patchEngineArtifact } from "@/engine/artifact"
 import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { persistTaskRootIngressInTransaction } from "@/engine/task-root-ingress-delivery"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -23,7 +22,6 @@ describe("dispatch infrastructure fact ingress", () => {
       const now = Date.now()
       const result = Database.immediateTransaction((db) => {
         db.insert(EngineTaskTable).values({ id: taskID, project_id: Instance.project.id, session_id: root.id, source: "test", product_pillar: "code", title: "Infrastructure recovery", request: "Recover exact failure", time_created: now }).run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.infrastructure" })
         const artifactID = insertEngineArtifact(db, {
           taskID, kind: "task-infrastructure-error", label: "provider transport failed",
           payload: { operation: "dispatch", reason: "provider transport failed" }, timeCreated: now + 1,

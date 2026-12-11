@@ -1,11 +1,13 @@
 /**
- * Visible Orchestrator tools that commit the outcome of one scheduler decision
- * epoch. Durable ingress settlement uses the same output contracts as live
- * execution, without importing the Orchestrator tool factory.
+ * Visible Orchestrator tools that commit an active scheduler handoff for one
+ * Task-root ingress. A normal completed assistant reply (`finish: "stop"`)
+ * also settles the ingress directly without requiring a lifecycle tool.
  */
 import { DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
+import { isAgentCoordinationDecision } from "@/engine/agent-coordination-decision"
 import { DispatchCollectionMemberResultSchema } from "@/engine/dispatch-collection-contract"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
+
 export const ORCHESTRATOR_DECISION_TOOL_NAMES = [
   "dispatch_agent",
   "dispatch_agents",
@@ -13,7 +15,6 @@ export const ORCHESTRATOR_DECISION_TOOL_NAMES = [
   "manage_task",
   "question",
   "wait",
-  "no_action",
 ] as const
 
 export type OrchestratorDecisionToolName = (typeof ORCHESTRATOR_DECISION_TOOL_NAMES)[number]
@@ -30,10 +31,12 @@ export function isOrchestratorDecisionToolName(value: string): value is Orchestr
 }
 
 /**
- * Interpret the durable completion contract of one visible decision Tool.
- * A completed interaction Tool has already returned its new operator fact, and
- * a coordination redispatch has only frozen authority for a later dispatch.
- * Neither is itself the next scheduling decision.
+ * Interpret the durable completion contract of one visible scheduler Tool.
+ * Only active handoff tools (`dispatch_agent`, `dispatch_agents`, `wait`,
+ * `respond_agent_coordination(cancel_worker)`) park and satisfy the ingress
+ * immediately. Other tools (`manage_task` goal mutations, `question`,
+ * `respond_agent_coordination(redispatch | ask_user)`, or failed dispatches)
+ * let the Orchestrator continue its turn and finish naturally.
  */
 export function orchestratorDecisionToolCompletionEffect(input: {
   tool: OrchestratorDecisionToolName
@@ -43,30 +46,16 @@ export function orchestratorDecisionToolCompletionEffect(input: {
   if (input.tool === "dispatch_agent" || input.tool === "dispatch_agents") {
     if (input.stateOutput === undefined) return "inspect_dispatch_outcome"
     const output = JSON.parse(input.stateOutput)
-    const committed = input.tool === "dispatch_agent"
-      ? DispatchOutcomeSchema.parse(output).kind !== "infrastructure_failure"
-      : DispatchCollectionMemberResultSchema.array().parse(output.members).some(
-          (member) => member.status === "completed" && member.outcome.kind !== "infrastructure_failure",
-        )
+    const committed =
+      input.tool === "dispatch_agent"
+        ? DispatchOutcomeSchema.parse(output).kind !== "infrastructure_failure"
+        : DispatchCollectionMemberResultSchema.array()
+            .parse(output.members)
+            .some((member) => member.status === "completed" && member.outcome.kind !== "infrastructure_failure")
     return committed ? "satisfies_current_epoch" : "requires_followup_decision"
   }
   if (input.tool === "question") return "requires_followup_decision"
-  if (input.tool === "manage_task") {
-    const taskInput = input.stateInput && typeof input.stateInput === "object" && !Array.isArray(input.stateInput)
-      ? (input.stateInput as Record<string, unknown>)
-      : undefined
-    const action = taskInput?.action
-    if (
-      action === "add_goal" ||
-      action === "modify_goal" ||
-      action === "delete_goal" ||
-      taskInput?.goal !== undefined ||
-      taskInput?.goalID !== undefined ||
-      taskInput?.updates !== undefined
-    ) {
-      return "requires_followup_decision"
-    }
-  }
+  if (input.tool === "manage_task") return "requires_followup_decision"
   if (input.tool === "respond_agent_coordination") {
     if (!input.stateInput || typeof input.stateInput !== "object" || Array.isArray(input.stateInput)) {
       throw new Error("respond_agent_coordination input is not an object")
@@ -75,30 +64,29 @@ export function orchestratorDecisionToolCompletionEffect(input: {
     if (!isAgentCoordinationDecision(decision)) {
       throw new Error("respond_agent_coordination input has no recognized decision")
     }
-    return decision === "redispatch" || decision === "ask_user"
-      ? "requires_followup_decision"
-      : "satisfies_current_epoch"
+    return decision === "cancel_worker" ? "satisfies_current_epoch" : "requires_followup_decision"
   }
   return "satisfies_current_epoch"
 }
-import { isAgentCoordinationDecision } from "@/engine/agent-coordination-decision"
 
-export function orchestratorDecisionToolResultCommits(tool: OrchestratorDecisionToolName, args: unknown, result: unknown): boolean {
-  return orchestratorDecisionToolCompletionEffect({
-    tool,
-    stateInput: args,
-    stateOutput: normalizeToolResult(result).output,
-  }) === "satisfies_current_epoch"
+export function orchestratorDecisionToolResultCommits(
+  tool: OrchestratorDecisionToolName,
+  args: unknown,
+  result: unknown,
+): boolean {
+  return (
+    orchestratorDecisionToolCompletionEffect({
+      tool,
+      stateInput: args,
+      stateOutput: normalizeToolResult(result).output,
+    }) === "satisfies_current_epoch"
+  )
 }
 
 /**
- * The decision a recorded assistant turn has already committed, if any.
- *
- * A decision is durable evidence, not process memory: the reduction derives its
- * decision facts from exactly these Tool parts, so anything that has to know
- * what a turn already decided — across a Provider step, or across a restart —
- * must read them the same way rather than remember. Invalid completed receipts
- * expose the same contract error on the live and durable readers.
+ * The active scheduler handoff a recorded assistant turn has already committed,
+ * if any. Durable ingress settlement uses the same output contracts as live
+ * execution, without importing the Orchestrator tool factory.
  */
 export function orchestratorCommittedDecisionInParts(
   parts: ReadonlyArray<{ type: string; tool?: string; state?: { status?: string; input?: unknown; output?: string } }>,
@@ -110,7 +98,11 @@ export function orchestratorCommittedDecisionInParts(
     if ((tool === "dispatch_agent" || tool === "dispatch_agents") && part.state.output === undefined) {
       throw new Error(`Completed ${tool} receipt is missing its durable output`)
     }
-    const effect = orchestratorDecisionToolCompletionEffect({ tool, stateInput: part.state.input, stateOutput: part.state.output })
+    const effect = orchestratorDecisionToolCompletionEffect({
+      tool,
+      stateInput: part.state.input,
+      stateOutput: part.state.output,
+    })
     if (effect !== "satisfies_current_epoch") continue
     return tool
   }

@@ -1,16 +1,15 @@
 import { Instance } from "@/project/instance"
 import { Database, eq } from "@/storage/db"
 import { EngineTaskTable, EngineGoalTable } from "@/engine"
-import { deriveTaskStatus, isTaskActive, isTaskCompleted, isTaskFailed } from "@/engine/task-status"
 import { listProjectTasks, searchProjectTasks } from "@/engine/store"
 import { Tool } from "./tool"
 import z from "zod"
 
-const DESCRIPTION = `Query orchestrator analytics for task history, completion rates, and performance metrics.
+const DESCRIPTION = `Query orchestrator analytics for task history, activity summary, and goal statistics.
 
 Actions:
-- **summary**: Get aggregate statistics for the current project (total tasks, pass rate, median completion time).
-- **search**: Search tasks by title/request text, status, or date range.
+- **summary**: Get aggregate statistics for the current project (total tasks, running tasks, inactive tasks).
+- **search**: Search tasks by title/request text or activity status.
 - **goal_stats**: Get current Delivery Slice contract statistics across all tasks.`
 
 export const AnalyticsTool = Tool.define("analytics", {
@@ -22,7 +21,7 @@ export const AnalyticsTool = Tool.define("analytics", {
     z.object({
       action: z.literal("search"),
       query: z.string().optional().describe("Text to search in task title or request"),
-      status: z.enum(["active", "completed", "failed", "cancelled"]).optional().describe("Filter by task status"),
+      status: z.enum(["running", "inactive"]).optional().describe("Filter by task activity status"),
       limit: z
         .number()
         .int()
@@ -40,18 +39,8 @@ export const AnalyticsTool = Tool.define("analytics", {
     if (args.action === "summary") {
       const tasks = listProjectTasks(projectID, Number.MAX_SAFE_INTEGER)
       const total = tasks.length
-      const completed = tasks.filter(isTaskCompleted).length
-      const failed = tasks.filter(isTaskFailed).length
-      const running = tasks.filter(isTaskActive).length
-      const blocked = 0
-
-      // 计算完成时间中位数
-      const durations = tasks
-        .filter((t) => t.time_completed != null)
-        .map((t) => t.time_completed! - t.time_started)
-        .filter((d) => d > 0)
-        .sort((a, b) => a - b)
-      const median = durations.length > 0 ? durations[Math.floor((durations.length - 1) / 2)] : null
+      const running = tasks.filter((t) => t.activity_status === "running").length
+      const inactive = total - running
 
       return {
         title: "Project Analytics Summary",
@@ -59,13 +48,8 @@ export const AnalyticsTool = Tool.define("analytics", {
         output: JSON.stringify(
           {
             total_tasks: total,
-            completed,
-            failed,
             running,
-            blocked,
-            pass_rate: total > 0 ? `${Math.round((completed / total) * 100)}%` : "N/A",
-            median_completion_ms: median,
-            median_completion_readable: median ? `${Math.round(median / 1000)}s` : "N/A",
+            inactive,
           },
           null,
           2,
@@ -83,11 +67,10 @@ export const AnalyticsTool = Tool.define("analytics", {
       const results = tasks.map((t) => ({
         id: t.id,
         title: t.title,
-        status: deriveTaskStatus(t),
+        status: t.activity_status,
         priority: t.priority,
         created: new Date(t.time_created).toISOString(),
         updated: new Date(t.time_updated).toISOString(),
-        duration_ms: t.time_completed != null ? t.time_completed - t.time_started : null,
       }))
 
       return {

@@ -257,10 +257,10 @@ try {
         if (controllerInputs.length < 2) throw new Error("Missing actual visible goal-controller Messages.")
         result.controllerMessageIDs = controllerInputs.map((message) => message.info.id)
         if (kind === "task") {
-          const { taskLifecycleProjection } = await import("@/engine/task-lifecycle")
-          result.taskLifecycle = taskLifecycleProjection(ownerID)
-          if ((result.taskLifecycle as { status: string }).status !== "completed")
-            throw new Error("Continuous goal completed before the normal Task completion contract.")
+          const { requireTask } = await import("@/engine/store")
+          result.taskActivity = requireTask(ownerID).activity_status
+          if (result.taskActivity !== "inactive")
+            throw new Error("Continuous goal completed while the Task was still running.")
         }
       },
     })

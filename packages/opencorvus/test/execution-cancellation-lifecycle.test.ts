@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { EngineGit } from "@/engine/git"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { requireTask } from "@/engine/store"
 import {
   TestHooks as TaskControlTestHooks,
   waitForIngressDeliveryHooksForTest,
@@ -204,7 +204,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
           inputMessageID: peerInput,
           status: { type: "streaming" },
         })
-        if (source === "provider") expect(taskLifecycleProjection(taskID).status).toBe("failed")
+        if (source === "provider") expect(requireTask(taskID).activity_status).toBe("inactive")
       },
     })
   }, 60_000)

@@ -3,15 +3,6 @@ import { ArtifactProducerSchema } from "./artifact-producer.js"
 import { TaskArtifactSnapshotIdentitySchema } from "./task-artifact.js"
 
 const SHA256Schema = z.string().regex(/^[a-f0-9]{64}$/)
-const TerminalLifecycleReferenceSchema = z
-  .object({
-    terminalEventID: z.string().min(1),
-    terminalStatus: z.enum(["completed", "failed", "cancelled"]),
-    timeCompleted: z.number().int().positive(),
-    terminalError: z.string().min(1).optional(),
-    terminalReason: z.literal("interrupted").optional(),
-  })
-  .strict()
 
 export const TaskRunMessageLocatorSchema = z
   .object({
@@ -30,44 +21,21 @@ export const DurableActivityCursorSchema = z
 
 export type DurableActivityCursor = z.infer<typeof DurableActivityCursorSchema>
 
-export const TaskRunTerminalOccurrenceSchema = z
-  .discriminatedUnion("status", [
-    z
-      .object({
-        status: z.literal("completed"),
-        lifecycle: TerminalLifecycleReferenceSchema.extend({ terminalStatus: z.literal("completed") }).strict(),
-        completion_decision_artifact_id: z.string().min(1),
-      })
-      .strict(),
-    z
-      .object({
-        status: z.enum(["failed", "cancelled"]),
-        lifecycle: TerminalLifecycleReferenceSchema,
-        completion_decision_artifact_id: z.null(),
-      })
-      .strict(),
-    z
-      .object({
-        status: z.literal("inactive"),
-        last_activity: DurableActivityCursorSchema,
-      })
-      .strict(),
-    z
-      .object({
-        status: z.literal("awaiting_interaction"),
-        interaction_request_id: z.string().min(1),
-        time_created: z.number().int().nonnegative(),
-      })
-      .strict(),
-  ])
-  .superRefine((value, context) => {
-    if (
-      (value.status === "failed" || value.status === "cancelled") &&
-      value.lifecycle.terminalStatus !== value.status
-    ) {
-      context.addIssue({ code: "custom", path: ["lifecycle", "terminalStatus"], message: "terminal status must match" })
-    }
-  })
+export const TaskRunTerminalOccurrenceSchema = z.discriminatedUnion("status", [
+  z
+    .object({
+      status: z.literal("inactive"),
+      last_activity: DurableActivityCursorSchema,
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal("awaiting_interaction"),
+      interaction_request_id: z.string().min(1),
+      time_created: z.number().int().nonnegative(),
+    })
+    .strict(),
+])
 
 export const TaskRunEvidenceCollectInputSchema = z
   .object({
@@ -142,10 +110,8 @@ export const TaskRunEvidenceBundleSchema = z
         project_id: z.string().min(1),
         session_id: z.string().min(1),
         request_sha256: SHA256Schema,
-        status: z.enum(["active", "completed", "failed", "cancelled"]),
+        status: z.enum(["running", "inactive"]),
         time_started: z.number().int().nonnegative(),
-        time_completed: z.number().int().nonnegative().nullable(),
-        error: z.string().nullable(),
       })
       .strict(),
     revision_facts: z

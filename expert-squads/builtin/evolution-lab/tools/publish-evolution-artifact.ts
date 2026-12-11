@@ -756,15 +756,8 @@ export default tool({
       const terminalTime =
         bundle.terminal_occurrence.status === "inactive"
           ? bundle.terminal_occurrence.last_activity.time_updated
-          : bundle.terminal_occurrence.status === "awaiting_interaction"
-            ? bundle.terminal_occurrence.time_created
-            : bundle.terminal_occurrence.lifecycle.timeCompleted
-      const outcome =
-        bundle.terminal_occurrence.status === "completed"
-          ? "success"
-          : bundle.terminal_occurrence.status === "failed" || bundle.terminal_occurrence.status === "cancelled"
-            ? "failure"
-            : "unavailable"
+          : bundle.terminal_occurrence.time_created
+      const outcome = bundle.terminal_occurrence.status === "inactive" ? "success" : "unavailable"
       const activityDuration =
         bundle.task.time_started === null || terminalTime < bundle.task.time_started
           ? null
@@ -779,7 +772,9 @@ export default tool({
         task_id: bundle.task.id,
         terminal_time: terminalTime,
         terminal_event_id:
-          "lifecycle" in bundle.terminal_occurrence ? bundle.terminal_occurrence.lifecycle.terminalEventID : null,
+          bundle.terminal_occurrence.status === "inactive"
+            ? `${bundle.terminal_occurrence.last_activity.source}:${bundle.terminal_occurrence.last_activity.id}`
+            : null,
         model,
         environment_digest: campaign.environment_digest,
         token_usage: usage.token_usage,

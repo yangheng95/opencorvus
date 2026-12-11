@@ -31,12 +31,10 @@ export const TaskStatusDetail = z.object({
   taskID: z.string(),
   title: z.string(),
   status: TaskActivityState,
-  lifecycleStatus: z.enum(["active", "completed", "failed", "cancelled"]),
   source: z.string(),
   productPillar: ProductPillarSchema,
   priority: z.enum(["critical", "high", "normal", "low"]),
   directory: z.string().optional(),
-  error: z.string().optional(),
   activity: TaskActivitySummary,
   sessionInvocationTopology: TaskBoard.shape.sessionInvocationTopology,
   executionProjection: TaskBoard.shape.executionProjection,
@@ -46,7 +44,6 @@ export const TaskStatusDetail = z.object({
     created: z.number(),
     updated: z.number(),
     started: z.number(),
-    completed: z.number().optional(),
   }),
 })
 
@@ -86,12 +83,9 @@ const TaskStatusBoardProjection = z
 
 export function activityFromTaskExecution(
   taskID: string,
-  rawStatus: "active" | "completed" | "failed" | "cancelled",
+  taskStatus: TaskActivityState = "inactive",
 ): TaskActivityState {
-  if (rawStatus !== "active") return "inactive"
-  // Task lifecycle owns completion, not physical activity. A parked scheduler
-  // may still have a running worker; only current owned Session occurrences
-  // establish liveness, never historical events left over after restart.
+  if (taskStatus === "running") return "running"
   return listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))
     ? "running"
     : "inactive"
@@ -135,12 +129,10 @@ export function taskStatusDetailFromBoard(input: unknown): TaskStatusDetail {
     taskID: board.task.id,
     title: board.task.title,
     status: activityStatus,
-    lifecycleStatus: board.task.status,
     source: board.task.source,
     productPillar: board.task.productPillar,
     priority: board.task.priority,
     directory: board.task.directory,
-    error: board.task.error,
     activity,
     sessionInvocationTopology: board.sessionInvocationTopology,
     executionProjection: board.executionProjection,

@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
+import { requireTask } from "@/engine/store"
 import { persistProcessShutdownRecoveryHandoffs } from "@/engine/task-root-ingress-delivery"
-import { appendTaskOpenedInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { isTaskStopping } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
@@ -13,7 +16,7 @@ import { Question } from "@/question"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
-type Status = "active" | "cancelling" | "completed" | "failed" | "cancelled"
+type Status = "running" | "stopping" | "idle"
 
 async function seedTask(status: Status) {
   const root = await Session.create({ kind: "root", title: `Shutdown ${status}` })
@@ -24,15 +27,20 @@ async function seedTask(status: Status) {
       id: taskID, project_id: Instance.project.id, session_id: root.id, source: "test",
       product_pillar: "work", title: root.title, request: "Settle exact physical ownership", time_created: now,
     }).run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.shutdown" })
-    if (status !== "active") {
-      ProtocolStore.appendEventInTransaction({
-        kind: status === "cancelling" ? "command" : "event",
-        type: status === "cancelling" ? "task.cancellation.requested" : `task.${status}`,
-        aggregate: "task", aggregate_id: taskID, task_id: null, session_id: root.id,
-        source: "test.shutdown", emitted_at: now + 1,
-        payload: { execution_epoch: 1, reason: "exact lifecycle fixture" },
-      })
+    if (status === "stopping") {
+      EngineProtocol.emitInTransaction(
+        Event.TaskStopRequested,
+        {
+          taskID,
+          stopped_through_epoch: 1,
+          stopped_through_sequence: 0,
+          actor: "user",
+          surface: "api",
+          reason: "exact stop fixture",
+          summary: "Stop requested: exact stop fixture",
+        },
+        { source: "task.cancel", taskID, correlationID: `shutdown-stop:${taskID}`, emittedAt: now + 1 },
+      )
     }
   })
   return { taskID, root, status }
@@ -40,24 +48,24 @@ async function seedTask(status: Status) {
 
 afterEach(resetMemoryDatabase)
 
-test("hands off active occurrences in a mixed lifecycle batch across two Projects", async () => {
+test("hands off non-stopping occurrences in a mixed batch across two Projects", async () => {
   await using first = await memoryProject("shutdown-first")
   await using second = await memoryProject("shutdown-second")
   const tasks = [] as Awaited<ReturnType<typeof seedTask>>[]
   for (const [directory, statuses] of [
-    [first.path, ["completed", "active", "cancelling"]],
-    [second.path, ["failed", "active", "cancelled"]],
+    [first.path, ["idle", "running", "stopping"]],
+    [second.path, ["running", "stopping"]],
   ] as const) {
     await Instance.provide({ directory, fn: async () => {
       for (const status of statuses) tasks.push(await seedTask(status))
     } })
   }
-  const before = tasks.map(({ taskID }) => taskLifecycleProjection(taskID))
+  const before = tasks.map(({ taskID }) => ({ stopping: isTaskStopping(taskID) }))
   const handoffs = persistProcessShutdownRecoveryHandoffs({
     tasks: tasks.map(({ taskID, root }) => ({ taskID, ownedSessionIDs: [root.id] })),
-    reason: "mixed lifecycle shutdown",
+    reason: "mixed stateless shutdown",
   })
-  expect(handoffs.map(({ taskID }) => taskID)).toEqual(tasks.filter((task) => task.status === "active").map((task) => task.taskID))
+  expect(handoffs.map(({ taskID }) => taskID)).toEqual(tasks.filter((task) => task.status !== "stopping").map((task) => task.taskID))
   expect(Database.use((db) => db.select({
     taskID: EngineTaskRootIngressTable.task_id,
     id: EngineTaskRootIngressTable.id,
@@ -70,20 +78,20 @@ test("hands off active occurrences in a mixed lifecycle batch across two Project
       sourceID: handoff.recoveryFactID, epoch: 1,
     })).sort((a, b) => a.taskID < b.taskID ? -1 : a.taskID > b.taskID ? 1 : 0),
   )
-  expect(tasks.map(({ taskID }) => taskLifecycleProjection(taskID))).toEqual(before)
+  expect(tasks.map(({ taskID }) => ({ stopping: isTaskStopping(taskID) }))).toEqual(before)
 })
 
-test("real listener shutdown settles a terminal Task Prompt tail and retains its completed occurrence", async () => {
-  await using project = await memoryProject("terminal-shutdown")
-  const task = await Instance.provide({ directory: project.path, fn: () => seedTask("completed") })
-  const before = taskLifecycleProjection(task.taskID)
+test("real listener shutdown settles a stopping Task Prompt tail without admitting a recovery wake", async () => {
+  await using project = await memoryProject("stopping-shutdown")
+  const task = await Instance.provide({ directory: project.path, fn: () => seedTask("stopping") })
+  const before = isTaskStopping(task.taskID)
   const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
   const events: string[] = []
   let finish: Promise<void> | undefined
   try {
     await Instance.provide({ directory: project.path, fn: async () => {
       const signal = SessionPromptState.start(task.root.id, task.root.directory)
-      if (!signal) throw new Error("Expected an owned terminal Prompt tail")
+      if (!signal) throw new Error("Expected an owned stopping Prompt tail")
       events.push("prompt:owned")
       signal.addEventListener("abort", () => {
         events.push("prompt:cancelled")
@@ -96,7 +104,10 @@ test("real listener shutdown settles a terminal Task Prompt tail and retains its
     await finish
     events.push("listener:stopped")
     expect(events).toEqual(["prompt:owned", "prompt:cancelled", "prompt:finished", "listener:stopped"])
-    expect(taskLifecycleProjection(task.taskID)).toEqual(before)
+    expect(isTaskStopping(task.taskID)).toEqual(before)
+    expect(
+      Database.use((db) => db.select({ id: EngineTaskRootIngressTable.id }).from(EngineTaskRootIngressTable).all()),
+    ).toEqual([])
   } finally {
     await SessionPromptState.release(task.root.id, task.root.directory)
     await server.stop(true)

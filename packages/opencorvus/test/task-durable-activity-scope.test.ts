@@ -3,7 +3,6 @@ import { readTaskDurableActivityScope } from "../src/engine/durable-activity"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { projectTaskRowInTransaction } from "../src/engine/store"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
-import { appendTaskReopenedInTransaction, taskLifecycleProjection } from "../src/engine/task-lifecycle"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { ProtocolStore } from "../src/protocol/store"
@@ -100,31 +99,5 @@ test("retains completed worker facts in the exact Project and Task root scope wi
     expect(retained.toolOutcomes.map((row) => ({ requestID: row.request_part_id, data: row.data }))).toEqual([
       { requestID: tool.id, data: expect.objectContaining({ outcome: "completed", output: "Hello\n" }) },
     ])
-  } })
-})
-
-test("projects a genuine reopened Task epoch and its exact previous terminal occurrence", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({ directory: project.path, fn: async () => {
-    const now = Date.now()
-    const root = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "Reopened Task" })
-    const taskID = Identifier.ascending("task")
-    persistEstablishedTask({ taskID, rootSession: root, now, title: "Reopened Task", request: "Observe occurrence",
-      productPillar: "code", source: "test", priority: "normal", metadata: { actor: "user" },
-      projectID: Instance.project.id, packageRevision,
-      executionCapsuleBinding: await prepareTaskProcessBinding({ mode: "native", taskID,
-        projectID: Instance.project.id, rootDirectory: Instance.directory,
-        packageRevisionSHA256: packageRevision.packageDigest, timeCreated: now }) })
-    const opened = taskLifecycleProjection(taskID)
-    const terminal = await ProtocolStore.appendEvent({ kind: "event", type: "task.completed", aggregate: "task",
-      aggregate_id: taskID, task_id: null, session_id: root.id, source: "test.scope", emitted_at: now + 1,
-      payload: { execution_epoch: opened.epoch } })
-    expect(taskLifecycleProjection(taskID)).toMatchObject({ epoch: 1, openedEventID: opened.openedEventID,
-      status: "completed", terminalEventID: terminal.id, terminalAt: now + 1 })
-    const reopened = Database.immediateTransaction((db) => appendTaskReopenedInTransaction({ db, taskID,
-      sessionID: root.id, now: now + 2, source: "test.scope" }))
-    expect(reopened).toMatchObject({ taskID, epoch: 2, status: "active", openedAt: now + 2,
-      previousTerminal: { epoch: 1, status: "completed", terminalEventID: terminal.id, terminalAt: now + 1 } })
-    expect(new Set([opened.openedEventID, reopened.openedEventID]).size).toBe(2)
   } })
 })

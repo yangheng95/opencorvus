@@ -178,7 +178,7 @@ export function workLedgerPresentationStatus(row: WorkLedgerItemRow): WorkLedger
 }
 
 export function workLedgerTaskCanStop(row: WorkLedgerTaskRow): boolean {
-  return row.lifecycleStatus === "active"
+  return row.activityStatus === "running" || row.cancellationStatus === "cancelling"
 }
 
 export function workLedgerArchiveLabel(row: WorkLedgerItemRow): string {
@@ -193,10 +193,9 @@ export function workLedgerRenameLabel(row: WorkLedgerItemRow): string {
   return t("task.rename_button_title")
 }
 
-export type WorkLedgerOutcomeStatus = Exclude<WorkLedgerTaskRow["lifecycleStatus"], "active"> | "blocked"
+export type WorkLedgerOutcomeStatus = "completed" | "blocked"
 
 export function workLedgerOutcomeStatus(row: WorkLedgerItemRow): WorkLedgerOutcomeStatus | null {
-  if (row.kind === "task") return row.lifecycleStatus === "active" ? null : row.lifecycleStatus
   if (row.kind === "mission") return row.outcome === "accepted" ? "completed" : row.outcome
   return null
 }

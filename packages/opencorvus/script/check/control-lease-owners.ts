@@ -73,12 +73,6 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     release:
       "A permanent physical process identity receipt shares the existing storage primitive. OS process-instance observation decides death; Project reference disposal never expires process identity, and no heartbeat renews it.",
   },
-  "engine/task-completion-closure.ts": {
-    targets: ["lifecycle"],
-    sites: 1,
-    release:
-      "The domain validates the active Task epoch, then the shared primitive acquires, asserts and releases the exact semantic activation with the closure fact.",
-  },
   "engine/task-root-fact-store.ts": {
     targets: ["task_root_ingress"],
     sites: 1,

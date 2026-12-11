@@ -60,11 +60,11 @@ describe("assistant-turn decision coordination", () => {
       expect(returned).toEqual(result)
       expect(orchestratorDecisionToolCompletionEffect({ tool, stateInput: {}, stateOutput: JSON.stringify(result) }))
         .toBe("requires_followup_decision")
-      expect(await attempt(coordinator, "no_action")).toBe("committed")
+      expect(await attempt(coordinator, "wait")).toBe("committed")
       const persisted = [{ type: "tool", tool, state: { status: "completed", input: {}, output: JSON.stringify(result) } }]
       const reopened = new ToolTurnExecutionCoordinator({ committedDecision: orchestratorCommittedDecisionInParts(persisted) })
-      expect(await attempt(reopened, "no_action")).toBe("committed")
-      expect(orchestratorCommittedDecisionInParts([...persisted, completedToolPart("no_action")])).toBe("no_action")
+      expect(await attempt(reopened, "wait")).toBe("committed")
+      expect(orchestratorCommittedDecisionInParts([...persisted, completedToolPart("wait")])).toBe("wait")
     })
   }
 
@@ -182,17 +182,22 @@ describe("assistant-turn decision coordination", () => {
   test("seeds the claim from the Message's receipts, not from the step that wrote them", async () => {
     const settled = new ToolTurnExecutionCoordinator({
       committedDecision: orchestratorCommittedDecisionInParts([
-        completedToolPart("manage_task", { action: "complete_task" }),
+        completedToolPart("wait", {}),
       ]),
     })
-    expect([await attempt(settled, "dispatch_agent"), await attempt(settled, "no_action")]).toEqual([
+    expect([await attempt(settled, "dispatch_agent"), await attempt(settled, "respond_agent_coordination")]).toEqual([
       "refused",
       "refused",
     ])
   })
 
   test("reads a committed decision out of recorded Tool parts the way the reduction does", () => {
-    expect(orchestratorCommittedDecisionInParts([completedToolPart("no_action")])).toBe("no_action")
+    expect(orchestratorCommittedDecisionInParts([completedToolPart("wait")])).toBe("wait")
+    expect(
+      orchestratorCommittedDecisionInParts([
+        completedToolPart("respond_agent_coordination", { decision: "cancel_worker" }),
+      ]),
+    ).toBe("respond_agent_coordination")
     expect(
       orchestratorCommittedDecisionInParts([
         completedToolPart("artifact_read", {}),
@@ -219,18 +224,24 @@ describe("assistant-turn decision coordination", () => {
       remove: effect({ action: "delete_goal", goalID: "gol_1", reason: "obsolete" }),
       persistedAdd: effect({ goal: {}, reason: "new scope" }),
       persistedModify: effect({ goalID: "gol_1", updates: {}, reason: "new evidence" }),
-      complete: effect({ action: "complete_task", summary: "accepted" }),
-      fail: effect({ action: "fail_task", error: "terminal failure" }),
-      cancel: effect({ action: "cancel_task", reason: "operator request" }),
+      cancelWorker: orchestratorDecisionToolCompletionEffect({
+        tool: "respond_agent_coordination",
+        stateInput: { decision: "cancel_worker" },
+      }),
+      redispatchWorker: orchestratorDecisionToolCompletionEffect({
+        tool: "respond_agent_coordination",
+        stateInput: { decision: "redispatch" },
+      }),
+      wait: orchestratorDecisionToolCompletionEffect({ tool: "wait", stateInput: {} }),
     }).toEqual({
       add: "requires_followup_decision",
       modify: "requires_followup_decision",
       remove: "requires_followup_decision",
       persistedAdd: "requires_followup_decision",
       persistedModify: "requires_followup_decision",
-      complete: "satisfies_current_epoch",
-      fail: "satisfies_current_epoch",
-      cancel: "satisfies_current_epoch",
+      cancelWorker: "satisfies_current_epoch",
+      redispatchWorker: "requires_followup_decision",
+      wait: "satisfies_current_epoch",
     })
   })
 

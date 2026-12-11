@@ -7,7 +7,7 @@ import {
   type ArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ExpertSquadPackageRevisionBindingSchema } from "@/engine/workflow-binding"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
+import { TaskObservationAnchorSchema, type TaskObservationAnchor } from "@/engine/task-observation-schema"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 
 const CriterionID = z.string().trim().min(1).max(160)
@@ -36,16 +36,8 @@ const MissionAcceptanceCriterionResponsibilitySchema = z.discriminatedUnion("kin
       kind: z
         .literal("task_owner")
         .describe(
-          "The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.",
+          "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
         ),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("task_initialization"),
-      failure_reference: TerminalLifecycleReferenceSchema.describe(
-        "Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.",
-      ),
     })
     .strict(),
   z
@@ -282,7 +274,7 @@ export const MissionAcceptanceGapInputSchema = z
 export const MissionAcceptanceGapSchema = z
   .object({
     gap_id: GapID,
-    reviewed_terminal_lifecycle_reference: TerminalLifecycleReferenceSchema,
+    reviewed_task_observation: TaskObservationAnchorSchema,
     criteria: z.array(MissionAcceptanceCriterionSchema).min(1).max(128),
   })
   .strict()
@@ -344,7 +336,7 @@ function repairActionIdentity(action: z.infer<typeof MissionAcceptanceRepairActi
 
 export function materializeMissionAcceptanceGap(input: {
   gap: MissionAcceptanceGapInput
-  reviewedTerminalLifecycleReference: z.infer<typeof TerminalLifecycleReferenceSchema>
+  reviewedTaskObservation: TaskObservationAnchor
   evidenceByReadReference: ReadonlyMap<string, ArtifactReadLocator>
 }): MissionAcceptanceGap {
   const locator = (reference: string) => {
@@ -354,7 +346,7 @@ export function materializeMissionAcceptanceGap(input: {
   }
   return MissionAcceptanceGapSchema.parse({
     gap_id: input.gap.gap_id,
-    reviewed_terminal_lifecycle_reference: input.reviewedTerminalLifecycleReference,
+    reviewed_task_observation: input.reviewedTaskObservation,
     criteria: input.gap.criteria.map((criterion) => {
       const common = {
         criterion_id: criterion.criterion_id,
@@ -393,9 +385,6 @@ export function acceptanceGapEvidenceLocators(gap: MissionAcceptanceGap): Artifa
 
 function responsibilityText(responsibility: MissionAcceptanceCriterionResponsibility): string {
   if (responsibility.kind === "task_owner") return "Task accountable owner"
-  if (responsibility.kind === "task_initialization") {
-    return `Task initialization after failed occurrence ${responsibility.failure_reference.terminalEventID}`
-  }
   return responsibility.kind === "workflow_node"
     ? `${responsibility.workflow_id}/${responsibility.workflow_node_id}`
     : `${responsibility.package_revision.namespace}/${responsibility.package_revision.id}@${responsibility.package_revision.version} agent=${responsibility.agent_id} lineage=${responsibility.dispatch_lineage_id}`
@@ -416,7 +405,7 @@ export function renderMissionAcceptanceRepairMessage(rawGap: MissionAcceptanceGa
     "# Mission acceptance repair",
     "",
     `- gap_id: ${gap.gap_id}`,
-    `- reviewed_terminal_lifecycle_reference: ${JSON.stringify(gap.reviewed_terminal_lifecycle_reference)}`,
+    `- reviewed_task_observation: ${JSON.stringify(gap.reviewed_task_observation)}`,
     "",
     ...gap.criteria.flatMap((criterion) => {
       const common = [

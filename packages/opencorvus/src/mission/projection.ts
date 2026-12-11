@@ -1,10 +1,8 @@
 import z from "zod"
-import { deriveTaskStatus } from "@/engine/task-status"
 import { listMissionTasks, listTaskRows, pendingInteractionCounts, type TaskRow } from "@/engine/store"
 import {
   MissionStatusSnapshot,
   TaskActivityState,
-  activityFromTaskExecution,
   missionStatusSnapshot,
   taskStatusDetailFromBoard,
 } from "@/status/task-status-snapshot"
@@ -14,16 +12,12 @@ import { MissionID, MissionPendingPrompt, ProductPillarSchema } from "./schema"
 import { missionPendingPrompt, type MissionSession } from "./session"
 import { MissionBoardLane, missionBoardProjection } from "./board"
 import { MissionOutcomeFact } from "./completion"
-import { pendingTaskCancellationProjection } from "@/engine/cancellation-projection"
-
-const MissionTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
 
 const MissionTaskProjection = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
-  lifecycleStatus: MissionTaskStatus,
-  cancellationStatus: z.enum(["none", "cancelling", "cancelled"]),
+  cancellationStatus: z.enum(["none", "cancelling"]),
   activityStatus: TaskActivityState,
   priority: z.enum(["critical", "high", "normal", "low"]),
   source: z.string(),
@@ -33,7 +27,6 @@ const MissionTaskProjection = z.object({
   updated: z.number(),
   pinned: z.boolean(),
   started: z.number(),
-  completed: z.number().optional(),
 })
 
 const MissionTaskStats = z.object({
@@ -94,19 +87,12 @@ function projectMissionTasks(session: MissionSession): MissionTaskProjectionValu
   return listTaskRows(
     listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
   ).map(({ task, directory }) => {
-    const lifecycleStatus = deriveTaskStatus(task)
     return MissionTaskProjection.parse({
       id: task.id,
       title: task.title,
       description: task.request,
-      lifecycleStatus,
-      cancellationStatus:
-        lifecycleStatus === "cancelled"
-          ? "cancelled"
-          : pendingTaskCancellationProjection(task.id)
-            ? "cancelling"
-            : "none",
-      activityStatus: activityFromTaskExecution(task.id, lifecycleStatus),
+      cancellationStatus: task.stopping ? "cancelling" : "none",
+      activityStatus: task.activity_status,
       priority: task.priority,
       source: task.source,
       productPillar: task.product_pillar,
@@ -115,7 +101,6 @@ function projectMissionTasks(session: MissionSession): MissionTaskProjectionValu
       updated: task.time_updated,
       pinned: task.time_pinned !== null,
       started: task.time_started,
-      completed: task.time_completed ?? undefined,
     })
   })
 }
@@ -129,7 +114,10 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
   const board = missionBoardProjection(session, {
     interruptible,
     pendingInteractions,
-    taskLifecycleStatuses: tasks.map((task) => task.lifecycleStatus),
+    taskActivityStates: tasks.map((task) => ({
+      activityStatus: task.activityStatus,
+      cancellationStatus: task.cancellationStatus,
+    })),
   })
   return MissionRecord.parse({
     missionID: session.missionID,

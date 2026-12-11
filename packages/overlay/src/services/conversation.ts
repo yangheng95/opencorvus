@@ -233,7 +233,7 @@ function parseConversationTurnArtifacts(
     if (!messageID || !userMessageID || !taskID) {
       throw new Error(`turn artifacts[${index}] is missing message or Task identity`)
     }
-    if (status !== "completed" && status !== "failed" && status !== "cancelled") {
+    if (status !== "settled" && status !== "stopped") {
       throw new Error(`turn artifacts[${index}].task.status invalid: ${JSON.stringify(task.status)}`)
     }
     const declaredOutputs = requireArray(summary.declaredOutputs, `turn artifacts[${index}].declaredOutputs`).map(
@@ -395,7 +395,7 @@ function recordHydratedSelectedTaskActivity(input: {
   recordSelectedTaskSseSnapshot({
     task,
     taskID: input.taskID,
-    active: task?.status === "active",
+    active: task?.status === "running",
     activityAt: selectedTaskActivityTimestamp(input),
   })
 }
@@ -406,7 +406,7 @@ function recordReplayedSelectedTaskEventActivity(taskID: string, event: any): vo
     event,
     task,
     taskID,
-    active: task?.status === "active",
+    active: task?.status === "running",
   })
 }
 

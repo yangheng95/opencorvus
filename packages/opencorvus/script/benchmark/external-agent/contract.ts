@@ -799,10 +799,10 @@ export function auditMissionRunBinding(input: {
     bound_profile: item.board?.task?.packageRevisionBinding?.id ?? null,
     board_status: item.board?.task?.status ?? null,
     record_status:
-      input.missionRecord?.tasks?.find((task: any) => String(task.id) === String(item.task_id))?.lifecycleStatus ??
+      input.missionRecord?.tasks?.find((task: any) => String(task.id) === String(item.task_id))?.activityStatus ??
       null,
     status_status:
-      input.missionStatus?.tasks?.find((task: any) => String(task.taskID) === String(item.task_id))?.lifecycleStatus ??
+      input.missionStatus?.tasks?.find((task: any) => String(task.taskID) === String(item.task_id))?.status ??
       null,
   }))
   const exactTaskSet =
@@ -1182,15 +1182,14 @@ export function auditTaskOutcome(lifecycleStatus: unknown, transcript: Transcrip
       }
     }
   }
-  const naturalCompleted = lifecycleStatus === "completed"
-  const naturalFailed = lifecycleStatus === "failed" && explicitFailTask && infrastructureFailures.length === 0
+  const naturalSettled = lifecycleStatus === "inactive" && infrastructureFailures.length === 0
   return {
-    passed: naturalCompleted || naturalFailed,
-    scored_terminal: naturalCompleted || naturalFailed,
+    passed: naturalSettled,
+    scored_terminal: naturalSettled,
     lifecycle_status: lifecycleStatus,
     explicit_fail_task: explicitFailTask,
     infrastructure_failures: infrastructureFailures,
-    outcome: naturalCompleted ? "completed" : naturalFailed ? "natural_failed" : "invalid_terminal",
+    outcome: naturalSettled ? "completed" : "invalid_terminal",
   }
 }
 
@@ -1325,7 +1324,7 @@ export function auditTaskInfrastructureIncidents(input: { snapshot?: unknown; bo
 
 export function auditTerminalQuiescence(board: any) {
   const lifecycleStatus = String(board?.task?.status ?? "")
-  const terminal = ["completed", "failed", "cancelled"].includes(lifecycleStatus)
+  const terminal = lifecycleStatus === "inactive"
   const occurrences = Array.isArray(board?.executionProjection?.occurrences)
     ? board.executionProjection.occurrences
     : []
@@ -1372,9 +1371,7 @@ export function auditMissionOutcome(input: {
   const exactTaskSet =
     JSON.stringify(recordIDs) === JSON.stringify(statusIDs) &&
     JSON.stringify(recordIDs) === JSON.stringify(transcriptIDs)
-  const taskStatusesTerminal = statusTasks.every((task: any) =>
-    ["completed", "failed", "cancelled"].includes(String(task.lifecycleStatus)),
-  )
+  const taskStatusesTerminal = statusTasks.every((task: any) => String(task.status) === "inactive")
   const childrenScorable = childTasks.every((task) => task.scored_terminal)
   const transcriptSessionIDs = [
     ...new Set(input.missionTranscript.map((message) => String(message.info?.sessionID ?? ""))),
@@ -1428,7 +1425,8 @@ export function auditMissionOutcome(input: {
   const acceptedTaskEvidenceValid = Array.isArray(completion?.output?.task_acceptances)
     ? completion.output.task_acceptances.every(
         (item: any) =>
-          typeof item?.terminal_lifecycle_reference?.terminalEventID === "string" &&
+          typeof item?.task_observation?.taskID === "string" &&
+          item?.task_observation?.settled === true &&
           Array.isArray(item?.evidence_locators) &&
           item.evidence_locators.length > 0,
       )
@@ -1498,9 +1496,7 @@ export function auditMissionQuiescence(input: {
     input.missionStatus?.status === "inactive" &&
     input.missionRecord?.interruptible === false &&
     Number(input.missionRecord?.pendingInteractions ?? 0) === 0
-  const taskStatusesTerminal = statusTasks.every((task: any) =>
-    ["completed", "failed", "cancelled"].includes(String(task.lifecycleStatus)),
-  )
+  const taskStatusesTerminal = statusTasks.every((task: any) => String(task.status) === "inactive")
   return {
     passed: missionInactive && exactTaskSet && taskStatusesTerminal && taskAudits.every((task) => task.passed),
     mission_status: input.missionStatus?.status ?? null,
@@ -2610,8 +2606,7 @@ export function benchmarkActivitySignature(input: {
         task: {
           id: input.board.task?.id,
           status: input.board.task?.status,
-          lifecycleStatus: input.board.task?.lifecycleStatus,
-          completedAt: input.board.task?.completedAt ?? input.board.task?.time?.completed,
+          activityStatus: input.board.task?.activityStatus ?? input.board.task?.status,
         },
         progress: (input.board.progress ?? []).map?.((item: any) => [
           item.id,

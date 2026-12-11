@@ -288,7 +288,7 @@ export function MissionRoutes() {
         summary: "Get Mission status",
         description:
           "Collect current Mission and Task activity with each Task's diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. " +
-          'Mission and Task `status` fields are normalized to "running" or "inactive"; each Goal detail independently exposes exact activity associations, review associations, and Completion Decision acceptance. Raw active, completed, failed, and cancelled lifecycle facts remain available only as lifecycleStatus.',
+          'Mission and Task `status` fields are normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.',
         operationId: "mission.status",
         responses: {
           200: {

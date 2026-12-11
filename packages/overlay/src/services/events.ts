@@ -502,7 +502,7 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
   const epoch = boardStore.selectEpoch
   const type = normalizedEventType(event)
   if (
-    (type === "task.completed" || type === "task.failed" || type === "task.cancelled") &&
+    (type === "task.settled" || type === "task.stop.settled") &&
     eventTaskID(event) === activeTaskID()
   ) {
     void refreshConversationTurnArtifacts().catch((error) => {
@@ -598,10 +598,10 @@ export function handleTaskListNotification(
   recovery: SelectedTaskRecoveryScheduler,
 ): void {
   const type = normalizedEventType(event)
-  if (type === "task.completed" || type === "task.failed" || type === "task.cancelled") {
+  if (type === "task.settled" || type === "task.stop.settled") {
     // Task-owned extension writes (including Multica import) do not pass
-    // through Overlay mutation services. The global task-list terminal event
-    // is the authoritative completion edge for invalidating their catalog.
+    // through Overlay mutation services. The global task-list settlement edge
+    // invalidates their catalog.
     markExpertSquadCatalogStale()
   }
   if (type === "task.replay_expired") {

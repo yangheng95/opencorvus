@@ -1,6 +1,5 @@
 import z from "zod"
 import { PermissionRequest } from "@/permission/types"
-import { TaskLifecycleProjectionSchema, TaskTerminalOccurrenceSchema } from "./task-lifecycle-schema"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import {
@@ -24,10 +23,11 @@ import {
 import { BusEvent } from "@/bus/bus-event"
 import { SessionInbox } from "@/session/inbox"
 import {
-  TaskCancelledPayload,
   TaskCancellationProjection,
-  TaskCancellationRequestedPayload,
-  TASK_CANCELLATION_REQUESTED_EVENT_TYPE,
+  TaskStopRequestedBusPayload,
+  TaskStopSettledPayload,
+  TASK_STOP_REQUESTED_EVENT_TYPE,
+  TASK_STOP_SETTLED_EVENT_TYPE,
 } from "@/engine/cancellation-origin"
 import { ENGINE_ARTIFACT_KINDS } from "@/engine/engine.sql"
 import { AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
@@ -208,6 +208,9 @@ export const CreateTaskInput = z
   })
   .strict()
 
+export const TaskActivityStatus = z.enum(["running", "inactive"])
+export type TaskActivityStatus = z.infer<typeof TaskActivityStatus>
+
 export const Task = z.object({
   id: Identifier.schema("task"),
   orderKey: z.string().min(1),
@@ -219,28 +222,11 @@ export const Task = z.object({
   productPillar: ProductPillarSchema,
   title: z.string(),
   request: z.string(),
-  status: z.enum(["active", "completed", "failed", "cancelled"]),
-  executionLifecycle: TaskLifecycleProjectionSchema,
-  terminalReason: z.enum(["completed", "failed", "cancelled", "interrupted"]).optional(),
+  status: TaskActivityStatus,
   cancellation: TaskCancellationProjection.optional(),
   priority: z.enum(["critical", "high", "normal", "low"]),
   packageRevisionBinding: ExpertSquadPackageRevisionBindingSchema,
   blockingReason: z.string().optional(),
-  error: z.string().optional(),
-  completionDecision: z
-    .object({
-      artifactLocator: EngineArtifactLocatorSchema,
-      orchestratorSessionID: Identifier.schema("session"),
-      orchestratorMessageID: Identifier.schema("message"),
-      toolCallID: z.string().min(1),
-      toolPartID: Identifier.schema("part"),
-      evidenceLocators: EvidenceLocatorListSchema,
-      deliverableArtifactLocators: ArtifactReadLocatorListSchema,
-      acceptedDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
-      workflowBinding: SelectedWorkflowBindingSchema,
-      timeRecorded: z.number(),
-    })
-    .optional(),
   budget: Budget.optional(),
   metadata: z.record(z.string(), z.any()).optional(),
   /** Persisted attachment references carried from task creation. */
@@ -249,7 +235,6 @@ export const Task = z.object({
     created: z.number(),
     updated: z.number(),
     started: z.number(),
-    completed: z.number().optional(),
     archived: z.number().optional(),
   }),
 })
@@ -265,8 +250,6 @@ const TaskListTask = Task.pick({
   productPillar: true,
   title: true,
   status: true,
-  executionLifecycle: true,
-  terminalReason: true,
   priority: true,
   packageRevisionBinding: true,
   time: true,
@@ -328,7 +311,6 @@ export const Artifact = z.object({
 const ProgressSnapshot = z.object({
   id: Identifier.schema("progress"),
   taskID: Identifier.schema("task"),
-  status: z.enum(["created", "active", "completed", "failed", "cancelled"]),
   summary: z.string(),
   payload: z.record(z.string(), z.any()).optional(),
   time: z.object({
@@ -529,7 +511,6 @@ const TaskBoardRequirement = z.object({
     accepted: z.boolean(),
     claimingDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
     acceptedDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
-    completionDecisionArtifactID: Identifier.schema("artifact").optional(),
   }),
 })
 
@@ -563,7 +544,6 @@ const TaskBoardDeliverySliceReviewAssociation = z.object({
 
 const TaskBoardDeliverySliceAcceptance = z.object({
   accepted: z.boolean(),
-  completionDecisionArtifactID: Identifier.schema("artifact").optional(),
 })
 
 const TaskBoardGoal = z.object({
@@ -681,10 +661,15 @@ export const AgentExecutionOccurrence = z.object({
   latest: AgentExecutionLifecycleEvent.optional(),
 })
 
+export const TaskStopBoundary = z.object({
+  eventID: Identifier.schema("protocol_event"),
+  settledAt: z.number().int().positive(),
+})
+
 export const TaskExecutionProjection = z.object({
   taskID: Identifier.schema("task"),
   occurrences: AgentExecutionOccurrence.array(),
-  terminalOccurrences: TaskTerminalOccurrenceSchema.array(),
+  stopBoundaries: TaskStopBoundary.array(),
 })
 
 const TaskRootIngressReducerProjection = z.union([
@@ -705,7 +690,7 @@ const TaskRootIngressReducerProjection = z.union([
   }),
   z.object({
     state: z.literal("terminal_inapplicable"),
-    boundary: z.enum(["cancelled", "closed", "reopened", "deleted"]),
+    boundary: z.enum(["stopped", "deleted"]),
   }),
   z.object({ state: z.literal("resolved"), decisionIDs: z.array(z.string()) }),
   z.object({
@@ -737,7 +722,6 @@ const TaskRootIngressDebugEntry = z.object({
     }),
   ),
   semanticTurnIDs: z.array(z.string()),
-  decisionGapStepIDs: z.array(z.string()),
   semanticAttemptIDs: z.array(z.string()),
   decisions: z.array(
     z.object({
@@ -809,13 +793,8 @@ const ProjectTaskSummary = z.object({
 
 const TaskListSummary = z.object({
   total_tasks: z.number().int(),
-  open_tasks: z.number().int(),
   running_tasks: z.number().int(),
-  blocked_tasks: z.number().int(),
-  completed_tasks: z.number().int(),
-  failed_tasks: z.number().int(),
-  cancelled_tasks: z.number().int(),
-  median_completion_ms: z.number().int().optional(),
+  inactive_tasks: z.number().int(),
 })
 
 export const ProjectBoard = z.object({
@@ -982,7 +961,7 @@ export const ConversationTurnArtifactSummary = z
       .object({
         id: Identifier.schema("task"),
         title: z.string(),
-        status: z.enum(["completed", "failed", "cancelled"]),
+        status: z.enum(["settled", "stopped"]),
         reason: z.string().optional(),
       })
       .strict(),
@@ -1261,7 +1240,7 @@ export const Event = {
   TaskDeleted: BusEvent.define(
     "task.deleted",
     z
-      .object({ taskID: Identifier.schema("task"), executionEpoch: z.number().int().positive(), summary: z.string() })
+      .object({ taskID: Identifier.schema("task"), summary: z.string() })
       .strict(),
     { tier: 2 },
   ),
@@ -1275,42 +1254,27 @@ export const Event = {
     }),
     { tier: 3 },
   ),
-  TaskCancellationRequested: BusEvent.define(TASK_CANCELLATION_REQUESTED_EVENT_TYPE, TaskCancellationRequestedPayload, {
+  TaskStopRequested: BusEvent.define(TASK_STOP_REQUESTED_EVENT_TYPE, TaskStopRequestedBusPayload, {
     tier: 3,
   }),
-  /** Terminal task transition events. Emitted alongside TaskUpdated when the
-   *  derived status (`deriveTaskStatus`) crosses from non-terminal to one of
-   *  the three terminal verbs. Consumers that surface OS-level "task
-   *  succeeded / failed / cancelled" toasts (overlay, channel-runtime) read
-   *  these instead of re-deriving from `task.updated.status` to avoid every
-   *  consumer reimplementing the transition predicate (rule 8: single source). */
-  TaskCompleted: BusEvent.define(
-    "task.completed",
+  TaskStopSettled: BusEvent.define(
+    TASK_STOP_SETTLED_EVENT_TYPE,
+    TaskStopSettledPayload.extend({ taskID: Identifier.schema("task") }),
+    { tier: 2 },
+  ),
+  TaskSettled: BusEvent.define(
+    "task.settled",
     z
       .object({
         taskID: Identifier.schema("task"),
-        execution_epoch: z.number().int().positive(),
+        ingressID: Identifier.schema("artifact"),
+        dispositionID: Identifier.schema("artifact"),
+        assistantMessageID: Identifier.schema("message").optional(),
         summary: z.string(),
       })
       .strict(),
     { tier: 2 },
   ),
-  TaskFailed: BusEvent.define(
-    "task.failed",
-    z
-      .object({
-        taskID: Identifier.schema("task"),
-        execution_epoch: z.number().int().positive(),
-        summary: z.string(),
-        error: z.string().min(1),
-        terminalReason: z.literal("interrupted").optional(),
-      })
-      .strict(),
-    { tier: 1, badge: true },
-  ),
-  TaskCancelled: BusEvent.define("task.cancelled", TaskCancelledPayload.extend({ taskID: Identifier.schema("task") }), {
-    tier: 2,
-  }),
   TaskInfrastructureFailed: BusEvent.define(
     "task.infrastructure.failed",
     z.object({
@@ -1412,7 +1376,7 @@ export const Event = {
       responseID: Identifier.schema("artifact"),
       actionID: Identifier.schema("artifact"),
       sessionID: Identifier.schema("session"),
-      action: z.enum(["cancel_worker", "redispatch_worker", "fail_task", "ask_user", "acknowledge_terminal"]),
+      action: z.enum(["cancel_worker", "redispatch_worker", "ask_user"]),
       status: z.enum(["pending", "completed", "failed", "superseded"]),
       summary: z.string(),
     }),

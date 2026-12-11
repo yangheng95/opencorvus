@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../src/bus/bus.sql"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "../src/engine/engine.sql"
 import { rewindTask, taskRewindCursor } from "../src/engine/rewind"
-import { taskLifecycleProjection } from "../src/engine/task-lifecycle"
+import { requireTask } from "../src/engine/store"
 import { taskRootIngressDispositionInTransaction } from "../src/engine/task-root-ingress-disposition"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -72,18 +72,14 @@ describe("Task operator message acceptance is one transaction", () => {
 
         const rewindAt = Date.now() + 10
         await rewindTask({ taskID, anchor: { kind: "cursorTime", cursorTime: rewindAt } })
-        Database.transaction(() => {
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: taskID,
-            task_id: null,
-            session_id: task.sessionID!,
-            source: "test.task-message-atomic-acceptance",
-            emitted_at: Date.now(),
-            payload: { execution_epoch: 1 },
-          })
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "test-task-message-atomic-acceptance-settle",
+            reason: "Settle initial ingress before atomic operator message acceptance",
+          },
         })
         await Database.awaitEffectIdle(5_000)
         const initialIngresses = Database.use((db) =>
@@ -125,7 +121,7 @@ describe("Task operator message acceptance is one transaction", () => {
                 .where(and(eq(ProtocolEventTable.aggregate_type, "task"), eq(ProtocolEventTable.aggregate_id, taskID)))
                 .all(),
             ),
-            lifecycle: taskLifecycleProjection(taskID),
+            activityStatus: requireTask(taskID).activity_status,
             rewindCursor: taskRewindCursor(taskID),
             outbox: Database.use((db) => db.select().from(BusPublicationOutboxTable).all()),
           }
@@ -195,7 +191,7 @@ describe("Task operator message acceptance is one transaction", () => {
             intent: committed.attachments[0].intent,
             source: committed.attachments[0].source,
           },
-          lifecycle: { epoch: committed.lifecycle.epoch, status: committed.lifecycle.status },
+          activityStatus: committed.activityStatus,
           rewindCursor: committed.rewindCursor,
           ingressEpoch: committedIngress?.execution_epoch,
         }).toEqual({
@@ -205,9 +201,9 @@ describe("Task operator message acceptance is one transaction", () => {
           messageRole: "user",
           messageModel: { providerID: "overlay-test-provider", modelID: "overlay-test-model" },
           attachment: { filename: "atomic.txt", intent: "task_input", source: "user-upload" },
-          lifecycle: { epoch: 2, status: "active" },
+          activityStatus: "running",
           rewindCursor: null,
-          ingressEpoch: 2,
+          ingressEpoch: 1,
         })
       },
     })

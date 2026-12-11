@@ -21,7 +21,7 @@ function revisionDigest(value: unknown) {
 }
 
 function taskExecutionActivityTime(task: TaskRow) {
-  return Math.max(task.time_created, task.time_started, task.time_completed ?? 0)
+  return Math.max(task.time_created, task.time_started, task.time_updated)
 }
 
 function latestActivity(rows: readonly ActivityRow[]): DurableActivityCursor {
@@ -152,9 +152,9 @@ export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow)
       revision: revisionDigest({
         time_created: task.time_created,
         time_started: task.time_started,
-        time_completed: task.time_completed,
-        error: task.error,
-        lifecycle_status: task.lifecycle_status,
+        time_updated: task.time_updated,
+        activity_status: task.activity_status,
+        stopping: task.stopping,
       }),
     },
     ...sessionTree.sessions.map((session) => ({

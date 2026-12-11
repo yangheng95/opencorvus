@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import { ProtocolStore } from "@/protocol/store"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
+import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { requireTask } from "@/engine/store"
-import { appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
-import { Database } from "@/storage/db"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -15,28 +16,53 @@ afterEach(async () => { await Instance.disposeAll(); await resetMemoryDatabase()
 // of a task streaming anything the floor is non-zero permanently.
 const RETENTION_WINDOW_MS = 30_000
 
-for (const terminalType of ["task.completed", "task.failed", "task.cancelled"]) {
-  test(`${terminalType} retires payloads while preserving the live cursor through reopen`, async () => {
+for (const settledType of ["task.settled", "task.stop.settled"]) {
+  test(`${settledType} retires payloads while preserving the live cursor through follow-up turns`, async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
-      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: terminalType })
+      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: settledType })
       const otherID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Independent live Task" })
       const sessionID = requireTask(taskID).session_id!
       for (let index = 1; index <= 3; index++) dispatchDelta(taskID, index)
       dispatchDelta(otherID, 1)
       const cursor = ProtocolStore.currentTaskLiveSequence(taskID)
       const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
-      await ProtocolStore.appendEvent({ kind: "event", type: terminalType, aggregate: "task",
-        aggregate_id: taskID, session_id: sessionID, source: "test.terminal-live-replay",
-        payload: { execution_epoch: 1 } })
+      if (settledType === "task.stop.settled") {
+        const req = await EngineProtocol.emit(
+          Event.TaskStopRequested,
+          {
+            taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 0,
+            actor: "user",
+            surface: "api",
+            reason: "settled",
+            summary: "Stop requested: settled",
+          },
+          { source: "task.cancel", taskID, sessionID, correlationID: `live-replay:${taskID}` },
+        )
+        await EngineProtocol.emit(
+          Event.TaskStopSettled,
+          { taskID, stopped_through_epoch: 1, stopped_through_sequence: 0, reason: "settled", summary: "Task stopped" },
+          { source: "task.cancel", taskID, sessionID, causationID: req.id, correlationID: `live-replay:${taskID}` },
+        )
+      } else {
+        await EngineProtocol.emit(
+          Event.TaskSettled,
+          {
+            taskID,
+            ingressID: Identifier.ascending("artifact"),
+            dispositionID: Identifier.ascending("artifact"),
+            summary: "Task settled",
+          },
+          { source: "test.settled-live-replay", taskID, sessionID },
+        )
+      }
       expect(ProtocolStore.currentTaskLiveSequence(taskID)).toBe(cursor)
       expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor - 1, { liveEpoch })).toMatchObject({ expired: true })
       expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0, { liveEpoch })).toMatchObject({
         expired: true, event: { type: "task.live_replay_expired", payload: { taskID, liveEpoch } },
       })
-      Database.immediateTransaction((db) => appendTaskReopenedInTransaction({
-        db, taskID, sessionID, now: Date.now(), source: "test.reopened-live-replay",
-      }))
       dispatchDelta(taskID, 4)
       const replay = ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch })
       expect(replay).toMatchObject({ expired: false, events: [{

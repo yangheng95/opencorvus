@@ -5,7 +5,6 @@ import { EvidenceLocatorInputListSchema, EvidenceLocatorListSchema } from "@open
 import { AgentCoordinationRedispatchBindingSchema } from "./agent-coordination-redispatch"
 import { AGENT_COORDINATION_DECISIONS } from "./agent-coordination-decision"
 import { ProjectedAgentWorkScopeSchema } from "@/agent/projected-agent-work-scope"
-import { TerminalLifecycleReferenceSchema } from "./terminal-lifecycle-reference-schema"
 
 const NonEmptyString = z.string().min(1)
 const PositiveSafeInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -160,7 +159,7 @@ export const AgentCoordinationActionFactSchema = z
     orchestrator_message_id: Identifier.schema("message"),
     orchestrator_tool_call_id: NonEmptyString,
     orchestrator_tool_part_id: Identifier.schema("part"),
-    action: z.enum(["cancel_worker", "redispatch_worker", "fail_task", "ask_user", "acknowledge_terminal"]),
+    action: z.enum(["cancel_worker", "redispatch_worker", "ask_user"]),
     decision: z.enum(AGENT_COORDINATION_DECISIONS),
     target_session_id: Identifier.schema("session"),
     target_agent: NonEmptyString,
@@ -201,19 +200,6 @@ const CompletedOutcomeReceiptSchemas = {
       interaction_status: z.enum(["answered", "rejected", "expired"]),
     })
     .strict(),
-  fail_task: z
-    .object({
-      task_id: Identifier.schema("task"),
-      task_status: z.literal("failed"),
-      terminal_event_id: NonEmptyString,
-    })
-    .strict(),
-  acknowledge_terminal: z
-    .object({
-      terminal_lifecycle_reference: TerminalLifecycleReferenceSchema,
-      terminal_ingress_id: NonEmptyString,
-    })
-    .strict(),
   cancel_worker: z
     .object({
       session_id: Identifier.schema("session"),
@@ -237,7 +223,7 @@ export const AgentCoordinationActionOutcomeFactSchema = z
     action_id: Identifier.schema("artifact"),
     task_id: Identifier.schema("task"),
     execution_epoch: PositiveSafeInteger,
-    action: z.enum(["cancel_worker", "redispatch_worker", "fail_task", "ask_user", "acknowledge_terminal"]),
+    action: z.enum(["cancel_worker", "redispatch_worker", "ask_user"]),
     status: z.enum(["completed", "failed"]),
     result: MetadataRecord.optional(),
     error: NonEmptyString.optional(),
