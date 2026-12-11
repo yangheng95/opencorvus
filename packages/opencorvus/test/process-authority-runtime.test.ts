@@ -164,7 +164,7 @@ describe("explicit conversation and Task execution authority", () => {
             recoverySurface,
           ),
         ])
-        if (!taskTruncation.truncated || !conversationTruncation.truncated) {
+        if (!taskTruncation.truncated || !taskTruncation.outputPath || !conversationTruncation.truncated || !conversationTruncation.outputPath) {
           throw new Error("Authority output fixture did not exercise persisted truncation")
         }
         expect({

@@ -4843,7 +4843,7 @@ export namespace SessionLoop {
               const metadata = {
                 ...materialized.metadata,
                 truncated: truncated.truncated,
-                ...(truncated.truncated && { outputPath: truncated.outputPath }),
+                ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
               }
 
               return {
