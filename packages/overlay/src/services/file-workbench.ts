@@ -155,6 +155,18 @@ const [fileWorkbenchOpen, setFileWorkbenchOpen] = createSignal(false)
 const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
 const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
 const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
+const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
+  target: FileEditorTarget
+  authority: ApiAuthority
+  revealRevision: number
+}>()
+
+export function fileEditorNavigationBlocked(): boolean {
+  const blocked = blockedFileNavigation()
+  return !!blocked && blocked.target === selectedFileTarget() &&
+    blocked.revealRevision === fileEditorRevealRevision() && isApiAuthorityCurrent(blocked.authority)
+}
+
 export interface FileEditorNavigationOwner {
   confirmLeave: () => Promise<number | null>
   getRevision: () => number
@@ -343,6 +355,7 @@ function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTa
 }
 
 function commitFileEditorTarget(target: FileEditorTarget | null): void {
+  setBlockedFileNavigation(undefined)
   setSelectedFileTarget(target)
   setFileWorkbenchOpen(!!target)
 }
@@ -421,13 +434,21 @@ async function requestFileEditorTarget(
   authority: ApiAuthority,
   boundary?: FileEditorCommitBoundary,
 ): Promise<boolean> {
+  const current = selectedFileTarget()
+  const revealRevision = fileEditorRevealRevision()
   const result = await prepareFileEditorTarget(
     () => target,
     !sameFileEditorResource(selectedFileTarget(), target),
     authority,
     boundary,
   )
-  if (result.status !== "ready") return false
+  if (result.status !== "ready") {
+    if (result.status === "busy" && current && selectedFileTarget() === current &&
+      fileEditorRevealRevision() === revealRevision && isApiAuthorityCurrent(authority)) {
+      setBlockedFileNavigation({ target: current, authority, revealRevision })
+    }
+    return false
+  }
   try {
     assertApiAuthorityCurrent(authority)
     if (!result.handle.isCurrent()) return false

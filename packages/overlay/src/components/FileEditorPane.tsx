@@ -10,6 +10,7 @@ import {
   fileEditorDiskChangeRevision,
   fileEditorRevealRevision,
   fileEditorAdmissionPhase,
+  fileEditorNavigationBlocked,
   fileEditorReserved,
   observeFileEditorDiskChange,
   registerFileEditorBeforeNavigate,
@@ -1257,6 +1258,11 @@ export function FileEditorPane(props: {
             </div>
           </Show>
         </header>
+        <Show when={fileEditorNavigationBlocked()}>
+          <Feedback tone="info">
+            {isBusy() || fileEditorReserved() ? t("file_editor.navigation_busy") : t("file_editor.navigation_ready_retry")}
+          </Feedback>
+        </Show>
         <Show when={pathClipboard.failure()}>
           {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
         </Show>

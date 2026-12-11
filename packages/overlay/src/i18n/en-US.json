@@ -2888,6 +2888,8 @@
   "file_editor.save_reload": "Save and reload",
   "file_editor.unsaved_message": "Save changes before leaving?",
   "file_editor.reload": "Reload from disk",
+  "file_editor.navigation_busy": "A file operation is in progress. Wait for it to finish, then try again.",
+  "file_editor.navigation_ready_retry": "The file is ready. Try your action again.",
   "file_editor.disk_update": "The disk version may have changed.",
   "file_editor.disk_update_dirty": "The disk version may have changed. Your edits are kept here. Compare versions or save a draft copy in the project to keep both versions.",
   "file_editor.reload_missing": "This file is missing at its original path. Your current contents are kept here.",

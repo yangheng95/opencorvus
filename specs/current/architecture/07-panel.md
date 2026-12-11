@@ -2296,6 +2296,13 @@ The Save button keeps its label and busy semantics. Successful leave retains
 the destination's focus lifecycle. No delayed focus repair or parallel focus
 store supplies this behavior.
 
+A file navigation rejected by the current editor's busy admission displays inline
+feedback in that file's panel. The notice belongs to the exact selected target,
+API authority and reveal revision; its wording follows the editor's real busy
+state and invites an explicit retry once ready. A successful target commit clears
+the notice. Revealing the existing panel does not replay navigation, change the
+reveal revision, move link focus or bypass the current read/save reservation.
+
 The file header lays out the current name with its document return action in
 one group. The file controls share the available row when their intrinsic
 widths fit and move together to the next row when space is limited. The

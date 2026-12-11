@@ -2887,6 +2887,8 @@
   "file_editor.save_reload": "保存并重新加载",
   "file_editor.unsaved_message": "离开前保存更改吗？",
   "file_editor.reload": "从磁盘重新加载",
+  "file_editor.navigation_busy": "文件操作仍在进行，请等待完成后重试。",
+  "file_editor.navigation_ready_retry": "文件已就绪，请重试刚才的操作。",
   "file_editor.disk_update": "磁盘版本可能已变更。",
   "file_editor.disk_update_dirty": "磁盘版本可能已变更。你的编辑仍保留在此处。可以比较版本，或将草稿另存为项目内副本，保留两个版本。",
   "file_editor.reload_missing": "原路径下已找不到此文件。当前内容仍保留在这里。",

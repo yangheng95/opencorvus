@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [文件读取期间的导航反馈：真实页面与业务交付复核](2026-12-12-file-navigation-feedback-review.zip)
+
 - [环境修改来源、特殊文件名与真实相对链接复核](2026-12-11-project-change-context-review.zip)
 
 - [文件修改汇总、精确比较与真实金额修订复核](2026-12-11-change-evidence-review.zip)

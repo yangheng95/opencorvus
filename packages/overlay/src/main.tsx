@@ -82,6 +82,7 @@ import {
   closeFileEditor,
   hasUnsavedFileChanges,
   fileEditorRevealRevision,
+  fileEditorNavigationBlocked,
   fileExplorerFolderRequest,
   completeFileExplorerFolderRequest,
   fileWorkbenchOpen,
@@ -2916,6 +2917,10 @@ function OverlayRoot() {
       }
     }),
   )
+
+  createEffect(on(fileEditorNavigationBlocked, (blocked) => {
+    if (blocked) openRightDockPanel("file")
+  }))
 
   createEffect(on(fileExplorerFolderRequest, (request) => {
     if (!request) return
