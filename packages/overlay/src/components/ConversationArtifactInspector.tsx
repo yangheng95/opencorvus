@@ -33,6 +33,7 @@ import { ArtifactFrame } from "./interactive-artifact/ArtifactFrame"
 import type { ArtifactCodeLanguage } from "./interactive-artifact/CodeArtifact"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { SearchField } from "./ui/SearchField"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { Disclosure } from "./ui/Disclosure"
@@ -656,7 +657,7 @@ function SnapshotArtifactView(props: {
                   })
                 }}
               >
-                <Icon name="file-document" size="compact" />
+                <Icon name={fileIconName(resource.file.path, resource.file.media_type)} size="compact" />
                 <span class="conversation-artifact-inspector__resource-copy">
                   <strong>{resource.file.path}</strong>
                   <span>

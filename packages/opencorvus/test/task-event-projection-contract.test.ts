@@ -4,7 +4,11 @@ import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { requireTask } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import type { SelectedWorkflowBinding } from "@/engine/workflow-binding"
-import { taskExecutionProjectionForTask } from "@/orchestrator/task-event"
+import {
+  listTaskConversationAgentSessions,
+  sessionInvocationTopologyForTask,
+  taskExecutionProjectionForTask,
+} from "@/orchestrator/task-event"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
@@ -349,6 +353,120 @@ test("projects each reused Session lifecycle event from its exact occurrence des
           status: { type: "terminal", reason: "completed" },
         },
       }))).toThrow(`Worker session ${worker.id} (delegated-worker) is missing projected agent evidence`)
+    },
+  })
+})
+
+test("resolves latest session lifecycle across session and task aggregates and preserves cached execution identity", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const now = Date.now()
+      const taskID = Identifier.ascending("task")
+      const root = await Session.create({ kind: "root", title: "Indexed lookup root" })
+      const child = await Session.create({
+        kind: "orchestrator",
+        parentID: root.id,
+        title: "Indexed lookup child",
+      })
+      Database.transaction((db) =>
+        db
+          .insert(EngineTaskTable)
+          .values({
+            id: taskID,
+            project_id: Instance.project.id,
+            session_id: root.id,
+            source: "test",
+            product_pillar: "code",
+            title: "Indexed lifecycle lookup",
+            request: "Verify indexed latest session lifecycle reads",
+            metadata: { actor: "user" },
+            time_created: now,
+          })
+          .run(),
+      )
+      const message = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: child.id,
+        role: "user",
+        author: "orchestrator",
+        time: { created: now + 1 },
+        agent: "orchestrator",
+        model: { providerID: "test", modelID: "projection" },
+      })
+
+      const sessionEvent = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "agent.execution.lifecycle",
+          aggregate: "session",
+          aggregate_id: child.id,
+          task_id: null,
+          session_id: null,
+          source: "test.indexed-lookup",
+          emitted_at: now + 10,
+          order_key: timelineOrderKey({ domain: "session", time: message.time.created, id: message.id }),
+          payload: { inputMessageID: message.id, status: { type: "streaming" } },
+        }),
+      )
+      const taskBusyEvent = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "agent.execution.lifecycle",
+          aggregate: "task",
+          aggregate_id: taskID,
+          task_id: null,
+          session_id: child.id,
+          source: "test.indexed-lookup",
+          emitted_at: now + 20,
+          order_key: timelineOrderKey({ domain: "session", time: message.time.created, id: message.id }),
+          payload: { inputMessageID: message.id, status: { type: "busy" } },
+        }),
+      )
+      const taskTerminalEvent = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "agent.execution.lifecycle",
+          aggregate: "task",
+          aggregate_id: taskID,
+          task_id: null,
+          session_id: child.id,
+          source: "test.indexed-lookup",
+          emitted_at: now + 30,
+          order_key: timelineOrderKey({ domain: "session", time: message.time.created, id: message.id }),
+          payload: { inputMessageID: message.id, status: { type: "terminal", reason: "completed" } },
+        }),
+      )
+
+      const latest = ProtocolStore.latestSessionEvent(child.id, "agent.execution.lifecycle")
+      const latestOccurrence = ProtocolStore.latestSessionOccurrenceEvent(
+        child.id,
+        "agent.execution.lifecycle",
+        message.id,
+      )
+      expect(latest?.id).toBe(taskTerminalEvent.id)
+      expect(latestOccurrence?.id).toBe(taskTerminalEvent.id)
+      expect(sessionEvent.id).not.toBe(taskTerminalEvent.id)
+
+      const sessions = listTaskConversationAgentSessions(taskID)
+      const childLedger = sessions.find((entry) => entry.sessionID === child.id)
+      expect(childLedger?.latestStatus).toEqual({ type: "terminal", reason: "completed" })
+      expect(childLedger?.latestStatusEmittedAt).toBe(now + 30)
+      expect(childLedger?.latestInputMessageID).toBe(message.id)
+
+      const projectionDefault = taskExecutionProjectionForTask(taskID)
+      const projectionReused = taskExecutionProjectionForTask(taskID, { sessions })
+      expect(projectionReused).toEqual(projectionDefault)
+      expect(projectionReused.occurrences).toHaveLength(1)
+      expect(projectionReused.occurrences[0]?.events.map((event) => event.eventID)).toEqual([
+        taskBusyEvent.id,
+        taskTerminalEvent.id,
+      ])
+
+      const topologyDefault = sessionInvocationTopologyForTask(taskID)
+      const topologyReused = sessionInvocationTopologyForTask(taskID, { sessions })
+      expect(topologyReused).toEqual(topologyDefault)
     },
   })
 })

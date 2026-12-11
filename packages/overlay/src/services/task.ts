@@ -59,6 +59,7 @@ import {
 } from "./conversation"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import { formatErrorDetails } from "./diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { cardTreeStore } from "../store/card-tree"
 import { AppLog } from "../utils/log"
 import { requestTaskCancellation, type TaskCancellationSurface } from "./task-cancellation"
@@ -68,7 +69,7 @@ import {
   restoreDraftComposerModel,
 } from "./composer-model"
 import { wakeMission } from "./mission"
-import { verifyWorkLedgerArchiveState, workLedgerSessionExecution } from "./work-ledger"
+import { verifyWorkLedgerArchiveState, workLedgerSessionExecution, workLedgerTaskExecution } from "./work-ledger"
 import { randomUUID } from "../utils/random-id"
 import { replaceWorkspaceLocation } from "./workspace-location"
 
@@ -264,7 +265,10 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   ) && taskOwningDirectory(nextTaskID) !== explicitDirectory) {
     throw new Error(`task ${nextTaskID} has inconsistent project directories`)
   }
-  const taskTitle = String(taskItem?.task?.title || taskItem?.overview?.headline || nextTaskID).trim()
+  const ledgerTask = nextTaskID ? workLedgerTaskExecution(nextTaskID) : null
+  const taskTitle = String(
+    taskItem?.task?.title || taskItem?.overview?.headline || ledgerTask?.title || nextTaskID,
+  ).trim()
   const epoch = options.selectionEpoch
 
   // ── Synchronous phase ────────────────────────────────────────────────
@@ -358,6 +362,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
             taskID: nextTaskID,
             directory: taskDirectory,
             title: taskTitle,
+            summary: formatErrorSummary(error),
             details: formatErrorDetails(error),
           })
         })

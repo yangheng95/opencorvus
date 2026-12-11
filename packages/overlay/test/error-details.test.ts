@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { formatErrorDetails } from "../src/utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../src/utils/error-details"
 
 function error(message: string, cause?: unknown): Error {
   const value = new Error(message, cause === undefined ? undefined : { cause })
@@ -58,4 +58,26 @@ test("uses the canonical committed-config diagnostic projection inside the cause
     "ProjectConfigCommittedReconcileError: Saved; runtime reconciliation failed", "response body:\n" + JSON.stringify(expected, null, 2),
   ].join("\n\n"))
   expect(receipt.body).toEqual(body)
+})
+
+test("formatErrorSummary extracts concise readable messages without minified stack frames", () => {
+  const timeoutCause = error("The operation timed out.")
+  const switchError = error("Failed to set directory", timeoutCause)
+  switchError.stack = "Error: Failed to set directory\n    at qf (http://127.0.0.1:14989/ui/assets/main-CAUR0n2b.js:150:16540)\n    at async Pc (http://127.0.0.1:14989/ui/assets/main-CAUR0n2b.js:146:33678)"
+  expect(formatErrorSummary(switchError)).toBe("Failed to set directory: The operation timed out.")
+
+  expect(
+    formatErrorSummary(
+      "Error: Failed to set directory at qf (http://127.0.0.1:14989/ui/assets/main-CAUR0n2b.js:150:16540) at async Pc (http://127.0.0.1:14989/ui/assets/main-CAUR0n2b.js:146:33678)",
+    ),
+  ).toBe("Failed to set directory")
+
+  const apiLike = Object.assign(error("API 503 task/tsk_1/conversation: Service overloaded"), {
+    summary: "API 503: Service overloaded",
+  })
+  expect(formatErrorSummary(apiLike)).toBe("API 503: Service overloaded")
+
+  const cyclic = error("cycle")
+  cyclic.cause = cyclic
+  expect(formatErrorSummary(cyclic)).toBe("cycle")
 })

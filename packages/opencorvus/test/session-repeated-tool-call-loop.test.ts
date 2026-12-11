@@ -10,20 +10,40 @@
  * minutes until the operator aborted. Every call succeeded, so no error
  * surfaced and nothing bounded it.
  */
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { tool, stepCountIs } from "ai"
+import z from "zod"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
+import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
+import { Session } from "@/session"
+import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const {
   observeRepeatedToolCall,
   observeRepeatedToolCallDetail,
+  evaluateRepeatedToolCall,
   repeatedCallThreshold,
   forgetRepeatedToolCalls,
+  DOOM_LOOP_THRESHOLD,
+  REPEATED_CALL_SOFT_THRESHOLD,
   REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+  REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD,
   REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
   REPEATED_CALL_MAX_CYCLE_LENGTH,
   REPEATED_CALL_RUN_IDLE_MS,
 } = SessionProcessor.RepeatedCallTestHooks
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
 
 describe("repeated Tool call runs across assistant turns", () => {
   test("counts byte-identical calls that span separate assistant messages", () => {
@@ -184,4 +204,360 @@ describe("repeated Tool call runs across assistant turns", () => {
       forgetRepeatedToolCalls(sessionID)
     }
   })
+
+  test("evaluateRepeatedToolCall transitions cleanly from allow -> soft_warn -> hard_break across turns and live process polls", async () => {
+    const sessionID = `ses_two_tier_${Date.now()}`
+    const input = { filePath: "report.md" }
+    try {
+      const actions: string[] = []
+      for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; i++) {
+        const decision = evaluateRepeatedToolCall(sessionID, "read", input, Date.now(), `step:${i}`)
+        actions.push(decision.action)
+        if (i > REPEATED_CALL_SOFT_THRESHOLD) {
+          expect(decision.message).toContain("read")
+        }
+      }
+      expect(actions).toEqual(["allow", "allow", "allow", "soft_warn", "soft_warn", "soft_warn", "hard_break"])
+
+      // Same-step parallel burst triggers soft_warn on the 3rd duplicate before hitting hard_break.
+      forgetRepeatedToolCalls(sessionID)
+      const burstActions = [1, 2, 3].map(
+        () => evaluateRepeatedToolCall(sessionID, "write", { filePath: "out.txt" }, Date.now(), "same-step:0").action,
+      )
+      expect(burstActions).toEqual(["allow", "allow", "soft_warn"])
+      expect(DOOM_LOOP_THRESHOLD).toBe(3)
+
+      // Live background process polls allow up to REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD, then soft-warn with wait_ms, then hard-break.
+      forgetRepeatedToolCalls(sessionID)
+      const processID = `bg_two_tier_${Date.now()}`
+      const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
+      BackgroundProcessRegistry.register({
+        id: processID,
+        sessionID,
+        pid: 42425,
+        command: "python train.py",
+        description: "Train model",
+        cwd: process.cwd(),
+        stop: async () => 0,
+      })
+      const pollDecisions = Array.from({ length: REPEATED_LIVE_PROCESS_POLL_THRESHOLD + 1 }, (_, idx) =>
+        evaluateRepeatedToolCall(sessionID, "process", pollInput, Date.now(), `poll:${idx}`),
+      )
+      expect(pollDecisions.slice(0, REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD).every((d) => d.action === "allow")).toBe(
+        true,
+      )
+      expect(
+        pollDecisions
+          .slice(REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD, REPEATED_LIVE_PROCESS_POLL_THRESHOLD)
+          .every((d) => d.action === "soft_warn" && d.message?.includes("wait_ms")),
+      ).toBe(true)
+      expect(pollDecisions.at(-1)?.action).toBe("hard_break")
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(sessionID)
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+})
+
+describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
+  const target = { providerID: "doom-loop-local", modelID: "breaker" }
+
+  function sseChunk(id: string, delta: unknown, finish: string | null) {
+    return `data: ${JSON.stringify({
+      id,
+      object: "chat.completion.chunk",
+      created: 1,
+      model: target.modelID,
+      choices: [{ index: 0, delta, finish_reason: finish }],
+      ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}),
+    })}\n\n`
+  }
+
+  async function runProcessorTurn(input: {
+    scriptedStep: (step: number, body: any) => string
+    onExecute: (args: { id: string }) => { title: string; output: string; metadata: Record<string, unknown> }
+  }) {
+    const requests: any[] = []
+    let step = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as any
+        requests.push(body)
+        step += 1
+        return new Response(input.scriptedStep(step, body) + "data: [DONE]\n\n", {
+          headers: { "content-type": "text/event-stream" },
+        })
+      },
+    })
+    try {
+      await using project = await memoryProject("doom-loop-live")
+      return await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            model: `${target.providerID}/${target.modelID}`,
+            enabled_providers: [target.providerID],
+            provider: {
+              [target.providerID]: {
+                name: "Local doom-loop transport",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                models: {
+                  [target.modelID]: {
+                    name: "Breaker",
+                    tool_call: true,
+                    modalities: { input: ["text"], output: ["text"] },
+                    limit: { context: 128_000, output: 8_192 },
+                  },
+                },
+              },
+            },
+          })
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          const session = await Session.create({ kind: "assistant", title: "Doom-loop test" })
+          const user = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "chat",
+            model: target,
+            time: { created: Date.now() },
+          })
+          if (user.role !== "user") throw new Error("Expected user message")
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID: session.id,
+            messageID: user.id,
+            type: "text",
+            text: "Inspect records without looping.",
+          })
+          const assistant = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: session.id,
+            role: "assistant",
+            author: "chat",
+            parentID: user.id,
+            agent: "chat",
+            modelID: target.modelID,
+            providerID: target.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: Date.now() },
+          })
+          if (assistant.role !== "assistant") throw new Error("Expected assistant message")
+          const processor = SessionProcessor.create({
+            assistantMessage: assistant,
+            sessionID: session.id,
+            model,
+            abort: AbortSignal.timeout(30_000),
+          })
+          const inspectTool = tool({
+            description: "Inspect one record by id.",
+            inputSchema: z.object({ id: z.string() }),
+            execute: async (args) => input.onExecute(args),
+          })
+          const outcome = await processor.process({
+            user,
+            sessionID: session.id,
+            model,
+            agentID: "chat",
+            agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
+            system: [],
+            messages: [{ role: "user", content: "Inspect records without looping." }],
+            tools: { inspect_record: inspectTool },
+            stopWhen: stepCountIs(10),
+            abort: AbortSignal.timeout(30_000),
+          })
+          const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          forgetRepeatedToolCalls(session.id)
+          return { outcome, persisted, requests }
+        },
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }
+
+  test("soft warning skips the 4th duplicate execution, feeds guidance to the model, and recovers in the same turn", async () => {
+    const executedIDs: string[] = []
+    const { outcome, persisted, requests } = await runProcessorTurn({
+      onExecute: ({ id }) => {
+        executedIDs.push(id)
+        return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
+      },
+      scriptedStep: (step) => {
+        if (step <= 4) {
+          return (
+            sseChunk(
+              `step-${step}`,
+              {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `call_dup_${step}`,
+                    type: "function",
+                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "rec-1" }) },
+                  },
+                ],
+              },
+              null,
+            ) + sseChunk(`step-${step}-end`, {}, "tool_calls")
+          )
+        }
+        if (step === 5) {
+          return (
+            sseChunk(
+              `step-${step}`,
+              {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_recovered_5",
+                    type: "function",
+                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "rec-2" }) },
+                  },
+                ],
+              },
+              null,
+            ) + sseChunk(`step-${step}-end`, {}, "tool_calls")
+          )
+        }
+        return (
+          sseChunk(`step-${step}`, { role: "assistant", content: "Recovered using rec-2 after soft warning." }, null) +
+          sseChunk(`step-${step}-end`, {}, "stop")
+        )
+      },
+    })
+
+    expect(outcome).toBe("continue")
+    expect(persisted.info.role).toBe("assistant")
+    if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
+    expect(persisted.info.finish).toBe("stop")
+    expect(persisted.info.error).toBeUndefined()
+    // 4th duplicate call was skipped before executing underlying tool!
+    expect(executedIDs).toEqual(["rec-1", "rec-1", "rec-1", "rec-2"])
+    const toolParts = persisted.parts.filter((part) => part.type === "tool")
+    const warned = toolParts.find((part) => part.callID === "call_dup_4")
+    expect(warned?.state).toMatchObject({
+      status: "error",
+      failure: {
+        classification: "tool-execution",
+        kind: "repeated-tool-call-warning",
+        message: expect.stringContaining("execution was skipped"),
+      },
+    })
+    // Step 5 received the soft warning tool error in its model input messages.
+    expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("execution was skipped")
+  }, 30_000)
+
+  test("same-step parallel 3rd duplicate is soft-warned before execution and the turn finishes cleanly", async () => {
+    const executedIDs: string[] = []
+    const { persisted } = await runProcessorTurn({
+      onExecute: ({ id }) => {
+        executedIDs.push(id)
+        return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
+      },
+      scriptedStep: (step) => {
+        if (step === 1) {
+          return (
+            sseChunk(
+              "burst-1",
+              {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "burst_call_1",
+                    type: "function",
+                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
+                  },
+                  {
+                    index: 1,
+                    id: "burst_call_2",
+                    type: "function",
+                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
+                  },
+                  {
+                    index: 2,
+                    id: "burst_call_3",
+                    type: "function",
+                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
+                  },
+                ],
+              },
+              null,
+            ) + sseChunk("burst-1-end", {}, "tool_calls")
+          )
+        }
+        return (
+          sseChunk("burst-2", { role: "assistant", content: "Reused existing same-1 result." }, null) +
+          sseChunk("burst-2-end", {}, "stop")
+        )
+      },
+    })
+
+    if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
+    expect(persisted.info.finish).toBe("stop")
+    expect(persisted.info.error).toBeUndefined()
+    expect(executedIDs).toEqual(["same-1", "same-1"])
+    const warned = persisted.parts.find((part) => part.type === "tool" && part.callID === "burst_call_3")
+    expect(warned?.type === "tool" && warned.state).toMatchObject({
+      status: "error",
+      failure: {
+        classification: "tool-execution",
+        kind: "repeated-tool-call-warning",
+        message: expect.stringContaining("same step"),
+      },
+    })
+  }, 30_000)
+
+  test("ignoring soft warnings past the hard threshold terminates the runaway turn cleanly with zero dangling tool parts", async () => {
+    const executedIDs: string[] = []
+    const { outcome, persisted } = await runProcessorTurn({
+      onExecute: ({ id }) => {
+        executedIDs.push(id)
+        return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
+      },
+      scriptedStep: (step) =>
+        sseChunk(
+          `loop-${step}`,
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: `call_stuck_${step}`,
+                type: "function",
+                function: { name: "inspect_record", arguments: JSON.stringify({ id: "stuck-1" }) },
+              },
+            ],
+          },
+          null,
+        ) + sseChunk(`loop-${step}-end`, {}, "tool_calls"),
+    })
+
+    expect(outcome).toBe("stop")
+    if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
+    expect(persisted.info.finish).toBe("error")
+    expect(persisted.info.error).toBeDefined()
+    // Underlying tool executed ONLY 3 times; calls 4, 5, 6 soft-warned, call 7 hard-broke.
+    expect(executedIDs).toEqual(["stuck-1", "stuck-1", "stuck-1"])
+    const toolParts = persisted.parts.filter((part) => part.type === "tool")
+    expect(toolParts).toHaveLength(7)
+    expect(toolParts.every((part) => part.state.status === "completed" || part.state.status === "error")).toBe(true)
+    const hardBroken = toolParts.find((part) => part.callID === "call_stuck_7")
+    expect(hardBroken?.state).toMatchObject({
+      status: "error",
+      failure: {
+        classification: "tool-execution",
+        kind: "repeated-tool-call-hard-break",
+      },
+    })
+  }, 30_000)
 })

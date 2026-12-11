@@ -16,6 +16,7 @@ import { Feedback } from "./ui/Feedback"
 import { Dialog } from "./ui/Dialog"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 
 type Delivery = { id: string; title: string; description: string } & (
   | { kind: "resource"; taskID: string; locator: ArtifactReadLocator }
@@ -152,7 +153,7 @@ export function ProjectDeliveriesPanel() {
                       setSelected({ ...delivery, title: title() })
                     }}
                   >
-                    <Icon name="file-document" size="compact" />
+                    <Icon name={fileIconName(delivery.title)} size="compact" />
                     <span>
                       <strong>{title()}</strong>
                       <small>{delivery.description}</small>

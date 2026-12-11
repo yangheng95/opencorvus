@@ -517,44 +517,65 @@ export namespace ProtocolStore {
     return eventView(row)
   }
 
+  function latestByEmittedAt<T extends { emitted_at: number; id: string }>(left: T | undefined, right: T | undefined): T | undefined {
+    if (!left) return right
+    if (!right) return left
+    if (right.emitted_at !== left.emitted_at) return right.emitted_at > left.emitted_at ? right : left
+    return right.id > left.id ? right : left
+  }
+
   export function latestSessionEvent(sessionID: string, type: string) {
-    const row = Database.use((db) =>
-      db
+    // Split aggregate and session_id lookups so SQLite uses
+    // protocol_event_aggregate_seq_idx and protocol_event_session_type_status_order_idx
+    // instead of scanning protocol_event_type_idx across all sessions.
+    const row = Database.use((db) => {
+      const aggregateRow = db
         .select()
         .from(ProtocolEventTable)
         .where(
           and(
-            or(
-              and(eq(ProtocolEventTable.aggregate_type, "session"), eq(ProtocolEventTable.aggregate_id, sessionID)),
-              eq(ProtocolEventTable.session_id, sessionID),
-            ),
+            eq(ProtocolEventTable.aggregate_type, "session"),
+            eq(ProtocolEventTable.aggregate_id, sessionID),
             eq(ProtocolEventTable.type, type),
           ),
         )
         .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get(),
-    )
+        .get()
+      const scopedRow = db
+        .select()
+        .from(ProtocolEventTable)
+        .where(and(eq(ProtocolEventTable.session_id, sessionID), eq(ProtocolEventTable.type, type)))
+        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
+        .get()
+      return latestByEmittedAt(aggregateRow, scopedRow)
+    })
     return row ? eventView(row) : undefined
   }
 
   export function latestSessionOccurrenceEvent(sessionID: string, type: string, inputMessageID: string) {
-    const row = Database.use((db) =>
-      db
+    const row = Database.use((db) => {
+      const inputMatch = sql`json_extract(${ProtocolEventTable.payload}, '$.inputMessageID') = ${inputMessageID}`
+      const aggregateRow = db
         .select()
         .from(ProtocolEventTable)
         .where(
           and(
-            or(
-              and(eq(ProtocolEventTable.aggregate_type, "session"), eq(ProtocolEventTable.aggregate_id, sessionID)),
-              eq(ProtocolEventTable.session_id, sessionID),
-            ),
+            eq(ProtocolEventTable.aggregate_type, "session"),
+            eq(ProtocolEventTable.aggregate_id, sessionID),
             eq(ProtocolEventTable.type, type),
-            sql`json_extract(${ProtocolEventTable.payload}, '$.inputMessageID') = ${inputMessageID}`,
+            inputMatch,
           ),
         )
         .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get(),
-    )
+        .get()
+      const scopedRow = db
+        .select()
+        .from(ProtocolEventTable)
+        .where(and(eq(ProtocolEventTable.session_id, sessionID), eq(ProtocolEventTable.type, type), inputMatch))
+        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
+        .get()
+      return latestByEmittedAt(aggregateRow, scopedRow)
+    })
     return row ? eventView(row) : undefined
   }
 

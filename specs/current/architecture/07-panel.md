@@ -8971,6 +8971,14 @@ links continue to require the original server and its normal access permissions;
 the export embeds no credentials or attachment bytes. Connection and selection
 ownership apply to the same export operation.
 
+Canonical failed Tool Parts also project their complete transport diagnostic in
+original Part order, under the export's captured localized failure or typed
+cancellation label and actual tool name. The shared transport formatter supplies
+the diagnostic; ANSI cleanup and a content-sized text fence make the readable
+projection safe while original detail records and JSON retain the exact failure.
+Diagnostic examples remain literal text. Attachment selection continues to read
+the existing message/file projections, independently of diagnostic text.
+
 Canonical stored File Parts, including `state.attachments` on a completed Tool
 Part, also appear in the readable export in their original part and attachment
 order, as file links or image references with their original labels. Image media

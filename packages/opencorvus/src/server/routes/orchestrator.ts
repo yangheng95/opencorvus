@@ -83,7 +83,10 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { lazy } from "../../util/lazy"
 import { Log } from "@/util/log"
-import { listTaskConversationAgentSessions } from "@/orchestrator/task-event"
+import {
+  listTaskConversationAgentSessions,
+  type ConversationAgentSessionLedgerRow,
+} from "@/orchestrator/task-event"
 import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from "@/engine/task-session-lineage"
 import { ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
 import { BusEvent } from "@/bus/bus-event"
@@ -116,9 +119,9 @@ function requireRouteTaskInCurrentProject(taskID: string) {
   throw new HTTPException(404, { message: `Task not found: ${taskID}` })
 }
 
-function taskConversationBoard(taskID: string) {
+function taskConversationBoard(taskID: string, agentSessions?: readonly ConversationAgentSessionLedgerRow[]) {
   requireTask(taskID)
-  return compileBoard({ taskID })
+  return compileBoard({ taskID, agentSessions })
 }
 
 const TASK_LIST_PROJECTION_EVENT_TYPES = new Set([
@@ -911,7 +914,7 @@ export const EngineRoutes = lazy(() =>
         const primarySessionIDs = agentSessions
           .filter((session) => session.stage === "root" || session.stage === "orchestrator")
           .map((session) => session.sessionID)
-        const board = taskConversationBoard(taskID)
+        const board = taskConversationBoard(taskID, agentSessions)
         const occurrenceSessionIDs = new Set(
           board.executionProjection.occurrences.map((occurrence) => occurrence.sessionID),
         )

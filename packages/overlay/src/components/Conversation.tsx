@@ -28,13 +28,19 @@ import { AppLog } from "../utils/log"
 import { Icon } from "./ui/Icon"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Button } from "./ui/Button"
+import { Disclosure } from "./ui/Disclosure"
 import { Feedback } from "./ui/Feedback"
 import { showAppDialog } from "../services/app-dialog"
-import { formatErrorDetails } from "../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../utils/project-directory"
 import { retrySelectedTaskSelection } from "../services/task"
-import { workLedgerProject, workLedgerProjects, type WorkLedgerItemRow } from "../services/work-ledger"
+import {
+  workLedgerProject,
+  workLedgerProjects,
+  workLedgerTaskExecution,
+  type WorkLedgerItemRow,
+} from "../services/work-ledger"
 import {
   buildSubagentConversationItems,
   isSubagentActivityRecord,
@@ -735,7 +741,10 @@ export function Conversation(props: {
       return clipText(sessionBoard()?.title || boardStore.selectedSource?.id || "")
     }
     const item = selectedTaskItem() || taskContextItem()
-    return clipText(item?.task?.title || item?.overview?.headline || selectedBoardTask()?.title || currentTaskID())
+    const ledgerTask = currentTaskID() ? workLedgerTaskExecution(currentTaskID()) : null
+    return clipText(
+      item?.task?.title || item?.overview?.headline || selectedBoardTask()?.title || ledgerTask?.title || currentTaskID(),
+    )
   }
   const selectedTaskStatus = () => {
     if (isSessionSource()) return String(sessionBoard()?.status || "")
@@ -1101,30 +1110,44 @@ export function Conversation(props: {
         )}
       </Show>
       <Show when={taskContextID() && selectedTaskLoadError()} keyed>
-        {(failure) => (
-          <div class="chat-empty chat-empty--task chat-empty--task-error" role="alert">
-            <div class="chat-empty-marker" aria-hidden="true">
-              <Icon name="status-failed" class="chat-empty-icon" size="display" />
-            </div>
-            <div class="chat-empty-copy">
-              <span class="chat-empty-kicker">{t("chat.task_load_failed")}</span>
-              <strong class="chat-empty-title">{clipText(failure.title || failure.taskID)}</strong>
-              <p class="chat-empty-error-details">{clipText(failure.details, 240)}</p>
-              <div class="chat-empty-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="danger"
-                  onClick={retryTaskLoad}
-                  disabled={boardStore.taskSwitching}
-                >
-                  {boardStore.taskSwitching ? t("common.retrying") : t("common.retry")}
-                </Button>
+        {(failure) => {
+          const summary = failure.summary || formatErrorSummary(failure.details)
+          const showDiagnostics = Boolean(failure.details && failure.details.trim() !== summary.trim())
+          return (
+            <div class="chat-empty chat-empty--task chat-empty--task-error" role="alert">
+              <div class="chat-empty-marker" aria-hidden="true">
+                <Icon name="status-failed" class="chat-empty-icon" size="display" />
+              </div>
+              <div class="chat-empty-copy">
+                <span class="chat-empty-kicker">{t("chat.task_load_failed")}</span>
+                <strong class="chat-empty-title">{clipText(failure.title || selectedTaskTitle() || failure.taskID)}</strong>
+                <Show when={summary}>
+                  <p class="chat-empty-error-details">{clipText(summary, 200)}</p>
+                </Show>
+                <div class="chat-empty-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="danger"
+                    onClick={retryTaskLoad}
+                    disabled={boardStore.taskSwitching}
+                  >
+                    {boardStore.taskSwitching ? t("common.retrying") : t("common.retry")}
+                  </Button>
+                </div>
+                <Show when={showDiagnostics}>
+                  <Disclosure.Root class="oc-feedback__details chat-empty-error-diagnostics">
+                    <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
+                    <Disclosure.Content class="oc-feedback__diagnostic chat-empty-error-diagnostic">
+                      {failure.details}
+                    </Disclosure.Content>
+                  </Disclosure.Root>
+                </Show>
               </div>
             </div>
-          </div>
-        )}
+          )
+        }}
       </Show>
       <Show when={!hasItems() && taskContextID() && !selectedTaskLoadError()}>
         <div class="chat-empty chat-empty--task" data-status={selectedTaskPresentationStatus()}>

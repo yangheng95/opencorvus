@@ -17,7 +17,6 @@ import { SessionProcessor } from "@/session/processor"
 import { ExecutionCancellationError, createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { ProviderActivityOutcomeTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { Database } from "@/storage/db"
-import { Snapshot } from "@/snapshot"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Bus } from "@/bus"
 import { Message } from "@/session/message"
@@ -436,7 +435,11 @@ async function processorFixture(
     taskID?: string
     controller: AbortController
     processor: ReturnType<typeof SessionProcessor.create>
-    process: (tools: any, stream?: any) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
+    process: (
+      tools: any,
+      stream?: any,
+      prepareStep?: Parameters<ReturnType<typeof SessionProcessor.create>["process"]>[0]["prepareStep"],
+    ) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
   }) => Promise<void>,
   options: { bindTask?: boolean } = {},
 ) {
@@ -512,7 +515,7 @@ async function processorFixture(
         controller,
         taskID,
         processor,
-        process: (tools, stream) =>
+        process: (tools, stream, prepareStep) =>
           processor.process({
             user,
             agentID: "coding",
@@ -524,6 +527,7 @@ async function processorFixture(
             tools,
             model,
             stream,
+            prepareStep,
           }),
       })
     },
@@ -880,17 +884,16 @@ test("cancelling paused step preparation settles its activity only after the pro
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     let releasedAt = 0
-    const snapshot = spyOn(Snapshot, "track").mockImplementation(async () => {
-      entered.resolve()
-      await release.promise
-      releasedAt = Date.now()
-      return undefined
-    })
     const provider = spyOn(Provider, "getLanguage").mockResolvedValue(
       new MockLanguageModelV3({ doStream: async () => ({ stream: simulateReadableStream({ chunks: [] }) }) }),
     )
     try {
-      const running = process({})
+      const running = process({}, undefined, async () => {
+        entered.resolve()
+        await release.promise
+        releasedAt = Date.now()
+        return undefined
+      })
       await entered.promise
       controller.abort(
         new ExecutionCancellationError({
@@ -922,7 +925,6 @@ test("cancelling paused step preparation settles its activity only after the pro
       })
     } finally {
       release.resolve()
-      snapshot.mockRestore()
       provider.mockRestore()
     }
   })
