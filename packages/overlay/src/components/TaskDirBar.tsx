@@ -52,6 +52,7 @@ import {
 import type { TaskBrowserPreviewRead } from "../services/browser-preview-target-read"
 import { fileWorkbenchRevision, loadFileDirectory, selectedFileTarget } from "../services/file-workbench"
 import { focusGoalSummary } from "../services/goal-summary-focus"
+import { requestReviewPanel } from "../services/review-focus"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { cardTreeStore } from "../store/card-tree"
 import { Icon } from "./ui/Icon"
@@ -515,7 +516,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   }
 
   function openChanges(): void {
-    window.dispatchEvent(new CustomEvent("acceptance:focus-changes"))
+    requestReviewPanel()
     closeRuntimePanel()
   }
 

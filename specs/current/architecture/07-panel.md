@@ -1442,8 +1442,13 @@ This changes selection without moving DOM focus or reordering the records.
 The record list can be hidden to give the comparison the available space, and shown again
 with its selection and filters intact. The list visibility is local presentation
 state, reset on scope changes; explicit record/session focus and clearing filters
-show the list before using its existing focus or scroll owner. Recorded/current
-file and aggregate-count explanations open in the shared non-modal Reading guide
+show the list before using its existing focus or scroll owner.
+Environment information opens Review through the same registered presenter used
+by conversation actions; record selection remains owned by the exact Review
+target primitive rather than a separate window-event listener. File-change and
+turn-output summary disclosures share the existing plural translation contract
+and locale-formatted hidden-item count, while preserving each list's identity.
+Recorded/current file and aggregate-count explanations open in the shared non-modal Reading guide
 popover. It anchors to the toolbar without resizing the records or comparison.
 The actual record count, unknown aggregate indicator and individual-comparison
 evidence limitations remain visible. No separate data projection or window is used.
@@ -5267,6 +5272,14 @@ The resolver expands that exact group and returns its original source entry.
 It does not depend on a single-message DOM wrapper or a bare resource sourceId.
 Reading anchors, virtualized card ownership and the existing scroll controllers
 retain their current responsibilities.
+
+The main conversation's scroll-to-bottom button occupies the existing trailing
+message gutter beside the native scrollbar lane. The gutter reserves the same
+local control size and design-language gaps consumed by the button, so narrow
+Review layouts also keep it outside transcript hit targets. Leading message
+alignment and the existing vertical composer clearance remain unchanged. The
+control keeps its original following state, focus, label and scroll action;
+there is no pointer forwarding or second scroll owner.
 
 ## Shared visual primitives
 

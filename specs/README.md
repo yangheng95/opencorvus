@@ -5873,3 +5873,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [消息展开层级偏移与共享几何来源](records/2026-12/2026-12-11-disclosure-spacing.md)
 
 - [run_script 同步计算响应性与取消修复](records/2026-12/2026-12-11-review-script-bridge.md)
+
+- [审阅入口与摘要展开计数](records/2026-12/2026-12-11-review-disclosure-counts.md)

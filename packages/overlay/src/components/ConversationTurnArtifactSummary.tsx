@@ -3,7 +3,7 @@ import { For, Show, createMemo } from "solid-js"
 import type { CardNode } from "../store/card-tree"
 import type { ArtifactReadLocator } from "../services/conversation-artifact"
 import type { TaskArtifactSnapshotIdentity } from "@opencorvus-ai/plugin/task-artifact"
-import { t, tc } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { distinctIdentitySuffix } from "../utils/identity-suffix"
 import { ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
@@ -275,7 +275,9 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                 <span>
                   {outputsExpanded()
                     ? t("chat.artifacts.show_less")
-                    : t("chat.artifacts.show_more", { count: remainingOutputs() })}
+                    : tc("chat.artifacts.show_more", remainingOutputs(), {
+                        count: remainingOutputs().toLocaleString(localeTag()),
+                      })}
                 </span>
                 <Icon name={outputsExpanded() ? "chevron-down" : "chevron"} size="compact" />
               </Button>

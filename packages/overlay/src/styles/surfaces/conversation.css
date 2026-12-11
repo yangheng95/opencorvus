@@ -42,6 +42,7 @@
 
 .conversation-body {
   --conversation-environment-content-clearance: 0px;
+  --conversation-scroll-button-size: calc(32px * var(--ui-scale));
   --conversation-message-inline-inset: max(
     var(--ui-chat-message-padding-x),
     calc(
@@ -53,12 +54,13 @@
     )
   );
   --conversation-message-start-clearance: var(--ui-chat-message-padding-x);
-  --conversation-message-end-inset: calc(
-    var(--conversation-message-inline-inset) + var(--conversation-environment-content-clearance)
+  --conversation-message-end-inset: max(
+    calc(var(--conversation-message-inline-inset) + var(--conversation-environment-content-clearance)),
+    calc(var(--conversation-scroll-button-size) + 2 * var(--ui-gap-xs))
   );
   --conversation-message-start-inset: clamp(
     var(--conversation-message-start-clearance),
-    calc(var(--conversation-message-end-inset) - var(--conversation-environment-content-clearance)),
+    var(--conversation-message-inline-inset),
     100%
   );
 
@@ -483,20 +485,14 @@
 .conversation-scroll-bottom {
   position: absolute;
   inset-inline-start: calc(
-    var(--conversation-message-start-inset) +
-      (
-        100% - var(--conversation-message-start-inset) - var(--conversation-message-end-inset) -
-          var(--ui-chat-scrollbar-gutter-x)
-      ) /
-      2
+    100% - var(--conversation-message-end-inset) - var(--ui-chat-scrollbar-gutter-x) + var(--ui-gap-xs)
   );
-  inset-block-start: calc(-40px * var(--ui-scale));
+  inset-block-start: calc(-1 * (var(--conversation-scroll-button-size) + var(--ui-gap-md)));
   z-index: var(--ui-z-sticky);
-  transform: translateX(-50%);
 }
 
 #solidChatComposer .oc-button.conversation-scroll-bottom[data-ui="conversation-scroll-bottom"] {
-  --oc-button-height: calc(32px * var(--ui-scale));
+  --oc-button-height: var(--conversation-scroll-button-size);
   --oc-button-padding-x: 0;
   --oc-button-bg: var(--surface);
   --oc-button-border: var(--oc-border-width) solid var(--border-strong);

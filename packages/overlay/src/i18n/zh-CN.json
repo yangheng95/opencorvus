@@ -1691,7 +1691,10 @@
   "chat.artifacts.task_failed": "任务失败",
   "chat.artifacts.task_cancelled": "任务已取消",
   "chat.artifacts.review": "查看修改",
-  "chat.artifacts.show_more": "再显示 {{count}} 项",
+  "chat.artifacts.show_more": {
+    "one": "再显示 {{count}} 项",
+    "other": "再显示 {{count}} 项"
+  },
   "chat.artifacts.show_less": "收起列表",
   "chat.artifacts.loading": "正在读取交付内容…",
   "chat.artifacts.read_failed": "无法读取此交付内容",

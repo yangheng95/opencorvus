@@ -2819,3 +2819,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [2026-12-11 展开区域共享几何与真实页面复核](2026-12-11-disclosure-spacing-review.zip)
 
 - [run_script 线程隔离真实验收](2026-12-11-run-script-thread-review.zip)
+
+- [审阅入口、摘要计数与点击区域真实复核](2026-12-11-review-disclosure-counts.zip)

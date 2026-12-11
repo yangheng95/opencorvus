@@ -1692,7 +1692,10 @@
   "chat.artifacts.task_failed": "Task failed",
   "chat.artifacts.task_cancelled": "Task cancelled",
   "chat.artifacts.review": "Review changes",
-  "chat.artifacts.show_more": "Show {{count}} more items",
+  "chat.artifacts.show_more": {
+    "one": "Show {{count}} more item",
+    "other": "Show {{count}} more items"
+  },
   "chat.artifacts.show_less": "Collapse list",
   "chat.artifacts.loading": "Loading saved content…",
   "chat.artifacts.read_failed": "Unable to read this content",
