@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [MCP错误状态、图片与历史压缩验收](2026-12-11-mcp-error-context-projection-review.zip)
+
 - [工具结果预览、真实业务状态与完整原件复核](2026-12-11-tool-preview-outcome-neutrality-review.zip)
 
 - [脚本进程失败标题、完整诊断与真实恢复复核](2026-12-11-script-worker-failure-labels-review.zip)

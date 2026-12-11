@@ -3,7 +3,12 @@ import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import z from "zod"
-import { DIRECTORY_REFERENCE_MIME, LOCAL_DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
+import {
+  DIRECTORY_REFERENCE_MIME,
+  LOCAL_DIRECTORY_REFERENCE_MIME,
+  MCP_TOOL_RESULT_METADATA_FIELD,
+  mcpToolResultMetadata,
+} from "@opencorvus-ai/transport-protocol"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessage, type UIMessage } from "ai"
 import { RangeSchema } from "./range"
@@ -1054,7 +1059,14 @@ export namespace Message {
       output?: string
       text?: string
       attachments?: ToolResultAttachment[]
+      metadata?: unknown
     }
+    // Keep the producer's protocol fact outside the prunable text payload.
+    // ProviderTransform consumes it when encoding the final tool result.
+    const mcpResult = mcpToolResultMetadata(outputObject.metadata)
+    const protocolOptions = mcpResult
+      ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
+      : {}
     const rawAttachments = outputObject.attachments ?? []
     // Resolve and integrity-check every attachment before consulting provider
     // capability. This makes unsupported transports observable without letting
@@ -1137,12 +1149,17 @@ export namespace Message {
       .join("\n\n")
 
     if (attachmentParts.length === 0) {
-      if (text.length > 0) return { type: "text" as const, value: text }
+      if (text.length > 0 || mcpResult) {
+        return { type: mcpResult?.is_error ? "error-text" as const : "text" as const, value: text, ...protocolOptions }
+      }
       return { type: "json" as const, value: outputObject as never }
     }
     return {
       type: "content" as const,
-      value: [...(text.length > 0 ? [{ type: "text" as const, text }] : []), ...attachmentParts],
+      value: [
+        ...(text.length > 0 ? [{ type: "text" as const, text }] : []),
+        ...attachmentParts.map((part, index) => index === 0 && mcpResult ? { ...part, ...protocolOptions } : part),
+      ],
     }
   }
 
@@ -1376,12 +1393,14 @@ export namespace Message {
             if (part.state.status === "completed") {
               const outputText = part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
+              const mcpResult = mcpToolResultMetadata(part.state.metadata)
 
               const output =
-                attachments.length > 0
+                attachments.length > 0 || mcpResult
                   ? {
                       text: outputText,
                       attachments,
+                      ...(mcpResult ? { metadata: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } } : {}),
                     }
                   : outputText
 

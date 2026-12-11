@@ -1,4 +1,6 @@
 import type { ModelMessage } from "ai"
+import type { ToolResultOutput } from "@ai-sdk/provider-utils"
+import { MCP_TOOL_RESULT_METADATA_FIELD, mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
 import { mergeDeep, unique } from "remeda"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { JSONSchema } from "zod/v4/core"
@@ -549,7 +551,56 @@ export namespace ProviderTransform {
     return out
   }
 
+  function encodeMcpToolResultMetadata(output: ToolResultOutput): ToolResultOutput {
+    const carrier = output.type === "content"
+      ? output.value.find((part) => mcpToolResultMetadata(part.providerOptions))
+      : output
+    if (!carrier) return output
+    const mcpResult = mcpToolResultMetadata(carrier.providerOptions)
+    if (!mcpResult) return output
+    const providerOptions = { ...carrier.providerOptions }
+    delete providerOptions[MCP_TOOL_RESULT_METADATA_FIELD]
+    const remainingOptions = Object.keys(providerOptions).length ? providerOptions : undefined
+    const status = `MCP isError=${mcpResult.is_error}`
+    const framed = (text: string) => text.length ? `${status}\n\n${text}` : status
+    switch (output.type) {
+      case "text":
+      case "error-text":
+        return { ...output, value: framed(output.value), providerOptions: remainingOptions }
+      case "content": {
+        const parts = output.value.map((part) => part === carrier ? { ...part, providerOptions: remainingOptions } : part)
+        const firstText = parts.findIndex((part) => part.type === "text")
+        return {
+          ...output,
+          value: firstText === -1
+            ? [{ type: "text", text: status }, ...parts]
+            : parts.map((part, index) => index === firstText && part.type === "text"
+              ? { ...part, text: framed(part.text) }
+              : part),
+        }
+      }
+      case "json":
+      case "error-json":
+        return {
+          ...output,
+          value: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult, output: output.value },
+          providerOptions: remainingOptions,
+        }
+      case "execution-denied":
+        return { ...output, reason: framed(output.reason ?? ""), providerOptions: remainingOptions }
+    }
+  }
+
   export async function message(msgs: ModelMessage[], model: ProviderModel, _options: Record<string, unknown>) {
+    // Encode a real producer fact in the same tool result after payload pruning.
+    // Consuming the carrier makes repeated request transforms deterministic.
+    msgs = msgs.map((msg) => msg.role !== "tool" ? msg : {
+      ...msg,
+      content: msg.content.map((part) => part.type !== "tool-result" ? part : {
+        ...part,
+        output: encodeMcpToolResultMetadata(part.output),
+      }),
+    })
     msgs = unsupportedParts(msgs, model)
     msgs = await inlineLocalAttachments(msgs)
     msgs = normalizeMessages(msgs, model)

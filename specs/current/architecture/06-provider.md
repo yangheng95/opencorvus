@@ -204,6 +204,13 @@ Unicode码点，不是token、文件字节或费用估值。摘要目录的上�
 生产预览的保存提示只说明输出截断与完整原件位置，不断言工具或业务执行成功。
 MCP协议调用完成与`mcp_tool_result.is_error`分别保留各自事实；普通、package及default
 投影使用同一预览实现，历史剪枝与原件读取不会把错误结果改写成成功。
+实时工具输出与规范重放均将已解析的该字段作为暂态ToolResultOutput协议数据传至最终Provider
+编码，不发送其它私有metadata。纯文本使用其受支持的providerOptions；富内容只在首个真实
+媒体块的providerOptions承载同一字段，使其随保留媒体经过正文剪枝。最终转换在同一个真实
+Tool/result中编码`MCP isError=true/false`，
+保留完整正文投影与富附件，并消费暂态数据；重复转换产生同一结果。纯文本MCP错误使用既有
+error-text，含图片/文件的错误保留typed content及显式协议事实。正文剪枝不能删掉协议状态，
+包括头尾均为0的策略；回执继续计量payload文本，协议封装开销进入同一完整RequestBudget。
 
 所有 agent 消费同一 Zod 类型：
 

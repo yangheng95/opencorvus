@@ -1,5 +1,9 @@
 # Specs Storage Index
 
+- [MCP错误事实在历史工具结果压缩中的投影](records/2026-12/2026-12-11-mcp-error-context-projection.md)
+
+- [MCP错误状态、图片与历史压缩验收](artifacts/2026-12-11-mcp-error-context-projection-review.zip)
+
 - [未另存工具结果的历史恢复调查](records/2026-12/2026-12-11-unsaved-tool-result-recovery.md)
 
 - [工具结果预览的执行结果中立性](records/2026-12/2026-12-11-tool-preview-outcome-neutrality.md)

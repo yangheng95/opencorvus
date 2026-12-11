@@ -1,0 +1,169 @@
+import { afterEach, expect, test } from "bun:test"
+import type { ModelMessage } from "ai"
+import type { ToolResultOutput } from "@ai-sdk/provider-utils"
+import sharp from "sharp"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
+import { Instance } from "@/project/instance"
+import type { Provider } from "@/provider/provider"
+import { ProviderTransform } from "@/provider/transform"
+import { Session } from "@/session"
+import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { RequestBudget } from "@/session/request-budget"
+import { ToolContextPruning } from "@/session/tool-context-pruning"
+import { pruneToolContext } from "@/session/tool-context-pruning-store"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+const model = {
+  id: "gpt-5", providerID: "openai", name: "MCP protocol facts",
+  api: { id: "gpt-5", url: "https://api.openai.com/v1", npm: "@ai-sdk/openai" },
+  limit: { context: 256_000, input: 240_000, output: 4096 },
+  capabilities: {
+    attachment: true, toolcall: true, reasoning: false, temperature: true, interleaved: false,
+    input: { text: true, image: true, audio: false, video: false, pdf: true },
+    output: { text: true, image: false, audio: false, video: false, pdf: false },
+  },
+  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
+  options: {}, headers: {}, status: "active", release_date: "2026-12-11",
+} as Provider.Model
+
+const metadata = (is_error: boolean) => ({ mcp_tool_result: { is_error } })
+const messages = (output: ToolResultOutput): ModelMessage[] => [{
+  role: "tool", content: [{ type: "tool-result", toolName: "mcp_receipt", toolCallId: "call_source", output }],
+}]
+function result(input: ModelMessage[]): ToolResultOutput {
+  const message = input[0]
+  if (message.role !== "tool") throw Error("Expected the original tool participant")
+  const part = message.content[0]
+  if (part.type !== "tool-result") throw Error("Expected the original tool result")
+  return part.output
+}
+
+for (const is_error of [false, true]) {
+  test(`live MCP isError=${is_error} reaches the provider as a producer fact`, async () => {
+    const output = await Message.toolResultToModelOutput({ toolCallId: "call_source", output: {
+      output: "same opaque receipt", metadata: { ...metadata(is_error), privatePath: "producer-owned-only" },
+    } }, model)
+    expect(output).toEqual({
+      type: is_error ? "error-text" : "text", value: "same opaque receipt", providerOptions: metadata(is_error),
+    })
+    const encoded = await ProviderTransform.message(messages(output), model, {})
+    expect(result(encoded)).toEqual({
+      type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}\n\nsame opaque receipt`, providerOptions: undefined,
+    })
+    expect(await ProviderTransform.message(encoded, model, {})).toEqual(encoded)
+    expect(RequestBudget.estimate({ messages: messages(output) }).totalTokensEst)
+      .toBeGreaterThanOrEqual(RequestBudget.estimate({ messages: encoded }).totalTokensEst)
+  })
+
+  test(`an empty MCP isError=${is_error} result still carries its explicit outcome`, async () => {
+    const output = await Message.toolResultToModelOutput({ output: "", metadata: metadata(is_error) }, model)
+    expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+      type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}`, providerOptions: undefined,
+    })
+  })
+
+  for (const text of ["", "same opaque receipt", "文🙂".repeat(100)]) {
+    const pruned = Array.from(text).length > 64
+    test(`MCP isError=${is_error} preserves real image pixels with ${pruned ? "pruned text" : text ? "text" : "image-only"} content`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const png = await sharp({ create: {
+          width: 1, height: 1, channels: 3, background: { r: 31, g: 97, b: 183 },
+        } }).png().toBuffer()
+        const materialized = await materializeMcpToolResult({ projectID: Instance.project.id, result: {
+          isError: is_error,
+          content: [...(text ? [{ type: "text" as const, text }] : []), {
+            type: "image", mimeType: "image/png", data: png.toString("base64"),
+          }],
+        } })
+        const output = await Message.toolResultToModelOutput({
+          output: materialized.text, metadata: materialized.metadata,
+          attachments: materializedMcpAttachmentsToFileParts({ attachments: materialized.attachments,
+            sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }),
+        }, model)
+        const projected = ToolContextPruning.project(output, { threshold_chars: 64, head_chars: 0, tail_chars: 0 })
+        const encoded = await ProviderTransform.message(messages(projected.output), model, {})
+        const actual = result(encoded)
+        if (actual.type !== "content") throw Error("Expected the original typed rich content")
+        const retained = pruned ? ToolContextPruning.MARKER : text
+        expect(actual.value[0]).toEqual({ type: "text", text: `MCP isError=${is_error}${retained ? "\n\n" + retained : ""}` })
+        const image = actual.value[1]
+        if (image.type !== "image-data") throw Error("Expected the original prepared image")
+        expect(await sharp(Buffer.from(image.data, "base64")).removeAlpha().raw().toBuffer())
+          .toEqual(Buffer.from([31, 97, 183]))
+        const reference = materialized.attachments[0]!
+        expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime: reference.mime })).bytes)
+          .toEqual(png)
+        expect(await ProviderTransform.message(encoded, model, {})).toEqual(encoded)
+        expect(RequestBudget.estimate({ messages: messages(projected.output) }).totalTokensEst)
+          .toBeGreaterThanOrEqual(RequestBudget.estimate({ messages: encoded }).totalTokensEst)
+      } })
+    })
+  }
+
+  test(`canonical MCP isError=${is_error} survives an accepted zero-head zero-tail pruning decision`, async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Canonical MCP result" })
+      const user = Message.User.parse(await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user", agent: "work",
+        model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() },
+      }))
+      const assistant = Message.Assistant.parse(await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: session.id, parentID: user.id, role: "assistant", author: "work", agent: "work",
+        time: { created: Date.now() }, providerID: model.providerID, modelID: model.id,
+        path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+      }))
+      const text = "文🙂".repeat(50)
+      const part = Message.ToolPart.parse(await Session.updatePart({
+        id: Identifier.ascending("part"), messageID: assistant.id, sessionID: session.id, type: "tool",
+        tool: "mcp_receipt", callID: "call_source", state: { status: "completed", input: {}, output: text,
+          title: "Receipt", metadata: metadata(is_error), time: { start: Date.now(), end: Date.now() + 1 } },
+      }))
+      const original = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
+      expect(original.toolResults.get(part.id)!.result.output)
+        .toEqual(await Message.toolResultToModelOutput({ output: text, metadata: metadata(is_error) }, model))
+      const owner = SessionPromptOwner.acquire({ sessionID: session.id, projectID: session.projectID, directory: session.directory })
+      if (!owner.acquired) throw Error("Expected the actual prompt owner")
+      try {
+        const accepted = await pruneToolContext({ sessionID: session.id, sourceMessageID: user.id,
+          toolResults: original.toolResults, model, config: Config.Info.parse({ compaction: {
+            tool_result: { threshold_chars: 64, head_chars: 0, tail_chars: 0 },
+          } }), abort: new AbortController().signal })
+        expect(accepted[0].contextPruning).toMatchObject({ charsBefore: 100, charsAfter: 39 })
+        const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
+        const projected = replay.toolResults.get(part.id)!.result.output
+        expect(projected).toEqual({ type: is_error ? "error-text" : "text", value: ToolContextPruning.MARKER, providerOptions: metadata(is_error) })
+        expect(result(await ProviderTransform.message(messages(projected), model, {}))).toEqual({
+          type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}\n\n${ToolContextPruning.MARKER}`, providerOptions: undefined,
+        })
+        expect(await MessageStore.part({ sessionID: session.id, messageID: assistant.id, partID: part.id }))
+          .toMatchObject({ state: { status: "completed", output: text, metadata: metadata(is_error) } })
+      } finally { SessionPromptOwner.release(owner.authority) }
+    } })
+  })
+}
+
+for (const type of ["json", "error-json"] as const) {
+  test(`final ${type} framing preserves the complete structured value`, async () => {
+    const output: ToolResultOutput = { type, value: { receipt: "opaque", rows: [1, 2] }, providerOptions: metadata(true) }
+    expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+      type, value: { ...metadata(true), output: { receipt: "opaque", rows: [1, 2] } }, providerOptions: undefined,
+    })
+  })
+}
+
+test("final denied framing preserves the real denial reason", async () => {
+  const output: ToolResultOutput = { type: "execution-denied", reason: "Original denied operation", providerOptions: metadata(true) }
+  expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+    type: "execution-denied", reason: "MCP isError=true\n\nOriginal denied operation", providerOptions: undefined,
+  })
+})
