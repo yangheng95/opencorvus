@@ -292,7 +292,6 @@ describe("host-owned native Session MCP composition", () => {
         unavailable.mockRestore()
 
         const codingBase = [
-          "apply_patch",
           "bash",
           "capability_search",
           "code_intel",
@@ -437,7 +436,6 @@ describe("host-owned native Session MCP composition", () => {
               .sort(),
           )
           expect(Object.keys(tools).sort()).toEqual([
-            "apply_patch",
             "bash",
             "capability_search",
             "code_intel",

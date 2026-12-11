@@ -9,7 +9,6 @@ import { Identifier } from "../src/id/id"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { WriteTool } from "../src/tool/write"
 import { EditTool } from "../src/tool/edit"
-import { ApplyPatchTool } from "../src/tool/apply_patch"
 import { Tool } from "../src/tool/tool"
 import { File } from "../src/file"
 import { Server } from "../src/server/server"
@@ -58,7 +57,7 @@ async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context
         abort: new AbortController().signal,
         messages: [],
         metadata() {},
-        executionSurface: Tool.executionSurface(["write", "edit", "apply_patch"], []),
+        executionSurface: Tool.executionSurface(["write", "edit"], []),
         executionAuthority: {
           kind: "conversation",
           sessionID: session.id,
@@ -155,7 +154,7 @@ test("HTTP text saves return the actual formatted content and a revision usable 
   })
 })
 
-test("edit and patch publish their actual post-formatter comparison bodies", async () => {
+test("edit publishes its actual post-formatter comparison body", async () => {
   await projectWithFormatter(async (directory, ctx) => {
     const editor = path.join(directory, "edited.js")
     await (await WriteTool.init()).execute({ filePath: editor, content: "const x = 0\n" }, ctx)
@@ -166,19 +165,11 @@ test("edit and patch publish their actual post-formatter comparison bodies", asy
       actual: formatted,
       after: formatted,
     })
-    const patch = await (
-      await ApplyPatchTool.init()
-    ).execute({ patchText: "*** Begin Patch\n*** Add File: patched.js\n+const x={a:1}\n*** End Patch" }, ctx)
-    expect({
-      actual: await fs.readFile(path.join(directory, "patched.js"), "utf8"),
-      after: patch.metadata.files[0]?.after,
-    }).toEqual({ actual: formatted, after: formatted })
     committedFromFeedback(edit.output, original, formatted)
-    committedFromFeedback(patch.output, original, formatted)
   })
 })
 
-test("new edits, updated and moved patches, and file creation observe their completed formatter", async () => {
+test("new edits and file creation observe their completed formatter", async () => {
   await projectWithFormatter(async (directory, ctx) => {
     const edited = await (
       await EditTool.init()
@@ -188,29 +179,6 @@ test("new edits, updated and moved patches, and file creation observe their comp
       after: edited.metadata.filediff.after,
     }).toEqual({ actual: formatted, after: formatted })
     committedFromFeedback(edited.output, original, formatted)
-    const patcher = await ApplyPatchTool.init()
-    await fs.writeFile(path.join(directory, "updated.js"), "const x = 0\n")
-    const updated = await patcher.execute(
-      { patchText: "*** Begin Patch\n*** Update File: updated.js\n@@\n-const x = 0\n+const x={a:1}\n*** End Patch" },
-      ctx,
-    )
-    expect({
-      actual: await fs.readFile(path.join(directory, "updated.js"), "utf8"),
-      after: updated.metadata.files[0]?.after,
-    }).toEqual({ actual: formatted, after: formatted })
-    committedFromFeedback(updated.output, original, formatted)
-    const moved = await patcher.execute(
-      {
-        patchText:
-          "*** Begin Patch\n*** Update File: updated.js\n*** Move to: moved-patch.js\n@@\n-const x = { a: 1 }\n+const next={b:2}\n*** End Patch",
-      },
-      ctx,
-    )
-    expect({
-      actual: await fs.readFile(path.join(directory, "moved-patch.js"), "utf8"),
-      after: moved.metadata.files[0]?.after,
-    }).toEqual({ actual: "const next = { b: 2 }\n", after: "const next = { b: 2 }\n" })
-    committedFromFeedback(moved.output, "const next={b:2}\n", "const next = { b: 2 }\n")
     const created = await File.create({ path: "created.js", type: "file", content: original })
     await Bus.TestHooks.disposeOwnedState()
     expect({ path: created.path, actual: await fs.readFile(path.join(directory, created.path), "utf8") }).toEqual({
@@ -267,21 +235,16 @@ test("Task text writes finish the real native formatter within their recorded pr
   })
 })
 
-test("the committed text in a write result supports the next contextual patch and edit", async () => {
+test("the committed text in a write result supports consecutive contextual edits", async () => {
   await projectWithFormatter(async (directory, ctx) => {
     const filePath = path.join(directory, "continued.js")
     const written = await (await WriteTool.init()).execute({ filePath, content: original }, ctx)
     const first = committedFromFeedback(written.output, original, formatted)
     const submitted = "const x={a:2}\n"
-    const patched = await (
-      await ApplyPatchTool.init()
-    ).execute(
-      {
-        patchText: `*** Begin Patch\n*** Update File: continued.js\n@@\n-${first.trimEnd()}\n+${submitted.trimEnd()}\n*** End Patch`,
-      },
-      ctx,
-    )
-    const second = committedFromFeedback(patched.output, submitted, "const x = { a: 2 }\n")
+    const updated = await (
+      await EditTool.init()
+    ).execute({ filePath, oldString: first.trimEnd(), newString: submitted.trimEnd() }, ctx)
+    const second = committedFromFeedback(updated.output, submitted, "const x = { a: 2 }\n")
     const edited = await (
       await EditTool.init()
     ).execute({ filePath, oldString: second.trimEnd(), newString: "const x={a:3}" }, ctx)
@@ -315,29 +278,6 @@ test.each(["\r\n", ""])("formatter feedback retains Unicode paths and submitted 
       actual: reported,
       after: reported,
     })
-  })
-})
-
-test("a multi-file patch reports each completed formatter change for its actual target", async () => {
-  await projectWithFormatter(async (directory, ctx) => {
-    const result = await (
-      await ApplyPatchTool.init()
-    ).execute(
-      {
-        patchText:
-          "*** Begin Patch\n*** Add File: first.js\n+const x={a:1}\n*** Add File: 交接 目录/second.js\n+const x={a:1}\n*** End Patch",
-      },
-      ctx,
-    )
-    const patches = parsePatch(result.output)
-    expect(patches).toHaveLength(2)
-    for (const [index, relative] of ["first.js", "交接 目录/second.js"].entries()) {
-      expect({
-        reported: applyPatch(original, patches[index]!),
-        actual: await fs.readFile(path.join(directory, relative), "utf8"),
-        after: result.metadata.files[index]?.after,
-      }).toEqual({ reported: formatted, actual: formatted, after: formatted })
-    }
   })
 })
 

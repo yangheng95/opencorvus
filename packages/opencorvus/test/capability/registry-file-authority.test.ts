@@ -22,7 +22,7 @@ test("each interactive role materializes its complete authorized file tools acro
     directory: project.path,
     fn: async () => {
       const config = await Config.get()
-      const expected = ["apply_patch", "edit", "read", "write"]
+      const expected = ["edit", "read", "write"]
       for (const role of ["coding", "chat", "work"] as const) {
         const native = await PrimaryAssistantRegistry.get(role, { config })
         const agent = sessionRuntimeFromNativeAgent(native)

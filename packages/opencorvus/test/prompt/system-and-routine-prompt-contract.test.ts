@@ -55,7 +55,6 @@ describe("System prompt and routine tool prompt contracts", () => {
 
   test("routineToolPrompt emits the concise two-section contract without duplicating per-tool schema descriptions", () => {
     const refs = [
-      platformTool("apply_patch"),
       platformTool("bash"),
       platformTool("capability_search"),
       platformTool("edit"),

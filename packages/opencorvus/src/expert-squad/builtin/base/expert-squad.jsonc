@@ -5,7 +5,7 @@
   "name": "Base",
   "label": "Base",
   "description": "Compact outcome delivery through capability-matched execution and independent verification; planning and parallel research only when needed.",
-  "version": "2026.12.02.1",
+  "version": "2026.12.11.1",
   "product_pillars": [
     "code",
     "work"
@@ -48,7 +48,6 @@
         "capability:capability_set:package:base:shared-capabilities-1",
         "capability:capability_set:platform:tool-registry:orchestrator-base",
         "capability:capability_set:platform:tool-registry:scheduler-transport",
-        "capability:tool:platform:tool-registry:apply_patch",
         "capability:tool:platform:tool-registry:bash",
         "capability:tool:platform:tool-registry:browser_preview",
         "capability:tool:platform:tool-registry:browser_preview_capture",

@@ -106,7 +106,6 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
       ["skill_market", { action: "install", id: "demo" }, false],
       ["edit", { filePath: "a.ts" }, false],
       ["write", { filePath: "a.ts", content: "x" }, false],
-      ["apply_patch", { patchText: "" }, false],
       ["bash", { command: "echo hi" }, false],
       ["delegate_agent", { prompt: "hi" }, false],
       ["custom_mcp_tool", {}, false],

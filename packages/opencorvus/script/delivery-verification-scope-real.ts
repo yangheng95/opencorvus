@@ -12,7 +12,7 @@ import {
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import { assertCopiedOAuthAccess, CredentialRedactor, RealProviderAudit } from "./real-provider-audit"
 import { VERIFICATION_DISCIPLINE } from "../src/prompt/fragments/verification-discipline"
-import APPLY_PATCH_DESCRIPTION from "../src/tool/apply_patch.txt"
+import EDIT_DESCRIPTION from "../src/tool/edit.txt"
 
 const prefix = "DELIVERY_SCOPE_"
 assert.equal(process.env[`${prefix}ALLOW_REAL_PROVIDER`], "1", "Explicit Provider authority is required")
@@ -93,7 +93,7 @@ try {
       redactor,
       probes: [
         { id: "shared-verification-policy", text: VERIFICATION_DISCIPLINE },
-        { id: "patch-operation-contract", text: APPLY_PATCH_DESCRIPTION },
+        { id: "edit-operation-contract", text: EDIT_DESCRIPTION },
       ],
     }),
   )

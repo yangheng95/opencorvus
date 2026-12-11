@@ -930,31 +930,19 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   既有FileWriteConflictError；重新读取后可继续。原OPENCORVUS_DISABLE_FILETIME_CHECK
   仍为write/edit的Session已观察revision校验开关，不存在旧时间算法。GUI与Tools复用同一无IO
   contentRevision计算和冲突错误定义，GUI既有opaque revision算法与响应格式不变。
-  文本write、edit（含新建）和apply_patch的新增/更新/移动在同一执行权属内显式await
-  唯一Format.file，再实际读回正文并生成after、diff及行数。格式化沿用当前配置和
-  Process执行器的host/Task身份、失败与超时策略，不再由file.edited通知执行。
-  三工具成功output同时报告提交正文到实际读回正文的标准unified diff，保留真实缩进、
-  换行和目标路径；正文相同则沿用原成功摘要。即时模型请求和持久replay都消费同一
-  真实tool/result，界面title保持简短，metadata仍是实际before/after比较事实。
-  差异沿现Tool统一截断/完整输出资源路径处理，不建额外消息、配置或模型上下文。
-  原始附件write只传输verified快照字节；编辑事件描述已完成的实际变更。
-  apply_patch的Add File与Move to共用新目标条目预检，已存在文件、目录、链接及源文件的
-  大小写别名返回EEXIST，预检发生在整份patch写入前。实际目标写入使用同执行域的wx
-  独占创建，再成功删除移动源，写时目标竞争仍返回原始错误并保留两个现有正文。
-  Move to不替换目标，也不承担大小写不敏感文件系统的原生case-only rename；GUI文件
-  移动仍沿既有原生不替换重命名合同。Patch公开执行/预检助手遵循相同目标约束；不声明
-  多文件事务、源文件外部并发锁或网络文件系统独占保证。
-  apply_patch预检保留每个源的实际Buffer；每节提交在原FileTime锁Map内按有序、去重的
-  规范路径取得源/目标锁，等待后先检查取消，再沿当前执行域重读源并比对原字节。
-  Update/Move/Delete发现变化或源缺失返回FileWriteConflictError；Move在独占创建目标后、
-  删除源前再次核对源。该本次执行快照检查不要求模型额外先read，也不受Session读取历史
-  校验开关影响。成功写入/格式化/实际after读回后登记同Session提交字节，再释放本节锁；
-  file.edited及该节真实Watcher事件在锁外发布，后节失败仍保留前节实际事件。
-  每节已完成的真实比较通过原ctx.metadata发布累计不可变快照，最终成功返回同一集合。
-  后节失败/取消时，原ToolPartProgress与错误outcome保留已完成节的before/after及路径；
-  尚未完成格式化/读回的当前节副作用保持未知，不把预检计划计作完成或回填历史记录。
-  旧Patch执行助手共用同一源快照检查。冲突不重放或回滚；前节及已创建移动目标可能保留，
-  调用者须读回实际现场。锁仍只覆盖当前Instance配合Tools，不声明外部进程原子compare-and-swap。
+  文件编辑工具面已统一收敛为 `edit`（精确字符串替换与空 `oldString` 新建）与 `write`
+  （全文 UTF-8 创建/覆盖及规范项目附件 `attachmentUrl` 原样二进制保存）；原冗余
+  `apply_patch` 运行时工具与 `src/patch/index.ts` 已下线，文件重命名与删除通过 `bash`
+  完成。历史会话数据库中的 `apply_patch` 工具记录保留只读回放渲染兼容，历史用户配置中的
+  `apply_patch` 权限键继续正常解析。
+  文本 `write` 与 `edit`（含新建）在同一执行权属内显式 await
+  唯一 Format.file，再实际读回正文并生成 after、diff 及行数。格式化沿用当前配置和
+  Process 执行器的 host/Task 身份、失败与超时策略，不再由 file.edited 通知执行。
+  两工具成功 output 同时报告提交正文到实际读回正文的标准 unified diff，保留真实缩进、
+  换行和目标路径；正文相同则沿用原成功摘要。即时模型请求和持久 replay 都消费同一
+  真实 tool/result，界面 title 保持简短，metadata 仍是实际 before/after 比较事实。
+  差异沿现 Tool 统一截断/完整输出资源路径处理，不建额外消息、配置或模型上下文。
+  原始附件 write 只传输 verified 快照字节；编辑事件描述已完成的实际变更。
   Office runtime 边界以有界 `WorkArtifactRuntimeError` 保留真实退出码、标准输出、标准错误和
   原始 cause；JSON 明确失败也进入同一错误合同，不丢弃原生诊断。
   该渲染要求现有 Browser Runtime 可用的 Chrome/Edge 与随包 Node/Playwright，不承诺

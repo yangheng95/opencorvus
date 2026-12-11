@@ -334,7 +334,6 @@ describe("Expert Squad catalog index", () => {
           activeLocalRefs: [],
         })
         expect(Object.keys(tools).sort()).toEqual([
-          "apply_patch",
           "bash",
           "capability_search",
           "code_intel",

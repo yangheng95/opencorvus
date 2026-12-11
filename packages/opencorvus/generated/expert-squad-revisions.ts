@@ -19,7 +19,7 @@ export const generatedExpertSquadRevisions: Readonly<
   "automationbench": { version: "2026.12.11.1", contentDigest: "d9d9f83aab98458ea0003b3d4aa39a7bcdd33dae01418fe6a3fe6b5103c5d271" },
   "automotive-functional-safety": { version: "2026.10.14.1", contentDigest: "157ad33c80dc9e6dd2e13bfabd88407146ae696304ad8bf8540d13492242a1bc" },
   "aviation-maintenance-reliability": { version: "2026.10.14.1", contentDigest: "c4324eb114f86702b1d7b0dd3f23e50031212777886a7910edfbedc3c9efc3c3" },
-  "base": { version: "2026.12.02.1", contentDigest: "df86c260a434cae864dfbf8214a6fc8f3c07bc5e5db6a65fd66320847cd97016" },
+  "base": { version: "2026.12.11.1", contentDigest: "4e54a57d7676e2bfc717f55a5458d58bf9fd3381ed6f250fd8c6392c3a9fb35d" },
   "battery-safety-reliability": { version: "2026.10.14.1", contentDigest: "591b4b17ad16efc333b0701fad8a8373ea24436701405683536f137a27053db0" },
   "biopharmaceutical-manufacturing-quality": { version: "2026.10.14.1", contentDigest: "0cee492a77528f385b40866d55970bcd14f035ec7db4a1147b176253f77c14c1" },
   "bridge-structural-integrity-assurance": { version: "2026.10.28.1", contentDigest: "12f1faa33e6431c7b099ae7ece88a55ea7b940cbc0269ad8ef2a510982a202e2" },

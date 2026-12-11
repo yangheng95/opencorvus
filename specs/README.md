@@ -14,6 +14,7 @@
 - [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
 
+- [Harness 收敛重构 Step 07b-2：收敛文件编辑工具面为 `edit` + `write` 单一事实源](records/2026-12/2026-12-12-harness-step07b2-converge-file-edit-surface.md)
 - [Harness 收敛重构 Step 07b-1：为 `process` 工具补齐 `action: "input"`（后台进程 `stdin` 交互与 EOF 控制）](records/2026-12/2026-12-12-harness-step07b1-process-stdin-input.md)
 - [Harness 收敛重构 Step 05b-2：冻结会话期 `TaskPlan` 基线并将 `ContinuousGoal` 提升至静态 `system[0]` 前缀](records/2026-12/2026-12-12-harness-step05b2-frozen-task-plan-and-continuous-goal-prefix.md)
 - [Harness 收敛重构 Step 11：拆分 `session/loop.ts` 为业务无关的 `AgentLoop` 微内核与领域适配器](records/2026-12/2026-12-11-harness-step11-agent-loop-microkernel-and-adapters.md)

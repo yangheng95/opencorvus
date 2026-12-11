@@ -42,7 +42,6 @@ const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
   "search_code",
   "edit",
   "write",
-  "apply_patch",
   "todo",
   "schedule",
 ] as const

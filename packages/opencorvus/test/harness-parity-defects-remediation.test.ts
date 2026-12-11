@@ -415,7 +415,6 @@ describe("harness parity defects remediation", () => {
     const classificationCases: Array<[string, unknown, boolean]> = [
       ["edit", { filePath: "a.ts", oldString: "a", newString: "b" }, true],
       ["write", { filePath: "a.ts", content: "x" }, true],
-      ["apply_patch", { patchText: "*** Begin Patch" }, true],
       ["bash", { command: "echo hi" }, true],
       ["process", { action: "stop", process_id: "bg_1" }, true],
       ["memory", { action: "session_write", content: "note" }, true],
@@ -1019,7 +1018,6 @@ describe("harness parity defects remediation", () => {
           expect(captured?.tools).toMatchObject({
             edit: false,
             write: false,
-            apply_patch: false,
             bash: false,
             process: false,
             delegate_agent: false,
@@ -1034,7 +1032,6 @@ describe("harness parity defects remediation", () => {
           })
           expect(CapabilityRules.evaluate("edit", "*", child.permission).action).toBe("deny")
           expect(CapabilityRules.evaluate("write", "*", child.permission).action).toBe("deny")
-          expect(CapabilityRules.evaluate("apply_patch", "*", child.permission).action).toBe("deny")
           expect(CapabilityRules.evaluate("bash", "*", child.permission).action).toBe("deny")
           expect(CapabilityRules.evaluate("read", "*", child.permission).action).toBe("allow")
 

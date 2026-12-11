@@ -103,7 +103,6 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["work_artifact_deliver", "external_effect"],
   ["edit", "write_local"],
   ["write", "write_local"],
-  ["apply_patch", "write_local"],
   ["webfetch", "network_read"],
   ["websearch", "network_read"],
   ["external_code_search", "network_read"],
@@ -205,20 +204,6 @@ function projectContainsCanonicalPath(candidate: string): boolean {
   return Filesystem.contains(directory, candidate) || Filesystem.contains(worktree, candidate)
 }
 
-function patchPaths(patchText: unknown): string[] {
-  if (typeof patchText !== "string") return []
-  const result = new Set<string>()
-  for (const match of patchText.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) {
-    const resolved = canonicalPath(match[1]?.trim())
-    if (resolved) result.add(resolved)
-  }
-  for (const match of patchText.matchAll(/^\*\*\* Move to: (.+)$/gm)) {
-    const resolved = canonicalPath(match[1]?.trim())
-    if (resolved) result.add(resolved)
-  }
-  return [...result].sort()
-}
-
 function canonicalURL(candidate: unknown): Record<string, unknown> | undefined {
   if (typeof candidate !== "string") return undefined
   try {
@@ -240,7 +225,7 @@ function canonicalURL(candidate: unknown): Record<string, unknown> | undefined {
 function filesystemScope(toolName: string, args: unknown): Record<string, unknown> | undefined {
   const input = inputRecord(args)
   const single = canonicalPath(input.filePath ?? input.path)
-  const paths = toolName === "apply_patch" ? patchPaths(input.patchText) : single ? [single] : []
+  const paths = single ? [single] : []
   if (paths.length === 0) return undefined
   return {
     scope_type: "filesystem",

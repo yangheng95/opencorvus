@@ -2,7 +2,7 @@ import { WORKER_COMMUNICATION_TOOL_IDS } from "@/tool/tool-id-catalog"
 
 const FRONTEND_DESIGN_CONTEXT_TOOL_IDS = ["read", "glob", "search_code", "list", "memory"] as const
 
-const FRONTEND_DESIGN_IMPLEMENTATION_TOOL_IDS = ["bash", "edit", "write", "apply_patch"] as const
+const FRONTEND_DESIGN_IMPLEMENTATION_TOOL_IDS = ["bash", "edit", "write"] as const
 
 const FRONTEND_DESIGN_UTILITY_TOOL_IDS = WORKER_COMMUNICATION_TOOL_IDS
 

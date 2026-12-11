@@ -30,7 +30,6 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 const model = { providerID: "test", modelID: "orchestrator-initial-render" }
 
 const expectedRoutineToolIDs = [
-  "apply_patch",
   "artifact_read",
   "artifact_search",
   "artifact_select",

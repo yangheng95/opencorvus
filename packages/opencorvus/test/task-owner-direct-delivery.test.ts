@@ -27,8 +27,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-for (const usePatch of [false, true])
-  test(`Base root produces and repairs through ${usePatch ? "apply_patch" : "write/edit"}, then the same independent reviewer verifies the change`, async () => {
+test("Base root produces and repairs through write/edit, then the same independent reviewer verifies the change", async () => {
     using drain = Bus.TestHooks.suppressAutomaticDurableDrain()
     await using project = await memoryProject()
     await Instance.provide({
@@ -94,16 +93,11 @@ for (const usePatch of [false, true])
               const step = rootStep++
               if (step === 0) {
                 expect(names.filter((name) => ["read", "write", "edit", "apply_patch"].includes(name)).sort()).toEqual([
-                  "apply_patch",
                   "edit",
                   "read",
                   "write",
                 ])
-                return usePatch
-                  ? call("apply_patch", {
-                      patchText: `*** Begin Patch\n*** Add File: ${filePath.replaceAll("\\", "/")}\n+value=1\n*** End Patch`,
-                    })
-                  : call("write", { filePath, content: "value=1\n" })
+                return call("write", { filePath, content: "value=1\n" })
               }
               if (step === 1 || step === 5) return call("read", { filePath })
               if (step === 2 || step === 6)
@@ -159,11 +153,7 @@ for (const usePatch of [false, true])
                 return call("read_agent_message", { sources: [{ kind: "dispatch_result", message_id: finalID }] })
               }
               if (step === 4)
-                return usePatch
-                  ? call("apply_patch", {
-                      patchText: `*** Begin Patch\n*** Update File: ${filePath.replaceAll("\\", "/")}\n@@\n-value=1\n+value=2\n*** End Patch`,
-                    })
-                  : call("edit", { filePath, oldString: "value=1", newString: "value=2" })
+                return call("edit", { filePath, oldString: "value=1", newString: "value=2" })
               if (step === 8) {
                 return finish("Owner repair independently verified.")
               }
@@ -191,7 +181,7 @@ for (const usePatch of [false, true])
               expect(value.origins[0].source).toEqual({ kind: "dispatch_origin", dispatch_id: latest!.dispatchID })
               expect(
                 value.causal_part_reference_index.refs.map((ref: { tool_name: string }) => ref.tool_name),
-              ).toContain(usePatch ? "apply_patch" : "write")
+              ).toContain("write")
               return call("read", { filePath })
             }
             const value = await fs.readFile(filePath, "utf8")

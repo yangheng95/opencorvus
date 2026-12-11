@@ -21,7 +21,6 @@ import { Tool } from "../../src/tool/tool"
 import { ToolRegistry } from "../../src/tool/registry"
 
 const missionRoutineNames = [
-  "apply_patch",
   "bash",
   "capability_search",
   "code_intel",

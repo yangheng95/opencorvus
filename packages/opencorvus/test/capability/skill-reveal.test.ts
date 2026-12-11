@@ -95,7 +95,6 @@ describe("search-native Skill reveal", () => {
         const initial = await resolveTestCapabilityTools(common)
         const routineNames = [
           "capability_search",
-          "apply_patch",
           "bash",
           "code_intel",
           "create_continuous_goal",

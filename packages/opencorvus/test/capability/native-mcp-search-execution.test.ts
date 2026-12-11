@@ -27,7 +27,6 @@ const SERVER_ID = "searchnative"
 const TOOL_ID = `${SERVER_ID}_echo`
 const workRoutineNames = [
   "capability_search",
-  "apply_patch",
   "bash",
   "code_intel",
   "create_continuous_goal",
