@@ -4,7 +4,7 @@
 
 ## 未发布
 
-## 0.1.64 - 2026-12-11
+## 0.1.64 - 2026-12-12
 
 ### zh-CN
 
@@ -15,11 +15,11 @@
 - 记忆工具可检索本项目历史用户输入，并按真实会话与消息标识读取前后文；支持压缩前记录与归档会话，返回有界、脱敏的历史证据。
 - 工作区 HTML（HyperText Markup Language，超文本标记语言）文件与代码、文件作品支持源码和沙箱实时预览切换，草稿修改可即时预览，表单可交互，并改善深色主题画布与全屏布局。
 - Office 增加带真实页码的文档目录预览、横向文档与合并表格、宽表冻结列、堆叠和分析图表、基准线与趋势线，以及幻灯片旋转元素；同步生成、检查与技能说明。
-- 上下文压力过高时先裁剪历史长工具结果并重新计量，再决定是否摘要；原始结果完整保留，可查看裁剪事实与原文。
+- 上下文压缩保留用户原始消息身份与近期关键输入，由宿主准备摘要材料并流式生成续写检查点；超大历史可分段折叠。
 - 提供可配置的操作系统沙箱、域名访问策略和 allow/ask/deny 权限规则；复合 Shell 命令按实际语法解析，拒绝规则优先。
 - 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。Stop 绑定真实轮次完成；项目钩子使用全局信任清单，HTTP 回调默认检查私网目标与解析结果并拒绝重定向。
-- 新增会话所属后台进程的查看、输出与停止工具，支持显式保留 Shell 环境；可配置语言服务器提供代码查询和编辑后诊断。
-- 提供短生命周期脚本工具，通过原权限系统组合只读代码与文件查询。
+- 查看、读取和停止会话所属后台进程，并可向启用输入管道的进程写入标准输入或发送 EOF；支持显式保留 Shell 环境。可配置语言服务器提供代码查询和编辑后诊断。
+- 提供在独立工作线程中运行的 QuickJS WebAssembly 脚本沙箱，支持 JavaScript/TypeScript，通过原权限系统组合5个只读代码与文件工具，每次脚本最多100次工具调用。
 - 文件编辑支持有界增量检查点，可回退文件并从对应对话处分叉；项目可配置工作区记忆写回。新增会话上下文与回退 API，并同步 SDK 和文档。
 - 文件编辑器提供完整路径复制；未保存文件的离开与比较决策可直接保存草稿副本，并显示实际副本位置。
 - 文件预览支持 JSON 树阅读，在保留原始文件内容的同时展开结构。
@@ -31,11 +31,11 @@
 
 - 全面应用 Corvus Satin 视觉样式及扁平对话披露：统一七套主题，正常完成轮次可展开完整过程，子代理使用紧凑单色台账，导航、输入、任务、设置与弹窗保持一致。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
-- 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
-- 官网补充长时研究、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
+- 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
+- 官网补充长时研究、Meridian Systematic 投研平台、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
 - 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。通用提示词遵循目标仓库自身的兼容与迁移规范，工具和记忆策略以实际声明为准。
 - 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。界面设计与实施专家可按需加载前端设计及网页作品专业技能。
-- 工具结果可直接打开完整已保存原文，结构化 JSON 更易阅读；复制保留原始字节，Markdown 标题保留作者大小写，历史剪枝展示实际计数。
+- 工具结果可直接打开完整已保存原文，结构化 JSON 更易阅读；复制保留原始字节，Markdown 标题保留作者大小写，历史剪枝展示实际计数。无原文读取恢复权限时，返回 UTF-8 安全首尾预览、省略数量和缩窄查询建议。
 
 #### 修复
 
@@ -45,7 +45,7 @@
 - 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
 - 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
 - 定时触发历史区分不可变创建时间 createdAt 与实际首次执行 startedAt；尚未执行时 startedAt 为 null，重试保留首次尝试时间，多个目标保留各自运行时间。
-- 内建记忆读取、搜索和列表以及定时任务列表、历史和事件查询按只读观察分类；修改和破坏性操作继续使用各自实际权限。
+- 内建记忆读取、搜索和列表、定时任务列表/历史/事件查询，以及本地 skill/mission_skill 文档读取按只读观察分类；修改、破坏性操作和外部同名工具继续使用各自实际权限。
 - 问题回复保留稳定选项值和自定义文本中的空白、换行；模型结果以 JSON 字符串表示自定义回答，明确转义的还原方法。
 - 紧凑来源保留原始空白身份，对话气泡显示规范排队输入数量；侧聊引用和原始操作记录保持实际来源。
 - 停止消息按界面语言提示并保留完整诊断；已打开的任务摘要与邮箱相对时间持续更新。
@@ -54,24 +54,24 @@
 - 创建和编辑 Mission 草稿时保留项目上下文，避免控件失去实际项目归属。
 - 表格列宽保留可读内容尺寸，原生与原件表共用正文阅读区域的命名和焦点边界。
 - 将选择器解析器 css-what 固定为8.1.0、protobufjs固定为7.6.6，修复本轮锁定依赖审计报告的五项安全告警；真实优化与协议往返检查进入现有 CI。
-- 脚本工具保留完整结果和真实工作进程退出原因，结果帧与诊断输出写完后才结束进程，避免异步管道丢失大结果；长行预览明确边界。结果截断和 MCP（Model Context Protocol，模型上下文协议）上下文剪枝保留业务失败事实，避免把展示完成误写成业务成功。
+- 脚本工具统一保存与预览结果；具备原文恢复权限时保留完整结果和日志。真实错误诊断、虚拟机超时、取消和资源错误按实际合同结清，长行预览明确边界。结果截断和 MCP（Model Context Protocol，模型上下文协议）上下文剪枝保留业务失败事实，避免把展示完成误写成业务成功。
 - 历史会话检索使用带行标识的全文索引，完整响应预算同时覆盖正文和标题等元数据；保留可核对的原始身份并明确缩减范围。
 - 已准入的取消请求即使超过请求等待期也继续完成执行结清，修正停止后界面仍报告运行的状态收敛。保持停止期间的排队顺序和编辑后的多行原文、首尾空白；摘要检查点不会提前结束当前轮次，队列清空后释放待机实例租约。
 - 修复排队读锁取消后的唤醒、代理连接单次退役、渠道队列与会话绑定、HTTP 回调读取和流式响应清理，收紧路径、密钥、模板解析与网络策略边界。
-- 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签、压缩拒绝原始诊断与子代理详情阅读。
+- 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签与完整诊断，支持复制和导出原始失败详情。文件导航遇到正在执行的操作时说明原因，工作详情导轨与压缩交接正文按共享图标几何对齐。
 
 #### 升级影响与已知限制
 
-- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。
+- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。脚本沙箱不提供宿主进程、环境、模块加载或直接文件/网络 API；WASM 线性内存上限64 MiB，栈上限1 MiB。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
-- 数据库自动升级至版本19，保留用户数据并追加工具上下文裁剪事实、历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
-- 使用定时触发历史 API 的外部客户端须接收新增 createdAt 和 nullable startedAt；未开始不再借用创建时间表示已执行，Run 自身时间语义保持。
+- 数据库自动升级至版本20，保留用户数据，迁移历史任务结清事实，并加入历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
+- 使用定时触发历史 API 的客户端须接收 createdAt 和可空 startedAt，Run 自身时间语义保持。任务客户端改用派生的 running/inactive 活动状态。跨任务作品引用采用 task_artifact 并提供精确定位信息。
 - 阅读状态继续使用按真实服务、资源与发布内容隔离的有界进程内记忆，不保证页面刷新或进程重启恢复；下载已发起提示不等于已证明浏览器落盘完成。
 - 调度中止仍是协作式，忽略信号的物理执行保留所有权直至结清；本版时间投影修正不代表新增执行调度或强制终止能力。
 - Office 保持既有新建与检查范围；1904日期系统可检查但不能预览，新建使用1900。既有 Linux 字体、蜡烛图和 ZIP 资源预算限制保持。
 - 界面证据限定已记录的桌面交互，不代表所有主题、读屏器、比例或原生窗口组合；macOS 安装包仍为临时签名，未经 Apple 公证。官网案例是有范围的研究记录，不是所有任务的性能保证。
 - 旧剪贴板异常、桌面健康探测超时及 macOS 原生 OfficeCLI、Windows HTML 渲染无输出超时的底层原因仍未定案；新的安全修复和后续验收通过不能代替这些根因调查。
-- 历史检索只提供背景证据，不授予本轮操作权限；结果受32 KiB（Kibibyte，1024字节单位）完整响应预算约束。中途引导等待安全步骤边界，不强制中断当前模型流或工具；停止默认保留尚未准入的队列供显式继续。
+- 历史检索只提供背景证据，不授予本轮操作权限；结果受32 KiB（Kibibyte，1024字节单位）完整响应预算约束。中途引导等待安全步骤边界，不强制中断当前模型流或工具；停止默认保留尚未准入的队列供显式继续。没有原文读取恢复权限的超长工具结果只保留明确标记的首尾预览，未保存的中段须以更窄查询重新获取。
 
 ### en-US
 
@@ -82,11 +82,11 @@
 - Search this project's historical user inputs and read surrounding context using actual session and message identities, including pre-compaction records and archived sessions. Results are bounded, redacted historical evidence.
 - Switch workspace HTML files and code/file artifacts between source and live sandbox previews, including draft updates and interactive forms. Improve dark-theme canvas readability and full-screen layout.
 - Add document TOC previews with actual page numbers, landscape documents and merged tables, frozen spreadsheet columns, stacked and analytical charts, reference lines and trendlines, and rotated slide elements. Align generation, inspection and skill documentation.
-- Under context pressure, prune long historical tool results and remeasure the full request before deciding whether to summarize. Preserve original results and expose the pruning facts and original text.
+- Context compaction retains original user-message identities and recent key inputs. The host prepares a streaming continuation summary and folds exceptionally large histories in segments.
 - Configure OS sandboxing, domain-access policies and allow/ask/deny permission rules. Parse compound shell syntax and give denial rules precedence.
 - Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output. Bind Stop to actual turn completion, use a global trust list for project hooks, and check private HTTP targets and resolved addresses while rejecting redirects by default.
-- Inspect, read and stop session-owned background processes, and explicitly persist shell environments. Configured language servers provide code queries and diagnostics after edits.
-- Run short-lived scripts that combine read-only code and file queries through existing permissions.
+- Inspect, read and stop session-owned background processes. Write to standard input or send EOF to processes started with input piping. Explicitly persist shell environments and use configured language servers for code queries and diagnostics after edits.
+- Run JavaScript/TypeScript in a QuickJS WebAssembly sandbox on a separate worker thread, combining five read-only code/file tools through existing permissions with at most 100 tool calls per script.
 - Use bounded incremental file checkpoints to rewind files and fork the corresponding conversation. Configure workspace-memory writeback. Add session context and rewind APIs with matching SDK and documentation.
 - Copy full paths from file editors. Unsaved-file departure and comparison decisions can save draft copies directly and show the actual saved location.
 - Read JSON file previews as expandable trees while retaining the original file content.
@@ -98,11 +98,11 @@
 
 - Apply Corvus Satin and flat conversation disclosures across seven themes. Expand the complete process of normally completed turns, use compact monochrome subagent ledgers, and align navigation, composers, tasks, settings and dialogs.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
-- Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
-- The website adds long-horizon research, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
+- Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.
+- The website adds long-horizon research, the Meridian Systematic research platform, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
 - Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics. Universal prompts follow the target repository's compatibility and migration rules, with tool and memory guidance grounded in actual declarations.
 - Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs. Interface-design and implementation specialists can load professional frontend-design and web-artifact skills on demand.
-- Open complete saved tool results directly, improve structured JSON reading, preserve raw copied content and authored Markdown heading case, and disclose actual history-pruning counts.
+- Open complete saved tool results directly, improve structured JSON reading, preserve raw copied content and authored Markdown heading case, and disclose actual history-pruning counts. Without original-file recovery permission, return UTF-8-safe head/tail previews, omitted counts and narrower-query guidance.
 
 #### Fixed
 
@@ -112,7 +112,7 @@
 - Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.
 - Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.
 - Separate immutable Fire creation time, createdAt, from its first actual execution, startedAt. Unstarted fires return null; retries retain the first attempt, and target runs retain their own timestamps.
-- Classify built-in memory reads, search and lists, plus scheduled-task lists, history and event queries, as observations. Mutations and destructive actions retain their concrete permission effects.
+- Classify built-in memory reads/search/lists, scheduled-task lists/history/events, and local skill/mission_skill document loading as observations. Mutations, destructive actions and same-name external tools retain their concrete permission effects.
 - Retain stable question-option values and whitespace/newlines in custom answers. Model results represent custom answers as JSON strings and describe how to recover their escaped text.
 - Retain original whitespace identity in compact sources and show canonical queued-input counts in conversation bubbles. Side-chat quotations and original-operation records retain their actual provenance.
 - Localize stopped-message guidance while preserving full diagnostics. Keep open work summaries and mailbox relative ages current.
@@ -121,24 +121,24 @@
 - Retain project context in Mission creation and draft-edit controls.
 - Preserve readable table column widths. Native and original-file tables share named body reading regions and visible focus boundaries.
 - Pin css-what to 8.1.0 and protobufjs to 7.6.6, addressing the five security advisories reported against this locked graph. Real optimizer and protocol round-trip checks join the existing CI.
-- Preserve full script results and actual worker-exit reasons. Complete result-frame and diagnostic writes before exiting so asynchronous pipes retain large results, and disclose long-line preview boundaries. Truncated results and pruned MCP context retain business failures instead of equating presentation completion with business success.
+- Unify script-result saving and previews, retaining complete results and logs when original-file recovery is permitted. Settle actual error diagnostics, VM timeouts, cancellation and resource errors through their concrete contracts, and disclose long-line preview boundaries. Truncated results and pruned MCP context retain business failures instead of equating presentation completion with business success.
 - Use rowid-keyed full-text history indexes and budget complete responses, including titles and other metadata. Retain verifiable original identities and disclose reduced fields.
 - Complete settlement of admitted cancellations even after the request wait expires, correcting stopped work that continued to appear active. Preserve queue order during Stop and edited multiline text with leading/trailing whitespace. Keep compaction checkpoints within their actual turn, and release standby instance leases once the queue drains.
 - Correct cancelled-reader lock wakeups, single-flight proxy retirement, channel queues and session bindings, HTTP-hook body limits and stream cleanup; tighten path, credential, template-parser and network-policy boundaries.
-- Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels, original compaction-rejection diagnostics and subagent detail reading.
+- Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels and allow copying and exporting complete failure diagnostics. Explain when active operations block file navigation and align work-detail rails and compaction handoffs with shared icon geometry.
 
 #### Upgrade impact and known limitations
 
-- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true.
+- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true. The script sandbox exposes no host process/environment, module loader or direct file/network APIs; WASM linear memory is capped at 64 MiB and the stack at 1 MiB.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
-- The database automatically migrates to version 19, preserving user data and adding tool-context pruning facts, historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
-- External Fire-history API clients must accept added createdAt and nullable startedAt. Unstarted fires no longer report creation as execution; individual Run timestamps keep their existing meaning.
+- The database automatically migrates to version 20, preserving user data, migrating historical task settlement facts and adding historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- Fire-history API clients must accept createdAt and nullable startedAt. Individual Run timestamps keep their meaning. Task clients use derived running/inactive activity. Cross-task artifact references use task_artifact with an exact locator.
 - Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh/restart restoration is not guaranteed. Download initiation feedback does not prove completion on the browser's filesystem.
 - Scheduler cancellation remains cooperative. Physical work ignoring cancellation retains ownership until settlement; corrected time projection adds neither a new scheduler nor forced termination.
 - Office retains its declared authoring/inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Existing Linux-font, candlestick and ZIP resource-budget limitations remain.
 - Interface evidence covers recorded desktop interactions, not every theme, screen reader, scale or native-window combination. macOS installers remain ad-hoc signed without Apple notarization. Website cases are scoped research records, not performance guarantees for every task.
 - The underlying causes of older clipboard anomalies, desktop health-probe timeouts and macOS native OfficeCLI / Windows HTML-renderer inactivity timeouts remain undetermined. New security fixes and later passing checks do not replace those investigations.
-- Historical retrieval supplies background evidence, never authorization for the current turn, within a complete 32 KiB response budget. Steering waits for a safe step boundary and does not force-abort active streams or tools. Stop preserves unadmitted queued inputs by default for explicit resumption.
+- Historical retrieval supplies background evidence, never authorization for the current turn, within a complete 32 KiB response budget. Steering waits for a safe step boundary and does not force-abort active streams or tools. Stop preserves unadmitted queued inputs by default for explicit resumption. Oversized tool results without original-file recovery permission retain only clearly marked head/tail previews; unsaved middle content requires a narrower query.
 
 ## 0.1.63 - 2026-12-08
 

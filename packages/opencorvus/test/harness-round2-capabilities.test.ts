@@ -58,6 +58,7 @@ describe("Harness Round 2: hardening and feature completeness", () => {
     await DeclarativeHooks.dispatchPluginLifecycle({
       name: "subagent.stop",
       projectDir: project.path,
+      trustedProjects: [project.path],
       input: { sessionID: "ses_sub_99" },
       output: {},
     })

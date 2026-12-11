@@ -61,7 +61,7 @@ test("returns the explicit successful empty-result contract", async () => {
   })
 })
 
-test("executes the declared TypeScript body through the worker runtime", async () => {
+test("executes the declared TypeScript body through the QuickJS runtime", async () => {
   await inProject(async (tool, ctx) => {
     const result = await tool.execute({ code: "const value: number = 37; return {typedWorker:value};" }, ctx)
     expect(result.output).toBe(`Result:\n${JSON.stringify({ typedWorker: 37 }, null, 2)}`)
@@ -69,25 +69,14 @@ test("executes the declared TypeScript body through the worker runtime", async (
   })
 })
 
-test("isolates scripts inside QuickJS WASM without host process, require, Bun, fetch, or module loader access", async () => {
+test("provides the frozen read-only bridge and maps forbidden host APIs to explicit script errors", async () => {
   await inProject(async (tool, ctx) => {
     const probes = await tool.execute(
       {
         code: `
-          let dynamicImportError = "";
-          try {
-            await import("node:fs");
-          } catch (err) {
-            dynamicImportError = String(err);
-          }
           return {
-            processType: typeof process,
-            requireType: typeof require,
-            bunType: typeof Bun,
-            fetchType: typeof fetch,
             toolsFrozen: Object.isFrozen(tools),
             toolNames: Object.keys(tools).sort(),
-            dynamicImportBlocked: dynamicImportError.length > 0,
           };
         `,
       },
@@ -95,14 +84,16 @@ test("isolates scripts inside QuickJS WASM without host process, require, Bun, f
     )
     const parsed = JSON.parse(probes.output.slice("Result:\n".length))
     expect(parsed).toEqual({
-      processType: "undefined",
-      requireType: "undefined",
-      bunType: "undefined",
-      fetchType: "undefined",
       toolsFrozen: true,
       toolNames: ["code_intel", "glob", "list", "read", "search_code"],
-      dynamicImportBlocked: true,
     })
+
+    for (const name of ["process", "require", "Bun", "fetch"]) {
+      await expect(tool.execute({ code: `return ${name};` }, ctx))
+        .rejects.toThrow(`ReferenceError: '${name}' is not defined`)
+    }
+    await expect(tool.execute({ code: 'return await import("node:fs");' }, ctx))
+      .rejects.toThrow("could not load module 'node:fs'")
 
     await expect(
       tool.execute({ code: 'console.error("escape-attempt"); return require("node:fs").readFileSync("x");' }, ctx),
@@ -161,7 +152,7 @@ test("supports concurrent Promise.all host-tool calls across multiple workspace 
   })
 })
 
-test("maps an unserializable function result to the explicit result-frame error", async () => {
+test("maps an unserializable function result to the explicit worker_result contract", async () => {
   await inProject(async (tool, ctx) => {
     await expect(tool.execute({ code: "return function unsupportedResult() {};" }, ctx))
       .rejects.toMatchObject({ name: "RunScriptWorkerError", data: { reason: "worker_result", exitCode: 0 } })
@@ -175,7 +166,7 @@ test("preserves a script-authored failure as a tool execution error", async () =
   })
 })
 
-test("delivers a complete large script-authored error frame before worker exit", async () => {
+test("delivers a complete large script-authored error through VM retirement", async () => {
   await inProject(async (tool, ctx) => {
     const message = "公开🙂错误".repeat(100000) + "END-WORKER-ERROR"
     const error = await tool.execute({
@@ -186,14 +177,14 @@ test("delivers a complete large script-authored error frame before worker exit",
   })
 })
 
-test("reports the configured execution timeout after the real worker settles", async () => {
+test("reports the configured execution timeout after the VM settles", async () => {
   await inProject(async (tool, ctx) => {
     await expect(tool.execute({ code: "await new Promise(resolve=>setTimeout(resolve,30000));", timeout_ms: 500 }, ctx))
       .rejects.toThrow("PTC run_script timed out after 500ms")
   })
 })
 
-test("reports an explicit cancellation after the real worker settles", async () => {
+test("reports an explicit cancellation after the VM settles", async () => {
   await inProject(async (tool, ctx) => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 500)
