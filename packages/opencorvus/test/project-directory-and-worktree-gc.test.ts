@@ -3433,11 +3433,18 @@ describe("Worktree GC uncertainty preservation", () => {
             request: "Keep the managed Worktree owned.",
             priority: "normal",
             metadata: {},
-            timeStarted: now,
             timeCreated: now,
-            timeUpdated: now,
           })
           insertTaskProcessBinding({ db, payload: binding })
+          acceptTaskRootIngressInTransaction(db, {
+            taskID,
+            executionEpoch: 1,
+            source: "task",
+            sourceID: taskID,
+            semanticTurnLimit: 1,
+            activationLimit: 1,
+            now,
+          })
         })
 
         const result = await Worktree.removeManagedProjectWorktreeDirectory({
