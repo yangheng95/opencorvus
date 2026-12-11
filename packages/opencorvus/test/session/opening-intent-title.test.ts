@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
@@ -224,7 +223,6 @@ test("Task-owned Goals preserve the actual Task session title", async () => {
             time_updated: Date.now(),
           })
           .run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: session.id, now: Date.now(), source: "test" })
       })
       const goal = createContinuousGoal(
         resolveGoalOwner({ kind: "task", id: taskID }),

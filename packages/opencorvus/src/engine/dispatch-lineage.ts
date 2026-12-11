@@ -22,8 +22,10 @@ import { assertTaskWorkflowPackageInTransaction } from "./workflow-binding-facts
 import { assertCurrentDeliverySliceRevisionIDsInTransaction } from "./delivery-slice-membership-facts"
 import type { DispatchOccurrenceAuthority } from "./dispatch-occurrence-authority"
 import { taskCancellationAuthorityExecutionErrorInTransaction } from "./cancellation-projection"
-import { taskCompletionClosureInTransaction, TaskCompletionClosureConflictError } from "./task-completion-closure"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import {
+  currentTaskIngressEpochInTransaction,
+  factSupersededByTaskStopWaveInTransaction,
+} from "./task-stop-fence"
 import { assertProcessLivenessOwnerInTransaction, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
 import {
   acquireControlLeaseInTransaction,
@@ -43,19 +45,6 @@ import {
   parseDispatchLineagePayload,
   type DispatchLineageRow,
 } from "./dispatch-lineage-facts"
-
-class TaskDispatchAdmissionClosedError extends Error {
-  override readonly name = "TaskDispatchAdmissionClosedError"
-  readonly code = "TASK_DISPATCH_ADMISSION_CLOSED"
-
-  constructor(
-    readonly taskID: string,
-    readonly timeCompleted: number,
-    readonly dispatchID: string,
-  ) {
-    super(`Task ${taskID} completed at ${timeCompleted}; dispatch ${dispatchID} admission is closed`)
-  }
-}
 
 let dispatchAdmissionLeaseMilliseconds = 120_000
 let dispatchAdmissionRenewalMilliseconds = 40_000
@@ -204,7 +193,7 @@ function assertCoordinationDispatchAdmissionInTransaction(
 ): void {
   if (!input.actionID) return
   const actionRow = db
-    .select({ payload: EngineArtifactTable.payload })
+    .select({ payload: EngineArtifactTable.payload, timeCreated: EngineArtifactTable.time_created })
     .from(EngineArtifactTable)
     .where(
       and(
@@ -236,8 +225,10 @@ function assertCoordinationDispatchAdmissionInTransaction(
     )
     .get()
   if (
+    !actionRow ||
     action?.action !== "redispatch_worker" ||
-    action.execution_epoch !== taskLifecycleProjectionInTransaction(db, input.taskID).epoch ||
+    action.execution_epoch !== currentTaskIngressEpochInTransaction(db, input.taskID) ||
+    factSupersededByTaskStopWaveInTransaction(db, input.taskID, actionRow.timeCreated) ||
     terminalOutcome ||
     action.target_session_id !== input.childSessionID ||
     action.target_agent !== input.targetAgentID
@@ -492,14 +483,7 @@ export function recordDispatchLineage(input: {
     if (cancellation) throw cancellation
     const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.origin.taskID)).get()
     if (!persistedTask) throw new Error(`Dispatch Task ${input.origin.taskID} does not exist`)
-    const task = projectTaskRowInTransaction(db, persistedTask)
-    if (task.time_completed !== null) {
-      throw new TaskDispatchAdmissionClosedError(input.origin.taskID, task.time_completed, input.origin.dispatchID)
-    }
-    const completionClosure = taskCompletionClosureInTransaction(db, input.origin.taskID)
-    if (completionClosure) {
-      throw new TaskCompletionClosureConflictError(input.origin.taskID, completionClosure.owner_id)
-    }
+    projectTaskRowInTransaction(db, persistedTask)
     assertTaskWorkflowPackageInTransaction({
       db,
       taskID: input.origin.taskID,

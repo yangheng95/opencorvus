@@ -2,7 +2,6 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { openMissionExecutionWithWake, missionOperatorWakeReason } from "@/mission/execution-closure"
@@ -176,13 +175,6 @@ async function establishMissionTask(projectPath: string, title: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({
-      db,
-      taskID,
-      sessionID: root.id,
-      now,
-      source: "test.scheduler-delivery",
-    })
   })
   return { missionID, mission, root, taskID, now }
 }

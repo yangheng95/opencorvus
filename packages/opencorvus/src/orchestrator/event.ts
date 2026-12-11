@@ -1,5 +1,5 @@
 import z from "zod"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 import { MissionAcceptanceGapSchema } from "@/mission/acceptance-gap"
 import { DispatchInfrastructureFailureOutcomeSchema } from "@/agent/dispatch-outcome"
 import { SchedulerDeliveryReference, TaskRootMessageKind } from "@/protocol/task-root-message-schema"
@@ -12,7 +12,7 @@ const MissionAcceptanceRepairEventSchema = z
     panelMessageID: z.string().min(1),
     toolCallID: z.string().min(1),
     toolPartID: z.string().min(1),
-    reviewedTerminalLifecycleReference: TerminalLifecycleReferenceSchema,
+    reviewedTaskObservation: TaskObservationAnchorSchema,
     acceptanceLedgerRevisionArtifactID: z.string().min(1),
     acceptanceGap: MissionAcceptanceGapSchema,
   })

@@ -105,7 +105,7 @@ try {
     serverRuntime,
     recovery,
     { readMissionDurableActivity },
-    { taskLifecycleProjection },
+    { requireTask },
     { SessionPromptState },
     { SessionPromptOwner },
   ] = await Promise.all([
@@ -120,7 +120,7 @@ try {
     import("@/cli/server-runtime"),
     import("@/engine/host-recovery"),
     import("@/engine/durable-activity"),
-    import("@/engine/task-lifecycle"),
+    import("@/engine/store"),
     import("@/session/prompt/state"),
     import("@/session/prompt/owner"),
   ])
@@ -217,7 +217,10 @@ try {
     const messages = await Session.messages({ sessionID })
     const state = SessionStatus.get(sessionID)
     const durable = readMissionDurableActivity({ projectID, missionID, sessionID })
-    const tasks = durable.tasks.map((task) => taskLifecycleProjection(task.task_id))
+    const tasks = durable.tasks.map((task) => {
+      const row = requireTask(task.task_id)
+      return { taskID: task.task_id, activityStatus: row.activity_status, stopping: row.stopping }
+    })
     const ownedPrompts = SessionPromptState.ownedPromptSessionIDs()
     const promptExecutions = ownedPrompts.map((id) => {
       const active = SessionPromptOwner.activeExecution(id)
@@ -246,10 +249,6 @@ try {
         2,
       ),
     )
-    for (const task of tasks) {
-      if (["completed", "failed", "cancelled"].includes(task.status))
-        assert.equal(task.status, "completed", "A naturally created child Task must complete before teardown")
-    }
     const firstModelOutput = messages.find(
       (entry) =>
         entry.info.role === "assistant" &&
@@ -282,7 +281,7 @@ try {
     if (
       reply &&
       replayVerified &&
-      tasks.every((task) => task.status === "completed") &&
+      tasks.every((task) => task.activityStatus === "inactive" && !task.stopping) &&
       promptExecutions.every((prompt) => prompt.disposition === "settled") &&
       (state.type === "idle" || state.type === "terminal")
     ) {

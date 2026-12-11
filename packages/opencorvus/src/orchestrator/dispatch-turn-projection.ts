@@ -76,7 +76,7 @@ const AcceptanceRepairObligationSchema = z
   .object({
     gap_id: z.string().min(1),
     ledger_revision_artifact_id: Identifier.schema("artifact"),
-    execution_epoch: z.number().int().positive(),
+    ledger_revision: z.number().int().positive(),
     criteria: z.array(MissionAcceptanceOpenCriterionSchema).min(1).max(64),
   })
   .strict()
@@ -188,7 +188,7 @@ export function renderDispatchContinuationTurn(input: {
           "",
           `- gap_id: ${turn.acceptance_repair.gap_id}`,
           `- ledger_revision_artifact_id: ${turn.acceptance_repair.ledger_revision_artifact_id}`,
-          `- execution_epoch: ${turn.acceptance_repair.execution_epoch}`,
+          `- ledger_revision: ${turn.acceptance_repair.ledger_revision}`,
           `- criterion_ids: ${turn.acceptance_repair.criteria.map((criterion) => criterion.criterion_id).join(", ")}`,
           ...turn.acceptance_repair.criteria.flatMap((criterion) => [
             `### ${criterion.criterion_id}`,

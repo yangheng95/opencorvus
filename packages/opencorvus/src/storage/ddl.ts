@@ -1142,35 +1142,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   title
 );
 
--- Completion output identity follows actual workers, independently of optional
--- workflow references. This current payload shape is a schema-epoch boundary.
-CREATE TRIGGER IF NOT EXISTS engine_task_completion_decision_payload_insert
-BEFORE INSERT ON engine_artifact
-FOR EACH ROW
-WHEN NEW.kind = 'task_completion_decision'
-  AND (
-    json_type(NEW.payload) IS NOT 'object'
-    OR (SELECT count(*) FROM json_each(NEW.payload)) != 10
-    OR EXISTS (
-      SELECT 1 FROM json_each(NEW.payload)
-      WHERE key NOT IN (
-        'orchestrator_session_id','orchestrator_message_id','tool_call_id','tool_part_id',
-        'evidence_locators','deliverable_artifact_locators','worker_artifact_locators',
-        'accepted_delivery_slice_revision_ids','workflow_binding','time_recorded'
-      )
-    )
-    OR json_type(NEW.payload, '$.worker_artifact_locators') IS NOT 'array'
-    OR json_type(NEW.payload, '$.evidence_locators') IS NOT 'array'
-    OR json_type(NEW.payload, '$.deliverable_artifact_locators') IS NOT 'array'
-    OR json_type(NEW.payload, '$.accepted_delivery_slice_revision_ids') IS NOT 'array'
-    OR json_type(NEW.payload, '$.workflow_binding') IS NOT 'object'
-    OR json_type(NEW.payload, '$.time_recorded') IS NOT 'integer'
-    OR json_extract(NEW.payload, '$.time_recorded') != NEW.time_created
-  )
-BEGIN
-  SELECT RAISE(ABORT, 'engine_artifact: task_completion_decision requires exact actual-worker output and completion identity');
-END;
-
 -- Dispatch lineage is immutable physical-execution authority. Adapter input
 -- and the exact delivery-owner disposition are required JSON (JavaScript
 -- Object Notation) objects; changing this trigger is also the physical schema
@@ -1477,21 +1448,23 @@ WHEN NEW.kind = 'dispatch_lineage'
           AND action.kind = 'agent_coordination_action'
           AND json_extract(action.payload, '$.action') = 'redispatch_worker'
           AND json_extract(action.payload, '$.execution_epoch') = json_extract(NEW.payload, '$.execution_epoch')
-          AND json_extract(action.payload, '$.execution_epoch') = (
-            SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-            FROM protocol_event opened
-            WHERE opened.aggregate_type='task'
-              AND opened.aggregate_id=NEW.task_id
-              AND opened.type IN ('task.execution.opened','task.execution.reopened')
-          )
           AND NOT EXISTS (
             SELECT 1 FROM protocol_event boundary
             WHERE boundary.aggregate_type='task'
               AND boundary.aggregate_id=NEW.task_id
-              AND boundary.type IN ('task.completed','task.failed','task.cancelled','task.deleted')
-              AND (
-                boundary.type='task.deleted'
-                OR json_extract(boundary.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
+              AND boundary.type='task.deleted'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM protocol_event pending_stop
+            WHERE pending_stop.aggregate_type='task'
+              AND pending_stop.aggregate_id=NEW.task_id
+              AND pending_stop.type='task.stop.requested'
+              AND NOT EXISTS (
+                SELECT 1 FROM protocol_event settled_stop
+                WHERE settled_stop.aggregate_type='task'
+                  AND settled_stop.aggregate_id=NEW.task_id
+                  AND settled_stop.type='task.stop.settled'
+                  AND settled_stop.causation_id=pending_stop.id
               )
           )
           AND NOT EXISTS (
@@ -1967,81 +1940,152 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
         AND json_type(NEW.payload, '$.decision_occurrence.activation_id') = 'text'
         AND (SELECT COUNT(DISTINCT value) FROM json_each(NEW.payload, '$.evidence_ids'))
           = json_array_length(NEW.payload, '$.evidence_ids')
-        AND NOT EXISTS (
-          SELECT 1 FROM json_each(NEW.payload, '$.evidence_ids') evidence
-          WHERE NOT EXISTS (
-            SELECT 1
-            FROM tool_part_request request
-            JOIN tool_part_outcome outcome ON outcome.request_part_id = request.id
-            JOIN message assistant ON assistant.id = request.message_id
-            JOIN message control
-              ON control.id = json_extract(assistant.data, '$.parentID')
-             AND control.session_id = assistant.session_id
-            JOIN engine_control_activation_lease activation
-              ON activation.id = json_extract(assistant.data, '$.activationID')
-             AND activation.target = 'task_root_ingress'
-             AND activation.target_id = json_extract(NEW.payload, '$.ingress_id')
-            JOIN engine_task task ON task.id = NEW.task_id
-            JOIN session orchestrator
-              ON orchestrator.id = assistant.session_id
-             AND orchestrator.parent_id = task.session_id
-             AND orchestrator.project_id = task.project_id
-             AND orchestrator.kind = 'orchestrator'
-            WHERE request.id = evidence.value
-              AND request.message_id = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
-              AND assistant.id = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
-              AND json_extract(assistant.data, '$.role') = 'assistant'
-              AND json_extract(assistant.data, '$.author') = 'orchestrator'
-              AND json_extract(assistant.data, '$.parentID')
-                = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
-              AND json_extract(assistant.data, '$.activationID')
-                = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
-              AND json_extract(outcome.data, '$.outcome') = 'completed'
-              AND json_type(assistant.data, '$.time.completed') IN ('integer','real')
-              AND control.id = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
-              AND control.id = 'msg_task-root-control_'
-                || json_extract(NEW.payload, '$.ingress_id')
-                || '_'
-                || json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
-              AND json_extract(control.data, '$.role') = 'user'
-              AND json_extract(control.data, '$.author') = 'orchestrator'
-              AND json_extract(control.data, '$.agent') = 'orchestrator'
-              AND json_extract(control.data, '$.extra.orchestrator_control_ingress.ingress_id')
-                = json_extract(NEW.payload, '$.ingress_id')
-              AND json_extract(control.data, '$.extra.orchestrator_control_ingress.predecessor_id')
-                = json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
-              AND activation.id = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
-              AND (
-                json_extract(request.data, '$.tool') IN ('no_action','wait')
-                OR (SELECT accepted FROM dispatch_receipts WHERE id = request.id)
-                OR (
-                  json_extract(request.data, '$.tool') = 'manage_task'
-                  AND json_extract(request.data, '$.input.action') NOT IN ('add_goal','modify_goal','delete_goal')
-                  AND json_type(request.data, '$.input.goal') IS NULL
-                  AND json_type(request.data, '$.input.goalID') IS NULL
-                  AND json_type(request.data, '$.input.updates') IS NULL
+        AND (
+          (
+            json_array_length(NEW.payload, '$.evidence_ids') = 1
+            AND json_extract(NEW.payload, '$.evidence_ids[0]') = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
+            AND EXISTS (
+              SELECT 1
+              FROM message assistant
+              JOIN message control
+                ON control.id = json_extract(assistant.data, '$.parentID')
+               AND control.session_id = assistant.session_id
+              JOIN engine_control_activation_lease activation
+                ON activation.id = json_extract(assistant.data, '$.activationID')
+               AND activation.target = 'task_root_ingress'
+               AND activation.target_id = json_extract(NEW.payload, '$.ingress_id')
+              JOIN engine_task task ON task.id = NEW.task_id
+              JOIN session orchestrator
+                ON orchestrator.id = assistant.session_id
+               AND orchestrator.parent_id = task.session_id
+               AND orchestrator.project_id = task.project_id
+               AND orchestrator.kind = 'orchestrator'
+              WHERE assistant.id = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
+                AND json_extract(assistant.data, '$.role') = 'assistant'
+                AND json_extract(assistant.data, '$.author') = 'orchestrator'
+                AND json_extract(assistant.data, '$.parentID')
+                  = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
+                AND json_extract(assistant.data, '$.activationID')
+                  = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
+                AND json_type(assistant.data, '$.time.completed') IN ('integer','real')
+                AND json_type(assistant.data, '$.finish') = 'text'
+                AND length(json_extract(assistant.data, '$.finish')) > 0
+                AND json_extract(assistant.data, '$.finish') NOT IN ('tool-calls','error')
+                AND coalesce(json_extract(assistant.data, '$.summary'), 0) <> 1
+                AND json_type(assistant.data, '$.error') IS NULL
+                AND control.id = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
+                AND control.id = 'msg_task-root-control_'
+                  || json_extract(NEW.payload, '$.ingress_id')
+                  || '_'
+                  || json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
+                AND json_extract(control.data, '$.role') = 'user'
+                AND json_extract(control.data, '$.author') = 'orchestrator'
+                AND json_extract(control.data, '$.agent') = 'orchestrator'
+                AND json_extract(control.data, '$.extra.orchestrator_control_ingress.ingress_id')
+                  = json_extract(NEW.payload, '$.ingress_id')
+                AND json_extract(control.data, '$.extra.orchestrator_control_ingress.predecessor_id')
+                  = json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
+                AND activation.id = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
+                AND NOT EXISTS (
+                  SELECT 1 FROM tool_part_request pending_tool
+                  LEFT JOIN tool_part_outcome pending_outcome ON pending_outcome.request_part_id = pending_tool.id
+                  WHERE pending_tool.message_id = assistant.id
+                    AND pending_outcome.id IS NULL
                 )
-                OR (
-                  json_extract(request.data, '$.tool') = 'respond_agent_coordination'
-                  AND json_extract(request.data, '$.input.decision') IN ('cancel_worker','fail_task','acknowledge_terminal')
-                )
+            )
+          )
+          OR (
+            NOT EXISTS (
+              SELECT 1 FROM json_each(NEW.payload, '$.evidence_ids') evidence
+              WHERE NOT EXISTS (
+                SELECT 1
+                FROM tool_part_request request
+                JOIN tool_part_outcome outcome ON outcome.request_part_id = request.id
+                JOIN message assistant ON assistant.id = request.message_id
+                JOIN message control
+                  ON control.id = json_extract(assistant.data, '$.parentID')
+                 AND control.session_id = assistant.session_id
+                JOIN engine_control_activation_lease activation
+                  ON activation.id = json_extract(assistant.data, '$.activationID')
+                 AND activation.target = 'task_root_ingress'
+                 AND activation.target_id = json_extract(NEW.payload, '$.ingress_id')
+                JOIN engine_task task ON task.id = NEW.task_id
+                JOIN session orchestrator
+                  ON orchestrator.id = assistant.session_id
+                 AND orchestrator.parent_id = task.session_id
+                 AND orchestrator.project_id = task.project_id
+                 AND orchestrator.kind = 'orchestrator'
+                WHERE request.id = evidence.value
+                  AND request.message_id = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
+                  AND assistant.id = json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
+                  AND json_extract(assistant.data, '$.role') = 'assistant'
+                  AND json_extract(assistant.data, '$.author') = 'orchestrator'
+                  AND json_extract(assistant.data, '$.parentID')
+                    = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
+                  AND json_extract(assistant.data, '$.activationID')
+                    = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
+                  AND json_extract(outcome.data, '$.outcome') = 'completed'
+                  AND json_type(assistant.data, '$.time.completed') IN ('integer','real')
+                  AND control.id = json_extract(NEW.payload, '$.decision_occurrence.control_message_id')
+                  AND control.id = 'msg_task-root-control_'
+                    || json_extract(NEW.payload, '$.ingress_id')
+                    || '_'
+                    || json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
+                  AND json_extract(control.data, '$.role') = 'user'
+                  AND json_extract(control.data, '$.author') = 'orchestrator'
+                  AND json_extract(control.data, '$.agent') = 'orchestrator'
+                  AND json_extract(control.data, '$.extra.orchestrator_control_ingress.ingress_id')
+                    = json_extract(NEW.payload, '$.ingress_id')
+                  AND json_extract(control.data, '$.extra.orchestrator_control_ingress.predecessor_id')
+                    = json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
+                  AND activation.id = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
+                  AND (
+                    json_extract(request.data, '$.tool') = 'wait'
+                    OR (SELECT accepted FROM dispatch_receipts WHERE id = request.id)
+                    OR (
+                      json_extract(request.data, '$.tool') = 'respond_agent_coordination'
+                      AND json_extract(request.data, '$.input.decision') = 'cancel_worker'
+                    )
+                  )
               )
+            )
+            AND (
+              json_array_length(NEW.payload, '$.evidence_ids') = 1
+              OR NOT EXISTS (
+                SELECT 1
+                FROM json_each(NEW.payload, '$.evidence_ids') evidence
+                JOIN tool_part_request request ON request.id = evidence.value
+                WHERE json_extract(request.data, '$.tool') != 'dispatch_agent'
+              )
+            )
+            AND (
+              SELECT COUNT(DISTINCT request.message_id)
+              FROM json_each(NEW.payload, '$.evidence_ids') evidence
+              JOIN tool_part_request request ON request.id = evidence.value
+            ) = 1
+            AND NOT EXISTS (
+              SELECT 1
+              FROM tool_part_request candidate
+              JOIN tool_part_outcome candidate_outcome ON candidate_outcome.request_part_id = candidate.id
+              WHERE candidate.message_id = (
+                  SELECT request.message_id
+                  FROM json_each(NEW.payload, '$.evidence_ids') evidence
+                  JOIN tool_part_request request ON request.id = evidence.value
+                  LIMIT 1
+                )
+                AND json_extract(candidate_outcome.data, '$.outcome') = 'completed'
+                AND (
+                  json_extract(candidate.data, '$.tool') = 'wait'
+                  OR (SELECT accepted FROM dispatch_receipts WHERE id = candidate.id)
+                  OR (
+                    json_extract(candidate.data, '$.tool') = 'respond_agent_coordination'
+                    AND json_extract(candidate.data, '$.input.decision') = 'cancel_worker'
+                  )
+                )
+                AND candidate.id NOT IN (SELECT value FROM json_each(NEW.payload, '$.evidence_ids'))
+            )
           )
         )
-        AND (
-          json_array_length(NEW.payload, '$.evidence_ids') = 1
-          OR NOT EXISTS (
-            SELECT 1
-            FROM json_each(NEW.payload, '$.evidence_ids') evidence
-            JOIN tool_part_request request ON request.id = evidence.value
-            WHERE json_extract(request.data, '$.tool') != 'dispatch_agent'
-          )
-        )
-        AND (
-          SELECT COUNT(DISTINCT request.message_id)
-          FROM json_each(NEW.payload, '$.evidence_ids') evidence
-          JOIN tool_part_request request ON request.id = evidence.value
-        ) = 1
         AND NOT EXISTS (
           SELECT 1 FROM message conflicting_assistant
           WHERE conflicting_assistant.id != json_extract(NEW.payload, '$.decision_occurrence.assistant_message_id')
@@ -2076,39 +2120,11 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
               json_type(malformed.data, '$.input') IS NOT 'object'
               OR COALESCE(
                 json_extract(malformed.data, '$.input.decision') NOT IN (
-                  'cancel_worker','redispatch','fail_task','ask_user','acknowledge_terminal'
+                  'cancel_worker','redispatch','ask_user'
                 ),
                 1
               )
             )
-        )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM tool_part_request candidate
-          JOIN tool_part_outcome candidate_outcome ON candidate_outcome.request_part_id = candidate.id
-          WHERE candidate.message_id = (
-              SELECT request.message_id
-              FROM json_each(NEW.payload, '$.evidence_ids') evidence
-              JOIN tool_part_request request ON request.id = evidence.value
-              LIMIT 1
-            )
-            AND json_extract(candidate_outcome.data, '$.outcome') = 'completed'
-            AND (
-              json_extract(candidate.data, '$.tool') IN ('no_action','wait')
-              OR (SELECT accepted FROM dispatch_receipts WHERE id = candidate.id)
-              OR (
-                json_extract(candidate.data, '$.tool') = 'manage_task'
-                AND json_extract(candidate.data, '$.input.action') NOT IN ('add_goal','modify_goal','delete_goal')
-                AND json_type(candidate.data, '$.input.goal') IS NULL
-                AND json_type(candidate.data, '$.input.goalID') IS NULL
-                AND json_type(candidate.data, '$.input.updates') IS NULL
-              )
-              OR (
-                json_extract(candidate.data, '$.tool') = 'respond_agent_coordination'
-                AND json_extract(candidate.data, '$.input.decision') IN ('cancel_worker','fail_task','acknowledge_terminal')
-              )
-            )
-            AND candidate.id NOT IN (SELECT value FROM json_each(NEW.payload, '$.evidence_ids'))
         )
       )
       OR (
@@ -2121,13 +2137,18 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
           WHERE lifecycle.id = json_extract(NEW.payload, '$.evidence_ids[0]')
             AND lifecycle.aggregate_type = 'task'
             AND lifecycle.aggregate_id = NEW.task_id
-            AND lifecycle.type IN ('task.cancelled','task.completed','task.failed','task.execution.reopened','task.deleted')
+            AND lifecycle.type IN ('task.stop.settled','task.deleted')
             AND (
-              (lifecycle.type IN ('task.cancelled','task.completed','task.failed')
-                AND json_extract(lifecycle.payload, '$.execution_epoch') = ingress.execution_epoch
-                AND lifecycle.emitted_at >= ingress.time_accepted)
-              OR (lifecycle.type = 'task.execution.reopened'
-                AND json_extract(lifecycle.payload, '$.execution_epoch') > ingress.execution_epoch)
+              (
+                lifecycle.type = 'task.stop.settled'
+                AND (
+                  ingress.execution_epoch < json_extract(lifecycle.payload, '$.stopped_through_epoch')
+                  OR (
+                    ingress.execution_epoch = json_extract(lifecycle.payload, '$.stopped_through_epoch')
+                    AND ingress.sequence <= json_extract(lifecycle.payload, '$.stopped_through_sequence')
+                  )
+                )
+              )
               OR (lifecycle.type = 'task.deleted' AND lifecycle.emitted_at >= ingress.time_accepted)
             )
         )
@@ -2808,12 +2829,11 @@ WHEN NEW.kind = 'agent_coordination_request'
     AND json_type(NEW.payload,'$.created_at') = 'integer'
     AND json_extract(NEW.payload,'$.created_at') BETWEEN 1 AND 9007199254740991
     AND json_extract(NEW.payload,'$.created_at')=NEW.time_created
-    AND json_extract(NEW.payload,'$.execution_epoch') = (
-      SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-      FROM protocol_event opened
-      WHERE opened.aggregate_type='task'
-        AND opened.aggregate_id=NEW.task_id
-        AND opened.type IN ('task.execution.opened','task.execution.reopened')
+    AND NOT EXISTS (
+      SELECT 1 FROM protocol_event deleted
+      WHERE deleted.aggregate_type='task'
+        AND deleted.aggregate_id=NEW.task_id
+        AND deleted.type='task.deleted'
     )
     AND (
       (
@@ -2987,7 +3007,7 @@ WHEN NEW.kind = 'agent_coordination_response'
     AND json_type(NEW.payload,'$.orchestrator_tool_call_id')='text'
     AND length(json_extract(NEW.payload,'$.orchestrator_tool_call_id')) > 0
     AND json_type(NEW.payload,'$.orchestrator_tool_part_id')='text'
-    AND json_extract(NEW.payload,'$.decision') IN ('cancel_worker','redispatch','fail_task','ask_user','acknowledge_terminal')
+    AND json_extract(NEW.payload,'$.decision') IN ('cancel_worker','redispatch','ask_user')
     AND json_type(NEW.payload,'$.reason')='text'
     AND length(json_extract(NEW.payload,'$.reason')) > 0
     AND (json_type(NEW.payload,'$.message') IS NULL OR (json_type(NEW.payload,'$.message')='text' AND length(json_extract(NEW.payload,'$.message')) > 0))
@@ -3002,40 +3022,24 @@ WHEN NEW.kind = 'agent_coordination_response'
         AND json_extract(request.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
         AND NEW.time_created > request.time_created
     )
-    AND json_extract(NEW.payload,'$.execution_epoch') = (
-      SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-      FROM protocol_event opened
-      WHERE opened.aggregate_type='task'
-        AND opened.aggregate_id=NEW.task_id
-        AND opened.type IN ('task.execution.opened','task.execution.reopened')
-    )
     AND NOT EXISTS (
       SELECT 1 FROM protocol_event deleted
       WHERE deleted.aggregate_type='task'
         AND deleted.aggregate_id=NEW.task_id
         AND deleted.type='task.deleted'
     )
-    AND (
-      (
-        json_extract(NEW.payload,'$.decision')='acknowledge_terminal'
-        AND EXISTS (
-          SELECT 1 FROM protocol_event terminal
-          WHERE terminal.aggregate_type='task'
-            AND terminal.aggregate_id=NEW.task_id
-            AND terminal.type IN ('task.completed','task.failed','task.cancelled')
-            AND json_extract(terminal.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
-        )
-      )
-      OR (
-        json_extract(NEW.payload,'$.decision')!='acknowledge_terminal'
+    AND NOT EXISTS (
+      SELECT 1 FROM protocol_event pending_stop
+      WHERE pending_stop.aggregate_type='task'
+        AND pending_stop.aggregate_id=NEW.task_id
+        AND pending_stop.type='task.stop.requested'
         AND NOT EXISTS (
-          SELECT 1 FROM protocol_event boundary
-          WHERE boundary.aggregate_type='task'
-            AND boundary.aggregate_id=NEW.task_id
-            AND boundary.type IN ('task.completed','task.failed','task.cancelled','task.cancellation.requested')
-            AND json_extract(boundary.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
+          SELECT 1 FROM protocol_event settled_stop
+          WHERE settled_stop.aggregate_type='task'
+            AND settled_stop.aggregate_id=NEW.task_id
+            AND settled_stop.type='task.stop.settled'
+            AND settled_stop.causation_id=pending_stop.id
         )
-      )
     )
     AND (
       (
@@ -3136,40 +3140,24 @@ WHEN NEW.kind = 'agent_coordination_action'
     AND json_type(NEW.payload,'$.created_at')='integer'
     AND json_extract(NEW.payload,'$.created_at') BETWEEN 1 AND 9007199254740991
     AND json_extract(NEW.payload,'$.created_at')=NEW.time_created
-    AND json_extract(NEW.payload,'$.execution_epoch') = (
-      SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-      FROM protocol_event opened
-      WHERE opened.aggregate_type='task'
-        AND opened.aggregate_id=NEW.task_id
-        AND opened.type IN ('task.execution.opened','task.execution.reopened')
-    )
     AND NOT EXISTS (
       SELECT 1 FROM protocol_event deleted
       WHERE deleted.aggregate_type='task'
         AND deleted.aggregate_id=NEW.task_id
         AND deleted.type='task.deleted'
     )
-    AND (
-      (
-        json_extract(NEW.payload,'$.decision')='acknowledge_terminal'
-        AND EXISTS (
-          SELECT 1 FROM protocol_event terminal
-          WHERE terminal.aggregate_type='task'
-            AND terminal.aggregate_id=NEW.task_id
-            AND terminal.type IN ('task.completed','task.failed','task.cancelled')
-            AND json_extract(terminal.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
-        )
-      )
-      OR (
-        json_extract(NEW.payload,'$.decision')!='acknowledge_terminal'
+    AND NOT EXISTS (
+      SELECT 1 FROM protocol_event pending_stop
+      WHERE pending_stop.aggregate_type='task'
+        AND pending_stop.aggregate_id=NEW.task_id
+        AND pending_stop.type='task.stop.requested'
         AND NOT EXISTS (
-          SELECT 1 FROM protocol_event boundary
-          WHERE boundary.aggregate_type='task'
-            AND boundary.aggregate_id=NEW.task_id
-            AND boundary.type IN ('task.completed','task.failed','task.cancelled','task.cancellation.requested')
-            AND json_extract(boundary.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
+          SELECT 1 FROM protocol_event settled_stop
+          WHERE settled_stop.aggregate_type='task'
+            AND settled_stop.aggregate_id=NEW.task_id
+            AND settled_stop.type='task.stop.settled'
+            AND settled_stop.causation_id=pending_stop.id
         )
-      )
     )
     AND (
       (json_extract(NEW.payload,'$.decision')='redispatch' AND json_extract(NEW.payload,'$.action')='redispatch_worker' AND json_type(NEW.payload,'$.redispatch_binding')='object')
@@ -3254,20 +3242,13 @@ WHEN NEW.kind = 'agent_coordination_action_outcome'
     AND json_type(NEW.payload,'$.action_id')='text'
     AND json_type(NEW.payload,'$.execution_epoch')='integer'
     AND json_extract(NEW.payload,'$.execution_epoch') BETWEEN 1 AND 9007199254740991
-    AND json_extract(NEW.payload,'$.action') IN ('cancel_worker','redispatch_worker','fail_task','ask_user','acknowledge_terminal')
+    AND json_extract(NEW.payload,'$.action') IN ('cancel_worker','redispatch_worker','ask_user')
     AND json_extract(NEW.payload,'$.status') IN ('completed','failed')
     AND (json_type(NEW.payload,'$.result') IS NULL OR json_type(NEW.payload,'$.result')='object')
     AND ((json_extract(NEW.payload,'$.status')='failed' AND json_type(NEW.payload,'$.error')='text' AND length(json_extract(NEW.payload,'$.error')) > 0) OR (json_extract(NEW.payload,'$.status')!='failed' AND json_type(NEW.payload,'$.error') IS NULL))
     AND json_type(NEW.payload,'$.created_at')='integer'
     AND json_extract(NEW.payload,'$.created_at') BETWEEN 1 AND 9007199254740991
     AND json_extract(NEW.payload,'$.created_at')=NEW.time_created
-    AND json_extract(NEW.payload,'$.execution_epoch') = (
-      SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-      FROM protocol_event opened
-      WHERE opened.aggregate_type='task'
-        AND opened.aggregate_id=NEW.task_id
-        AND opened.type IN ('task.execution.opened','task.execution.reopened')
-    )
     AND EXISTS (
       SELECT 1 FROM engine_artifact action
       WHERE action.id=json_extract(NEW.payload,'$.action_id')
@@ -3373,56 +3354,6 @@ WHEN NEW.kind = 'agent_coordination_action_outcome'
                   OR (publication.event_type='question.rejected' AND json_extract(NEW.payload,'$.result.interaction_status')='rejected')
                   OR (publication.event_type='question.expired' AND json_extract(NEW.payload,'$.result.interaction_status')='expired')
                 )
-            )
-          )
-          OR (
-            json_extract(NEW.payload,'$.action')='fail_task'
-            AND NOT EXISTS (
-              SELECT 1 FROM json_each(NEW.payload,'$.result')
-              WHERE key NOT IN ('task_id','task_status','terminal_event_id')
-            )
-            AND json_extract(NEW.payload,'$.result.task_id')=NEW.task_id
-            AND json_extract(NEW.payload,'$.result.task_status')='failed'
-            AND EXISTS (
-              SELECT 1 FROM protocol_event terminal
-              WHERE terminal.id=json_extract(NEW.payload,'$.result.terminal_event_id')
-                AND terminal.aggregate_type='task'
-                AND terminal.aggregate_id=NEW.task_id
-                AND terminal.type='task.failed'
-                AND json_extract(terminal.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
-            )
-          )
-          OR (
-            json_extract(NEW.payload,'$.action')='acknowledge_terminal'
-            AND NOT EXISTS (
-              SELECT 1 FROM json_each(NEW.payload,'$.result')
-              WHERE key NOT IN ('terminal_lifecycle_reference','terminal_ingress_id')
-            )
-            AND json_type(NEW.payload,'$.result.terminal_lifecycle_reference')='object'
-            AND (SELECT COUNT(*) FROM json_each(NEW.payload,'$.result.terminal_lifecycle_reference'))=1
-            AND (SELECT COUNT(*) FROM json_each(NEW.payload,'$.result.terminal_lifecycle_reference'))=(
-              SELECT COUNT(DISTINCT key) FROM json_each(NEW.payload,'$.result.terminal_lifecycle_reference')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM json_each(NEW.payload,'$.result.terminal_lifecycle_reference')
-              WHERE key != 'terminalEventID'
-            )
-            AND json_type(NEW.payload,'$.result.terminal_lifecycle_reference.terminalEventID')='text'
-            AND length(json_extract(NEW.payload,'$.result.terminal_lifecycle_reference.terminalEventID')) > 0
-            AND EXISTS (
-              SELECT 1 FROM protocol_event terminal
-              WHERE terminal.id=json_extract(NEW.payload,'$.result.terminal_lifecycle_reference.terminalEventID')
-                AND terminal.aggregate_type='task'
-                AND terminal.aggregate_id=NEW.task_id
-                AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-                AND json_extract(terminal.payload,'$.execution_epoch')=json_extract(NEW.payload,'$.execution_epoch')
-            )
-            AND EXISTS (
-              SELECT 1 FROM engine_task_root_ingress ingress
-              WHERE ingress.id=json_extract(NEW.payload,'$.result.terminal_ingress_id')
-                AND ingress.task_id=NEW.task_id
-                AND ingress.source='engine_artifact'
-                AND ingress.source_id=json_extract(NEW.payload,'$.request_id')
             )
           )
           OR (

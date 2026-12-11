@@ -4,7 +4,6 @@ import { createDecisionLog } from "@/decision-log"
 import { Event as EngineEvent } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { listRequirementSetArtifacts, type TaskRow } from "@/engine/store"
-import { updateTask } from "@/engine/state"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { recordTaskInfrastructureErrorBestEffort } from "./infrastructure-observation"
@@ -42,16 +41,11 @@ export function createRequirementsStageDispatcher(dependencies: RequirementsStag
   return async function dispatchRequirementsStage(
     dispatch: RequirementsStageDispatch,
   ): Promise<DispatchOutcomeResult> {
-    let task = dispatch.task
+    const task = dispatch.task
     log.info("requirements guard check", {
       taskID: dependencies.taskID,
       requirementSetCount: listRequirementSetArtifacts(task.id).length,
     })
-    task = await updateTask(
-      task,
-      { status: "active" },
-      `Projected agent "${dispatch.agentID}" started via the requirements adapter`,
-    )
     try {
       const result = await runRequirements({
         agentID: dispatch.agentID,

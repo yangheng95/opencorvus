@@ -9,36 +9,6 @@ export default tool({
     terminal_occurrence: tool.schema.discriminatedUnion("status", [
       tool.schema
         .object({
-          status: tool.schema.literal("completed"),
-          lifecycle: tool.schema
-            .object({
-              terminalEventID: tool.schema.string().min(1),
-              terminalStatus: tool.schema.literal("completed"),
-              timeCompleted: tool.schema.number().int().positive(),
-              terminalError: tool.schema.string().min(1).optional(),
-              terminalReason: tool.schema.literal("interrupted").optional(),
-            })
-            .strict(),
-          completion_decision_artifact_id: tool.schema.string().min(1),
-        })
-        .strict(),
-      tool.schema
-        .object({
-          status: tool.schema.enum(["failed", "cancelled"]),
-          lifecycle: tool.schema
-            .object({
-              terminalEventID: tool.schema.string().min(1),
-              terminalStatus: tool.schema.enum(["failed", "cancelled"]),
-              timeCompleted: tool.schema.number().int().positive(),
-              terminalError: tool.schema.string().min(1).optional(),
-              terminalReason: tool.schema.literal("interrupted").optional(),
-            })
-            .strict(),
-          completion_decision_artifact_id: tool.schema.null(),
-        })
-        .strict(),
-      tool.schema
-        .object({
           status: tool.schema.literal("inactive"),
           last_activity: tool.schema
             .object({

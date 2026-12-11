@@ -14,7 +14,7 @@ import {
 import { executionCapsuleSourceTreeDigest } from "@/execution-capsule/tree-digest"
 import { insertEngineArtifact } from "./artifact"
 import { EngineArtifactTable, EngineTaskTable } from "./engine.sql"
-import { listStartedIncompleteTaskIDs } from "./store"
+import { listRecoverableTaskIDs } from "./store"
 import {
   TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
   TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
@@ -158,7 +158,7 @@ export function activeTaskProcessBindingRoots(input: {
   diagnosticRoot: string
 }): Array<{ taskID: string; directory: string }> {
   const roots: Array<{ taskID: string; directory: string }> = []
-  const activeTaskIDs = new Set(listStartedIncompleteTaskIDs({ projectID: input.projectID }))
+  const activeTaskIDs = new Set(listRecoverableTaskIDs({ projectID: input.projectID }))
   const { rows } = Database.use((db) => ({
     rows: db
       .select({ payload: EngineArtifactTable.payload })

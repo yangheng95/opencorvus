@@ -886,20 +886,15 @@ async function main() {
           [cut!.childTask!.id],
         )
         const acceptance = receipt.task_acceptances[0]
-        const terminal = final.taskEvents.find(
-          (event) => event.id === acceptance.terminal_lifecycle_reference.terminalEventID,
-        )
-        assert.equal(terminal?.type, "task.completed", "Acceptance binds actual child completion")
-        assert.equal(terminal?.aggregate_id, cut!.childTask!.id)
-        assert.equal(terminal?.payload.execution_epoch, cut!.ingress!.execution_epoch)
+        assert.equal(acceptance.task_observation?.taskID, cut!.childTask!.id, "Acceptance binds child Task observation")
+        assert.equal(acceptance.task_observation?.settled, true, "Acceptance binds settled child Task observation")
         assert.deepEqual(
           final.ingresses.find((row) => row.id === cut!.ingress!.id),
           cut!.ingress,
           "Child original ingress retained",
         )
         const task = await json(second, `/task/${cut!.childTask!.id}`)
-        assert.equal(task.status, "completed")
-        assert.equal(task.executionLifecycle.epoch, cut!.ingress!.execution_epoch)
+        assert.equal(task.status, "inactive")
         const reads = transcripts
           .filter((entry) => entry.sessionID === owner!.sessionID)
           .flatMap((entry) => entry.messages)

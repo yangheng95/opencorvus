@@ -17,10 +17,7 @@ import {
   persistPreparedCrossTaskArtifactImports,
 } from "@/engine/cross-task-artifact-import"
 import { requireTask } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
-import { openTaskForContinuationInTransaction } from "@/engine/task-intent-open"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import { TestHooks as TaskControlTestHooks, taskRootIngressDebugProjection } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
 import { materializeMissionAcceptanceGap } from "@/mission/acceptance-gap"
@@ -61,18 +58,16 @@ function artifact(taskID: string, payload: unknown): ArtifactReadLocator {
   }
 }
 
-async function fail(taskID: string) {
-  const task = requireTask(taskID)
-  await terminalTask(
-    task,
-    {
-      status: "failed",
-      error: "Native service contract: missing predecessor input",
-      time_started: task.time_started ?? Date.now(),
-      time_completed: Date.now(),
+async function settleIdle(taskID: string) {
+  await EngineService.cancelTask(taskID, {
+    origin: {
+      actor: "user",
+      source: "task.cancel",
+      surface: "api",
+      requestID: `settle-idle:${taskID}:${randomUUID()}`,
+      reason: "Settle fixture ingress to idle observation anchor",
     },
-    "Explicit failed fixture occurrence",
-  )
+  })
 }
 
 async function fixture(directory: string) {
@@ -132,15 +127,15 @@ async function fixture(directory: string) {
     observed_artifact_locators: [],
     source_artifact_locators: [],
   })
-  await fail(sourceID)
+  await settleIdle(sourceID)
   const indirectID = await create("Predecessor referencing another source")
   const indirect = artifact(indirectID, {
     referenced_predecessor: resource,
     meaning: "Provenance is not delivery authority",
   })
-  await fail(indirectID)
+  await settleIdle(indirectID)
   const indirectSource: CrossTaskArtifactSource = {
-    authority: "terminal_lifecycle",
+    authority: "task_artifact",
     source_task_id: indirectID,
     locator: indirect,
   }
@@ -173,10 +168,10 @@ async function fixture(directory: string) {
     }),
   )
   const evidence = artifact(taskID, { missing_input: resource })
-  await fail(taskID)
-  const terminal = requireCurrentTerminalLifecycleReference(taskID)
+  await settleIdle(taskID)
+  const anchor = currentTaskObservationAnchor(taskID)
   const gap = materializeMissionAcceptanceGap({
-    reviewedTerminalLifecycleReference: terminal,
+    reviewedTaskObservation: anchor,
     evidenceByReadReference: new Map([["ar_native_delivery", evidence]]),
     gap: {
       gap_id: "native-delivery-gap",
@@ -187,7 +182,7 @@ async function fixture(directory: string) {
           state: "open",
           disposition: "unresolved",
           finding: "Deliver the exact predecessor input",
-          responsibility: { kind: "task_initialization", failure_reference: terminal },
+          responsibility: { kind: "task_owner" },
           observation_evidence_read_refs: ["ar_native_delivery"],
           repair_evidence_read_refs: [],
           resolution_evidence_read_refs: [],
@@ -212,12 +207,12 @@ async function fixture(directory: string) {
       toolCallID: "native-service-resume:" + taskID,
     },
     toolPartID: Identifier.ascending("part"),
-    reviewedTerminalLifecycleReference: terminal,
+    reviewedTaskObservation: anchor,
     expectedAcceptanceLedgerArtifactID: null,
     acceptanceGap: gap,
     completeEvidenceLocators: [evidence],
     artifactSources: [
-      { authority: "terminal_lifecycle", source_task_id: sourceID, locator: resource },
+      { authority: "task_artifact", source_task_id: sourceID, locator: resource },
       indirectSource,
     ] as CrossTaskArtifactSource[],
   }
@@ -253,10 +248,10 @@ test("same-Task resume commits exact flat imports, readable resources and replay
       })
       expect(first.artifact_imports).toHaveLength(2)
       expect(first.artifact_imports!.find((m) => m.source_task_id === f.indirectID)).toEqual(prior[0])
-      expect(taskLifecycleProjection(f.taskID)).toMatchObject({ status: "active", epoch: 2 })
+      expect(requireTask(f.taskID).activity_status).toBe("running")
       expect(readLatestTaskAcceptanceLedger(f.taskID)).toMatchObject({
         artifactID: first.acceptance_ledger_revision_artifact_id,
-        revision: { execution_epoch: 2, gap: f.input.acceptanceGap },
+        revision: { protocol: "task-acceptance-ledger-v3", revision: 1, gap: f.input.acceptanceGap },
       })
       const messages = await Session.messages({ sessionID: requireTask(f.taskID).session_id! })
       expect(
@@ -328,16 +323,14 @@ test("a source occurrence change before commit returns exact authority failure a
       const f = await fixture(project.path)
       using missionLoop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
       const prior = {
-        lifecycle: taskLifecycleProjection(f.taskID),
+        anchor: currentTaskObservationAnchor(f.taskID),
         imports: listCrossTaskArtifactImportMappings(f.taskID),
         messages: await Session.messages({ sessionID: requireTask(f.taskID).session_id! }),
         ledger: readLatestTaskAcceptanceLedger(f.taskID),
       }
       const persist = Session.persistMessageWithCommit
       using beforeCommit = spyOn(Session, "persistMessageWithCommit").mockImplementationOnce(async (...args) => {
-        Database.immediateTransaction((db) =>
-          openTaskForContinuationInTransaction({ db, taskID: f.sourceID, now: Date.now() }),
-        )
+        artifact(f.sourceID, { concurrent_change: true })
         return persist(...args)
       })
       await expect(EngineService.resumeMissionTask(f.input)).rejects.toMatchObject({
@@ -345,7 +338,7 @@ test("a source occurrence change before commit returns exact authority failure a
         sourceTaskID: f.sourceID,
       })
       expect({
-        lifecycle: taskLifecycleProjection(f.taskID),
+        anchor: currentTaskObservationAnchor(f.taskID),
         imports: listCrossTaskArtifactImportMappings(f.taskID),
         messages: await Session.messages({ sessionID: requireTask(f.taskID).session_id! }),
         ledger: readLatestTaskAcceptanceLedger(f.taskID),
@@ -414,7 +407,7 @@ test("corrupt imported evidence uses the durable Mission receipt integrity contr
   })
 }, 60_000)
 
-test("foreign Projects, stale target occurrences and cancelled targets retain exact authority contracts", async () => {
+test("foreign Projects and stale target observation anchors retain exact authority contracts", async () => {
   await using project = await memoryProject("resume-main-project")
   await using foreign = await memoryProject("resume-foreign-project")
   const other = await Instance.provide({
@@ -436,7 +429,7 @@ test("foreign Projects, stale target occurrences and cancelled targets retain ex
         EngineService.resumeMissionTask({
           ...f.input,
           artifactSources: [
-            { authority: "terminal_lifecycle", source_task_id: other.sourceID, locator: other.resource },
+            { authority: "task_artifact", source_task_id: other.sourceID, locator: other.resource },
           ],
         }),
       ).rejects.toMatchObject({
@@ -444,51 +437,27 @@ test("foreign Projects, stale target occurrences and cancelled targets retain ex
         code: "CROSS_TASK_ARTIFACT_LINEAGE_AUTHORITY_INVALID",
         sourceTaskID: other.sourceID,
       })
-      Database.immediateTransaction((db) =>
-        openTaskForContinuationInTransaction({ db, taskID: f.taskID, now: Date.now() }),
-      )
-      await fail(f.taskID)
+      artifact(f.taskID, { changed_before_resume: true })
       await expect(EngineService.resumeMissionTask(f.input)).rejects.toMatchObject({
         name: "MissionTaskResumeLifecycleConflictError",
-        data: {
-          taskID: f.taskID,
-          currentLifecycle: "failed",
-          reviewedTerminalLifecycleReference: f.input.reviewedTerminalLifecycleReference,
-        },
       })
-      Database.immediateTransaction((db) =>
-        openTaskForContinuationInTransaction({ db, taskID: f.taskID, now: Date.now() }),
-      )
-      await EngineService.cancelTask(f.taskID, {
-        origin: {
-          actor: "user",
-          source: "task.cancel",
-          surface: "api",
-          requestID: "native-delivery-cancel",
-          reason: "Explicit checker cancellation",
-        },
-      })
-      const cancelled = requireCurrentTerminalLifecycleReference(f.taskID)
-      const result = await EngineService.resumeMissionTask({
+      const freshAnchor = currentTaskObservationAnchor(f.taskID)
+      const resumed = await EngineService.resumeMissionTask({
         ...f.input,
-        reviewedTerminalLifecycleReference: cancelled,
+        reviewedTaskObservation: freshAnchor,
         acceptanceGap: {
           ...f.input.acceptanceGap,
-          reviewed_terminal_lifecycle_reference: cancelled,
+          reviewed_task_observation: freshAnchor,
           criteria: f.input.acceptanceGap.criteria.map((criterion) => ({
             ...criterion,
-            responsibility: { kind: "task_initialization", failure_reference: cancelled },
+            responsibility: { kind: "task_owner" },
           })),
         },
       })
-      expect(result).toMatchObject({
-        kind: "cancellation_authority_required",
-        task_id: f.taskID,
-        terminal_lifecycle_reference: cancelled,
-        cancellation: { actor: "user", source: "task.cancel", reason: "Explicit checker cancellation" },
-      })
-      expect(taskLifecycleProjection(f.taskID)).toMatchObject({ status: "cancelled", epoch: 3 })
-      expect(listCrossTaskArtifactImportMappings(f.taskID).map((m) => m.source_task_id)).toEqual([f.indirectID])
+      expect(resumed.kind).toBe("resumed")
+      expect(requireTask(f.taskID).activity_status).toBe("running")
+      await settleIdle(f.taskID)
+      expect(requireTask(f.taskID).activity_status).toBe("inactive")
     },
   })
 }, 120_000)

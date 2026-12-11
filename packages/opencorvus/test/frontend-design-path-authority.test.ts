@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { projectFrontendDesignInput } from "@/frontend-design/input-projection"
 import { FrontendDesignTestHooks } from "@/frontend-design/agent"
 import { Identifier } from "@/id/id"
@@ -39,7 +38,6 @@ test("designer file authoring and capture share the primary Task root from an is
             time_created: Date.now(),
           })
           .run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: Date.now(), source: "test" })
       })
       const result = await hostGit(["worktree", "add", "--detach", workerDirectory, "HEAD"], {
         cwd: primary.path,

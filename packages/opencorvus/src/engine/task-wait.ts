@@ -14,7 +14,13 @@ import {
   EngineTaskWaitSettlementTable,
   EngineControlActivationLeaseTable,
 } from "./engine.sql"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import {
+  currentTaskIngressEpochInTransaction,
+  isTaskStoppingInTransaction,
+  listTaskStopWavesInTransaction,
+  taskStopCoversIngress,
+} from "./task-stop-fence"
+import { taskDeletedInTransaction } from "./store"
 
 export type TaskWaitToolOccurrence = Omit<ScheduledToolOccurrence, "toolName">
 
@@ -85,13 +91,13 @@ export function createTaskWait(input: {
       .where(and(eq(EngineTaskTable.id, input.taskID), eq(EngineTaskTable.project_id, input.projectID)))
       .get()
     if (!task) throw new Error(`Task wait target does not exist in Project: ${input.taskID}`)
-    const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-    if (lifecycle.status !== "active") {
-      throw new Error(`Task ${input.taskID} epoch ${lifecycle.epoch} cannot register a wait while ${lifecycle.status}`)
+    if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) {
+      throw new Error(`Task ${input.taskID} cannot register a wait while stopping or deleted`)
     }
+    const epoch = currentTaskIngressEpochInTransaction(db, input.taskID)
     const digest = scheduledToolInputDigest("wait", {
       taskID: input.taskID,
-      executionEpoch: lifecycle.epoch,
+      executionEpoch: epoch,
       durationMs: input.durationMs,
       reason: input.reason,
     })
@@ -121,7 +127,7 @@ export function createTaskWait(input: {
       creatorLease.expires_at <= now ||
       !creatorIngress ||
       creatorIngress.task_id !== input.taskID ||
-      creatorIngress.execution_epoch !== lifecycle.epoch
+      creatorIngress.execution_epoch !== epoch
     ) {
       throw new Error(`Task wait Tool occurrence ${input.occurrence.toolPartID} lost its exact Task-root frontier`)
     }
@@ -131,7 +137,7 @@ export function createTaskWait(input: {
         id,
         task_id: input.taskID,
         project_id: creatorIngress.project_id,
-        execution_epoch: lifecycle.epoch,
+        execution_epoch: epoch,
         due_at: now + input.durationMs,
         reason: input.reason,
         tool_part_id: input.occurrence.toolPartID,
@@ -152,7 +158,7 @@ export function createTaskWait(input: {
       .where(
         and(
           eq(EngineTaskRootIngressTable.task_id, input.taskID),
-          eq(EngineTaskRootIngressTable.execution_epoch, lifecycle.epoch),
+          eq(EngineTaskRootIngressTable.execution_epoch, epoch),
           gt(EngineTaskRootIngressTable.sequence, creatorIngress.sequence),
         ),
       )
@@ -168,6 +174,24 @@ export function createTaskWait(input: {
     }
     return projectTaskWaitInTransaction(db, row, now)
   })
+}
+
+function taskWaitCoveredByStopInTransaction(
+  db: Database.TxOrDb,
+  row: Pick<typeof EngineTaskWaitRegistrationTable.$inferSelect, "task_id" | "creator_ingress_id" | "execution_epoch">,
+): boolean {
+  if (taskDeletedInTransaction(db, row.task_id)) return true
+  const stops = listTaskStopWavesInTransaction(db, row.task_id).filter((wave) => wave.settledEventID !== undefined)
+  if (stops.length === 0) return false
+  const creatorIngress = db
+    .select({ epoch: EngineTaskRootIngressTable.execution_epoch, sequence: EngineTaskRootIngressTable.sequence })
+    .from(EngineTaskRootIngressTable)
+    .where(eq(EngineTaskRootIngressTable.id, row.creator_ingress_id))
+    .get()
+  if (!creatorIngress) return true
+  return stops.some((stop) =>
+    taskStopCoversIngress(stop, { executionEpoch: creatorIngress.epoch, sequence: creatorIngress.sequence }),
+  )
 }
 
 function projectTaskWaitInTransaction(
@@ -192,13 +216,8 @@ function projectTaskWaitInTransaction(
       timeCreated: row.time_created,
     }
   }
-  const lifecycle = taskLifecycleProjectionInTransaction(db, row.task_id)
-  const status =
-    lifecycle.epoch !== row.execution_epoch || lifecycle.status !== "active"
-      ? "terminal_inapplicable"
-      : row.due_at <= now
-        ? "due"
-        : "scheduled"
+  const stopped = taskWaitCoveredByStopInTransaction(db, row) || isTaskStoppingInTransaction(db, row.task_id)
+  const status = stopped ? "terminal_inapplicable" : row.due_at <= now ? "due" : "scheduled"
   return {
     id: row.id,
     taskID: row.task_id,
@@ -235,8 +254,8 @@ export function listCurrentTaskWaits(input: { taskID: string; limit: number; now
   }
   const now = input.now ?? Date.now()
   return Database.use((db) => {
-    const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-    if (lifecycle.status !== "active") return []
+    if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return []
+    const epoch = currentTaskIngressEpochInTransaction(db, input.taskID)
     return db
       .select({ registration: EngineTaskWaitRegistrationTable })
       .from(EngineTaskWaitRegistrationTable)
@@ -247,13 +266,14 @@ export function listCurrentTaskWaits(input: { taskID: string; limit: number; now
       .where(
         and(
           eq(EngineTaskWaitRegistrationTable.task_id, input.taskID),
-          eq(EngineTaskWaitRegistrationTable.execution_epoch, lifecycle.epoch),
+          eq(EngineTaskWaitRegistrationTable.execution_epoch, epoch),
           isNull(EngineTaskWaitSettlementTable.wait_id),
         ),
       )
       .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
-      .limit(input.limit)
       .all()
+      .filter(({ registration }) => !taskWaitCoveredByStopInTransaction(db, registration))
+      .slice(0, input.limit)
       .map(({ registration }) => ({
         id: registration.id,
         taskID: registration.task_id,
@@ -270,6 +290,7 @@ export function dueTaskWaitsInTransaction(
   db: Database.TxOrDb,
   input: { taskID: string; executionEpoch: number; now: number },
 ): Array<typeof EngineTaskWaitRegistrationTable.$inferSelect> {
+  if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return []
   return db
     .select({ registration: EngineTaskWaitRegistrationTable })
     .from(EngineTaskWaitRegistrationTable)
@@ -288,6 +309,7 @@ export function dueTaskWaitsInTransaction(
     .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
     .all()
     .map((row) => row.registration)
+    .filter((registration) => !taskWaitCoveredByStopInTransaction(db, registration))
 }
 
 /**
@@ -360,8 +382,9 @@ export function nextTaskWaitDueAtInTransaction(
   db: Database.TxOrDb,
   input: { taskID: string; executionEpoch: number },
 ): number | undefined {
-  return db
-    .select({ dueAt: EngineTaskWaitRegistrationTable.due_at })
+  if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return undefined
+  const rows = db
+    .select({ registration: EngineTaskWaitRegistrationTable })
     .from(EngineTaskWaitRegistrationTable)
     .leftJoin(
       EngineTaskWaitSettlementTable,
@@ -375,7 +398,8 @@ export function nextTaskWaitDueAtInTransaction(
       ),
     )
     .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
-    .get()?.dueAt
+    .all()
+  return rows.find(({ registration }) => !taskWaitCoveredByStopInTransaction(db, registration))?.registration.due_at
 }
 
 export function settleTaskWaitForIngressInTransaction(

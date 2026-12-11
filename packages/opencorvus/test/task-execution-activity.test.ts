@@ -10,7 +10,6 @@ import {
 import { requireTask } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { ProtocolStore } from "@/protocol/store"
-import { deriveTaskStatus } from "@/engine/task-status"
 import { ensureMissionSession, type MissionSession } from "@/mission/session"
 import { missionRecord, missionStatusRecord } from "@/mission/projection"
 import { activityFromTaskExecution } from "@/status/task-status-snapshot"
@@ -19,7 +18,7 @@ import { listWorkLedger } from "@/work-ledger/projection"
 import { WorkLedgerEvent } from "@opencorvus-ai/transport-protocol"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { persistEstablishedTask } from "./fixture/engine-task"
+import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 
 afterEach(async () => {
@@ -61,6 +60,7 @@ async function createTask(mission?: MissionSession) {
       timeCreated: now,
     }),
   })
+  settleEstablishedTaskIdle(taskID, now + 1)
   return { taskID, root }
 }
 
@@ -101,7 +101,7 @@ test("Task, Mission and ledger project park, descendant work and a new input fro
           headers: { "x-opencorvus-directory": project.path },
         })
         expect(response.status).toBe(200)
-        expect(await response.json()).toMatchObject({ status, lifecycleStatus: "active" })
+        expect(await response.json()).toMatchObject({ status })
         expect(missionRecord(mission).taskStats).toEqual({
           total: 1,
           running: status === "running" ? 1 : 0,
@@ -109,11 +109,11 @@ test("Task, Mission and ledger project park, descendant work and a new input fro
         })
         expect(missionStatusRecord(mission)).toMatchObject({
           status,
-          tasks: [{ taskID, status, lifecycleStatus: "active" }],
+          tasks: [{ taskID, status }],
         })
         const ledger = await listWorkLedger()
         expect(ledger.rows.find((row) => row.kind === "mission" && row.id === mission.missionID)).toMatchObject({
-          tasks: [{ id: taskID, activityStatus: status, lifecycleStatus: "active" }],
+          tasks: [{ id: taskID, activityStatus: status }],
         })
       }
       await SessionStatus.set(scheduler.id, { type: "streaming" })
@@ -156,13 +156,12 @@ test("parallel Task and Project trees retain independent activity, including ter
       liveSessionID = root.id
       await begin(root.id)
       await SessionStatus.set(root.id, { type: "streaming" })
-      expect(activityFromTaskExecution(taskID, "active")).toBe("running")
+      expect(activityFromTaskExecution(taskID)).toBe("running")
       const sibling = await createTask()
-      expect(activityFromTaskExecution(sibling.taskID, "active")).toBe("inactive")
+      expect(activityFromTaskExecution(sibling.taskID)).toBe("inactive")
       const ledger = await listWorkLedger({ directory: first.path })
       expect(ledger.rows.find((row) => row.id === sibling.taskID)).toMatchObject({
         activityStatus: "inactive",
-        lifecycleStatus: "active",
       })
     },
   })
@@ -171,26 +170,10 @@ test("parallel Task and Project trees retain independent activity, including ter
     fn: async () => {
       const { taskID } = await createTask()
       expect(SessionStatus.get(liveSessionID).type).toBe("streaming")
-      expect(activityFromTaskExecution(taskID, "active")).toBe("inactive")
-      for (const status of ["completed", "failed", "cancelled"] as const) {
-        const terminal = await createTask()
-        await begin(terminal.root.id)
-        await SessionStatus.set(terminal.root.id, { type: "streaming" })
-        ProtocolStore.appendEvent({
-          kind: "event",
-          type: `task.${status}`,
-          aggregate: "task",
-          aggregate_id: terminal.taskID,
-          session_id: terminal.root.id,
-          source: "test.activity-terminal-fact",
-          payload: { execution_epoch: 1 },
-        })
-        const lifecycleStatus = deriveTaskStatus(requireTask(terminal.taskID))
-        expect({ lifecycleStatus, activity: activityFromTaskExecution(terminal.taskID, lifecycleStatus) }).toEqual({
-          lifecycleStatus: status,
-          activity: "inactive",
-        })
-      }
+      expect(activityFromTaskExecution(taskID)).toBe("inactive")
+      const settled = await createTask()
+      expect(activityFromTaskExecution(settled.taskID)).toBe("inactive")
+      expect(requireTask(settled.taskID).activity_status).toBe("inactive")
     },
   })
 }, 30_000)
@@ -251,7 +234,7 @@ test("global ledger stream delivers real Task execution park and wake invalidati
               taskID,
               sequence: expect.any(Number),
             })
-            expect(activityFromTaskExecution(taskID, "active")).toBe(type === "streaming" ? "running" : "inactive")
+            expect(activityFromTaskExecution(taskID, "inactive")).toBe(type === "streaming" ? "running" : "inactive")
           }
         },
       })

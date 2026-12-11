@@ -78,8 +78,6 @@ async function mergeTaskFileRef(
       db,
       taskID,
       values: { [column]: result.next } as any,
-      summary: result.reason,
-      now: Date.now(),
     })
     return result.next
   })
@@ -105,8 +103,6 @@ export async function prepareTaskAttachmentAppends(taskID: string, attachments: 
           db,
           taskID,
           values: { attachments: [...prev, canonical] } as any,
-          summary: `attachments appended: ${canonical.filename ?? canonical.sha}`,
-          now: Date.now(),
         })
       }
     },

@@ -8,8 +8,6 @@ import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { MessageTable, type SessionKind } from "@/session/session.sql"
 import { Database, eq, sql } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
-import { taskTerminalOccurrences } from "@/engine/task-lifecycle"
-import type { TaskTerminalOccurrence } from "@/engine/task-lifecycle-schema"
 
 export interface ConversationAgentSessionLedgerRow {
   sessionID: string
@@ -69,10 +67,15 @@ export interface AgentExecutionOccurrence {
   latest?: AgentExecutionLifecycleEvent
 }
 
+export interface TaskStopBoundary {
+  eventID: string
+  settledAt: number
+}
+
 export interface TaskExecutionProjection {
   taskID: string
   occurrences: AgentExecutionOccurrence[]
-  terminalOccurrences: TaskTerminalOccurrence[]
+  stopBoundaries: TaskStopBoundary[]
 }
 
 export interface AgentInvocationEdge {
@@ -544,10 +547,25 @@ export function taskExecutionProjectionForTask(
       latest: event,
     })
   }
+  const stopBoundaries = Database.use((db) =>
+    db.all<{
+      eventID: string
+      settledAt: number
+    }>(sql`
+      SELECT
+        id AS eventID,
+        emitted_at AS settledAt
+      FROM protocol_event
+      WHERE aggregate_type = 'task'
+        AND aggregate_id = ${taskID}
+        AND type = 'task.stop.settled'
+      ORDER BY emitted_at, seq
+    `),
+  )
   return {
     taskID,
     occurrences: [...occurrences.values()],
-    terminalOccurrences: taskTerminalOccurrences(taskID),
+    stopBoundaries,
   }
 }
 

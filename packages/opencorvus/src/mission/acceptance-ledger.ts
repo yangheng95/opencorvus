@@ -1,10 +1,11 @@
 import z from "zod"
 import { artifactReadLocatorKey } from "@opencorvus-ai/plugin/artifact-catalog"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Database, and, desc, eq, inArray } from "@/storage/db"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { insertEngineArtifact } from "@/engine/artifact"
-import { taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
+import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
+import { taskDeletedInTransaction } from "@/engine/store"
 import { readTaskWorkflowReferencesInTransaction } from "@/engine/workflow-binding-facts"
 import { type SelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { dispatchLineageRow, type DispatchLineageRow } from "@/engine/dispatch-lineage-facts"
@@ -19,10 +20,10 @@ import {
 
 const TaskAcceptanceLedgerRevisionSchema = z
   .object({
-    protocol: z.literal("task-acceptance-ledger-v2"),
+    protocol: z.literal("task-acceptance-ledger-v3"),
     revision: z.number().int().positive(),
     task_id: z.string().min(1),
-    execution_epoch: z.number().int().positive(),
+    base_settlement_event_id: z.string().min(1).nullable(),
     previous_revision_artifact_id: z.string().min(1).nullable(),
     gap: MissionAcceptanceGapSchema,
     time_recorded: z.number().int().positive(),
@@ -37,7 +38,24 @@ export interface TaskAcceptanceLedgerProjection {
 }
 
 export interface ActiveTaskAcceptanceRepair extends TaskAcceptanceLedgerProjection {
-  executionEpoch: number
+  ledgerRevision: number
+}
+
+export function latestTaskSettlementEventIDInTransaction(db: Database.TxOrDb, taskID: string): string | null {
+  const row = db
+    .select({ id: ProtocolEventTable.id })
+    .from(ProtocolEventTable)
+    .where(
+      and(
+        eq(ProtocolEventTable.aggregate_type, "task"),
+        eq(ProtocolEventTable.aggregate_id, taskID),
+        inArray(ProtocolEventTable.type, ["task.settled", "task.stop.settled"]),
+      ),
+    )
+    .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id))
+    .limit(1)
+    .get()
+  return row?.id ?? null
 }
 
 export class MissionAcceptanceLedgerConflictError extends Error {
@@ -146,67 +164,18 @@ function sameCanonicalValue(left: unknown, right: unknown): boolean {
 }
 
 type DispatchLineageLookup = (artifactID: string) => DispatchLineageRow | undefined
-type InitializationFailureLookup = (eventID: string) => { taskID: string; executionEpoch: number } | undefined
-
-function initializationFailureLookup(db: Database.TxOrDb, taskID: string): InitializationFailureLookup {
-  return (eventID) => {
-    const event = db
-      .select()
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.id, eventID),
-          eq(ProtocolEventTable.aggregate_type, "task"),
-          eq(ProtocolEventTable.aggregate_id, taskID),
-          eq(ProtocolEventTable.type, "task.failed"),
-        ),
-      )
-      .get()
-    const epoch = event?.payload?.execution_epoch
-    if (!Number.isSafeInteger(epoch) || Number(epoch) <= 0) return undefined
-    const dispatch = db
-      .select({ id: EngineArtifactTable.id })
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, taskID),
-          eq(EngineArtifactTable.kind, "dispatch_lineage"),
-          sql`json_extract(${EngineArtifactTable.payload}, '$.execution_epoch') <= ${epoch}`,
-        ),
-      )
-      .get()
-    return dispatch ? undefined : { taskID, executionEpoch: Number(epoch) }
-  }
-}
 
 function requireCriterionResponsibilities(input: {
   taskID: string
   gap: MissionAcceptanceGap
   references: readonly SelectedWorkflowBinding[]
   dispatchLineageByArtifactID?: DispatchLineageLookup
-  initializationFailureByEventID?: InitializationFailureLookup
-  previous?: TaskAcceptanceLedgerProjection
 }) {
   for (const criterion of input.gap.criteria) {
     const responsibility = criterion.responsibility
-    // The enclosing ledger and reviewed terminal reference already bind the
+    // The enclosing ledger and reviewed observation anchor already bind the
     // exact Task owner, including work before any worker dispatch exists.
     if (responsibility.kind === "task_owner") continue
-    if (responsibility.kind === "task_initialization") {
-      const reference = responsibility.failure_reference.terminalEventID
-      const prior = input.previous?.revision.gap.criteria.find((item) => item.criterion_id === criterion.criterion_id)
-      const failure = input.initializationFailureByEventID?.(reference)
-      if (
-        failure?.taskID !== input.taskID ||
-        (!prior && reference !== input.gap.reviewed_terminal_lifecycle_reference.terminalEventID)
-      ) {
-        throw new MissionAcceptanceGapIntegrityError(
-          input.taskID,
-          `Acceptance criterion ${criterion.criterion_id} must bind this Task's reviewed failure before its first dispatch.`,
-        )
-      }
-      continue
-    }
     if (responsibility.kind === "workflow_node") {
       const reference = input.references.find(
         (item) => item.kind === "virtual_workflow" && item.workflow_id === responsibility.workflow_id,
@@ -373,7 +342,6 @@ export function validateTaskAcceptanceLedgerTransition(input: {
   gap: MissionAcceptanceGap
   workflowReferences: readonly SelectedWorkflowBinding[]
   dispatchLineageByArtifactID?: DispatchLineageLookup
-  initializationFailureByEventID?: InitializationFailureLookup
 }) {
   const gap = MissionAcceptanceGapSchema.parse(input.gap)
   requireCriterionResponsibilities({
@@ -381,8 +349,6 @@ export function validateTaskAcceptanceLedgerTransition(input: {
     gap,
     references: input.workflowReferences,
     dispatchLineageByArtifactID: input.dispatchLineageByArtifactID,
-    initializationFailureByEventID: input.initializationFailureByEventID,
-    previous: input.previous,
   })
   requireCriterionStateContinuity({ taskID: input.taskID, previous: input.previous, gap })
   return gap
@@ -392,7 +358,6 @@ export function appendTaskAcceptanceLedgerRevisionInTransaction(input: {
   db: Database.TxOrDb
   taskID: string
   artifactID: string
-  executionEpoch: number
   expectedPreviousArtifactID: string | null
   gap: MissionAcceptanceGap
   now: number
@@ -408,11 +373,10 @@ export function appendTaskAcceptanceLedgerRevisionInTransaction(input: {
       `Task ${input.taskID} acceptance ledger changed; query the current Task before resuming.`,
     )
   }
-  const lifecycle = taskLifecycleProjectionInTransaction(input.db, input.taskID)
-  if (lifecycle.status !== "active" || lifecycle.epoch !== input.executionEpoch) {
+  if (taskDeletedInTransaction(input.db, input.taskID) || isTaskStoppingInTransaction(input.db, input.taskID)) {
     throw new MissionAcceptanceGapIntegrityError(
       input.taskID,
-      `Task ${input.taskID} acceptance ledger revision targets epoch ${input.executionEpoch}, current lifecycle is ${lifecycle.status} epoch ${lifecycle.epoch}.`,
+      `Task ${input.taskID} cannot append an acceptance ledger revision while deleted or stopping.`,
     )
   }
   validateTaskAcceptanceLedgerTransition({
@@ -420,7 +384,6 @@ export function appendTaskAcceptanceLedgerRevisionInTransaction(input: {
     gap,
     workflowReferences: readTaskWorkflowReferencesInTransaction(input.db, input.taskID),
     previous,
-    initializationFailureByEventID: initializationFailureLookup(input.db, input.taskID),
     dispatchLineageByArtifactID: (artifactID) => {
       const row = input.db
         .select()
@@ -436,11 +399,12 @@ export function appendTaskAcceptanceLedgerRevisionInTransaction(input: {
       return row ? dispatchLineageRow(row) : undefined
     },
   })
+  const baseSettlementEventID = latestTaskSettlementEventIDInTransaction(input.db, input.taskID)
   const revision = TaskAcceptanceLedgerRevisionSchema.parse({
-    protocol: "task-acceptance-ledger-v2",
+    protocol: "task-acceptance-ledger-v3",
     revision: (previous?.revision.revision ?? 0) + 1,
     task_id: input.taskID,
-    execution_epoch: input.executionEpoch,
+    base_settlement_event_id: baseSettlementEventID,
     previous_revision_artifact_id: currentArtifactID,
     gap,
     time_recorded: input.now,
@@ -460,15 +424,21 @@ export function openAcceptanceCriteria(gap: MissionAcceptanceGap): MissionAccept
   return gap.criteria.filter((criterion): criterion is MissionAcceptanceOpenCriterion => criterion.state === "open")
 }
 
+export function currentTaskAcceptanceRepairInTransaction(
+  db: Database.TxOrDb,
+  taskID: string,
+): ActiveTaskAcceptanceRepair | undefined {
+  if (taskDeletedInTransaction(db, taskID) || isTaskStoppingInTransaction(db, taskID)) return undefined
+  const ledger = readLatestTaskAcceptanceLedgerInTransaction(db, taskID)
+  if (!ledger) return undefined
+  const latestSettlement = latestTaskSettlementEventIDInTransaction(db, taskID)
+  if (latestSettlement !== ledger.revision.base_settlement_event_id) return undefined
+  return {
+    ...ledger,
+    ledgerRevision: ledger.revision.revision,
+  }
+}
+
 export function currentTaskAcceptanceRepair(taskID: string): ActiveTaskAcceptanceRepair | undefined {
-  return Database.use((db) => {
-    const lifecycle = taskLifecycleProjectionInTransaction(db, taskID)
-    if (lifecycle.status !== "active") return undefined
-    const ledger = readLatestTaskAcceptanceLedgerInTransaction(db, taskID)
-    if (!ledger || ledger.revision.execution_epoch !== lifecycle.epoch) return undefined
-    return {
-      ...ledger,
-      executionEpoch: lifecycle.epoch,
-    }
-  })
+  return Database.use((db) => currentTaskAcceptanceRepairInTransaction(db, taskID))
 }
