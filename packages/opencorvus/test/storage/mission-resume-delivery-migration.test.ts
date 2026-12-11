@@ -2,15 +2,14 @@ import { expect, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
-import { randomUUID } from "node:crypto"
-import { materializeMissionAcceptanceGap } from "@/mission/acceptance-gap"
-import { MissionTaskResumeReceiptSchema } from "@/mission/acceptance-resume-receipt"
+import { createHash, randomUUID } from "node:crypto"
 import {
   deriveEngineArtifactCatalogMetadata,
   engineArtifactCatalogMetadataSHA256,
 } from "@/engine/artifact-catalog-metadata"
 import { DATABASE_MIGRATIONS } from "@/storage/migrations"
 import { migrateSchema, schemaVersion } from "@/storage/schema-migration"
+import { canonicalJSONValue } from "@/util/canonical-digest"
 
 test("version ten and the current schema preserve historical no-delivery receipts through migration, backup and reopen", () => {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -48,30 +47,29 @@ test("version ten and the current schema preserve historical no-delivery receipt
         catalog_revision: 1,
         expected_sha256: "a".repeat(64),
       }
-    const gap = materializeMissionAcceptanceGap({
-      reviewedTerminalLifecycleReference: terminal,
-      evidenceByReadReference: new Map([["ar_historical", locator]]),
-      gap: {
-        gap_id: "historical-gap",
-        current_ledger_revision_artifact_id: null,
-        criteria: [
-          {
-            criterion_id: "input",
-            state: "open",
-            disposition: "unresolved",
-            finding: "历史修复",
-            responsibility: { kind: "task_initialization", failure_reference: terminal },
-            observation_evidence_read_refs: ["ar_historical"],
-            repair_evidence_read_refs: [],
-            resolution_evidence_read_refs: [],
-            invalidating_evidence_read_refs: [],
-            irreducible_blocker_evidence_read_refs: [],
-            repair_action: { operation: "repair", target: "input", expected_evidence_kind: "input", parameters: {} },
-          },
-        ],
-      },
-    })
-    const old = MissionTaskResumeReceiptSchema.parse({
+    const action = { operation: "repair", target: "input", expected_evidence_kind: "input", parameters: {} }
+    const gap = {
+      gap_id: "historical-gap",
+      reviewed_terminal_lifecycle_reference: terminal,
+      criteria: [{
+        criterion_id: "input",
+        state: "open",
+        disposition: "unresolved",
+        finding: "历史修复",
+        responsibility: { kind: "task_initialization", failure_reference: terminal },
+        observation_evidence_locators: [locator],
+        repair_evidence_locators: [],
+        resolution_evidence_locators: [],
+        invalidating_evidence_locators: [],
+        irreducible_blocker_evidence_locators: [],
+        repair_action: {
+          ...action,
+          identity_sha256: createHash("sha256")
+            .update(canonicalJSONValue(action, "mission-acceptance-repair-action-v1")).digest("hex"),
+        },
+      }],
+    }
+    const old = {
       protocol: "mission-acceptance-resume-receipt",
       task_id: "task",
       mission_id: "mission",
@@ -86,7 +84,7 @@ test("version ten and the current schema preserve historical no-delivery receipt
       prior_terminal_lifecycle_reference: terminal,
       acceptance_gap: gap,
       time_accepted: 100,
-    })
+    }
     const payload = JSON.stringify(old),
       index = deriveEngineArtifactCatalogMetadata({ kind: "mission_acceptance_resume_receipt", payloadText: payload })
     sqlite.run("INSERT INTO engine_artifact_catalog_revision DEFAULT VALUES")
@@ -145,9 +143,7 @@ test("version ten and the current schema preserve historical no-delivery receipt
       task: query("SELECT * FROM engine_task"),
       session: query("SELECT * FROM session"),
     }).toEqual(before)
-    expect(
-      MissionTaskResumeReceiptSchema.parse(JSON.parse(query("SELECT payload FROM engine_artifact")[0].payload)),
-    ).toEqual(old)
+    expect(JSON.parse(query("SELECT payload FROM engine_artifact")[0].payload)).toEqual(old)
     const backup = new SQLite(receipt.backupPath!, { readonly: true })
     try {
       expect(backup.query("SELECT payload FROM engine_artifact").get()).toEqual({ payload })

@@ -663,28 +663,24 @@ describe("external agent benchmark contract", () => {
     })
 
     expect(auditMissionOutcome({
-      missionRecord: { ...missionRecord, tasks: [{ id: "task-failed", lifecycleStatus: "failed" }] },
+      missionRecord: { ...missionRecord, tasks: [{ id: "task-finished", status: "inactive" }] },
       missionStatus: {
         ...missionStatus,
-        tasks: [{ taskID: "task-failed", lifecycleStatus: "failed" }],
+        tasks: [{ taskID: "task-finished", status: "inactive" }],
       },
       missionTranscript: settled,
       taskTranscripts: [{
-        task_id: "task-failed",
-        lifecycle_status: "failed",
+        task_id: "task-finished",
+        lifecycle_status: "inactive",
         transcript: [{
-          info: { id: "message-task-failed", sessionID: "task-session", role: "assistant" },
-          parts: [{
-            type: "tool",
-            tool: "manage_task",
-            state: { status: "completed", input: { action: "fail_task" } },
-          }],
+          info: { id: "message-task-finished", sessionID: "task-session", role: "assistant" },
+          parts: [{ type: "text", text: "The requested work is complete." }],
         }],
       }],
     })).toMatchObject({
       scored_terminal: true,
       mission_completed: false,
-      child_tasks: [{ task_id: "task-failed", outcome: "natural_failed" }],
+      child_tasks: [{ task_id: "task-finished", outcome: "completed" }],
     })
   })
 
@@ -1009,7 +1005,7 @@ describe("external agent benchmark contract", () => {
     expect(audit.violations).toEqual(["task_infrastructure_error:2"])
     expect(audit.counts_by_reason).toEqual({ "surface-operator-gated-ingress|decision_ambiguous": 2 })
     expect(audit.incidents.map((item) => item.id)).toEqual(["art_one", "art_two"])
-    expect(auditTaskOutcome("completed", []).passed).toBe(true)
+    expect(auditTaskOutcome("inactive", [])).toMatchObject({ passed: true, outcome: "completed" })
   })
 
   test("rejects a run on the terminal board alone when no relational snapshot was sealed", () => {
@@ -1623,19 +1619,8 @@ describe("external agent benchmark contract", () => {
         "client_by_unmounted_agent:orchestrator:ses_orchestrator:3:0",
       ],
     })
-    const naturalOutcome = auditTaskOutcome("failed", [
-      ...transcript,
-      {
-        parts: [
-          {
-            type: "tool",
-            tool: "manage_task",
-            state: { status: "completed", input: { action: "fail_task" } },
-          },
-        ],
-      },
-    ])
-    expect(naturalOutcome).toMatchObject({ passed: true, scored_terminal: true, outcome: "natural_failed" })
+    const naturalOutcome = auditTaskOutcome("inactive", transcript)
+    expect(naturalOutcome).toMatchObject({ passed: true, scored_terminal: true, outcome: "completed" })
     expect(
       automationBenchRunValidity({
         taskOutcomePassed: naturalOutcome.scored_terminal,
@@ -1745,27 +1730,19 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-  test("scores an explicit natural Task failure but rejects an infrastructure-affected failure", () => {
-    const natural = auditTaskOutcome("failed", [
-      {
-        parts: [
-          {
-            type: "tool",
-            tool: "manage_task",
-            state: { status: "completed", input: { action: "fail_task" }, output: "Task stopped" },
-          },
-        ],
-      },
-    ])
-    expect(natural).toMatchObject({ passed: true, scored_terminal: true, outcome: "natural_failed" })
+  test("scores settled Task activity and reports exact infrastructure failures", () => {
+    const transcript = [{ parts: [{ type: "text", text: "The task produced its final result." }] }]
+    expect(auditTaskOutcome("inactive", transcript))
+      .toMatchObject({ passed: true, scored_terminal: true, outcome: "completed" })
 
-    const infrastructure = auditTaskOutcome("failed", [
+    const infrastructure = auditTaskOutcome("inactive", [
       {
         parts: [
           {
             type: "tool",
             tool: "dispatch_agent",
             state: {
+              status: "error",
               output: JSON.stringify({
                 kind: "infrastructure_failure",
                 operation: "build_adapter",
@@ -1773,36 +1750,24 @@ describe("external agent benchmark contract", () => {
               }),
             },
           },
-          {
-            type: "tool",
-            tool: "manage_task",
-            state: { status: "completed", input: { action: "fail_task" }, output: "Task stopped" },
-          },
         ],
       },
     ])
-    expect(infrastructure).toMatchObject({ passed: false, scored_terminal: false, outcome: "invalid_terminal" })
-
-    expect(
-      auditTaskOutcome("failed", [
-        {
-          parts: [
-            {
-              type: "tool",
-              tool: "manage_task",
-              state: { status: "error", input: { action: "fail_task" }, output: "Rejected" },
-            },
-          ],
-        },
-      ]),
-    ).toMatchObject({ passed: false, scored_terminal: false, explicit_fail_task: false })
+    expect(infrastructure).toMatchObject({
+      passed: false,
+      scored_terminal: false,
+      outcome: "invalid_terminal",
+      infrastructure_failures: [{ operation: "build_adapter", message: "MCP failed" }],
+    })
+    expect(auditTaskOutcome("running", transcript))
+      .toMatchObject({ lifecycle_status: "running", outcome: "invalid_terminal" })
   })
 
   test("accepts terminal evidence only after every execution occurrence settles", () => {
     const terminal = (type: string) => ({ events: [{ status: { type } }] })
     expect(
       auditTerminalQuiescence({
-        task: { status: "failed" },
+        task: { status: "inactive" },
         executionProjection: {
           occurrences: [
             terminal("terminal"),
@@ -1813,7 +1778,7 @@ describe("external agent benchmark contract", () => {
     ).toMatchObject({ passed: true, occurrence_count: 2, unsettled_occurrences: [] })
     expect(
       auditTerminalQuiescence({
-        task: { status: "failed" },
+        task: { status: "inactive" },
         executionProjection: {
           occurrences: [
             terminal("terminal"),

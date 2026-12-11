@@ -29,12 +29,13 @@
 
 #### 调整
 
-- 全面应用 Corvus Satin 视觉样式及扁平对话披露：统一七套主题，正常完成轮次可展开完整过程，子代理使用紧凑单色台账，导航、输入、任务、设置与弹窗保持一致。
+- 全面应用 Corvus Satin 视觉样式及扁平对话披露：统一七套主题，正常完成轮次可展开完整过程，子代理使用紧凑单色台账。统一过程展开箭头和键盘焦点样式，明确工具组间距并简化来源行。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
 - 官网补充长时研究、Meridian Systematic 投研平台、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
 - 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。通用提示词遵循目标仓库自身的兼容与迁移规范，工具和记忆策略以实际声明为准。
 - 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。界面设计与实施专家可按需加载前端设计及网页作品专业技能。
+- 智能体的文件编辑使用 `edit` 和 `write`。原 `apply_patch` 调用仍可在历史会话中查看，现有工具配置和自动化可改用当前文件编辑工具。
 - 工具结果可直接打开完整已保存原文，结构化 JSON 更易阅读；复制保留原始字节，Markdown 标题保留作者大小写，历史剪枝展示实际计数。无原文读取恢复权限时，返回 UTF-8 安全首尾预览、省略数量和缩窄查询建议。
 
 #### 修复
@@ -97,12 +98,13 @@
 
 #### Changed
 
-- Apply Corvus Satin and flat conversation disclosures across seven themes. Expand the complete process of normally completed turns, use compact monochrome subagent ledgers, and align navigation, composers, tasks, settings and dialogs.
+- Apply Corvus Satin and flat conversation disclosures across seven themes. Expand the complete process of normally completed turns and use compact monochrome subagent ledgers. Standardize disclosure arrows and keyboard focus, clarify tool-group spacing and simplify source rows.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.
 - The website adds long-horizon research, the Meridian Systematic research platform, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
 - Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics. Universal prompts follow the target repository's compatibility and migration rules, with tool and memory guidance grounded in actual declarations.
 - Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs. Interface-design and implementation specialists can load professional frontend-design and web-artifact skills on demand.
+- Agent file editing uses `edit` and `write`. Historical `apply_patch` calls remain visible in conversations, and existing configurations and automations can use the current file-editing tools.
 - Open complete saved tool results directly, improve structured JSON reading, preserve raw copied content and authored Markdown heading case, and disclose actual history-pruning counts. Without original-file recovery permission, return UTF-8-safe head/tail previews, omitted counts and narrower-query guidance.
 
 #### Fixed
