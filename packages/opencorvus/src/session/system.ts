@@ -1,6 +1,7 @@
 import os from "os"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
+import { MemoryInjection } from "@/memory/injection"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { EffectiveConfig } from "@/config/effective"
@@ -60,6 +61,7 @@ export namespace SystemPrompt {
         if (key.startsWith(prefix)) snapshots.delete(key)
       }
     }
+    MemoryInjection.clearSession(sessionID)
   }
 
   export function requestLanguage(): string {

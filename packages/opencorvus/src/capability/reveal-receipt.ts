@@ -10,8 +10,8 @@ const SHA256 = /^[a-f0-9]{64}$/
 export const CAPABILITY_REVEAL_RECEIPT_METADATA_KEY = "opencorvus_capability_reveal_v2"
 export const CAPABILITY_SEARCH_INITIAL_MAX_CHARS = 4_000
 export const CAPABILITY_SEARCH_INITIAL_MAX_TOKENS = 1_000
-const CAPABILITY_REVEAL_MAX_RESULTS = 5
-const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 10
+export const CAPABILITY_REVEAL_MAX_RESULTS = 5
+export const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 10
 export const CAPABILITY_REVEAL_MAX_ACTIVE_CHARS = 32_000
 export const CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS = 8_000
 
@@ -516,8 +516,23 @@ export function foldCapabilityRevealReceipts(input: {
       const params = CapabilitySearchInput.parse(part.state.input)
       const requestedRefs = canonicalRefs(params.exact_refs)
       const activatedRefs = canonicalRefs(receipt.activated.map((activation) => activation.requested_ref))
-      if (canonicalJSONValue(requestedRefs) !== canonicalJSONValue(activatedRefs)) {
-        throw new Error("Activated refs do not match persisted exact_refs.")
+      const autoRevealEligible =
+        params.auto_reveal !== false &&
+        requestedRefs.length === 0 &&
+        params.deactivate_refs.length === 0 &&
+        params.queries.some((query) => query.trim().length > 0)
+      if (!autoRevealEligible) {
+        if (canonicalJSONValue(requestedRefs) !== canonicalJSONValue(activatedRefs)) {
+          throw new Error("Activated refs do not match persisted exact_refs.")
+        }
+      } else {
+        const resultKeys = new Set(receipt.result_refs.map(CapabilityRefCodec.encode))
+        if (
+          activatedRefs.length > CAPABILITY_REVEAL_MAX_RESULTS ||
+          activatedRefs.some((ref) => !resultKeys.has(CapabilityRefCodec.encode(ref)))
+        ) {
+          throw new Error("Auto-revealed refs must be a bounded subset of persisted result_refs.")
+        }
       }
       if (canonicalJSONValue(canonicalRefs(params.deactivate_refs)) !== canonicalJSONValue(receipt.deactivate_refs)) {
         throw new Error("Deactivated refs do not match persisted deactivate_refs.")

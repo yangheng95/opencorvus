@@ -70,6 +70,7 @@ import {
   requireTaskResolvedPackageRevision,
 } from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
+import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 // Part-write invariant violations are deterministic Host faults: they are
 // raised while the processor persists a streamed chunk, so the LLM activity
@@ -1811,6 +1812,9 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
+    // Refresh the session-frozen project memory snapshot after a compaction
+    // boundary so post-compaction history picks up the latest Project MEMORY.MD.
+    MemoryInjection.clearSession(input.info.sessionID)
     return { info, part }
   })
 

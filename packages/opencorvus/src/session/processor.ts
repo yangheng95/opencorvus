@@ -59,6 +59,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 
 export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
@@ -82,13 +83,25 @@ export namespace SessionProcessor {
   const REPEATED_CALL_ACROSS_TURNS_THRESHOLD = 6
 
   /**
+   * Live background-process polling (`process(action: "output" | "list")` while
+   * the observed process is still `status: "running"`) legitimately observes
+   * evolving state over time and must not trip the 6-call pure-input threshold
+   * after only a few seconds. Keep a higher safety ceiling so tight runaway
+   * polling is still bounded with actionable wait_ms guidance.
+   */
+  const REPEATED_LIVE_PROCESS_POLL_THRESHOLD = 30
+
+  /**
    * Longest repeating call cycle detected across turns (e.g. 2 catches an
    * A-B-A-B alternating loop, 3 catches A-B-C-A-B-C). Bounded so memory and
    * work per Tool call stay constant while matching real stuck loops.
    */
   const REPEATED_CALL_MAX_CYCLE_LENGTH = 4
 
-  const REPEATED_CALL_HISTORY_LIMIT = REPEATED_CALL_MAX_CYCLE_LENGTH * (REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1)
+  const REPEATED_CALL_HISTORY_LIMIT = Math.max(
+    REPEATED_CALL_MAX_CYCLE_LENGTH * (REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1),
+    REPEATED_LIVE_PROCESS_POLL_THRESHOLD + 1,
+  )
 
   /**
    * A run ends when this long passes without another Tool call arriving. The
@@ -146,6 +159,31 @@ export namespace SessionProcessor {
     return observeRepeatedToolCallDetail(sessionID, toolName, input, now).count
   }
 
+  function isActiveBackgroundProcessPoll(sessionID: string, toolName: string, input: unknown): boolean {
+    if (toolName !== "process" || !input || typeof input !== "object" || Array.isArray(input)) return false
+    const record = input as Record<string, unknown>
+    if (record.action === "output") {
+      const processID = record.process_id
+      if (typeof processID !== "string" && typeof processID !== "number") return false
+      return BackgroundProcessRegistry.find(sessionID, processID)?.status === "running"
+    }
+    if (record.action === "list") {
+      return BackgroundProcessRegistry.list(sessionID).some((item) => item.status === "running")
+    }
+    return false
+  }
+
+  function repeatedCallThreshold(sessionID: string, toolName: string, input: unknown): {
+    threshold: number
+    liveProcessPoll: boolean
+  } {
+    const liveProcessPoll = isActiveBackgroundProcessPoll(sessionID, toolName, input)
+    return {
+      threshold: liveProcessPoll ? REPEATED_LIVE_PROCESS_POLL_THRESHOLD : REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+      liveProcessPoll,
+    }
+  }
+
   function forgetRepeatedToolCalls(sessionID: string): void {
     repeatedCallRuns.delete(sessionID)
   }
@@ -190,8 +228,11 @@ export namespace SessionProcessor {
   export const RepeatedCallTestHooks = {
     observeRepeatedToolCall,
     observeRepeatedToolCallDetail,
+    isActiveBackgroundProcessPoll,
+    repeatedCallThreshold,
     forgetRepeatedToolCalls,
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+    REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
     REPEATED_CALL_MAX_CYCLE_LENGTH,
     REPEATED_CALL_RUN_IDLE_MS,
   }
@@ -1456,21 +1497,30 @@ export namespace SessionProcessor {
                           value.toolName,
                           persistedToolInput,
                         )
-                        if (repeatedRun.count > REPEATED_CALL_ACROSS_TURNS_THRESHOLD) {
+                        const { threshold: repeatedLimit, liveProcessPoll } = repeatedCallThreshold(
+                          input.sessionID,
+                          value.toolName,
+                          persistedToolInput,
+                        )
+                        if (repeatedRun.count > repeatedLimit) {
                           log.warn("repeated identical tool call across turns", {
                             sessionID: input.sessionID,
                             tool: value.toolName,
                             consecutiveCalls: repeatedRun.count,
                             cycleLength: repeatedRun.cycleLength,
+                            liveProcessPoll,
                           })
                           throw new Error(
-                            repeatedRun.cycleLength === 1
-                              ? `${value.toolName} was called ${repeatedRun.count} times in a row with byte-identical input and no other Tool call in between. ` +
-                                  `The result will not change; repeating it cannot make progress. ` +
-                                  `Use the result you already have to take the next decision, or call a different Tool.`
-                              : `A ${repeatedRun.cycleLength}-call Tool loop ending with ${value.toolName} repeated ${repeatedRun.count} times in a row with byte-identical inputs. ` +
-                                  `Repeating the same cycle cannot make progress. ` +
-                                  `Use the results you already have to take the next decision, or change your inputs or approach.`,
+                            liveProcessPoll
+                              ? `${value.toolName} was polled ${repeatedRun.count} times in a row while the background process is still running. ` +
+                                  `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`
+                              : repeatedRun.cycleLength === 1
+                                ? `${value.toolName} was called ${repeatedRun.count} times in a row with byte-identical input and no other Tool call in between. ` +
+                                    `The result will not change; repeating it cannot make progress. ` +
+                                    `Use the result you already have to take the next decision, or call a different Tool.`
+                                : `A ${repeatedRun.cycleLength}-call Tool loop ending with ${value.toolName} repeated ${repeatedRun.count} times in a row with byte-identical inputs. ` +
+                                    `Repeating the same cycle cannot make progress. ` +
+                                    `Use the results you already have to take the next decision, or change your inputs or approach.`,
                           )
                         }
                         semanticChunkAccepted = true

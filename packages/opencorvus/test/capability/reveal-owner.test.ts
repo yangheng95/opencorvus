@@ -3,7 +3,7 @@ import { tool } from "ai"
 import z from "zod"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
+import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Message, Session } from "../../src/session"
@@ -26,7 +26,7 @@ import {
   createCapabilityRevealOwner,
   exactOccurrenceCapabilityDescriptor,
 } from "../../src/capability/reveal-owner"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const SHA_A = "a".repeat(64)
@@ -847,4 +847,70 @@ describe("occurrence capability reveal owner", () => {
       },
     })
   }, 60_000)
+
+  test("auto-reveals matched visible authorized extension leaves in one call and supports auto_reveal=false metadata browsing", async () => {
+    await using project = await memoryProject("capability-auto-reveal")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { session, userMessageID, binding, first } = await boundOccurrence()
+        const owner = revealOwner({ occurrenceID: userMessageID, binding })
+
+        // 1. auto_reveal=false returns metadata only without activating leaves
+        const browseParams = CapabilitySearchInput.parse({ queries: ["read"], auto_reveal: false })
+        const browsePart = await runningSearchPart({
+          sessionID: session.id,
+          messageID: first.id,
+          callID: "call_browse_only",
+          params: browseParams,
+        })
+        const browseResult = await owner.execute(browseParams, {
+          callID: "call_browse_only",
+          messageID: first.id,
+          sessionID: session.id,
+          toolPartID: browsePart.id,
+        })
+        expect(JSON.parse(browseResult.output).active_refs).toEqual([])
+
+        // 2. Non-empty query with default auto_reveal activates matched visible authorized read leaf in one call
+        const autoParams = CapabilitySearchInput.parse({ queries: ["read"] })
+        const autoPart = await runningSearchPart({
+          sessionID: session.id,
+          messageID: first.id,
+          callID: "call_auto_reveal",
+          params: autoParams,
+        })
+        const autoResult = await owner.execute(autoParams, {
+          callID: "call_auto_reveal",
+          messageID: first.id,
+          sessionID: session.id,
+          toolPartID: autoPart.id,
+        })
+        const parsedAuto = JSON.parse(autoResult.output)
+        expect(parsedAuto.active_refs).toEqual([readRef])
+        expect(parsedAuto.reveal_revision).toBe(2)
+
+        // 3. Replaying the persisted auto-reveal receipt folds cleanly into active state
+        const persistedParts = await MessageStore.parts(first.id)
+        const harness = bindHarnessProjection(
+          createHarnessGrantSet({
+            context: { kind: "conversation", agent_id: "work" },
+            owner_revision: SHA_A,
+            grants: [searchRef, readRef].map((ref) => ({ ref, access: "discover_execute" as const })),
+          }),
+          binding,
+        )
+        const folded = foldCapabilityRevealReceipts({
+          occurrenceID: userMessageID,
+          parts: persistedParts,
+          harnessProjectionHash: harness.projection_hash,
+          catalogSnapshotRef: harness.catalog_snapshot_ref,
+          catalogSnapshotHash: harness.catalog_snapshot_hash,
+          baseDefinition: PERMANENT_BASE_DEFINITION,
+        })
+        expect(folded.revision).toBe(2)
+        expect(folded.active.has(CapabilityRefCodec.encode(readRef))).toBe(true)
+      },
+    })
+  })
 })

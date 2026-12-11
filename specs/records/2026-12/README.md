@@ -9,6 +9,8 @@
 - [Harness 收敛重构 Step 02：修复 `Stop` Hook 误绑、项目级 Hook 工作区信任门禁与 HTTP Hook SSRF 防护](2026-12-11-harness-step02-hooks-stop-trust-and-ssrf.md)
 - [Harness 收敛重构 Step 01：净化通用 System Prompt 与消除 `routineToolPrompt` 工具描述双源](2026-12-11-harness-step01-prompt-and-routine-tools-hygiene.md)
 - [对标 DeepSeek Harness（`dsh`）对话界面重构方案](2026-12-11-dsh-conversation-ui-parity.md)
+- [Harness 四项根因修复方案：KV Cache 前缀分叉、`process` 轮询误杀、Compaction 多摘录与能力搜索自动授权闭环](2026-12-11-harness-kv-cache-polling-compaction-capability-fixes.md)
+- [真实金融投研到上线平台一键项目落地：`Meridian Systematic` 多专家团旗舰案例](2026-12-11-meridian-quant-platform-one-click-landing.md)
 - [MCP错误事实在历史工具结果压缩中的投影](2026-12-11-mcp-error-context-projection.md)
 
 - [MCP错误状态、图片与历史压缩验收](../../artifacts/2026-12-11-mcp-error-context-projection-review.zip)

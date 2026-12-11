@@ -44,7 +44,9 @@ const ProcessParams = z.discriminatedUnion("action", [
         .min(0)
         .max(30_000)
         .optional()
-        .describe("Optional milliseconds to wait for new output or process exit when currently at EOF."),
+        .describe(
+          "Optional milliseconds to wait for new output or process exit when currently at EOF (max 30000). Use 15000–30000 for long-running builds, tests, or computations instead of tight 1s polling.",
+        ),
     })
     .strict(),
   z
@@ -92,17 +94,23 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       if (!result) {
         throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
       }
+      const elapsedMs = Math.max(0, (result.snapshot.endedAt ?? Date.now()) - result.snapshot.startedAt)
       const header = [
         `process_id: ${result.snapshot.id}`,
         `pid: ${result.snapshot.pid ?? "unknown"}`,
         `status: ${result.snapshot.status}`,
         `exit_code: ${result.snapshot.exitCode ?? "running"}`,
         `next_cursor: ${result.nextCursor}`,
+        `elapsed_ms: ${elapsedMs}`,
         ...(result.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
       ].join(" | ")
+      const emptyNote =
+        result.snapshot.status === "running"
+          ? "(no new output yet; process is still running — pass wait_ms 15000–30000 to wait efficiently)"
+          : "(no new output)"
       return {
         title: `Output ${result.snapshot.id}`,
-        output: result.output ? `${header}\n\n${result.output}` : `${header}\n\n(no new output)`,
+        output: result.output ? `${header}\n\n${result.output}` : `${header}\n\n${emptyNote}`,
         metadata: {
           snapshot: result.snapshot,
           nextCursor: result.nextCursor,

@@ -36,8 +36,18 @@ universal executable interface.
    A caller-requested JSON-schema response can additionally use the existing
    reserved `StructuredOutput` response encoder; it is not a capability grant,
    effect, or permission occurrence, but its normalized Provider definition is
-   included in the immutable base and total payload budget. Fuzzy results are metadata; only
-   caller-supplied `exact_refs` can activate executable leaves.
+   included in the immutable base and total payload budget. Non-empty
+   `capability_search` queries (when `auto_reveal` is omitted or `true` and
+   `exact_refs`/`deactivate_refs` are omitted) automatically activate up to five
+   matched visible, authorized, non-permanent extension leaves in the same call
+   within the active-ref and definition budgets; browsing calls (`queries=[]` or
+   `[""]`) or `auto_reveal: false` return metadata only, and explicit
+   `exact_refs` activate the named leaves directly. Under `permission_mode:
+   "full_access"` without an explicit per-agent `primary_assistant_capabilities`
+   override, native conversations automatically authorize installed non-denied
+   Skills whose required tools stay within the role's existing tool pool and
+   enabled configured MCP servers whose observed status does not require
+   external authentication (`needs_auth`/`needs_client_registration`) or fail.
 5. A completed search ToolPart carries the append-only reveal receipt. The next
    Provider step folds receipts and materializes the exact permanent base, exact
    active leaves, and an already-budgeted conditional response encoder.
@@ -168,8 +178,10 @@ If the complete structural candidate set is non-empty and
 the supplied next-owner kinds remove every candidate, the same frozen view
 returns a structured incompatible-filter diagnostic instead of making the empty
 result look like an absent capability. The frozen Catalog view and Harness must both authorize every
-requested leaf and its behavior target. A Capability Set is never executable
-and fuzzy ranking never activates a result.
+requested leaf and its behavior target. A Capability Set is never executable;
+auto-reveal activates only visible, authorized, non-permanent extension leaves
+returned in `result_refs` when `auto_reveal !== false` and a non-empty search
+query is supplied without explicit `exact_refs`/`deactivate_refs`.
 
 A complete exact ref supplied by current authored instructions can be submitted
 directly in `exact_refs`; a prior metadata-search result is not an admission

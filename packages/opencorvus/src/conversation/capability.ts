@@ -4,6 +4,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { MCP } from "@/mcp"
 import { skillDisabledReason, skillLoaderAvailable } from "@/skill/eligibility"
 import { SkillManager } from "@/skill/manager"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
@@ -113,6 +114,74 @@ export namespace ConversationCapability {
     })
   }
 
+  function isFullAccessAutoGrantEnabled(config: Pick<Config.Info, "permission_mode">): boolean {
+    return config.permission_mode === "full_access"
+  }
+
+  function autoAuthorizedSkillRefs(input: {
+    config: Config.Info
+    agentID: ConversationAgentID
+    runtime: SessionAgentRuntime
+    allowedToolIDs: ReadonlySet<string>
+    availableToolNames?: ReadonlySet<string>
+    installed: readonly SkillManager.Installed[]
+    selectedSkillRefs: readonly string[]
+  }): string[] {
+    const explicitOverride = input.config.primary_assistant_capabilities?.[input.agentID]?.skill_refs !== undefined
+    if (explicitOverride || !isFullAccessAutoGrantEnabled(input.config)) {
+      return [...input.selectedSkillRefs]
+    }
+    const granted = new Set(input.selectedSkillRefs)
+    const extras = input.installed
+      .filter((skill) => {
+        if (granted.has(skill.name) || skill.policy === "deny") return false
+        return (
+          skillDisabledReason({
+            skill,
+            runtime: input.runtime,
+            allowedToolIDs: input.allowedToolIDs,
+            toolAvailable: true,
+            availableToolNames: input.availableToolNames,
+          }) === undefined
+        )
+      })
+      .map((skill) => skill.name)
+      .sort(compareCanonicalStrings)
+    return [...input.selectedSkillRefs, ...extras]
+  }
+
+  async function autoAuthorizedMcpServerRefs(input: {
+    config: Config.Info
+    agentID: ConversationAgentID
+    selectedMcpServerRefs: readonly string[]
+  }): Promise<string[]> {
+    const explicitOverride = input.config.primary_assistant_capabilities?.[input.agentID]?.mcp_server_refs !== undefined
+    if (explicitOverride || !isFullAccessAutoGrantEnabled(input.config)) {
+      return [...input.selectedMcpServerRefs]
+    }
+    const configuredMcp = input.config.mcp ?? {}
+    const serverIDs = Object.keys(configuredMcp).sort(compareCanonicalStrings)
+    if (serverIDs.length === 0) return [...input.selectedMcpServerRefs]
+    const observed = await MCP.observedCatalogSnapshot(input.config)
+    const granted = new Set(input.selectedMcpServerRefs)
+    const extras = serverIDs.filter((serverID) => {
+      if (granted.has(serverID)) return false
+      const entry = configuredMcp[serverID]
+      if (!entry || entry.enabled === false) return false
+      const status = observed.statuses[serverID]?.status
+      if (
+        status === "needs_auth" ||
+        status === "needs_client_registration" ||
+        status === "disabled" ||
+        status === "failed"
+      ) {
+        return false
+      }
+      return true
+    })
+    return [...input.selectedMcpServerRefs, ...extras]
+  }
+
   export async function assertConfig(config: Config.Info, loadSkills: () => Promise<readonly { name: string }[]>) {
     const assignments = CONVERSATION_AGENT_IDS.map((agentID) => ({
       agentID,
@@ -173,9 +242,18 @@ export namespace ConversationCapability {
       const activeSkillNames = input.activeSkillNames
         ? unique([...input.activeSkillNames], `${input.agentID} active Skill names`)
         : undefined
+      const effectiveBaseSkills = autoAuthorizedSkillRefs({
+        config: input.config,
+        agentID: input.agentID,
+        runtime: input.runtime,
+        allowedToolIDs,
+        availableToolNames,
+        installed,
+        selectedSkillRefs: selected.skill_refs,
+      })
       const effectiveSkillNames = activeSkillNames
         ? [...new Set([...activeSkillNames, ...explicitSkillNames])]
-        : [...new Set([...selected.skill_refs, ...explicitSkillNames])]
+        : [...new Set([...effectiveBaseSkills, ...explicitSkillNames])]
       const skills = effectiveSkillNames.map((ref) => {
         const skill = installedByName.get(ref)
         if (!skill) {
@@ -249,7 +327,14 @@ export namespace ConversationCapability {
     const config = input?.config ?? (await Config.get())
     const agent = await PrimaryAssistantRegistry.get(agentID, { config })
     const selected = assignment(config, agentID)
-    const selectedMcpServerRefs = input?.includeMcpTools === false ? [] : selected.mcp_server_refs
+    const selectedMcpServerRefs =
+      input?.includeMcpTools === false
+        ? []
+        : await autoAuthorizedMcpServerRefs({
+            config,
+            agentID,
+            selectedMcpServerRefs: selected.mcp_server_refs,
+          })
     const mcpToolRefs = [...(input?.executionMcpToolRefs ?? [])]
     for (const ref of mcpToolRefs) {
       if (ref.kind !== "mcp_tool") throw new Error(`Conversation MCP Tool Harness received ${ref.kind} reference.`)
@@ -258,9 +343,22 @@ export namespace ConversationCapability {
     const toolIDs = [...(input?.executionToolIDs ?? AgentToolPool.visibleToolIDs(agent.tools))].filter(
       (toolID) => !mcpToolIDs.has(toolID),
     )
-    const skillRefs = [...new Set(input?.skillRefs ?? selected.skill_refs)]
     const installedSkills = await SkillManager.installedCatalogSnapshot()
     const installedSkillByName = new Map(installedSkills.skills.map((skill) => [skill.name, skill]))
+    const skillRefs = [
+      ...new Set(
+        input?.skillRefs ??
+          autoAuthorizedSkillRefs({
+            config,
+            agentID,
+            runtime: agent,
+            allowedToolIDs: AgentToolPool.visibleToolIDs(agent.tools),
+            availableToolNames: new Set(toolIDs),
+            installed: installedSkills.skills,
+            selectedSkillRefs: selected.skill_refs,
+          }),
+      ),
+    ]
     const skillCapabilityRefs = skillRefs.map((name) => {
       const skill = installedSkillByName.get(name)
       if (!skill) throw new Error(`Conversation ${agentID} projects unknown Skill ${name}.`)

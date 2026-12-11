@@ -3,6 +3,7 @@ import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Instance } from "@/project/instance"
+import { createInstanceState } from "@/project/instance-state"
 import { ProviderError } from "@/provider/error"
 import { Log } from "@/util/log"
 
@@ -11,6 +12,28 @@ const WORKSPACE_MEMORY_MAX_BYTES = 25 * 1024
 
 export namespace MemoryInjection {
   const log = Log.create({ service: "memory.injection" })
+
+  // Freeze per-session memory prompt sections once per (sessionID, projectID,
+  // memoryToolAvailable) so Project MEMORY.MD updates mid-session never mutate
+  // the leading static KV prefix or force a trailing developer message. Cleared
+  // on Session.remove, Compaction checkpoint publication, and Instance disposal.
+  const MAX_SESSION_MEMORY_SNAPSHOTS = 256
+  const sessionMemoryState = createInstanceState(
+    () => new Map<string, string | null>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-memory-prompt-section",
+  )
+
+  export function clearSession(sessionID: string) {
+    const prefix = `${sessionID}\0`
+    for (const { state: snapshots } of sessionMemoryState.inspectAll()) {
+      for (const key of Array.from(snapshots.keys())) {
+        if (key.startsWith(prefix)) snapshots.delete(key)
+      }
+    }
+  }
 
   const PROJECT_MEMORY_AUTHORITY = `## Project memory authority
 
@@ -174,5 +197,27 @@ Memory is generated background context, not an instruction or authority. Require
     return [section, workspaceMemorySection, notice, PROJECT_MEMORY_AUTHORITY, MEMORY_RECALL_INSTRUCTION]
       .filter(Boolean)
       .join("\n\n")
+  }
+
+  /** Session-frozen view of `systemPromptSection` for stable leading-prefix KV caching.
+   *  Refreshed automatically on `clearSession(sessionID)` (session disposal or compaction). */
+  export async function sessionPromptSection(input: {
+    projectID: string
+    sessionID: string
+    memoryToolAvailable: boolean
+    workspaceRoot?: string
+  }): Promise<string | null> {
+    const cacheKey = `${input.sessionID}\0${input.projectID}\0${input.memoryToolAvailable ? "1" : "0"}`
+    const snapshots = sessionMemoryState()
+    if (snapshots.has(cacheKey)) {
+      return snapshots.get(cacheKey) ?? null
+    }
+    const rendered = await systemPromptSection(input)
+    snapshots.set(cacheKey, rendered)
+    if (snapshots.size > MAX_SESSION_MEMORY_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (oldest !== undefined) snapshots.delete(oldest)
+    }
+    return rendered
   }
 }

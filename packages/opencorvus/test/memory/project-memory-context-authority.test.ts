@@ -45,7 +45,7 @@ test("dynamic Project context preserves organized goals and identifies delivered
     try {
       for (const sessionID of [session.id, peer.id]) {
         for (const memoryToolAvailable of [true, false]) {
-          const context = await SessionLoop.TestHooks.sessionStateContext({ projectID, sessionID, memoryToolAvailable })
+          const context = await SessionLoop.TestHooks.projectMemoryContext({ projectID, sessionID, memoryToolAvailable })
           expect(context).toContain(markdown.trim())
           expect(context).toContain("Derive the work for this Turn from the delivered conversation and its execution contract.")
           expect(context).toContain("Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session.")

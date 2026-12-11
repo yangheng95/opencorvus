@@ -264,6 +264,7 @@ export const runtimeTemplateAssignments = Object.freeze({
     global: [
       ...STAGE_CONTEXT_GLOBAL_TOOL_IDS,
       "bash",
+      "process",
       "websearch",
       "webfetch",
       "external_code_search",
@@ -287,6 +288,7 @@ export const runtimeTemplateAssignments = Object.freeze({
       "websearch",
       "apply_patch",
       "bash",
+      "process",
       "publish_interactive_artifact",
       ...WORKER_COMMUNICATION_TOOL_IDS,
     ],
@@ -317,6 +319,7 @@ export const roleAssignments = Object.freeze({
       "publish_interactive_artifact",
       "browser_preview",
       "bash",
+      "process",
       "wait",
       "skill",
       "question",

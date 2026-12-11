@@ -12,12 +12,15 @@
  */
 import { describe, expect, test } from "bun:test"
 import { SessionProcessor } from "@/session/processor"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 
 const {
   observeRepeatedToolCall,
   observeRepeatedToolCallDetail,
+  repeatedCallThreshold,
   forgetRepeatedToolCalls,
   REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+  REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
   REPEATED_CALL_MAX_CYCLE_LENGTH,
   REPEATED_CALL_RUN_IDLE_MS,
 } = SessionProcessor.RepeatedCallTestHooks
@@ -140,6 +143,45 @@ describe("repeated Tool call runs across assistant turns", () => {
     } finally {
       forgetRepeatedToolCalls(first)
       forgetRepeatedToolCalls(second)
+    }
+  })
+
+  test("applies the higher live-poll ceiling while a background process is running and restores the normal ceiling once stopped", async () => {
+    const sessionID = `ses_live_poll_${Date.now()}`
+    const processID = `bg_live_${Date.now()}`
+    const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
+    BackgroundProcessRegistry.register({
+      id: processID,
+      sessionID,
+      pid: 42424,
+      command: "python -B -m quant.run_research",
+      description: "Run quant research",
+      cwd: process.cwd(),
+      stop: async () => 0,
+    })
+    try {
+      expect(repeatedCallThreshold(sessionID, "process", pollInput)).toEqual({
+        threshold: REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
+        liveProcessPoll: true,
+      })
+      expect(repeatedCallThreshold(sessionID, "process", { action: "list" })).toEqual({
+        threshold: REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
+        liveProcessPoll: true,
+      })
+      for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 4; i++) {
+        const obs = observeRepeatedToolCallDetail(sessionID, "process", pollInput)
+        expect(obs.count).toBe(i)
+        expect(obs.count).toBeLessThanOrEqual(REPEATED_LIVE_PROCESS_POLL_THRESHOLD)
+      }
+
+      await BackgroundProcessRegistry.stop({ sessionID, processID })
+      expect(repeatedCallThreshold(sessionID, "process", pollInput)).toEqual({
+        threshold: REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+        liveProcessPoll: false,
+      })
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(sessionID)
+      forgetRepeatedToolCalls(sessionID)
     }
   })
 })
