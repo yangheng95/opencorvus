@@ -20,7 +20,7 @@
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) {
-  --conversation-card-background: color-mix(in srgb, var(--accent) 4.5%, var(--surface-inset));
+  --conversation-card-background: var(--surface-inset);
   --conversation-card-edge: transparent;
 }
 
@@ -53,7 +53,7 @@
 }
 
 .chat-bubble {
-  --conversation-transcript-run-gap: var(--ui-gap-md);
+  --conversation-transcript-run-gap: var(--ui-gap-lg);
 
   position: relative;
   display: flex;
@@ -61,7 +61,7 @@
   max-width: 100%;
   min-width: 0;
   flex-direction: column;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   padding: 0;
   border: 0 solid transparent;
   border-radius: 0;
@@ -73,22 +73,40 @@
   transform: none;
 }
 
+/* DSH user message bubble: flat bluish-neutral capsule, zero bevel shadow. */
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .chat-bubble {
   overflow: hidden;
   padding: var(--ui-gap-md) var(--ui-gap-xl);
   border: 0 solid transparent;
   border-radius: var(--oc-radius-large);
   background: var(--conversation-card-background);
-  box-shadow: var(--surface-highlight-bevel);
+  box-shadow: none;
+}
+
+/* DSH MessageIconActions recency-gated reveal: earlier turns reveal actions on hover/focus;
+   the latest conversation turn remains subtly visible without cluttering mid-stream. */
+@media (hover: hover) {
+  .conversation-virtual-item[data-is-last="false"] .conversation-turn-control {
+    opacity: var(--ui-opacity-hidden);
+    transition: opacity var(--ui-duration-fast) ease;
+  }
+
+  .conversation-virtual-item[data-is-last="false"]:is(:hover, :focus-within) .conversation-turn-control {
+    opacity: var(--ui-opacity-full);
+  }
+
+  .conversation-virtual-item[data-is-last="true"] .conversation-turn-control {
+    opacity: var(--ui-opacity-dim);
+    transition: opacity var(--ui-duration-fast) ease;
+  }
+
+  .conversation-virtual-item[data-is-last="true"]:is(:hover, :focus-within) .conversation-turn-control {
+    opacity: var(--ui-opacity-full);
+  }
 }
 
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .conversation-turn-control {
-  opacity: 0.55;
-  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.chat-bubble-row[data-role="user"]:not([data-participant-author]):is(:hover, :focus-within) .conversation-turn-control {
-  opacity: 1;
+  transition: opacity var(--ui-duration-fast) ease;
 }
 
 .chat-bubble__identity-row {
@@ -195,8 +213,13 @@
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   overflow: visible;
+}
+
+/* Primary assistant/orchestrator unfolded headers stay whisper-quiet without icon clutter. */
+.chat-bubble-row:is([data-role="orchestrator"], [data-role="assistant"]) .chat-bubble__identity-meta > .chat-avatar {
+  display: none;
 }
 
 .chat-bubble__identity-meta:not([data-compact="true"]) {
@@ -268,19 +291,21 @@
   flex: none;
 }
 
+/* DSH MessageIconActions footer: optical -6px left alignment, no vertical rule, 2px dot separator. */
 .conversation-turn-control {
   display: flex;
   width: fit-content;
   max-width: 100%;
   min-width: 0;
-  min-height: var(--oc-density-chip-height);
+  min-height: var(--oc-density-icon-button);
   align-items: center;
   flex-wrap: nowrap;
-  gap: var(--ui-gap-3xs);
-  margin-inline-start: 0;
+  gap: var(--ui-gap-md);
+  margin-inline-start: calc(-6px * var(--ui-scale));
+  margin-top: var(--ui-gap-xs);
   padding: 0;
   border: 0;
-  border-radius: var(--oc-radius-soft);
+  border-radius: var(--oc-radius-sm);
   background: transparent;
   box-sizing: border-box;
   color: var(--text-muted);
@@ -291,27 +316,37 @@
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: var(--ui-gap-3xs);
+  gap: var(--ui-gap-xs);
 }
 
 .conversation-turn-control__facts {
   min-height: calc(20px * var(--ui-scale));
-  margin-inline-start: var(--ui-gap-3xs);
-  padding-inline-start: var(--ui-gap-xs);
-  border-inline-start: var(--oc-border-width) solid color-mix(in srgb, var(--border) 58%, transparent);
+  margin-inline-start: var(--ui-gap-xs);
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.conversation-turn-control__dot {
+  flex: none;
+  width: calc(2px * var(--ui-scale));
+  height: calc(2px * var(--ui-scale));
+  margin: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  background: var(--border-strong);
 }
 
 .conversation-turn-control .conversation-turn-control__actions .oc-button {
-  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-height: var(--oc-density-icon-button);
   --oc-button-padding-x: 0;
   --oc-button-border: 0 solid transparent;
   --oc-button-bg: transparent;
   --oc-button-color: var(--text-muted);
   --oc-button-shadow: none;
 
-  width: calc(24px * var(--ui-scale));
-  min-width: calc(24px * var(--ui-scale));
-  height: calc(24px * var(--ui-scale));
+  width: var(--oc-density-icon-button);
+  min-width: var(--oc-density-icon-button);
+  height: var(--oc-density-icon-button);
+  border-radius: var(--oc-radius-sm);
   opacity: var(--ui-opacity-full);
 }
 
@@ -319,13 +354,13 @@
   .conversation-turn-control__actions
   .oc-button[data-variant="ghost"]:is(:hover, :focus-visible, [aria-expanded="true"]) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-color: var(--text-strong);
+  --oc-button-color: var(--text-soft);
 }
 
 .conversation-turn-control__usage-trigger.oc-button {
   --oc-button-height: calc(24px * var(--ui-scale));
-  --oc-button-padding-x: calc(5px * var(--ui-scale));
-  --oc-button-gap: calc(4px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-xs);
+  --oc-button-gap: var(--ui-gap-xs);
   --oc-button-border: 0 solid transparent;
   --oc-button-bg: transparent;
   --oc-button-color: var(--text-muted);
@@ -334,16 +369,16 @@
   width: auto;
   min-width: 0;
   height: calc(24px * var(--ui-scale));
-  border-radius: var(--oc-radius-soft);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-medium);
+  border-radius: var(--oc-radius-sm);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-body);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .conversation-turn-control__usage-trigger.oc-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-color: var(--text-strong);
+  --oc-button-color: var(--text-soft);
 }
 
 .conversation-turn-control__usage-trigger .oc-icon {
@@ -351,9 +386,9 @@
 }
 
 .conversation-turn-control__time {
-  padding-inline: var(--ui-gap-sm);
+  padding-inline: 0;
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-body);
   font-variant-numeric: tabular-nums;
   line-height: var(--ui-line-height-tight);
@@ -571,8 +606,17 @@
   line-height: var(--ui-line-height-reading);
 }
 
+/* DSH ChatView vertical flow cadence: 4px between adjacent process rows,
+   12px separating assistant prose from process rows. */
 .chat-bubble .card-message-run + .card-message-run {
   margin-top: var(--conversation-transcript-run-gap);
+}
+
+.chat-bubble .card-message-run--execution + .card-message-run--execution,
+.chat-bubble .card-message-run:has(> .msg-delegated-context) + .card-message-run--execution,
+.chat-bubble .card-message-run--execution + .card-message-run:has(> .msg-delegated-context),
+.chat-bubble .card-message-run:has(> .msg-delegated-context) + .card-message-run:has(> .msg-delegated-context) {
+  margin-top: var(--ui-gap-xs);
 }
 
 .chat-bubble-row[data-kind="agent"]

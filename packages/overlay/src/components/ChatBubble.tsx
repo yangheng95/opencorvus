@@ -12,6 +12,9 @@ import {
 } from "../utils/card-tree"
 import { bubbleAlign } from "../utils/chat-bubble"
 import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
+import { cardDurationMs } from "../utils/card-timing"
+import { formatDuration } from "../utils/time"
+import { resolveTurnProcessFold } from "../utils/turn-process-fold"
 import { stageAccent } from "../utils/card-color"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
 import { localeTag, t } from "../utils/i18n"
@@ -264,6 +267,30 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     steerController.setOpen(nextOpen)
   }
 
+  const isPrimaryAssistantRole = () => {
+    const role = normalizedRole()
+    return role === "orchestrator" || role === "assistant"
+  }
+  const settledTurnDurationText = createMemo(() => {
+    if (props.node.status !== "completed") return ""
+    const ms = cardDurationMs(props.node, props.node.timeCompleted ?? props.node.time)
+    return ms === null ? "" : formatDuration(ms)
+  })
+  const hasTurnProcessFold = createMemo(() =>
+    resolveTurnProcessFold({
+      cardID: props.node.id,
+      status: props.node.status,
+      terminalReason: props.node.terminalReason,
+      isUser: isUser(),
+      parts: userPartPartition().body,
+      collapsedContextMessageIDs: props.node.collapsedContextMessageIDs,
+      turnArtifacts: props.node.turnArtifacts,
+      messageFailures: props.node.messageFailures,
+      structuredResponses: props.node.structuredResponses,
+      collapseWorkDetails: true,
+    }).foldable,
+  )
+
   const renderBodyParts = () => (
     <CardParts
       parts={userPartPartition().body}
@@ -278,6 +305,13 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
       turnArtifacts={props.node.turnArtifacts}
       messageFailures={props.node.messageFailures}
       structuredResponses={props.node.structuredResponses}
+      turnProcess={{
+        cardID: props.node.id,
+        status: props.node.status,
+        terminalReason: props.node.terminalReason,
+        isUser: isUser(),
+        durationText: settledTurnDurationText(),
+      }}
       renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}
     />
   )
@@ -289,8 +323,28 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     return Object.keys(style).length > 0 ? style : undefined
   })
 
-  const showIdentityRow = () =>
-    !(isUser() && !messageParticipant(props.node) && !errorReason() && !(props.node.pendingInputCount ?? 0) && !props.node.steered)
+  const showIdentityRow = () => {
+    if (
+      isUser() &&
+      !messageParticipant(props.node) &&
+      !errorReason() &&
+      !(props.node.pendingInputCount ?? 0) &&
+      !props.node.steered
+    ) {
+      return false
+    }
+    if (
+      isPrimaryAssistantRole() &&
+      !collapsible() &&
+      hasTurnProcessFold() &&
+      !errorReason() &&
+      !(props.node.pendingInputCount ?? 0) &&
+      !props.node.steered
+    ) {
+      return false
+    }
+    return true
+  }
 
   return (
     <article

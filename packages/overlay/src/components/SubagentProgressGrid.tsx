@@ -106,7 +106,12 @@ function SubagentProgressCard(props: {
           </span>
           <span class="subagent-progress-card__actions">
             <Show when={durationLabel()}>
-              {(duration) => <span class="subagent-progress-card__duration">{duration()}</span>}
+              {(duration) => (
+                <>
+                  <span class="subagent-progress-card__duration">{duration()}</span>
+                  <span class="subagent-progress-card__dot" aria-hidden="true" />
+                </>
+              )}
             </Show>
             <span class="subagent-progress-card__status" data-status={record().status}>
               {statusLabel()}
@@ -207,6 +212,9 @@ export function SubagentProgressGrid(props: {
   })
   const counts = createMemo(() => summarizeSubagentStatuses(rows()))
   const multiple = () => rows().length > 1
+  const compactDensity = createMemo(
+    () => rows().length >= 4 && counts().running === 0 && counts().pending === 0 && counts().error === 0,
+  )
   const headingText = () =>
     multiple() ? t("subagent.progress.ledger_heading", { count: rows().length }) : t("subagent.progress.ledger_single")
 
@@ -214,6 +222,7 @@ export function SubagentProgressGrid(props: {
     <section
       class="subagent-progress-grid"
       data-count={rows().length}
+      data-density={compactDensity() ? "compact" : "comfortable"}
       data-collapsed={multiple() && collapsed() ? "true" : "false"}
       aria-label={t("subagent.progress.grid_label")}
     >

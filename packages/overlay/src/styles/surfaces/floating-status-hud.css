@@ -4,8 +4,7 @@
  * `ContextMeter.module.css`, mapped cleanly onto OpenCorvus's canonical
  * design tokens so all 7 themes stay balanced and restrained. */
 
-/* Primary dock: centered directly above the floating composer card so
-   click-open popovers expand upward into the transcript without covering the input. */
+/* Primary dock: centered directly beneath the floating composer card (exact dsh InputBar .dock). */
 .oc-composer-dock {
   display: flex;
   align-items: center;
@@ -14,7 +13,7 @@
   gap: var(--ui-gap-lg);
   max-width: 100%;
   min-height: calc(22px * var(--ui-scale));
-  padding-bottom: var(--ui-gap-3xs);
+  padding-top: var(--ui-gap-3xs);
 }
 
 .oc-composer-dock:empty {

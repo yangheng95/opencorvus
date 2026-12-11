@@ -77,6 +77,19 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
     props.onContentChanged?.()
   })
 
+  const contextNotes = createMemo(() => {
+    const notes: string[] = []
+    if (totals().hasUnresolvedChanges) notes.push(unresolvedHint())
+    if (canLoadOlderConversationHistory()) notes.push(t("files.loaded_changes_hint"))
+    if (fileRows().length > 0) {
+      notes.push(t("files.recorded_changes_hint"))
+      if (totals().additions === null || totals().deletions === null) {
+        notes.push(t("files.total_counts_unavailable"))
+      }
+    }
+    return notes
+  })
+
   return (
     <Show when={conversationSettled() && (fileRows().length > 0 || totals().hasUnresolvedChanges)}>
       <section class="conversation-artifact-summary" data-ui="conversation-file-change-summary">
@@ -94,7 +107,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
               <ChangeLineStats additions={totals().additions} deletions={totals().deletions} labelled />
             </span>
           </div>
-          <Show when={totals().hasUnresolvedChanges}>
+          <Show when={contextNotes().length > 0}>
             <Tooltip.Root placement="top" fitViewport>
               <Tooltip.Trigger
                 as={Button}
@@ -103,20 +116,23 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                 size="sm"
                 tone="neutral"
                 class="conversation-artifact-summary__notice"
-                aria-label={unresolvedHint()}
+                aria-label={contextNotes().join(" ")}
               >
-                <Icon name="info-circle" size="medium" />
+                <Icon name="info-circle" size="standard" />
               </Tooltip.Trigger>
               <Tooltip.Portal>
-                <Tooltip.Content>{unresolvedHint()}</Tooltip.Content>
+                <Tooltip.Content class="conversation-artifact-summary__tooltip">
+                  <For each={contextNotes()}>{(note) => <p>{note}</p>}</For>
+                </Tooltip.Content>
               </Tooltip.Portal>
             </Tooltip.Root>
           </Show>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             tone="neutral"
+            class="conversation-artifact-summary__review"
             data-ui="conversation-artifact-review"
             onClick={requestReviewPanel}
           >
@@ -124,15 +140,6 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
           </Button>
         </header>
         <div class="conversation-artifact-summary__section">
-          <Show when={canLoadOlderConversationHistory()}>
-            <p class="conversation-artifact-summary__context">{t("files.loaded_changes_hint")}</p>
-          </Show>
-          <Show when={fileRows().length > 0}>
-            <p class="conversation-artifact-summary__context">{t("files.recorded_changes_hint")}</p>
-            <Show when={totals().additions === null || totals().deletions === null}>
-              <p class="conversation-artifact-summary__context">{t("files.total_counts_unavailable")}</p>
-            </Show>
-          </Show>
           <div class="conversation-artifact-summary__files">
             <For each={visibleFiles()}>
               {(row) => (
@@ -172,17 +179,18 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
         <Show when={remaining() > 0}>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="mini"
             tone="neutral"
             class="conversation-artifact-summary__disclosure"
+            data-expanded={expanded() ? "true" : "false"}
             aria-expanded={expanded()}
             onClick={() => setExpanded((value) => !value)}
           >
+            <Icon name="chevron-down" size="compact" class="conversation-artifact-summary__disclosure-chevron" />
             <span>
               {expanded() ? t("chat.artifacts.show_less") : t("chat.artifacts.show_more", { count: remaining() })}
             </span>
-            <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
           </Button>
         </Show>
       </section>

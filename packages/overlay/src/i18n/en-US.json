@@ -598,6 +598,14 @@
   "chat.debug_copy_success": "Copied — paste into AI to analyze",
   "chat.turn_usage_aria": "View model usage for this turn: {{value}}",
   "chat.turn_usage_title": "Model usage for this turn",
+  "chat.turn_process.worked_duration": "Worked for {{duration}}",
+  "chat.turn_process.worked_steps": {
+    "one": "Worked · {{count}} step",
+    "other": "Worked · {{count}} steps"
+  },
+  "chat.turn_process.worked": "Completed process",
+  "chat.turn_process.toggle_expand": "Expand process steps",
+  "chat.turn_process.toggle_collapse": "Collapse process steps",
   "chat.turn_usage_all_models": "All",
   "chat.turn_usage_model_count": "{{value}} models",
   "chat.turn_usage_select_model": "Select model usage",

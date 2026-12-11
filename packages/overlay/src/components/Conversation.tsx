@@ -148,6 +148,7 @@ function equalConversationItems(
 
 function VirtualizedConversationItem(props: {
   item: () => SubagentConversationItem
+  isLast: () => boolean
   subagentRows: () => ReadonlyMap<string, SubagentSessionRow>
   activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
@@ -158,7 +159,11 @@ function VirtualizedConversationItem(props: {
     return current.kind === "subagent-grid" ? current : null
   })
   return (
-    <div class="conversation-virtual-item" data-virtual-card-id={item().id}>
+    <div
+      class="conversation-virtual-item"
+      data-virtual-card-id={item().id}
+      data-is-last={props.isLast() ? "true" : "false"}
+    >
       <ErrorBoundary fallback={(error) => <ConversationCardRenderFailure id={item().id} error={error} />}>
         <Show
           when={gridItem()}
@@ -441,6 +446,7 @@ function VirtualizedConversationCards(props: {
               return (
                 <VirtualizedConversationItem
                   item={currentItem}
+                  isLast={() => id === order().at(-1)}
                   subagentRows={subagentRows}
                   activeSubagentSessionID={props.activeSubagentSessionID}
                   onOpenSubagentConversation={props.onOpenSubagentConversation}

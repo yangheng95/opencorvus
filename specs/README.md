@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [对标 DeepSeek Harness（`dsh`）对话界面重构方案](records/2026-12/2026-12-11-dsh-conversation-ui-parity.md)
 - [MCP错误事实在历史工具结果压缩中的投影](records/2026-12/2026-12-11-mcp-error-context-projection.md)
 
 - [MCP错误状态、图片与历史压缩验收](artifacts/2026-12-11-mcp-error-context-projection-review.zip)

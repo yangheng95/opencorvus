@@ -598,6 +598,14 @@
   "chat.debug_copy_success": "已复制，请粘贴到 AI 中分析",
   "chat.turn_usage_aria": "查看本轮模型用量：{{value}}",
   "chat.turn_usage_title": "本轮模型用量",
+  "chat.turn_process.worked_duration": "用时 {{duration}}",
+  "chat.turn_process.worked_steps": {
+    "one": "已完成 · {{count}} 步",
+    "other": "已完成 · {{count}} 步"
+  },
+  "chat.turn_process.worked": "已完成过程",
+  "chat.turn_process.toggle_expand": "展开过程步骤",
+  "chat.turn_process.toggle_collapse": "收起过程步骤",
   "chat.turn_usage_all_models": "全部",
   "chat.turn_usage_model_count": "{{value}} 个模型",
   "chat.turn_usage_select_model": "选择模型用量",

@@ -259,16 +259,16 @@
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
-  box-shadow: var(--surface-highlight-bevel);
+  box-shadow: none;
 }
 .md-code-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-xs) var(--ui-gap-md);
-  background: color-mix(in srgb, var(--surface-inset) 62%, var(--surface));
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding: var(--ui-gap-xs) var(--ui-gap-lg);
+  background: var(--surface-inset);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 .md-code-lang {
   min-width: 0;

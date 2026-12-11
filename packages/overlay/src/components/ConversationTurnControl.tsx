@@ -210,6 +210,10 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
           </Popover.Root>
         </Show>
 
+        <Show when={hasUsage()}>
+          <span class="conversation-turn-control__dot" aria-hidden="true" />
+        </Show>
+
         <time
           class="conversation-turn-control__time"
           dateTime={new Date(props.node.time).toISOString()}

@@ -1,12 +1,38 @@
 import { setCardExpanded } from "../store/conversation-ui"
 import type { ConversationCardScrollRequest } from "../services/conversation-scroll"
 
+/** Expand any folded turn-process wrapper that contains the requested message or source. */
+function expandFoldedTurnProcessIfNeeded(
+  container: HTMLElement,
+  request: Pick<ConversationCardScrollRequest, "messageID" | "sourceIdentity">,
+): void {
+  const wrappers = container.querySelectorAll<HTMLElement>("[data-turn-process-key]")
+  for (const wrapper of wrappers) {
+    const key = wrapper.dataset.turnProcessKey
+    if (!key) continue
+    if (request.sourceIdentity && wrapper.dataset.turnProcessSourceIdentities) {
+      const identities = JSON.parse(wrapper.dataset.turnProcessSourceIdentities) as string[]
+      if (identities.includes(request.sourceIdentity)) {
+        setCardExpanded(key, true)
+        continue
+      }
+    }
+    if (request.messageID && wrapper.dataset.turnProcessMessageIds) {
+      const ids = JSON.parse(wrapper.dataset.turnProcessMessageIds) as string[]
+      if (ids.includes(request.messageID)) {
+        setCardExpanded(key, true)
+      }
+    }
+  }
+}
+
 /** Resolve original identities within the mounted card, including aggregated runs. */
 export function conversationNavigationTarget(
   container: HTMLElement,
   request: Pick<ConversationCardScrollRequest, "messageID" | "sourceIdentity" | "payloadIdentity">,
 ): (() => HTMLElement | null) | null {
   if (!container.isConnected) return null
+  expandFoldedTurnProcessIfNeeded(container, request)
   if (request.payloadIdentity) {
     const identity = request.payloadIdentity
     return () => container.isConnected && request.messageID
@@ -23,7 +49,16 @@ export function conversationNavigationTarget(
         ? group.querySelector<HTMLElement>(`[data-source-identity="${CSS.escape(identity)}"]`)
         : null
     }
-    return null
+    return () => {
+      if (!container.isConnected) return null
+      for (const group of container.querySelectorAll<HTMLElement>("[data-source-group-key][data-source-identities]")) {
+        const identities: string[] = JSON.parse(group.dataset.sourceIdentities!)
+        if (!identities.includes(identity)) continue
+        if (identities.length > 1) setCardExpanded(group.dataset.sourceGroupKey!, true)
+        return group.querySelector<HTMLElement>(`[data-source-identity="${CSS.escape(identity)}"]`)
+      }
+      return null
+    }
   }
   return () => {
     if (!container.isConnected) return null

@@ -1,9 +1,9 @@
 /* Composer stack: one geometry owner for the outside attachment strip and
    the rounded input shell. */
 .chat-composer-stack {
-  --chat-composer-min-height: calc(88px * var(--ui-scale));
+  --chat-composer-min-height: calc(84px * var(--ui-scale));
   --chat-textarea-height: calc(36px * var(--ui-scale));
-  --chat-composer-action-size: calc(30px * var(--ui-scale));
+  --chat-composer-action-size: calc(32px * var(--ui-scale));
   --chat-compose-scale: 1;
 
   display: flex;
@@ -11,9 +11,23 @@
   gap: var(--ui-gap-sm);
   width: min(100%, var(--conversation-message-content-width));
   max-width: 100%;
-  margin: var(--ui-gap-md) auto var(--ui-gap-lg);
+  margin: var(--ui-gap-xs) auto var(--ui-gap-xs);
   flex-shrink: 0;
   container-type: inline-size;
+}
+
+/* DSH InputBar .notice treatment for inline composer diagnostics (e.g. model unavailable). */
+.chat-composer-stack > .oc-feedback {
+  align-items: center;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-medium);
+  box-shadow: none;
+  font-size: var(--ui-font-secondary);
+}
+
+.chat-composer-stack > .oc-feedback .oc-feedback__copy {
+  gap: var(--ui-gap-3xs);
 }
 
 /* Composer attachments strip: chips that show pending uploads outside the
@@ -185,37 +199,34 @@
   min-width: var(--oc-density-chip-height);
 }
 
-/* Composer shell: the operator's primary input surface.
-   The parent layout owns outer spacing, so this shell stays marginless
-   while carrying its own radius token and inner padding. */
+/* DSH InputBar card: pure flat elevated surface, quiet stroke, zero glossy bevel. */
 .chat-input {
   position: relative;
   z-index: var(--ui-z-raised);
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-md);
   width: 100%;
   max-width: 100%;
   min-height: var(--chat-composer-min-height);
   margin: 0;
-  padding: var(--ui-gap-lg) var(--ui-gap-xl) var(--ui-gap-md);
+  padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md);
   box-sizing: border-box;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-2xl);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);
+  background: var(--surface);
+  box-shadow: var(--shadow-composer);
   flex-shrink: 0;
   transition:
-    border-color var(--ui-duration-base) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-base) var(--ui-timing-spring);
+    border-color var(--ui-duration-base) ease,
+    box-shadow var(--ui-duration-base) ease;
 }
 
 .chat-input:focus-within {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
   box-shadow:
-    0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring),
-    var(--shadow-composer),
-    var(--surface-highlight-bevel);
+    0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring),
+    var(--shadow-composer);
 }
 
 .chat-resize-handle {
@@ -455,14 +466,12 @@
   text-align: center;
 }
 
-/* Composer send/stop controls route through the shared Button primitive.
-   This surface only owns the textarea-matched geometry and the explicit
-   disabled token values that keep the primary action visible. */
+/* DSH InputBar .primary: flat solid 32px circular send/stop button, zero glossy bevel. */
 .chat-compose-meta-right .oc-button[data-mode] {
   --oc-button-height: var(--ui-chat-send-size);
   --oc-button-padding-x: 0;
   --oc-button-gap: calc(6px * var(--ui-scale) * var(--chat-compose-scale));
-  --oc-button-bg: linear-gradient(180deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  --oc-button-bg: var(--accent);
   --oc-button-border: 0 solid transparent;
   --oc-button-color: var(--text-on-accent);
 
@@ -472,18 +481,15 @@
   min-height: var(--ui-chat-send-size);
   border-radius: var(--oc-radius-pill);
   flex-shrink: 0;
-  box-shadow:
-    0 2px 6px color-mix(in srgb, var(--accent) 32%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 0.24);
+  box-shadow: none;
+  transition: background-color var(--ui-duration-fast) ease;
 }
 
 .chat-compose-meta-right .oc-button[data-mode="send"]:hover:not(:disabled),
 .chat-compose-meta-right .oc-button[data-mode="send"]:focus-visible:not(:disabled) {
   --oc-button-bg: var(--accent-hover);
   --oc-button-color: var(--text-on-accent);
-  box-shadow:
-    0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 0.26);
+  box-shadow: none;
 }
 
 .chat-compose-meta-right .oc-button[data-mode="send"]:disabled {
@@ -590,19 +596,23 @@
   white-space: nowrap;
 }
 
+/* DSH InputBar .add: 32px circular subtle surface button matching send button diameter. */
 .composer-attachment-loader-trigger.oc-button {
-  --oc-button-height: calc(32px * var(--ui-scale));
+  --oc-button-height: var(--ui-chat-send-size);
   --oc-button-padding-x: 0;
-  --oc-button-bg: transparent;
-  --oc-button-color: var(--text-muted);
+  --oc-button-bg: var(--surface-inset);
+  --oc-button-color: var(--text-strong);
   --oc-button-shadow: none;
 
+  width: var(--ui-chat-send-size);
+  min-width: var(--ui-chat-send-size);
+  border-radius: var(--oc-radius-pill);
   flex: 0 0 auto;
 }
 
 .composer-attachment-loader-trigger.oc-button:hover,
 .composer-attachment-loader-trigger.oc-button:focus-visible {
-  --oc-button-bg: var(--hover-wash);
+  --oc-button-bg: var(--surface-hover);
   --oc-button-color: var(--text-strong);
   --oc-button-shadow: none;
 }

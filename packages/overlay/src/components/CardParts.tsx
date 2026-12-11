@@ -20,7 +20,7 @@ import {
 import { describeToolPart, shortRelativePath, type ToolDisplayModel } from "../utils/tool"
 import { selectedConversationDirectory } from "../store/board"
 import { toolToCardNode } from "../utils/tool-card-node"
-import { localeTag, t } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { interactionResponseText } from "../utils/transcript"
 import {
   isCardRenderableMessagePartType,
@@ -36,7 +36,9 @@ import { Button } from "./ui/Button"
 import { Disclosure } from "./ui/Disclosure"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
-import { messageIDsForCardRuns, partitionCardMessageRuns } from "../utils/card-message-run"
+import { messageIDsForCardRuns } from "../utils/card-message-run"
+import { resolveTurnProcessFold, type CardDisplayGroup } from "../utils/turn-process-fold"
+import type { CardStatus } from "../store/card-tree"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
@@ -291,17 +293,24 @@ function toolIdentitySummary(tool: ToolDisplayModel): string {
   return [tool.label, toolIdentityDetail(tool)].filter(Boolean).join(t("card.meta_separator"))
 }
 
-function ExecutionToolIdentity(props: { tool: ToolDisplayModel; commandCodeInStatus?: boolean }) {
+function ExecutionToolIdentity(props: {
+  tool: ToolDisplayModel
+  commandCodeInStatus?: boolean
+  hideLeadingIcon?: boolean
+}) {
   const detail = () => props.commandCodeInStatus && props.tool.command !== undefined
     ? props.tool.command
     : toolIdentityDetail(props.tool)
   return (
     <>
-      <span class="msg-work-details__tool-icon" aria-hidden="true">
-        <Icon name={props.tool.icon} size="compact" />
-      </span>
+      <Show when={!props.hideLeadingIcon}>
+        <span class="msg-work-details__tool-icon" aria-hidden="true">
+          <Icon name={props.tool.icon} size="compact" />
+        </span>
+      </Show>
       <span class="msg-transcript-disclosure__label msg-work-details__tool-name" title={props.tool.name}>{props.tool.label}</span>
       <Show when={detail()}>
+        <span class="msg-disclosure-dot" aria-hidden="true" />
         <span class="msg-work-details__tool-detail" data-tool={props.tool.name}>{detail()}</span>
       </Show>
     </>
@@ -326,6 +335,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
   const nonzeroExitCount = () => tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0).length
   const number = (count: number) => count.toLocaleString(localeTag())
   const active = () => Boolean(props.streaming && activeCount() > 0)
+  const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || nonzeroExitCount())
   const summary = () => [
     tools().length > 1 ? t("card.activity.tools", { count: number(tools().length) }) : "",
     latest()
@@ -343,6 +353,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
       data-expanded={expanded() ? "true" : "false"}
       data-multiple-tools={tools().length > 1 ? "true" : undefined}
       data-active={active() ? "true" : undefined}
+      data-has-error={errorCount() > 0 ? "true" : undefined}
     >
       <Button
         type="button"
@@ -356,41 +367,50 @@ function ExecutionEventRun(props: PartCollectionProps) {
         title={summary()}
         onClick={() => setCardExpanded(key(), !expanded())}
       >
+        <span class="msg-disclosure-leading msg-work-details__tool-icon" aria-hidden="true">
+          <Show
+            when={expanded()}
+            fallback={
+              <>
+                <span class="msg-disclosure-leading__idle">
+                  <Icon name={latest()?.icon ?? "edit"} size="compact" />
+                </span>
+                <span class="msg-disclosure-leading__hover">
+                  <Icon name="chevron-down" size="compact" />
+                </span>
+              </>
+            }
+          >
+            <Icon name="chevron-up" size="compact" />
+          </Show>
+        </span>
         <Show when={tools().length > 1}>
           <span class="msg-work-details__count">{t("card.activity.tools", { count: number(tools().length) })}</span>
+          <span class="msg-disclosure-dot" aria-hidden="true" />
         </Show>
         <Show when={latest()} fallback={<span class="msg-transcript-disclosure__label">{summary()}</span>}>
-          {(tool) => <ExecutionToolIdentity tool={tool()} />}
+          {(tool) => <ExecutionToolIdentity tool={tool()} hideLeadingIcon />}
         </Show>
-        <span class="msg-work-details__status">
-          <Show when={pendingCount()}>
-            <span data-status="pending">{t("tool.group_receiving_input", { count: number(pendingCount()) })}</span>
-          </Show>
-          <Show when={runningCount()}>
-            <span data-status="running">{t("tool.group_running", { count: number(runningCount()) })}</span>
-          </Show>
-          <Show when={errorCount()}>
-            <span data-status="error">{t("tool.group_errors", { count: number(errorCount()) })}</span>
-          </Show>
-          <Show when={cancelledCount()}>
-            <span>{t("tool.group_cancelled", { count: number(cancelledCount()) })}</span>
-          </Show>
-          <Show when={nonzeroExitCount()}>
-            <span data-command-exit="nonzero">{t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) })}</span>
-          </Show>
-          <Show when={!activeCount() && !errorCount() && !cancelledCount() && !nonzeroExitCount()}>
-            <Icon
-              name="status-completed"
-              class="msg-tool-complete"
-              size="compact"
-              title={t("task.status.completed")}
-              decorative={false}
-            />
-          </Show>
-        </span>
-        <span class="msg-transcript-disclosure__marker">
-          <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
-        </span>
+        <Show when={hasVisibleStatus()}>
+          <span class="msg-disclosure-dot" aria-hidden="true" />
+          <span class="msg-work-details__status">
+            <Show when={pendingCount()}>
+              <span data-status="pending">{t("tool.group_receiving_input", { count: number(pendingCount()) })}</span>
+            </Show>
+            <Show when={runningCount()}>
+              <span data-status="running">{t("tool.group_running", { count: number(runningCount()) })}</span>
+            </Show>
+            <Show when={errorCount()}>
+              <span data-status="error">{t("tool.group_errors", { count: number(errorCount()) })}</span>
+            </Show>
+            <Show when={cancelledCount()}>
+              <span>{t("tool.group_cancelled", { count: number(cancelledCount()) })}</span>
+            </Show>
+            <Show when={nonzeroExitCount()}>
+              <span data-command-exit="nonzero">{t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) })}</span>
+            </Show>
+          </span>
+        </Show>
       </Button>
       <Show when={expanded()}>
         <div class="msg-work-details__body">
@@ -543,45 +563,22 @@ function DelegatedContextParts(
   )
 }
 
-/** Render a card without splitting transcript ownership. Context delegation
- * changes only the default disclosure state of the matching message runs. */
-export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
-  attachmentParts?: CardNode["parts"]
-  collapsedContextMessageIDs?: string[]
+export interface CardTurnProcessMeta {
+  cardID: string
+  status?: CardStatus
+  terminalReason?: string
+  isUser?: boolean
+  durationText?: string
+}
+
+function RenderDisplayGroupList(props: PartCollectionProps & {
+  groups: CardDisplayGroup[]
   compactionContextMessageIDs?: string[]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
 }) {
-  const displayParts = createMemo(() => props.parts.filter((part) => !isNoActionDecisionToolPart(part)))
-  const contextSources = createMemo(() => sourceParts(displayParts()))
-  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.attachmentParts ?? props.parts)
-  const runs = createMemo(() =>
-    partitionCardMessageRuns(
-      displayParts(),
-      props.collapsedContextMessageIDs || [],
-      [...(props.turnArtifacts || []), ...(props.messageFailures || []), ...(props.structuredResponses || [])].map((item) => item.messageID),
-    ),
-  )
-  const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
-  // Aggregate presentation only. Narrative, delegated context, artifacts and
-  // failures keep their persisted message boundaries and original renderer.
-  const displayRuns = createMemo(() => {
-    const groups: { runs: ReturnType<typeof partitionCardMessageRuns>; execution: boolean }[] = []
-    for (const run of runs()) {
-      const execution = Boolean(props.collapseWorkDetails) && !run.collapsedContext &&
-        run.parts.some(isCollapsedExecutionMessagePart) &&
-        run.parts.every((part) => isCollapsedExecutionMessagePart(part) || isConversationSourcePart(part)) &&
-        !(props.turnArtifacts || []).some((item) => item.messageID === run.messageID) &&
-        !(props.messageFailures || []).some((item) => item.messageID === run.messageID) &&
-        !(props.structuredResponses || []).some((item) => item.messageID === run.messageID)
-      const previous = groups.at(-1)
-      if (execution && previous?.execution) previous.runs.push(run)
-      else groups.push({ runs: [run], execution })
-    }
-    return groups
-  })
   return (
-    <Index each={displayRuns()}>
+    <Index each={props.groups}>
       {(group) => (
         <Show
           when={group().execution}
@@ -592,16 +589,13 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
                   <Show
                     when={run().collapsedContext}
                     fallback={<>
-                      <PartCollection {...props} contextSources={contextSources()} attachmentLabel={attachmentLabel} parts={run().parts} streamingTextPart={streamingTextPart()} />
+                      <PartCollection {...props} parts={run().parts} />
                       <StructuredResponses messageID={run().messageID} structuredResponses={props.structuredResponses} />
                     </>}
                   >
                     <DelegatedContextParts
                       {...props}
-                      contextSources={contextSources()}
-                      attachmentLabel={attachmentLabel}
                       parts={run().parts}
-                      streamingTextPart={streamingTextPart()}
                       messageID={run().messageID}
                       compaction={props.compactionContextMessageIDs?.includes(run().messageID)}
                     />
@@ -617,16 +611,103 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
             </Index>
           }
         >
-          <div class="card-message-run" data-message-ids={JSON.stringify(messageIDsForCardRuns(group().runs))}>
+          <div class="card-message-run card-message-run--execution" data-message-ids={JSON.stringify(messageIDsForCardRuns(group().runs))}>
             <ExecutionOverview
               {...props}
-              contextSources={contextSources()}
-              attachmentLabel={attachmentLabel}
               parts={group().runs.flatMap((run) => run.parts)}
             />
           </div>
         </Show>
       )}
     </Index>
+  )
+}
+
+/** Render a card without splitting transcript ownership. Context delegation
+ * changes only the default disclosure state of the matching message runs. */
+export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
+  attachmentParts?: CardNode["parts"]
+  collapsedContextMessageIDs?: string[]
+  compactionContextMessageIDs?: string[]
+  messageFailures?: CardNode["messageFailures"]
+  structuredResponses?: CardNode["structuredResponses"]
+  turnProcess?: CardTurnProcessMeta
+}) {
+  const displayParts = createMemo(() => props.parts.filter((part) => !isNoActionDecisionToolPart(part)))
+  const contextSources = createMemo(() => sourceParts(displayParts()))
+  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.attachmentParts ?? props.parts)
+  const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
+  const turnFold = createMemo(() =>
+    resolveTurnProcessFold({
+      cardID: props.turnProcess?.cardID,
+      status: props.turnProcess?.status,
+      terminalReason: props.turnProcess?.terminalReason,
+      isUser: props.turnProcess?.isUser,
+      parts: props.parts,
+      collapsedContextMessageIDs: props.collapsedContextMessageIDs,
+      turnArtifacts: props.turnArtifacts,
+      messageFailures: props.messageFailures,
+      structuredResponses: props.structuredResponses,
+      collapseWorkDetails: props.collapseWorkDetails,
+    }),
+  )
+  const processOpen = () => {
+    const fold = turnFold()
+    return fold.foldable ? cardExpanded(fold.foldKey, false) : true
+  }
+  const turnProcessLabel = () => {
+    const duration = props.turnProcess?.durationText?.trim()
+    if (duration) return t("chat.turn_process.worked_duration", { duration })
+    const count = turnFold().stepCount
+    if (count > 0) return tc("chat.turn_process.worked_steps", count, { count })
+    return t("chat.turn_process.worked")
+  }
+  return (
+    <>
+      <Show when={turnFold().foldable}>
+        <section
+          class="turn-process"
+          data-ui="turn-process"
+          data-open={processOpen() ? "true" : "false"}
+          data-turn-process-key={turnFold().foldKey}
+          data-turn-process-message-ids={JSON.stringify(turnFold().processMessageIDs)}
+          data-turn-process-source-identities={JSON.stringify(turnFold().processSourceIdentities)}
+          data-turn-process-tool-calls={turnFold().toolCallCount}
+          data-turn-process-steps={turnFold().stepCount}
+        >
+          <button
+            type="button"
+            class="turn-process__toggle"
+            data-ui="turn-process-toggle"
+            aria-expanded={processOpen()}
+            aria-label={`${turnProcessLabel()} · ${t(processOpen() ? "chat.turn_process.toggle_collapse" : "chat.turn_process.toggle_expand")}`}
+            onClick={() => setCardExpanded(turnFold().foldKey, !processOpen())}
+          >
+            <span class="turn-process__label">{turnProcessLabel()}</span>
+            <span class="turn-process__chevron" aria-hidden="true">
+              <Icon name="chevron-down" size="compact" />
+            </span>
+          </button>
+          <Show when={processOpen()}>
+            <div class="turn-process__body">
+              <RenderDisplayGroupList
+                {...props}
+                groups={turnFold().processGroups}
+                contextSources={contextSources()}
+                attachmentLabel={attachmentLabel}
+                streamingTextPart={streamingTextPart()}
+              />
+            </div>
+          </Show>
+        </section>
+      </Show>
+      <RenderDisplayGroupList
+        {...props}
+        groups={turnFold().answerGroups}
+        contextSources={contextSources()}
+        attachmentLabel={attachmentLabel}
+        streamingTextPart={streamingTextPart()}
+      />
+    </>
   )
 }

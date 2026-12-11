@@ -2183,8 +2183,8 @@
   gap: var(--ui-gap-sm);
   min-height: calc(40px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 
 .subagent-conversation-panel__single-header {
@@ -2307,9 +2307,9 @@
   flex-direction: column;
   gap: var(--ui-gap-sm);
   flex: 0 0 auto;
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 55%, transparent);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: transparent;
 }
 
 .subagent-conversation-panel__objective {
@@ -2351,12 +2351,12 @@
   -webkit-line-clamp: unset;
 }
 
-/* High-density monochrome roster index — 1px hairline dividers, zero pill costumes. */
+/* DSH SessionPanel roster index: inset rounded hover rows, hairline header. */
 .subagent-conversation-panel__list {
   display: flex;
   flex-direction: column;
-  gap: 0;
-  padding: 0;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm) var(--ui-gap-md);
   overflow-y: auto;
 }
 
@@ -2365,12 +2365,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
-  min-height: calc(32px * var(--ui-scale));
-  padding: var(--ui-gap-xs) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 55%, transparent);
+  min-height: calc(28px * var(--ui-scale));
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  margin-bottom: var(--ui-gap-xs);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: transparent;
   color: var(--text-soft);
-  font-size: var(--ui-font-caption);
+  font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-medium);
 }
 
@@ -2404,34 +2405,26 @@
   --oc-button-shadow: none;
 
   width: 100%;
-  min-height: calc(44px * var(--ui-scale));
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  gap: var(--ui-gap-xs);
+  min-height: calc(40px * var(--ui-scale));
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  gap: var(--ui-gap-3xs);
   border: 0;
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 78%, transparent);
-  border-radius: 0;
+  border-radius: var(--oc-radius-sm);
   background: transparent;
   flex-direction: column;
   justify-content: flex-start;
   align-items: stretch;
   text-align: left;
   box-shadow: none;
-  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-base) var(--ui-timing-spring);
-}
-
-.subagent-conversation-panel__agent-row.oc-button:active {
-  transform: scale(0.994);
+  transition: background-color var(--ui-duration-fast) ease;
 }
 
 .subagent-conversation-panel__agent-row.oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--hover-wash);
-  border-color: color-mix(in srgb, var(--border) 78%, transparent);
 }
 
 .subagent-conversation-panel__agent-row.oc-button[data-active="true"] {
-  --oc-button-bg: var(--surface-pill-active);
-  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  --oc-button-bg: var(--surface-inset);
   box-shadow: none;
 }
 
@@ -2556,7 +2549,7 @@
   flex-direction: column;
   gap: 0;
   overflow-y: auto;
-  padding: var(--ui-gap-lg) clamp(var(--ui-gap-lg), 2vw, var(--ui-gap-2xl));
+  padding: var(--ui-gap-xl) clamp(var(--ui-gap-lg), 2vw, var(--ui-gap-2xl));
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
@@ -2602,9 +2595,14 @@
 }
 
 .subagent-conversation-panel__scroll .card-message-run + .card-message-run {
-  margin-top: var(--ui-gap-md);
-  padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--border);
+  margin-top: var(--ui-gap-lg);
+}
+
+.subagent-conversation-panel__scroll .card-message-run--execution + .card-message-run--execution,
+.subagent-conversation-panel__scroll .card-message-run:has(> .msg-delegated-context) + .card-message-run--execution,
+.subagent-conversation-panel__scroll .card-message-run--execution + .card-message-run:has(> .msg-delegated-context),
+.subagent-conversation-panel__scroll .card-message-run:has(> .msg-delegated-context) + .card-message-run:has(> .msg-delegated-context) {
+  margin-top: var(--ui-gap-xs);
 }
 
 .subagent-conversation-panel__scroll .msg-text {
