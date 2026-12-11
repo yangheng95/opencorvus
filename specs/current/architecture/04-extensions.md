@@ -84,7 +84,9 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 
 `run_script` 的 JavaScript/TypeScript 正文在同一 CommonJS TypeScript（`.cts`）
 worker 中执行；Bun 宿主使用当前可执行文件的解释器模式，sandbox 包装复用同一
-启动参数。工具在真实进程退出和两个输出流读取结束后验证私有结果帧，只有退出码
+启动参数。worker 在成功或错误结果帧、标准错误队列的实际写入完成后才关闭输入
+reader 并退出，保留脚本正文返回后结束 worker 的语义。工具在真实进程退出和
+两个输出流读取结束后验证私有结果帧，只有退出码
 为零且具有合法成功帧才返回成功。未成帧退出、无法读取的输出和无效结果以
 `RunScriptWorkerError` 保留 `reason` 与 `exitCode`，沿既有工具错误合同持久化。
 完整日志和返回值直接交给 `Tool.define` 的统一 `Truncate.output` 保存原件并生成

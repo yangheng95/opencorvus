@@ -33,7 +33,7 @@
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
 - 官网补充长时研究、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
-- 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。
+- 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。通用提示词遵循目标仓库自身的兼容与迁移规范，工具和记忆策略以实际声明为准。
 - 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。界面设计与实施专家可按需加载前端设计及网页作品专业技能。
 - 工具结果可直接打开完整已保存原文，结构化 JSON 更易阅读；复制保留原始字节，Markdown 标题保留作者大小写，历史剪枝展示实际计数。
 
@@ -54,9 +54,9 @@
 - 创建和编辑 Mission 草稿时保留项目上下文，避免控件失去实际项目归属。
 - 表格列宽保留可读内容尺寸，原生与原件表共用正文阅读区域的命名和焦点边界。
 - 将选择器解析器 css-what 固定为8.1.0、protobufjs固定为7.6.6，修复本轮锁定依赖审计报告的五项安全告警；真实优化与协议往返检查进入现有 CI。
-- 脚本工具保留完整结果和真实工作进程退出原因，长行预览明确边界；结果截断和 MCP（Model Context Protocol，模型上下文协议）上下文剪枝保留业务失败事实，避免把展示完成误写成业务成功。
+- 脚本工具保留完整结果和真实工作进程退出原因，结果帧与诊断输出写完后才结束进程，避免异步管道丢失大结果；长行预览明确边界。结果截断和 MCP（Model Context Protocol，模型上下文协议）上下文剪枝保留业务失败事实，避免把展示完成误写成业务成功。
 - 历史会话检索使用带行标识的全文索引，完整响应预算同时覆盖正文和标题等元数据；保留可核对的原始身份并明确缩减范围。
-- 已准入的取消请求即使超过请求等待期也继续完成执行结清，修正停止后界面仍报告运行的状态收敛。保持停止期间的排队顺序，摘要检查点不会提前结束当前轮次，队列清空后释放待机实例租约。
+- 已准入的取消请求即使超过请求等待期也继续完成执行结清，修正停止后界面仍报告运行的状态收敛。保持停止期间的排队顺序和编辑后的多行原文、首尾空白；摘要检查点不会提前结束当前轮次，队列清空后释放待机实例租约。
 - 修复排队读锁取消后的唤醒、代理连接单次退役、渠道队列与会话绑定、HTTP 回调读取和流式响应清理，收紧路径、密钥、模板解析与网络策略边界。
 - 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签、压缩拒绝原始诊断与子代理详情阅读。
 
@@ -100,7 +100,7 @@
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
 - The website adds long-horizon research, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
-- Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics.
+- Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics. Universal prompts follow the target repository's compatibility and migration rules, with tool and memory guidance grounded in actual declarations.
 - Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs. Interface-design and implementation specialists can load professional frontend-design and web-artifact skills on demand.
 - Open complete saved tool results directly, improve structured JSON reading, preserve raw copied content and authored Markdown heading case, and disclose actual history-pruning counts.
 
@@ -121,9 +121,9 @@
 - Retain project context in Mission creation and draft-edit controls.
 - Preserve readable table column widths. Native and original-file tables share named body reading regions and visible focus boundaries.
 - Pin css-what to 8.1.0 and protobufjs to 7.6.6, addressing the five security advisories reported against this locked graph. Real optimizer and protocol round-trip checks join the existing CI.
-- Preserve full script results and actual worker-exit reasons, with explicit long-line preview boundaries. Truncated results and pruned MCP context retain business failures instead of equating presentation completion with business success.
+- Preserve full script results and actual worker-exit reasons. Complete result-frame and diagnostic writes before exiting so asynchronous pipes retain large results, and disclose long-line preview boundaries. Truncated results and pruned MCP context retain business failures instead of equating presentation completion with business success.
 - Use rowid-keyed full-text history indexes and budget complete responses, including titles and other metadata. Retain verifiable original identities and disclose reduced fields.
-- Complete settlement of admitted cancellations even after the request wait expires, correcting stopped work that continued to appear active. Preserve queue order during Stop, keep compaction checkpoints within their actual turn, and release standby instance leases once the queue drains.
+- Complete settlement of admitted cancellations even after the request wait expires, correcting stopped work that continued to appear active. Preserve queue order during Stop and edited multiline text with leading/trailing whitespace. Keep compaction checkpoints within their actual turn, and release standby instance leases once the queue drains.
 - Correct cancelled-reader lock wakeups, single-flight proxy retirement, channel queues and session bindings, HTTP-hook body limits and stream cleanup; tighten path, credential, template-parser and network-policy boundaries.
 - Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels, original compaction-rejection diagnostics and subagent detail reading.
 

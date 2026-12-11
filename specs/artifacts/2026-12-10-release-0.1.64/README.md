@@ -20,3 +20,5 @@
 - [完整 CI 合同修复](ci-contract-repair.json)：三平台各893份最终失败集；12份原文件92项427断言、真实权限事件同步与双轮次Mission结清，以及待完成的新来源发布验收。
 
 - [12月11日包修订修复](generation-repair-dec11.json)：Advanced按需专业技能授权的不可变版本/生成清单同步；122包固定点与真实归档、Inbox/摘要/并行专家团恢复9项707断言，保留失败admission和新CI未满足项。
+
+- [输出结清与 Git 刷新合同](output-drain-and-git-contract.json)：真实大结果/错误帧等待写入后退出、原完整进程/RPC与Git元数据正向合同，50项126断言；旧CI部分失败及POSIX新来源验收边界保留。

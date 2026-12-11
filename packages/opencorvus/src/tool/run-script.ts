@@ -94,18 +94,36 @@ const tools = Object.freeze({
   code_intel: (args) => callTool("code_intel", args),
 });
 
+function writeOutput(stream, text) {
+  return new Promise((resolve, reject) => {
+    stream.write(text, (error) => error ? reject(error) : resolve());
+  });
+}
+
 (async () => {
+  let frame;
+  let exitCode = 0;
   try {
     const fn = async (tools) => {
 ${userCode}
     };
     const value = await fn(tools);
-    process.stdout.write(${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: true, value: value === undefined ? null : value }) + "\\n");
-    process.exit(0);
+    frame = ${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: true, value: value === undefined ? null : value }) + "\\n";
   } catch (err) {
+    exitCode = 1;
     const message = err instanceof Error ? (err.stack || err.message) : String(err);
-    process.stdout.write(${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: false, error: message }) + "\\n");
-    process.exit(1);
+    frame = ${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: false, error: message }) + "\\n";
+  }
+  try {
+    await Promise.all([
+      writeOutput(process.stdout, frame),
+      writeOutput(process.stderr, ""),
+    ]);
+  } catch {
+    exitCode = 1;
+  } finally {
+    rl.close();
+    process.exit(exitCode);
   }
 })();
 `

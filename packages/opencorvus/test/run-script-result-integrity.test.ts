@@ -95,6 +95,17 @@ test("preserves a script-authored failure as a tool execution error", async () =
   })
 })
 
+test("delivers a complete large script-authored error frame before worker exit", async () => {
+  await inProject(async (tool, ctx) => {
+    const message = "公开🙂错误".repeat(100000) + "END-WORKER-ERROR"
+    const error = await tool.execute({
+      code: 'throw new Error("公开🙂错误".repeat(100000) + "END-WORKER-ERROR");',
+    }, ctx).catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message.indexOf(`PTC run_script failed: Error: ${message}`)).toBe(0)
+  })
+})
+
 test("reports the configured execution timeout after the real worker settles", async () => {
   await inProject(async (tool, ctx) => {
     await expect(tool.execute({ code: "await new Promise(resolve=>setTimeout(resolve,30000));", timeout_ms: 500 }, ctx))

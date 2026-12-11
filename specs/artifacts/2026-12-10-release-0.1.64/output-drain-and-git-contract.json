@@ -1,0 +1,200 @@
+{
+  "version": "0.1.64",
+  "preparedAtParent": "198e1d459123c01a4bbcd0144723abd6327f8efa",
+  "previousCI": {
+    "runID": 48745252925,
+    "source": "289032dff462c25bbd586edc0b26386426837169",
+    "serviceJobID": 149850555218,
+    "serviceConclusion": "failure",
+    "backendJobIDs": [
+      149850555543,
+      149850555367,
+      149850555354
+    ],
+    "backendFileCount": 935,
+    "backendConclusion": "Still running when this repair was prepared; uploaded prefixes are not final qualification.",
+    "observedFailures": [
+      {
+        "file": "packages/overlay/test/git-init-current.test.ts",
+        "error": "Expected one request, actual three after the newly committed metadata refresh.",
+        "scope": "Pure HostTransport and Store contract; no DOM, component, snapshot or source-copy UI assertion."
+      },
+      {
+        "platform": "linux",
+        "file": "packages/opencorvus/test/run-script-result-integrity.test.ts",
+        "error": "worker_result, exitCode=0, no complete valid result frame for the large structured result.",
+        "rawLog": "live-149850555543-1796978617478992300.log",
+        "preExitMissingByteCount": "Unknown; original CI did not retain the pre-exit stdout byte position."
+      }
+    ]
+  },
+  "repairs": {
+    "gitContract": "Explicit POST init-git plus GET path and GET vcs responses; exact method/path/query and resulting current metadata projection. Production refresh unchanged.",
+    "producerOutput": "Serialize the single final success/error frame, await standard Writable callbacks for stdout and the queued stderr barrier, then close readline and preserve explicit exit semantics. Flush failure exits nonzero into the original parent error contract.",
+    "limits": "Original worker execution deadlines, cancellation, RPC budget, sandbox, role permissions, exact result schema and parent physical/output settlement retained; no retry or fallback protocol."
+  },
+  "authority": {
+    "title": "Node.js v22 process I/O and process.exit",
+    "url": "https://nodejs.org/download/release/v22.14.0/docs/api/process.html",
+    "finding": "POSIX pipe writes may be asynchronous; forced process.exit can cut pending stdout/stderr writes."
+  },
+  "sharedAudit": {
+    "entrypoints": "One global RunScriptTool for granted Conversation, Task owner and delegated-worker roles, reached from Session/Mission through actual ctx; same RPC permission authority and unique process/temp identities.",
+    "normalAndTerminal": "Parent joins physical exit and both readers; original abort/timeout and pending-RPC settlement remain. Completed tool facts/original files remain the restart authority.",
+    "parallelAndProjects": "Per-worker maps, IDs, cwd and captured project/session authority; no new shared state.",
+    "otherProducers": "File worker and Office sidecars naturally drain. Generate awaits its write callback. CLI success naturally returns. PTY JSON bridge is selected only on Windows with actual Node pipes; POSIX uses direct PTY, so the POSIX pipe defect does not apply to that bridge.",
+    "scope": "Code audit and focused real child-process evidence; not a claim of real external-model coverage for every role or sandbox."
+  },
+  "totals": {
+    "pass": 50,
+    "assertions": 126
+  },
+  "checks": {
+    "git-metadata-contract": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test:unit",
+        "test/git-init-current.test.ts"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 4.286,
+      "log": "git-metadata-contract.log"
+    },
+    "git-related-metadata": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test:unit",
+        "test/meta-project-scope.test.ts"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 1.798,
+      "log": "git-related-metadata.log"
+    },
+    "worker-drain-originals": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/run-script-result-integrity.test.ts",
+        "test/process-streaming-input.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 129.824,
+      "log": "worker-drain-originals.log"
+    },
+    "worker-drain-reviewed-prompts": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/prompt/system-and-routine-prompt-contract.test.ts",
+        "test/capability/structured-output-base-budget.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 41.784,
+      "log": "worker-drain-reviewed-prompts.log"
+    },
+    "worker-drain-backend-types": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 107.937,
+      "log": "worker-drain-backend-types.log"
+    },
+    "worker-drain-overlay-types": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\overlay",
+      "exitCode": 0,
+      "elapsedSeconds": 62.33,
+      "log": "worker-drain-overlay-types.log"
+    },
+    "worker-drain-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 17.764,
+      "log": "worker-drain-docs.log"
+    },
+    "worker-drain-notes": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 4.261,
+      "log": "worker-drain-notes.log"
+    },
+    "worker-drain-final-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 13.34,
+      "log": "worker-drain-final-docs.log"
+    },
+    "worker-drain-final-notes": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.791,
+      "log": "worker-drain-final-notes.log"
+    }
+  },
+  "reviewedAdditionalCommits": [
+    "6729ec393: Universal prompt and concise routine-tool guidance; original two backend files verified by this repair batch.",
+    "198e1d459: Multiline queue edits retain actual input whitespace; owner original GUI/model record reviewed, with retained network failures and existing spacing-check limitation."
+  ],
+  "notes": {
+    "version": "0.1.64",
+    "date": "2026-12-11",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        16,
+        7,
+        20,
+        10
+      ],
+      "en-US": [
+        16,
+        7,
+        20,
+        10
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "unmet": [
+    "Actual new immutable-source Linux/macOS/Windows full CI and complete service suite",
+    "Native publication and exact paired website within original 60 minutes",
+    "Public and visible bundled bilingual review"
+  ],
+  "credentialsUsedForModels": false,
+  "realExternalModelRequests": 0
+}
