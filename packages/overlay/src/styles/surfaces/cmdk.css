@@ -18,12 +18,27 @@
 .conversation-search-hit__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ui-gap-md);
+  align-items: center;
+  gap: var(--ui-gap-sm);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.conversation-search-hit__meta > :first-child {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ui-gap-xs);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .conversation-search-hit__match {
+  padding-inline: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-xs);
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: inherit;
   font-weight: var(--ui-font-weight-strong);
@@ -54,7 +69,8 @@
 .conversation-search-dialog .dialog-form.cmdk-panel > .dialog-header {
   margin: 0;
   padding: var(--ui-gap-lg) var(--ui-gap-2xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
 }
 
 .conversation-search-footer {
@@ -62,6 +78,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-2xl);
+  border-top: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 

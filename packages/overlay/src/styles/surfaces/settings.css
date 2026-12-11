@@ -630,13 +630,29 @@ button.mission-skill-item:focus-visible {
   gap: var(--ui-gap-sm);
   min-width: 0;
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mission-skill-detail-section > strong {
   color: var(--text-muted);
-  font-size: var(--ui-font-body);
+  font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
+}
+
+.mission-skill-detail-section.oc-disclosure > .oc-disclosure__trigger {
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.mission-skill-detail-section.oc-disclosure > .oc-disclosure__trigger:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
 }
 
 .mission-skill-invocation {
@@ -656,7 +672,7 @@ button.mission-skill-item:focus-visible {
   box-sizing: border-box;
   max-width: 100%;
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-strong);
@@ -2223,8 +2239,20 @@ button.mission-skill-item:focus-visible {
 .release-notes-search-status {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--ui-gap-xs) var(--ui-gap-lg);
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+}
+
+.release-notes-search-status > :first-child {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
 }
 
 .release-notes-search-status,
@@ -4696,7 +4724,7 @@ button.release-notes-row:focus-visible {
 }
 
 .config-inline-form :is(.oc-select-trigger, .oc-combobox-control) {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: var(--surface-inset);
   box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
 }
@@ -4715,7 +4743,7 @@ button.release-notes-row:focus-visible {
 .config-inline-form .dialog-actions {
   margin-top: var(--ui-gap-xs);
   padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mcp-mono-input {
@@ -5277,7 +5305,7 @@ button.release-notes-row:focus-visible {
   display: grid;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
 }
@@ -5285,7 +5313,9 @@ button.release-notes-row:focus-visible {
 .expert-squad-market-preview__kpi > span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .expert-squad-market-preview__kpi > strong {
@@ -5299,15 +5329,17 @@ button.release-notes-row:focus-visible {
   display: grid;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
 }
 
 .expert-squad-market-preview__selector > strong {
-  color: var(--text-strong);
+  color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .expert-squad-market-preview__selector > p {
@@ -5325,9 +5357,11 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-market-preview__agents > h3 {
   margin: 0;
-  color: var(--text-strong);
+  color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .expert-squad-market-preview__agent-list {
@@ -5369,6 +5403,11 @@ button.release-notes-row:focus-visible {
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
+}
+
+.expert-squad-market-preview__agent-title .oc-badge {
+  border-color: var(--divider-soft);
+  font-family: var(--mono);
 }
 
 .expert-squad-market-preview__agent-copy > p {
