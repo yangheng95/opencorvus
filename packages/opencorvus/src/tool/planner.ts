@@ -54,6 +54,7 @@ export const PlannerTool = Tool.define("planner", {
             goal: task.goal,
             parentID: task.parentID,
             status: task.status,
+            tree: TaskPlan.toMarkdown(sessionID) ?? "(no tasks)",
           }),
           metadata: {},
         }
@@ -80,6 +81,7 @@ export const PlannerTool = Tool.define("planner", {
             status: updated.status,
             progressPct: updated.progressPct,
             notes: updated.notes,
+            tree: TaskPlan.toMarkdown(sessionID) ?? "(no tasks)",
           }),
           metadata: {},
         }

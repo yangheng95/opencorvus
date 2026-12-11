@@ -55,6 +55,7 @@ test("current-session planner actions publish the owned tree and progress", asyn
         status: "in_progress",
         progressPct: 25,
         notes: "Reading source",
+        tree: `<task-plan>\n[ ] Build report [${root.id}]\n  [~] Read evidence (25%) — Reading source [${child.id}]\n</task-plan>\n\nUse the planner tool to update task status, add subtasks, or modify the plan.`,
       })
       const listed = JSON.parse((await tool.execute({ action: "list_tasks" }, context(session.id))).output)
       expect(listed).toEqual({
@@ -205,8 +206,22 @@ test("root and assistant sessions settle concurrent tool updates in their own pl
         ),
       ])
       expect(results.map((result) => JSON.parse(result.output))).toEqual([
-        { id: rootTask.id, goal: "Root goal", status: "completed", progressPct: 100, notes: null },
-        { id: assistantTask.id, goal: "Assistant goal", status: "blocked", progressPct: 0, notes: "Needs evidence" },
+        {
+          id: rootTask.id,
+          goal: "Root goal",
+          status: "completed",
+          progressPct: 100,
+          notes: null,
+          tree: `<task-plan>\n[x] Root goal [${rootTask.id}]\n</task-plan>\n\nUse the planner tool to update task status, add subtasks, or modify the plan.`,
+        },
+        {
+          id: assistantTask.id,
+          goal: "Assistant goal",
+          status: "blocked",
+          progressPct: 0,
+          notes: "Needs evidence",
+          tree: `<task-plan>\n[!] Assistant goal — Needs evidence [${assistantTask.id}]\n</task-plan>\n\nUse the planner tool to update task status, add subtasks, or modify the plan.`,
+        },
       ])
     },
   })

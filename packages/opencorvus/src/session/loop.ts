@@ -663,15 +663,17 @@ export namespace SessionLoop {
   }
 
   function sessionStateContext(input: { sessionID: string }) {
-    const taskPlan = TaskPlan.toMarkdown(input.sessionID)
+    const taskPlan = TaskPlan.sessionPromptSection(input.sessionID)
     if (!taskPlan || !taskPlan.trim()) return ""
     return [
-      "<session-state>",
-      "This block is a runtime-injected view of the current task plan. It is",
-      "not new user instructions — treat it as background context.",
+      "<task-plan-baseline>",
+      "This block is a session-frozen baseline view of the task plan captured at",
+      "session start or the latest compaction checkpoint. It is not new user",
+      "instructions — treat it as background context. Live task updates arrive",
+      "in planner tool results (use planner list_tasks to inspect the full tree).",
       "",
       taskPlan,
-      "</session-state>",
+      "</task-plan-baseline>",
     ].join("\n")
   }
 
@@ -918,12 +920,16 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
                 memoryToolAvailable: Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
+              const taskPlanBaselineText = sessionStateContext({
+                sessionID: stepInput.sessionID,
+              })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
                 ...(projectMemoryText ? [{ label: "project-memory", text: projectMemoryText }] : []),
+                ...(taskPlanBaselineText ? [{ label: "task-plan-baseline", text: taskPlanBaselineText }] : []),
                 ...(runtimeSystem ?? []).map((text, index) => ({
                   label: runtimeSystemLabels?.[index] ?? `runtime-system[${index}]`,
                   text,
@@ -945,13 +951,10 @@ export namespace SessionLoop {
                 initialSystemLabels.push(block.label)
               }
 
-              const dynamicContextText = sessionStateContext({
-                sessionID: stepInput.sessionID,
-              })
               const { system, systemLabels, modelMessages } = await providerInputProjection({
                 system: initialSystem,
                 systemLabels: initialSystemLabels,
-                dynamicContextText,
+                dynamicContextText: "",
                 msgs: stepInput.msgs,
                 model: input.model,
               })

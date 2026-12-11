@@ -2,6 +2,7 @@ import os from "os"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { MemoryInjection } from "@/memory/injection"
+import { TaskPlan } from "@/memory/task-plan"
 import { InstructionPrompt } from "./instruction"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
@@ -64,6 +65,7 @@ export namespace SystemPrompt {
     }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)
+    TaskPlan.clearSession(sessionID)
   }
 
   export function requestLanguage(): string {

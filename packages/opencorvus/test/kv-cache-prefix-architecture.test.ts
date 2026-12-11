@@ -9,6 +9,9 @@ import { LLM } from "@/session/llm"
 import { SystemPrompt } from "@/session/system"
 import { MemoryInjection } from "@/memory/injection"
 import { ProjectMemory } from "@/memory/project-memory"
+import { TaskPlan } from "@/memory/task-plan"
+import { PlannerTool } from "@/tool/planner"
+import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { SessionLoop } from "@/session/loop"
 import { Session } from "@/session"
 import { Identifier } from "@/id/id"
@@ -498,6 +501,101 @@ describe("global KV prompt cache prefix architecture", () => {
           memoryToolAvailable: true,
         })
         expect(memAfterRefresh).toContain("Revision 2 updated facts.")
+      },
+    })
+  })
+
+  test("freezes TaskPlan baseline and promotes ContinuousGoal into single static system[0] while PlannerTool returns live tree", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Frozen task plan + continuous goal KV prefix" })
+        const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+        createContinuousGoal(
+          owner,
+          { requestID: "kv-goal-1", objective: "Keep single static system[0]", tokenBudget: 50_000, turnBudget: 8 },
+          "user",
+        )
+        const initialTask = TaskPlan.add({ sessionID: session.id, goal: "Initial baseline step" })
+
+        const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
+        const deepseek = makeModel({
+          providerID: "deepseek",
+          id: "deepseek-reasoner",
+          npm: "@ai-sdk/openai-compatible",
+          url: "https://api.deepseek.com",
+        })
+        const agent = { name: "work", options: {} } as any
+
+        const baselineTurn1 = SessionLoop.TestHooks.sessionStateContext({ sessionID: session.id })
+        expect(baselineTurn1).toContain("<task-plan-baseline>")
+        expect(baselineTurn1).toContain(`Initial baseline step [${initialTask.id}]`)
+
+        const composedTurn1 = await LLM.composeSystem({
+          agentID: "work",
+          agent,
+          model,
+          sessionID: session.id,
+          systemLabels: ["environment[0]", "task-plan-baseline"],
+          system: ["ENV_STATIC", baselineTurn1],
+        })
+        // Both TaskPlan baseline AND ContinuousGoal live inside a single static system[0]
+        expect(composedTurn1).toHaveLength(1)
+        expect(composedTurn1[0]).toContain("Keep single static system[0]")
+        expect(composedTurn1[0]).toContain("Initial baseline step")
+
+        // Mid-turn planner mutations return live tree in tool output without mutating system[0]
+        const planner = await PlannerTool.init()
+        const addResult = await planner.execute(
+          { action: "add_task", goal: "Mid-turn follow-up step" },
+          { sessionID: session.id } as any,
+        )
+        const addedPayload = JSON.parse(addResult.output)
+        expect(addedPayload.tree).toContain("Initial baseline step")
+        expect(addedPayload.tree).toContain("Mid-turn follow-up step")
+
+        const updateResult = await planner.execute(
+          { action: "update_task", taskId: initialTask.id, status: "completed" },
+          { sessionID: session.id } as any,
+        )
+        const updatedPayload = JSON.parse(updateResult.output)
+        expect(updatedPayload.tree).toContain(`[x] Initial baseline step [${initialTask.id}]`)
+
+        const baselineTurn2 = SessionLoop.TestHooks.sessionStateContext({ sessionID: session.id })
+        expect(baselineTurn2).toBe(baselineTurn1)
+        const composedTurn2 = await LLM.composeSystem({
+          agentID: "work",
+          agent,
+          model,
+          sessionID: session.id,
+          systemLabels: ["environment[0]", "task-plan-baseline"],
+          system: ["ENV_STATIC", baselineTurn2],
+        })
+        expect(composedTurn2).toEqual(composedTurn1)
+
+        // Pure append-only conversation on both trailing-capable and strict-leading providers
+        const msgs: ModelMessage[] = [
+          { role: "system", content: composedTurn2[0]! },
+          { role: "user", content: "Plan and execute" },
+          { role: "assistant", content: "Updated plan." },
+        ]
+        expect((await ProviderTransform.message(msgs, model, {})).map((m) => m.role)).toEqual([
+          "system",
+          "user",
+          "assistant",
+        ])
+        expect((await ProviderTransform.message(msgs, deepseek, {})).map((m) => m.role)).toEqual([
+          "system",
+          "user",
+          "assistant",
+        ])
+
+        // Compaction / session clear refreshes the frozen baseline cleanly
+        TaskPlan.clearSession(session.id)
+        const baselineAfterCompaction = SessionLoop.TestHooks.sessionStateContext({ sessionID: session.id })
+        expect(baselineAfterCompaction).toContain(`[x] Initial baseline step [${initialTask.id}]`)
+        expect(baselineAfterCompaction).toContain("Mid-turn follow-up step")
       },
     })
   })

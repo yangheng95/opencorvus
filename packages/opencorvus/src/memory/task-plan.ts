@@ -4,6 +4,7 @@ import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
+import { createInstanceState } from "@/project/instance-state"
 import z from "zod"
 
 /**
@@ -14,6 +15,46 @@ import z from "zod"
  */
 export namespace TaskPlan {
   const log = Log.create({ service: "task-plan" })
+
+  // Freeze per-session task-plan prompt baseline once per session/compaction
+  // epoch so mid-turn `planner` updates enter the append-only conversation
+  // timeline via tool results without mutating the leading KV cache prefix.
+  const MAX_SESSION_PLAN_SNAPSHOTS = 256
+  const sessionPlanState = createInstanceState(
+    () => new Map<string, string | null>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-task-plan-baseline",
+  )
+
+  export function clearSession(sessionID: string): void {
+    for (const { state: snapshots } of sessionPlanState.inspectAll()) {
+      snapshots.delete(sessionID)
+    }
+  }
+
+  /**
+   * Return the session-frozen Markdown task-plan baseline captured at session
+   * start or immediately after the latest compaction checkpoint. Mid-turn
+   * mutations stay in `planner` tool results so `system[0]` remains byte-identical.
+   */
+  export function sessionPromptSection(sessionID: string): string | null {
+    let snapshots: Map<string, string | null> | undefined
+    try {
+      snapshots = sessionPlanState()
+    } catch {
+      return toMarkdown(sessionID)
+    }
+    if (snapshots.has(sessionID)) return snapshots.get(sessionID) ?? null
+    const rendered = toMarkdown(sessionID)
+    if (snapshots.size >= MAX_SESSION_PLAN_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (oldest !== undefined) snapshots.delete(oldest)
+    }
+    snapshots.set(sessionID, rendered)
+    return rendered
+  }
 
   export type Status = "pending" | "in_progress" | "completed" | "blocked" | "cancelled"
 

@@ -336,16 +336,18 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         })
         expect(dynamicContext).toBe(
           [
-            "<session-state>",
-            "This block is a runtime-injected view of the current task plan. It is",
-            "not new user instructions — treat it as background context.",
+            "<task-plan-baseline>",
+            "This block is a session-frozen baseline view of the task plan captured at",
+            "session start or the latest compaction checkpoint. It is not new user",
+            "instructions — treat it as background context. Live task updates arrive",
+            "in planner tool results (use planner list_tasks to inspect the full tree).",
             "",
             "<task-plan>",
             `[ ] Verify checkpoint projection [${plan.id}]`,
             "</task-plan>",
             "",
             "Use the planner tool to update task status, add subtasks, or modify the plan.",
-            "</session-state>",
+            "</task-plan-baseline>",
           ].join("\n"),
         )
       },
