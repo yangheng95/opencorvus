@@ -1553,6 +1553,7 @@
   "diff.source.immutable_build_interval": "Build comparison",
   "diff.source.path_coverage": "Affected paths",
   "diff.counts_unavailable": "Lines unknown",
+  "diff.total_counts_unavailable": "Total lines unavailable",
   "diff.lines_added": {
     "one": "{{count}} line added",
     "other": "{{count}} lines added"

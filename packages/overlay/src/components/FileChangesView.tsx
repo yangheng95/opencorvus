@@ -587,7 +587,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                 {t("chat.git.commit")} {shortCommit(summaryCommitRef())}
               </span>
             </Show>
-            <ChangeLineStats additions={summary().additions} deletions={summary().deletions} labelled />
+            <ChangeLineStats additions={summary().additions} deletions={summary().deletions} labelled aggregate />
           </span>
         </div>
 

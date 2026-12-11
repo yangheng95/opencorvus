@@ -219,7 +219,7 @@ function ToolDiffList(props: { items: ToolFileChange[]; partial: boolean }) {
       <div class="msg-tool-diffs__summary">
         <span class="msg-tool-diffs__count">{tc("files.changed", props.items.length)}</span>
         <span class="msg-tool-diffs__meta">
-          <ChangeLineStats additions={totals().additions} deletions={totals().deletions} />
+          <ChangeLineStats additions={totals().additions} deletions={totals().deletions} aggregate />
         </span>
       </div>
       <For each={props.items}>

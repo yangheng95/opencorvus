@@ -105,7 +105,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                 : t(deferred() ? "diff.deferred_title" : "diff.unresolved_title")}
             </strong>
             <span class="conversation-artifact-summary__totals">
-              <ChangeLineStats additions={totals().additions} deletions={totals().deletions} labelled />
+              <ChangeLineStats additions={totals().additions} deletions={totals().deletions} labelled aggregate />
             </span>
           </div>
           <Show when={contextNotes().length > 0}>

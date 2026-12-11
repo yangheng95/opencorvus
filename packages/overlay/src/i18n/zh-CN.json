@@ -1553,6 +1553,7 @@
   "diff.source.immutable_build_interval": "构建比较",
   "diff.source.path_coverage": "受影响的路径",
   "diff.counts_unavailable": "行数未知",
+  "diff.total_counts_unavailable": "总行数不可用",
   "diff.lines_added": {
     "one": "新增 {{count}} 行",
     "other": "新增 {{count}} 行"

@@ -1419,6 +1419,11 @@ Review also names a single record. When aggregate line counts are unavailable,
 both surfaces explain inspecting individual records and avoiding duplicate sums
 of repeated edits. Original comparisons, path identities and nullable total
 derivation remain unchanged; labels and numbers follow the selected UI language.
+The shared line-count presenter distinguishes unavailable aggregate totals from
+unknown counts on an individual comparison. Conversation, Review, inline Tool
+summaries and Environment totals name that aggregate limitation and use the
+existing total-count explanation. Individual records retain their own unknown
+or non-text reasons; known counts keep the same localized numeric presentation.
 Conversation file rows also identify their comparison source and original owner
 with the same localized group label used by Review. Each row retains its original
 group reference, group ID and target path, so identical file paths in Tool and
