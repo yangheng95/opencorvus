@@ -57,7 +57,11 @@ export namespace Discovery {
   }
 
   function normalizeSource(value: string) {
-    return new URL(value).toString().replace(/\/+$/, "") + "/"
+    const parsed = new URL(value)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`Unsupported remote Skill discovery URL scheme: ${parsed.protocol}`)
+    }
+    return parsed.toString().replace(/\/+$/, "") + "/"
   }
 
   function sourceKey(source: string) {
@@ -78,6 +82,7 @@ export namespace Discovery {
     if (
       !trimmed ||
       trimmed !== value ||
+      value.includes("\0") ||
       value.includes("\\") ||
       value.includes(":") ||
       value.includes("?") ||
@@ -172,7 +177,7 @@ export namespace Discovery {
       }
     }
     await visit(root, "")
-    return files.sort()
+    return files.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
   }
 
   export async function requirePublishedSnapshot(
@@ -225,7 +230,7 @@ export namespace Discovery {
       throw new Error(`Remote Skill snapshot digest mismatch: ${resolvedRoot}`)
     }
     const expectedRoot = path.join(dir(), "sources", sourceKey(source), "skills", skillKey(manifest.skill), "snapshots")
-    if (path.dirname(resolvedRoot) !== path.resolve(expectedRoot)) {
+    if (Filesystem.normalizeForCompare(path.dirname(resolvedRoot)) !== Filesystem.normalizeForCompare(expectedRoot)) {
       throw new Error(`Remote Skill snapshot publication identity changed: ${resolvedRoot}`)
     }
     return manifest
@@ -253,6 +258,7 @@ export namespace Discovery {
     await mkdir(snapshots, { recursive: true })
     const staging = await mkdtemp(path.join(snapshots, `.staging-${randomUUID()}-`))
     try {
+      const skillSegment = resolveDiscoveryChild(staging, input.skill.name, "skill", { singleSegment: true })
       const declared = input.skill.files.map((file) => resolveDiscoveryChild(staging, file, "file"))
       const canonicalPaths = declared.map((file) => file.relativePath)
       const normalizedPaths = canonicalPaths.map((file) => file.toLowerCase())
@@ -268,10 +274,7 @@ export namespace Discovery {
       }
       const receipts = await Promise.all(
         declared.map(async (file) => {
-          const link = new URL(
-            `${encodeURIComponent(input.skill.name)}/${file.remotePath}`,
-            input.base,
-          ).href
+          const link = new URL(`${skillSegment.remotePath}/${file.remotePath}`, input.base).href
           const bytes = await download(link)
           await Filesystem.write(file.localPath, bytes)
           return { path: file.relativePath, bytes: bytes.byteLength, sha256: sha256(bytes) }

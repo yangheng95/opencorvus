@@ -6,6 +6,7 @@ import path from "path"
 import z from "zod"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 
 export namespace TerminalProfile {
@@ -47,29 +48,32 @@ export namespace TerminalProfile {
 
   export type ListResponse = z.infer<typeof ListResponse>
 
-  function normalizeForCompare(value: string): string {
-    return process.platform === "win32" ? value.toLowerCase() : value
-  }
-
-  function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(root, candidate)
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
-  }
-
   export async function validateCwd(cwd: string): Promise<string> {
     if (!path.isAbsolute(cwd)) {
       throw new ConfigError({ message: `Terminal cwd must be absolute: ${cwd}` })
     }
     const rootRealPath = await fs.realpath(Instance.directory)
-    const candidateRealPath = await fs.realpath(cwd)
-    const root = normalizeForCompare(rootRealPath)
-    const candidate = normalizeForCompare(candidateRealPath)
-    if (!isInside(root, candidate)) {
+    let candidateRealPath: string
+    try {
+      candidateRealPath = await fs.realpath(cwd)
+    } catch {
+      throw new ConfigError({ message: `Terminal cwd does not exist or is inaccessible: ${cwd}` })
+    }
+    let stat: Awaited<ReturnType<typeof fs.stat>>
+    try {
+      stat = await fs.stat(candidateRealPath)
+    } catch {
+      throw new ConfigError({ message: `Terminal cwd does not exist or is inaccessible: ${cwd}` })
+    }
+    if (!stat.isDirectory()) {
+      throw new ConfigError({ message: `Terminal cwd must be a directory: ${cwd}` })
+    }
+    if (!Filesystem.contains(rootRealPath, candidateRealPath)) {
       throw new ConfigError({
         message: `Terminal cwd ${cwd} must be inside project directory ${Instance.directory}`,
       })
     }
-    return candidateRealPath
+    return Filesystem.normalizeWindowsPath(candidateRealPath)
   }
 
   function resolveCommand(command: string): string {
@@ -109,13 +113,13 @@ export namespace TerminalProfile {
     if (!terminal.default_profile_id) {
       throw new ConfigError({ message: "Terminal default_profile_id is not configured" })
     }
-    if (!terminal.profiles[terminal.default_profile_id]) {
+    if (!Object.hasOwn(terminal.profiles, terminal.default_profile_id)) {
       throw new ConfigError({
         message: `Terminal default_profile_id references unknown profile: ${terminal.default_profile_id}`,
       })
     }
 
-    const profiles: Record<string, Resolved> = {}
+    const profiles: Record<string, Resolved> = Object.create(null)
     for (const [id, profile] of Object.entries(terminal.profiles)) {
       profiles[id] = {
         id,
@@ -131,7 +135,7 @@ export namespace TerminalProfile {
 
   export async function resolve(profileID: string): Promise<Resolved> {
     const { profiles } = await registry()
-    const profile = profiles[profileID]
+    const profile = Object.hasOwn(profiles, profileID) ? profiles[profileID] : undefined
     if (!profile) {
       throw new ConfigError({ message: `Unknown terminal profile: ${profileID}` })
     }
@@ -298,11 +302,12 @@ export namespace TerminalProfile {
           commands: windowsGitBashCommands(options),
         }
       }
+      const trimmedShell = options.env.SHELL?.trim()
       if (definition.id === "bash") {
         return {
           ...definition,
           commands: uniqueStrings([
-            options.env.SHELL?.endsWith("/bash") ? options.env.SHELL : undefined,
+            trimmedShell?.endsWith("/bash") ? trimmedShell : undefined,
             ...definition.commands,
           ]),
         }
@@ -311,7 +316,7 @@ export namespace TerminalProfile {
         return {
           ...definition,
           commands: uniqueStrings([
-            options.env.SHELL?.endsWith("/zsh") ? options.env.SHELL : undefined,
+            trimmedShell?.endsWith("/zsh") ? trimmedShell : undefined,
             ...definition.commands,
           ]),
         }
@@ -320,7 +325,7 @@ export namespace TerminalProfile {
         return {
           ...definition,
           commands: uniqueStrings([
-            options.env.SHELL?.endsWith("/fish") ? options.env.SHELL : undefined,
+            trimmedShell?.endsWith("/fish") ? trimmedShell : undefined,
             ...definition.commands,
           ]),
         }

@@ -26,11 +26,14 @@ export class DurableBusSubscriptionIdentityConflictError extends Error {
   }
 }
 
+function compareCodePoints(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 class GlobalEventBus {
   private readonly registrations = new Set<{
     eventName: "event"
     callback: (...args: GlobalBusEvents["event"]) => unknown
-    wrapper: (...args: GlobalBusEvents["event"]) => unknown
     id: string
     durable: boolean
     effectContract?: "idempotent_by_occurrence"
@@ -39,7 +42,6 @@ class GlobalEventBus {
   private readonly runtimeID = randomUUID()
   private readonly durableListeners = new Map<string, {
     callback: (...args: GlobalBusEvents["event"]) => unknown
-    wrapper: (...args: GlobalBusEvents["event"]) => unknown
     id: string
     durable: boolean
     eventName: "event"
@@ -57,6 +59,9 @@ class GlobalEventBus {
     options?: { durableID: string; effect: "idempotent_by_occurrence" },
   ): this {
     if (options) {
+      if (!options.durableID.trim()) {
+        throw new Error("Durable Bus subscription durableID must be non-empty")
+      }
       const durableKey = `${eventName}\u0000${options.durableID}`
       const existing = this.durableListeners.get(durableKey)
       if (existing && existing.callback !== listener) {
@@ -70,7 +75,6 @@ class GlobalEventBus {
     const registration = {
       eventName,
       callback: listener,
-      wrapper: (...args: GlobalBusEvents["event"]) => listener(...args),
       id: options?.durableID ?? `runtime-global:${this.runtimeID}:${++this.sequence}`,
       durable: options !== undefined,
       effectContract: options?.effect,
@@ -122,7 +126,7 @@ class GlobalEventBus {
           source: registration.source,
         })
         try {
-          await Reflect.apply(registration.wrapper, this, args)
+          await Reflect.apply(registration.callback, this, args)
         } finally {
           pending?.delete(registration.id)
         }
@@ -144,11 +148,12 @@ class GlobalEventBus {
       .map(([deliveryID, delivery]) => ({
         delivery_id: deliveryID,
         occurrence_id: delivery.occurrenceID,
-        pending: [...delivery.pending.values()].sort((left, right) => left.id.localeCompare(right.id)),
+        pending: [...delivery.pending.values()].sort((left, right) => compareCodePoints(left.id, right.id)),
       }))
       .sort(
         (left, right) =>
-          left.occurrence_id.localeCompare(right.occurrence_id) || left.delivery_id.localeCompare(right.delivery_id),
+          compareCodePoints(left.occurrence_id, right.occurrence_id) ||
+          compareCodePoints(left.delivery_id, right.delivery_id),
       )
   }
 
@@ -165,6 +170,10 @@ class GlobalEventBus {
 }
 
 function errorMessage(error: unknown): string {
+  if (error instanceof AggregateError) {
+    const causes = error.errors.map(errorMessage).filter(Boolean)
+    return causes.length > 0 ? `${error.message}: ${causes.join("; ")}` : error.message
+  }
   if (error instanceof Error) return error.message
   return String(error)
 }

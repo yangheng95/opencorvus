@@ -6,6 +6,7 @@ import { ProjectTable } from "../project/project.sql"
 import { Instance } from "../project/instance"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { Log } from "../util/log"
+import { Filesystem } from "../util/filesystem"
 import { Scheduler } from "../scheduler"
 import { hostGit as runGit } from "../util/git"
 import { Worktree } from "./index"
@@ -118,15 +119,10 @@ export namespace WorktreeGC {
     })
   }
 
-  function canon(input: string): string {
-    const abs = path.resolve(input)
-    return process.platform === "win32" ? abs.toLowerCase() : abs
-  }
-
   async function realCanon(input: string): Promise<string> {
     const abs = path.resolve(input)
     const real = await fs.realpath(abs).catch(() => abs)
-    return process.platform === "win32" ? real.toLowerCase() : real
+    return Filesystem.normalizeForCompare(real)
   }
 
   function isOlderThan(stat: { mtimeMs: number }, cutoff: number): boolean {
@@ -220,6 +216,9 @@ export namespace WorktreeGC {
   export async function inspect(opts?: { retentionDays?: number; now?: number; signal?: AbortSignal }): Promise<Plan> {
     opts?.signal?.throwIfAborted()
     const days = opts?.retentionDays ?? DEFAULT_RETENTION_DAYS
+    if (!Number.isFinite(days) || days < 0) {
+      throw new RangeError(`WorktreeGC retentionDays must be a finite non-negative number, received ${days}`)
+    }
     const cutoff = (opts?.now ?? Date.now()) - days * 24 * 60 * 60 * 1000
 
     const projects = Database.use((db) =>
@@ -502,6 +501,7 @@ export namespace WorktreeGC {
           reason: c.reason,
         })
       } catch (err) {
+        options?.signal?.throwIfAborted()
         const observed = Ownership.Worktree.ObservationError.isInstance(err)
         settlements.push({
           status: "preserved",

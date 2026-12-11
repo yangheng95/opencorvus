@@ -64,7 +64,7 @@ export namespace AgentTrace {
   // / "no" / "off" for ergonomics). The empty string and unset both keep
   // tracing on by design.
   const DISABLED_VALUES = new Set(["0", "false", "no", "off"])
-  const ENABLED = !DISABLED_VALUES.has((process.env.OPENCORVUS_AGENT_TRACE ?? "").toLowerCase())
+  const ENABLED = !DISABLED_VALUES.has((process.env.OPENCORVUS_AGENT_TRACE ?? "").trim().toLowerCase())
   const READ_TAIL_BYTES = 2 * 1024 * 1024
   const DEFAULT_EVENT_BYTES = 512 * 1024
   const DEFAULT_SINGLE_BLOB_BYTES = 2 * 1024 * 1024
@@ -116,7 +116,7 @@ export namespace AgentTrace {
     const override = process.env.OPENCORVUS_AGENT_TRACE_DIR
     if (!override || override.length === 0) return undefined
     const normalized = override.replaceAll("\\", "/")
-    if (normalized.includes("/.opencorvus/runtime") || normalized.endsWith("/.opencorvus/runtime")) {
+    if (normalized.includes("/.opencorvus/runtime")) {
       throw new Error(`OPENCORVUS_AGENT_TRACE_DIR must not point at legacy runtime layout: ${override}`)
     }
     return override
@@ -181,7 +181,6 @@ export namespace AgentTrace {
     if (!event.taskID) return
     const key = bucketKey(bucket, event.agentName)
     if (seenBuckets.has(key)) return
-    seenBuckets.add(key)
     try {
       ensureDir(event.taskID)
       const bucketFields =
@@ -200,6 +199,7 @@ export namespace AgentTrace {
       const file = indexFile(event.taskID)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.appendFileSync(file, line, { encoding: "utf-8" })
+      seenBuckets.add(key)
     } catch (err) {
       log.warn("trace index append failed", {
         ...bucket,
@@ -208,18 +208,36 @@ export namespace AgentTrace {
     }
   }
 
-  function safeStringify(value: unknown): string {
-    const seen = new WeakSet()
-    return JSON.stringify(value, (_key, val) => {
-      if (typeof val === "bigint") return val.toString()
-      if (typeof val === "function") return `[function ${val.name || "anonymous"}]`
-      if (val instanceof Error) return { name: val.name, message: val.message, stack: val.stack }
-      if (val && typeof val === "object") {
-        if (seen.has(val as object)) return "[circular]"
-        seen.add(val as object)
+  function toJsonSafe(value: unknown, ancestors: Set<object>): unknown {
+    if (typeof value === "bigint") return value.toString()
+    if (typeof value === "function") return `[function ${value.name || "anonymous"}]`
+    if (!value || typeof value !== "object") return value
+    if (ancestors.has(value)) return "[circular]"
+    ancestors.add(value)
+    try {
+      if (value instanceof Error) {
+        return { name: value.name, message: value.message, stack: value.stack }
       }
-      return val
-    })
+      if (Array.isArray(value)) {
+        return value.map((item) => toJsonSafe(item, ancestors))
+      }
+      const toJSON = (value as { toJSON?: unknown }).toJSON
+      if (typeof toJSON === "function") {
+        return toJsonSafe(toJSON.call(value), ancestors)
+      }
+      const out: Record<string, unknown> = {}
+      for (const [key, item] of Object.entries(value)) {
+        if (item === undefined || typeof item === "symbol") continue
+        out[key] = toJsonSafe(item, ancestors)
+      }
+      return out
+    } finally {
+      ancestors.delete(value)
+    }
+  }
+
+  function safeStringify(value: unknown): string {
+    return JSON.stringify(toJsonSafe(value, new Set<object>()))
   }
 
   function envBytes(name: string, defaultValue: number): number {
@@ -230,7 +248,7 @@ export namespace AgentTrace {
   }
 
   function redactAttachmentsEnabled(): boolean {
-    return !DISABLED_VALUES.has((process.env.OPENCORVUS_AGENT_TRACE_REDACT_ATTACHMENTS ?? "1").toLowerCase())
+    return !DISABLED_VALUES.has((process.env.OPENCORVUS_AGENT_TRACE_REDACT_ATTACHMENTS ?? "1").trim().toLowerCase())
   }
 
   function byteLength(value: string): number {
@@ -250,7 +268,14 @@ export namespace AgentTrace {
     const visit = (input: unknown): unknown => {
       if (typeof input === "string") return redactDataURL(input)
       if (!input || typeof input !== "object") return input
-      if (input instanceof Error) return input
+      if (input instanceof Date) return Number.isFinite(input.getTime()) ? input.toISOString() : null
+      if (input instanceof Error) {
+        return {
+          name: input.name,
+          message: redactDataURL(input.message),
+          stack: typeof input.stack === "string" ? redactDataURL(input.stack) : undefined,
+        }
+      }
       const existing = seen.get(input)
       if (existing) return existing
       if (Array.isArray(input)) {
