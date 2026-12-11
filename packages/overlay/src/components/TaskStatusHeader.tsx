@@ -12,13 +12,11 @@ import { selectedTaskSseActiveElapsedMs, taskRuntimeActivityKey } from "../servi
 import {
   workLedgerPresentationLabel,
   workLedgerPresentationStatus,
-  workLedgerOutcomeStatus,
   type WorkLedgerItemRow,
   workLedgerStatusVisible,
 } from "../services/work-ledger"
 
 const ACTIVE_STATUS = "active"
-const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"])
 
 export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }) {
   let loggedRuntimeTimeError = ""
@@ -34,23 +32,11 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
   const startedTime = createMemo<number>(() => {
     return Number(task()?.started || 0)
   })
-  const completedTime = createMemo<number>(() => task()?.completed || 0)
   const isActive = createMemo(() => status() === ACTIVE_STATUS)
-  const lifecycleStatus = createMemo(() => {
-    const current = execution()
-    return current?.kind === "task" ? current.lifecycleStatus : ""
-  })
-  const outcome = createMemo(() => {
-    const current = execution()
-    return current ? workLedgerOutcomeStatus(current) : null
-  })
   const visible = createMemo(() => {
     const current = execution()
     if (!current || !workLedgerStatusVisible(status())) return false
-    if (current.kind === "mission" && outcome() && !isActive()) return false
-    // Omit redundant "Idle" pill on inactive chats; retain running indicator and timed task records.
-    if (!isActive() && !outcome() && current.kind !== "task") return false
-    return true
+    return isActive()
   })
   const timedTaskVisible = createMemo(() => execution()?.kind === "task")
   const elapsedKey = createMemo(() => {
@@ -60,45 +46,18 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
   })
   const missingStartedTime = createMemo(() => {
     const taskID = String(task()?.id || "")
-    return Boolean(
-      visible() && taskID && (isActive() || TERMINAL_STATUSES.has(lifecycleStatus())) && !(startedTime() > 0),
-    )
-  })
-  const missingCompletionTime = createMemo(() => {
-    const taskID = String(task()?.id || "")
-    return Boolean(
-      visible() &&
-        taskID &&
-        startedTime() > 0 &&
-        TERMINAL_STATUSES.has(lifecycleStatus()) &&
-        !(completedTime() > 0),
-    )
-  })
-  const invalidCompletionTime = createMemo(() => {
-    const taskID = String(task()?.id || "")
-    return Boolean(
-      visible() &&
-        taskID &&
-        startedTime() > 0 &&
-        TERMINAL_STATUSES.has(lifecycleStatus()) &&
-        completedTime() > 0 &&
-        completedTime() < startedTime(),
-    )
+    return Boolean(visible() && taskID && isActive() && !(startedTime() > 0))
   })
   const runtimeTimeError = createMemo(() => {
     if (missingStartedTime()) return "missing start time"
-    if (missingCompletionTime()) return "missing completion time"
-    if (invalidCompletionTime()) return "invalid completion time"
     return ""
   })
 
   const elapsedText = createMemo(() => {
-    const start = startedTime()
     if (!timedTaskVisible()) return ""
     const timeError = runtimeTimeError()
     if (timeError) return timeError
     if (isActive()) return formatDuration(selectedTaskSseActiveElapsedMs(elapsedKey()))
-    if (TERMINAL_STATUSES.has(lifecycleStatus())) return formatDuration(completedTime() - start)
     return ""
   })
 
@@ -109,29 +68,21 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
       return
     }
     const taskID = String(task()?.id || "")
-    const key = `${taskID}:${status()}:${startedTime()}:${completedTime()}:${timeError}`
+    const key = `${taskID}:${status()}:${startedTime()}:${timeError}`
     if (loggedRuntimeTimeError === key) return
     loggedRuntimeTimeError = key
     AppLog.error("ui", `Task status ${timeError}`, {
       taskID,
       status: status(),
-      lifecycleStatus: lifecycleStatus(),
       startedAt: startedTime() || undefined,
-      completedAt: completedTime() || undefined,
       diagnosticID: `task-status:${timeError.replace(/\s+/g, "-")}:${taskID}`,
       diagnosticTitle: "Task status timestamp invalid",
       diagnosticMessage: `Task ${taskID} has an invalid runtime timestamp.`,
-      diagnosticDetails:
-        timeError === "missing start time"
-          ? `work-ledger task started is required for task lifecycle ${lifecycleStatus() || status()}.`
-          : timeError === "missing completion time"
-            ? `work-ledger task completed is required for terminal task lifecycle ${lifecycleStatus()}.`
-            : `work-ledger task completed must not precede started for terminal task lifecycle ${lifecycleStatus()}.`,
+      diagnosticDetails: `work-ledger task started is required while task activity is ${status()}.`,
     })
   })
 
   const labelText = createMemo(() => {
-    if (outcome() && !isActive()) return ""
     const current = execution()
     return current ? workLedgerPresentationLabel(current) : ""
   })
@@ -151,9 +102,11 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
               {labelText()}
             </span>
           </Show>
-          <span class="elapsed" id="taskElapsed">
-            {elapsedText()}
-          </span>
+          <Show when={elapsedText()}>
+            <span class="elapsed" id="taskElapsed">
+              {elapsedText()}
+            </span>
+          </Show>
         </span>
       </div>
     </Show>

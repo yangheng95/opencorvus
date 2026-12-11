@@ -19,7 +19,6 @@ interface Requirement {
     accepted: boolean
     claimingDeliverySliceRevisionIDs: string[]
     acceptedDeliverySliceRevisionIDs: string[]
-    completionDecisionArtifactID?: string
   }
 }
 

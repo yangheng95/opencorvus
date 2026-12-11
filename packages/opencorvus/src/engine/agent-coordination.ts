@@ -22,7 +22,12 @@ import { parseDispatchLineagePayload } from "./dispatch-lineage-facts"
 import { persistCoordinationIngressInTransaction } from "./task-root-ingress-delivery"
 import { assertTaskEvidenceLocators } from "./evidence-locator"
 import type { AgentCoordinationDecision } from "./agent-coordination-decision"
-import { taskLifecycleProjection, taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import {
+  currentTaskIngressEpochInTransaction,
+  factSupersededByTaskStopWaveInTransaction,
+  isTaskStoppingInTransaction,
+  latestTaskStopSettledAtInTransaction,
+} from "./task-stop-fence"
 import {
   AgentCoordinationActionFactSchema,
   AgentCoordinationActionOutcomeFactSchema,
@@ -66,12 +71,7 @@ export function agentCoordinationQuestionAskedOccurrenceID(actionID: string): st
   return `bus-occurrence:agent-coordination-question:${actionID}`
 }
 type AgentCoordinationRequestStatus = "pending" | "responded" | "superseded"
-type AgentCoordinationActionKind =
-  | "cancel_worker"
-  | "redispatch_worker"
-  | "fail_task"
-  | "ask_user"
-  | "acknowledge_terminal"
+type AgentCoordinationActionKind = "cancel_worker" | "redispatch_worker" | "ask_user"
 type AgentCoordinationActionStatus = "pending" | "completed" | "failed" | "superseded"
 export type AgentCoordinationSessionLineageSource = "task_session_tree" | "dispatch_lineage"
 
@@ -236,6 +236,14 @@ function outcomeFactFromArtifact(row: AgentCoordinationArtifactRow): AgentCoordi
   return parsed.data
 }
 
+function coordinationSupersededByStopWaveInTransaction(
+  db: Database.TxOrDb,
+  taskID: string,
+  factCreatedAt: number,
+): boolean {
+  return factSupersededByTaskStopWaveInTransaction(db, taskID, factCreatedAt)
+}
+
 function coordinationProjectionInTransaction(
   db: Database.TxOrDb,
   request: AgentCoordinationRequestFact,
@@ -256,12 +264,16 @@ function coordinationProjectionInTransaction(
     )
     .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
     .all()
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, request.task_id)
+  const superseded =
+    currentEpoch !== request.execution_epoch ||
+    coordinationSupersededByStopWaveInTransaction(db, request.task_id, request.created_at)
   return reduceAgentCoordinationFacts({
     request,
     responses: rows.filter((row) => row.kind === "agent_coordination_response").map(responseFactFromArtifact),
     actions: rows.filter((row) => row.kind === "agent_coordination_action").map(actionFactFromArtifact),
     outcomes: rows.filter((row) => row.kind === "agent_coordination_action_outcome").map(outcomeFactFromArtifact),
-    currentExecutionEpoch: taskLifecycleProjectionInTransaction(db, request.task_id).epoch,
+    currentExecutionEpoch: superseded ? request.execution_epoch + 1 : request.execution_epoch,
   })
 }
 
@@ -465,11 +477,14 @@ function actionRowFromArtifact(db: Database.TxOrDb, row: AgentCoordinationArtifa
       ),
     )
     .all()
-  const lifecycle = taskLifecycleProjectionInTransaction(db, action.task_id)
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, action.task_id)
+  const superseded =
+    currentEpoch !== action.execution_epoch ||
+    coordinationSupersededByStopWaveInTransaction(db, action.task_id, action.created_at)
   const payload = projectedActionPayload(
     action,
     outcomeRows.map(outcomeFactFromArtifact),
-    lifecycle.epoch !== action.execution_epoch,
+    superseded,
   )
   return {
     artifactID: row.id,
@@ -768,7 +783,10 @@ export function resolveAgentCoordinationSessionLineage(input: {
     }
   }
   if (owningTask === input.taskID) {
-    return { source: "task_session_tree", executionEpoch: taskLifecycleProjection(input.taskID).epoch }
+    return {
+      source: "task_session_tree",
+      executionEpoch: Database.use((db) => currentTaskIngressEpochInTransaction(db, input.taskID)),
+    }
   }
   throw new Error(`Agent coordination session ${input.sessionID} is not owned by task ${input.taskID}`)
 }
@@ -1126,12 +1144,13 @@ export function listPendingAgentCoordinationRequests(
   options?: { sessionID?: string; limit?: number },
 ): AgentCoordinationRequestRow[] {
   const read = (db: Database.TxOrDb) => {
-    const epoch = taskLifecycleProjectionInTransaction(db, taskID).epoch
+    const epoch = currentTaskIngressEpochInTransaction(db, taskID)
+    const latestStopSettledAt = latestTaskStopSettledAtInTransaction(db, taskID)
     const limit = options?.limit ?? 64
     const rows = db
       .select()
       .from(EngineArtifactTable)
-      .where(pendingAgentCoordinationPredicate(taskID, epoch, options?.sessionID))
+      .where(pendingAgentCoordinationPredicate(taskID, epoch, options?.sessionID, latestStopSettledAt))
       .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
       .limit(limit)
       .all()
@@ -1140,11 +1159,19 @@ export function listPendingAgentCoordinationRequests(
   return transaction ? read(transaction) : Database.use(read)
 }
 
-function pendingAgentCoordinationPredicate(taskID: string, epoch: number, sessionID?: string) {
+function pendingAgentCoordinationPredicate(
+  taskID: string,
+  epoch: number,
+  sessionID?: string,
+  latestStopSettledAt?: number,
+) {
   return and(
     eq(EngineArtifactTable.task_id, taskID),
     eq(EngineArtifactTable.kind, "agent_coordination_request"),
     sql`json_extract(${EngineArtifactTable.payload}, '$.execution_epoch') = ${epoch}`,
+    ...(latestStopSettledAt !== undefined
+      ? [sql`json_extract(${EngineArtifactTable.payload}, '$.created_at') > ${latestStopSettledAt}`]
+      : []),
     ...(sessionID ? [sql`json_extract(${EngineArtifactTable.payload}, '$.session_id') = ${sessionID}`] : []),
     sql`NOT EXISTS (
       SELECT 1 FROM engine_artifact action INDEXED BY engine_agent_coordination_action_request_idx
@@ -1164,12 +1191,13 @@ function pendingAgentCoordinationPredicate(taskID: string, epoch: number, sessio
 
 export function countPendingAgentCoordinationRequests(taskID: string): number {
   return Database.use((db) => {
-    const epoch = taskLifecycleProjectionInTransaction(db, taskID).epoch
+    const epoch = currentTaskIngressEpochInTransaction(db, taskID)
+    const latestStopSettledAt = latestTaskStopSettledAtInTransaction(db, taskID)
     return (
       db
         .select({ count: sql<number>`count(*)` })
         .from(EngineArtifactTable)
-        .where(pendingAgentCoordinationPredicate(taskID, epoch))
+        .where(pendingAgentCoordinationPredicate(taskID, epoch, undefined, latestStopSettledAt))
         .get()?.count ?? 0
     )
   })
@@ -1264,24 +1292,7 @@ export function findAgentCoordinationActionsByIDs(actionIDs: readonly string[]):
         ),
       )
       .all()
-    const epochRows = taskIDs.length === 0
-      ? []
-      : db
-          .select({
-            taskID: ProtocolEventTable.aggregate_id,
-            epoch: sql<number>`MAX(json_extract(${ProtocolEventTable.payload}, '$.execution_epoch'))`,
-          })
-          .from(ProtocolEventTable)
-          .where(
-            and(
-              eq(ProtocolEventTable.aggregate_type, "task"),
-              inArray(ProtocolEventTable.aggregate_id, taskIDs),
-              inArray(ProtocolEventTable.type, ["task.execution.opened", "task.execution.reopened"]),
-            ),
-          )
-          .groupBy(ProtocolEventTable.aggregate_id)
-          .all()
-    const currentEpochByTask = new Map(epochRows.map((row) => [row.taskID, Number(row.epoch)]))
+    const currentEpochByTask = new Map(taskIDs.map((taskID) => [taskID, currentTaskIngressEpochInTransaction(db, taskID)]))
     const outcomesByAction = new Map<string, AgentCoordinationActionOutcomeFact[]>()
     for (const outcomeRow of outcomeRows) {
       const outcome = outcomeFactFromArtifact(outcomeRow)
@@ -1337,17 +1348,22 @@ export function assertCurrentAgentCoordinationActionInTransaction(
         `expected ${input.action}@${input.executionEpoch}, found ${action.action}@${action.execution_epoch}`,
     )
   }
-  const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-  if (lifecycle.epoch !== input.executionEpoch) {
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
+  const currentStatus = taskDeletedInTransaction(db, input.taskID)
+    ? "deleted"
+    : isTaskStoppingInTransaction(db, input.taskID)
+      ? "cancelling"
+      : "running"
+  if (currentEpoch !== input.executionEpoch) {
     throw new AgentCoordinationActionSupersededError({
       message:
         `Agent coordination action ${input.actionID} belongs to execution epoch ${input.executionEpoch}, ` +
-        `current=${lifecycle.epoch}`,
+        `current=${currentEpoch}`,
       taskID: input.taskID,
       actionID: input.actionID,
       expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: lifecycle.epoch,
-      currentTaskStatus: lifecycle.status,
+      currentExecutionEpoch: currentEpoch,
+      currentTaskStatus: currentStatus,
     })
   }
   const projection = actionRowFromArtifact(db, row)
@@ -1357,8 +1373,8 @@ export function assertCurrentAgentCoordinationActionInTransaction(
       taskID: input.taskID,
       actionID: input.actionID,
       expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: lifecycle.epoch,
-      currentTaskStatus: lifecycle.status,
+      currentExecutionEpoch: currentEpoch,
+      currentTaskStatus: currentStatus,
     })
   }
   if (projection.payload.status !== "pending") {
@@ -1367,25 +1383,23 @@ export function assertCurrentAgentCoordinationActionInTransaction(
   return action
 }
 
-/** Admit an action effect that is only legal while its Task execution is
- * active. Terminal fail_task settlement deliberately uses the narrower
- * current-action assertion after appending task.failed in the same transaction. */
 export function assertActiveAgentCoordinationActionInTransaction(
   db: Database.TxOrDb,
   input: Parameters<typeof assertCurrentAgentCoordinationActionInTransaction>[1],
 ): AgentCoordinationActionFact {
   const action = assertCurrentAgentCoordinationActionInTransaction(db, input)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-  if (lifecycle.status !== "active" || taskDeletedInTransaction(db, input.taskID)) {
+  const deleted = taskDeletedInTransaction(db, input.taskID)
+  const stopping = isTaskStoppingInTransaction(db, input.taskID)
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
+  if (deleted || stopping) {
+    const status = deleted ? "deleted" : "cancelling"
     throw new AgentCoordinationActionSupersededError({
-      message:
-        `Agent coordination action ${input.actionID} cannot affect Task ${input.taskID}: ` +
-        `execution ${lifecycle.epoch} is ${taskDeletedInTransaction(db, input.taskID) ? "deleted" : lifecycle.status}`,
+      message: `Agent coordination action ${input.actionID} cannot affect Task ${input.taskID}: Task is ${status}`,
       taskID: input.taskID,
       actionID: input.actionID,
       expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: lifecycle.epoch,
-      currentTaskStatus: taskDeletedInTransaction(db, input.taskID) ? "deleted" : lifecycle.status,
+      currentExecutionEpoch: currentEpoch,
+      currentTaskStatus: status,
     })
   }
   return action
@@ -1479,6 +1493,23 @@ export async function createAgentCoordinationResponse(input: {
       result = { ...existingResponse, createdNow: false }
       return
     }
+    if (request.payload.status === "superseded") {
+      const requestFact = requestFactFromArtifact(requestRow!)
+      const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
+      const status = taskDeletedInTransaction(db, input.taskID)
+        ? "deleted"
+        : isTaskStoppingInTransaction(db, input.taskID)
+          ? "cancelling"
+          : "inactive"
+      throw new AgentCoordinationActionSupersededError({
+        message: `Agent coordination request ${input.requestID} is superseded`,
+        taskID: input.taskID,
+        actionID,
+        expectedExecutionEpoch: requestFact.execution_epoch,
+        currentExecutionEpoch: currentEpoch,
+        currentTaskStatus: status,
+      })
+    }
     if (request.payload.status !== "pending") {
       const projection = coordinationProjectionInTransaction(db, requestFactFromArtifact(requestRow!))
       throw new AgentCoordinationFrontierConflictError({
@@ -1490,22 +1521,18 @@ export async function createAgentCoordinationResponse(input: {
       })
     }
     const requestFact = requestFactFromArtifact(requestRow!)
-    const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
+    const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
     const deleted = taskDeletedInTransaction(db, input.taskID)
-    const terminalAcknowledgement = input.decision === "acknowledge_terminal"
-    const lifecycleAcceptsDecision = terminalAcknowledgement
-      ? lifecycle.status === "completed" || lifecycle.status === "failed" || lifecycle.status === "cancelled"
-      : lifecycle.status === "active"
-    if (deleted || !lifecycleAcceptsDecision) {
+    const stopping = isTaskStoppingInTransaction(db, input.taskID)
+    if (deleted || stopping) {
+      const status = deleted ? "deleted" : "cancelling"
       throw new AgentCoordinationActionSupersededError({
-        message:
-          `Agent coordination request ${input.requestID} cannot accept ${input.decision}: ` +
-          `Task ${input.taskID} execution ${lifecycle.epoch} is ${deleted ? "deleted" : lifecycle.status}`,
+        message: `Agent coordination request ${input.requestID} cannot accept ${input.decision}: Task ${input.taskID} is ${status}`,
         taskID: input.taskID,
         actionID,
         expectedExecutionEpoch: requestFact.execution_epoch,
-        currentExecutionEpoch: lifecycle.epoch,
-        currentTaskStatus: deleted ? "deleted" : lifecycle.status,
+        currentExecutionEpoch: currentEpoch,
+        currentTaskStatus: status,
       })
     }
     const projection = coordinationProjectionInTransaction(db, requestFact)
@@ -1656,17 +1683,23 @@ function appendAgentCoordinationActionOutcomeInTransaction(
     ...(input.result ? { result: input.result } : {}),
     ...(error ? { error } : {}),
   })
-  const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-  if (lifecycle.epoch !== action.execution_epoch) {
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
+  if (
+    currentEpoch !== action.execution_epoch ||
+    coordinationSupersededByStopWaveInTransaction(db, input.taskID, action.created_at)
+  ) {
     throw new AgentCoordinationActionSupersededError({
       message:
-        `Agent coordination action ${input.actionID} belongs to execution epoch ${action.execution_epoch}, ` +
-        `current=${lifecycle.epoch}`,
+        `Agent coordination action ${input.actionID} is superseded for Task ${input.taskID}`,
       taskID: input.taskID,
       actionID: input.actionID,
       expectedExecutionEpoch: action.execution_epoch,
-      currentExecutionEpoch: lifecycle.epoch,
-      currentTaskStatus: lifecycle.status,
+      currentExecutionEpoch: currentEpoch,
+      currentTaskStatus: taskDeletedInTransaction(db, input.taskID)
+        ? "deleted"
+        : isTaskStoppingInTransaction(db, input.taskID)
+          ? "cancelling"
+          : "inactive",
     })
   }
   const current = actionRowFromArtifact(db, actionRow)

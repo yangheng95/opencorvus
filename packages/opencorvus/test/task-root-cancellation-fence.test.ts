@@ -8,8 +8,6 @@ import {
   assertTaskRootActivationLeaseFenceInTransaction,
 } from "@/engine/task-root-fact-store"
 import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-integrity"
-import { appendTaskOpenedInTransaction, appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
-import { writeTaskUpdateInTransaction } from "@/engine/state"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -41,7 +39,6 @@ async function activatedTask(title: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test" })
     return acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,
@@ -64,7 +61,11 @@ async function activatedTask(title: string) {
   return { taskID, root, ingress, lease, now }
 }
 
-function cancellation(task: Awaited<ReturnType<typeof activatedTask>>, actor: "user" | "mission", epoch = 1) {
+function cancellation(
+  task: Awaited<ReturnType<typeof activatedTask>>,
+  actor: "user" | "mission",
+  stoppedThroughSequence = 1,
+) {
   const origin = {
     actor,
     source: actor === "user" ? ("task.cancel" as const) : ("mission.abort" as const),
@@ -75,13 +76,15 @@ function cancellation(task: Awaited<ReturnType<typeof activatedTask>>, actor: "u
   }
   const event = Database.immediateTransaction(() =>
     EngineProtocol.emitInTransaction(
-      Event.TaskCancellationRequested,
+      Event.TaskStopRequested,
       {
+        taskID: task.taskID,
         actor: origin.actor,
         surface: origin.surface,
         reason: origin.reason,
-        summary: "Cancellation requested by the original caller",
-        execution_epoch: epoch,
+        summary: "Stop requested by the original caller",
+        stopped_through_epoch: 1,
+        stopped_through_sequence: stoppedThroughSequence,
         ...(origin.missionID ? { missionID: origin.missionID } : {}),
       },
       { source: origin.source, taskID: task.taskID, sessionID: origin.sessionID, correlationID: origin.requestID },
@@ -154,29 +157,31 @@ test.each(["user", "mission"] as const)(
   },
 )
 
-test("an earlier execution keeps its superseded identity when the reopened Task is cancelled", async () => {
+test("a settled stop wave fences the stopped activation while allowing a newer follow-up ingress to activate cleanly", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const task = await activatedTask("Original execution")
-      Database.immediateTransaction((db) => {
-        writeTaskUpdateInTransaction({
-          db,
-          taskID: task.taskID,
-          values: { status: "completed" },
-          summary: "Original execution completed",
-          now: Date.now() - 2,
-        })
-        appendTaskReopenedInTransaction({
-          db,
-          taskID: task.taskID,
-          sessionID: task.root.id,
-          now: Date.now() - 1,
-          source: "test",
-        })
-      })
-      cancellation(task, "user", 2)
+      const task = await activatedTask("Original wave execution")
+      const { event } = cancellation(task, "user", 1)
+      Database.immediateTransaction(() =>
+        EngineProtocol.emitInTransaction(
+          Event.TaskStopSettled,
+          {
+            taskID: task.taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 1,
+            reason: "Wave 1 stop settled",
+            summary: "Wave 1 stop settled",
+          },
+          {
+            source: "task.cancel",
+            taskID: task.taskID,
+            causationID: event.id,
+            correlationID: event.correlationID,
+          },
+        ),
+      )
       expect(() =>
         Database.use((db) =>
           assertTaskRootActivationLeaseFenceInTransaction(db, {

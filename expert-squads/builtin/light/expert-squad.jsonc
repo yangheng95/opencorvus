@@ -5,7 +5,7 @@
   "name": "Light",
   "label": "Light",
   "description": "Read-only consultation, investigation, and clarifying-question support with variable parallel Planner and Investigator sessions.",
-  "version": "2026.10.12.1",
+  "version": "2026.12.11.1",
   "product_pillars": [
     "code",
     "work"
@@ -37,7 +37,6 @@
       "capability_refs": [
         "capability:tool:platform:tool-registry:dispatch_agents",
         "capability:tool:platform:tool-registry:manage_task",
-        "capability:tool:platform:tool-registry:no_action",
         "capability:tool:platform:tool-registry:question",
         "capability:tool:platform:tool-registry:read_agent_message",
         "capability:tool:platform:tool-registry:read_task_message",

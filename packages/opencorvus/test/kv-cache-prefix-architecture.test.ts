@@ -54,7 +54,7 @@ afterEach(async () => {
 })
 
 describe("global KV prompt cache prefix architecture", () => {
-  test("separates all five live volatile orchestrator labels from the frozen system[0] prefix", async () => {
+  test("separates all live volatile orchestrator labels from the frozen system[0] prefix", async () => {
     const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
     const agent = { name: "orchestrator", options: {} } as any
     const labels = [
@@ -65,7 +65,6 @@ describe("global KV prompt cache prefix architecture", () => {
       "runtime:orchestrator-current-ingress",
       "runtime:orchestrator-attachment-inventory",
       "runtime:orchestrator-current-task-execution",
-      "runtime:orchestrator-terminal-conversation",
     ]
     const wake1 = await LLM.composeSystem({
       agentID: "orchestrator",
@@ -81,7 +80,6 @@ describe("global KV prompt cache prefix architecture", () => {
         "INGRESS_MSG_1",
         "ATTACHMENTS_1",
         "EXECUTION_ACTIVE_1",
-        "TERMINAL_NOTICE_1",
       ],
     })
     const wake2 = await LLM.composeSystem({
@@ -98,7 +96,6 @@ describe("global KV prompt cache prefix architecture", () => {
         "INGRESS_MSG_2_UPDATED",
         "ATTACHMENTS_2_UPDATED",
         "EXECUTION_ACTIVE_2_UPDATED",
-        "TERMINAL_NOTICE_2_UPDATED",
       ],
     })
 

@@ -10,10 +10,8 @@ const task = {
   directory: "C:\\repo",
   created: 1,
   started: 1,
-  completed: 2,
   updated: 2,
   pinned: false,
-  lifecycleStatus: "completed",
   cancellationStatus: "none",
   activityStatus: "inactive",
   priority: "normal",
@@ -22,20 +20,20 @@ const task = {
   pendingInteractions: 0,
 } satisfies WorkLedgerRow
 
-test("a Task row reports lifecycle and activity as distinct facts", () => {
-  expect(renderLedgerRow(task)).toEqual(["task     tsk_one  completed/inactive  Ship the migration"])
+test("a Task row reports runtime activity cleanly", () => {
+  expect(renderLedgerRow(task)).toEqual(["task     tsk_one  inactive  Ship the migration"])
 })
 
 test("a Task blocked on an operator decision is marked, not silently listed as running", () => {
-  const blocked = { ...task, lifecycleStatus: "active", activityStatus: "running", pendingInteractions: 2 } as const
+  const blocked = { ...task, activityStatus: "running", pendingInteractions: 2 } as const
   const [line] = renderLedgerRow(blocked satisfies WorkLedgerRow)
 
-  expect(line).toContain("active/running")
+  expect(line).toContain("running")
   expect(line).toContain("2 pending interaction(s)")
 })
 
 test("a cancelling Task is distinguished from a settled one", () => {
-  const cancelling = { ...task, lifecycleStatus: "active", cancellationStatus: "cancelling" } as const
+  const cancelling = { ...task, activityStatus: "running", cancellationStatus: "cancelling" } as const
   expect(renderLedgerRow(cancelling satisfies WorkLedgerRow)[0]).toContain("(cancelling)")
 })
 
@@ -52,6 +50,7 @@ test("Mission tasks render nested under their Mission rather than flattened", ()
     updated: 2,
     pinned: true,
     interruptible: true,
+    outcome: null,
     productPillar: "work",
     taskStats: { total: 1, running: 1, inactive: 0 },
     pendingInteractions: 1,

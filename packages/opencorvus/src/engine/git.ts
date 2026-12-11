@@ -1,6 +1,6 @@
 import { currentProjectDirectory } from "@/project/instance-context"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { Database, and, asc, eq } from "@/storage/db"
+import { Database, and, asc, desc, eq } from "@/storage/db"
 import {
   EngineGitProcess,
   type EngineGitFileFingerprint,
@@ -12,7 +12,7 @@ import { Log } from "@/util/log"
 import { requireTask, type TaskRow } from "./store"
 import { EngineGitCheckpointOutcomeTable, EngineGitCheckpointRequestTable } from "./engine.sql"
 import { Identifier } from "@/id/id"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import { currentTaskIngressEpochInTransaction } from "./task-stop-fence"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -62,7 +62,7 @@ function message(task: TaskRow, mode: "baseline" | "result") {
 }
 
 function executionEpoch(taskID: string): number {
-  return Database.use((db) => taskLifecycleProjectionInTransaction(db, taskID).epoch)
+  return Database.use((db) => currentTaskIngressEpochInTransaction(db, taskID))
 }
 
 function checkpointOperationKey(taskID: string, stage: "baseline" | "result", epoch = executionEpoch(taskID)) {
@@ -1277,7 +1277,25 @@ async function assertRepositoryAuthorities(root: string, repositories: FrozenRep
 }
 
 function result(task: TaskRow) {
-  return checkpointOutcome(task.id, checkpointOperationKey(task.id, "result"))
+  return Database.use(
+    (db) =>
+      db
+        .select({ result: EngineGitCheckpointOutcomeTable.result })
+        .from(EngineGitCheckpointRequestTable)
+        .innerJoin(
+          EngineGitCheckpointOutcomeTable,
+          eq(EngineGitCheckpointOutcomeTable.request_id, EngineGitCheckpointRequestTable.id),
+        )
+        .where(
+          and(
+            eq(EngineGitCheckpointRequestTable.task_id, task.id),
+            eq(EngineGitCheckpointRequestTable.stage, "result"),
+          ),
+        )
+        .orderBy(desc(EngineGitCheckpointOutcomeTable.time_created), desc(EngineGitCheckpointRequestTable.id))
+        .limit(1)
+        .get()?.result,
+  )
 }
 
 /**
@@ -1485,7 +1503,7 @@ export namespace EngineGit {
     // to differ from the creation digest. Enforcing it there would terminally
     // fail every reopen of a Task that produced anything, which is precisely
     // the recovery path an operator reaches for after a failure.
-    const firstExecution = executionEpoch(task.id) <= 1
+    const firstExecution = !persistedBaseline && executionEpoch(task.id) <= 1
     if (firstExecution && executionBaselineTreeSHA256 !== initialTreeSHA256) {
       const summary = `Task ${task.id} workspace changed between creation and first execution`
       return {
@@ -1548,17 +1566,26 @@ export namespace EngineGit {
     return { task: projectGitTask(task) }
   }
 
-  export async function complete(
+  export function hasBaseline(taskID: string): boolean {
+    const persisted = checkpointOutcome(taskID, checkpointOperationKey(taskID, "baseline"))
+    return persisted !== undefined && !("error" in persisted)
+  }
+
+  export function resultCheckpoint(task: TaskRow) {
+    return result(task)
+  }
+
+  export async function captureCheckpoint(
     task: TaskRow,
-    admission?: Readonly<{ executionEpoch: number; effect: (db: Database.TxOrDb) => void }>,
+    options?: Readonly<{ operationKey?: string }>,
   ) {
-    const persistedResult = result(task)
+    const operationKey = options?.operationKey ?? checkpointOperationKey(task.id, "result")
+    const persistedResult = checkpointOutcome(task.id, operationKey)
     if (persistedResult) {
       return "error" in persistedResult
         ? { task: projectGitTask(task), error: String(persistedResult.error) }
         : { task: projectGitTask(task) }
     }
-    const operationKey = checkpointOperationKey(task.id, "result", admission?.executionEpoch)
     let admitted: ReturnType<typeof beginCheckpointRequest>
     try {
       admitted = beginCheckpointRequest({
@@ -1567,12 +1594,8 @@ export namespace EngineGit {
         operationKey,
         effectInput: {
           root: taskRootDirectory(task),
-          baselineRequest: checkpointRequestID(
-            task.id,
-            checkpointOperationKey(task.id, "baseline", admission?.executionEpoch),
-          ),
+          baselineRequest: checkpointRequestID(task.id, checkpointOperationKey(task.id, "baseline")),
         },
-        admission: admission?.effect,
       })
     } catch (error) {
       if (error instanceof GitCheckpointOutcomeUnknownError) return { task: projectGitTask(task), error: error.message }
@@ -1589,7 +1612,7 @@ export namespace EngineGit {
       requestID: admitted.request.id,
     })
     if ("error" in next) {
-      const summary = `Failed to capture the final git checkpoint: ${next.error}`
+      const summary = `Failed to capture the workspace git checkpoint: ${next.error}`
       await persistProducedCheckpointOutcome(admitted.request.id, next)
       return { task: projectGitTask(task), error: summary }
     }
@@ -1609,11 +1632,5 @@ export namespace EngineGit {
       time,
     })
     return { task: projectGitTask(task) }
-  }
-
-  export function terminalEvidenceCheckpoint(task: TaskRow) {
-    const persisted = result(task)
-    if (!persisted) throw new Error(`Task ${task.id} has no terminal workspace checkpoint`)
-    return persisted
   }
 }

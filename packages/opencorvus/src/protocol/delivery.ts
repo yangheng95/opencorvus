@@ -2,8 +2,6 @@ import { createHash } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { EngineControlActivationLeaseTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
-import { taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
-import { deriveTaskStatus, isTaskActive } from "@/engine/task-status"
 import { Identifier } from "@/id/id"
 import {
   MessageTable,
@@ -198,16 +196,6 @@ const SchedulerMessageAuthorityError = NamedError.create(
 export const SchedulerMessageConflictError = NamedError.create(
   "SchedulerMessageConflictError",
   z.object({ message: z.string().min(1), eventID: z.string().min(1).optional() }),
-)
-
-export const SchedulerTargetOccurrenceStaleError = NamedError.create(
-  "SchedulerTargetOccurrenceStaleError",
-  z.object({
-    message: z.string().min(1),
-    taskID: Identifier.schema("task"),
-    expectedEpoch: z.number().int().positive(),
-    currentEpoch: z.number().int().positive(),
-  }),
 )
 
 export const MissionSchedulerOccurrenceClosedError = NamedError.create(
@@ -460,17 +448,11 @@ export type SchedulerDeliveryReceipt = {
   replayed: boolean
 }
 
-function requireTaskTargetActive(
+function requireTaskTargetEndpoint(
   db: Database.TxOrDb,
   target: Extract<z.infer<typeof SchedulerEndpoint>, { kind: "task_scheduler" }>,
 ) {
-  const task = requireTaskEndpoint(db, target)
-  if (!isTaskActive(task)) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Scheduler message requires active Task ${task.id} (status=${deriveTaskStatus(task)}).`,
-    })
-  }
-  return task
+  return requireTaskEndpoint(db, target)
 }
 
 export function schedulerDeliveryIdentity(input: {
@@ -729,8 +711,6 @@ function requireReplyAuthority(input: {
   replyTo?: string
   correlationID: string
   threadID: string
-  sourceTaskExecutionEpoch: number | null
-  targetTaskExecutionEpoch: number | null
 }) {
   if (input.kind !== "reply") {
     if (input.replyTo) throw new SchedulerMessageConflictError({ message: `Only a reply may carry reply_to.` })
@@ -757,27 +737,6 @@ function requireReplyAuthority(input: {
       eventID: requestRow.id,
     })
   }
-  const staleReversedTaskOccurrence = (
-    endpoint: z.infer<typeof SchedulerEndpoint>,
-    expectedEpoch: number | null,
-    currentEpoch: number | null,
-  ) => {
-    if (endpoint.kind !== "task_scheduler" || expectedEpoch === currentEpoch) return
-    if (expectedEpoch === null || currentEpoch === null) {
-      throw new SchedulerMessageConflictError({
-        message: `Scheduler reply does not preserve the Task occurrence of request ${requestRow.id}.`,
-        eventID: requestRow.id,
-      })
-    }
-    throw new SchedulerTargetOccurrenceStaleError({
-      message: `Scheduler reply to ${requestRow.id} targets stale Task ${endpoint.task_id} epoch ${expectedEpoch}; current epoch is ${currentEpoch}.`,
-      taskID: endpoint.task_id,
-      expectedEpoch,
-      currentEpoch,
-    })
-  }
-  staleReversedTaskOccurrence(input.source, requestPayload.target_task_execution_epoch, input.sourceTaskExecutionEpoch)
-  staleReversedTaskOccurrence(input.target, requestPayload.source_task_execution_epoch, input.targetTaskExecutionEpoch)
   const existingReply = input.db
     .select({ id: ProtocolEventTable.id })
     .from(ProtocolEventTable)
@@ -803,14 +762,14 @@ function requireSourceOccurrence(
     source: SchedulerEndpoint
     sourceMessageID?: string
     sourcePartID?: string
-    sourceTerminalEventID?: string
+    sourceSettlementEventID?: string
   },
 ) {
   const hasMessage = Boolean(input.sourceMessageID || input.sourcePartID)
-  const hasTerminal = Boolean(input.sourceTerminalEventID)
-  if (hasMessage === hasTerminal) {
+  const hasSettlement = Boolean(input.sourceSettlementEventID)
+  if (hasMessage === hasSettlement) {
     throw new SchedulerMessageAuthorityError({
-      message: `Scheduler message requires exactly one source occurrence: Message/Part or Task terminal event.`,
+      message: `Scheduler message requires exactly one source occurrence: Message/Part or Task settlement event.`,
     })
   }
   if (hasMessage && (!input.sourceMessageID || !input.sourcePartID)) {
@@ -887,88 +846,42 @@ function requireSourceOccurrence(
       }
     }
   }
-  if (input.sourceTerminalEventID) {
+  if (input.sourceSettlementEventID) {
     if (input.source.kind === "mission_scheduler") {
       throw new SchedulerMessageAuthorityError({
-        message: `Mission scheduler cannot author a Task terminal occurrence.`,
+        message: `Mission scheduler cannot author a Task settlement occurrence.`,
       })
     }
     const event = db
       .select()
       .from(ProtocolEventTable)
-      .where(eq(ProtocolEventTable.id, input.sourceTerminalEventID))
+      .where(eq(ProtocolEventTable.id, input.sourceSettlementEventID))
       .get()
     if (
       !event ||
       event.aggregate_type !== "task" ||
       event.aggregate_id !== input.source.task_id ||
-      !["task.completed", "task.failed", "task.cancelled"].includes(event.type)
+      !["task.settled", "task.stop.settled"].includes(event.type)
     ) {
       throw new SchedulerMessageAuthorityError({
-        message: `Scheduler terminal source ${input.sourceTerminalEventID} does not belong to Task ${input.source.task_id}.`,
+        message: `Scheduler settlement source ${input.sourceSettlementEventID} does not belong to Task ${input.source.task_id}.`,
       })
     }
   }
 }
 
-function requireTaskSourceMessageOccurrence(
-  db: Database.TxOrDb,
-  input: { source: Extract<SchedulerEndpoint, { kind: "task_scheduler" }>; sourceMessageID: string },
-): number {
-  const message = db
-    .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
-    .from(MessageTable)
-    .where(eq(MessageTable.id, input.sourceMessageID))
-    .get()
-  // `data` never carries the row's own identity; `upsertMessageRow` splits `id`
-  // and `sessionID` into their SQL columns. Decode from the reassembled Message.
-  const assistant = message
-    ? Message.Assistant.safeParse({ ...message.data, id: message.id, sessionID: message.sessionID })
-    : undefined
-  if (!assistant?.success || !assistant.data.activationID) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Task scheduler source Message ${input.sourceMessageID} has no exact Task ingress occurrence.`,
-    })
-  }
-  const lease = db
-    .select()
-    .from(EngineControlActivationLeaseTable)
-    .where(
-      and(
-        eq(EngineControlActivationLeaseTable.id, assistant.data.activationID),
-        eq(EngineControlActivationLeaseTable.target, "task_root_ingress"),
-      ),
-    )
-    .get()
-  const ingress = lease
-    ? db.select().from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.id, lease.target_id)).get()
-    : undefined
-  if (!ingress || ingress.task_id !== input.source.task_id) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Task scheduler source Message ${input.sourceMessageID} names an ingress outside Task ${input.source.task_id}.`,
-    })
-  }
-  const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, ingress.task_id)).get()
-  if (task?.session_id !== input.source.root_session_id) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Task scheduler source Message ${input.sourceMessageID} does not match its persisted Task ingress provenance.`,
-    })
-  }
-  return ingress.execution_epoch
-}
-
 export function schedulerSourceBodyInTransaction(
   db: Database.TxOrDb,
-  input: { source: SchedulerEndpoint; sourceMessageID?: string; sourcePartID?: string; sourceTerminalEventID?: string },
+  input: { source: SchedulerEndpoint; sourceMessageID?: string; sourcePartID?: string; sourceSettlementEventID?: string },
 ): string {
   requireSourceOccurrence(db, input)
-  if (input.sourceTerminalEventID) {
+  if (input.sourceSettlementEventID) {
     const event = db
       .select()
       .from(ProtocolEventTable)
-      .where(eq(ProtocolEventTable.id, input.sourceTerminalEventID))
+      .where(eq(ProtocolEventTable.id, input.sourceSettlementEventID))
       .get()
-    if (!event) throw new SchedulerMessageAuthorityError({ message: `Scheduler terminal source is missing.` })
+    if (!event) throw new SchedulerMessageAuthorityError({ message: `Scheduler settlement source is missing.` })
     return JSON.stringify(event.payload ?? {})
   }
   const part =
@@ -1097,7 +1010,7 @@ export function enqueueSchedulerMessageInTransaction(
     subject: string
     sourceMessageID?: string
     sourcePartID?: string
-    sourceTerminalEventID?: string
+    sourceSettlementEventID?: string
     correlationID?: string
     threadID?: string
     replyTo?: string
@@ -1113,7 +1026,7 @@ export function enqueueSchedulerMessageInTransaction(
     source,
     sourceMessageID: input.sourceMessageID,
     sourcePartID: input.sourcePartID,
-    sourceTerminalEventID: input.sourceTerminalEventID,
+    sourceSettlementEventID: input.sourceSettlementEventID,
   })
   const sourceBodySHA256 = createHash("sha256").update(sourceBody).digest("hex")
   const correlationID = input.correlationID?.trim() || input.invocationID
@@ -1128,29 +1041,13 @@ export function enqueueSchedulerMessageInTransaction(
   const expectedEventKind = kind === "request" ? "command" : kind === "reply" ? "reply" : "event"
   // Session aggregates own their identity in aggregate_id; only Task envelopes carry a related root Session.
   const expectedSessionID = target.kind === "mission_scheduler" ? null : target.root_session_id
-  const expectedCausationID = input.replyTo ?? input.sourceTerminalEventID ?? null
-  let sourceTaskExecutionEpoch: number | null = null
+  const expectedCausationID = input.replyTo ?? input.sourceSettlementEventID ?? null
   if (source.kind === "task_scheduler") {
-    const sourceTask = requireTaskEndpoint(db, source)
-    if (input.sourceMessageID && !isTaskActive(sourceTask)) {
-      throw new SchedulerMessageAuthorityError({
-        message: `Scheduler Message source requires active Task ${sourceTask.id} (status=${deriveTaskStatus(sourceTask)}).`,
-      })
-    }
-    sourceTaskExecutionEpoch = input.sourceMessageID
-      ? requireTaskSourceMessageOccurrence(db, { source, sourceMessageID: input.sourceMessageID })
-      : taskLifecycleProjectionInTransaction(db, sourceTask.id).epoch
-    const currentSourceEpoch = taskLifecycleProjectionInTransaction(db, sourceTask.id).epoch
-    if (input.sourceMessageID && sourceTaskExecutionEpoch !== currentSourceEpoch) {
-      throw new SchedulerMessageAuthorityError({
-        message:
-          `Scheduler source Message ${input.sourceMessageID} belongs to Task ${sourceTask.id} epoch ` +
-          `${sourceTaskExecutionEpoch}, not current epoch ${currentSourceEpoch}.`,
-      })
-    }
+    requireTaskEndpoint(db, source)
   }
-  const targetTask = target.kind === "task_scheduler" ? requireTaskTargetActive(db, target) : undefined
-  const targetTaskExecutionEpoch = targetTask ? taskLifecycleProjectionInTransaction(db, targetTask.id).epoch : null
+  if (target.kind === "task_scheduler") {
+    requireTaskTargetEndpoint(db, target)
+  }
   requireReplyAuthority({
     db,
     kind,
@@ -1159,8 +1056,6 @@ export function enqueueSchedulerMessageInTransaction(
     replyTo: input.replyTo,
     correlationID,
     threadID,
-    sourceTaskExecutionEpoch,
-    targetTaskExecutionEpoch,
   })
   const existingInbox = db.select().from(ProtocolInboxTable).where(eq(ProtocolInboxTable.id, inboxID)).get()
   const existingEvent = db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, eventID)).get()
@@ -1203,9 +1098,7 @@ export function enqueueSchedulerMessageInTransaction(
       payload.subject !== input.subject ||
       payload.source_message_id !== input.sourceMessageID ||
       payload.source_part_id !== input.sourcePartID ||
-      payload.source_terminal_event_id !== input.sourceTerminalEventID ||
-      payload.source_task_execution_epoch !== sourceTaskExecutionEpoch ||
-      payload.target_task_execution_epoch !== targetTaskExecutionEpoch ||
+      payload.source_settlement_event_id !== input.sourceSettlementEventID ||
       payload.source_body_sha256 !== sourceBodySHA256
     ) {
       throw new SchedulerMessageConflictError({
@@ -1223,15 +1116,13 @@ export function enqueueSchedulerMessageInTransaction(
   }
   const now = input.now ?? Date.now()
   const payload = SchedulerMessagePayload.parse({
-    protocol: "scheduler-message-v3",
+    protocol: "scheduler-message-v4",
     invocation_id: input.invocationID,
     message_kind: kind,
     thread_id: threadID,
     source_message_id: input.sourceMessageID,
     source_part_id: input.sourcePartID,
-    source_terminal_event_id: input.sourceTerminalEventID,
-    source_task_execution_epoch: sourceTaskExecutionEpoch,
-    target_task_execution_epoch: targetTaskExecutionEpoch,
+    source_settlement_event_id: input.sourceSettlementEventID,
     source_body_sha256: sourceBodySHA256,
     subject: input.subject,
   })

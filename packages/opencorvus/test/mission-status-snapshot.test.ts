@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Identifier } from "@/id/id"
-import { requireTask } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
 import { setEngineTaskArchived } from "@/engine/task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { ProtocolStore } from "@/protocol/store"
 import { missionRecord, missionStatusRecord } from "@/mission/projection"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
@@ -118,7 +117,7 @@ describe("Mission status snapshot", () => {
     })
   })
 
-  test("projects a terminal child lifecycle and its completion time from one Work Ledger snapshot", async () => {
+  test("projects a settled Mission child Task from one Work Ledger snapshot", async () => {
     await using project = await tmpdir({ git: true })
     await Instance.provide({
       directory: project.path,
@@ -132,7 +131,7 @@ describe("Mission status snapshot", () => {
         const taskSession = Session.prepareRootNext({
           kind: "root",
           directory: Instance.directory,
-          title: "Terminal Work Ledger Task",
+          title: "Settled Work Ledger Task",
         })
         const taskID = Identifier.ascending("task")
         const started = Date.now()
@@ -140,8 +139,8 @@ describe("Mission status snapshot", () => {
           taskID,
           rootSession: taskSession,
           now: started,
-          title: "Terminal Work Ledger Task",
-          request: "Project one atomic terminal timing snapshot",
+          title: "Settled Work Ledger Task",
+          request: "Project one atomic stateless Work Ledger snapshot",
           productPillar: "work",
           source: "mission",
           metadata: { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } },
@@ -156,13 +155,15 @@ describe("Mission status snapshot", () => {
             timeCreated: started,
           }),
         })
-        const terminal = await terminalTask(
-          requireTask(taskID),
-          { status: "completed", time_started: started, time_completed: started + 10 },
-          "Terminal timing projected",
-        )
-        const completed = terminal.time_completed
-        if (completed === null) throw new Error("Terminal Task did not publish its completion time")
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            requestID: `${taskID}:stop`,
+            surface: "api",
+            reason: "Settle creation ingress for snapshot test",
+          },
+        })
 
         const ledger = await listWorkLedger()
         const missionRow = ledger.rows.find((row) => row.kind === "mission" && row.missionID === mission.missionID)
@@ -170,10 +171,9 @@ describe("Mission status snapshot", () => {
           tasks: [
             {
               id: taskID,
-              lifecycleStatus: "completed",
               activityStatus: "inactive",
+              cancellationStatus: "none",
               started,
-              completed,
             },
           ],
         })
@@ -200,7 +200,7 @@ describe("Mission status snapshot", () => {
     })
   }, 60_000)
 
-  test("projects an unowned active Task awaiting execution as an inactive Work Ledger item", async () => {
+  test("projects an unowned Task awaiting execution as a Work Ledger item", async () => {
     await using project = await tmpdir({ git: true })
     await Instance.provide({
       directory: project.path,
@@ -213,8 +213,8 @@ describe("Mission status snapshot", () => {
           id: taskID,
           title: "Visible unowned Task",
           directory: project.path,
-          lifecycleStatus: "active",
-          activityStatus: "inactive",
+          activityStatus: "running",
+          cancellationStatus: "none",
           source: "right-sidebar-conversation",
           productPillar: "work",
         })
@@ -222,7 +222,7 @@ describe("Mission status snapshot", () => {
     })
   })
 
-  test("paginates a lifecycle-updated unowned Task with one stable public cursor order", async () => {
+  test("paginates a settlement-updated unowned Task with one stable public cursor order", async () => {
     await using project = await tmpdir({ git: true })
     await Instance.provide({
       directory: project.path,
@@ -231,19 +231,15 @@ describe("Mission status snapshot", () => {
         const trailingTaskID = await persistUnownedTask(`${search} trailing`, Date.now() - 100)
         const boundaryCreated = Date.now()
         const boundaryTaskID = await persistUnownedTask(`${search} boundary`, boundaryCreated)
-        await terminalTask(
-          requireTask(boundaryTaskID),
-          { status: "failed", error: "expected cursor fixture" },
-          "Cursor timing projected",
-          {
-            terminalAt: boundaryCreated + 10,
-            preExecutionInfrastructureFailure: {
-              code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-              initialTreeSHA256: "b".repeat(64),
-              executionTreeSHA256: "c".repeat(64),
-            },
-          },
-        )
+        ProtocolStore.appendEvent({
+          kind: "event",
+          type: "task.settled",
+          aggregate: "task",
+          aggregate_id: boundaryTaskID,
+          source: "test.cursor",
+          emittedAt: boundaryCreated + 10,
+          payload: { summary: "Cursor timing projected" },
+        })
 
         const first = await listWorkLedger({ directory: project.path, search, limit: 1 })
         expect(first.rows.map((row) => row.id)).toEqual([boundaryTaskID])
@@ -271,19 +267,17 @@ describe("Mission status snapshot", () => {
         const search = "deleted-task-list-convergence"
         const survivorTaskID = await persistUnownedTask(`${search} survivor`, Date.now() - 100)
         const deletedTaskID = await persistUnownedTask(`${search} deleted`)
-        await terminalTask(
-          requireTask(deletedTaskID),
-          { status: "failed", error: "expected deletion fixture" },
-          "Deletion fixture settled",
-          {
-            preExecutionInfrastructureFailure: {
-              code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-              initialTreeSHA256: "d".repeat(64),
-              executionTreeSHA256: "e".repeat(64),
+        expect(
+          await EngineService.deleteTask(deletedTaskID, {
+            origin: {
+              actor: "user",
+              source: "task.delete",
+              requestID: `${deletedTaskID}:delete`,
+              surface: "api",
+              reason: "Delete unowned Task in Work Ledger snapshot test",
             },
-          },
-        )
-        expect(await EngineService.deleteTask(deletedTaskID)).toBe(true)
+          }),
+        ).toBe(true)
 
         const ledger = await listWorkLedger({ directory: project.path, search })
         expect(ledger.rows.map((row) => row.id)).toEqual([survivorTaskID])
@@ -291,7 +285,7 @@ describe("Mission status snapshot", () => {
     })
   })
 
-  test("projects failed and archived terminal Task timing without splitting lifecycle snapshots", async () => {
+  test("projects archived idle Task timing cleanly in the archived Work Ledger", async () => {
     await using project = await tmpdir({ git: true })
     await Instance.provide({
       directory: project.path,
@@ -299,7 +293,7 @@ describe("Mission status snapshot", () => {
         const session = Session.prepareRootNext({
           kind: "root",
           directory: Instance.directory,
-          title: "Archived failed Work Ledger Task",
+          title: "Archived idle Work Ledger Task",
         })
         const taskID = Identifier.ascending("task")
         const started = Date.now()
@@ -307,8 +301,8 @@ describe("Mission status snapshot", () => {
           taskID,
           rootSession: session,
           now: started,
-          title: "Archived failed Work Ledger Task",
-          request: "Keep the terminal timing in the archived projection",
+          title: "Archived idle Work Ledger Task",
+          request: "Keep the archived timestamp in the archived projection",
           productPillar: "work",
           source: "test",
           metadata: { actor: "user" },
@@ -323,24 +317,25 @@ describe("Mission status snapshot", () => {
             timeCreated: started,
           }),
         })
-        const terminal = await terminalTask(
-          requireTask(taskID),
-          { status: "failed", error: "expected terminal fixture", time_started: started, time_completed: started },
-          "Failed timing projected",
-        )
-        const completed = terminal.time_completed
-        if (completed === null) throw new Error("Failed Task did not publish its completion time")
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            requestID: `${taskID}:stop`,
+            surface: "api",
+            reason: "Settle task before archiving",
+          },
+        })
         Database.transaction((db) =>
-          setEngineTaskArchived(db, { taskID, timeArchived: started + 1, timeUpdated: started + 1 }),
+          setEngineTaskArchived(db, { taskID, timeArchived: started + 1 }),
         )
 
         const archived = await listArchivedWorkLedger()
         expect(archived.rows.find((row) => row.kind === "task" && row.id === taskID)).toMatchObject({
           id: taskID,
-          lifecycleStatus: "failed",
           activityStatus: "inactive",
+          cancellationStatus: "none",
           started,
-          completed,
           archived: started + 1,
         })
       },

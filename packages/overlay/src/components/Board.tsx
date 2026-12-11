@@ -8,7 +8,7 @@ import { activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
-import { taskLifecycleStatusOrIdleLabel } from "../utils/status-labels"
+import { taskActivityStatusOrIdleLabel } from "../utils/status-labels"
 import { activeTone, verdictTone } from "../utils/verdict-tone"
 import { GoalList } from "./GoalGroup"
 import { RequirementsPanel } from "./RequirementsPanel"
@@ -28,7 +28,7 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge(props: StatusBadgeProps) {
-  const label = () => taskLifecycleStatusOrIdleLabel(props.status)
+  const label = () => taskActivityStatusOrIdleLabel(props.status)
   return (
     <span class={`status-badge ${props.class || ""}`}>
       <StatusIndicator status={props.status} label={label()} />

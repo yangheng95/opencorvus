@@ -4,8 +4,11 @@ import path from "node:path"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { ConfigPaths } from "@/config/paths"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { settledTaskStopProjection } from "@/engine/cancellation-projection"
 import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
-import { appendTaskOpenedInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { requireTask } from "@/engine/store"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { isTaskStopping, latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { closeMissionExecutionOperation, currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { ensureMissionSession } from "@/mission/session"
@@ -62,13 +65,22 @@ async function ownedInput(session: Session.Info) {
 async function openedTask(mission?: { id: string; missionID: string }) {
   const root = await Session.create({ kind: "root", title: "Original stop root" })
   const id = Identifier.ascending("task")
+  const now = Date.now()
   Database.immediateTransaction(db => {
     db.insert(EngineTaskTable).values({
       id, project_id: Instance.project.id, session_id: root.id, source: mission ? "mission" : "test",
-      product_pillar: "work", title: "Original stop task", request: "Stop the original occurrence", time_created: Date.now(),
+      product_pillar: "work", title: "Original stop task", request: "Stop the original occurrence", time_created: now,
       metadata: mission ? { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } } : { actor: "user" },
     }).run()
-    appendTaskOpenedInTransaction({ db, taskID: id, sessionID: root.id, now: Date.now(), source: "test.stop" })
+    acceptTaskRootIngressInTransaction(db, {
+      taskID: id,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: id,
+      semanticTurnLimit: 10,
+      activationLimit: 20,
+      now,
+    })
   })
   return { id, root }
 }
@@ -90,14 +102,13 @@ for (const target of ["task", "session"] as const) {
     expect(response.status).toBe(200)
     if (target === "task") expect(body).toBe(true)
     else expect(body).toMatchObject({ status: "tombstoned", sessionID: task.root.id })
-    const accepted = ProtocolStore.latestTaskEvent(task.id, "task.cancellation.requested")
+    const accepted = ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")
     expect(accepted).toMatchObject({
       source: target === "task" ? "task.delete" : "session.delete",
       payload: { reason: target === "task" ? provenance.reason : "Session deletion requested" },
     })
-    expect(ProtocolStore.latestTaskEvent(task.id, "task.cancelled")).toMatchObject({
-      correlationID: accepted!.correlationID,
-      payload: { error: "task cancelled", execution_epoch: 1 },
+    expect(ProtocolStore.latestTaskEvent(task.id, "task.stop.settled")).toMatchObject({
+      causationID: accepted!.id,
     })
     const replay = await retentionRequest(project.path, route, "DELETE", target === "task" ? provenance : undefined)
     expect({ status: replay.status, body: await replay.json() }).toMatchObject({ status: 200, body })
@@ -172,9 +183,10 @@ test("Task Stop returns its canonical cancellation receipt with unavailable Proj
     status: 202, body: { source: "task.cancel", actor: "user", surface: "api", reason: provenance.reason },
   })
   await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
-    const settled = await EngineService.requestTaskCancellation(task.id, { origin: origin(task.id) })
-    expect(settled).toMatchObject({ status: "cancelled", reason: provenance.reason })
-    expect(taskLifecycleProjection(task.id).status).toBe("cancelled")
+    await EngineService.cancelTask(task.id, { origin: origin(task.id) })
+    const settled = settledTaskStopProjection(task.id)
+    expect(settled).toMatchObject({ status: "stopped", reason: provenance.reason })
+    expect(requireTask(task.id).activity_status).toBe("inactive")
   } })
 }, 60_000)
 
@@ -184,8 +196,14 @@ test("Task detached cancellation owns an independent cleanup lease with unavaila
   await unavailableModel(project.path)
   await Instance.disposeAll()
   await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
-    expect(await EngineService.requestTaskCancellation(task.id, { origin: origin(task.id) })).toMatchObject({
-      status: "cancelled", requestID: origin(task.id).requestID, reason: provenance.reason,
+    const receipt = await EngineService.requestTaskCancellation(task.id, { origin: origin(task.id) })
+    expect(receipt).toMatchObject({
+      requestID: origin(task.id).requestID, reason: provenance.reason,
+    })
+    expect(["cancelling", "stopped"]).toContain(receipt.status)
+    await EngineService.cancelTask(task.id, { origin: origin(task.id) })
+    expect(settledTaskStopProjection(task.id)).toMatchObject({
+      status: "stopped", requestID: origin(task.id).requestID, reason: provenance.reason,
     })
   } })
 }, 60_000)
@@ -201,8 +219,9 @@ test("Mission Stop closes its actual child Task through full Server middleware w
   const response = await stop(project.path, `/mission/${fixture.mission.missionID}/abort`, provenance)
   expect({ status: response.status, body: await response.json() }).toEqual({ status: 200, body: true })
   expect(await Instance.provideProjectIdentity({ directory: project.path, fn: () => ({
-    closure: currentMissionExecutionClosure(fixture.mission.id), task: taskLifecycleProjection(fixture.task.id).status,
-  }) })).toMatchObject({ closure: { state: "closed", source: "mission.abort", provenance: { reason: provenance.reason } }, task: "cancelled" })
+    closure: currentMissionExecutionClosure(fixture.mission.id), task: requireTask(fixture.task.id).activity_status,
+    stopSettled: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)?.settledEventID)),
+  }) })).toMatchObject({ closure: { state: "closed", source: "mission.abort", provenance: { reason: provenance.reason } }, task: "inactive", stopSettled: true })
 }, 60_000)
 
 test("cold host recovery settles the original accepted Task cancellation before model initialization", async () => {
@@ -220,19 +239,19 @@ test("cold host recovery settles the original accepted Task cancellation before 
       await SessionPromptState.finish(task.root.id, owner, task.root.directory, owner.reason)
     }
     expect(failure).toMatchObject({ name: "TaskCancellationIncompleteError" })
-    expect(taskLifecycleProjection(task.id).status).toBe("cancelling")
-    return { task, request: ProtocolStore.latestTaskEvent(task.id, "task.cancellation.requested")! }
+    expect(isTaskStopping(task.id)).toBe(true)
+    return { task, request: ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")! }
   } })
   await unavailableModel(project.path)
   await Instance.disposeAll()
   const recovery = await runOutsideInstanceContext(() => recoverStartedTaskExecutions({ scopeProjectWorktree: project.path }))
-  expect(await Instance.provideProjectIdentity({ directory: project.path, fn: () => taskLifecycleProjection(fixture.task.id).status })).toBe("cancelled")
+  expect(await Instance.provideProjectIdentity({ directory: project.path, fn: () => isTaskStopping(fixture.task.id) })).toBe(false)
   const terminal = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => ({
-    lifecycle: taskLifecycleProjection(fixture.task.id).status,
-    receipt: await EngineService.requestTaskCancellation(fixture.task.id, { origin: origin(fixture.task.id) }),
+    activity: requireTask(fixture.task.id).activity_status,
+    stop: Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)),
   }) })
   expect({ recovery, terminal }).toMatchObject({
-    terminal: { lifecycle: "cancelled", receipt: { status: "cancelled", requestEventID: fixture.request.id, requestID: origin(fixture.task.id).requestID } },
+    terminal: { activity: "inactive", stop: { requestEventID: fixture.request.id, settledEventID: expect.any(String) } },
   })
 }, 60_000)
 
@@ -254,8 +273,9 @@ test("cold host recovery settles the original interrupted Mission close before m
   await Instance.disposeAll()
   await runOutsideInstanceContext(() => recoverStartedTaskExecutions({ scopeProjectWorktree: project.path }))
   expect(await Instance.provideProjectIdentity({ directory: project.path, fn: () => ({
-    closure: currentMissionExecutionClosure(fixture.mission.id), task: taskLifecycleProjection(fixture.task.id).status,
-  }) })).toMatchObject({ closure: { state: "closed", requestID: "original-mission-stop" }, task: "cancelled" })
+    closure: currentMissionExecutionClosure(fixture.mission.id), task: requireTask(fixture.task.id).activity_status,
+    stopSettled: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)?.settledEventID)),
+  }) })).toMatchObject({ closure: { state: "closed", requestID: "original-mission-stop" }, task: "inactive", stopSettled: true })
 }, 60_000)
 
 test("accepted Task cancellation retains its cleanup owner after the HTTP request finishes", async () => {
@@ -285,15 +305,15 @@ test("accepted Task cancellation retains its cleanup owner after the HTTP reques
     release.resolve()
     await finished
     const deadline = Date.now() + 5_000
-    let receipt
+    let wave
     while (Date.now() < deadline) {
-      receipt = await runWithIndependentProjectIdentity({ directory: project.path, fn: () =>
-        EngineService.requestTaskCancellation(task.id, { origin: origin(task.id) }),
+      wave = await runWithIndependentProjectIdentity({ directory: project.path, fn: () =>
+        Database.use((db) => latestSettledTaskStopWaveInTransaction(db, task.id)),
       })
-      if (receipt.status === "cancelled") break
+      if (wave?.settledEventID) break
       await new Promise(resolve => setTimeout(resolve, 25))
     }
-    expect(receipt).toMatchObject({ status: "cancelled", requestEventID: accepted.requestEventID, reason: provenance.reason })
+    expect(wave).toMatchObject({ requestEventID: accepted.requestEventID, settledEventID: expect.any(String) })
   } finally {
     release.resolve()
     await finished
@@ -319,10 +339,10 @@ test("parallel Stop requests retain exact Task receipts across two Projects", as
     return response.json()
   }))
   for (const [index, fixture] of fixtures.entries()) {
-    const receipt = await runWithIndependentProjectIdentity({ directory: fixture.directory, fn: () =>
-      EngineService.requestTaskCancellation(fixture.task.id, { origin: origin(fixture.task.id) }),
+    const wave = await runWithIndependentProjectIdentity({ directory: fixture.directory, fn: () =>
+      Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)),
     })
-    expect(receipt).toMatchObject({ status: "cancelled", requestEventID: accepted[index].requestEventID, reason: fixture.task.id })
+    expect(wave).toMatchObject({ requestEventID: accepted[index].requestEventID, settledEventID: expect.any(String) })
   }
 }, 60_000)
 
@@ -355,7 +375,7 @@ test("scoped cold Stop recovery preserves each Project's original cancellation o
       } finally {
         await SessionPromptState.finish(task.root.id, owner, task.root.directory, owner.reason)
       }
-      return { ...task, request: ProtocolStore.latestTaskEvent(task.id, "task.cancellation.requested")! }
+      return { ...task, request: ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")! }
     } })
     await unavailableModel(project.path)
     fixtures.push({ directory: project.path, task, requestEventID: task.request.id })
@@ -366,15 +386,15 @@ test("scoped cold Stop recovery preserves each Project's original cancellation o
   await Instance.disposeAll()
   await runOutsideInstanceContext(() => recoverStartedTaskExecutions({ scopeProjectWorktree: first.path }))
   const states = await Promise.all(fixtures.map(fixture => runWithIndependentProjectIdentity({
-    directory: fixture.directory, fn: () => taskLifecycleProjection(fixture.task.id).status,
+    directory: fixture.directory, fn: () => isTaskStopping(fixture.task.id),
   })))
-  expect(states).toEqual(["cancelled", "cancelling"])
+  expect(states).toEqual([false, true])
   await runOutsideInstanceContext(() => recoverStartedTaskExecutions({ scopeProjectWorktree: second.path }))
   for (const fixture of fixtures) {
-    const receipt = await runWithIndependentProjectIdentity({ directory: fixture.directory, fn: () =>
-      EngineService.requestTaskCancellation(fixture.task.id, { origin: origin(fixture.task.id) }),
+    const wave = await runWithIndependentProjectIdentity({ directory: fixture.directory, fn: () =>
+      Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)),
     })
-    expect(receipt).toMatchObject({ status: "cancelled", requestEventID: fixture.requestEventID })
+    expect(wave).toMatchObject({ requestEventID: fixture.requestEventID, settledEventID: expect.any(String) })
   }
 }, 60_000)
 
@@ -407,23 +427,23 @@ test("a cold Task Stop automatically retries its original failed physical settle
       const result = await EngineService.cancelTask(task.id, { origin: origin(task.id), promptSettleInactivityMs: 25 })
         .then(value => ({ value }), error => ({ error }))
       expect(result).toMatchObject({ error: { name: "TaskCancellationIncompleteError" } })
-      expect(taskLifecycleProjection(task.id).status).toBe("cancelling")
-      return ProtocolStore.latestTaskEvent(task.id, "task.cancellation.requested")!
+      expect(isTaskStopping(task.id)).toBe(true)
+      return ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")!
     } finally {
       await SessionPromptState.finish(task.root.id, owner, task.root.directory, owner.reason)
     }
   } })
-  let status = "cancelling"
+  let stopping = true
   const deadline = Date.now() + 5_000
-  while (Date.now() < deadline && status === "cancelling") {
-    status = await runWithIndependentProjectIdentity({ directory: project.path, fn: () => taskLifecycleProjection(task.id).status })
-    if (status === "cancelling") await new Promise(resolve => setTimeout(resolve, 25))
+  while (Date.now() < deadline && stopping) {
+    stopping = await runWithIndependentProjectIdentity({ directory: project.path, fn: () => isTaskStopping(task.id) })
+    if (stopping) await new Promise(resolve => setTimeout(resolve, 25))
   }
-  expect(status).toBe("cancelled")
-  const receipt = await runWithIndependentProjectIdentity({ directory: project.path, fn: () =>
-    EngineService.requestTaskCancellation(task.id, { origin: origin(task.id) }),
+  expect(stopping).toBe(false)
+  const wave = await runWithIndependentProjectIdentity({ directory: project.path, fn: () =>
+    Database.use((db) => latestSettledTaskStopWaveInTransaction(db, task.id)),
   })
-  expect(receipt).toMatchObject({ status: "cancelled", requestEventID: request.id, requestID: origin(task.id).requestID })
+  expect(wave).toMatchObject({ requestEventID: request.id, settledEventID: expect.any(String) })
 }, 60_000)
 
 test("a cold Mission Stop automatically resumes its original interrupted close occurrence", async () => {
@@ -452,8 +472,9 @@ test("a cold Mission Stop automatically resumes its original interrupted close o
     if (state === "closing") await new Promise(resolve => setTimeout(resolve, 25))
   }
   expect(await runWithIndependentProjectIdentity({ directory: project.path, fn: () => ({
-    closure: currentMissionExecutionClosure(fixture.mission.id), child: taskLifecycleProjection(fixture.task.id).status,
-  }) })).toMatchObject({ closure: { state: "closed", operationID: original.operationID, requestID: original.requestID }, child: "cancelled" })
+    closure: currentMissionExecutionClosure(fixture.mission.id), child: requireTask(fixture.task.id).activity_status,
+    stopSettled: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)?.settledEventID)),
+  }) })).toMatchObject({ closure: { state: "closed", operationID: original.operationID, requestID: original.requestID }, child: "inactive", stopSettled: true })
 }, 60_000)
 
 test("cached cleanup identity retains its Project while executable admission reports the original model error", async () => {

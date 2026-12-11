@@ -5,23 +5,11 @@ import { Identifier } from "@/id/id"
 import { MissionID } from "@/mission/schema"
 
 /**
- * Server-owned identity for the participant that requested task cancellation.
- * User-interface-specific actor names are normalized before they enter this
- * protocol.
+ * Server-owned identity for the participant that requested stopping the
+ * active execution wave of a Task.
  */
-const TaskCancellationActor = z.enum([
-  "user",
-  "control_agent",
-  "mission",
-  "right_sidebar_conversation",
-  "orchestrator",
-])
+const TaskCancellationActor = z.enum(["user", "control_agent", "mission", "right_sidebar_conversation"])
 
-/**
- * Canonical code path that accepted the cancellation request. `surface`
- * remains a separate required field because one source can be invoked from
- * multiple product surfaces.
- */
 const TaskCancellationSource = z.enum([
   "task.cancel",
   "task.delete",
@@ -30,7 +18,6 @@ const TaskCancellationSource = z.enum([
   "mission.archive",
   "mission.delete",
   "panel.cancel_task",
-  "orchestrator.cancel_task",
   "session.delete",
   "project.delete",
 ])
@@ -39,7 +26,6 @@ export const TaskCancellationSurface = z.enum([
   ...TaskCancellationRequestSurface.options,
   ...ChannelSurface.options,
   "right-sidebar",
-  "orchestrator",
   "runtime",
 ])
 
@@ -72,17 +58,15 @@ const CancellationOriginBase = {
 }
 
 const DirectUserCancellationSource = z.enum(["task.cancel", "task.delete", "task.archive", "project.delete"])
-
 const MissionCancellationSource = z.enum(["mission.abort", "mission.archive", "mission.delete"])
-
 const NonMissionPanelAgentCancellationActor = z.enum(["control_agent", "right_sidebar_conversation"])
 
 /**
- * Exact provenance recorded by `task.cancellation.requested`.
+ * Exact provenance recorded by `task.stop.requested`.
  *
  * The protocol-event envelope owns source, request correlation, and session
- * identity. The event payload owns the remaining actor/surface/reason fields;
- * callers must not mirror this structure into task metadata or Decision Log.
+ * identity. The event payload owns the remaining actor/surface/reason and
+ * causal ingress boundary fields.
  */
 export const TaskCancellationOrigin = z.union([
   z
@@ -151,21 +135,8 @@ export const TaskCancellationOrigin = z.union([
       ...CancellationOriginBase,
       actor: z.literal("user"),
       source: z.literal("session.delete"),
-      // Direct Session deletion records the target Session here. A panel
-      // user-interface request has no caller Session and therefore omits it.
       sessionID: CancellationSessionID.optional(),
       ...NoCancellationToolIdentity,
-      missionID: z.never().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      ...CancellationOriginBase,
-      actor: z.literal("orchestrator"),
-      source: z.literal("orchestrator.cancel_task"),
-      surface: z.literal("orchestrator"),
-      sessionID: CancellationSessionID,
-      ...CompleteCancellationToolIdentity,
       missionID: z.never().optional(),
     })
     .strict(),
@@ -173,11 +144,12 @@ export const TaskCancellationOrigin = z.union([
 
 export type TaskCancellationOrigin = z.infer<typeof TaskCancellationOrigin>
 
-export const TASK_CANCELLATION_REQUESTED_EVENT_TYPE = "task.cancellation.requested"
-export const TASK_CANCELLED_EVENT_TYPE = "task.cancelled"
+export const TASK_STOP_REQUESTED_EVENT_TYPE = "task.stop.requested"
+export const TASK_STOP_SETTLED_EVENT_TYPE = "task.stop.settled"
 
-const TaskCancellationRequestedPayloadBase = {
-  execution_epoch: z.number().int().positive(),
+const TaskStopRequestedPayloadBase = {
+  stopped_through_epoch: z.number().int().positive(),
+  stopped_through_sequence: z.number().int().nonnegative(),
   actor: TaskCancellationActor,
   surface: TaskCancellationSurface,
   reason: TaskCancellationReason,
@@ -185,14 +157,9 @@ const TaskCancellationRequestedPayloadBase = {
   missionID: MissionID.optional(),
 }
 
-/**
- * Durable request payload identity is either absent or complete. Session
- * identity remains in the event envelope and is checked together with this
- * payload by `parseTaskCancellationRequestEvent`.
- */
-export const TaskCancellationRequestedPayload = z
+export const TaskStopRequestedPayload = z
   .object({
-    ...TaskCancellationRequestedPayloadBase,
+    ...TaskStopRequestedPayloadBase,
     messageID: CancellationMessageID.optional(),
     toolCallID: NonEmptyCancellationIdentity.optional(),
     toolPartID: CancellationToolPartID.optional(),
@@ -208,25 +175,44 @@ export const TaskCancellationRequestedPayload = z
       context.addIssue({
         code: "custom",
         path: ["messageID"],
-        message: "Cancellation tool identity must provide messageID, toolCallID, and toolPartID together.",
+        message: "Stop tool identity must provide messageID, toolCallID, and toolPartID together.",
       })
     }
   })
 
-export const TaskCancelledPayload = z
+export const TaskStopRequestedBusPayload = z
   .object({
-    execution_epoch: z.number().int().positive(),
+    taskID: Identifier.schema("task"),
+    ...TaskStopRequestedPayloadBase,
+    messageID: CancellationMessageID.optional(),
+    toolCallID: NonEmptyCancellationIdentity.optional(),
+    toolPartID: CancellationToolPartID.optional(),
+  })
+  .strict()
+  .superRefine((payload, context) => {
+    const identity = CancellationToolIdentity.safeParse({
+      ...(payload.messageID ? { messageID: payload.messageID } : {}),
+      ...(payload.toolCallID ? { toolCallID: payload.toolCallID } : {}),
+      ...(payload.toolPartID ? { toolPartID: payload.toolPartID } : {}),
+    })
+    if (!identity.success) {
+      context.addIssue({
+        code: "custom",
+        path: ["messageID"],
+        message: "Stop tool identity must provide messageID, toolCallID, and toolPartID together.",
+      })
+    }
+  })
+
+export const TaskStopSettledPayload = z
+  .object({
+    stopped_through_epoch: z.number().int().positive(),
+    stopped_through_sequence: z.number().int().nonnegative(),
     summary: z.string().trim().min(1),
-    error: z.string().trim().min(1),
+    reason: TaskCancellationReason,
   })
   .strict()
 
-/**
- * Causal pointer passed from the persisted request event into the terminal
- * task writer. The event identifier is constrained to the protocol-event
- * identifier namespace so message/tool identifiers cannot be written as
- * causation identifiers.
- */
 export const TaskCancellationEventLink = z
   .object({
     eventID: Identifier.schema("protocol_event"),
@@ -255,21 +241,15 @@ export const TaskCancellationProjection = z.discriminatedUnion("status", [
   z
     .object({
       ...TaskCancellationProjectionBase,
-      status: z.literal("cancelled"),
-      terminalEventID: Identifier.schema("protocol_event"),
-      terminalAt: z.number().int().positive(),
+      status: z.literal("stopped"),
+      settledEventID: Identifier.schema("protocol_event"),
+      settledAt: z.number().int().positive(),
     })
     .strict(),
 ])
 
 export type TaskCancellationProjection = z.infer<typeof TaskCancellationProjection>
 
-/**
- * Minimal durable protocol-event view consumed by the pure cancellation
- * integrity contract. Both the live ProtocolStore projection and storage
- * initialization normalize their rows to this shape so cancellation meaning
- * is never reimplemented at the database boundary.
- */
 export type TaskCancellationProtocolEvent = {
   id: string
   kind: string
@@ -288,7 +268,7 @@ export type TaskCancellationProtocolEvent = {
   }
 }
 
-export function parseTaskCancellationRequestEvent(
+export function parseTaskStopRequestEvent(
   taskID: string,
   eventID: string,
   requested: TaskCancellationProtocolEvent | undefined,
@@ -298,19 +278,19 @@ export function parseTaskCancellationRequestEvent(
   Identifier.schema("protocol_event").parse(requested.id)
   if (
     requested.kind !== "event" ||
-    requested.type !== TASK_CANCELLATION_REQUESTED_EVENT_TYPE ||
+    requested.type !== TASK_STOP_REQUESTED_EVENT_TYPE ||
     requested.aggregate !== "task" ||
     requested.aggregateID !== taskID ||
     requested.taskID !== taskID
   ) {
     throw new Error(
-      `Cancellation request event ${eventID} does not belong to task ${taskID} as ${TASK_CANCELLATION_REQUESTED_EVENT_TYPE}.`,
+      `Stop request event ${eventID} does not belong to task ${taskID} as ${TASK_STOP_REQUESTED_EVENT_TYPE}.`,
     )
   }
   if (!requested.correlationID) {
-    throw new Error(`Cancellation request event ${eventID} is missing its correlation identifier.`)
+    throw new Error(`Stop request event ${eventID} is missing its correlation identifier.`)
   }
-  const payload = TaskCancellationRequestedPayload.parse(requested.payload)
+  const payload = TaskStopRequestedPayload.parse(requested.payload)
   const parsedOrigin = TaskCancellationOrigin.safeParse({
     actor: payload.actor,
     source: requested.source,
@@ -324,7 +304,7 @@ export function parseTaskCancellationRequestEvent(
     ...(payload.missionID ? { missionID: payload.missionID } : {}),
   })
   if (!parsedOrigin.success) {
-    throw new Error(`Cancellation request event ${eventID} has invalid origin: ${z.prettifyError(parsedOrigin.error)}`)
+    throw new Error(`Stop request event ${eventID} has invalid origin: ${z.prettifyError(parsedOrigin.error)}`)
   }
   return {
     event: requested,
@@ -333,90 +313,43 @@ export function parseTaskCancellationRequestEvent(
   }
 }
 
-/**
- * Validate the terminal side before its causation pointer is dereferenced.
- * This preserves the exact corruption signal when a forged terminal row also
- * points at a missing request event.
- */
-export function taskCancellationRequestEventID(
+export function projectTaskStopSettledChain(
   taskID: string,
-  terminal: TaskCancellationProtocolEvent | undefined,
-): string {
-  if (!terminal) {
-    throw new Error(
-      `Task cancellation data integrity violation: cancelled task ${taskID} has no terminal task.cancelled event.`,
-    )
-  }
-  Identifier.schema("protocol_event").parse(terminal.id)
-  if (
-    terminal.type !== TASK_CANCELLED_EVENT_TYPE ||
-    terminal.kind !== "event" ||
-    terminal.aggregate !== "task" ||
-    terminal.aggregateID !== taskID ||
-    terminal.taskID !== taskID
-  ) {
-    throw new Error(
-      `Task cancellation data integrity violation: terminal event ${terminal.id} does not belong exactly to task ${taskID}.`,
-    )
-  }
-  TaskCancelledPayload.parse(terminal.payload)
-  if (!terminal.causationID) {
-    throw new Error(
-      `Task cancellation data integrity violation: terminal event ${terminal.id} for task ${taskID} has no causation identifier.`,
-    )
-  }
-  return Identifier.schema("protocol_event").parse(terminal.causationID)
-}
-
-/**
- * Project the cancellation request only through the terminal event's explicit
- * causation link. A stray or newer requested event can never become the Task's
- * reported cancellation origin.
- */
-export function projectTaskCancellationEventChain(
-  taskID: string,
-  terminal: TaskCancellationProtocolEvent | undefined,
+  settled: TaskCancellationProtocolEvent | undefined,
   requested: TaskCancellationProtocolEvent | undefined,
-): TaskCancellationProjection {
-  const requestEventID = taskCancellationRequestEventID(taskID, terminal)
-  if (!terminal) throw new Error(`Task cancellation terminal validation did not return an event for ${taskID}.`)
-  const request = parseTaskCancellationRequestEvent(taskID, requestEventID, requested)
-  const requestEvent = request.event
-  const terminalPayload = TaskCancelledPayload.parse(terminal.payload)
-  if (terminalPayload.execution_epoch !== request.payload.execution_epoch) {
-    throw new Error(`Task cancellation event chain ${requestEvent.id} -> ${terminal.id} has execution epoch drift.`)
+): Extract<TaskCancellationProjection, { status: "stopped" }> {
+  if (!settled) {
+    throw new Error(`Task stop data integrity violation: task ${taskID} has no settled ${TASK_STOP_SETTLED_EVENT_TYPE} event.`)
   }
-  if (!requestEvent.correlationID || terminal.correlationID !== requestEvent.correlationID) {
-    throw new Error(`Task cancellation event chain ${requestEvent.id} -> ${terminal.id} has correlation drift.`)
-  }
-  if (terminal.sessionID !== requestEvent.sessionID) {
-    throw new Error(`Task cancellation event chain ${requestEvent.id} -> ${terminal.id} has session drift.`)
-  }
+  Identifier.schema("protocol_event").parse(settled.id)
   if (
-    !Number.isInteger(requestEvent.sequence) ||
-    requestEvent.sequence <= 0 ||
-    !Number.isInteger(terminal.sequence) ||
-    terminal.sequence <= requestEvent.sequence
+    settled.type !== TASK_STOP_SETTLED_EVENT_TYPE ||
+    settled.kind !== "event" ||
+    settled.aggregate !== "task" ||
+    settled.aggregateID !== taskID ||
+    settled.taskID !== taskID
   ) {
-    throw new Error(`Task cancellation event chain ${requestEvent.id} -> ${terminal.id} has sequence drift.`)
+    throw new Error(`Task stop settled event ${settled.id} does not belong exactly to task ${taskID}.`)
   }
-  // Aggregate sequence supplies strict ordering. Millisecond timestamps may
-  // be equal, but the terminal clock must never precede the request clock.
+  if (!settled.causationID) {
+    throw new Error(`Task stop settled event ${settled.id} for task ${taskID} has no causation identifier.`)
+  }
+  const requestEventID = Identifier.schema("protocol_event").parse(settled.causationID)
+  const request = parseTaskStopRequestEvent(taskID, requestEventID, requested)
+  const settledPayload = TaskStopSettledPayload.parse(settled.payload)
   if (
-    !Number.isInteger(requestEvent.time.emitted) ||
-    requestEvent.time.emitted <= 0 ||
-    !Number.isInteger(terminal.time.emitted) ||
-    terminal.time.emitted < requestEvent.time.emitted
+    settledPayload.stopped_through_epoch !== request.payload.stopped_through_epoch ||
+    settledPayload.stopped_through_sequence !== request.payload.stopped_through_sequence
   ) {
-    throw new Error(`Task cancellation event chain ${requestEvent.id} -> ${terminal.id} has chronological drift.`)
+    throw new Error(`Task stop event chain ${request.event.id} -> ${settled.id} has boundary drift.`)
   }
   const origin = request.origin
   return TaskCancellationProjection.parse({
-    status: "cancelled",
-    requestEventID: requestEvent.id,
-    terminalEventID: terminal.id,
-    requestedAt: requestEvent.time.emitted,
-    terminalAt: terminal.time.emitted,
+    status: "stopped",
+    requestEventID: request.event.id,
+    settledEventID: settled.id,
+    requestedAt: request.event.time.emitted,
+    settledAt: settled.time.emitted,
     source: origin.source,
     requestID: origin.requestID,
     actor: origin.actor,
@@ -427,5 +360,5 @@ export function projectTaskCancellationEventChain(
     ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
     ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
     ...(origin.missionID ? { missionID: origin.missionID } : {}),
-  })
+  }) as Extract<TaskCancellationProjection, { status: "stopped" }>
 }

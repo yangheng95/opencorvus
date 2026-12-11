@@ -121,9 +121,9 @@ test("a partial nested-ref failure settles its recovery and the next Task retain
           path.resolve(repository.workTree) === path.resolve(project.path) ? "f".repeat(40) : previous,
           options,
         )
-      let failed: Awaited<ReturnType<typeof EngineGit.complete>>
+      let failed: Awaited<ReturnType<typeof EngineGit.captureCheckpoint>>
       try {
-        failed = await EngineGit.complete(requireTask(taskID))
+        failed = await EngineGit.captureCheckpoint(requireTask(taskID))
       } finally {
         EngineGitProcess.compareAndSwapRef = original
       }
@@ -175,9 +175,9 @@ test("a competing private-ref winner retains its exact commit and external user 
           expected = await state(project.path)
           throw new Error("project Git lease final verification failed after external update")
         })
-      let result: Awaited<ReturnType<typeof EngineGit.complete>>
+      let result: Awaited<ReturnType<typeof EngineGit.captureCheckpoint>>
       try {
-        result = await EngineGit.complete(requireTask(taskID))
+        result = await EngineGit.captureCheckpoint(requireTask(taskID))
       } finally {
         Worktree.withGitLock = original
       }

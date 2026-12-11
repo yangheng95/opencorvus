@@ -4,9 +4,10 @@ import { Config } from "@/config/config"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
-import { terminalTask, writeTaskUpdateInTransaction } from "@/engine/state"
-import { requireTask } from "@/engine/store"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import { EngineService } from "@/task-api"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
@@ -289,17 +290,16 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         outcome: DispatchOutcome.terminal({ sessionID: worker.id, finalMessageID: workerFinal.id }),
         now: now + 6,
       })
-      await terminalTask(
-        requireTask(taskID),
-        {
-          status: "failed",
-          time_started: now,
-          time_completed: now + 7,
-          error: "Source unavailable",
+      await EngineService.cancelTask(taskID, {
+        origin: {
+          actor: "user",
+          source: "task.cancel",
+          requestID: `${taskID}:stop`,
+          surface: "api",
+          reason: "Source unavailable",
         },
-        "Source unavailable",
-      )
-      const terminalReference = requireCurrentTerminalLifecycleReference(taskID)
+      })
+      const observationAnchor = currentTaskObservationAnchor(taskID)
       const missionInput = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: mission.id,
@@ -356,8 +356,8 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       const queried = await query.tool.execute({ taskIDs: [taskID] }, context(query.id, queryCallID))
       expect(JSON.parse(queried.output).tasks[0]).toMatchObject({
         taskID,
-        status: "failed",
-        terminal_lifecycle_reference: terminalReference,
+        status: "inactive",
+        task_observation: observationAnchor,
       })
       await Session.updatePart({
         ...queryPart,
@@ -394,7 +394,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       )
       expect(inventory).toMatchObject({
         taskID,
-        terminal_lifecycle_reference: terminalReference,
+        task_observation: observationAnchor,
         messages: [{ message_id: workerFinal.id, text: [expect.stringContaining("eligible candidate")] }],
         causal_part_message_inventory: [{ message_id: toolMessage.id }, { message_id: workerFinal.id }],
       })
@@ -462,30 +462,33 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         ),
       ).rejects.toThrow(`Cross-Task Artifact source ${taskID} is outside Mission ${otherMission.missionID} lineage`)
 
-      Database.transaction((db) =>
-        writeTaskUpdateInTransaction({
-          db,
+      Database.immediateTransaction((db) => {
+        acceptTaskRootIngressInTransaction(db, {
           taskID,
-          values: { status: "active", error: null },
-          summary: "Resume the child Task for a fresh source read",
+          executionEpoch: 1,
+          source: "inline",
+          sourceID: "fresh-source-read",
+          inlinePayload: { note: "Resume the child Task for a fresh source read" },
+          semanticTurnLimit: 3,
+          activationLimit: 4,
           now: now + 16,
-        }),
-      )
-      Database.transaction((db) =>
-        writeTaskUpdateInTransaction({
-          db,
-          taskID,
-          values: { status: "failed", error: "Fresh occurrence failed" },
-          summary: "Fresh terminal evidence is now current",
-          now: now + 17,
-        }),
-      )
+        })
+      })
+      await EngineService.cancelTask(taskID, {
+        origin: {
+          actor: "user",
+          source: "task.cancel",
+          requestID: `${taskID}:stop-2`,
+          surface: "api",
+          reason: "Fresh occurrence settled",
+        },
+      })
       await expect(
         executeRead(
           { taskID, sources: [{ kind: "dispatch_result" as const, message_id: workerFinal.id }] },
           "read-stale-failed-occurrence",
         ),
-      ).rejects.toThrow(`panel.read_task_dispatch_evidence terminal occurrence changed for Task ${taskID}`)
+      ).rejects.toThrow(`panel.read_task_dispatch_evidence observed state changed for Task ${taskID}`)
     },
   })
 })

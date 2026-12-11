@@ -2,18 +2,16 @@ import { Identifier } from "@/id/id"
 import { ProtocolStore } from "@/protocol/store"
 import { Database } from "@/storage/db"
 import {
-  TASK_CANCELLED_EVENT_TYPE,
+  TASK_STOP_SETTLED_EVENT_TYPE,
   TaskCancellationProjection,
-  type TaskCancellationProjection as TaskCancellationProjectionValue,
-  parseTaskCancellationRequestEvent,
-  projectTaskCancellationEventChain,
-  taskCancellationRequestEventID,
+  parseTaskStopRequestEvent,
+  projectTaskStopSettledChain,
 } from "./cancellation-origin"
 import {
   ExecutionCancellationError,
   createExecutionCancellationOrigin,
 } from "@/session/prompt/cancellation"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import { findPendingTaskStopWaveInTransaction } from "./task-stop-fence"
 
 export function taskCancellationAuthorityExecutionError(
   taskID: string,
@@ -27,13 +25,13 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
   taskID: string,
   operation: string,
 ): ExecutionCancellationError | undefined {
-  const projection = taskLifecycleProjectionInTransaction(db, taskID)
-  if (projection.status !== "cancelling" || !projection.requestEventID) return undefined
-  const request = requireTaskCancellationRequestEvent(taskID, projection.requestEventID)
+  const pending = findPendingTaskStopWaveInTransaction(db, taskID)
+  if (!pending) return undefined
+  const request = requireTaskCancellationRequestEvent(taskID, pending.requestEventID)
   const origin = request.origin
   return new ExecutionCancellationError({
     source: "dispatch_preparation",
-    message: `${operation} is inapplicable under Task ${taskID} cancellation ${projection.requestEventID}`,
+    message: `${operation} is inapplicable under Task ${taskID} stop ${pending.requestEventID}`,
     origin: createExecutionCancellationOrigin({
       actor: origin.actor,
       source: origin.source,
@@ -45,7 +43,7 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
       ...(origin.messageID ? { messageID: origin.messageID } : {}),
       ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
       ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
-      causationEventID: projection.requestEventID,
+      causationEventID: pending.requestEventID,
     }),
   })
 }
@@ -53,23 +51,23 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
 export function requireTaskCancellationRequestEvent(taskID: string, eventID: string) {
   const parsedEventID = Identifier.schema("protocol_event").parse(eventID)
   const event = ProtocolStore.requireEvent(parsedEventID)
-  const parsed = parseTaskCancellationRequestEvent(taskID, parsedEventID, event)
+  const parsed = parseTaskStopRequestEvent(taskID, parsedEventID, event)
   return {
     ...parsed,
     event,
   }
 }
 
-export function taskCancellationProjection(
+export function settledTaskStopProjection(
   taskID: string,
-): Extract<TaskCancellationProjectionValue, { status: "cancelled" }> {
-  const terminal = ProtocolStore.latestTaskEvent(taskID, TASK_CANCELLED_EVENT_TYPE)
-  const requestEventID = taskCancellationRequestEventID(taskID, terminal)
-  const requested = ProtocolStore.requireEvent(requestEventID)
-  return projectTaskCancellationEventChain(taskID, terminal, requested) as Extract<
-    TaskCancellationProjectionValue,
-    { status: "cancelled" }
-  >
+  settledEventID?: string,
+): Extract<TaskCancellationProjection, { status: "stopped" }> | undefined {
+  const settled = settledEventID
+    ? ProtocolStore.requireEvent(Identifier.schema("protocol_event").parse(settledEventID))
+    : ProtocolStore.latestTaskEvent(taskID, TASK_STOP_SETTLED_EVENT_TYPE)
+  if (!settled || !settled.causationID) return undefined
+  const requested = ProtocolStore.requireEvent(settled.causationID)
+  return projectTaskStopSettledChain(taskID, settled, requested)
 }
 
 export function pendingTaskCancellationProjection(taskID: string) {
@@ -95,13 +93,9 @@ export function pendingTaskCancellationProjection(taskID: string) {
 }
 
 export function findPendingTaskCancellationRequestEvent(taskID: string) {
-  const requestEventID = Database.use((db) => {
-    const projection = taskLifecycleProjectionInTransaction(db, taskID)
-    if (projection.status !== "cancelling") return undefined
-    return projection.requestEventID
-  })
-  if (!requestEventID) return undefined
-  const requested = ProtocolStore.requireEvent(requestEventID)
-  const request = parseTaskCancellationRequestEvent(taskID, requested.id, requested)
-  return { requested, request }
+  const pending = Database.use((db) => findPendingTaskStopWaveInTransaction(db, taskID))
+  if (!pending) return undefined
+  const requested = ProtocolStore.requireEvent(pending.requestEventID)
+  const request = parseTaskStopRequestEvent(taskID, requested.id, requested)
+  return { requested, request, wave: pending }
 }

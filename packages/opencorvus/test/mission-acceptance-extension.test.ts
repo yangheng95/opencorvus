@@ -7,10 +7,7 @@ import { ArtifactReadInputSchema, type ArtifactReadLocator } from "@opencorvus-a
 import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { EngineArtifactTable, EngineControlActivationLeaseTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { requireTask } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
-import { currentTaskArtifactObservation } from "@/engine/task-artifact-observation"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import {
   TestHooks,
   readTaskRootIngressEvidence,
@@ -28,10 +25,78 @@ import { InstanceBootstrap } from "@/project/bootstrap"
 import { SessionWake } from "@/session/wake"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
-import { renderWakeProvenanceNotice } from "@/orchestrator/agent"
-import { settleScriptedStatusInput } from "./fixture/task-root-status-input"
+import { currentOrchestratorControlMessage, renderWakeProvenanceNotice } from "@/orchestrator/agent"
+import type { OrchestratorEvent } from "@/orchestrator/event"
+import { taskOrchestratorSession } from "@/orchestrator/task-session"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { openMissionThroughRealWake } from "./fixture/mission-opened"
+
+async function settleScriptedStatusInput(input: {
+  taskID: string
+  event: OrchestratorEvent
+  wakeID: string
+  activationID: string
+  predecessorID: string
+  directory: string
+}) {
+  const { taskID, event, wakeID, activationID, predecessorID } = input
+  const scheduler = await taskOrchestratorSession(requireTask(taskID))
+  const control = currentOrchestratorControlMessage(event, taskID, wakeID, predecessorID)
+  if (!control) throw new Error("Expected the current source-backed control occurrence")
+  await Session.persistMessage({
+    info: {
+      id: control.messageID,
+      sessionID: scheduler.id,
+      role: "user",
+      author: "orchestrator",
+      time: { created: Date.now() },
+      agent: "orchestrator",
+      model: { providerID: "firmware", modelID: "gpt-5" },
+      extra: control.extra,
+    },
+    parts: [
+      {
+        id: control.partID,
+        sessionID: scheduler.id,
+        messageID: control.messageID,
+        type: "text",
+        text: control.text,
+        kind: "control",
+        source: "system",
+      },
+    ],
+  })
+  const now = Date.now()
+  const assistant = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID: scheduler.id,
+    parentID: control.messageID,
+    role: "assistant",
+    author: "orchestrator",
+    time: { created: now },
+    agent: "orchestrator",
+    providerID: "firmware",
+    modelID: "gpt-5",
+    path: { cwd: input.directory, root: input.directory },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    activationID,
+  })
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID: scheduler.id,
+    messageID: assistant.id,
+    type: "text",
+    text: "LOCAL PROTOCOL TEST: status observation returned.",
+    time: { start: now, end: Date.now() },
+  })
+  await Session.updateMessage({
+    ...assistant,
+    finish: "stop",
+    time: { ...assistant.time, completed: Date.now() },
+  })
+  return { finalMessageID: assistant.id }
+}
 
 type MissionAcceptanceCriterionInput = MissionAcceptanceGapInput["criteria"][number]
 
@@ -42,9 +107,8 @@ afterEach(async () => {
 
 // Public service and real Tool/reconciler contract. The scripted participant is
 // explicit test input, not an LLM. No direct Task/Protocol/ledger table writes.
-for (const responsibilityKind of ["task_initialization", "task_owner"] as const)
-for (const boundary of ["cancelled", "completed"] as const)
-  test(`Mission ${responsibilityKind} extension applies in order, rejects stale CAS, and respects ${boundary}`, async () => {
+for (const recoverLostActivation of [false, true] as const)
+  test(`Mission task_owner extension applies in order, rejects stale CAS, and respects stop fence (lostActivation=${recoverLostActivation})`, async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -53,7 +117,7 @@ for (const boundary of ["cancelled", "completed"] as const)
         let phase = "setup"
         const trace = (next: string, details: Record<string, unknown> = {}) => {
           phase = next
-          console.log("acceptance-extension", JSON.stringify({ responsibilityKind, boundary, phase, ...details }))
+          console.log("acceptance-extension", JSON.stringify({ recoverLostActivation, phase, ...details }))
         }
         const initialFinished = Promise.withResolvers<void>()
         const repairStarted = Promise.withResolvers<void>()
@@ -85,22 +149,22 @@ for (const boundary of ["cancelled", "completed"] as const)
               const leaseDuration = lease.expires_at - lease.time_activated
               normalLeaseMilliseconds ??= leaseDuration
               if (event.missionAcceptanceResume) {
+                if (holdCancellation) {
+                  cancellationStarted.resolve()
+                  await Promise.race([
+                    releaseCancellation.promise,
+                    new Promise<void>((resolve) =>
+                      input.signal?.addEventListener("abort", () => resolve(), { once: true }),
+                    ),
+                  ])
+                  return {}
+                }
                 repairStarted.resolve()
                 await releaseRepair.promise
               }
-              if (holdCancellation && event.rootMessage?.kind === "operator") {
-                cancellationStarted.resolve()
-                await Promise.race([
-                  releaseCancellation.promise,
-                  new Promise<void>((resolve) =>
-                    input.signal?.addEventListener("abort", () => resolve(), { once: true }),
-                  ),
-                ])
-                return {}
-              }
               if (event.missionAcceptanceExtension) {
                 extensionActivations += 1
-                const lostActivation = boundary === "completed" && extensionActivations === 1
+                const lostActivation = recoverLostActivation && extensionActivations === 1
                 expect(leaseDuration).toBe(lostActivation ? 1500 : normalLeaseMilliseconds)
                 // The first applied input deliberately loses its runner before a decision.
                 // Recovery reloads the same immutable application with normal lease timing.
@@ -114,7 +178,7 @@ for (const boundary of ["cancelled", "completed"] as const)
                   current: current.artifactID,
                 }).toEqual({ actual: current.artifactID, current: current.artifactID })
                 expect(renderWakeProvenanceNotice(event, taskID, wakeID)).toContain(
-                  "extension added obligations in the current Task execution",
+                  "Current Mission acceptance extension:",
                 )
               }
               trace("runner:settle", { taskID, wakeID, activationID })
@@ -170,8 +234,8 @@ for (const boundary of ["cancelled", "completed"] as const)
             const ingresses = Database.use((db) => db.select({ id: EngineTaskRootIngressTable.id })
               .from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.task_id, taskID)).all())
             console.log("acceptance-extension-state", JSON.stringify({
-              responsibilityKind, boundary, phase, taskID,
-              lifecycle: taskLifecycleProjection(taskID), driver: taskControlDriverSnapshot(),
+              recoverLostActivation, phase, taskID,
+              activity: requireTask(taskID).activity_status, driver: taskControlDriverSnapshot(),
               ingresses: ingresses.map(({ id }) => ({
                 id, projection: projectTaskRootIngress(id, Date.now(), readTaskRootIngressEvidence),
               })),
@@ -186,7 +250,7 @@ for (const boundary of ["cancelled", "completed"] as const)
           await awaitParticipant(initialFinished.promise)
           await reconcileTaskControlPlane(taskID)
           const locators = new Map<string, ArtifactReadLocator>()
-          for (const name of ["A", "A-review", "B", "A-counter", "C"]) {
+          for (const name of ["A", "A-review", "B", "A-counter", "B2", "C"]) {
             const id = recordEngineArtifact({
               taskID,
               kind: "expert_output",
@@ -204,21 +268,8 @@ for (const boundary of ["cancelled", "completed"] as const)
               expected_sha256: row.payload_sha256,
             })
           }
-          const task = requireTask(taskID)
-          await terminalTask(
-            task,
-            {
-              status: "failed",
-              error: "LOCAL TEST initialization precondition",
-              time_started: task.time_started ?? Date.now(),
-              time_completed: Date.now(),
-            },
-            "Local initialization precondition",
-          )
-          const terminal = requireCurrentTerminalLifecycleReference(taskID)
-          const responsibility = responsibilityKind === "task_owner"
-            ? { kind: "task_owner" as const }
-            : { kind: "task_initialization" as const, failure_reference: terminal }
+          const settledAnchor = currentTaskObservationAnchor(taskID)
+          const responsibility = { kind: "task_owner" as const }
           const common = {
             responsibility,
             repair_evidence_read_refs: [],
@@ -243,9 +294,13 @@ for (const boundary of ["cancelled", "completed"] as const)
             resolution_evidence_read_refs: [],
             repair_action: { operation: "initialize", target: "B", expected_evidence_kind: "B-result", parameters: {} },
           }
-          const materialize = (criteria: MissionAcceptanceCriterionInput[], gapID: string) =>
+          const materialize = (
+            criteria: MissionAcceptanceCriterionInput[],
+            gapID: string,
+            reviewedTaskObservation = settledAnchor,
+          ) =>
             materializeMissionAcceptanceGap({
-              reviewedTerminalLifecycleReference: terminal,
+              reviewedTaskObservation,
               evidenceByReadReference: locators,
               gap: { gap_id: gapID, current_ledger_revision_artifact_id: null, criteria },
             })
@@ -266,7 +321,7 @@ for (const boundary of ["cancelled", "completed"] as const)
             taskID,
             importer,
             toolPartID: "prt_local_extension_resume",
-            reviewedTerminalLifecycleReference: terminal,
+            reviewedTaskObservation: settledAnchor,
             expectedAcceptanceLedgerArtifactID: null,
             acceptanceGap: materialize([a, b], "local-initial"),
             completeEvidenceLocators: [...locators.values()],
@@ -288,7 +343,7 @@ for (const boundary of ["cancelled", "completed"] as const)
             },
           }
           const gap = materialize([reopened, b], "local-extension")
-          const active = currentTaskArtifactObservation(taskID).active_execution_reference!
+          const activeAnchor = currentTaskObservationAnchor(taskID)
           for (const locator of locators.values())
             await EngineService.readMissionTaskArtifact({
               taskID,
@@ -400,7 +455,7 @@ for (const boundary of ["cancelled", "completed"] as const)
             taskID,
             importer: { ...importer, messageID: accepted.panel_message_id, toolCallID: accepted.tool_call_id },
             toolPartID: accepted.tool_part_id,
-            activeExecutionReference: active,
+            observedTaskAnchor: activeAnchor,
             expectedAcceptanceLedgerArtifactID: original.artifactID,
             acceptanceGap: gap,
             completeEvidenceLocators: [...locators.values()],
@@ -427,10 +482,10 @@ for (const boundary of ["cancelled", "completed"] as const)
           await expect(
             EngineService.extendMissionTaskAcceptance({
               ...request,
-              importer: { ...importer, toolCallID: "local-stale-epoch" },
-              activeExecutionReference: { ...active, executionEpoch: 1 },
+              importer: { ...importer, toolCallID: "local-stale-anchor" },
+              observedTaskAnchor: settledAnchor,
             }),
-          ).rejects.toThrow("active execution changed")
+          ).rejects.toThrow("observed state changed")
           const changedB = { ...b, finding: "Changed in-flight B grant" }
           await expect(
             EngineService.extendMissionTaskAcceptance({
@@ -447,17 +502,14 @@ for (const boundary of ["cancelled", "completed"] as const)
             projectTaskRootIngress(first.ingress_artifact_id, Date.now(), readTaskRootIngressEvidence),
           ).toMatchObject({ state: "leased" })
           {
-            // Only the deliberately lost activation gets the short recovery
-            // lease. Normal participant execution uses production timing.
-            using _lostActivationLease = boundary === "completed"
+            using _lostActivationLease = recoverLostActivation
               ? TestHooks.replaceLeaseTiming({ leaseMilliseconds: 1500, renewalMilliseconds: 250 })
               : undefined
             trace("release:repair")
             releaseRepair.resolve()
-            if (boundary === "completed") await awaitParticipant(applicationObserved.promise)
+            if (recoverLostActivation) await awaitParticipant(applicationObserved.promise)
           }
-          if (boundary === "completed") {
-            // A fresh recovery sweep after the lost activation's lease expires.
+          if (recoverLostActivation) {
             await new Promise((resolve) => setTimeout(resolve, 1700))
             await reconcileTaskControlPlane(taskID)
           }
@@ -465,11 +517,11 @@ for (const boundary of ["cancelled", "completed"] as const)
           await awaitParticipant(extensionFinished.promise)
           trace("reconcile:extension")
           await reconcileTaskControlPlane(taskID)
-          expect(extensionActivations).toBe(boundary === "completed" ? 2 : 1)
+          expect(extensionActivations).toBe(recoverLostActivation ? 2 : 1)
           const revised = readLatestTaskAcceptanceLedger(taskID)!
           expect(revised.revision).toMatchObject({
+            protocol: "task-acceptance-ledger-v3",
             revision: 2,
-            execution_epoch: 2,
             previous_revision_artifact_id: original.artifactID,
             gap: {
               criteria: [
@@ -495,15 +547,28 @@ for (const boundary of ["cancelled", "completed"] as const)
           expect(
             projectTaskRootIngress(competing.ingress_artifact_id, Date.now(), readTaskRootIngressEvidence),
           ).toEqual({ state: "input_rejected", evidenceIDs: [rejected.artifactID] })
-          expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "active", epoch: 2 })
+          expect(requireTask(taskID).activity_status).toBe("inactive")
 
           holdCancellation = true
-          await EngineService.handleTaskMessage(taskID, {
-            source: "api",
-            text: "LOCAL TEST: hold this input until cancellation",
+          const postExtensionAnchor = currentTaskObservationAnchor(taskID)
+          const b2: MissionAcceptanceCriterionInput = {
+            ...b,
+            criterion_id: "B2",
+            observation_evidence_read_refs: ["ar_local_B2"],
+            repair_action: { ...b.repair_action, target: "B2" },
+          }
+          await EngineService.resumeMissionTask({
+            taskID,
+            importer: { ...importer, toolCallID: "local-extension-resume-cancel" },
+            toolPartID: "prt_local_extension_resume_cancel",
+            reviewedTaskObservation: postExtensionAnchor,
+            expectedAcceptanceLedgerArtifactID: revised.artifactID,
+            acceptanceGap: materialize([reopened, b, b2], "local-resume-before-cancel", postExtensionAnchor),
+            completeEvidenceLocators: [...locators.values()],
           })
           trace("await:cancellation")
           await awaitParticipant(cancellationStarted.promise)
+          const preCancelLedger = readLatestTaskAcceptanceLedger(taskID)!
           const c: MissionAcceptanceCriterionInput = {
             ...b,
             criterion_id: "C",
@@ -514,50 +579,41 @@ for (const boundary of ["cancelled", "completed"] as const)
             ...request,
             importer: { ...importer, toolCallID: "local-extension-driver-cancel" },
             toolPartID: "prt_local_extension_cancel",
-            expectedAcceptanceLedgerArtifactID: revised.artifactID,
-            acceptanceGap: materialize([reopened, b, c], "local-extension-C"),
+            observedTaskAnchor: currentTaskObservationAnchor(taskID),
+            expectedAcceptanceLedgerArtifactID: preCancelLedger.artifactID,
+            acceptanceGap: materialize([reopened, b, b2, c], "local-extension-C", postExtensionAnchor),
           }
           const queued = await EngineService.extendMissionTaskAcceptance(cancelledRequest)
           expect(queued.application).toEqual({ kind: "pending" })
-          const priorBoundary =
-            boundary === "cancelled"
-              ? EngineService.cancelTask(taskID, {
-                  origin: {
-                    actor: "user",
-                    source: "task.cancel",
-                    surface: "api",
-                    requestID: "local-extension-cleanup",
-                    reason: "Finish local protocol checker",
-                  },
-                })
-              : terminalTask(
-                  requireTask(taskID),
-                  { status: "completed", time_started: Date.now(), time_completed: Date.now() },
-                  "LOCAL PROTOCOL TEST: prior input completed before extension",
-                )
+          const priorBoundary = EngineService.cancelTask(taskID, {
+            origin: {
+              actor: "user",
+              source: "task.cancel",
+              surface: "api",
+              requestID: "local-extension-cleanup",
+              reason: "Finish local protocol checker",
+            },
+          })
           trace("await:boundary")
           await priorBoundary
           trace("boundary:committed")
-          expect(taskLifecycleProjection(taskID)).toMatchObject({ status: boundary, epoch: 2 })
+          expect(requireTask(taskID).activity_status).toBe("inactive")
           releaseCancellation.resolve()
-          expect((await EngineService.extendMissionTaskAcceptance(cancelledRequest)).application).toEqual({
+          expect((await EngineService.extendMissionTaskAcceptance(cancelledRequest)).application).toMatchObject({
             kind: "inapplicable",
-            lifecycle: boundary,
-            execution_epoch: 2,
           })
-          expect(readLatestTaskAcceptanceLedger(taskID)).toEqual(revised)
+          expect(readLatestTaskAcceptanceLedger(taskID)).toEqual(preCancelLedger)
           expect(
             projectTaskRootIngress(queued.ingress_artifact_id, Date.now(), readTaskRootIngressEvidence),
           ).toMatchObject({
             state: "terminal_inapplicable",
-            boundary: boundary === "cancelled" ? "cancelled" : "closed",
           })
         } finally {
           trace("cleanup")
           clearInterval(diagnostic)
           releaseRepair.resolve()
           releaseCancellation.resolve()
-          if (taskLifecycleProjection(taskID).status === "active")
+          if (requireTask(taskID).activity_status === "running")
             await EngineService.cancelTask(taskID, {
               origin: {
                 actor: "user",

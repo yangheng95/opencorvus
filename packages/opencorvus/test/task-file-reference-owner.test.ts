@@ -6,7 +6,6 @@ import {
   prepareTaskAttachmentAppends,
   replaceTaskSystemArtifactByIntent,
 } from "@/engine/task-file-reference"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { requireTask } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -113,7 +112,6 @@ test("persists canonical Task file references through their Engine owner", async
             time_updated: now,
           })
           .run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.task-file-reference" })
       })
 
       const firstSystem = await AttachmentStore.write(

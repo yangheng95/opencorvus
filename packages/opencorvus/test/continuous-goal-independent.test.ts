@@ -5,7 +5,6 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { ensureMissionSession } from "@/mission/session"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
@@ -51,7 +50,6 @@ async function ownerFixture(kind: ContinuousGoalOwner["kind"], mission?: GoalOwn
             : {}),
         })
         .run()
-      appendTaskOpenedInTransaction({ db, taskID: id, sessionID: session.id, now: Date.now(), source: "test" })
     })
     const agent = await Session.create({ kind: "orchestrator", parentID: session.id })
     return { owner: resolveGoalOwner({ kind, id }), session, agent }

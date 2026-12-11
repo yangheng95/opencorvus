@@ -13,7 +13,7 @@ import {
   runWithIndependentProjectIdentity,
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-owner"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { isTaskStopping } from "@/engine/task-stop-fence"
 import { pendingInteractionCounts, listAllMissionTasks } from "@/engine/store"
 import { taskRootIngressDebugProjection } from "@/engine/task-root-ingress-delivery"
 import { taskRootIngressReleasesHeadOfLine } from "@/engine/task-root-ingress-reducer"
@@ -72,9 +72,8 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
       if (error instanceof TaskDispatchSettlementPendingError) return undefined
       throw error
     }
-    const lifecycle = taskLifecycleProjection(owner.id)
-    if (lifecycle.status === "cancelled" || lifecycle.status === "cancelling") return undefined
-    const inputs = taskRootIngressDebugProjection(owner.id).filter((entry) => entry.executionEpoch === lifecycle.epoch)
+    if (isTaskStopping(owner.id)) return undefined
+    const inputs = taskRootIngressDebugProjection(owner.id)
     if (inputs.some((entry) => !taskRootIngressReleasesHeadOfLine(entry.projection))) return undefined
     // Infrastructure failures need their existing recovery or an operator; a goal is not a retry bypass.
     if (
@@ -83,9 +82,7 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
       )
     )
       return undefined
-    return [lifecycle.openedEventID, lifecycle.terminalEventID ?? "active", inputs.at(-1)?.ingressID ?? "start"].join(
-      ":",
-    )
+    return inputs.at(-1)?.ingressID ?? "start"
   }
   if (owner.kind === "mission") {
     const tasks = listAllMissionTasks({
@@ -93,7 +90,7 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
       missionID: owner.missionID!,
       sessionID: owner.sessionID,
     })
-    if (tasks.some((task) => taskLifecycleProjection(task.id).status === "active")) return undefined
+    if (tasks.some((task) => task.activity_status === "running")) return undefined
     if ([...pendingInteractionCounts(tasks.map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }

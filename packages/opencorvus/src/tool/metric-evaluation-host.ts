@@ -117,7 +117,7 @@ async function readMetricSubject(taskArtifacts: MetricTaskArtifacts, resource: T
     if (checkpoint.kind === "live_observation") {
       return {
         status: "unavailable",
-        message: `Subject Trial ${bundle.task.id} has no terminal Git result; its live observation at ${checkpoint.time_observed} is not an immutable workspace`,
+        message: `Subject Trial ${bundle.task.id} has no committed Git checkpoint; its live observation at ${checkpoint.time_observed} is not an immutable workspace`,
       }
     }
     const nested = checkpoint.repositories.filter((repository) => repository.path !== ".")

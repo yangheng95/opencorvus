@@ -49,8 +49,9 @@ import { ProjectTable } from "../src/project/project.sql"
 import { Database, and, desc, eq, inArray, sql } from "../src/storage/db"
 import { ProtocolStore } from "../src/protocol/store"
 import { executionLifecycleOrderKey } from "../src/session/status"
+import { Event } from "../src/engine/model"
+import { EngineProtocol } from "../src/engine/protocol"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../src/engine/task-root-fact-store"
-import { appendTaskReopenedInTransaction } from "../src/engine/task-lifecycle"
 import { restartTaskControlProjectFrontier } from "../src/engine/task-root-ingress-disposition"
 import { TaskControlDriver } from "../src/engine/task-control-driver"
 import { joinProcessLiveness } from "../src/engine/process-liveness"
@@ -540,24 +541,27 @@ describe("abandoned dispatch recovery", () => {
         const probe = lifecycleProbe!
         const lifecycleEvidence = (id: string, sequence: number, time = 10) => ({
           id,
-          kind: "closed" as const,
-          epoch: 1,
+          kind: "stop_settled" as const,
+          stoppedThroughEpoch: 1,
+          stoppedThroughSequence: 1,
           sequence,
           time,
         })
         expect(
           TaskControlTestHooks.taskRootLifecycleDispositionEvidence({
             lifecycle: [lifecycleEvidence("pev_a", 1), lifecycleEvidence("pev_B", 1)],
-            boundary: "closed",
+            boundary: "stopped",
             executionEpoch: 1,
+            sequence: 1,
             timeAccepted: 1,
           })?.id,
         ).toBe("pev_B")
         expect(
           TaskControlTestHooks.taskRootLifecycleDispositionEvidence({
             lifecycle: [lifecycleEvidence("pev_A", 2, 1), lifecycleEvidence("pev_z", 1, 100)],
-            boundary: "closed",
+            boundary: "stopped",
             executionEpoch: 1,
+            sequence: 1,
             timeAccepted: 1,
           })?.id,
         ).toBe("pev_z")
@@ -1438,16 +1442,38 @@ describe("abandoned dispatch recovery", () => {
         ])
         const settlement = findDispatchSettlementByDispatchID({ taskID, dispatchID })
         if (!settlement) throw new Error("Expected settlement before the delivery barrier")
-        await ProtocolStore.appendEvent({
-          kind: "event",
-          type: "task.completed",
-          aggregate: "task",
-          aggregate_id: taskID,
-          task_id: null,
-          session_id: root.id,
-          source: "test.dispatch-epoch-boundary",
-          emitted_at: Date.now(),
-          payload: { execution_epoch: 1 },
+        Database.immediateTransaction(() => {
+          const stopNow = Date.now()
+          const stopReq = EngineProtocol.emitInTransaction(
+            Event.TaskStopRequested,
+            {
+              taskID,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 1_000,
+              actor: "user",
+              surface: "api",
+              reason: "dispatch stop wave boundary",
+              summary: "Stop requested: dispatch stop wave boundary",
+            },
+            { source: "task.cancel", taskID, correlationID: `stop-wave-1:${taskID}`, emittedAt: stopNow },
+          )
+          EngineProtocol.emitInTransaction(
+            Event.TaskStopSettled,
+            {
+              taskID,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 1_000,
+              reason: "dispatch stop wave boundary",
+              summary: "Stop settled: dispatch stop wave boundary",
+            },
+            {
+              source: "task.cancel",
+              taskID,
+              causationID: stopReq.id,
+              correlationID: `stop-wave-1:${taskID}`,
+              emittedAt: stopNow + 1,
+            },
+          )
         })
         releaseDelivery()
         await recovery
@@ -1482,16 +1508,6 @@ describe("abandoned dispatch recovery", () => {
           hasCursor: false,
         })
 
-        const reopened = Database.immediateTransaction((db) =>
-          appendTaskReopenedInTransaction({
-            db,
-            taskID,
-            sessionID: root.id,
-            now: Date.now(),
-            source: "test.dispatch-epoch-boundary",
-          }),
-        )
-        expect(reopened).toMatchObject({ epoch: 2, status: "active" })
         await reconcileTaskControlPlane(taskID)
         expect({
           deliveryAttempts,
@@ -1507,26 +1523,39 @@ describe("abandoned dispatch recovery", () => {
           hasCursor: false,
         })
 
-        Database.immediateTransaction((db) => {
-          for (let epoch = 2; epoch <= 257; epoch += 1) {
-            ProtocolStore.appendEventInTransaction({
-              kind: "event",
-              type: "task.completed",
-              aggregate: "task",
-              aggregate_id: taskID,
-              task_id: null,
-              session_id: root.id,
-              source: "test.dispatch-epoch-history",
-              emitted_at: Date.now() + epoch * 2,
-              payload: { execution_epoch: epoch },
-            })
-            appendTaskReopenedInTransaction({
-              db,
-              taskID,
-              sessionID: root.id,
-              now: Date.now() + epoch * 2 + 1,
-              source: "test.dispatch-epoch-history",
-            })
+        Database.immediateTransaction(() => {
+          const base = Date.now()
+          for (let wave = 2; wave <= 257; wave += 1) {
+            const req = EngineProtocol.emitInTransaction(
+              Event.TaskStopRequested,
+              {
+                taskID,
+                stopped_through_epoch: 1,
+                stopped_through_sequence: 1_000 + wave,
+                actor: "user",
+                surface: "api",
+                reason: `dispatch stop wave ${wave}`,
+                summary: `Stop requested: dispatch stop wave ${wave}`,
+              },
+              { source: "task.cancel", taskID, correlationID: `stop-wave-${wave}:${taskID}`, emittedAt: base + wave * 2 },
+            )
+            EngineProtocol.emitInTransaction(
+              Event.TaskStopSettled,
+              {
+                taskID,
+                stopped_through_epoch: 1,
+                stopped_through_sequence: 1_000 + wave,
+                reason: `dispatch stop wave ${wave}`,
+                summary: `Stop settled: dispatch stop wave ${wave}`,
+              },
+              {
+                source: "task.cancel",
+                taskID,
+                causationID: req.id,
+                correlationID: `stop-wave-${wave}:${taskID}`,
+                emittedAt: base + wave * 2 + 1,
+              },
+            )
           }
         })
         const queryStages: Array<{ stage: string; rowCount: number }> = []
@@ -1581,8 +1610,8 @@ describe("abandoned dispatch recovery", () => {
           ),
           dispatchFrontier: { scanned: projectDispatchFrontier.scannedCount, position: projectDispatchFrontier.checkpoint.dispatch?.state },
           indexed: [
-            occurrencePlan.includes("protocol_event_task_epoch_open_idx"),
-            occurrencePlan.includes("protocol_event_task_epoch_terminal_idx"),
+            occurrencePlan.includes("protocol_event_task_stop_requested_idx"),
+            occurrencePlan.includes("protocol_event_task_stop_settled_idx"),
             occurrencePlan.includes("protocol_event_task_deleted_idx"),
             deliveryPlanText.dispositions.includes("engine_dispatch_delivery_disposition_dispatch_id_idx"),
             deliveryPlanText.settlementDeliveries.includes("engine_dispatch_settlement_dispatch_id_idx"),
@@ -1602,7 +1631,7 @@ describe("abandoned dispatch recovery", () => {
             { stage: "execution-occurrences", rowCount: 1 },
           ],
           occurrenceFacts: [
-            { taskID, executionEpoch: 1, currentEpoch: 258, terminal: 1, boundaryRequested: 0, deleted: 0 },
+            { taskID, executionEpoch: 1, currentEpoch: 1, terminal: 0, boundaryRequested: 0, deleted: 0 },
           ],
           taskLocalDue: 0,
           dispatchFrontier: { scanned: 1, position: "exhausted" },

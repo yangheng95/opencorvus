@@ -29,7 +29,6 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { ArtifactSnapshotTool } from "../src/tool/artifact-catalog"
 import { ProtocolStore } from "../src/protocol/store"
 import { requireTask } from "../src/engine/store"
-import { isTaskTerminal } from "../src/engine/task-status"
 import { Database } from "../src/storage/db"
 import { asSchema } from "ai"
 import { bindRuntimeToolFactory, createRuntimeToolOwner } from "../src/session/runtime-tool-owner"
@@ -442,12 +441,12 @@ describe("Task Artifact immutable Git commit publication", () => {
         })()
 
         expect({
-          terminal: isTaskTerminal(requireTask(taskID)),
+          activityStatus: requireTask(taskID).activity_status,
           published,
           path: publication.artifacts[0]!.path,
           movedRoot,
         }).toEqual({
-          terminal: true,
+          activityStatus: "inactive",
           published: expected,
           path: file,
           movedRoot: "TaskArtifactStore: Task project root changed",

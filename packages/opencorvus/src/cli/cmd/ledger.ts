@@ -125,7 +125,7 @@ export function renderLedgerRow(row: WorkLedgerRow, indent = ""): string[] {
     case "task": {
       const cancelling = row.cancellationStatus === "none" ? "" : `  (${row.cancellationStatus})`
       return [
-        `${indent}${pin}task     ${row.id}  ${row.lifecycleStatus}/${row.activityStatus}${cancelling}${pendingSuffix(
+        `${indent}${pin}task     ${row.id}  ${row.activityStatus}${cancelling}${pendingSuffix(
           row.pendingInteractions,
         )}  ${row.title}`,
       ]

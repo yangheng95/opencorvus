@@ -4,7 +4,6 @@ import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { TestHooks as TaskControlTestHooks, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import {
@@ -134,13 +133,6 @@ async function establishMissionTask(projectPath: string, title: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({
-      db,
-      taskID,
-      sessionID: root.id,
-      now,
-      source: "test.scheduler-delivery",
-    })
   })
   return { missionID, mission, root, taskID, now }
 }
@@ -708,13 +700,6 @@ describe("scheduler Task-root Message protocol", () => {
               time_created: now + 1,
             })
             .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID: peerTaskID,
-            sessionID: peerRoot.id,
-            now: now + 1,
-            source: "test.scheduler-direct-capacity",
-          })
         })
 
         const sourceUser = await Session.updateMessage({
@@ -931,13 +916,6 @@ describe("scheduler Task-root Message protocol", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID,
-            sessionID: root.id,
-            now,
-            source: "test.scheduler-recipient-page",
-          })
         })
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         const orchestrator = await Session.create({
@@ -1047,13 +1025,6 @@ describe("scheduler Task-root Message protocol", () => {
                 time_created: now + 10 + index,
               })
               .run()
-            appendTaskOpenedInTransaction({
-              db,
-              taskID: targetTaskID,
-              sessionID: targetRoot.id,
-              now: now + 10 + index,
-              source: "test.scheduler-recipient-page",
-            })
           })
           recipients.push({ taskID: targetTaskID, rootSessionID: targetRoot.id })
         }

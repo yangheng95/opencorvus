@@ -4,13 +4,12 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { ArtifactReferenceResolutionError } from "@/agent/artifact-read-facts"
 import { Config } from "@/config/config"
 import { recordEngineArtifact } from "@/engine/artifact"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
-import { sameTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference-schema"
-import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { sameTaskObservationAnchor } from "@/engine/task-observation-schema"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { persistEstablishedTask as persistTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { requireTask } from "@/engine/store"
-import { terminalTask, updateTask } from "@/engine/state"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { missionBoardProjection } from "@/mission/board"
 import { MissionCompletionActionInput, MissionCompletionReceipt } from "@/mission/completion"
@@ -428,12 +427,8 @@ describe("Mission terminal Task authority", () => {
             timeCreated: now + index,
           })
         }
-        await terminalTask(
-          requireTask(taskID),
-          { status: "completed", time_started: now, time_completed: now + 34 },
-          "Paged evidence published",
-        )
-        const terminalReference = requireCurrentTerminalLifecycleReference(taskID)
+        settleEstablishedTaskIdle(taskID, now + 34)
+        const settledAnchor = currentTaskObservationAnchor(taskID)
         const user = await Session.updateMessage({
           id: Identifier.ascending("message"),
           sessionID: mission.id,
@@ -481,7 +476,7 @@ describe("Mission terminal Task authority", () => {
         })
         const missionTasks = await viewTasksLeaf.tool.execute({}, context(viewTasksLeaf.id))
         expect({ output: missionTasks.output, metadata: missionTasks.metadata }).toEqual({
-          output: JSON.stringify({ tasks: [{ taskID, title: "Paged terminal child", status: "completed" }] }),
+          output: JSON.stringify({ tasks: [{ taskID, title: "Paged terminal child", status: "inactive" }] }),
           metadata: { missionID: mission.missionID, count: 1, truncated: false },
         })
         await Session.updatePart({
@@ -516,15 +511,15 @@ describe("Mission terminal Task authority", () => {
             context(queryArtifactsLeaf.id, unboundCatalogCallID),
           ),
         ).rejects.toThrow(
-          `requires a completed panel.query_task occurrence row for Task ${taskID} earlier in the same Turn`,
+          `requires a completed panel.query_task observation row for Task ${taskID} earlier in the same Turn`,
         )
         const queriedTask = await queryTaskLeaf.tool.execute({ taskIDs: [taskID] }, context(queryTaskLeaf.id))
         expect(PanelQueryTaskOutput.parse(JSON.parse(queriedTask.output))).toEqual({
           tasks: [
             expect.objectContaining({
               taskID,
-              status: "completed",
-              terminal_lifecycle_reference: terminalReference,
+              status: "inactive",
+              task_observation: settledAnchor,
             }),
           ],
         })
@@ -599,7 +594,7 @@ describe("Mission terminal Task authority", () => {
           )
           const page = JSON.parse(result.output).results[0].value as {
             taskID: string
-            terminal_lifecycle_reference: typeof terminalReference
+            task_observation: typeof settledAnchor
             page_number: number
             entries: Array<{ locator: unknown; artifact_locator_ref: string }>
             filtered_total: number
@@ -608,7 +603,7 @@ describe("Mission terminal Task authority", () => {
           expect(page).toEqual(
             expect.objectContaining({
               taskID,
-              terminal_lifecycle_reference: terminalReference,
+              task_observation: settledAnchor,
               page_number: pageNumber,
               filtered_total: 33,
               catalog_complete: true,
@@ -648,7 +643,7 @@ describe("Mission terminal Task authority", () => {
         expect(JSON.parse(panelUIPage.output).results[0].value).toEqual(
           expect.objectContaining({
             taskID,
-            terminal_lifecycle_reference: terminalReference,
+            task_observation: settledAnchor,
             page_number: 1,
             filtered_total: 33,
           }),
@@ -705,7 +700,7 @@ describe("Mission terminal Task authority", () => {
         expect(JSON.parse(read.output).results[0].value).toEqual(
           expect.objectContaining({
             taskID,
-            terminal_lifecycle_reference: terminalReference,
+            task_observation: settledAnchor,
             artifact_transport_version: 2,
             artifact_locator_ref: entries[0]!.artifact_locator_ref,
             artifact_read_ref: expect.stringMatching(/^ar_[A-Za-z0-9_-]{16}$/),
@@ -713,7 +708,18 @@ describe("Mission terminal Task authority", () => {
             complete: true,
           }),
         )
-        await updateTask(requireTask(taskID), { status: "active" }, "Task reopened after catalog read")
+        Database.immediateTransaction((db) =>
+          acceptTaskRootIngressInTransaction(db, {
+            taskID,
+            executionEpoch: 1,
+            source: "inline",
+            sourceID: "reopened-for-active-inspection",
+            inlinePayload: { note: "active inspection turn" },
+            semanticTurnLimit: 2,
+            activationLimit: 2,
+            now: now + 90,
+          }),
+        )
         // Local protocol driver: execute the real Panel leaves and persist their actual outputs.
         let activeCallTime = now + 100
         const activeCall = async (leaf: Awaited<ReturnType<typeof panelLeaf>>, input: any, callID: string) => {
@@ -750,11 +756,8 @@ describe("Mission terminal Task authority", () => {
         }
         const activeTask = (await activeCall(queryTaskLeaf, { taskIDs: [taskID] }, "query-active-task")).tasks[0]
         expect(activeTask).toMatchObject({
-          status: "active",
-          active_execution_reference: {
-            executionEpoch: 2,
-            openedEventID: taskLifecycleProjection(taskID).openedEventID,
-          },
+          status: "running",
+          task_observation: { taskID, settled: false },
         })
         const activeCatalog = await activeCall(
           queryArtifactsLeaf,
@@ -763,8 +766,7 @@ describe("Mission terminal Task authority", () => {
         )
         const activePage = activeCatalog.results[0].value
         expect(activePage).toMatchObject({
-          terminal_lifecycle_reference: null,
-          active_execution_reference: activeTask.active_execution_reference,
+          task_observation: activeTask.task_observation,
           page_number: 1,
         })
         recordEngineArtifact({
@@ -838,8 +840,7 @@ describe("Mission terminal Task authority", () => {
         ).results[0].value
         expect(activeRead).toMatchObject({
           complete: true,
-          terminal_lifecycle_reference: null,
-          active_execution_reference: activeTask.active_execution_reference,
+          task_observation: expect.objectContaining({ taskID, settled: false }),
           locator: activePage.entries[0].locator,
         })
         const completeLeaf = await panelLeaf("complete_mission")
@@ -852,12 +853,16 @@ describe("Mission terminal Task authority", () => {
             },
             "attempt-complete-from-active-read",
           ),
-        ).rejects.toThrow(`Cross-Task Artifact source ${taskID} is not terminal`)
-        await terminalTask(
-          requireTask(taskID),
-          { status: "completed", time_completed: now + 39 },
-          "Replacement terminal occurrence",
-        )
+        ).rejects.toThrow(`Cross-Task Artifact source ${taskID} is still running`)
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "panel-terminal-authority-settle-2",
+            reason: "Settle replacement observation anchor",
+          },
+        })
         const staleReadMessage = await Session.updateMessage({
           id: Identifier.ascending("message"),
           sessionID: mission.id,
@@ -900,7 +905,7 @@ describe("Mission terminal Task authority", () => {
         }
         expect(staleReadError).toEqual(
           expect.objectContaining({
-            message: expect.stringContaining(`terminal occurrence changed for Task ${taskID}`),
+            message: expect.stringContaining(`observed state changed for Task ${taskID}`),
           }),
         )
       },
@@ -991,7 +996,7 @@ describe("Mission terminal Task authority", () => {
               time: { start: now + 1, end: now + 2 },
             },
           })
-          const facts = { interruptible: false, pendingInteractions: 0, taskLifecycleStatuses: [] }
+          const facts = { interruptible: false, pendingInteractions: 0, taskActivityStates: [] }
           expect(missionBoardProjection(mission, facts)).toMatchObject({
             lane: "completed",
             outcome: { kind: "accepted", toolPartID: partID },
@@ -1088,12 +1093,8 @@ describe("Mission terminal Task authority", () => {
             timeCreated: now,
           }),
         })
-        await terminalTask(
-          requireTask(taskID),
-          { status: "completed", time_started: now, time_completed: now + 1 },
-          "Terminal evidence published",
-        )
-        const initialReference = requireCurrentTerminalLifecycleReference(taskID)
+        settleEstablishedTaskIdle(taskID, now + 1)
+        const initialReference = currentTaskObservationAnchor(taskID)
 
         const user = await Session.updateMessage({
           id: Identifier.ascending("message"),
@@ -1139,8 +1140,8 @@ describe("Mission terminal Task authority", () => {
           tasks: [
             expect.objectContaining({
               taskID,
-              status: "completed",
-              terminal_lifecycle_reference: initialReference,
+              status: "inactive",
+              task_observation: initialReference,
             }),
           ],
         })
@@ -1182,7 +1183,7 @@ describe("Mission terminal Task authority", () => {
             },
             output: JSON.stringify({
               taskID,
-              terminal_lifecycle_reference: initialReference,
+              task_observation: initialReference,
               artifact_transport_version: 2,
               artifact_locator_ref: locatorRef,
               artifact_read_ref: readRef,
@@ -1310,7 +1311,7 @@ describe("Mission terminal Task authority", () => {
 
         const completionCallID = "complete-terminal-mission"
         const observeSettlement = () => observeMissionSettlement({ directory: project.path, missionID: mission.missionID, sessionID: mission.id })
-        expect(missionStatusRecord(mission)).toMatchObject({ status: "inactive", tasks: [{ taskID, lifecycleStatus: "completed" }] })
+        expect(missionStatusRecord(mission)).toMatchObject({ status: "inactive", tasks: [{ taskID, status: "inactive" }] })
         expect((await observeSettlement()).status).toBe("pending")
         await expect(observeMissionSettlement({ directory: project.path, missionID: mission.missionID, sessionID: "another-session" }))
           .rejects.toThrow(`Mission settlement Session identity mismatch: ${mission.missionID}`)
@@ -1357,7 +1358,7 @@ describe("Mission terminal Task authority", () => {
               {
                 task_id: taskID,
                 evidence_locators: [locator],
-                terminal_lifecycle_reference: initialReference,
+                task_observation: initialReference,
               },
             ],
             assistant_message_id: mutationMessage.id,
@@ -1390,7 +1391,7 @@ describe("Mission terminal Task authority", () => {
           missionBoardProjection(mission, {
             interruptible: false,
             pendingInteractions: 0,
-            taskLifecycleStatuses: ["completed"],
+            taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
           }),
         ).toMatchObject({ lane: "completed", outcome: { kind: "accepted", summary: "Accepted terminal evidence" } })
 
@@ -1467,36 +1468,51 @@ describe("Mission terminal Task authority", () => {
           missionBoardProjection(mission, {
             interruptible: false,
             pendingInteractions: 0,
-            taskLifecycleStatuses: ["completed"],
+            taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
           }),
         ).toMatchObject({ lane: "completed", outcome: { kind: "accepted", toolPartID: completionPartID } })
         expect(await observeSettlement()).toMatchObject({ status: "pending", finalReply: { status: "settled" }, latestReply: { status: "pending" } })
 
-        await updateTask(requireTask(taskID), { status: "active" }, "Task resumed")
+        Database.immediateTransaction((db) =>
+          acceptTaskRootIngressInTransaction(db, {
+            taskID,
+            executionEpoch: 1,
+            source: "inline",
+            sourceID: "resumed-for-replacement-anchor",
+            inlinePayload: { note: "resumed turn" },
+            semanticTurnLimit: 2,
+            activationLimit: 2,
+            now: now + 8,
+          }),
+        )
         expect(
           missionBoardProjection(mission, {
             interruptible: false,
             pendingInteractions: 0,
-            taskLifecycleStatuses: ["active"],
+            taskActivityStates: [{ activityStatus: "running", cancellationStatus: "none" }],
           }).lane,
         ).toBe("running")
-        await terminalTask(
-          requireTask(taskID),
-          { status: "completed", time_completed: now + 8 },
-          "New terminal occurrence",
-        )
-        const currentReference = requireCurrentTerminalLifecycleReference(taskID)
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "panel-terminal-authority-settle-3",
+            reason: "Settle new observation anchor",
+          },
+        })
+        const currentReference = currentTaskObservationAnchor(taskID)
         expect(
           missionBoardProjection(mission, {
             interruptible: false,
             pendingInteractions: 0,
-            taskLifecycleStatuses: ["completed"],
+            taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
           }).lane,
         ).toBe("review")
         expect({
-          accepted: receipt.task_acceptances[0]!.terminal_lifecycle_reference,
+          accepted: receipt.task_acceptances[0]!.task_observation,
           current: currentReference,
-          sameOccurrence: sameTerminalLifecycleReference(initialReference, currentReference),
+          sameOccurrence: sameTaskObservationAnchor(initialReference, currentReference),
         }).toEqual({ accepted: initialReference, current: currentReference, sameOccurrence: false })
 
         const currentQueryMessage = await Session.updateMessage({
@@ -1563,7 +1579,7 @@ describe("Mission terminal Task authority", () => {
             },
             output: JSON.stringify({
               taskID,
-              terminal_lifecycle_reference: currentReference,
+              task_observation: currentReference,
               artifact_transport_version: 2,
               artifact_locator_ref: locatorRef,
               artifact_read_ref: currentPartialReadRef,
@@ -1603,7 +1619,7 @@ describe("Mission terminal Task authority", () => {
             },
             output: JSON.stringify({
               taskID,
-              terminal_lifecycle_reference: currentReference,
+              task_observation: currentReference,
               artifact_transport_version: 2,
               artifact_locator_ref: locatorRef,
               artifact_read_ref: currentFinalReadRef,
@@ -1756,7 +1772,7 @@ describe("Mission terminal Task authority", () => {
           {
             task_id: taskID,
             evidence_locators: [locator],
-            terminal_lifecycle_reference: currentReference,
+            task_observation: currentReference,
           },
         ])
       },

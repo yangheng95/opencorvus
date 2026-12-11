@@ -47,7 +47,7 @@ import { Ownership } from "@/engine/ownership"
 import { Filesystem } from "@/util/filesystem"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { insertEngineTask } from "@/engine/task"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { insertTaskProcessBinding, prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { DatabaseAuthorityTable } from "@/storage/database.sql"
 import { GlobalBus } from "@/bus/global"
@@ -90,25 +90,16 @@ const sessionLoopDeletionModel = {
 }
 
 function appendFixtureTaskLifecycle(input: { taskID: string; sessionID: string; now: number; terminal: boolean }) {
+  if (input.terminal) return
   Database.transaction((db) => {
-    appendTaskOpenedInTransaction({
-      db,
+    acceptTaskRootIngressInTransaction(db, {
       taskID: input.taskID,
-      sessionID: input.sessionID,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: input.taskID,
+      semanticTurnLimit: 10,
+      activationLimit: 20,
       now: input.now,
-      source: "test",
-    })
-    if (!input.terminal) return
-    ProtocolStore.appendEventInTransaction({
-      kind: "event",
-      type: "task.completed",
-      aggregate: "task",
-      aggregate_id: input.taskID,
-      task_id: null,
-      session_id: input.sessionID,
-      source: "test",
-      emitted_at: input.now,
-      payload: { execution_epoch: 1 },
     })
   })
 }
@@ -1128,7 +1119,6 @@ describe("Project directory integrity", () => {
             metadata: {},
             timeCreated: now,
           })
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test" })
           db.insert(ToolPartRequestTable)
             .values({
               id: taskCreatorToolPartID,
@@ -3465,7 +3455,6 @@ describe("Worktree GC uncertainty preservation", () => {
             timeCreated: now,
             timeUpdated: now,
           })
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: session.id, now, source: "test" })
           insertTaskProcessBinding({ db, payload: binding })
         })
 
