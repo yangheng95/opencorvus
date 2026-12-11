@@ -47,7 +47,7 @@
   --border-strong: rgba(255, 255, 255, 0.16);
   --ui-focused-popup-border: var(--oc-border-width) solid rgba(255, 255, 255, 0.13);
   --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
-  --ui-focused-popup-scrim: color-mix(in srgb, var(--text-strong) 14%, transparent);
+  --ui-focused-popup-scrim: rgb(0 0 0 / 0.56);
 
   --text: #d6d6d6;
   --text-strong: #eeeeee;
@@ -81,9 +81,9 @@
    * drop shadow got a highlight line instead, which is exactly the
    * faux-bevel material the other two themes just had removed. Now they
    * cast, matching the dark theme's shape at VS Code's flatter weight. */
-  --shadow: 0 calc(1px * var(--ui-scale)) calc(2px * var(--ui-scale)) color-mix(in srgb, black 24%, transparent);
-  --shadow-md: 0 calc(4px * var(--ui-scale)) calc(12px * var(--ui-scale)) color-mix(in srgb, black 30%, transparent);
-  --shadow-lg: 0 calc(12px * var(--ui-scale)) calc(32px * var(--ui-scale)) color-mix(in srgb, black 38%, transparent);
+  --shadow: 0 calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale)) color-mix(in srgb, black 26%, transparent), 0 calc(6px * var(--ui-scale)) calc(16px * var(--ui-scale)) color-mix(in srgb, black 20%, transparent);
+  --shadow-md: 0 calc(4px * var(--ui-scale)) calc(14px * var(--ui-scale)) color-mix(in srgb, black 34%, transparent), 0 calc(12px * var(--ui-scale)) calc(28px * var(--ui-scale)) color-mix(in srgb, black 24%, transparent);
+  --shadow-lg: 0 calc(12px * var(--ui-scale)) calc(32px * var(--ui-scale)) color-mix(in srgb, black 46%, transparent), 0 calc(22px * var(--ui-scale)) calc(52px * var(--ui-scale)) color-mix(in srgb, black 32%, transparent);
   --shadow-canvas: 0 2px 10px rgba(0, 0, 0, 0.26), 0 10px 26px rgba(0, 0, 0, 0.24);
   --shadow-composer: 0 4px 14px rgba(0, 0, 0, 0.3), 0 10px 26px rgba(0, 0, 0, 0.24);
   --shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
@@ -128,7 +128,7 @@
 
   --task-bar-bg: var(--chrome);
   --task-bar-backdrop-filter: none;
-  --task-bar-border-color: #454545;
+  --task-bar-border-color: var(--border-strong);
 
   --menu-panel-bg: rgb(31, 31, 31);
   --divider-soft: color-mix(in srgb, var(--border) 60%, transparent);

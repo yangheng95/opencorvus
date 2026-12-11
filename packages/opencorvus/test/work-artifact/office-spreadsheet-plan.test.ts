@@ -990,3 +990,44 @@ test("spreadsheet plan accepts merged title/subtitle banners, print setup, water
   }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
+
+test("author office spreadsheet plan accepts iconset conditional formats and sparklines", () => {
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "regional-dashboard.xlsx",
+    locale: "zh-CN",
+    theme: "executive" as const,
+    sheets: [
+      {
+        name: "趋势概览",
+        tab_color: "#1B365D",
+        columns: ["大区", "Q1", "Q2", "Q3", "Q4", "趋势"],
+        rows: [
+          ["华东大区", 1020, 1180, 1240, 1580, null],
+          ["华北大区", 890, 940, 980, 1120, null],
+        ],
+        conditional_formats: [
+          { kind: "iconset" as const, range: "E2:E3", iconset: "3trafficLights1" as const, show_value: true },
+        ],
+        sparklines: [
+          {
+            type: "line" as const,
+            data_range: "B2:E2",
+            location: "F2",
+            color: "#2563EB",
+            markers: true,
+            high_point: true,
+            low_point: true,
+          },
+          {
+            type: "column" as const,
+            data_range: "B3:E3",
+            location: "F3",
+            color: "#0F766E",
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})

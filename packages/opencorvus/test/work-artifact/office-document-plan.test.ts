@@ -290,3 +290,21 @@ test("document plan preserves first_page_different, KPI tones, table cell_styles
   }
   expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
 })
+
+test("author office document plan accepts explicit page breaks and native TOC blocks", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "board-pack.docx",
+    locale: "zh-CN",
+    first_page_different: true,
+    paragraphs: [
+      { kind: "title" as const, text: "2026 年度经营复盘" },
+      { kind: "page_break" as const },
+      { kind: "toc" as const, title: "目录", levels: "1-3" as const, hyperlinks: true, page_numbers: true },
+      { kind: "page_break" as const },
+      { kind: "heading" as const, level: 1 as const, text: "一、核心增长引擎" },
+      { kind: "paragraph" as const, text: "本年度重点拓展企业级订阅收入。" },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
+})

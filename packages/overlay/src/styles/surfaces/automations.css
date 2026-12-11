@@ -111,7 +111,7 @@
 }
 
 .automation-list-row + .automation-list-row {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .automations-list .s-row.automation-list-item {
@@ -222,7 +222,7 @@
   gap: var(--ui-gap-lg);
   margin-top: var(--ui-gap-xl);
   padding-top: var(--ui-gap-xl);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .automation-suggestions h2 {
@@ -270,7 +270,7 @@
   height: calc(18px * var(--ui-scale));
   padding: var(--ui-gap-sm);
   margin: 0;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-inset));
   color: var(--accent-fg);
@@ -459,7 +459,7 @@
 .automation-history-empty {
   margin: 0;
   padding: var(--ui-gap-xl) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
   color: var(--text-muted);

@@ -17,7 +17,7 @@
   flex-wrap: wrap;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--chat-canvas);
 }
 
@@ -288,7 +288,7 @@ code .file-link:focus-visible {
   gap: var(--ui-gap-xs) var(--ui-gap-sm);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   background: var(--surface-satin);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .file-editor-identity {
@@ -328,7 +328,7 @@ code .file-link:focus-visible {
   justify-content: flex-end;
   gap: var(--ui-gap-xs);
   padding-top: var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .file-editor-header:has(.file-editor-title-path) .file-editor-actions {
@@ -426,7 +426,7 @@ code .file-link:focus-visible {
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .file-editor-markdown-preview {
@@ -540,7 +540,7 @@ code .file-link:focus-visible {
   flex-shrink: 0;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
   color: var(--text-muted);
   font-family: var(--font);
@@ -661,7 +661,7 @@ code .file-link:focus-visible {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
 }
 
 .file-editor-dialog-path,
@@ -685,7 +685,7 @@ code .file-link:focus-visible {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
 }
 
 #fileEditorUnsavedDialog .oc-button[data-ui="file-editor-leave-cancel"] {
@@ -711,7 +711,7 @@ code .file-link:focus-visible {
   min-height: calc(120px * var(--ui-scale));
   padding: var(--ui-gap-xl);
   border-radius: var(--oc-radius-large);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
   color: var(--text-muted);
   font-size: var(--ui-font-body);
@@ -978,7 +978,7 @@ body[data-resizing="true"] .pane-resizer::after {
   align-items: center;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
 }
 
@@ -1039,7 +1039,7 @@ body[data-resizing="true"] .pane-resizer::after {
   --oc-tab-bg: var(--surface-pill-active);
   --oc-tab-color: var(--text-strong);
 
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-pill-active);
   box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
@@ -1176,7 +1176,7 @@ body[data-resizing="true"] .pane-resizer::after {
 
 .right-dock-empty__head {
   padding: 0 var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
 }
 
@@ -1197,7 +1197,7 @@ body[data-resizing="true"] .pane-resizer::after {
 
 .right-dock-empty__item.oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--surface-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
 }
 
 .right-dock-empty__icon {
@@ -1207,7 +1207,7 @@ body[data-resizing="true"] .pane-resizer::after {
   width: calc(26px * var(--ui-scale));
   height: calc(26px * var(--ui-scale));
   flex: 0 0 auto;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface);
   color: var(--text-soft);
@@ -1241,6 +1241,27 @@ body[data-resizing="true"] .pane-resizer::after {
 
 .right-dock-body .center-workbench-view:not([data-selected]) {
   display: none;
+}
+
+.conversation-artifact-inspector__html-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-sm);
+}
+
+.conversation-artifact-inspector__html-frame {
+  display: block;
+  width: 100%;
+  min-height: calc(520px * var(--ui-scale));
+  height: min(68vh, calc(760px * var(--ui-scale)));
+  border: 0;
+  border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
+  background: var(--surface);
+}
+
+.msg-artifact[data-artifact-immersive="true"] .conversation-artifact-inspector__html-frame {
+  height: calc(100vh - calc(124px * var(--ui-scale)));
 }
 
 @media (prefers-reduced-motion: reduce) {

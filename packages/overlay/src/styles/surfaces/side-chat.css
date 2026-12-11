@@ -21,7 +21,7 @@
   background: var(--surface-inset);
   border-radius: var(--oc-radius-medium);
   color: var(--text-soft);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
 }
 .quotation-chip__content {
   flex: 1;
@@ -69,7 +69,7 @@
   min-width: 0;
 }
 .side-chat-panel__header .oc-select-trigger {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: var(--surface-inset);
   box-shadow: none;
 }
@@ -108,7 +108,7 @@
   width: 100%;
   justify-content: flex-start;
   padding-top: var(--ui-gap-sm);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 .side-chat-panel__scroll {
   flex: 1;

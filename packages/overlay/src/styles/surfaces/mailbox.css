@@ -26,7 +26,7 @@
   padding-block: var(--ui-gap-md);
   padding-inline-start: var(--ui-left-rail-nav-icon-inset);
   padding-inline-end: var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 65%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
 }
 
@@ -104,7 +104,7 @@
   justify-content: center;
   min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
   color: var(--text-soft);
@@ -185,7 +185,7 @@
   width: 100%;
   justify-content: flex-start;
   padding-top: var(--ui-gap-sm);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mailbox-panel__load-feedback + .mailbox-project-groups {
@@ -463,7 +463,7 @@
   min-width: 0;
   margin-top: var(--ui-gap-3xs);
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mailbox-item__body--expanded {

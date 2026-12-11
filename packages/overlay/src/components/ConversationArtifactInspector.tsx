@@ -34,6 +34,7 @@ import type { ArtifactCodeLanguage } from "./interactive-artifact/CodeArtifact"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { Disclosure } from "./ui/Disclosure"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
@@ -257,6 +258,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [snapshotOpen, setSnapshotOpen] = createSignal(false)
   const [initialNavigation, setInitialNavigation] = createSignal<DocumentLinkIntent>()
   const [navigationError, setNavigationError] = createSignal<unknown>()
+  const [htmlViewMode, setHtmlViewMode] = createSignal<"preview" | "source">("preview")
   const openDocumentLink: MarkdownFileLinkHandler = (reference, trigger) => {
     const content = props.content
     const locator = content.locator as CanonicalArtifactReadLocator
@@ -313,6 +315,9 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   })
   const language = createMemo(() => codeLanguage(props.content.mediaType) ??
     (sourceRange() && props.content.text !== undefined ? "plaintext" : undefined))
+  const isHtmlPreviewable = createMemo(
+    () => !sourceRange() && props.content.mediaType.toLowerCase() === "text/html" && props.content.text !== undefined,
+  )
   const objectURL = useObjectURL(() => props.content)
   const filename = () => props.content.filename ?? props.title
   const zipSource = createMemo<ZipPreviewSource | undefined>(() => {
@@ -373,6 +378,19 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         )}
       </Show>
       <Show when={navigationError()}><ArtifactRenderFailure error={navigationError()} /></Show>
+      <Show when={isHtmlPreviewable()}>
+        <div class="conversation-artifact-inspector__html-toolbar">
+          <SegmentedControl
+            size="sm"
+            value={htmlViewMode()}
+            onChange={setHtmlViewMode}
+            options={[
+              { value: "preview", label: t("artifact.actions.preview") },
+              { value: "source", label: t("artifact.kind.code@1") },
+            ]}
+          />
+        </div>
+      </Show>
       <Switch>
         <Match when={props.content.decodingError}>
           {(error) => <ArtifactRenderFailure error={error()} />}
@@ -406,6 +424,22 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
               } satisfies DocumentPayload
             }
           />
+        </Match>
+        <Match when={isHtmlPreviewable() && htmlViewMode() === "preview"}>
+          <ArtifactFrame
+            title={props.title}
+            kind="html"
+            exportFiles={originalExport}
+            copyText={() => props.content.text!}
+          >
+            <iframe
+              class="conversation-artifact-inspector__html-frame"
+              title={props.title}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              srcdoc={props.content.text!}
+            />
+          </ArtifactFrame>
         </Match>
         <Match when={language() && props.content.text !== undefined}>
           <CodeArtifact

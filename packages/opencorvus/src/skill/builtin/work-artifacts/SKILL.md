@@ -14,6 +14,21 @@ aliases:
   - 文档制作
   - 电子表格
   - 财务模型
+auto_detect:
+  task_signals:
+    request_text_any:
+      - docx
+      - xlsx
+      - pptx
+      - word
+      - excel
+      - powerpoint
+      - 演示文稿
+      - 幻灯片
+      - 文档
+      - 电子表格
+      - 财务模型
+      - 汇报PPT
 required_tools:
   - work_artifact_inspect
   - work_artifact_author

@@ -250,9 +250,11 @@ const ChartLabel = officeXmlText()
   .max(120)
   .refine((value) => !/[,:;\r\n]/.test(value), "chart labels must not contain comma, colon, semicolon, or newline")
 
+const DEFAULT_PRESENTATION_CHART_COLORS = ["#1B365D", "#2563EB", "#0F766E", "#D97706", "#64748B", "#7C3AED"] as const
+
 const ChartElement = BaseElement.extend({
   kind: z.literal("chart"),
-  chart_type: z.enum(["bar", "column", "line", "pie", "doughnut", "area"]),
+  chart_type: z.enum(["bar", "column", "line", "pie", "doughnut", "area", "scatter", "waterfall", "combo", "radar"]),
   title: officeXmlText().trim().min(1).max(200),
   categories: z.array(ChartLabel).min(1).max(40),
   series: z
@@ -266,7 +268,7 @@ const ChartElement = BaseElement.extend({
     )
     .min(1)
     .max(12),
-  colors: z.array(Color).min(1).max(12),
+  colors: z.array(Color).min(1).max(12).optional(),
   legend: z.enum(["none", "top", "bottom", "left", "right"]).default("bottom"),
   data_labels: z.enum(["none", "value", "percent", "category"]).default("none"),
   data_label_position: z.enum(["outsideEnd", "insideEnd", "insideBase", "center"])
@@ -286,10 +288,23 @@ const ChartElement = BaseElement.extend({
       "Native OOXML data-label number format, for example 0.00 for exact two-decimal amounts. Automatic labels may round or abbreviate values; inspect the rendered labels.",
     )
     .optional(),
+  disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
+  axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
+}).strict()
+
+const ConnectorElement = BaseElement.extend({
+  kind: z.literal("connector"),
+  shape: z.enum(["straight", "elbow", "curve"]).default("straight"),
+  color: Color.default("#64748B"),
+  line_width_pt: z.number().finite().min(0.5).max(8).default(1.75),
+  line_dash: z.enum(["solid", "dash", "dot", "dashDot"]).optional(),
+  head_end: z.enum(["none", "triangle", "arrow", "stealth", "diamond", "oval"]).optional(),
+  tail_end: z.enum(["none", "triangle", "arrow", "stealth", "diamond", "oval"]).optional(),
+  text: SafeText.optional(),
 }).strict()
 
 export const PresentationElement = z
-  .discriminatedUnion("kind", [TextElement, ShapeElement, PictureElement, ChartElement, TableElement])
+  .discriminatedUnion("kind", [TextElement, ShapeElement, PictureElement, ChartElement, TableElement, ConnectorElement])
   .superRefine((element, ctx) => {
     if (element.x + element.width > SLIDE_WIDTH_CM || element.y + element.height > SLIDE_HEIGHT_CM) {
       ctx.addIssue({
@@ -350,7 +365,7 @@ export const PresentationElement = z
           })
         }
       }
-      if (element.colors.length < element.series.length) {
+      if (element.colors && element.colors.length < element.series.length) {
         ctx.addIssue({
           code: "custom",
           path: ["colors"],
@@ -400,6 +415,7 @@ export const AuthorWorkArtifactInput = z
           .object({
             title: z.string().trim().min(1).max(160),
             background: Color.default("#FFFFFF"),
+            background_gradient: GradientSpec.optional(),
             notes: officeXmlText().max(PRESENTATION_NOTES_MAX_CHARACTERS).optional(),
             elements: z.array(PresentationElement).max(80),
           })
@@ -830,7 +846,7 @@ async function authorCommands(
       type: "slide",
       props: {
         layout: "Blank",
-        background: stripColor(slide.background),
+        background: slide.background_gradient ?? stripColor(slide.background),
       },
     })
     const parent = `/slide[${slideIndex + 1}]`
@@ -942,7 +958,32 @@ async function authorCommands(
         })
         continue
       }
+      if (element.kind === "connector") {
+        commands.push({
+          command: "add",
+          parent,
+          type: "connector",
+          props: {
+            ...base,
+            shape: element.shape,
+            color: element.color,
+            lineWidth: `${element.line_width_pt}pt`,
+            ...(element.line_dash && element.line_dash !== "solid" ? { lineDash: element.line_dash } : {}),
+            ...(element.head_end ? { headEnd: element.head_end } : {}),
+            ...(element.tail_end ? { tailEnd: element.tail_end } : {}),
+            ...(element.text ? { text: element.text } : {}),
+          },
+        })
+        continue
+      }
       if (element.kind === "chart") {
+        const resolvedColors = (
+          element.colors ??
+          Array.from(
+            { length: element.series.length },
+            (_, idx) => DEFAULT_PRESENTATION_CHART_COLORS[idx % DEFAULT_PRESENTATION_CHART_COLORS.length]!,
+          )
+        ).map(stripColor)
         commands.push({
           command: "add",
           parent,
@@ -953,13 +994,17 @@ async function authorCommands(
             title: element.title,
             categories: element.categories.join(","),
             data: element.series.map((series) => `${series.name}:${series.values.join(",")}`).join(";"),
-            colors: element.colors.map(stripColor).join(","),
+            colors: resolvedColors.join(","),
             legend: element.legend,
             dataLabels: element.data_labels,
+            gridlines: "E2E8F0:0.5",
+            roundedCorners: "true",
             ...(element.data_label_position ? { "dataLabels.position": element.data_label_position } : {}),
             ...(element.data_label_number_format ? { "dataLabels.numFmt": element.data_label_number_format } : {}),
             ...(element.data_label_font_size_pt !== undefined ? { "labelFont.size": String(element.data_label_font_size_pt) } : {}),
             ...(element.axis_font_size_pt !== undefined ? { axisFont: String(element.axis_font_size_pt) } : {}),
+            ...(element.disp_units ? { dispunits: element.disp_units } : {}),
+            ...(element.axis_num_fmt ? { axisnumfmt: element.axis_num_fmt } : {}),
           },
         })
         continue

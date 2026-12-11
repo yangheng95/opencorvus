@@ -773,7 +773,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@6")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@8")
             const pdfjs = await import(
               pathToFileURL(
                 path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
@@ -1039,7 +1039,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@4")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@5")
               const outline = await pdf.getOutline()
               expect(outline?.map((item: { title: string }) => item.title)).toEqual(
                 paragraphs.filter((paragraph) => paragraph.kind !== "paragraph").map((paragraph) => paragraph.text),

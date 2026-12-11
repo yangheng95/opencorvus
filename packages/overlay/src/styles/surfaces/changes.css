@@ -103,7 +103,7 @@
   grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 72%, transparent);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .changes-review-content {
@@ -113,7 +113,7 @@
 .changes-review-workspace > .changes-file-controls {
   grid-column: 2;
   grid-row: 1;
-  border-left: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 72%, transparent);
+  border-left: var(--oc-border-width) solid var(--border);
 }
 
 .changes-diff-pane,
@@ -150,7 +150,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 72%, transparent);
+  border-left: var(--oc-border-width) solid var(--border);
   background: var(--chat-canvas);
 }
 
@@ -232,7 +232,7 @@
     grid-column: 1;
     grid-row: 1;
     border-left: 0;
-    border-bottom: var(--oc-border-width) solid var(--divider-soft);
+    border-bottom: var(--oc-border-width) solid var(--border);
   }
 
   .changes-diff-pane {
@@ -435,7 +435,7 @@
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--chat-canvas);
   color: var(--text-soft);
   font-weight: var(--ui-font-weight-strong);

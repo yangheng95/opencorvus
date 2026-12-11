@@ -29,8 +29,10 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
    - `{ kind: "quote", text, attribution?, page_break_before? }` — indented quote with left accent bar and optional attribution line (automatically upright in CJK locales to prevent jagged synthetic oblique italics, italic in Latin locales).
 6. **KPI Summary Strip**:
    - `{ kind: "kpi_strip", items: [{ label, value, note?, tone?: "positive" | "negative" | "neutral" | "accent" }, ...] }` (2–4 items) — renders a crisp native multi-column executive metric banner (`17pt` bold themed values + `9pt` labels + semantic colored delta notes).
-7. **Section Divider**:
+7. **Section Divider, Explicit Page Break & Native TOC**:
    - `{ kind: "divider" }` — clean hairline horizontal separator between major report sections.
+   - `{ kind: "page_break" }` — explicit native Word page break (`<w:br w:type="page"/>`) cleanly separating cover pages, executive summaries, or appendices.
+   - `{ kind: "toc", title?, levels?: "1-2" | "1-3" | "1-4", hyperlinks?: boolean, page_numbers?: boolean }` — inserts a native Word auto-updating Table of Contents field (`TOC \o "1-3" \h \u`); Word populates/refreshes page numbers automatically on open.
 8. **Native Lists**:
    - `{ kind: "list", list_type: "numbered" | "bullet", items: [...] }`. Each numbered group starts cleanly at 1. Supply literal item text without manual bullets or numbers.
 9. **Styled Native Tables**:

@@ -97,7 +97,7 @@
   --ui-glass-tint: #f8f9fc;
   --task-bar-bg: var(--ui-glass-tint);
   --task-bar-backdrop-filter: none;
-  --task-bar-border-color: var(--divider-soft);
+  --task-bar-border-color: var(--border);
   --menu-panel-bg: #ffffff;
   --divider-soft: rgb(15 23 42 / 0.055);
 }

@@ -86,7 +86,7 @@ body {
 }
 
 .mission-board__project-filter .oc-combobox-control {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: var(--surface-inset);
   box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
 }
@@ -292,7 +292,7 @@ body {
   justify-content: center;
   min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
   font-variant-numeric: tabular-nums;
@@ -520,7 +520,7 @@ body {
   --oc-button-height: auto;
   --oc-button-bg: color-mix(in srgb, var(--surface-inset) 70%, transparent);
   --oc-button-bg-hover: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
 
   width: 100%;
   min-width: 0;
@@ -781,7 +781,7 @@ body {
   flex-direction: column;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
@@ -844,7 +844,7 @@ body {
 #missionCreateDialog .dialog-actions {
   flex: 0 0 auto;
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mission-create-form {
@@ -883,7 +883,7 @@ body {
   padding: var(--ui-gap-lg);
   flex-direction: column;
   gap: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
@@ -1002,7 +1002,7 @@ body {
 
 .mission-create-form__model-note {
   padding-top: var(--ui-gap-sm);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mission-create-form__option {
@@ -1026,7 +1026,7 @@ body {
 }
 
 .oc-select-option[data-expert-squad-action="install-more"] {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   color: var(--accent-fg);
 }
 
@@ -1057,7 +1057,7 @@ body {
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .mission-create-form__market > header > div,
@@ -1100,7 +1100,7 @@ body {
 }
 
 .mission-create-form__market-item + .mission-create-form__market-item {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mission-create-form__market-copy {

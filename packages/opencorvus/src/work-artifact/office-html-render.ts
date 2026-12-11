@@ -72,6 +72,7 @@ completed('modules-loaded');
         }
       });
       await page.addStyleTag({ content:
+        'html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } .sheet-slider { display:block !important; }' +
         '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; padding:5px 10px !important; } .sheet-content td.row-header { padding:3px 6px !important; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
         // Interactive sticky headers paint relative to the capture viewport.
         // Whole-sheet review and PDF pages retain their ordinary grid positions.
@@ -82,7 +83,7 @@ completed('modules-loaded');
       // Visible captions and content-sized rows move the review grid. Bind each
       // native chart's origin to its actual source cell after that reflow while
       // retaining the source drawing dimensions and the native SVG itself.
-      await page.evaluate(() => {
+      const maxSheetWidth = await page.evaluate(() => {
         const groups = new Map();
         for (const chart of document.querySelectorAll('.sheet-content .chart-container')) {
           const carrier = chart.parentElement;
@@ -101,13 +102,24 @@ completed('modules-loaded');
           if (!groups.has(wrapper)) groups.set(wrapper, { table, carriers: [] });
           groups.get(wrapper).carriers.push(carrier);
         }
+        let maxSheetWidth = 1600;
         for (const [wrapper, { table, carriers }] of groups) {
           wrapper.style.minWidth = Math.ceil(Math.max(table.offsetWidth,
             ...carriers.map(carrier => carrier.offsetLeft + Math.max(carrier.offsetWidth, carrier.scrollWidth)))) + 'px';
           wrapper.style.minHeight = Math.ceil(Math.max(table.offsetHeight,
             ...carriers.map(carrier => carrier.offsetTop + Math.max(carrier.offsetHeight, carrier.scrollHeight)))) + 'px';
         }
+        for (const sheet of document.querySelectorAll('.sheet-content')) {
+          const rect = sheet.getBoundingClientRect();
+          const w = Math.ceil(Math.max(rect.width, sheet.scrollWidth));
+          if (w > maxSheetWidth) maxSheetWidth = w;
+        }
+        return maxSheetWidth;
       });
+      const wideViewport = Math.min(3200, Math.max(1600, maxSheetWidth + 48));
+      if (wideViewport > 1600) {
+        await page.setViewportSize({ width: wideViewport, height: 1200 });
+      }
     }
     if (input.format === 'docx') {
       // OfficeCLI's HTML keeps the source header marker, while its interactive
@@ -137,7 +149,15 @@ completed('modules-loaded');
         });
       }, input.documentTables);
       const sections = await page.evaluate(() => {
-        const pages = Array.from(document.querySelectorAll('.page'));
+        const allPages = Array.from(document.querySelectorAll('.page'));
+        // OfficeCLI emits an empty carrier .page for standalone pagebreak paragraphs;
+        // omit empty carrier pages so Paged.js does not materialize blank sheets.
+        const pages = allPages.filter((page) => {
+          const body = page.querySelector('.page-body');
+          if (!body) return false;
+          return body.textContent.trim().length > 0 || Boolean(body.querySelector('img,svg,table,canvas,object'));
+        });
+        if (!pages.length && allPages.length) pages.push(allPages[0]);
         const sections = pages.map((page, index) => {
           const style = getComputedStyle(page);
           return { name:'office-section-' + (index + 1), width:style.width, height:style.minHeight,
@@ -238,10 +258,12 @@ completed('modules-loaded');
     const renders = [];
     const printPages = [];
     let outputBytes = 0;
+    const maxRenderWidth = input.format === 'xlsx' ? 3200 : 1600;
+    const maxRenderHeight = input.format === 'xlsx' ? 6400 : 2400;
     for (let i = 0; i < count; i++) {
       const unit = units.nth(i);
       const box = await unit.boundingBox();
-      if (!box || box.width < 1 || box.height < 1 || box.width > 1600 || box.height > 2400)
+      if (!box || box.width < 1 || box.height < 1 || box.width > maxRenderWidth || box.height > maxRenderHeight)
         throw new Error('Office render dimensions exceed profile limits for unit ' + (i + 1));
       const name = 'office-unit-' + (i + 1) + '.png';
       const bytes = await unit.screenshot({ type:'png', animations:'disabled', timeout:input.timeoutMs });
@@ -268,7 +290,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@5' : input.format === 'xlsx' ? '; xlsx-layout@7' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@5' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

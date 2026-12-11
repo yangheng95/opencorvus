@@ -104,7 +104,7 @@
   --ui-glass-tint: #181c27;
   --task-bar-bg: var(--chrome);
   --task-bar-backdrop-filter: none;
-  --task-bar-border-color: var(--divider-soft);
+  --task-bar-border-color: var(--border);
   --menu-panel-bg: #1c212f;
   --divider-soft: rgb(226 232 248 / 0.06);
 }

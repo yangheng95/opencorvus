@@ -191,3 +191,49 @@ test("presentation authoring accepts deck theme/footer, adaptive roundRect corne
   expect(plan.footer?.page_numbers).toBe(true)
   expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "shape", corner_radius: 3200, line_width_pt: 0.75 })
 })
+
+test("presentation plan accepts gradient slide backgrounds, native connectors, and extended charts without explicit colors", () => {
+  const plan = AuthorWorkArtifactInput.parse({
+    profile: "office.presentation@1",
+    filename: "strategy-flow.pptx",
+    locale: "zh-CN",
+    slides: [
+      {
+        title: "架构演进与收入瀑布",
+        background_gradient: "0F172A-1E3A8A-135",
+        elements: [
+          {
+            kind: "connector",
+            shape: "straight",
+            x: 8.5,
+            y: 5.0,
+            width: 3.0,
+            height: 0.06,
+            color: "#60A5FA",
+            line_width_pt: 2,
+            tail_end: "triangle",
+            text: "同步",
+          },
+          {
+            kind: "chart",
+            chart_type: "waterfall",
+            title: "季度净增拆解",
+            categories: ["期初", "新签", "增购", "流失", "期末"],
+            series: [{ name: "ARR", values: [2480, 920, 460, -150, 3710] }],
+            legend: "none",
+            data_labels: "value",
+            disp_units: "thousands",
+            axis_num_fmt: "#,##0",
+            x: 13.0,
+            y: 3.0,
+            width: 18.5,
+            height: 12.0,
+          },
+        ],
+      },
+    ],
+  })
+  expect(plan.slides[0]!.background_gradient).toBe("0F172A-1E3A8A-135")
+  expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "connector", shape: "straight", tail_end: "triangle" })
+  expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "chart", chart_type: "waterfall", disp_units: "thousands" })
+})

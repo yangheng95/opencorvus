@@ -52,6 +52,12 @@ Up to 8 rules per sheet:
 - Data bar: `{ kind: "databar", range: "C2:C15", color?: "#BFDBFE" }` (automatically softened to pastel high-contrast fill so dark/blue financial text remains legible on top!)
 - Color scale: `{ kind: "colorscale", range: "E2:E15", min_color?: "#FEE2E2", mid_color?: "#FEF9C3", max_color?: "#DCFCE7" }`
 - Value rule: `{ kind: "cellis", range: "D2:D15", operator: "greaterThan" | "lessThan" | "greaterThanOrEqual" | "lessThanOrEqual" | "equal" | "notEqual" | "between", value: "0", value2?, fill?: "#FEE2E2", color?: "#B91C1C" }`
+- Icon set: `{ kind: "iconset", range: "E4:E15", iconset: "3arrows" | "3trafficLights1" | "3flags" | "3symbols" | "4arrows" | "5rating", reverse?: boolean, show_value?: boolean }`
+
+## In-Cell Sparklines (`sparklines`)
+
+Up to 20 native Excel sparklines per sheet (`x14` extension list):
+- `{ type?: "line" | "column" | "winloss", data_range: "B4:E4", location: "G4", color?: "#2563EB", negative_color?: "#DC2626", markers?: boolean, high_point?: boolean, low_point?: boolean }` — adds crisp inline micro-charts beside summary rows or KPI trends.
 
 ## Native Multi-Series Charts (`charts`)
 

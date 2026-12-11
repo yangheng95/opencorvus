@@ -2,7 +2,7 @@
 
 Read `references/design-craft.md` first for 16:9 slide design archetypes, palette discipline, and typography scales.
 
-Create a new 16:9 PPTX presentation (`33.867 cm × 19.05 cm`) from typed `text`, `shape`, `table`, `picture`, and `chart` elements plus native `notes` (speaker notes). Editing or round-tripping an existing PPTX/POTX is outside this profile.
+Create a new 16:9 PPTX presentation (`33.867 cm × 19.05 cm`) from typed `text`, `shape`, `connector`, `table`, `picture`, and `chart` elements plus native `notes` (speaker notes) and optional `background_gradient` slide fills. Editing or round-tripping an existing PPTX/POTX is outside this profile.
 
 ## Story & Visual Composition
 
@@ -27,11 +27,15 @@ Create a new 16:9 PPTX presentation (`33.867 cm × 19.05 cm`) from typed `text`,
    - `columns` (1–12 headers), `rows` (1–20 rectangular rows), optional `col_widths_cm`, `column_alignments` (`left` / `center` / `right`), `font`, `font_size` (default 13pt), `padding_cm` (default `0.22`), `header_fill`, `header_color`, `body_fill`, `body_color`, `zebra_fill`, `border_color`, `banded_rows` (default `true`), `summary_row` (bold highlighted total row with top accent rule), and `cell_styles` (`[{ row, col, color?, fill?, bold? }]` for semantic green/red deltas and hero emphasis).
    - Preserves literal commas, semicolons, and multi-line text safely per cell.
 3. **Native Charts (`kind: "chart"`)**:
-   - `chart_type`: `bar | column | line | pie | doughnut | area`, `title`, `categories`, multi-`series`, `colors`, `legend`, `data_labels`, optional `data_label_position` (bar/column), `data_label_number_format` (e.g. `"0.00"`, `"0.0%"`), `data_label_font_size_pt`, `axis_font_size_pt`.
+   - `chart_type`: `bar | column | line | pie | doughnut | area | scatter | waterfall | combo | radar`, `title`, `categories`, multi-`series`, optional `colors` (auto-applies cohesive executive palette when omitted!), `legend`, `data_labels`, optional `data_label_position` (bar/column), `data_label_number_format` (e.g. `"0.00"`, `"0.0%"`), `data_label_font_size_pt`, `axis_font_size_pt`, `disp_units`, `axis_num_fmt`. Automatically includes subtle gridlines and rounded outer corners.
    - Give each chart one coherent unit and scale; never encode source footnotes as chart categories.
-4. **Pictures (`kind: "picture"`)**:
+4. **Native Connectors (`kind: "connector"`)**:
+   - `shape`: `"straight" | "elbow" | "curve"`, `x`, `y`, `width`, `height`, `color`, `line_width_pt`, optional `line_dash` (`solid | dash | dot | dashDot`), `head_end` / `tail_end` (`none | triangle | arrow | stealth | diamond | oval`), optional inline `text` label. Ideal for clean flowcharts, pipelines, and architecture diagrams.
+5. **Slide Backgrounds**:
+   - Solid `background: "#FFFFFF"` or linear gradient `background_gradient: "0F172A-1E3A8A-135"` (`HEX1-HEX2-ANGLE`) for executive cover and section-divider slides.
+6. **Pictures (`kind: "picture"`)**:
    - Canonical project attachment `source_url` (`/attachment/...`), meaningful `alt`, optional `crop`; preserve original aspect ratio.
-5. **Speaker Notes (`notes`)**:
+7. **Speaker Notes (`notes`)**:
    - Plain text up to 50,000 characters per slide, stored as real PowerPoint speaker notes and surfaced in the delivery Speaker notes view.
 
 ## Text Height Budgeting & Visual QA

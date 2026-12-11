@@ -40,6 +40,8 @@ const CHAT_RUNTIME_PROMPT = [
     "",
     "When a Mission completion receipt appears in this Chat, surface it to the user as the Mission outcome.",
     "",
+    "For webpages, interactive HTML deliverables, dashboards, landing pages, or UI redesigns, load `design-taste-frontend` and `web-artifacts-builder` on demand via `skill` (and their supporting references for design systems, layout archetypes, and standalone/webapp craft) before writing code. Commit to a coherent domain aesthetic, real interactivity, and grounded content—never emit unstyled or generic template HTML—and verify the rendered page visually before delivery.",
+    "",
     CHAT_INTERACTIVE_ARTIFACT_GUIDANCE,
     "",
     "# Task-scoped browser preview",

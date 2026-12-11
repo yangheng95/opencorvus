@@ -116,7 +116,7 @@
   bottom: calc(13px * var(--ui-scale));
   left: 0;
   width: var(--oc-border-width);
-  background: var(--divider-soft);
+  background: var(--border);
   content: "";
 }
 
@@ -159,7 +159,7 @@
   flex-direction: column;
   min-width: 0;
   padding: var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -281,7 +281,7 @@
   gap: var(--ui-gap-3xs) var(--ui-gap-sm);
   margin-top: var(--ui-gap-lg);
   padding-top: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
   font: var(--ui-font-weight-body) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);
 }
@@ -359,7 +359,7 @@
 }
 
 .usage-section--official[open] > .usage-section__head {
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .usage-section--official > .usage-section__head > div {
@@ -372,7 +372,7 @@
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: 0 0 var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .usage-section--activity > .usage-section__head,
@@ -447,7 +447,7 @@
   height: calc(112px * var(--ui-scale));
   align-items: end;
   padding-top: var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .usage-activity--year .usage-activity__grid {
@@ -722,7 +722,7 @@
 .usage-coverage-list {
   margin: var(--ui-gap-sm) 0 0;
   padding: var(--ui-gap-md) 0 0;
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .usage-coverage-list > div {
@@ -782,7 +782,7 @@
 .usage-model-table th,
 .usage-model-table td {
   padding: var(--ui-gap-lg) clamp(var(--ui-gap-md), 2.5cqi, var(--ui-gap-2xl));
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -860,7 +860,7 @@
   }
 
   .usage-metric + .usage-metric {
-    border-top: var(--oc-border-width) solid var(--divider-soft);
+    border-top: var(--oc-border-width) solid var(--border);
   }
 }
 

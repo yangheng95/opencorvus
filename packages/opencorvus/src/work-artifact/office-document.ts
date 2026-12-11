@@ -218,6 +218,20 @@ const DocumentPicture = z
     page_break_before: z.boolean().optional(),
   })
   .strict()
+const DocumentPageBreak = z
+  .object({
+    kind: z.literal("page_break"),
+  })
+  .strict()
+const DocumentToc = z
+  .object({
+    kind: z.literal("toc"),
+    title: Text.min(1).max(120).optional(),
+    levels: z.enum(["1-2", "1-3", "1-4"]).optional(),
+    hyperlinks: z.boolean().optional(),
+    page_numbers: z.boolean().optional(),
+  })
+  .strict()
 const DocumentList = z
   .object({
     kind: z.literal("list"),
@@ -322,6 +336,8 @@ export const AuthorOfficeDocumentInput = z
           DocumentKpiStrip,
           DocumentPicture,
           DocumentChart,
+          DocumentPageBreak,
+          DocumentToc,
           DocumentTable,
           DocumentList,
         ]),
@@ -329,13 +345,14 @@ export const AuthorOfficeDocumentInput = z
       .min(1)
       .max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
       .describe(
-        "Ordered titles, subtitles, H1-H3 headings, body paragraphs (with optional inline runs), executive callouts, quotes, dividers, KPI strips, pictures, native charts, native lists, and styled tables. Up to 160 native blocks total.",
+        "Ordered titles, subtitles, H1-H3 headings, body paragraphs (with optional inline runs), executive callouts, quotes, dividers, page breaks, native TOC, KPI strips, pictures, native charts, native lists, and styled tables. Up to 160 native blocks total.",
       ),
   })
   .strict()
   .superRefine((plan, ctx) => {
     const blocks = plan.paragraphs.reduce((count, block) => {
       if (block.kind === "list") return count + block.items.length
+      if (block.kind === "toc") return count + 2
       if (block.kind === "table" && block.caption) return count + 2
       if (block.kind === "picture" && block.caption) return count + 2
       if (block.kind === "chart" && block.caption) return count + 2
@@ -400,6 +417,16 @@ type DocumentNativeBlock =
       width_cm?: number
       height_cm?: number
       page_break_before?: boolean
+    }
+  | {
+      kind: "page_break"
+    }
+  | {
+      kind: "toc"
+      title: string
+      levels: "1-2" | "1-3" | "1-4"
+      hyperlinks: boolean
+      page_numbers: boolean
     }
   | {
       kind: "table"
@@ -477,6 +504,18 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
     }
     if (block.kind === "divider") {
       return [{ kind: "paragraph", semantic: "divider", text: "" }]
+    }
+    if (block.kind === "page_break") {
+      return [{ kind: "page_break" }]
+    }
+    if (block.kind === "toc") {
+      return [{
+        kind: "toc",
+        title: block.title ?? (isCjkLocale(plan.locale) ? "目录" : "Table of Contents"),
+        levels: block.levels ?? "1-3",
+        hyperlinks: block.hyperlinks ?? true,
+        page_numbers: block.page_numbers ?? true,
+      }]
     }
     if (block.kind === "kpi_strip") {
       const hasNotes = block.items.some((item) => item.note !== undefined)
@@ -764,7 +803,42 @@ const SpreadsheetConditionalFormat = z.discriminatedUnion("kind", [
       color: HexColor.optional(),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("iconset"),
+      range: SpreadsheetRangeRef,
+      iconset: z.enum(["3arrows", "3trafficLights1", "3flags", "3symbols", "4arrows", "5rating"]),
+      reverse: z.boolean().optional(),
+      show_value: z.boolean().optional(),
+    })
+    .strict(),
 ])
+
+const SpreadsheetCellRef = z
+  .string()
+  .regex(/^([A-Z])([1-9][0-9]*)$/)
+  .superRefine((value, ctx) => {
+    const match = /^([A-Z])([1-9][0-9]*)$/.exec(value)
+    if (!match) return
+    const col = match[1]!.charCodeAt(0) - 64
+    const row = Number(match[2])
+    if (col > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || row > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3) {
+      ctx.addIssue({ code: "custom", message: "cell reference must be within the worksheet plan grid" })
+    }
+  })
+
+const SpreadsheetSparkline = z
+  .object({
+    type: z.enum(["line", "column", "winloss"]).default("line"),
+    data_range: SpreadsheetRangeRef,
+    location: SpreadsheetCellRef,
+    color: HexColor.optional(),
+    negative_color: HexColor.optional(),
+    markers: z.boolean().optional(),
+    high_point: z.boolean().optional(),
+    low_point: z.boolean().optional(),
+  })
+  .strict()
 
 const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/).superRefine((value, ctx) => {
   const match = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(value)
@@ -874,6 +948,7 @@ export const AuthorOfficeSpreadsheetInput = z
             tab_color: HexColor.optional(),
             financial_color_coding: z.boolean().optional(),
             conditional_formats: z.array(SpreadsheetConditionalFormat).max(8).optional(),
+            sparklines: z.array(SpreadsheetSparkline).max(20).optional(),
             title: Text.min(1).max(200).optional(),
             subtitle: Text.min(1).max(300).optional(),
             show_gridlines: z.boolean().optional(),
@@ -1564,6 +1639,30 @@ export async function authorOfficeArtifact(input: Operation) {
             continue
           }
           bodyParagraphIndex++
+          if (block.kind === "page_break") {
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "pagebreak",
+              props: {},
+            })
+            continue
+          }
+          if (block.kind === "toc") {
+            bodyParagraphIndex++
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "toc",
+              props: {
+                title: block.title,
+                levels: block.levels,
+                hyperlinks: String(block.hyperlinks),
+                pageNumbers: String(block.page_numbers),
+              },
+            })
+            continue
+          }
           if (block.kind === "chart") {
             const chartColors = (block.colors ? block.colors.map(stripHex) : theme.chartColors.slice(0, Math.max(1, block.series.length))).join(",")
             commands.push({
@@ -2064,6 +2163,42 @@ export async function authorOfficeArtifact(input: Operation) {
             })
           }
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
+          if (!sheet.column_widths) {
+            const cjkPattern = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/
+            sheet.columns.forEach((header, colIdx) => {
+              const colFmt = sheet.column_number_formats?.[colIdx] ?? undefined
+              let hasCjk = cjkPattern.test(header)
+              let hasFormula = false
+              let hasNumeric = false
+              let maxWeight = [...header].reduce((sum, ch) => sum + (cjkPattern.test(ch) ? 2.15 : 1.1), 0)
+              for (const row of sheet.rows) {
+                const val = row[colIdx]
+                if (typeof val === "string") {
+                  if (cjkPattern.test(val)) hasCjk = true
+                  const w = [...val].reduce((sum, ch) => sum + (cjkPattern.test(ch) ? 2.1 : 1.05), 0)
+                  if (w > maxWeight) maxWeight = w
+                } else if (typeof val === "number") {
+                  hasNumeric = true
+                  const formattedLen = val.toLocaleString("en-US", { maximumFractionDigits: 2 }).length + (colFmt?.includes("$") || colFmt?.includes("¥") ? 2 : colFmt?.includes("%") ? 2 : 0)
+                  if (formattedLen > maxWeight) maxWeight = formattedLen
+                } else if (isFormulaCell(val)) {
+                  hasFormula = true
+                }
+              }
+              const isCurrency = Boolean(colFmt && (colFmt.includes("$") || colFmt.includes("¥")))
+              const needsGuard = hasCjk || hasFormula || Boolean(colFmt) || hasNumeric
+              if (needsGuard) {
+                const filterExtra = sheet.auto_filter ? 3 : 0
+                const minFloor = (isCurrency ? 15 : hasFormula || colFmt ? 12 : hasCjk ? 14 : 10) + filterExtra
+                const width = Math.min(46, Math.max(minFloor, Math.ceil(maxWeight + 4 + filterExtra)))
+                commands.push({
+                  command: "set",
+                  path: `/${sheet.name}/col[${String.fromCharCode(65 + colIdx)}]`,
+                  props: { width: String(width) },
+                })
+              }
+            })
+          }
           sheet.column_widths?.forEach((width, column) => {
             if (width === null) return
             commands.push({
@@ -2097,6 +2232,18 @@ export async function authorOfficeArtifact(input: Operation) {
                   maxColor: stripHex(rule.max_color ?? "#DCFCE7"),
                 },
               })
+            } else if (rule.kind === "iconset") {
+              commands.push({
+                command: "add",
+                parent: `/${sheet.name}`,
+                type: "iconset",
+                props: {
+                  ref: rule.range,
+                  iconset: rule.iconset,
+                  ...(rule.reverse ? { reverse: "true" } : {}),
+                  ...(rule.show_value === false ? { showValue: "false" } : {}),
+                },
+              })
             } else {
               commands.push({
                 command: "add",
@@ -2113,6 +2260,23 @@ export async function authorOfficeArtifact(input: Operation) {
                 },
               })
             }
+          }
+          for (const sparkline of sheet.sparklines ?? []) {
+            commands.push({
+              command: "add",
+              parent: `/${sheet.name}`,
+              type: "sparkline",
+              props: {
+                type: sparkline.type,
+                dataRange: sparkline.data_range,
+                location: sparkline.location,
+                color: `#${stripHex(sparkline.color ?? theme.chartColors[0]!)}`,
+                ...(sparkline.negative_color ? { negativeColor: `#${stripHex(sparkline.negative_color)}` } : {}),
+                ...(sparkline.markers ? { markers: "true" } : {}),
+                ...(sparkline.high_point ? { highPoint: "true" } : {}),
+                ...(sparkline.low_point ? { lowPoint: "true" } : {}),
+              },
+            })
           }
           for (const chart of sheet.charts ?? []) {
             const category = String.fromCharCode(64 + chart.category_column)
@@ -2175,16 +2339,21 @@ export async function authorOfficeArtifact(input: Operation) {
             content.elements.map((element) =>
               element.type === "table"
                 ? { type: "table" }
-                : { type: "paragraph", text: paragraphReadback.get(element.path)?.text },
+                : { type: "paragraph", text: paragraphReadback.get(element.path)?.text ?? element.text },
             ),
           ) !==
           JSON.stringify(
-            blocks.map((block) =>
+            blocks.flatMap((block) =>
               block.kind === "table"
-                ? { type: "table" }
-                : block.kind === "picture" || block.kind === "chart"
-                  ? { type: "paragraph", text: "" }
-                  : { type: "paragraph", text: documentText(block.text) },
+                ? [{ type: "table" }]
+                : block.kind === "picture" || block.kind === "chart" || block.kind === "page_break"
+                  ? [{ type: "paragraph", text: "" }]
+                  : block.kind === "toc"
+                    ? [
+                        { type: "paragraph", text: documentText(block.title) },
+                        { type: "paragraph", text: "Update field to see table of contents" },
+                      ]
+                    : [{ type: "paragraph", text: documentText(block.text) }],
             ),
           )
         )
@@ -2193,9 +2362,19 @@ export async function authorOfficeArtifact(input: Operation) {
             { plan: plan.paragraphs, actual: content },
           )
         const listGroups = new Map<number, string>()
+        let elementCursor = 0
         for (const [index, block] of blocks.entries()) {
+          if (block.kind === "toc") {
+            elementCursor += 2
+            continue
+          }
+          if (block.kind === "page_break") {
+            elementCursor += 1
+            continue
+          }
+          const element = content.elements[elementCursor++]!
           if (block.kind !== "table") {
-            const actual = paragraphReadback.get(content.elements[index]!.path)!
+            const actual = paragraphReadback.get(element.path)!
             if (block.kind === "paragraph" && block.list) {
               const numbering = actual.numbering
               const expected =
@@ -2223,12 +2402,12 @@ export async function authorOfficeArtifact(input: Operation) {
               if (!actual || actual.pageBreakBefore !== block.page_break_before)
                 throw new WorkArtifactRuntimeError(
                   `Office document paragraph pagination differs from the typed plan at block ${index + 1}`,
-                  { path: content.elements[index]!.path, expected: block.page_break_before, actual },
+                  { path: element.path, expected: block.page_break_before, actual },
                 )
             }
             continue
           }
-          const table = await readOfficeDocumentTable(native, output, content.elements[index]!.path)
+          const table = await readOfficeDocumentTable(native, output, element.path)
           if (
             block.column_widths_twips &&
             JSON.stringify(table.columnWidthsTwips) !== JSON.stringify(block.column_widths_twips)

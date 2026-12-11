@@ -42,7 +42,7 @@
   flex-wrap: wrap;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-section-padding-x);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .diff-version-reader {
@@ -58,7 +58,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
 }
 
 .diff-version-reader__hint {
@@ -86,7 +86,7 @@
   flex: 0 1 auto;
   height: min(calc(360px * var(--ui-scale)), 45vh);
   min-height: 0;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   overflow: hidden;
 }
@@ -102,7 +102,7 @@
 }
 
 .diff-line-endings :is(th, td) {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .diff-row {
@@ -112,7 +112,7 @@
 }
 
 .diff-columns {
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
   font-weight: var(--ui-font-weight-strong);
@@ -141,7 +141,7 @@
 .diff-context + .diff-row,
 .diff-context + .diff-context,
 .diff-context__lines > .diff-row:first-child {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .diff-gutter,
@@ -215,7 +215,7 @@
   gap: var(--ui-gap-sm);
   margin: var(--ui-panel-padding-x);
   padding: var(--ui-panel-padding-x);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
