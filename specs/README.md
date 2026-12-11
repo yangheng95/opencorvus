@@ -5855,3 +5855,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [压缩拒绝的语义、本地化和原始诊断](records/2026-12/2026-12-11-compaction-rejection-display.md)
 
 - [原生展开续轮复核与误判更正](records/2026-12/2026-12-11-native-disclosure-continuation.md)
+
+- [历史检索响应预算覆盖元数据](records/2026-12/2026-12-11-history-metadata-budget.md)

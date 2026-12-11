@@ -1,0 +1,112 @@
+# 历史检索响应预算覆盖元数据
+
+## Recall
+
+用户要求持续独立按批次调查UI（User Interface，用户界面）、功能与缺陷；先根因与影响分析落盘，再真实修复、保持可见GUI（Graphical User Interface，图形用户界面）的Browser Use交互/原始截图人工复核、聚焦正向合同、授权准确GPT-6.1 Sol流式验收、清晰提交、上游普通合并与正常推送。不使用子agent、额外分支或工作树。现有凭据和完整模型目录已获授权，不限模型请求。工具结果压缩原始要求及DeepSeek调查已由f065f4877等交付；本批审查历史检索工具自身的结构化结果预算，不替换上下文压力触发剪枝、不恢复出口截断方案。
+
+上一批1d79ea7ede57ac1362f5265fd511dff3bdb838c3更正了截图误判，原始JSON（JavaScript Object Notation，结构化数据格式）本来完整可见，产品没有修改。已正常推送并确认上游包含。本批起点b4f9d0d970c44c7c679b5b48fe63c3dca4deea27，371条工作区状态、暂存区为空。已保存全status、拟触及四文件原字节和diff，四文件当前diff为空。原171项用户删除及全部无关改动保留。旧36数据库源+1文件档案/2949规范消息永久只读，不重开、克隆、迁移或重复冻结旧源；只复用辅助代码和公开输入。
+
+已读根AGENTS、benchmark-debug-template技能、project-memory当前历史检索合同、版本18修复Recall、conversation-history全文相关投影/预算路径、MemoryTool定义与wrapper、正向历史检索测试及其真实数据库fixture、Session title schema/更新路由、界面重命名200字符限制与附件数量/文件名约束。全仓搜索history_search/history_context、ConversationHistory.search/readContext、safeSessionTitle、MAX_RESPONSE_BYTES、projectVisibleMessage及相关公开定义/测试/架构。当前生产消费通过唯一MemoryTool，权限观察动作已经包含这两项；没有界面组件或DOM（Document Object Model，文档对象模型）自动化测试被运行。
+
+## 实施前根因与影响分析
+
+1. 当前公开合同为32 KiB（Kibibyte，1024字节单位）的完整UTF-8序列化JSON结果，低于通用Tool 50 KiB截断上限。版本18已修复正文/邻居数量导致的超限，但safeSessionTitle只清洗不限制长度，author、附件标签数组和工具名数组同样随规范数据增长。
+2. search在完整首条候选过大时先删周边上下文，若仍超限就缩短excerpt至400并直接push，最后没有重新检查包含标题等元数据的实际结果。readContext在单一目标过大时只把text缩为200，依旧保留同样的全部元数据并直接返回。两条路径都允许元数据单独超过页预算；当前只是代码证据，具体返回字节、通用wrapper后JSON和真实模型读取结果仍需基线验证。
+3. 普通界面重命名限制200字符，不能把长标题案例描述为普通重命名控件行为。公开Session更新API（Application Programming Interface，应用程序编程接口）和Session.setTitle接受无长度上限的字符串，历史/导入数据也没有同一标题上限。基线通过公开更新API给本人真实新会话设置公开长标题，再从真实页面发起跨会话检索；不伪造用户/模型/工具消息，也不修改数据库造结果。附件正常composer上限10个、上传filename合同最大1024字符；多元数据组合和JSON转义的字节开销须在聚焦后端合同覆盖。
+4. 数据根因是预算只削减正文和候选数量，没有让必留单条结果的全部可变展示字段进入同一实际序列化预算。不能用通用wrapper截断、再读临时文件或扩大32/50 KiB上限掩盖；也不能修改规范标题、消息、附件身份或用户原件来让样本通过。
+5. 影响范围为历史search/readContext投影、对应返回类型/明确截断说明、既有正向测试及当前project-memory合同；可能涉及共享小型拟合primitive，但只能在两个真实路径重复需求证实后提取。当前不改Provider、权限、工具目录、上下文剪枝回执、配置面、SDK（Software Development Kit，软件开发工具包）、数据库格式、迁移或版本。没有调度/队列/恢复/并发/终态异常证据；如出现须立即横审全部入口/执行轮次/串并行/恢复/多项目。
+6. 风险与待定：展示字段缩减必须真实标明部分内容，稳定Session/Message/Part引用、命中excerpt和目标消息必须可用；原始规范数据保留。不得凭空添加附件/工具名或把投影标成全文。最小稳定身份包本身无法容纳时应有明确错误合同，不能无检查返回大包。具体单一拟合方案在实际基线返回后补全，再修改产品。
+
+## 基线与修复验收方案
+
+- 输入：全新项目的公开“海岬482”交付要求，真实页面Send后模型短确认；公开Session API设置公开长标题（界面重命名的200字符限制保持）；另一真实会话从页面Send要求通过history_search/history_context核对原始交付要求。输出应是完整可解析JSON、authority=historical_evidence_only、稳定真实身份、正确交付字段、完整页不超过32768 UTF-8字节，并明确任何截断；原标题/原用户/原错误或工具事实保持。
+- 使用当前源码Node官方构建，启动开发/ui，不另开Vite服务器。先在专用可见IAB查看launcher，再允许成对auth/models预检；分别验证credential usable、catalog projected、实际openai/gpt-6.1-sol与stream=true，凭据不进入日志/spec/提交。全部测试时保持GUI可见。
+- 基线先由真实生产API/MemoryTool wrapper/Provider wire获取失败证据，不能只凭长度计算或模型自述。随后补全唯一实现方案，写聚焦正向后端测试，先取得当前行为失败，再修复并重跑原合同；不添加或运行任何UI自动化。基线运行正常停止、原句柄实际join、两个授权副本成对退役并核对来源字节，再一次冻结；候选另建空源，不重开基线。
+- 候选至少重复长标题真实跨会话读取、正常短字段多轮检索、预算受限时相邻消息分页与原件身份。原生页面Send/展开工具和截图本人复核；非UI合同覆盖转义/多字节、附件和工具名等组合元数据、Unicode边界、每页实测字节和原数据保持。未实际覆盖的变体如实说明。
+- Provider进展按真实物理字节活动判断180秒无活动诊断，不按总时长重开。全部源退休后36旧源与新源全链只读核对，原图与公开checker事实归档、索引/docs:check、清晰提交、fresh fetch/普通merge/完整待推集合审查与正常push；不发布版本、tag或PR。
+
+## 当前进度
+
+完成静态调查和范围界定，具体基线输出与拟合方案尚待验证；产品未改，不提前宣称缺陷复现或修复。
+
+## 基线实际证据与共享机制异常调查
+
+Node基线构建原33870/560588实际0，原20882仍运行；PID49792、全新根C:/Users/hengu/AppData/Local/Temp/opencorvus-test-run-9s0itK/runner-49792-RT4QCC、开发/ui端口50926。专用可见IAB页51已看01-launcher后放行预检，准确Sol/stream=true且auth/models成对可用。source会话ses_hLCKlXEhwHKaYxFc0vP5原生Send真实回复ACK482，用户Message为msg_5c81ca4c-8186-4788-966f-e80e4d2c8a44。公开PATCH设置21008字符/57012字节标题，原用户及全部规范消息保持；历史标题投影按已有trim合同去掉末尾一个空格，独立checker首次误期待未trim的值后已修正工具预期，不改产品或原件。
+
+consumer会话ses_hlUkUYXM8qZMYxP1LqSx真实Send历史检索要求，实际history_search原JSON57638字节、history_context57778字节，明显超过32768合同；通用wrapper后的规范输出分别51514/51513字节，原生Copy逐字一致，两份都在首字符触发JSONDecodeError。完整原文件可解析、authority正确、目标和原文身份正确。结果不是凭标题或模型自述推断。两条真实上下文剪枝回执分别19386/19507→5159码点，已有f065算法只对真实后续模型投影工作，本批没有改变它；精确wire仍须核对，不能以回执数字单独证明完整模型输入正确。
+
+随后出现重复“检索两工具→自动摘要→再次检索”：已完成的前两份规范摘要明确记录两次工具已成功、交付要求PDF原件/CSV数据及准确history引用、只剩最终两行回答；主模型仍产生新的重复工具调用。此现象不能直接判定模型行为或归因元数据，也不能判为局部任务。按AGENTS立即启动共享横向审计，涵盖全部Chat/Work/Task/Mission入口、Session执行轮次、正常/终态、重试重启、串并行和多项目；先保留控制/消息/Provider/所有权事实，不对共享路径盲补。
+
+本人在页51通过真实Stop请求正常取消失败基线任务（没有杀进程、重启或复用旧源）。现有20物理请求的读取器全部settled/eof，前两摘要control均amended/consumed，第三control在1796966162857准确failed，最新规范compaction卡显示Stopped；但公共/session/status仍报告consumer为streaming，页面07-stopped-message-active-control.jpg实际同时显示Stopped卡、Running标题、1 running和活动停止按钮。consumer的持久Prompt owner已释放；preflight/source另外两个空闲会话仍保留owner，不能仅凭owner行存在判断仍在执行。基线服务原20882保持现场，尚未停止、join或冻结；禁止宣称收尾完成。下一步检查公开status投影和共享取消/摘要续轮机制，不以旧状态标签替代根因。
+
+共享源码调查记录：loop.ts调查时含9815字节无关未提交Inbox接入，message.ts含711字节deliveryLane添加；prompt/state、prompt/owner、compaction均无差异。已保存这两份原diff，不覆盖或混入本批。新SessionInbox、InboxRunner当时未跟踪，默认Session abort已接入InboxRunner。最初根据ledger前端服务推断本次真实停止走Work侧栏路由；此推断后来被原cancellation的session.abort/surface=session事实纠正，已撤回，详见后文根因。两种公开入口均共享cancellation-scope。Chat列表只读查看未发现其他活跃同项目聊天，但这不能代替对工作区其他写入来源的确认，也未向其他聊天发送消息或委托。
+
+当前仍没有产品修改或新增测试；元数据预算的唯一实现方案需与共享机制调查结果一同收敛后补全，不能为通过短场景而降低验收范围。首次辅助诊断脚本的命令引号错误已改用独立文件执行；工具错误不归因产品。当前已实际采集01—07原始JPEG并本人查看，未编辑或转换。原独立baseline-result-proof.json记录两条真实结果和复制事实，私有运行目录为C:/Users/hengu/AppData/Local/Temp/opencorvus-iteration-20261211-history-metadata-budget。
+
+### 失败基线退役与下一诊断阶段
+
+真实Stop已产生Stopped消息但状态仍streaming；浏览器日志未捕获停止请求错误，停止按钮已重新可用，不能把初次点击时disabled状态说成持续等待HTTP。仅保留实际截图和接口事实。服务按business-stop正常退役，原20882/462685实际退出0；20准确Sol物理完成流、11逻辑活动（10 done、1真实取消aborted），成对auth/models副本退役，原来源逐字相等；一次冻结99表、162文件、772trace、14规范消息。该源及页51永久只读，不再访问其生产API或重新运行，只用只读冻结核对。原36旧源与本源合计待核对37数据库源/2963消息，最终全链结果尚未运行，不提前宣称通过。
+
+现有trace只存请求配置/引用，旧wire仅保存真实工具call/result，不能证明完整准备后的模型输入是否带摘要。因此另建全新audit阶段，复用辅助代码与公开输入、不复制任何运行态：新Node构建、新空库、新端口/可见页、相同生产调用。只读观测在原方法入口/同步返回/Promise结束记录SessionStatus、执行轮次、Prompt owner与取消receipt的同一信号身份，原方法全部原样调用并返回原对象，不改变门控、路由、消息或控制逻辑；信号身份只在私有诊断WeakMap编号。准备阶段检查发现capturePromptOwner会发布capture回调，已在启动前改用纯读取promptOwner，避免观察引入行为。新wire在同一真实fetch保存去凭据的preparedInput/instructions，仅私有留存，不进公开包。全部观察代码只在私有验收helper，没有产品补丁或UI自动化。诊断日志进入lifecycle-private，与native/wire同样一次冻结和只读核对。
+
+audit新Node构建原88859/b3e067实际0，新运行原74617、PID36760、根C:/Users/hengu/AppData/Local/Temp/opencorvus-test-run-gc5NfG/runner-36760-bSMIPi、开发/ui端口53902、可见IAB页52；01-launcher已本人查看后放行，准确Sol成对预检实际通过（2物理流）。已创建真实source会话ses_hmpH4zb8u9FRhrT2GgES，尚未完成后续任务，不能算业务验收通过。
+
+共享后端检查首次错误直接调用bun test（原17472/25d117实际1），10 pass/1 fail/1 error。失败用例an unawaited lifecycle publication...在Bun默认5000ms超时，其fixture Git子进程被超时回收后才产生supervisor exited/ready.json ENOENT次级错误；不能据此断言Rust helper产品故障。已读取当前package.json和script/run-tests.ts，正式bun run test为每文件隔离host、--timeout=60000、--parallel=1及360秒无输出窗口。改用声明的正式命令重跑相同两个聚焦文件，不修改测试阈值、不绕过监督器；结果尚待实际join。两文件为真实持久化/生命周期合同，已检索确认无UI自动化或以缺失为核心的断言；不把这些合同替代真实Provider/视觉验收。
+
+## 共享取消结算根因与唯一修复方案（产品修改前）
+
+正式检查原40284/a14108实际0，11例全部通过。audit的source任务真实ACK482、规范用户msg_c7d4a61b-7201-41e7-8290-090750a49ee2及57012字节标题原件保持；consumer为ses_hIyq3gEibkVccPKNQCNf、用户msg_b51051ec-1c70-4ad8-b255-fdc6c10f23f6。前两份真实摘要分别1197/1231字符，实际后续Work请求11和16逐字包含对应摘要，previous_response_id=null，原用户位于input[1]、摘要assistant位于input[2]，因此没有摘要丢失、原用户重复入库或投影倒序的证据。后续重复的memory调用均为模型新发出的不同call身份；真实输入和规范控制/Part之间的对应须保留。宿主不得新增重复调用拦截、提示词工具白名单或流程门，本批先减少上游无用元数据压力并真实复验，不能宣称普遍解决模型选择问题。
+
+audit真实一次Stop在1796968038018捕获正确owner（诊断信号3）及正确用户身份，receipt.inputMessageID准确且settlementRequired=true。资源释放过程在约8秒后才进入finish；已超过共享等待窗口DEFAULT_PROMPT_SETTLE_INACTIVITY_MS=5000。当前实现先await带超时/调用方signal的资源等待，成功后才发布精确aborted和clearCancellationReceipt。因此等待超时/调用方退出会直接跳过物理完成之后的两步，留下已成功完成但仍要求结算的同一回执和复用围栏；若主循环取消分支没有先idle，公共状态一直streaming。audit在普通Work步取消时先变idle，但同样没有终态/clear记录；原基线在compaction取消时保留streaming。该差异不是两个根因。
+
+诊断性第二次公开coding/work/session/:id/abort在67ms内实际200/true，把idle改为terminal/aborted，error保留第一次的session aborted，并清理原回执；调用前持久Prompt owner为0。这是因果复核，不是修复或一次停止验收成功。原第一次HTTP响应未被保存，不猜测其具体状态码；当前错误映射TaskCancellationIncompleteError为409，下一聚焦正向合同将直接核对原等待错误及晚到完成。当前MessageAbortedError.data.cancellation真实actor=user/source=session.abort/surface=session；撤回此前从ledger服务调用推断“实际走Work路由”的描述，主composer真实generic abort与ledger/right-sidebar Work abort虽然入口不同，最终共享cancellation-scope。
+
+横向审计：普通Session入口（当前InboxRunner）和Chat/Work侧栏入口、Task取消/进程shutdown/agent物理回收、Mission关闭、项目删除子树均调用共享scope；直接delegate/agent取消保留各自run/collector的域结算权，不据工具名改路由。状态按Session+真实输入执行轮次及owner信号隔离，目录/owner不匹配已有typed fence；重启不把旧streaming事件当存活，Task/Mission仍按各自durable ledger恢复。本次没有新增持久状态，保留已有恢复合同。11例已覆盖两个Project、连续输入、standby/active、idle/terminal保留和两种公开abort，但未覆盖等待方先超时后物理完成，这是补测点。原始bad-state/控制/信号/完整输入均保留；不以单个短场景通过降低共享影响面。
+
+唯一修复：在共享cancellation-scope中把“原receipt.finished完成→按既有保留策略发布该receipt捕获的输入→clear原receipt/释放reuse”接为同一原物理Promise的后续链，再让有界请求等待这条完成链。调用方超时和调用方signal只限制等待，不能撤销已受理取消的后续结算。公共等待、exact-owner等待、子树等待共用此实现；不加第二个回执/影子状态、定时补发、请求重试、状态fallback或更长超时。现有SessionStatus的同轮次终态幂等及owner围栏继续负责并行等待方、历史输入和新轮次隔离，原Task/Mission/删除保留策略继续原样传递。实际物理或发布错误仍拒绝原完成链、保留可重试回执并记录结构诊断，不能静默当完成。
+
+已查阅[MDN Promise.then合同](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/then)：已登记的后续处理归属于原Promise的完成。本方案的事实源仍为生产receipt.finished，等待超时不代替物理或durable完成。
+
+先在现有prompt-cancellation-occurrence正向文件增加真实Scope/公开HTTP handler合同，手动控制测试执行者的物理finish：请求先返回准确等待错误，随后物理完成应自行发布原输入aborted并使原reusable完成，再正常开始新输入。另覆盖调用方signal退出、exact-owner/多项目并行及保留历史策略。使用正式bun run test并保持页52可见；先取得旧实现实际失败，再修复、重跑。测试仅证明后端机制，不能冒称Sol/页面验收。之后新空Sol运行复现同一长标题场景的单次真实Stop及续聊，原audit先正常退役/原句柄join/成对凭据退役/一次冻结，禁止重开。
+
+范围为cancellation-scope、聚焦正向测试、当前03-control契约；现有PromptState/回执表和所有持久格式、模型协议、配置、权限、产品界面均不改。元数据预算仍必须在本轮后续完成实现和验收，不能以结算修复代替原工具结果目标。交付拆成清晰的机制和预算改动，最终完成必要验证及普通上游合并/正常推送，不留下本批未提交差异。
+
+### 共享修复局部结果
+
+旧实现新增4例正式检查原52503/88c85e实际1，两个公开HTTP入口均先达到准确409等待错误，再在原receipt.reusable的2秒聚焦观察窗口失败；调用方取消和并行exact-owner同样失败。原物理资源均已回收。修复后的同4例原20297/3e0282实际0；扩展原53274/afcec2实际0，9例取消合同（包含已经aborted的子树调用方）及7例执行轮次生命周期合同共16例通过。没有调整生产5秒等待窗口、加重试或重置状态。产品范围仍仅共享scope及当前契约；真实Provider验证尚未完成。
+
+audit原74617/0ba64b实际0，16准确Sol物理流全部EOF，9逻辑活动为8 done、1 aborted；成对授权副本退役且原来源逐字相等。页52已关闭，不再访问。audit观察器snapshot调用的cancellationReceipt getter在failed且有retryCleanup时可能启动已有重试；本次观测回执为pending/succeeded，尚须在只读事件中核对。新候选改为仅观测生产cancel/join/getter本来返回的原回执引用，不在snapshot额外调用getter，避免扩大观测副作用；不把旧观察器笼统描述为所有情况下纯读取。独立未加该观察器的原失败基线仍提供同类状态证据。
+
+## 元数据预算唯一实现方案（产品修改前）
+
+历史标题是用于定位的展示预览，原长标题身份仍由稳定Session ID（Identifier，标识）承担。统一历史投影策略对标题提供最多200 UTF-16码元的安全预览，并在实际缩短时返回明确的sessionTitleTruncated/titleTruncated和原totalChars；不修改规范Session标题、不更改公开更新接口上限，也不把预览称为原件。该限制只在历史证据投影一个位置声明。
+
+完整结果仍以实际JSON UTF-8字节数执行32768合同。共享的小型元数据拟合函数仅在实际超限时，对ContextMessage的author、attachment标签和toolName列表进行有明确metadataTruncated及原字符数/原条目数的预览；保留消息/Part/Session引用、角色、时间、目标正文和真实附件/工具顺序，不伪造代表性条目。先尝试同一200预览上限，再用实际完整序列化二分拟合；最小展示投影仍超限时由现有正文/连续邻居预算路径继续减量，禁止unchecked push或返回。稳定身份与已缩短正文的最小页仍无法容纳时抛出明确RangeError，而不是返回破损或超限JSON。
+
+search保留已有结果数量/周边上下文预算顺序，超限首条缩短后必须再次完整拟合/检查；正常大小metadata不被额外缩短。readContext先保证单一目标可容纳，再按邻近顺序扩展连续timeline；预算试算使用实际hasOlder/hasNewer，或保守预留false比true多出的字节，避免最后一次flags变更跨限。最终返回也必须通过同一实际字节检查。规范数据及FTS（Full Text Search，全文检索）派生索引均不改，不需数据库迁移、Provider/权限/配置/版本变化。
+
+聚焦正向合同覆盖真实MemoryTool wrapper的长标题跨会话search/context可解析JSON、引用和正文、明确预览、原件保持；author/多附件/多工具名的转义及多字节元数据、Unicode边界、实际最终分页flags和字节预算。先在当前代码取得失败，再修改；这些后端合同不冒称真实页面/Provider通过。取消候选完成一次真实Stop后，另开空预算候选重复两工具原生任务和正常续轮，截图本人复核并记录精确Sol/stream=true。
+
+## 已实施与实测结果
+
+共享取消修复6729b7072仅3个文件：cancellation-scope、9例正向取消合同及当前03-control架构。原5秒inactivity值保持；原物理Promise的完成链负责原输入发布和回执释放，调用方只进行有界等待。9+7项检查全部通过，根typecheck原11096/5f5836实际0。普通Session和Work公开HTTP超时、signal退出、已退出的子树、并行两项目、保留idle/终态及新输入均有正向合同。
+
+取消候选Node构建原62740/d6e9ac实际0，新运行原49338/e71525实际0。准确Sol预检后真实source ACK482，公开PATCH长标题，consumer原生两工具旧结果51514/51513字节；在真实compaction执行中只点击一次Stop。原输入msg_5f025a48-b922-48ff-a5b5-a96b076c7c8a在12.338秒物理清理完成，12.370秒原回执reusable完成。服务端原日志保存唯一POST /session/…/abort的409/TaskCancellationIncompleteError；其后6946ms原物理完成、自动终态aborted及clear/reuse，未发第二次停止请求。同一会话原生发送下一个真实输入msg_632899f6-8324-4483-9114-16a5cee4ee04，经真实自动摘要后正常返回CONTINUE482。原图05显示Stopped且可继续输入，06显示下一轮答案；标题、原source规范消息逐字保持。14准确Sol物理流全EOF，7逻辑活动为6 done、1 aborted，授权副本成对退役、来源逐字相等。一次冻结101表/285文件/357trace/11消息；页53及该源永久只读。
+
+预算正式初次检查原39631/567b0d实际1：长标题确实触发96485字节结果；第二例先因测试准备在assistant完成后追加file违反immutable契约而失败，不能当产品元数据证据。已把file与assistant原始Parts一同规范持久化，不更改产品不可变约束。修正准备后的原87896/d41393实际1，两例分别在96485和354679字节触发真实Tool wrapper拒绝，全部物理资源正常回收。第一次formatter与测试文件读取锁冲突、随后一次formatter路径错误均已修正并正式重新格式化，不把工具错误归因产品。
+
+预算实现采用上述唯一投影与实际JSON拟合，删除首条unchecked push和单目标仅缩正文但不重查的路径，分页试算保留两个false的实际开销。原85823/aa7f47实际0，8例/299断言通过；追加search的组合metadata读取和精准构造最终flags边界后，原51622/fbff95实际0，2例/238断言通过（含已改的组合例及新增边界例）。边界合同验证完整第一页、真实hasOlder=false/hasNewer=true、明确连续7条以及下页两条完整原件，不使用摘要/源码校验和替代行为。当前唯一后端文件共有9例，受影响合同都已执行。
+
+预算候选Node构建原12381/f6ab0e实际0，新空运行原18977、PID40772、端口51006、页54。长标题source真实ACK482，msg_c545e086-9e75-427f-b4a4-5a2725e8317c；consumer ses_hbu51g3N7nB3ZO82zqko原生两工具1373/1348字节，完整JSON可解析、标题预览200码元、明确原清洗后21007字符，目标正文全64字符、引用与原身份准确。原生Copy逐字等于规范输出；实际Sol wire请求7/8分别保留对应完整输出。最终严格两行原文为要求PDF原件/CSV数据及准确history:引用。源标题和规范消息保持。06原图显示完整原始用户正文，07显示titleTruncated=true/titleTotalChars=21007，08显示完整引用与正确答案；03—05为浏览中间滚动/展开状态，不把这些截图称为已显示它们视口之外的内容。全部为原JPEG字节，本人已实际查看。
+
+原36数据库源+1文件档案/2949消息已全链只读核对通过（原81281/d3e131实际0）。新增baseline/audit/cancel三源14+12+11消息已各一次冻结，合计39数据库源/2986消息的最终保护核对尚待当前预算源退役后执行。普通短标题的同一consumer下一轮真实检索仍在进行；预算运行未退役、预算提交/上游合并/推送未完成，不能宣称整批交付。
+
+### 最终业务与保护核对
+
+普通短标题source青屿219通过原生Send真实ACK219，标题61字符；同一consumer下一真实用户msg_3de60d82-85d0-46d9-b123-283cf62522cf完成history_search/history_context两项读取，输出900/889字节完整JSON，保持原短标题、原文和真实来源引用。准确Sol实际wire请求13/14逐字带入相应规范输出；最终严格两行原文为XLSX电子表格/SVG图要求及准确history引用。原图11已本人查看，长短两source规范消息与标题都保持。两轮正常业务没有发生自动摘要，不把这两次结果泛化为模型普遍不会重复调用工具。
+
+预算源原18977/f1abfb实际0，14准确Sol物理流全EOF、9逻辑活动全部done；成对授权副本退役、原来源字节相等，页54关闭并永久只读。一次冻结101表/286文件/457trace/14规范消息。四阶段总64准确Sol物理流均正常读取完成；业务失败基线、诊断性二次停止和明确人工取消仍按各自真实结果保留，不混入业务通过率。
+
+最终全链原96343/7b343e实际0，40数据库源+1文件档案、3000规范消息，完整schema/全部表行/文件/目录/Git/trace与各自一次冻结原件相等。audit原观察器的26个receipt快照为pending 20、succeeded 6，均不满足getter启动retryCleanup所需的failed状态；新候选观察器已改为只观察生产本来返回的原回执，不额外读取getter。
+
+产品分为两项清晰提交：6729b7072修复共享取消完成链（3文件）；b54baa683修复历史证据完整元数据预算（3文件）。没有修改版本、持久格式、凭据来源、配置面或UI产品文件，没有创建子agent、分支、工作树、Release、tag或PR。本文、当前架构与原始证据索引随本批范围提交；上游普通合并、完整待推集合审查、正常push及最后远端包含关系以实际Git/命令回读确认为准，不用文档里的计划替代推送凭证。
