@@ -529,7 +529,7 @@ export const DeliverWorkArtifactInput = z
 type OfficeCliCommand = {
   command: "add"
   parent: string
-  type: "slide" | "shape" | "picture" | "chart" | "table" | "paragraph" | "run"
+  type: "slide" | "shape" | "picture" | "chart" | "table" | "connector" | "paragraph" | "run"
   props: Record<string, string>
 } | {
   command: "set"
