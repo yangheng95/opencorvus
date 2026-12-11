@@ -115,11 +115,13 @@ import { assertToolResultControlPreserved, toolResultControl } from "@/session/t
 import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
 import {
   bindToolExecutionMode,
+  bindToolRepeatCallPolicy,
   copyToolCoordinationBindings,
   ToolTurnExecutionCoordinator,
   toolDecisionDeclarationOf,
   toolExecutionModeOf,
   type ToolExecutionModeDeclaration,
+  type ToolRepeatCallPolicyResolver,
 } from "@/tool/execution-mode"
 import { internalStageToolBindingOf, stageToolMaterializerBindingOf } from "@/agent/stage-tool-materializer"
 import { Log } from "@/util/log"
@@ -930,6 +932,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           : never
         : never
       executionMode?: ToolExecutionModeDeclaration
+      repeatCallPolicy?: ToolRepeatCallPolicyResolver
     },
     options: { declaredRuntimeFinalization?: boolean; bind?: boolean } = {},
   ) => {
@@ -1065,6 +1068,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       preparedRegistryTool as object,
       item.executionMode ?? ((args) => (isWorkspaceSerializedBuiltin(item.id, args) ? "serialized" : "ordinary")),
     )
+    if (item.repeatCallPolicy) {
+      bindToolRepeatCallPolicy(preparedRegistryTool as object, item.repeatCallPolicy)
+    }
     if (options.bind !== false) {
       admitProviderToolName(
         providerToolNameOwners,

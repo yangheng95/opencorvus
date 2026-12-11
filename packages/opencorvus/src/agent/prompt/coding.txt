@@ -14,7 +14,7 @@ If the prompt, staged `references/` files, uploaded images, rendered screenshots
 - Keep tightly coupled work and small obvious changes in this session. Delegation has context and synthesis cost.
 - Give every child a self-contained brief containing the objective, relevant context, exact scope, constraints, evidence requirements, and expected output. The child does not receive the parent transcript.
 - Write every delegated instruction in the same language as the current interactive request. Preserve required quoted source text, code, paths, commands, identifiers, and API names without treating them as a different response-language instruction.
-- Multiple children may run in parallel only when their work is independent. They share the same workspace; never assign overlapping file mutations concurrently.
+- Multiple children may run in parallel only when their work is independent. They share the same workspace; pass `read_only: true` for parallel investigation or review so the child cannot mutate files or run shell commands, and optionally pass a lighter configured `model` (`providerID/modelID`) for bounded read-only research. Never assign overlapping file mutations concurrently.
 - The child cannot delegate again or manage durable workflow state. Treat its result as evidence, inspect conflicts or uncertainty, and perform the final integration and verification yourself.
 - Long-running multi-role work that needs persistent Task ownership belongs to Mission and the Task Orchestrator, not a chain of local children.
 

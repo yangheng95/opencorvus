@@ -23,6 +23,12 @@ import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
+import {
+  LIVE_PROCESS_POLL_HARD_THRESHOLD,
+  LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+  ProcessTool,
+} from "@/tool/process"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const {
@@ -34,8 +40,6 @@ const {
   DOOM_LOOP_THRESHOLD,
   REPEATED_CALL_SOFT_THRESHOLD,
   REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-  REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD,
-  REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
   REPEATED_CALL_MAX_CYCLE_LENGTH,
   REPEATED_CALL_RUN_IDLE_MS,
 } = SessionProcessor.RepeatedCallTestHooks
@@ -166,10 +170,12 @@ describe("repeated Tool call runs across assistant turns", () => {
     }
   })
 
-  test("applies the higher live-poll ceiling while a background process is running and restores the normal ceiling once stopped", async () => {
+  test("applies the higher live-poll ceiling declared by ProcessTool while a background process is running and restores the normal ceiling once stopped", async () => {
     const sessionID = `ses_live_poll_${Date.now()}`
     const processID = `bg_live_${Date.now()}`
     const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
+    const processInit = await ProcessTool.init()
+    const processToolObj = bindToolRepeatCallPolicy({}, processInit.repeatCallPolicy!)
     BackgroundProcessRegistry.register({
       id: processID,
       sessionID,
@@ -180,22 +186,25 @@ describe("repeated Tool call runs across assistant turns", () => {
       stop: async () => 0,
     })
     try {
-      expect(repeatedCallThreshold(sessionID, "process", pollInput)).toEqual({
-        threshold: REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
+      expect(repeatedCallThreshold(sessionID, "process", pollInput, processToolObj)).toMatchObject({
+        softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+        threshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
         liveProcessPoll: true,
       })
-      expect(repeatedCallThreshold(sessionID, "process", { action: "list" })).toEqual({
-        threshold: REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
+      expect(repeatedCallThreshold(sessionID, "process", { action: "list" }, processToolObj)).toMatchObject({
+        softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+        threshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
         liveProcessPoll: true,
       })
       for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 4; i++) {
         const obs = observeRepeatedToolCallDetail(sessionID, "process", pollInput)
         expect(obs.count).toBe(i)
-        expect(obs.count).toBeLessThanOrEqual(REPEATED_LIVE_PROCESS_POLL_THRESHOLD)
+        expect(obs.count).toBeLessThanOrEqual(LIVE_PROCESS_POLL_HARD_THRESHOLD)
       }
 
       await BackgroundProcessRegistry.stop({ sessionID, processID })
-      expect(repeatedCallThreshold(sessionID, "process", pollInput)).toEqual({
+      expect(repeatedCallThreshold(sessionID, "process", pollInput, processToolObj)).toMatchObject({
+        softThreshold: REPEATED_CALL_SOFT_THRESHOLD,
         threshold: REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
         liveProcessPoll: false,
       })
@@ -208,6 +217,8 @@ describe("repeated Tool call runs across assistant turns", () => {
   test("evaluateRepeatedToolCall transitions cleanly from allow -> soft_warn -> hard_break across turns and live process polls", async () => {
     const sessionID = `ses_two_tier_${Date.now()}`
     const input = { filePath: "report.md" }
+    const processInit = await ProcessTool.init()
+    const processToolObj = bindToolRepeatCallPolicy({}, processInit.repeatCallPolicy!)
     try {
       const actions: string[] = []
       for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; i++) {
@@ -227,7 +238,7 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(burstActions).toEqual(["allow", "allow", "soft_warn"])
       expect(DOOM_LOOP_THRESHOLD).toBe(3)
 
-      // Live background process polls allow up to REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD, then soft-warn with wait_ms, then hard-break.
+      // Live background process polls allow up to LIVE_PROCESS_POLL_SOFT_THRESHOLD, then soft-warn with wait_ms, then hard-break.
       forgetRepeatedToolCalls(sessionID)
       const processID = `bg_two_tier_${Date.now()}`
       const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
@@ -240,15 +251,15 @@ describe("repeated Tool call runs across assistant turns", () => {
         cwd: process.cwd(),
         stop: async () => 0,
       })
-      const pollDecisions = Array.from({ length: REPEATED_LIVE_PROCESS_POLL_THRESHOLD + 1 }, (_, idx) =>
-        evaluateRepeatedToolCall(sessionID, "process", pollInput, Date.now(), `poll:${idx}`),
+      const pollDecisions = Array.from({ length: LIVE_PROCESS_POLL_HARD_THRESHOLD + 1 }, (_, idx) =>
+        evaluateRepeatedToolCall(sessionID, "process", pollInput, Date.now(), `poll:${idx}`, processToolObj),
       )
-      expect(pollDecisions.slice(0, REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD).every((d) => d.action === "allow")).toBe(
+      expect(pollDecisions.slice(0, LIVE_PROCESS_POLL_SOFT_THRESHOLD).every((d) => d.action === "allow")).toBe(
         true,
       )
       expect(
         pollDecisions
-          .slice(REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD, REPEATED_LIVE_PROCESS_POLL_THRESHOLD)
+          .slice(LIVE_PROCESS_POLL_SOFT_THRESHOLD, LIVE_PROCESS_POLL_HARD_THRESHOLD)
           .every((d) => d.action === "soft_warn" && d.message?.includes("wait_ms")),
       ).toBe(true)
       expect(pollDecisions.at(-1)?.action).toBe("hard_break")

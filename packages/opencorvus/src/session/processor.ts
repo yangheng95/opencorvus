@@ -59,7 +59,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
-import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { toolRepeatCallPolicyOf } from "@/tool/execution-mode"
 
 export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
@@ -87,15 +87,6 @@ export namespace SessionProcessor {
   const REPEATED_CALL_ACROSS_TURNS_THRESHOLD = 6
 
   /**
-   * Live background-process polling (`process(action: "output" | "list")` while
-   * the observed process is still `status: "running"`) legitimately observes
-   * evolving state over time. Allow up to 25 polls before issuing recoverable
-   * `wait_ms` soft warnings (calls 26–30), and hard-break past 30 polls.
-   */
-  const REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
-  const REPEATED_LIVE_PROCESS_POLL_THRESHOLD = 30
-
-  /**
    * Longest repeating call cycle detected across turns (e.g. 2 catches an
    * A-B-A-B alternating loop, 3 catches A-B-C-A-B-C). Bounded so memory and
    * work per Tool call stay constant while matching real stuck loops.
@@ -104,7 +95,7 @@ export namespace SessionProcessor {
 
   const REPEATED_CALL_HISTORY_LIMIT = Math.max(
     REPEATED_CALL_MAX_CYCLE_LENGTH * (REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1),
-    REPEATED_LIVE_PROCESS_POLL_THRESHOLD + 1,
+    64,
   )
 
   /**
@@ -209,28 +200,30 @@ export namespace SessionProcessor {
     return observeRepeatedToolCallDetail(sessionID, toolName, input, now).count
   }
 
-  function isActiveBackgroundProcessPoll(sessionID: string, toolName: string, input: unknown): boolean {
-    if (toolName !== "process" || !input || typeof input !== "object" || Array.isArray(input)) return false
-    const record = input as Record<string, unknown>
-    if (record.action === "output") {
-      const processID = record.process_id
-      if (typeof processID !== "string" && typeof processID !== "number") return false
-      return BackgroundProcessRegistry.find(sessionID, processID)?.status === "running"
-    }
-    if (record.action === "list") {
-      return BackgroundProcessRegistry.list(sessionID).some((item) => item.status === "running")
-    }
-    return false
-  }
-
-  function repeatedCallThreshold(sessionID: string, toolName: string, input: unknown): {
+  function repeatedCallThreshold(
+    sessionID: string,
+    toolName: string,
+    input: unknown,
+    tool?: object,
+  ): {
+    softThreshold: number
     threshold: number
     liveProcessPoll: boolean
+    policy?: ReturnType<typeof toolRepeatCallPolicyOf>
   } {
-    const liveProcessPoll = isActiveBackgroundProcessPoll(sessionID, toolName, input)
+    const policy = toolRepeatCallPolicyOf(tool, { sessionID, toolName, args: input })
+    if (policy) {
+      return {
+        softThreshold: policy.softThreshold,
+        threshold: policy.hardThreshold,
+        liveProcessPoll: policy.liveProcessPoll === true,
+        policy,
+      }
+    }
     return {
-      threshold: liveProcessPoll ? REPEATED_LIVE_PROCESS_POLL_THRESHOLD : REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-      liveProcessPoll,
+      softThreshold: REPEATED_CALL_SOFT_THRESHOLD,
+      threshold: REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+      liveProcessPoll: false,
     }
   }
 
@@ -240,6 +233,7 @@ export namespace SessionProcessor {
     input: unknown,
     now = Date.now(),
     stepKey?: string,
+    tool?: object,
   ): RepeatedToolCallDecision {
     const { count, cycleLength, sameStepCount } = observeRepeatedToolCallRecord(
       sessionID,
@@ -248,20 +242,23 @@ export namespace SessionProcessor {
       now,
       stepKey,
     )
-    const { threshold: hardThreshold, liveProcessPoll } = repeatedCallThreshold(sessionID, toolName, input)
-    const softThreshold = liveProcessPoll ? REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD : REPEATED_CALL_SOFT_THRESHOLD
+    const { softThreshold, threshold: hardThreshold, liveProcessPoll, policy } = repeatedCallThreshold(
+      sessionID,
+      toolName,
+      input,
+      tool,
+    )
 
     if (count > hardThreshold) {
-      const message = liveProcessPoll
-        ? `${toolName} was polled ${count} times in a row while the background process is still running. ` +
-          `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`
-        : cycleLength === 1
+      const message =
+        policy?.hardBreakerMessage?.(count) ??
+        (cycleLength === 1
           ? `${toolName} was called ${count} times in a row with byte-identical input and no other Tool call in between. ` +
             `The result will not change; repeating it cannot make progress. ` +
             `Use the result you already have to take the next decision, or call a different Tool.`
           : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs. ` +
             `Repeating the same cycle cannot make progress. ` +
-            `Use the results you already have to take the next decision, or change your inputs or approach.`
+            `Use the results you already have to take the next decision, or change your inputs or approach.`)
       return {
         action: "hard_break",
         count,
@@ -276,20 +273,19 @@ export namespace SessionProcessor {
 
     const sameStepDuplicate = stepKey !== undefined && sameStepCount >= DOOM_LOOP_THRESHOLD
     if (count > softThreshold || sameStepDuplicate) {
-      const message = liveProcessPoll
-        ? `${toolName} was polled ${count} times in a row while the background process is still running; execution was skipped for this call. ` +
-          `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung. ` +
-          `Continuing identical tight polls past ${hardThreshold} calls will halt this turn.`
-        : sameStepDuplicate && count <= softThreshold
-          ? `${toolName} was called ${sameStepCount} times in the same step with byte-identical input; execution was skipped to prevent duplicate work. ` +
-            `Reuse the result you already have, adjust your parameters, or call a different Tool.`
-          : cycleLength === 1
-            ? `${toolName} was called ${count} times in a row with byte-identical input; execution was skipped because repeating it cannot make progress. ` +
-              `Reuse the result you already have to take the next decision, adjust your inputs, or call a different Tool. ` +
-              `Continuing to repeat past ${hardThreshold} calls will halt this turn.`
-            : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs; execution was skipped because repeating the same cycle cannot make progress. ` +
-              `Use the results you already have to take the next decision, or change your inputs or approach. ` +
-              `Continuing to repeat past ${hardThreshold} cycles will halt this turn.`
+      const message =
+        count > softThreshold && policy?.softWarningMessage
+          ? policy.softWarningMessage(count)
+          : sameStepDuplicate && count <= softThreshold
+            ? `${toolName} was called ${sameStepCount} times in the same step with byte-identical input; execution was skipped to prevent duplicate work. ` +
+              `Reuse the result you already have, adjust your parameters, or call a different Tool.`
+            : cycleLength === 1
+              ? `${toolName} was called ${count} times in a row with byte-identical input; execution was skipped because repeating it cannot make progress. ` +
+                `Reuse the result you already have to take the next decision, adjust your inputs, or call a different Tool. ` +
+                `Continuing to repeat past ${hardThreshold} calls will halt this turn.`
+              : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs; execution was skipped because repeating the same cycle cannot make progress. ` +
+                `Use the results you already have to take the next decision, or change your inputs or approach. ` +
+                `Continuing to repeat past ${hardThreshold} cycles will halt this turn.`
       return {
         action: "soft_warn",
         count,
@@ -358,14 +354,11 @@ export namespace SessionProcessor {
     observeRepeatedToolCall,
     observeRepeatedToolCallDetail,
     evaluateRepeatedToolCall,
-    isActiveBackgroundProcessPoll,
     repeatedCallThreshold,
     forgetRepeatedToolCalls,
     DOOM_LOOP_THRESHOLD,
     REPEATED_CALL_SOFT_THRESHOLD,
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-    REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD,
-    REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
     REPEATED_CALL_MAX_CYCLE_LENGTH,
     REPEATED_CALL_RUN_IDLE_MS,
   }
@@ -1351,6 +1344,7 @@ export namespace SessionProcessor {
                               persistedInputForLoop,
                               Date.now(),
                               targetStep?.stepKey,
+                              definition as object,
                             )
                             if (doomLoop.action === "soft_warn") {
                               log.warn("repeated identical tool call soft warning", {
@@ -1657,6 +1651,7 @@ export namespace SessionProcessor {
                             persistedToolInput,
                             Date.now(),
                             (currentStepState ?? activeStepState)?.stepKey,
+                            streamInput.tools[value.toolName] as object | undefined,
                           )
                           if (doomLoop.action === "hard_break") {
                             log.warn("repeated identical tool call hard circuit breaker", {

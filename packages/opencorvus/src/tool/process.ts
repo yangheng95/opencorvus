@@ -2,6 +2,23 @@ import z from "zod"
 import { Tool } from "./tool"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
 
+export const LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
+export const LIVE_PROCESS_POLL_HARD_THRESHOLD = 30
+
+function isActiveBackgroundProcessPoll(sessionID: string, args: unknown): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false
+  const record = args as Record<string, unknown>
+  if (record.action === "output") {
+    const processID = record.process_id
+    if (typeof processID !== "string" && typeof processID !== "number") return false
+    return BackgroundProcessRegistry.find(sessionID, processID)?.status === "running"
+  }
+  if (record.action === "list") {
+    return BackgroundProcessRegistry.list(sessionID).some((item) => item.status === "running")
+  }
+  return false
+}
+
 interface ProcessToolMetadata {
   [key: string]: unknown
   count?: number
@@ -65,6 +82,21 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
   description:
     "Inspect, stream incremental logs from, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
   parameters: ProcessParams,
+  repeatCallPolicy({ sessionID, toolName, args }) {
+    if (!isActiveBackgroundProcessPoll(sessionID, args)) return undefined
+    return {
+      softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+      hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
+      liveProcessPoll: true,
+      softWarningMessage: (count) =>
+        `${toolName} was polled ${count} times in a row while the background process is still running; execution was skipped for this call. ` +
+        `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung. ` +
+        `Continuing identical tight polls past ${LIVE_PROCESS_POLL_HARD_THRESHOLD} calls will halt this turn.`,
+      hardBreakerMessage: (count) =>
+        `${toolName} was polled ${count} times in a row while the background process is still running. ` +
+        `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`,
+    }
+  },
   async execute(params, ctx) {
     if (params.action === "list") {
       const items = BackgroundProcessRegistry.list(ctx.sessionID)

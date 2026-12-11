@@ -12,7 +12,6 @@ import {
 import { NamedError } from "@opencorvus-ai/util/error"
 import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessage, type UIMessage } from "ai"
 import { RangeSchema } from "./range"
-import { formatPatchEvidence } from "@/snapshot/types"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
 import { fn } from "@/util/fn"
 import { ProviderError } from "@/provider/error"
@@ -1432,22 +1431,6 @@ export namespace Message {
               type: "reasoning",
               text: part.text,
               ...(differentModel ? {} : { providerMetadata: part.metadata }),
-            })
-          }
-          if (part.type === "patch") {
-            // Wrap with <patch>...</patch> XML tag (same shape as the
-            // compaction transcript at session/compaction.ts:145) so the
-            // breadcrumb reads as a structural protocol element. The
-            // earlier `[...]` prose-style marker was easy for the model
-            // to mimic — it would echo `[Patch evidence: ...]` back as
-            // its own assistant text, which then persisted and surfaced
-            // as raw text in the overlay UI (overlay only chips
-            // structured patch parts, not text parts containing the
-            // marker). Pair this with the system-prompt clause forbidding
-            // restatement of <patch> evidence.
-            assistantMessage.parts.push({
-              type: "text",
-              text: `<patch>${formatPatchEvidence(part)}</patch>`,
             })
           }
         }

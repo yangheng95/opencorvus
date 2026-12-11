@@ -25,12 +25,20 @@ import { SessionProcessor } from "@/session/processor"
 import { SystemPrompt } from "@/session/system"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { EditTool, replace as editReplace } from "@/tool/edit"
+import { DelegateAgentTool } from "@/tool/delegate-agent"
+import { LIVE_PROCESS_POLL_HARD_THRESHOLD, LIVE_PROCESS_POLL_SOFT_THRESHOLD } from "@/tool/process"
 import {
   ToolTurnExecutionConflictError,
   ToolTurnExecutionCoordinator,
   toolExecutionModeOf,
+  toolRepeatCallPolicyOf,
 } from "@/tool/execution-mode"
+import { coordinateResolvedToolExecutionSurface } from "@/tool/surface-resolver"
 import { Tool } from "@/tool/tool"
+import { CapabilityRules } from "@/capability/rules"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionStatus } from "@/session/status"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ConversationCapability } from "@/conversation/capability"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -840,6 +848,339 @@ describe("harness parity defects remediation", () => {
           parts: [],
         })
         expect(MessageStore.hasUserMessageAfter(session.id, afterAssistantKey)).toBe(true)
+      },
+    })
+  })
+
+  test("7. Message.toModelMessages projects real assistant text without injecting synthetic <patch> text", async () => {
+    const model = createMockModel()
+    const now = Date.now()
+    const userMsgID = Identifier.ascending("message")
+    const assistantMsgID = Identifier.ascending("message")
+    const projected = await Message.toModelMessages(
+      [
+        {
+          info: {
+            id: userMsgID,
+            sessionID: "ses_patch_proj",
+            role: "user",
+            author: "user",
+            time: { created: now },
+            agent: "coding",
+            model: { providerID: model.providerID, modelID: model.id },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: "ses_patch_proj",
+              messageID: userMsgID,
+              type: "text",
+              text: "Edit src/app.ts",
+            },
+          ],
+        },
+        {
+          info: {
+            id: assistantMsgID,
+            sessionID: "ses_patch_proj",
+            role: "assistant",
+            author: "coding",
+            parentID: userMsgID,
+            time: { created: now + 1, completed: now + 2 },
+            agent: "coding",
+            providerID: model.providerID,
+            modelID: model.id,
+            path: { cwd: "/repo", root: "/repo" },
+            cost: 0,
+            tokens: { input: 10, output: 5, reasoning: 0, total: 15, cache: { read: 0, write: 0 } },
+            finish: "stop",
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: "ses_patch_proj",
+              messageID: assistantMsgID,
+              type: "text",
+              text: "Updated src/app.ts.",
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: "ses_patch_proj",
+              messageID: assistantMsgID,
+              type: "patch",
+              hash: "deadbeef1234",
+              files: ["src/app.ts"],
+            },
+          ],
+        },
+      ],
+      model,
+    )
+
+    const assistantProjected = projected.find((item) => item.role === "assistant")
+    expect(assistantProjected?.content).toEqual([{ type: "text", text: "Updated src/app.ts." }])
+  })
+
+  test("8. delegate_agent supports read_only tool enforcement and validated optional model overrides", async () => {
+    await using project = await memoryProject("delegate-agent-readonly-model")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const parent = await Session.create({
+          kind: "assistant",
+          title: "Parent coding session",
+          permission: [{ permission: "bash", pattern: "*", action: "allow" }],
+        })
+        const fastModel = {
+          ...createMockModel(),
+          providerID: "fast-provider",
+          id: "fast-mini",
+          api: { id: "fast-mini", url: "https://fast.test.invalid", npm: "@ai-sdk/openai" },
+        } as ProviderType.Model
+        const getModelSpy = spyOn(Provider, "getModel").mockImplementation(async (providerID, modelID) => {
+          if (providerID === "fast-provider" && modelID === "fast-mini") return fastModel
+          throw new Provider.ModelNotFoundError({ providerID, modelID })
+        })
+
+        let captured: Parameters<typeof SessionPrompt.prompt>[0] | undefined
+        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
+          captured = input
+          await hooks?.beforeLoop?.()
+          const inputMessage = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            role: "user",
+            sessionID: input.sessionID,
+            author: input.author ?? "coding",
+            time: { created: Date.now() },
+            agent: input.agent ?? "coding",
+            model: input.model ?? { providerID: "fast-provider", modelID: "fast-mini" },
+          })
+          SessionStatus.beginExecutionOccurrence(input.sessionID, inputMessage.id, new AbortController().signal)
+          const replyID = Identifier.ascending("message")
+          return Session.persistMessage({
+            info: {
+              id: replyID,
+              sessionID: input.sessionID,
+              role: "assistant",
+              author: input.agent ?? "coding",
+              parentID: inputMessage.id,
+              time: { created: Date.now() + 1, completed: Date.now() + 2 },
+              agent: input.agent ?? "coding",
+              finish: "stop",
+              providerID: input.model?.providerID ?? "fast-provider",
+              modelID: input.model?.modelID ?? "fast-mini",
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              path: { cwd: project.path, root: project.path },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: input.sessionID,
+                messageID: replyID,
+                type: "text",
+                text: "Read-only audit complete.",
+              },
+            ],
+          })
+        })
+
+        try {
+          const delegate = await DelegateAgentTool.init()
+          const ctx = {
+            sessionID: parent.id,
+            messageID: "msg_parent_ro",
+            callID: "call_delegate_ro",
+            agent: "coding",
+            abort: new AbortController().signal,
+            extra: { model: { providerID: "parent-provider", id: "parent-flagship" } },
+            messages: [],
+            executionAuthority: Object.freeze({
+              kind: "conversation" as const,
+              sessionID: parent.id,
+              projectID: Instance.project.id,
+              rootDirectory: project.path,
+            }),
+            executionSurface: Tool.executionSurface(["delegate_agent"], []),
+            metadata: () => {},
+          }
+
+          const res = await delegate.execute(
+            {
+              instruction: "Audit module boundaries without editing files.",
+              read_only: true,
+              model: "fast-provider/fast-mini",
+            },
+            ctx,
+          )
+          const parsed = JSON.parse(res.output) as { session_id: string; handoff: string }
+          expect(parsed.handoff).toBe("Read-only audit complete.")
+          expect(captured?.model).toEqual({ providerID: "fast-provider", modelID: "fast-mini" })
+          expect(captured?.tools).toMatchObject({
+            edit: false,
+            write: false,
+            apply_patch: false,
+            bash: false,
+            process: false,
+            delegate_agent: false,
+          })
+          expect((captured?.parts[0] as { text: string }).text).toContain("read-only delegated investigation")
+
+          const child = await Session.get(parsed.session_id)
+          expect(child.metadata?.delegation).toMatchObject({
+            kind: "session-local",
+            readOnly: true,
+            model: "fast-provider/fast-mini",
+          })
+          expect(CapabilityRules.evaluate("edit", "*", child.permission).action).toBe("deny")
+          expect(CapabilityRules.evaluate("write", "*", child.permission).action).toBe("deny")
+          expect(CapabilityRules.evaluate("apply_patch", "*", child.permission).action).toBe("deny")
+          expect(CapabilityRules.evaluate("bash", "*", child.permission).action).toBe("deny")
+          expect(CapabilityRules.evaluate("read", "*", child.permission).action).toBe("allow")
+
+          // Malformed model reference fails explicitly rather than falling back silently.
+          const malformedError = await delegate
+            .execute({ instruction: "Check ref", model: "invalid-model-without-slash" }, ctx)
+            .then(
+              () => undefined,
+              (error: unknown) => error,
+            )
+          expect(malformedError).toBeInstanceOf(Provider.InvalidModelReferenceError)
+        } finally {
+          promptSpy.mockRestore()
+          getModelSpy.mockRestore()
+        }
+      },
+    })
+  })
+
+  test("9. ProcessTool declarative repeatCallPolicy propagates through surface coordination into SessionProcessor", async () => {
+    await using project = await memoryProject("declarative-repeat-policy")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const model = createMockModel()
+        const session = await Session.create({ kind: "assistant", title: "Declarative repeat policy" })
+        const config = await Config.get()
+        const agent = (
+          await resolveSessionMessageIdentity({
+            session,
+            requestedAgentID: "work",
+            config,
+          })
+        ).runtime
+        const userMsgID = Identifier.ascending("message")
+        const userMsg = await Session.persistMessage({
+          info: {
+            id: userMsgID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            time: { created: Date.now() },
+            agent: "work",
+            model: { providerID: model.providerID, modelID: model.id },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: userMsgID,
+              type: "text",
+              text: "Monitor background task",
+            },
+          ],
+        })
+        const assistantInfo: Message.Assistant = {
+          id: Identifier.ascending("message"),
+          sessionID: session.id,
+          role: "assistant",
+          author: "work",
+          parentID: userMsgID,
+          time: { created: Date.now() + 1 },
+          agent: "work",
+          providerID: model.providerID,
+          modelID: model.id,
+          path: { cwd: project.path, root: project.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        }
+        await Session.saveMessage(assistantInfo)
+        const processor = SessionProcessor.create({
+          assistantMessage: assistantInfo,
+          sessionID: session.id,
+          model,
+          abort: new AbortController().signal,
+        })
+        const grants = await ConversationCapability.harnessGrants("work", {
+          config,
+          includeMcpTools: false,
+        })
+        const resolved = await SessionLoop.resolveTools({
+          agent,
+          agentID: "work",
+          model,
+          session,
+          processor,
+          messages: [userMsg],
+          config,
+          harnessGrants: grants,
+          occurrenceID: userMsgID,
+          includeMcpTools: false,
+        })
+        coordinateResolvedToolExecutionSurface(resolved)
+
+        const processID = `bg_decl_${Date.now()}`
+        BackgroundProcessRegistry.register({
+          id: processID,
+          sessionID: session.id,
+          pid: 51515,
+          command: "python backtest.py",
+          description: "Backtest",
+          cwd: project.path,
+          stop: async () => 0,
+        })
+        try {
+          const pollArgs = { action: "output", process_id: processID, wait_ms: 1000 }
+          const declared = toolRepeatCallPolicyOf(resolved.process as object, {
+            sessionID: session.id,
+            toolName: "process",
+            args: pollArgs,
+          })
+          expect(declared).toMatchObject({
+            softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+            hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
+            liveProcessPoll: true,
+          })
+          expect(
+            SessionProcessor.RepeatedCallTestHooks.repeatedCallThreshold(
+              session.id,
+              "process",
+              pollArgs,
+              resolved.process as object,
+            ),
+          ).toMatchObject({
+            softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+            threshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
+            liveProcessPoll: true,
+          })
+
+          await BackgroundProcessRegistry.stop({ sessionID: session.id, processID })
+          expect(
+            SessionProcessor.RepeatedCallTestHooks.repeatedCallThreshold(
+              session.id,
+              "process",
+              pollArgs,
+              resolved.process as object,
+            ),
+          ).toMatchObject({
+            softThreshold: SessionProcessor.RepeatedCallTestHooks.REPEATED_CALL_SOFT_THRESHOLD,
+            threshold: SessionProcessor.RepeatedCallTestHooks.REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+            liveProcessPoll: false,
+          })
+        } finally {
+          await BackgroundProcessRegistry.disposeSession(session.id)
+          SessionProcessor.RepeatedCallTestHooks.forgetRepeatedToolCalls(session.id)
+        }
       },
     })
   })

@@ -40,13 +40,48 @@ export function toolDecisionDeclarationOf(tool: object): ToolDecisionDeclaration
   return decisionByTool.get(tool)
 }
 
-/** Carry both coordination bindings onto a wrapped Tool. Rebinding only the
- * execution mode silently drops the decision rule. */
+export type ToolRepeatCallPolicy = Readonly<{
+  softThreshold: number
+  hardThreshold: number
+  liveProcessPoll?: boolean
+  softWarningMessage?: (count: number) => string
+  hardBreakerMessage?: (count: number) => string
+}>
+
+export type ToolRepeatCallPolicyContext = Readonly<{
+  sessionID: string
+  toolName: string
+  args: unknown
+}>
+
+export type ToolRepeatCallPolicyResolver = (
+  context: ToolRepeatCallPolicyContext,
+) => ToolRepeatCallPolicy | undefined
+
+const repeatCallPolicyByTool = new WeakMap<object, ToolRepeatCallPolicyResolver>()
+
+export function bindToolRepeatCallPolicy<T extends object>(tool: T, resolver: ToolRepeatCallPolicyResolver): T {
+  repeatCallPolicyByTool.set(tool, resolver)
+  return tool
+}
+
+export function toolRepeatCallPolicyOf(
+  tool: object | undefined,
+  context: ToolRepeatCallPolicyContext,
+): ToolRepeatCallPolicy | undefined {
+  if (!tool) return undefined
+  return repeatCallPolicyByTool.get(tool)?.(context)
+}
+
+/** Carry all coordination bindings onto a wrapped Tool. Rebinding only the
+ * execution mode silently drops the decision and repeat-call rules. */
 export function copyToolCoordinationBindings<T extends object>(from: object, to: T): T {
   const executionMode = modeByTool.get(from)
   if (executionMode) bindToolExecutionMode(to, executionMode)
   const declaration = toolDecisionDeclarationOf(from)
   if (declaration) bindToolDecisionDeclaration(to, declaration)
+  const repeatPolicy = repeatCallPolicyByTool.get(from)
+  if (repeatPolicy) bindToolRepeatCallPolicy(to, repeatPolicy)
   return to
 }
 

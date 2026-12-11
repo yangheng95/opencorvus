@@ -116,3 +116,20 @@
    - `bun run check:control-lease-owners`
    - `bun run api:routes-check`
    - `bun run check:dead-code`
+
+---
+
+## Wave 2 增补方案（首轮审计剩余高价值项收口）
+
+在 Wave 1（`7ba0c1413`）与 Step 11（`80feaaf3e` 抽离 `AgentLoop` 微内核）基础上，继续收敛首轮审计中剩余的 3 项低风险、高收益架构债：
+
+1. **移除模型历史中的合成 `<patch>...</patch>` 伪文本注入（`session/message.ts`、`session/prompt/system.txt`）**：
+   - **根因**：`Message.toModelMessages`（`session/message.ts:1437-1452`）把结构化 `PatchPart` 改写为 `<patch>...</patch>` 合成文本塞入助手消息，构成模型/界面双路消息，并迫使 `system.txt:72` 附带禁止模型复述该伪标签的规避条款；模型在同一轮工具结果中已直接观察到真实编辑 diff，Overlay 界面直接渲染结构化 `PatchPart`，`SessionCompaction` 亦直接读取持久化 `PatchPart`。
+   - **方案**：删除 `session/message.ts` 中的 `<patch>` 合成文本注入分支与冗余 `formatPatchEvidence` 导入，并删除 `session/prompt/system.txt:72` 的规避条款。
+2. **升级 `delegate_agent` 支持只读探索模式（`read_only`）与可选模型覆盖（`model`）（`tool/delegate-agent.ts`、`agent/prompt/coding.txt`）**：
+   - **根因**：`delegate_agent` 仅接收 `{ instruction }`，强绑昂贵父模型且无法从权限层硬隔离并行探索/评审子代理的写入能力。
+   - **方案**：向 `DelegateAgentParameters` 新增两个向后兼容的可选字段：`read_only?: boolean`（基于单一事实来源 `GLOBAL_TOOL_IDS` 与 `isWorkspaceReadOnlyBuiltin` 自动推导全部非只读内置工具并在权限规则与工具开关双层拒绝，写入只读提示约束）与 `model?: string`（`"providerID/modelID"`，经 `Provider.parseModel` 与 `Provider.getModel` 对当前有效配置严格校验，不合法或未配置直接显式报错，零静默回退；缺省仍精确沿用父模型）；同步更新 `agent/prompt/coding.txt`。
+3. **将 `process` 后台轮询阈值策略从 `SessionProcessor` 解耦至工具声明式元数据（`tool/execution-mode.ts`、`tool/tool.ts`、`tool/process.ts`、`tool/surface-resolver.ts`、`session/processor.ts`）**：
+   - **根因**：`session/processor.ts` 直接导入 `BackgroundProcessRegistry` 并硬编码 `toolName !== "process"` 与 `action === "output" | "list"`，破坏流式执行内核与具体工具的解耦。
+   - **方案**：在 `tool/execution-mode.ts` 增加 `ToolRepeatCallPolicy` / `bindToolRepeatCallPolicy` / `toolRepeatCallPolicyOf` 并纳入 `copyToolCoordinationBindings`；`Tool.Info` 支持可选 `repeatCallPolicy`；`ProcessTool` 自声明其运行中后台进程轮询阈值（`25 / 30`）与 `wait_ms` 提示文案；`bindRegistryTool` 自动绑定；`SessionProcessor` 移除 `BackgroundProcessRegistry` 依赖与 `"process"` 硬编码，统一通过 `toolRepeatCallPolicyOf` 解析策略，并同步更新 `test/session-repeated-tool-call-loop.test.ts` 与 `test/harness-parity-defects-remediation.test.ts`。
+

@@ -11,10 +11,13 @@ import { Tool } from "./tool"
 import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_INSPECT_TOOL_ID,
-  WORK_ARTIFACT_TOOL_IDS,
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
   WORK_PARENT_ONLY_TOOL_IDS,
 } from "@/work/harness"
+import { EffectiveConfig } from "@/config/effective"
+import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
+import { Provider } from "@/provider/provider"
+import { GLOBAL_TOOL_IDS } from "./tool-id-catalog"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 
@@ -30,6 +33,13 @@ const LOCAL_DELEGATE_DISABLED_TOOLS = [
   ...WORK_PARENT_ONLY_TOOL_IDS,
 ] as const
 
+const LOCAL_DELEGATE_READ_ONLY_DISABLED_TOOLS = [
+  ...new Set([
+    ...LOCAL_DELEGATE_DISABLED_TOOLS,
+    ...GLOBAL_TOOL_IDS.filter((toolID) => !isWorkspaceReadOnlyBuiltin(toolID, {})),
+  ]),
+] as const
+
 const DelegateAgentParameters = z
   .object({
     instruction: z
@@ -38,6 +48,20 @@ const DelegateAgentParameters = z
       .min(1)
       .describe(
         "A complete, self-contained brief with the objective, relevant context, scope, constraints, evidence requirements, and expected output.",
+      ),
+    read_only: z
+      .boolean()
+      .optional()
+      .describe(
+        "When true, restricts the child session to read-only inspection and research tools (denies file writes, edits, patches, shell commands, and workspace mutations). Recommended for parallel exploration and code review.",
+      ),
+    model: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional configured model override in `providerID/modelID` format (for example a faster/lighter model for bounded exploration). Omit to inherit the exact parent model.",
       ),
   })
   .strict()
@@ -74,16 +98,24 @@ function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new DOMException("delegate_agent aborted", "AbortError")
 }
 
-function delegatedInstruction(input: { instruction: string; parentAgent: "coding" | "chat" | "work" }): string {
+function delegatedInstruction(input: {
+  instruction: string
+  parentAgent: "coding" | "chat" | "work"
+  readOnly?: boolean
+}): string {
   return [
     `You are a session-local child of the ${input.parentAgent} assistant.`,
     "Complete the bounded instruction below in this independent context.",
     "",
-    "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. You share the parent's workspace, so preserve unrelated changes and modify files only when the brief clearly requires it.",
+    input.readOnly
+      ? "This is a read-only delegated investigation, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. Workspace mutation and shell tools are disabled; inspect files and report verified findings only."
+      : "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. You share the parent's workspace, so preserve unrelated changes and modify files only when the brief clearly requires it.",
     ...(input.parentAgent === "work"
       ? [
           "",
-          `You may inspect and validate Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID} and ${WORK_ARTIFACT_VALIDATE_TOOL_ID}, but ${WORK_ARTIFACT_DELIVER_TOOL_ID} is parent-owned and unavailable. Report review findings to the parent; do not claim final delivery.`,
+          input.readOnly
+            ? `You may inspect Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID}, while write/validation/delivery tools are unavailable in read-only mode. Report review findings to the parent; do not claim final delivery.`
+            : `You may inspect and validate Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID} and ${WORK_ARTIFACT_VALIDATE_TOOL_ID}, but ${WORK_ARTIFACT_DELIVER_TOOL_ID} is parent-owned and unavailable. Report review findings to the parent; do not claim final delivery.`,
         ]
       : []),
     "",
@@ -97,7 +129,7 @@ function delegatedInstruction(input: { instruction: string; parentAgent: "coding
 
 export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Delegate one bounded, self-contained piece of the current Coding, Chat, or Work request to a real session-local child agent. Use it for context isolation, independent investigation or review, and non-overlapping work. It is not Task Orchestrator dispatch: it creates no task, goal, expert-squad projection, worktree, or scheduler lifecycle. The parent remains responsible for synthesis, verification, and final Work deliverable publication.",
+    "Delegate one bounded, self-contained piece of the current Coding, Chat, or Work request to a real session-local child agent. Use it for context isolation, independent investigation or review (set read_only: true to enforce read-only inspection and optionally specify a configured model override), and non-overlapping work. It is not Task Orchestrator dispatch: it creates no task, goal, expert-squad projection, worktree, or scheduler lifecycle. The parent remains responsible for synthesis, verification, and final Work deliverable publication.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
@@ -114,8 +146,18 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
       throw abortError(ctx.abort)
     }
     const parent = await Session.get(ctx.sessionID)
-    const model = requireParentModel(ctx.extra?.model)
-    const deniedPermissions: CapabilityRules.Ruleset = LOCAL_DELEGATE_DISABLED_TOOLS.map((permission) => ({
+    const readOnly = input.read_only === true
+    let model: ParentModel
+    if (input.model) {
+      const parsed = Provider.parseModel(input.model)
+      const config = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      const resolved = await Provider.getModel(parsed.providerID, parsed.modelID, { config })
+      model = { providerID: resolved.providerID, id: resolved.id }
+    } else {
+      model = requireParentModel(ctx.extra?.model)
+    }
+    const disabledTools = readOnly ? LOCAL_DELEGATE_READ_ONLY_DISABLED_TOOLS : LOCAL_DELEGATE_DISABLED_TOOLS
+    const deniedPermissions: CapabilityRules.Ruleset = disabledTools.map((permission) => ({
       permission,
       pattern: "*",
       action: "deny" as const,
@@ -134,6 +176,8 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
           parentAgent: ctx.agent,
           parentMessageID: ctx.messageID,
           parentToolCallID: ctx.callID,
+          ...(readOnly ? { readOnly: true } : {}),
+          ...(input.model ? { model: `${model.providerID}/${model.id}` } : {}),
         },
       },
     })
@@ -176,9 +220,16 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
           model: { providerID: model.providerID, modelID: model.id },
           agent: ctx.agent,
           author: ctx.agent,
-          tools: Object.fromEntries(LOCAL_DELEGATE_DISABLED_TOOLS.map((toolID) => [toolID, false])),
+          tools: Object.fromEntries(disabledTools.map((toolID) => [toolID, false])),
           parts: [
-            { type: "text", text: delegatedInstruction({ instruction: input.instruction, parentAgent: ctx.agent }) },
+            {
+              type: "text",
+              text: delegatedInstruction({
+                instruction: input.instruction,
+                parentAgent: ctx.agent,
+                readOnly,
+              }),
+            },
           ],
         },
         {
