@@ -10,11 +10,13 @@ import { MessageStore } from "../../src/session/message-store"
 import { Message } from "../../src/session/message"
 import { PermissionAuthority } from "../../src/permission/authority"
 import { Database } from "../../src/storage/db"
+import { installDefaultControlPlaneToolLoaders } from "../../src/tool/control-plane-tool-composition"
 import { completedReadResult, openResultRecoveryMission } from "./completed-read-result"
 
 const [mode, directory, filePath, stateFile] = process.argv.slice(2)
 if (!mode || !directory || !filePath || !stateFile) throw new Error("Exact recovery process inputs required")
 declareNativeTaskProcessDeployment()
+installDefaultControlPlaneToolLoaders()
 
 await Instance.provide({ directory, fn: async () => {
   if (mode === "receipt-cut" || mode === "transaction-cut" || mode === "mission-cut") {
@@ -23,7 +25,7 @@ await Instance.provide({ directory, fn: async () => {
       const owner = SessionPromptOwner.acquire({ sessionID: mission.id, projectID: Instance.project.id, directory })
       if (!owner.acquired) throw new Error("Actual Mission prompt ownership required before process exit")
     }
-    const value = await completedReadResult({ mode: "full_access", filePath, session: mission })
+    const value = await completedReadResult({ mode: "ask", filePath, session: mission })
     const state = { sessionID: value.session.id, messageID: value.assistant.id, partID: value.part.id,
       callID: value.callID, output: value.result.output, sources: value.result.sources, executeCount: value.executeCount(),
       mission: Boolean(mission) }

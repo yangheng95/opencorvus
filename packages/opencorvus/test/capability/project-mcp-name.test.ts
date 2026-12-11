@@ -59,12 +59,13 @@ test("uses exact configured MCP names in native grants and discovery across proj
           visibleExpertSquadIDs: ["base"],
         },
       } })
-      const expectedRefs = [...names, "browser", "computer"].sort()
+      const nativeRefs = ["browser", "computer"]
+      const expectedRefs = [...names, ...nativeRefs].sort()
       for (const [agentID, session] of [["chat", assistant], ["work", assistant], ["coding", assistant], ["mission", mission]] as const) {
         const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get(agentID, { config }))
         const harnessGrants = await SessionLoop.resolveOccurrenceHarnessGrants({ agentID, session, agent, config })
         const refs = harnessGrants.grants.filter(({ ref }) => ref.kind === "mcp_server").map(({ ref }) => ref.local_ref)
-        expect(refs.sort()).toEqual(agentID === "chat" || agentID === "work" ? [] : expectedRefs)
+        expect(refs.sort()).toEqual(agentID === "chat" || agentID === "work" ? nativeRefs : expectedRefs)
 
         const { snapshot } = await RuntimeCapabilityCatalog.snapshot({
           config, sessionID: session.id, agentID, executionToolIDs: [], permission: [], harnessGrants,

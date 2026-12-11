@@ -108,7 +108,7 @@ describe("consolidated built-in tool effects", () => {
         const { taskID, root } = await taskFixture()
         const tool = await panel("panel_query_task")
         const listed = PanelQueryTaskOutput.parse(JSON.parse((await tool.execute({}, panelContext())).output))
-        expect(listed).toEqual({ tasks: [{ taskID, title: root.title, status: "active" }] })
+        expect(listed).toEqual({ tasks: [{ taskID, title: root.title, status: "running" }] })
         const detail = await tool.execute(
           { taskIDs: [taskID], include: ["board", "plan"], includeInteractions: true },
           panelContext(),
@@ -118,8 +118,8 @@ describe("consolidated built-in tool effects", () => {
             {
               taskID,
               title: root.title,
-              status: "active",
-              result: { status: "active" },
+              status: "running",
+              result: { status: "running" },
               pendingInteractions: 0,
               board: expect.any(Object),
               plan: { goals: [], artifacts: [] },

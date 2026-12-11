@@ -320,7 +320,7 @@ for (const agentID of ["mission", "researcher"]) {
           }
           const result = await query.execute({}, context)
           expect(JSON.parse(result.output)).toEqual({
-            tasks: [{ taskID, title: "Project query target", status: "active" }],
+            tasks: [{ taskID, title: "Project query target", status: "running" }],
           })
           expect({ title: result.title, count: result.metadata.count }).toEqual({ title: "Tasks", count: 1 })
           const detailCallID = Identifier.ascending("call")
@@ -335,7 +335,7 @@ for (const agentID of ["mission", "researcher"]) {
           })
           const detail = await query.execute({ taskIDs: [taskID] }, { ...context, callID: detailCallID })
           expect(JSON.parse(detail.output)).toMatchObject({
-            tasks: [{ taskID, title: "Project query target", status: "active" }],
+            tasks: [{ taskID, title: "Project query target", status: "running" }],
           })
           expect(detail.title).toBe("Tasks")
           if (agentID === "mission") {
@@ -438,7 +438,7 @@ for (const agentID of ["mission", "researcher"]) {
               count: uiResult.metadata.count,
             }).toEqual({
               title: "Tasks",
-              data: { tasks: [{ taskID, title: "Project query target", status: "active" }] },
+              data: { tasks: [{ taskID, title: "Project query target", status: "running" }] },
               count: 1,
             })
           }

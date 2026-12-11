@@ -21,7 +21,7 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
-async function readScope(mode: "full_access" | "ask", body: (value: Awaited<ReturnType<typeof completedReadResult>>) => Promise<void>) {
+async function readScope(body: (value: Awaited<ReturnType<typeof completedReadResult>>) => Promise<void>) {
   await using project = await memoryProject()
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("Isolated test runtime required")
@@ -29,7 +29,7 @@ async function readScope(mode: "full_access" | "ask", body: (value: Awaited<Retu
   try {
     const filePath = path.join(external, "result.txt")
     await fs.writeFile(filePath, "actual successful result\nsecond line\n")
-    await Instance.provide({ directory: project.path, fn: async () => body(await completedReadResult({ mode, filePath })) })
+    await Instance.provide({ directory: project.path, fn: async () => body(await completedReadResult({ mode: "ask", filePath })) })
   } finally { await removeManagedDirectoryTree(external) }
 }
 
@@ -43,38 +43,36 @@ async function expectComplete(value: Awaited<ReturnType<typeof completedReadResu
   return message
 }
 
-for (const mode of ["full_access", "ask"] as const) {
-  test(`${mode}: source insert failure keeps the result retryable with its successful receipt`, async () => {
-    await readScope(mode, async (value) => {
-      Database.use((db) => db.run(sql.raw(`CREATE TEMP TRIGGER result_source_cut BEFORE INSERT ON part
-        WHEN json_extract(NEW.data, '$.type') = 'source-file'
-        BEGIN SELECT RAISE(ABORT, 'SOURCE_RESULT_COMMIT_CUT'); END`)))
-      try {
-        await expect(value.processor.completeRecoveredToolPart({
-          toolCallID: value.callID, toolInput: value.args, output: value.result,
-        })).rejects.toThrow("SOURCE_RESULT_COMMIT_CUT")
-      } finally { Database.use((db) => db.run(sql.raw("DROP TRIGGER result_source_cut"))) }
-      const interrupted = await MessageStore.parts(value.assistant.id)
-      expect(interrupted.find((part) => part.id === value.part.id)).toMatchObject({ state: { status: "running" } })
-      expect(Database.use((db) => completedToolExecutionResult(db, value.part))?.value).toEqual(value.result)
-      await value.processor.completeRecoveredToolPart({ toolCallID: value.callID, toolInput: value.args, output: value.result })
-      await expectComplete(value)
-    })
+test("source insert failure keeps the result retryable with its successful receipt", async () => {
+  await readScope(async (value) => {
+    Database.use((db) => db.run(sql.raw(`CREATE TEMP TRIGGER result_source_cut BEFORE INSERT ON part
+      WHEN json_extract(NEW.data, '$.type') = 'source-file'
+      BEGIN SELECT RAISE(ABORT, 'SOURCE_RESULT_COMMIT_CUT'); END`)))
+    try {
+      await expect(value.processor.completeRecoveredToolPart({
+        toolCallID: value.callID, toolInput: value.args, output: value.result,
+      })).rejects.toThrow("SOURCE_RESULT_COMMIT_CUT")
+    } finally { Database.use((db) => db.run(sql.raw("DROP TRIGGER result_source_cut"))) }
+    const interrupted = await MessageStore.parts(value.assistant.id)
+    expect(interrupted.find((part) => part.id === value.part.id)).toMatchObject({ state: { status: "running" } })
+    expect(Database.use((db) => completedToolExecutionResult(db, value.part))?.value).toEqual(value.result)
+    await value.processor.completeRecoveredToolPart({ toolCallID: value.callID, toolInput: value.args, output: value.result })
+    await expectComplete(value)
   })
+})
 
-  test(`${mode}: interruption recovery preserves the successful output and source`, async () => {
-    await readScope(mode, async (value) => {
-      await SessionLoop.terminalizeRecoveredIncompleteAssistant(value.session.id)
-      await PermissionAuthority.resumeApprovedContinuations()
-      const first = await expectComplete(value)
-      await SessionLoop.terminalizeRecoveredIncompleteAssistant(value.session.id)
-      expect(await MessageStore.get({ sessionID: value.session.id, messageID: value.assistant.id })).toEqual(first)
-    })
+test("interruption recovery preserves the successful output and source", async () => {
+  await readScope(async (value) => {
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(value.session.id)
+    await PermissionAuthority.resumeApprovedContinuations()
+    const first = await expectComplete(value)
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(value.session.id)
+    expect(await MessageStore.get({ sessionID: value.session.id, messageID: value.assistant.id })).toEqual(first)
   })
-}
+})
 
 test("an accepted result settles its Source under an already completed assistant", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     const completed = await Session.updateMessage({ ...value.assistant, finish: "stop", time: { ...value.assistant.time, completed: Date.now() } })
     await recoverCompletedToolResult(value.part)
     const after = await expectComplete(value)
@@ -83,7 +81,7 @@ test("an accepted result settles its Source under an already completed assistant
 })
 
 test("concurrent recovery publishes the same complete canonical result", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     const results = await Promise.all([recoverCompletedToolResult(value.part), recoverCompletedToolResult(value.part)])
     const message = await expectComplete(value)
     expect(results.map((part) => part?.id)).toEqual([value.part.id, value.part.id])
@@ -92,7 +90,7 @@ test("concurrent recovery publishes the same complete canonical result", async (
 })
 
 test("the Tool completion publication observes its complete Source transaction", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     const observed = Promise.withResolvers<string[]>()
     void observed.promise.catch(() => undefined)
     const stop = Bus.subscribe(Message.Event.PartUpdated, async ({ properties }) => {
@@ -113,7 +111,7 @@ test("the Tool completion publication observes its complete Source transaction",
 })
 
 test("forked Source bindings point to the copied Tool request", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     await recoverCompletedToolResult(value.part)
     await Session.updateMessage({ ...value.assistant, finish: "stop", time: { ...value.assistant.time, completed: Date.now() } })
     const fork = await Session.fork({ sessionID: value.session.id })
@@ -128,7 +126,7 @@ test("forked Source bindings point to the copied Tool request", async () => {
 })
 
 test("display ownership errors preserve the accepted request and successful receipt", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     await expect(value.processor.completeRecoveredToolPart({
       toolCallID: value.callID, toolInput: value.args, output: { ...value.result, display: [{
         id: Identifier.ascending("part"), type: "interactive-artifact", artifactID: "ownership-contract",
@@ -143,7 +141,7 @@ test("display ownership errors preserve the accepted request and successful rece
 })
 
 test("a Source binding is validated by both the writer and SQLite", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     await recoverCompletedToolResult(value.part)
     const source = { ...value.result.sources![0], id: Identifier.ascending("part"),
       sessionID: value.session.id, messageID: value.assistant.id, toolPartID: Identifier.ascending("part") }
@@ -157,7 +155,7 @@ test("a Source binding is validated by both the writer and SQLite", async () => 
 })
 
 test("a durable result resolves only for the stored Tool call identity", async () => {
-  await readScope("full_access", async (value) => {
+  await readScope(async (value) => {
     expect(() => Database.use((db) => completedToolExecutionResult(db, { ...value.part, callID: "different-call" })))
       .toThrow("has no accepted invocation owner")
     expect(Database.use((db) => completedToolExecutionResult(db, value.part))?.value).toEqual(value.result)

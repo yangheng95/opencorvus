@@ -509,13 +509,11 @@ test("Session stream projects a non-message Session diff through Bus and Protoco
       await events.next("session.connected")
 
       const schedulerPayload = SchedulerMessagePayload.parse({
-        protocol: "scheduler-message-v3",
+        protocol: "scheduler-message-v4",
         invocation_id: "session-stream-public-vocabulary",
         message_kind: "notification",
         thread_id: "session-stream-contract",
-        source_terminal_event_id: Identifier.ascending("protocol_event"),
-        source_task_execution_epoch: null,
-        target_task_execution_epoch: null,
+        source_settlement_event_id: Identifier.ascending("protocol_event"),
         source_body_sha256: "0".repeat(64),
         subject: "Internal scheduler control",
       })

@@ -37,7 +37,7 @@ async function expectResult(value: Awaited<ReturnType<typeof completedReadResult
 
 test("Task-root recovery settles the accepted web result after its activation is released", async () => {
   await scope(async (directory) => {
-    await Config.updateProjectPatch({ permission_mode: "full_access", prompt_profile: { active: "base" } })
+    await Config.updateProjectPatch({ permission_mode: "ask", prompt_profile: { active: "base" } })
     const { schedulerCapability } = await PromptProfileResolver.resolveSchedulerTurnProjection({
       projectDirectory: directory, config: await Config.get(),
     })
@@ -80,7 +80,7 @@ test("Task-root recovery settles the accepted web result after its activation is
     if (!address || typeof address === "string") throw new Error("Owned HTTP source address required")
     let value: Awaited<ReturnType<typeof completedReadResult>>
     try {
-      value = await completedReadResult({ mode: "full_access", url: `http://127.0.0.1:${address.port}/source`, session, message, taskID })
+      value = await completedReadResult({ mode: "ask", url: `http://127.0.0.1:${address.port}/source`, session, message, taskID })
     } finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) }
     expect(releaseControlLease({ target: "task_root_ingress", targetID: ingress.id,
       leaseID: activation.activationID, ownerOccurrenceID: owner, now: Date.now() })).toBe(true)

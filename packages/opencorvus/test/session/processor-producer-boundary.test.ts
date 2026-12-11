@@ -97,7 +97,7 @@ for (const boundary of ["tool-error", "consumer-error"] as const) {
       await fs.writeFile(filePath, "completed effect evidence\n")
       try {
         const value = await completedReadResult({
-          mode: "full_access", filePath, session: await Session.get(sessionID), message: processor.message,
+          mode: "ask", filePath, session: await Session.get(sessionID), message: processor.message,
         })
         using stream = spyOn(LLM, "stream").mockImplementation(async () => ({
           stream: (async function* () {

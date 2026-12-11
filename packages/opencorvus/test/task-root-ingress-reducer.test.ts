@@ -8,11 +8,10 @@ function facts(overrides: Partial<TaskRootIngressFacts> = {}): TaskRootIngressFa
   return {
     ingress: { id: "ing_1", taskID: "tsk_1", executionEpoch: 1, sequence: 1, policyID: "pol_1", timeAccepted: 10 },
     policy: { id: "pol_1", semanticTurnLimit: 3, activationLimit: 4 },
-    lifecycle: [{ id: "evt_open", kind: "opened", epoch: 1, time: 1 }],
+    lifecycle: [],
     leases: [],
     turns: [],
     decisions: [],
-    decisionGaps: [],
     interactions: [],
     activityRequests: [],
     activityOutcomes: [],
@@ -21,14 +20,13 @@ function facts(overrides: Partial<TaskRootIngressFacts> = {}): TaskRootIngressFa
 }
 
 describe("Task-root fact reducer", () => {
-  test("keeps prose-only Turns on the same unresolved ingress", () => {
+  test("settles a prose-only reply under its original ingress", () => {
     const input = facts({
       leases: [{ id: "act_1", targetID: "ing_1", ownerOccurrenceID: "occ_1", timeActivated: 20, expiresAt: 100 }],
       turns: [{ id: "msg_prose", activationID: "act_1", predecessorID: "ing_1", timeCompleted: 30, boundary: "final" }],
     })
 
-    expect(reduceTaskRootIngressFacts(input, 31)).toEqual({ state: "ready" })
-    expect(input.ingress.id).toBe("ing_1")
+    expect(reduceTaskRootIngressFacts(input, 31)).toEqual({ state: "resolved", decisionIDs: ["msg_prose"] })
   })
 
   test("resolves one assistant-owned decision set", () => {
@@ -126,63 +124,41 @@ describe("Task-root fact reducer", () => {
     expect(reduceTaskRootIngressFacts(input, 41)).toEqual({ state: "reconcile_required", requestIDs: ["tool_1"] })
   })
 
-  test("derives budget and lifecycle fences without blocker rows", () => {
-    const semantic = facts({
-      policy: { id: "pol_1", semanticTurnLimit: 1, activationLimit: 4 },
+  test("keeps a settled provider error eligible for retry until the physical activation budget is spent", () => {
+    const retryable = facts({
+      policy: { id: "pol_1", semanticTurnLimit: 1, activationLimit: 2 },
       leases: [{ id: "act_1", targetID: "ing_1", ownerOccurrenceID: "occ_1", timeActivated: 20, expiresAt: 100 }],
-      turns: [{ id: "msg_prose", activationID: "act_1", predecessorID: "ing_1", timeCompleted: 30, boundary: "final" }],
+      turns: [{ id: "msg_error", activationID: "act_1", predecessorID: "ing_1", timeCompleted: 30, boundary: "provider_error" }],
+      activityRequests: [{ id: "provider_1", activationID: "act_1", assistantMessageID: "msg_error", idempotency: "query_required" }],
+      activityOutcomes: [{ id: "provider_1_outcome", requestID: "provider_1", outcome: "failed" }],
     })
-    const reopened = facts({
-      lifecycle: [
-        { id: "evt_open", kind: "opened", epoch: 1, time: 1 },
-        { id: "evt_closed", kind: "closed", epoch: 1, time: 30 },
-        { id: "evt_reopen", kind: "reopened", epoch: 2, time: 40 },
+    const exhausted = facts({
+      ...retryable,
+      leases: [
+        ...retryable.leases,
+        { id: "act_2", targetID: "ing_1", ownerOccurrenceID: "occ_2", timeActivated: 31, expiresAt: 110 },
+      ],
+      turns: [
+        ...retryable.turns,
+        { id: "msg_retry_error", activationID: "act_2", predecessorID: "msg_error", timeCompleted: 39, boundary: "provider_error" },
       ],
     })
 
-    expect(reduceTaskRootIngressFacts(semantic, 31)).toEqual({ state: "exhausted", reason: "semantic_limit" })
-    expect(reduceTaskRootIngressFacts(reopened, 41)).toEqual({ state: "terminal_inapplicable", boundary: "reopened" })
+    expect(reduceTaskRootIngressFacts(retryable, 31)).toEqual({ state: "ready" })
+    expect(reduceTaskRootIngressFacts(exhausted, 41)).toEqual({ state: "exhausted", reason: "activation_limit" })
   })
 
-  test("exhausts repeated decision gaps inside one completed activation without double-counting its Turn", () => {
-    const belowLimit = facts({
-      policy: { id: "pol_1", semanticTurnLimit: 3, activationLimit: 4 },
-      leases: [{ id: "act_1", targetID: "ing_1", ownerOccurrenceID: "occ_1", timeActivated: 20, expiresAt: 100 }],
-      turns: [{ id: "msg_repair", activationID: "act_1", predecessorID: "ing_1", timeCompleted: 30, boundary: "final" }],
-      decisionGaps: [
-        { id: "step_stop_1", activationID: "act_1", assistantMessageID: "msg_repair" },
-        { id: "step_stop_2", activationID: "act_1", assistantMessageID: "msg_repair" },
-      ],
-    })
-    const atLimit = facts({
-      ...belowLimit,
-      decisionGaps: [
-        ...belowLimit.decisionGaps,
-        { id: "step_stop_3", activationID: "act_1", assistantMessageID: "msg_repair" },
-      ],
-    })
-
-    expect(reduceTaskRootIngressFacts(belowLimit, 31)).toEqual({ state: "ready" })
-    expect(reduceTaskRootIngressFacts(atLimit, 31)).toEqual({ state: "exhausted", reason: "semantic_limit" })
-  })
-
-  test("admits a same-epoch conversation accepted after the terminal boundary", () => {
-    const postTerminalConversation = facts({
+  test("admits a same-epoch conversation beyond the settled stop frontier", () => {
+    const lifecycle: TaskRootIngressFacts["lifecycle"] = [
+      { id: "evt_stop", kind: "stop_requested", stoppedThroughEpoch: 1, stoppedThroughSequence: 1, sequence: 1, time: 25 },
+      { id: "evt_stop_done", kind: "stop_settled", causationID: "evt_stop", stoppedThroughEpoch: 1, stoppedThroughSequence: 1, sequence: 2, time: 30 },
+    ]
+    const followUp = facts({
       ingress: { id: "ing_terminal_chat", taskID: "tsk_1", executionEpoch: 1, sequence: 2, policyID: "pol_1", timeAccepted: 40 },
-      lifecycle: [
-        { id: "evt_open", kind: "opened", epoch: 1, time: 1 },
-        { id: "evt_closed", kind: "closed", epoch: 1, time: 30 },
-      ],
+      lifecycle,
     })
-    const interruptedIngress = facts({
-      lifecycle: [
-        { id: "evt_open", kind: "opened", epoch: 1, time: 1 },
-        { id: "evt_closed", kind: "closed", epoch: 1, time: 30 },
-      ],
-    })
-
-    expect(reduceTaskRootIngressFacts(postTerminalConversation, 41)).toEqual({ state: "ready" })
-    expect(reduceTaskRootIngressFacts(interruptedIngress, 31)).toEqual({ state: "terminal_inapplicable", boundary: "closed" })
+    expect(reduceTaskRootIngressFacts(followUp, 41)).toEqual({ state: "ready" })
+    expect(reduceTaskRootIngressFacts(facts({ lifecycle }), 31)).toEqual({ state: "terminal_inapplicable", boundary: "stopped" })
   })
 
   test("lets lifecycle fences and the absolute deadline preempt an unresolved wait", () => {
@@ -194,8 +170,7 @@ describe("Task-root fact reducer", () => {
     }
     const cancelling = facts({
       lifecycle: [
-        { id: "evt_open", kind: "opened", epoch: 1, time: 1 },
-        { id: "evt_cancel", kind: "cancellation_requested", epoch: 1, time: 40 },
+        { id: "evt_cancel", kind: "stop_requested", stoppedThroughEpoch: 1, stoppedThroughSequence: 1, sequence: 1, time: 40 },
       ],
       interactions: [interaction],
     })
