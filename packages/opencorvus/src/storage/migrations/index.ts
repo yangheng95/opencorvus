@@ -17,7 +17,10 @@ import { normalizeHistoricalMemorySearchText } from "./0014-memory-search-text"
 import memorySearchTitles from "./0015-memory-search-titles.sql" with { type: "text" }
 import toolContextPruning from "./0016-tool-context-pruning.sql" with { type: "text" }
 import toolContextPruningGuards from "./0016-tool-context-pruning-guards.sql" with { type: "text" }
+import conversationUserSearch from "./0017-conversation-user-search.sql" with { type: "text" }
+import conversationUserSearchGuards from "./0017-conversation-user-search-guards.sql" with { type: "text" }
 import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
+import { indexHistoricalConversationUserInputs } from "./0017-conversation-user-search"
 import type { SchemaMigration } from "../schema-migration"
 
 /** Published entries are immutable. Append a revision for every schema or stored-data change. */
@@ -44,4 +47,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 14, name: "Unicode Han boundaries in the canonical memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}`, migrate: normalizeHistoricalMemorySearchText },
   { version: 15, name: "Canonical file titles in the single memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}`, migrate: indexHistoricalMemoryTitles },
   { version: 16, name: "Immutable pressure-triggered tool context pruning decisions", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}` },
+  { version: 17, name: "Derived full-text search index for historical user conversation inputs", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}`, migrate: indexHistoricalConversationUserInputs },
 ]

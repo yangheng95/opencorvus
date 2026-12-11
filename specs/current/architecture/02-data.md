@@ -103,7 +103,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 ## 数据库版本化迁移
 
-当前版本为 16，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
+当前版本为 17，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
 `src/storage/migrations/index.ts`，每版保存完整、不可改写的目标 SQL；后续结构或持久
 payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一已完成版本，当前
 `SCHEMA_DDL` 与 typed schema 继续定义唯一业务 reader/writer。`check:database-migrations`
@@ -151,6 +151,8 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 读取并沿版本14文本规范派生；原file/chunk任何字段均保持。缺失或项目错配的原owner
 返回明确迁移错误，不丢弃索引行。虚拟表替换、填充和版本提交在同一既有备份与事务内，
 新writer读取当前原标题，file更新及chunk替换沿同一事务；暖启动不重复迁移。
+
+版本 17 追加只读派生的历史用户输入全文索引 `conversation_user_fts(content, part_id, message_id, project_id)` 与 `AFTER DELETE ON part` 级联清理触发器。迁移沿既有自动备份与独占事务回填当前非 `system`、未软删会话中真实用户输入（`role='user'`、`author='user'`、`copySources IS NULL`、`type='text'`、非 `context`/`control`/`system`）的脱敏文本，复用版本 14 的确定性汉字码点边界转换，不修改任何 `session`、`message` 或 `part` 权威行。`Session` 规范 Part 写入在同一事务同步该派生索引，会话改名、归档与 Task 根消息跨会话移动在查询期直连权威表读取最新元数据，不存在双源正文。
 
 所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得

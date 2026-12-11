@@ -4,8 +4,7 @@ import { and, eq } from "drizzle-orm"
 import type { Database } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { Token } from "@/util/token"
-import { ProviderError } from "@/provider/error"
-import { redactInlinePayloads } from "@/util/inline-base64"
+import { sanitizeMemoryText } from "./sanitize-text"
 import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import type { HostOwnedMemoryKind } from "./types"
 
@@ -109,18 +108,7 @@ export function assertChunkOwnership(
   }
 }
 
-export function sanitizeText(input: string) {
-  let value = redactInlinePayloads(ProviderError.redactSensitiveProviderText(input))
-  value = value.replace(
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi,
-    "<redacted>",
-  )
-  value = value.replace(
-    /\b(password|passwd|pwd|token|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|private[_ -]?key|credential)s?(["']?\s*[:=]\s*["']?)([^\s,;"'}]+)/gi,
-    "$1$2<redacted>",
-  )
-  return value
-}
+export const sanitizeText = sanitizeMemoryText
 
 function sanitizeJSONValue(input: z.infer<typeof z.json>, ancestors: Set<object>): z.infer<typeof z.json> {
   if (typeof input === "string") return sanitizeText(input)

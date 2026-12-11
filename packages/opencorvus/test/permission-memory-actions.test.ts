@@ -64,6 +64,14 @@ test("Ask me reads current project and Session memory through the production inv
         scope: "project", document: { filename: "MEMORY.MD", scope: "project", revision: 0, content: "" },
       })
       expect(await read({ action: "session_read" })).toEqual({ scope: "session", document: null })
+      expect(await read({ action: "history_search", query: "North receipt" })).toEqual({
+        authority: "historical_evidence_only",
+        query: "North receipt",
+        results: [],
+      })
+      expect(await read({ action: "history_context", sessionID: session.id, messageID: "msg_missing" })).toEqual({
+        error: `Historical message msg_missing in session ${session.id} not found in this Project`,
+      })
     } finally {
       stop()
       await Promise.all(decisions)

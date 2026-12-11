@@ -70,6 +70,7 @@ import {
   requireTaskResolvedPackageRevision,
 } from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
+import { ConversationHistory } from "@/memory/conversation-history"
 // Part-write invariant violations are deterministic Host faults: they are
 // raised while the processor persists a streamed chunk, so the LLM activity
 // runner must not treat them as an unknown-but-transient provider condition
@@ -2218,8 +2219,18 @@ export namespace Session {
         assistantMessageID: existing.message_id,
         now: Date.now(),
       })
-      return db.update(PartTable).set({ data: input.data, time_updated: Date.now() })
+      const updated = db.update(PartTable).set({ data: input.data, time_updated: Date.now() })
         .where(eq(PartTable.id, input.partID)).returning({ id: PartTable.id }).get()
+      if (updated) {
+        ConversationHistory.syncPartInTransaction(db, {
+          partID: input.partID,
+          messageID: existing.message_id,
+          sessionID: message.sessionID,
+          messageData: message.data,
+          partData: input.data,
+        })
+      }
+      return updated
     })
     if (!row) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
   })
@@ -2541,6 +2552,13 @@ export namespace Session {
         })
         .onConflictDoUpdate({ target: PartTable.id, set: { data: data as PartData } })
         .run()
+      ConversationHistory.syncPartInTransaction(db, {
+        partID: id,
+        messageID,
+        sessionID,
+        messageData: message.data,
+        partData: data as PartData,
+      })
       wrotePart = true
       if (publishAfterCommit) publishPartUpdated()
     }

@@ -35,6 +35,8 @@ test("creates the complete current schema directly from the canonical DDL", () =
     const requiredObjects = [
       "bus_publication_delivery",
       "bus_publication_outbox",
+      "conversation_user_fts",
+      "conversation_user_fts_part_delete",
       "engine_browser_preview_target_identity",
       "engine_control_activation_lease",
       "engine_task_root_ingress",
@@ -227,7 +229,7 @@ test("uses one explicit application table registry for the canonical SQLite sche
     sqlite.exec(SCHEMA_DDL)
     const physicalTableNames = sqlite
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'memory_fts%' ORDER BY name",
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'memory_fts%' AND name NOT LIKE 'conversation_user_fts%' ORDER BY name",
       )
       .all()
       .map((row) => row.name)

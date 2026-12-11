@@ -4,6 +4,8 @@ import { ENGINE_ARTIFACT_CATALOG_LABEL_INDEX_CODE_POINTS } from "@/engine/artifa
 import { ApplicationSchema } from "./schema"
 import taskOperatorMessageRequest from "./migrations/0013-task-operator-request.sql" with { type: "text" }
 import toolContextPruningGuards from "./migrations/0016-tool-context-pruning-guards.sql" with { type: "text" }
+import conversationUserSearch from "./migrations/0017-conversation-user-search.sql" with { type: "text" }
+import conversationUserSearchGuards from "./migrations/0017-conversation-user-search-guards.sql" with { type: "text" }
 
 type Column = ReturnType<typeof getTableConfig>["columns"][number]
 type IndexColumn = ReturnType<typeof getTableConfig>["indexes"][number]["config"]["columns"][number]
@@ -4824,4 +4826,4 @@ WHEN EXISTS (SELECT 1 FROM engine_task WHERE id=OLD.task_id)
 BEGIN SELECT RAISE(ABORT, 'engine_progress_snapshot: immutable authored checkpoint'); END;
 `
 
-export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${STORAGE_EXTENSION_DDL}\n\n${taskOperatorMessageRequest}\n\n${toolContextPruningGuards}`
+export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${STORAGE_EXTENSION_DDL}\n\n${taskOperatorMessageRequest}\n\n${toolContextPruningGuards}\n\n${conversationUserSearch}\n\n${conversationUserSearchGuards}`

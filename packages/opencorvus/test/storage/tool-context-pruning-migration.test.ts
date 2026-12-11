@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import path from "node:path"
 import { DATABASE_MIGRATIONS } from "@/storage/migrations"
-import { SCHEMA_DDL } from "@/storage/ddl"
 import { migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { tmpdir } from "../fixture/fixture"
@@ -86,7 +85,8 @@ test("version 15 history automatically upgrades with original Tool facts and a r
     const readOriginals = (db: SQLite) =>
       tables.map((table) => ({ table, rows: queryAllFinalized(db, `SELECT * FROM ${table}`) }))
     const originals = readOriginals(sqlite)
-    const input = { sqlite, databasePath, migrations: DATABASE_MIGRATIONS, currentDDL: SCHEMA_DDL, validate() {} }
+    const migrations = DATABASE_MIGRATIONS.filter(({ version }) => version <= 16)
+    const input = { sqlite, databasePath, migrations, currentDDL: migrations.at(-1)!.ddl, validate() {} }
     const receipt = migrateSchema(input)
     expect({ from: receipt.from, to: receipt.to, version: schemaVersion(sqlite) }).toEqual({
       from: 15,

@@ -1363,6 +1363,8 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
           "write",
           "list",
           "delete",
+          "history_search",
+          "history_context",
         ])
         const result = await tool.execute({ action: "session_read" }, memoryToolContext(session.id))
         expect({ title: result.title, payload: JSON.parse(result.output) }).toEqual({
