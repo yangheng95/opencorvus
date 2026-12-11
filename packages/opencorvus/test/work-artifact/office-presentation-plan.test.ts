@@ -294,3 +294,59 @@ test("presentation plan accepts dashed shapes, merged table cells, and stacked c
   expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "table", merges: [{ row: 2, col: 1, col_span: 2 }] })
   expect(plan.slides[0]!.elements[2]).toMatchObject({ kind: "chart", chart_type: "stackedColumn" })
 })
+
+test("presentation plan accepts chart analytics (axis titles, bounds, reference line, trendline, smooth, markers, value_percent)", () => {
+  const plan = AuthorWorkArtifactInput.parse({
+    profile: "office.presentation@1",
+    filename: "analytics-deck.pptx",
+    locale: "zh-CN",
+    slides: [
+      {
+        title: "收入结构与目标达成分析",
+        elements: [
+          {
+            kind: "chart",
+            chart_type: "stackedColumn",
+            title: "季度收入结构（万元）",
+            categories: ["Q1", "Q2", "Q3", "Q4"],
+            series: [
+              { name: "云订阅", values: [1620, 1980, 2340, 2750] },
+              { name: "专业服务", values: [860, 910, 920, 960] },
+            ],
+            data_labels: "value",
+            axis_title: "收入（万元）",
+            category_title: "季度",
+            axis_min: 0,
+            axis_max: 4500,
+            reference_line: { value: 3000, label: "季度目标线", color: "#DC2626", dash: "dash" },
+            x: 1.5,
+            y: 2.6,
+            width: 16.0,
+            height: 13.5,
+          },
+          {
+            kind: "chart",
+            chart_type: "doughnut",
+            title: "Q4 收入结构占比",
+            categories: ["云订阅", "专业服务"],
+            series: [{ name: "Q4", values: [2750, 960] }],
+            data_labels: "value_percent",
+            x: 18.2,
+            y: 2.6,
+            width: 14.0,
+            height: 13.5,
+          },
+        ],
+      },
+    ],
+  })
+  expect(plan.slides[0]!.elements[0]).toMatchObject({
+    kind: "chart",
+    axis_title: "收入（万元）",
+    category_title: "季度",
+    axis_min: 0,
+    axis_max: 4500,
+    reference_line: { value: 3000, label: "季度目标线", color: "#DC2626", dash: "dash" },
+  })
+  expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "chart", data_labels: "value_percent" })
+})

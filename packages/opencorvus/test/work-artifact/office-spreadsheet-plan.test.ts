@@ -1069,3 +1069,60 @@ test("author office spreadsheet plan accepts section_rows, cell_styles, dropdown
   }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
+
+test("author office spreadsheet plan accepts chart analytics (axis titles, bounds, reference line, trendline, smooth, markers, value_percent)", () => {
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "analytics-charts.xlsx",
+    locale: "zh-CN",
+    sheets: [
+      {
+        name: "经营分析",
+        columns: ["季度", "云订阅", "专业服务"],
+        rows: [
+          ["Q1", 1620, 860],
+          ["Q2", 1980, 910],
+          ["Q3", 2340, 920],
+          ["Q4", 2750, 960],
+        ],
+        charts: [
+          {
+            chart_type: "stackedColumn" as const,
+            title: "季度收入结构与目标线",
+            category_column: 1,
+            value_columns: [2, 3],
+            end_row: 5,
+            anchor: "E2:L16",
+            data_labels: "value" as const,
+            axis_title: "万元",
+            category_title: "季度",
+            axis_min: 0,
+            axis_max: 4500,
+            reference_line: { value: 3000, label: "目标线", color: "#DC2626", dash: "dash" as const },
+          },
+          {
+            chart_type: "line" as const,
+            title: "云订阅增长趋势",
+            category_column: 1,
+            value_column: 2,
+            end_row: 5,
+            anchor: "E18:L30",
+            smooth: true,
+            markers: true,
+            trendline: "linear" as const,
+          },
+          {
+            chart_type: "doughnut" as const,
+            title: "季度分布占比",
+            category_column: 1,
+            value_column: 2,
+            end_row: 5,
+            anchor: "M2:S16",
+            data_labels: "value_percent" as const,
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})

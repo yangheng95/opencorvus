@@ -1257,11 +1257,23 @@ body[data-resizing="true"] .pane-resizer::after {
   height: min(68vh, calc(760px * var(--ui-scale)));
   border: 0;
   border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
-  background: var(--surface);
+  color-scheme: light;
+  background: canvas;
 }
 
-.msg-artifact[data-artifact-immersive="true"] .conversation-artifact-inspector__html-frame {
-  height: calc(100vh - calc(124px * var(--ui-scale)));
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer] > .msg-artifact__body:has(> .conversation-artifact-inspector__html-frame) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.msg-artifact[data-artifact-immersive="true"] .conversation-artifact-inspector__html-frame,
+.msg-artifact[data-artifact-workspace]:popover-open .conversation-artifact-inspector__html-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  border-radius: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

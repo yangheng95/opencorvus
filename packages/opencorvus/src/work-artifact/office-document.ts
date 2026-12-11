@@ -166,6 +166,56 @@ const DocumentKpiStrip = z
       .max(4),
   })
   .strict()
+const ChartReferenceLine = z
+  .object({
+    value: z.number().finite(),
+    label: officeXmlText()
+      .trim()
+      .min(1)
+      .max(60)
+      .refine((v) => !v.includes(":"), "reference_line label must not contain ':'")
+      .optional(),
+    color: HexColor.optional(),
+    dash: z.enum(["solid", "dash", "dot"]).optional(),
+  })
+  .strict()
+
+const ChartTrendline = z.enum(["linear", "exponential", "logarithmic", "polynomial", "power", "movingAvg"])
+const OfficeChartDataLabels = z.union([z.boolean(), z.enum(["value", "percent", "value_percent"])])
+
+function formatChartReferenceLine(ref: z.output<typeof ChartReferenceLine>): string {
+  const color = stripHex(ref.color ?? "#DC2626")
+  const dash = ref.dash ?? "dash"
+  if (ref.label) return `${ref.value}:${color}:${ref.label}:${dash}`
+  return `${ref.value}:${color}::${dash}`
+}
+
+function officeChartDataLabelProps(
+  chartType: string,
+  dataLabels: z.output<typeof OfficeChartDataLabels> | undefined,
+): Record<string, string> {
+  if (!dataLabels) return {}
+  const resolved =
+    dataLabels === true
+      ? chartType === "pie" || chartType === "doughnut"
+        ? "percent"
+        : "value"
+      : dataLabels === "value_percent"
+        ? "value,percent"
+        : dataLabels
+  const isInsideFill =
+    chartType === "stackedColumn" ||
+    chartType === "percentStackedColumn" ||
+    chartType === "stackedBar" ||
+    chartType === "pie" ||
+    chartType === "doughnut"
+  if (isInsideFill) return { dataLabels: resolved, labelfont: "9:FFFFFF" }
+  if (chartType === "column" || chartType === "bar") {
+    return { dataLabels: resolved, labelPos: "outsideEnd", labelfont: "9:334155" }
+  }
+  return { dataLabels: resolved }
+}
+
 const DocumentChartLabel = officeXmlText()
   .trim()
   .min(1)
@@ -201,14 +251,31 @@ const DocumentChart = z
       .max(8),
     colors: z.array(HexColor).min(1).max(8).optional(),
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
-    data_labels: z.boolean().optional(),
-    width_cm: z.number().finite().min(4).max(16.5).optional(),
+    data_labels: OfficeChartDataLabels.optional(),
+    axis_title: officeXmlText().trim().min(1).max(100).optional(),
+    category_title: officeXmlText().trim().min(1).max(100).optional(),
+    axis_min: z.number().finite().optional(),
+    axis_max: z.number().finite().optional(),
+    disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
+    axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
+    reference_line: ChartReferenceLine.optional(),
+    trendline: ChartTrendline.optional(),
+    smooth: z.boolean().optional(),
+    markers: z.boolean().optional(),
+    width_cm: z.number().finite().min(4).max(24).optional(),
     height_cm: z.number().finite().min(3).max(16).optional(),
     caption: Text.min(1).max(300).optional(),
     page_break_before: z.boolean().optional(),
   })
   .strict()
   .superRefine((chart, ctx) => {
+    if (chart.axis_min !== undefined && chart.axis_max !== undefined && chart.axis_min >= chart.axis_max) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["axis_max"],
+        message: "chart axis_max must be greater than axis_min",
+      })
+    }
     for (const series of chart.series) {
       if (series.values.length !== chart.categories.length) {
         ctx.addIssue({
@@ -225,7 +292,7 @@ const DocumentPicture = z
     source_url: CanonicalUrl,
     alt: Text.min(1).max(500),
     caption: Text.min(1).max(300).optional(),
-    width_cm: z.number().finite().min(2).max(16).optional(),
+    width_cm: z.number().finite().min(2).max(24).optional(),
     height_cm: z.number().finite().min(1.5).max(20).optional(),
     page_break_before: z.boolean().optional(),
   })
@@ -334,6 +401,7 @@ export const AuthorOfficeDocumentInput = z
     filename: workArtifactFilename("docx"),
     locale: Locale,
     theme: z.enum(OFFICE_DOCUMENT_THEMES).optional(),
+    orientation: z.enum(["portrait", "landscape"]).optional(),
     header: DocumentHeader.optional(),
     footer: DocumentFooter.optional(),
     first_page_different: z.boolean().optional(),
@@ -392,6 +460,24 @@ export const AuthorOfficeDocumentInput = z
         path: ["paragraphs"],
         message: `document tables exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.totalTableCells} cells including headers`,
       })
+    if (plan.orientation !== "landscape") {
+      plan.paragraphs.forEach((block, index) => {
+        if (block.kind === "chart" && block.width_cm !== undefined && block.width_cm > 16.5) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["paragraphs", index, "width_cm"],
+            message: "portrait document chart width_cm must not exceed 16.5; set orientation: 'landscape' for wider charts",
+          })
+        }
+        if (block.kind === "picture" && block.width_cm !== undefined && block.width_cm > 16) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["paragraphs", index, "width_cm"],
+            message: "portrait document picture width_cm must not exceed 16; set orientation: 'landscape' for wider pictures",
+          })
+        }
+      })
+    }
   })
 
 type DocumentNativeBlock =
@@ -426,7 +512,17 @@ type DocumentNativeBlock =
       series: readonly { name: string; values: readonly number[] }[]
       colors?: readonly string[]
       legend?: "none" | "top" | "bottom" | "left" | "right"
-      data_labels?: boolean
+      data_labels?: z.output<typeof OfficeChartDataLabels>
+      axis_title?: string
+      category_title?: string
+      axis_min?: number
+      axis_max?: number
+      disp_units?: "thousands" | "tenThousands" | "millions" | "billions"
+      axis_num_fmt?: string
+      reference_line?: z.output<typeof ChartReferenceLine>
+      trendline?: z.output<typeof ChartTrendline>
+      smooth?: boolean
+      markers?: boolean
       width_cm?: number
       height_cm?: number
       page_break_before?: boolean
@@ -569,6 +665,16 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         colors: block.colors,
         legend: block.legend,
         data_labels: block.data_labels,
+        axis_title: block.axis_title,
+        category_title: block.category_title,
+        axis_min: block.axis_min,
+        axis_max: block.axis_max,
+        disp_units: block.disp_units,
+        axis_num_fmt: block.axis_num_fmt,
+        reference_line: block.reference_line,
+        trendline: block.trendline,
+        smooth: block.smooth,
+        markers: block.markers,
         width_cm: block.width_cm,
         height_cm: block.height_cm,
         page_break_before: block.page_break_before,
@@ -924,13 +1030,24 @@ const SpreadsheetChart = z
     end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3),
     anchor: SpreadsheetChartAnchor,
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
-    data_labels: z.boolean().optional(),
+    data_labels: OfficeChartDataLabels.optional(),
     colors: z.array(HexColor).min(1).max(12).optional(),
     disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
     axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
+    axis_title: officeXmlText().trim().min(1).max(100).optional(),
+    category_title: officeXmlText().trim().min(1).max(100).optional(),
+    axis_min: z.number().finite().optional(),
+    axis_max: z.number().finite().optional(),
+    reference_line: ChartReferenceLine.optional(),
+    trendline: ChartTrendline.optional(),
+    smooth: z.boolean().optional(),
+    markers: z.boolean().optional(),
   })
   .strict()
   .superRefine((chart, ctx) => {
+    if (chart.axis_min !== undefined && chart.axis_max !== undefined && chart.axis_min >= chart.axis_max) {
+      ctx.addIssue({ code: "custom", path: ["axis_max"], message: "chart axis_max must be greater than axis_min" })
+    }
     if (chart.value_column === undefined && (!chart.value_columns || chart.value_columns.length === 0)) {
       ctx.addIssue({ code: "custom", path: ["value_column"], message: "chart requires value_column or value_columns" })
     }
@@ -1562,8 +1679,12 @@ export async function authorOfficeArtifact(input: Operation) {
           else if (block.semantic === "caption") neededStyles.add("Caption")
           else if (block.semantic === "divider") neededStyles.add("Divider")
         }
-        if (plan.first_page_different) {
-          commands.push({ command: "set", path: "/", props: { titlePage: "true" } })
+        const rootSectionProps: Record<string, string> = {
+          ...(plan.first_page_different ? { titlePage: "true" } : {}),
+          ...(plan.orientation === "landscape" ? { orientation: "landscape" } : {}),
+        }
+        if (Object.keys(rootSectionProps).length > 0) {
+          commands.push({ command: "set", path: "/", props: rootSectionProps })
         }
         for (const style of neededStyles) {
           commands.push({
@@ -1789,10 +1910,20 @@ export async function authorOfficeArtifact(input: Operation) {
                 categories: block.categories.join(","),
                 data: block.series.map((series) => `${series.name}:${series.values.join(",")}`).join(";"),
                 colors: chartColors,
-                width: `${block.width_cm ?? 14.5}cm`,
+                width: `${block.width_cm ?? (plan.orientation === "landscape" ? 21 : 14.5)}cm`,
                 height: `${block.height_cm ?? 7.8}cm`,
                 legend: block.legend ?? (block.series.length > 1 ? "bottom" : "none"),
-                ...(block.data_labels ? { dataLabels: "value" } : {}),
+                ...officeChartDataLabelProps(block.chart_type, block.data_labels),
+                ...(block.axis_title ? { axistitle: block.axis_title } : {}),
+                ...(block.category_title ? { catTitle: block.category_title } : {}),
+                ...(block.axis_min !== undefined ? { axismin: String(block.axis_min) } : {}),
+                ...(block.axis_max !== undefined ? { axismax: String(block.axis_max) } : {}),
+                ...(block.disp_units ? { dispunits: block.disp_units } : {}),
+                ...(block.axis_num_fmt ? { axisnumfmt: block.axis_num_fmt } : {}),
+                ...(block.reference_line ? { referenceline: formatChartReferenceLine(block.reference_line) } : {}),
+                ...(block.trendline ? { trendline: block.trendline } : {}),
+                ...(block.smooth ? { smooth: "true" } : {}),
+                ...(block.markers ? { marker: "circle:5" } : {}),
                 gridlines: "E2E8F0:0.5",
                 roundedcorners: "true",
               },
@@ -2493,9 +2624,17 @@ export async function authorOfficeArtifact(input: Operation) {
                 gridlines: "E2E8F0:0.5",
                 roundedCorners: "true",
                 ...(chart.legend ? { legend: chart.legend } : {}),
-                ...(chart.data_labels ? { dataLabels: "value" } : {}),
+                ...officeChartDataLabelProps(chart.chart_type, chart.data_labels),
                 ...(chart.disp_units ? { dispunits: chart.disp_units } : {}),
                 ...(chart.axis_num_fmt ? { axisnumfmt: chart.axis_num_fmt } : {}),
+                ...(chart.axis_title ? { axistitle: chart.axis_title } : {}),
+                ...(chart.category_title ? { catTitle: chart.category_title } : {}),
+                ...(chart.axis_min !== undefined ? { axismin: String(chart.axis_min) } : {}),
+                ...(chart.axis_max !== undefined ? { axismax: String(chart.axis_max) } : {}),
+                ...(chart.reference_line ? { referenceline: formatChartReferenceLine(chart.reference_line) } : {}),
+                ...(chart.trendline ? { trendline: chart.trendline } : {}),
+                ...(chart.smooth ? { smooth: "true" } : {}),
+                ...(chart.markers ? { marker: "circle:5" } : {}),
               },
             })
           }
@@ -2650,12 +2789,15 @@ export async function authorOfficeArtifact(input: Operation) {
               const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + dataStartRow}`)
               return Number(cell?.computedValue ?? cell?.value)
             })
+            const dataSeries = chart.children.filter((child) => child.format.refLine !== "true")
+            const refLineSeries = chart.children.filter((child) => child.format.refLine === "true")
             if (
               chart.format.chartType !== canonicalSpreadsheetChartType(planned.chart_type) ||
               chart.format.title !== planned.title ||
               chart.format["title.lang"] !== plan.locale ||
               chart.format.anchor !== planned.anchor ||
-              chart.children.length !== seriesCols.length ||
+              dataSeries.length !== seriesCols.length ||
+              (planned.reference_line !== undefined && refLineSeries.length < 1) ||
               (planned.chart_type === "scatter"
                 ? chart.format.scatterStyle !== "marker" ||
                   !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX)
@@ -2669,7 +2811,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 `Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`,
               )
             for (const [seriesIndex, valueCol] of seriesCols.entries()) {
-              const series = chart.children[seriesIndex]?.format
+              const series = dataSeries[seriesIndex]?.format
               const expected = Array.from({ length: dataPointCount }, (_, row) => {
                 const cell = cells.get(`${String.fromCharCode(64 + valueCol)}${row + dataStartRow}`)
                 return Number(cell?.computedValue ?? cell?.value)

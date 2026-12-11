@@ -9,6 +9,7 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
 - `theme`: `"executive"` (default render theme), `"editorial"`, `"slate"`, `"emerald"`, `"warm"`, or `"minimal"`. Applies cohesive title/heading colors, subtle H1 accent underline, callout tints, modern horizontal-only table borders, contrasting table headers, zebra rows, and comfortable `1.32` line spacing.
 - `header`: `{ text, align?: "left" | "center" | "right" }` — subtle muted 9pt running header.
 - `footer`: `{ text?, align?: "left" | "center" | "right", page_numbers?: boolean }` — running footer with native Word page-number field when `page_numbers: true`.
+- `orientation`: `"portrait"` (default A4) or `"landscape"` (wide A4 `29.7 cm × 21 cm`, ideal for 8–12 column financial/comparison tables; allows chart/picture `width_cm` up to `24 cm`).
 - `first_page_different`: `true` suppresses the running header and footer on Page 1 (native `<w:titlePg/>`) so executive title/KPI covers breathe cleanly while Page 2+ carry running chrome.
 
 ## Rich Block Types (`paragraphs`)
@@ -41,7 +42,7 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
    - First row repeats as header across pages and rows never split awkwardly (`cantSplit: true`).
    - Set `column_alignments` (`left` text, `right` numbers, `center` short codes), `summary_row: true` for bold highlighted totals row, `cell_styles` (1-based data row/col) for semantic positive/negative/risk highlights, and `column_widths_twips` (1–31680 native twips, 1440/inch) so headers never split mid-word.
 10. **Native Editable Word Charts**:
-    - `{ kind: "chart", chart_type: "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "stackedColumn" | "percentStackedColumn" | "stackedBar" | "stackedArea", title, categories, series: [{ name, values }], colors?, legend?, data_labels?, width_cm?, height_cm?, caption?, page_break_before? }` — embeds a real editable OOXML chart inheriting the document theme palette (use matching locale language for titles/labels!).
+    - `{ kind: "chart", chart_type: "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "stackedColumn" | "percentStackedColumn" | "stackedBar" | "stackedArea", title, categories, series: [{ name, values }], colors?, legend?, data_labels?: boolean | "value" | "percent" | "value_percent", axis_title?, category_title?, axis_min?, axis_max?, disp_units?, axis_num_fmt?, reference_line?: { value, label?, color?, dash? }, trendline?: "linear" | "exponential" | "logarithmic" | "polynomial" | "power" | "movingAvg", smooth?, markers?, width_cm?, height_cm?, caption?, page_break_before? }` — embeds a real editable OOXML chart inheriting the document theme palette with automatic high-contrast white labels on stacked/pie/doughnut fills and crisp outside-end labels on bar/column charts.
 11. **Embedded Pictures**:
     - `{ kind: "picture", source_url: "/attachment/...", alt, caption?, width_cm?, height_cm? }` — embeds verified canonical project image attachments (`PNG`/`JPEG`/`WEBP`/`GIF`) centered with optional muted caption.
 

@@ -1,6 +1,6 @@
 ---
 name: work-artifacts
-description: Produce publication-grade editable DOCX documents (themes, H1-H3, executive callouts, KPI strips, headers/footers, styled tables, inline runs, embedded pictures), XLSX financial/business workbooks (live formulas, 15 currency/percent/accounting/date formats, financial color coding, freeze/filter, conditional formatting, multi-series charts), and PPTX decks (native tables, bullets, charts, images) through the OpenCorvus Work Artifact Harness.
+description: Produce publication-grade editable DOCX documents (themes, portrait/landscape, TOC, footnotes, H1-H3, executive callouts, KPI strips, headers/footers, styled tables, inline runs, pictures, native charts with reference/trend lines), XLSX financial/business workbooks (live formulas, 18 number formats, multi-section headers, dropdown validations, sparklines, iconsets/databars, stacked/analytics charts), and PPTX decks (deck theme/footer, merged tables, connectors, high-contrast charts with reference/trend lines) through the OpenCorvus Work Artifact Harness.
 aliases:
   - structured artifact production
   - presentation authoring

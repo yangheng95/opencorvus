@@ -336,3 +336,65 @@ test("author office document plan accepts paragraph footnotes and stacked charts
   }
   expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
 })
+
+test("author office document plan accepts landscape orientation and institutional chart analytics", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "landscape-analytics.docx",
+    locale: "zh-CN",
+    orientation: "landscape" as const,
+    paragraphs: [
+      { kind: "title" as const, text: "2026 横向宽表与图表分析" },
+      {
+        kind: "chart" as const,
+        chart_type: "stackedColumn" as const,
+        title: "季度收入结构与目标线",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [
+          { name: "云订阅", values: [1620, 1980, 2340, 2750] },
+          { name: "专业服务", values: [860, 910, 920, 960] },
+        ],
+        data_labels: "value" as const,
+        axis_title: "万元",
+        category_title: "季度",
+        axis_min: 0,
+        axis_max: 4500,
+        reference_line: { value: 3200, label: "年度季度均值目标", color: "#DC2626", dash: "dash" as const },
+        width_cm: 21,
+        height_cm: 8.5,
+      },
+      {
+        kind: "chart" as const,
+        chart_type: "line" as const,
+        title: "毛利率趋势",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [{ name: "毛利率", values: [72.1, 74.5, 76.4, 78.2] }],
+        smooth: true,
+        markers: true,
+        trendline: "linear" as const,
+        axis_min: 65,
+        axis_max: 85,
+      },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
+
+  const invertedAxis = AuthorOfficeDocumentInput.safeParse({
+    ...plan,
+    paragraphs: [
+      {
+        kind: "chart",
+        chart_type: "line",
+        title: "Invalid bounds",
+        categories: ["Q1"],
+        series: [{ name: "S1", values: [10] }],
+        axis_min: 100,
+        axis_max: 50,
+      },
+    ],
+  })
+  expect(invertedAxis.success).toBe(false)
+  expect(invertedAxis.error?.issues).toEqual([
+    { code: "custom", path: ["paragraphs", 0, "axis_max"], message: "chart axis_max must be greater than axis_min" },
+  ])
+})

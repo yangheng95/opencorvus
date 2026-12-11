@@ -28,7 +28,7 @@ export const WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS = ["work_artifact_deliver"] as c
 export const WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS = WORK_ARTIFACT_TOOL_IDS.filter(
   (id) => !(WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS as readonly string[]).includes(id),
 )
-const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@25" as const
+const WORK_ARTIFACT_TOOL_SCHEMA_REVISION = "work-artifact-office@26" as const
 export const OFFICE_SPREADSHEET_PLAN_LIMITS = Object.freeze({
   sheets: 16,
   columns: 26,

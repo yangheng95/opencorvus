@@ -1,7 +1,8 @@
-import { createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { CodeEditor, type CodeEditorNavigation } from "../ui/CodeEditor"
 import { Button } from "../ui/Button"
+import { SegmentedControl } from "../ui/SegmentedControl"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
@@ -32,6 +33,14 @@ export function CodeArtifact(props: {
   }
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
+  const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
+  createEffect(() => {
+    props.stateKey
+    props.payload.language
+    setViewMode("preview")
+  })
+  const isHtmlPreviewable = () => props.payload.language === "html" && !props.lineRange
+  const showingPreview = () => isHtmlPreviewable() && viewMode() === "preview"
 
   return (
     <ArtifactFrame
@@ -41,46 +50,74 @@ export function CodeArtifact(props: {
       kind="Code"
       headerActions={
         <>
-          <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-            title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
-            onClick={() => navigation()?.find()}>
-            {t("code_editor.find")}
-          </Button>
-          <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-            title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
-            onClick={() => navigation()?.goToLine()}>
-            {t("code_editor.go_to_line")}
-          </Button>
+          <Show when={isHtmlPreviewable()}>
+            <SegmentedControl
+              size="sm"
+              value={viewMode()}
+              onChange={setViewMode}
+              options={[
+                { value: "preview", label: t("artifact.actions.preview") },
+                { value: "source", label: t("artifact.kind.code@1") },
+              ]}
+            />
+          </Show>
+          <Show when={!showingPreview()}>
+            <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+              title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
+              onClick={() => navigation()?.find()}>
+              {t("code_editor.find")}
+            </Button>
+            <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
+              title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
+              onClick={() => navigation()?.goToLine()}>
+              {t("code_editor.go_to_line")}
+            </Button>
+          </Show>
         </>
       }
     >
-      <div class="msg-artifact-code__toolbar">
-        <div class="msg-artifact-code__details">
-          <span>{props.payload.filename ?? props.payload.language}</span>
-          <Show when={props.payload.editable}>
-            <p class="msg-artifact-code__note">{t("artifact.code.local_edits")}</p>
-          </Show>
-        </div>
-        <Show when={props.payload.editable && modified()}>
-          <span>{t("artifact.code.modified")}</span>
-        </Show>
-      </div>
-      <CodeEditor
-        class="msg-artifact-code"
-        data-read-only={!props.payload.editable ? "true" : undefined}
-        value={source()}
-        path={artifactCodeFilename(props.payload.language)}
-        ariaLabel={props.payload.title}
-        readOnly={!props.payload.editable}
-        lineRange={props.lineRange}
-        revealRevision={props.revealRevision}
-        onValueChange={setSource}
-        onNavigationReady={setNavigation}
-        initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
-        onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
-        initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
-        onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
-      />
+      <Show
+        when={showingPreview()}
+        fallback={
+          <>
+            <div class="msg-artifact-code__toolbar">
+              <div class="msg-artifact-code__details">
+                <span>{props.payload.filename ?? props.payload.language}</span>
+                <Show when={props.payload.editable}>
+                  <p class="msg-artifact-code__note">{t("artifact.code.local_edits")}</p>
+                </Show>
+              </div>
+              <Show when={props.payload.editable && modified()}>
+                <span>{t("artifact.code.modified")}</span>
+              </Show>
+            </div>
+            <CodeEditor
+              class="msg-artifact-code"
+              data-read-only={!props.payload.editable ? "true" : undefined}
+              value={source()}
+              path={artifactCodeFilename(props.payload.language)}
+              ariaLabel={props.payload.title}
+              readOnly={!props.payload.editable}
+              lineRange={props.lineRange}
+              revealRevision={props.revealRevision}
+              onValueChange={setSource}
+              onNavigationReady={setNavigation}
+              initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
+              onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
+              initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
+              onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
+            />
+          </>
+        }
+      >
+        <iframe
+          class="conversation-artifact-inspector__html-frame"
+          title={props.payload.title}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          srcdoc={source()}
+        />
+      </Show>
     </ArtifactFrame>
   )
 }

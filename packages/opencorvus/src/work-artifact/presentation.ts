@@ -303,7 +303,7 @@ const ChartElement = BaseElement.extend({
     .max(12),
   colors: z.array(Color).min(1).max(12).optional(),
   legend: z.enum(["none", "top", "bottom", "left", "right"]).default("bottom"),
-  data_labels: z.enum(["none", "value", "percent", "category"]).default("none"),
+  data_labels: z.enum(["none", "value", "percent", "value_percent", "category"]).default("none"),
   data_label_position: z.enum(["outsideEnd", "insideEnd", "insideBase", "center"])
     .describe("Native bar/column label placement. Requires enabled data_labels; omit for other chart types. Inside positions can separate negative-value labels from category labels; inspect the fresh render.")
     .optional(),
@@ -323,6 +323,27 @@ const ChartElement = BaseElement.extend({
     .optional(),
   disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
   axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
+  axis_title: officeXmlText().trim().min(1).max(100).optional(),
+  category_title: officeXmlText().trim().min(1).max(100).optional(),
+  axis_min: z.number().finite().optional(),
+  axis_max: z.number().finite().optional(),
+  reference_line: z
+    .object({
+      value: z.number().finite(),
+      label: officeXmlText()
+        .trim()
+        .min(1)
+        .max(60)
+        .refine((v) => !v.includes(":"), "reference_line label must not contain ':'")
+        .optional(),
+      color: Color.optional(),
+      dash: z.enum(["solid", "dash", "dot"]).optional(),
+    })
+    .strict()
+    .optional(),
+  trendline: z.enum(["linear", "exponential", "logarithmic", "polynomial", "power", "movingAvg"]).optional(),
+  smooth: z.boolean().optional(),
+  markers: z.boolean().optional(),
 }).strict()
 
 const ConnectorElement = BaseElement.extend({
@@ -395,6 +416,13 @@ export const PresentationElement = z
       })
     }
     if (element.kind === "chart") {
+      if (element.axis_min !== undefined && element.axis_max !== undefined && element.axis_min >= element.axis_max) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["axis_max"],
+          message: "chart axis_max must be greater than axis_min",
+        })
+      }
       if (element.data_label_position !== undefined) {
         if (element.chart_type !== "bar" && element.chart_type !== "column") {
           ctx.addIssue({ code: "custom", path: ["data_label_position"],
@@ -1043,6 +1071,34 @@ async function authorCommands(
             (_, idx) => DEFAULT_PRESENTATION_CHART_COLORS[idx % DEFAULT_PRESENTATION_CHART_COLORS.length]!,
           )
         ).map(stripColor)
+        const resolvedDataLabels =
+          element.data_labels === "value_percent" ? "value,percent" : element.data_labels
+        const isInsideFill =
+          element.chart_type === "stackedColumn" ||
+          element.chart_type === "percentStackedColumn" ||
+          element.chart_type === "stackedBar" ||
+          element.chart_type === "pie" ||
+          element.chart_type === "doughnut"
+        const autoLabelStyle: Record<string, string> =
+          element.data_labels === "none"
+            ? {}
+            : isInsideFill
+              ? { labelfont: `${element.data_label_font_size_pt ?? 9}:FFFFFF` }
+              : element.chart_type === "column" || element.chart_type === "bar"
+                ? {
+                    ...(element.data_label_position ? {} : { labelPos: "outsideEnd" }),
+                    ...(element.data_label_font_size_pt === undefined ? { labelfont: "9:334155" } : {}),
+                  }
+                : {}
+        const refLineProp = element.reference_line
+          ? (() => {
+              const color = stripColor(element.reference_line.color ?? "#DC2626")
+              const dash = element.reference_line.dash ?? "dash"
+              return element.reference_line.label
+                ? `${element.reference_line.value}:${color}:${element.reference_line.label}:${dash}`
+                : `${element.reference_line.value}:${color}::${dash}`
+            })()
+          : undefined
         commands.push({
           command: "add",
           parent,
@@ -1055,15 +1111,26 @@ async function authorCommands(
             data: element.series.map((series) => `${series.name}:${series.values.join(",")}`).join(";"),
             colors: resolvedColors.join(","),
             legend: element.legend,
-            dataLabels: element.data_labels,
+            dataLabels: resolvedDataLabels,
+            ...autoLabelStyle,
             gridlines: "E2E8F0:0.5",
             roundedCorners: "true",
             ...(element.data_label_position ? { "dataLabels.position": element.data_label_position } : {}),
             ...(element.data_label_number_format ? { "dataLabels.numFmt": element.data_label_number_format } : {}),
-            ...(element.data_label_font_size_pt !== undefined ? { "labelFont.size": String(element.data_label_font_size_pt) } : {}),
+            ...(!isInsideFill && element.data_label_font_size_pt !== undefined
+              ? { "labelFont.size": String(element.data_label_font_size_pt) }
+              : {}),
             ...(element.axis_font_size_pt !== undefined ? { axisFont: String(element.axis_font_size_pt) } : {}),
             ...(element.disp_units ? { dispunits: element.disp_units } : {}),
             ...(element.axis_num_fmt ? { axisnumfmt: element.axis_num_fmt } : {}),
+            ...(element.axis_title ? { axistitle: element.axis_title } : {}),
+            ...(element.category_title ? { catTitle: element.category_title } : {}),
+            ...(element.axis_min !== undefined ? { axismin: String(element.axis_min) } : {}),
+            ...(element.axis_max !== undefined ? { axismax: String(element.axis_max) } : {}),
+            ...(refLineProp ? { referenceline: refLineProp } : {}),
+            ...(element.trendline ? { trendline: element.trendline } : {}),
+            ...(element.smooth ? { smooth: "true" } : {}),
+            ...(element.markers ? { marker: "circle:5" } : {}),
           },
         })
         continue
