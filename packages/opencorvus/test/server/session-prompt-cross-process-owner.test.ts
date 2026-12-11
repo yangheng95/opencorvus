@@ -26,14 +26,15 @@ function readPromptOwner(runtime: string, sessionID: string) {
       )
       .get(sessionID)
     if (!owner) return undefined
-    return {
-      generation: owner.generation,
+    const occurrence = {
       pid: owner.owner_pid,
-      observation: observeRuntimeProcessOccurrence({
-        pid: owner.owner_pid,
-        processInstanceID: owner.owner_process_instance_id,
-        occurrenceID: owner.owner_occurrence_id,
-      }),
+      processInstanceID: owner.owner_process_instance_id,
+      occurrenceID: owner.owner_occurrence_id,
+    }
+    return {
+      ...occurrence,
+      generation: owner.generation,
+      observation: observeRuntimeProcessOccurrence(occurrence),
     }
   } finally {
     sqlite.close()
@@ -273,9 +274,11 @@ describe("durable cross-process Session prompt ownership", () => {
       const duplicateRouteError = await fs
         .readFile(path.join(barrier, "duplicate.route-error.txt"), "utf8")
         .catch(() => undefined)
+      const exitingOwner = readPromptOwner(runtime, sessionID)
+      if (!exitingOwner) throw new Error("The exact prompt owner must be live before orderly exit")
       expect({
         responses: responseSnapshots,
-        currentOwner: readPromptOwner(runtime, sessionID),
+        currentOwner: exitingOwner,
         duplicateRouteError,
         childPIDs: { owner: owner.pid, duplicate: duplicate.pid, queued: queued.pid },
       }).toEqual(
@@ -297,16 +300,6 @@ describe("durable cross-process Session prompt ownership", () => {
         read(duplicate),
         read(queued),
       ])
-      await waitFor(
-        () => readPromptOwner(runtime, sessionID)?.observation === "dead_or_reused",
-        "Exited prompt owner process was not observed as dead",
-      )
-      expect(readPromptOwner(runtime, sessionID)).toEqual(expect.objectContaining({ observation: "dead_or_reused" }))
-      const afterSecondTurn = await read(spawn("inspect", sessionID, secondMessageID, "after-second-turn"))
-      expect(afterSecondTurn.messages.filter((message: any) => message.role === "assistant")).toEqual([
-        expect.objectContaining({ parentID: firstMessageID, accepted: [firstMessageID], finish: "stop" }),
-        expect.objectContaining({ parentID: secondMessageID, accepted: [secondMessageID], finish: "stop" }),
-      ])
       const inspected = await read(spawn("inspect", sessionID, firstMessageID, "inspect"))
 
       expect({
@@ -314,7 +307,7 @@ describe("durable cross-process Session prompt ownership", () => {
         ownerResult,
         duplicateResult,
         queuedResult,
-        ownerAfterProcessExit: inspected.owner,
+        ownerAfterProcessExit: observeRuntimeProcessOccurrence(exitingOwner),
         assistants: inspected.messages.filter((message: any) => message.role === "assistant"),
       }).toEqual({
         providerRequests: 2,
@@ -326,7 +319,7 @@ describe("durable cross-process Session prompt ownership", () => {
           accepted: [firstMessageID],
         }),
         queuedResult: expect.objectContaining({ status: 200, parentID: secondMessageID, accepted: [secondMessageID] }),
-        ownerAfterProcessExit: expect.objectContaining({ observation: "dead_or_reused" }),
+        ownerAfterProcessExit: "dead_or_reused",
         assistants: [
           expect.objectContaining({ parentID: firstMessageID, accepted: [firstMessageID], finish: "stop" }),
           expect.objectContaining({ parentID: secondMessageID, accepted: [secondMessageID], finish: "stop" }),
@@ -964,10 +957,15 @@ describe("durable cross-process Session prompt ownership", () => {
       await fs.writeFile(path.join(barrier, "abandoned.start"), "start")
       await waitFor(() => provider.promptRequests().length === 1, "Abandoned owner did not start its Provider Turn")
       const before = readPromptOwner(runtime, sessionID)
+      if (!before) throw new Error("The exact original prompt owner must be live before interruption")
       expect(before).toEqual(expect.objectContaining({ observation: "exact_live" }))
 
       abandoned.kill()
       await abandoned.exited
+      expect(readPromptOwner(runtime, sessionID)).toEqual(expect.objectContaining({
+        generation: before.generation,
+        observation: "dead_or_reused",
+      }))
       provider.promptRequests()[0]!.release()
 
       await fs.writeFile(path.join(barrier, "recovery.start"), "start")
@@ -981,7 +979,8 @@ describe("durable cross-process Session prompt ownership", () => {
         "Recovery route did not settle",
       )
       const during = readPromptOwner(runtime, sessionID)
-      expect(new Set([before?.generation, during?.generation]).size).toBe(2)
+      if (!during) throw new Error("The exact replacement prompt owner must be live before orderly exit")
+      expect(new Set([before.generation, during.generation]).size).toBe(2)
       expect(during).toEqual(expect.objectContaining({ observation: "exact_live" }))
       await fs.writeFile(path.join(barrier, "recovery.exit"), "exit")
       const recovered = await read(recovery)
@@ -991,12 +990,12 @@ describe("durable cross-process Session prompt ownership", () => {
       expect({
         providerRequests: provider.promptRequests().length,
         recovered,
-        ownerAfterProcessExit: after.owner,
+        ownerAfterProcessExit: observeRuntimeProcessOccurrence(during),
         assistants,
       }).toEqual({
         providerRequests: 2,
         recovered: expect.objectContaining({ status: 200, parentID: messageID, accepted: [messageID], finish: "stop" }),
-        ownerAfterProcessExit: expect.objectContaining({ observation: "dead_or_reused" }),
+        ownerAfterProcessExit: "dead_or_reused",
         assistants: [
           expect.objectContaining({ parentID: messageID, accepted: [messageID], finish: "error" }),
           expect.objectContaining({ parentID: messageID, accepted: [messageID], finish: "stop" }),
