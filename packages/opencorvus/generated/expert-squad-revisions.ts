@@ -10,7 +10,7 @@ export const generatedExpertSquadRevisions: Readonly<
 > = {
   "academic-paper-review": { version: "2026.10.14.1", contentDigest: "aa6dd70ee8cc98c066e222623e6662b917fd4ab77c75e068a183ef93e1303592" },
   "actuarial-reserving": { version: "2026.10.14.1", contentDigest: "66322e68d7a68995733f6a3a630f941ddf3f27e68ac221dfc5d081c8e7b44413" },
-  "advanced": { version: "2026.12.10.1", contentDigest: "e46cc681cd014ce3a83f120bbe570ef5380a76ea0adcb5e6e24123f04fb9f9cd" },
+  "advanced": { version: "2026.12.11.1", contentDigest: "4e132a2dfa3ca91c7902a10a40b5e756ffc5d9e02235656e162dab29c79b3d73" },
   "advertising-measurement-brand-safety": { version: "2026.10.14.1", contentDigest: "c78f03fc32a334adf8099262ff81ffc42aa0825dbc63bb49f1a4e4e79956dc17" },
   "agriculture-food-systems": { version: "2026.10.14.1", contentDigest: "80d7a5317255d744ab1bad85cb5181feac33799fed455e2583dd47237da7d44c" },
   "ai-model-governance-evaluation": { version: "2026.10.14.1", contentDigest: "d5339a4eff963228f1d0514d9768df6b17c67bf1fd7494ba193c650821f282bf" },

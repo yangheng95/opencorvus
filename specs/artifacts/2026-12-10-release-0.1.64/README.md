@@ -18,3 +18,5 @@
 - [完整待推集合复核](pending-source-review.json)：后端45项、双项目原完整checker、HUD数据6项及当前3715语言key/类型/样式/build；含原失败与尚未发布的边界。
 
 - [完整 CI 合同修复](ci-contract-repair.json)：三平台各893份最终失败集；12份原文件92项427断言、真实权限事件同步与双轮次Mission结清，以及待完成的新来源发布验收。
+
+- [12月11日包修订修复](generation-repair-dec11.json)：Advanced按需专业技能授权的不可变版本/生成清单同步；122包固定点与真实归档、Inbox/摘要/并行专家团恢复9项707断言，保留失败admission和新CI未满足项。
