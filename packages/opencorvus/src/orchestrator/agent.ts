@@ -110,11 +110,11 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { isDeepStrictEqual } from "node:util"
 import { createHash } from "node:crypto"
 import { canonicalJSONValue } from "@/util/canonical-digest"
-import { missionAcceptanceRepairForEvent, type OrchestratorEvent } from "./event"
+import { missionAcceptanceRepairForEvent, type OrchestratorEvent } from "@/engine/orchestrator-event"
 import type { TerminalConversationAuthority } from "./terminal-conversation-authority"
 import type { OrchestratorTaskErrorEnvelope } from "./error-envelope"
 import { assertTaskRootSessionLineage, taskOrchestratorSession } from "./task-session"
-import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
 
 const log = Log.create({ service: "orchestrator" })
 

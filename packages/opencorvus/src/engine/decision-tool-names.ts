@@ -4,6 +4,7 @@
  * execution, without importing the Orchestrator tool factory.
  */
 import { DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
+import { isAgentCoordinationDecision } from "./agent-coordination-decision"
 import { DispatchCollectionMemberResultSchema } from "@/engine/dispatch-collection-contract"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 export const ORCHESTRATOR_DECISION_TOOL_NAMES = [
@@ -81,7 +82,6 @@ export function orchestratorDecisionToolCompletionEffect(input: {
   }
   return "satisfies_current_epoch"
 }
-import { isAgentCoordinationDecision } from "@/engine/agent-coordination-decision"
 
 export function orchestratorDecisionToolResultCommits(tool: OrchestratorDecisionToolName, args: unknown, result: unknown): boolean {
   return orchestratorDecisionToolCompletionEffect({

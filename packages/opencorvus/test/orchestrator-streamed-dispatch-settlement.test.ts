@@ -26,7 +26,7 @@ import { Identifier } from "@/id/id"
 
 import { Orchestrator } from "@/orchestrator/agent"
 import { OrchestratorToolsTestHooks } from "@/orchestrator/tools"
-import { orchestratorCommittedDecisionInParts } from "@/orchestrator/decision-tool-names"
+import { orchestratorCommittedDecisionInParts } from "@/engine/decision-tool-names"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { MessageStore } from "@/session/message-store"
 import { toolResultControl } from "@/session/tool-result-control"

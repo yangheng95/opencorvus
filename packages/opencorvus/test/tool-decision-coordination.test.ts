@@ -4,7 +4,7 @@ import {
   orchestratorCommittedDecisionInParts,
   orchestratorDecisionToolCompletionEffect,
   orchestratorDecisionToolResultCommits,
-} from "@/orchestrator/decision-tool-names"
+} from "@/engine/decision-tool-names"
 import { SessionLoop } from "@/session/loop"
 import {
   bindToolExecutionMode,

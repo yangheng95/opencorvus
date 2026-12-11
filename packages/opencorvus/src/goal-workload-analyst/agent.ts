@@ -18,7 +18,7 @@ import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolv
 import { createGoalWorkloadOutputTools } from "./output-tools"
 import { projectWorkloadInput } from "./input-projection"
 import { buildWorkloadUserPrompt } from "./prompt"
-import type { WorkloadBrief } from "./types"
+import type { WorkloadBrief } from "@/engine/goal-workload-types"
 
 const log = Log.create({ service: "goal-workload-analyst" })
 

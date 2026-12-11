@@ -35,8 +35,8 @@ import {
 } from "@/engine/cancellation-origin"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { assertEngineArtifactPayloadIdentity } from "@/engine/artifact-catalog-metadata"
-import { GoalWorkloadArtifactSchema } from "@/goal-workload-analyst/types"
-import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/goal-workload-analyst/relational-integrity"
+import { GoalWorkloadArtifactSchema } from "@/engine/goal-workload-types"
+import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/engine/goal-workload-relational-integrity"
 import {
   TASK_PROCESS_BINDING_INVALID_INDEX,
   TASK_NATIVE_PROCESS_BINDING_PROTOCOL,

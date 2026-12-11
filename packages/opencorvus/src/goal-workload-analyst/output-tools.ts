@@ -11,7 +11,7 @@
  * the core prompt + the §2 二次 review own the rest.
  */
 import { tool } from "ai"
-import { WorkloadBriefSchema, type WorkloadBrief } from "./types"
+import { WorkloadBriefSchema, type WorkloadBrief } from "@/engine/goal-workload-types"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 
 export interface GoalWorkloadCollector {

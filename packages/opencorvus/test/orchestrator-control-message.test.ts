@@ -14,8 +14,8 @@ import {
   materializeOrReuseCurrentOrchestratorControlMessage,
   OrchestratorControlIdentityConflictError,
 } from "@/orchestrator/agent"
-import { orchestratorControlOccurrenceIdentity } from "@/orchestrator/control-message-identity"
-import { OrchestratorEventSchema } from "@/orchestrator/event"
+import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
+import { OrchestratorEventSchema } from "@/engine/orchestrator-event"
 import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
 import { resetDatabase } from "./fixture/db"
 import { tmpdir } from "./fixture/fixture"

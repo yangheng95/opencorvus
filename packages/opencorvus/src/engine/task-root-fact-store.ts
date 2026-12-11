@@ -40,7 +40,7 @@ import {
   TaskRootActivationSupersededError,
   TaskRootIngressIntegrityError,
 } from "./task-root-ingress-integrity"
-import { orchestratorControlOccurrenceIdentity } from "@/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
 import { TaskDeletedError, taskDeletedInTransaction } from "./store"
 import {
   DEFAULT_TASK_ROOT_INGRESS_POLICY,

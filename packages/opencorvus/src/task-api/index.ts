@@ -231,7 +231,7 @@ import {
 import { createDecisionLog } from "@/decision-log"
 import { OperatorSteerTargetError } from "@/orchestrator/operator-steer"
 import { projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
-import { OrchestratorEventSchema } from "@/orchestrator/event"
+import { OrchestratorEventSchema } from "@/engine/orchestrator-event"
 import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import {
   findInteractionByExternal,

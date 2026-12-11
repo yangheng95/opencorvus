@@ -1,14 +1,14 @@
 # Specs Storage Index
 
-- [文件读取期间的导航反馈](records/2026-12/2026-12-12-file-navigation-feedback.md)
+- [共享模块迁移、Task 测试与上游同步收敛](records/2026-12/2026-12-12-upstream-convergence.md)
 
 - [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](records/2026-12/2026-12-12-harness-parity-defects-remediation.md)
+
+- [文件读取期间的导航反馈](records/2026-12/2026-12-12-file-navigation-feedback.md)
 
 - [环境修改来源与文档相对文件交接](records/2026-12/2026-12-11-project-change-context.md)
 
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
-
-- [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)
 
 - [Harness 收敛重构 Step 05b-2：冻结会话期 `TaskPlan` 基线并将 `ContinuousGoal` 提升至静态 `system[0]` 前缀](records/2026-12/2026-12-12-harness-step05b2-frozen-task-plan-and-continuous-goal-prefix.md)
 - [Harness 收敛重构 Step 11：拆分 `session/loop.ts` 为业务无关的 `AgentLoop` 微内核与领域适配器](records/2026-12/2026-12-11-harness-step11-agent-loop-microkernel-and-adapters.md)
@@ -25,6 +25,7 @@
 - [Harness 收敛重构 Step 02：修复 `Stop` Hook 误绑、项目级 Hook 工作区信任门禁与 HTTP Hook SSRF 防护](records/2026-12/2026-12-11-harness-step02-hooks-stop-trust-and-ssrf.md)
 - [Harness 收敛重构 Step 01：净化通用 System Prompt 与消除 `routineToolPrompt` 工具描述双源](records/2026-12/2026-12-11-harness-step01-prompt-and-routine-tools-hygiene.md)
 - [对标 DeepSeek Harness（`dsh`）对话界面重构方案](records/2026-12/2026-12-11-dsh-conversation-ui-parity.md)
+
 - [MCP错误事实在历史工具结果压缩中的投影](records/2026-12/2026-12-11-mcp-error-context-projection.md)
 
 - [MCP错误状态、图片与历史压缩验收](artifacts/2026-12-11-mcp-error-context-projection-review.zip)
@@ -80,6 +81,7 @@
 
 - [0.1.59 发布](records/2026-12/2026-12-03-release-0.1.59.md)
 
+- [真实任务控制与取消执行显示](records/2026-12/2026-12-02-task-business-handoff.md)
 - [图表异步渲染失败反馈与生命周期](records/2026-12/2026-12-02-vega-render-failure-feedback.md)
 - [声明数值与布尔列的稳定标量排序](records/2026-12/2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](records/2026-12/2026-12-02-table-string-ordering.md)
@@ -91,7 +93,6 @@
 - [PNG 原件读图与业务核对调查](records/2026-12/2026-12-02-image-reconciliation.md)
 - [NDJSON 正文文件引用定位调查](records/2026-12/2026-12-02-ndjson-file-citations.md)
 - [0.1.58 发布](records/2026-12/2026-12-02-release-0.1.58.md)
-
 - [JSON Lines 原件阅读调查](records/2026-12/2026-12-01-json-lines-original-reading.md)
 - [日志时间原件与本地显示调查](records/2026-12/2026-12-01-log-timestamp-reading.md)
 - [Markdown 文档目录导航调查](records/2026-12/2026-12-01-markdown-outline-navigation.md)
@@ -227,6 +228,7 @@
 - [销售汇总代码交付的定位与临时阅读](records/2026-11/2026-11-28-code-artifact-reading.md)
 - [销售交接演示的逐页讲者备注](records/2026-11/2026-11-28-presentation-notes.md)
 - [0.1.56 发布](records/2026-11/2026-11-28-release-0.1.56.md) · 增量日志与公开交付
+
 - [从真实销售脚本生成和导出处理流程图](records/2026-11/2026-11-28-diagram-delivery.md)
 - [从真实 Excel 工作簿浏览全部原始单元格](records/2026-11/2026-11-28-workbook-browser.md)
 - [销售看板筛选在正文与交付预览间的连续性](records/2026-11/2026-11-28-dashboard-reading-state.md)
@@ -326,9 +328,9 @@
 - [已打开的全局查找跟进项目改名](records/2026-11/2026-11-25-palette-refreshes-renamed-projects.md)
 - [同一 Windows 项目使用一份首页草稿](records/2026-11/2026-11-25-project-launcher-draft-canonical-path.md)
 - [文件保存确认后续接原来的操作](records/2026-11/2026-11-25-file-save-continues-through-editor-admission.md)
-- [0.1.55 发布](records/2026-11/2026-11-25-release-0.1.55.md) · 增量日志与公开交付
 - [重命名已打开的文件时保持资源管理器焦点](records/2026-11/2026-11-25-file-rename-keeps-explorer-focus.md)
 - [打开的全局查找跟进会话更名](records/2026-11/2026-11-25-palette-refreshes-renamed-conversations.md)
+- [0.1.55 发布](records/2026-11/2026-11-25-release-0.1.55.md) · 增量日志与公开交付
 - [环境面板跟进项目工作树更新](records/2026-11/2026-11-25-environment-worktree-project-updates.md)
 - [Git 说明生成失败时保留手写正文](records/2026-11/2026-11-25-git-regeneration-retains-authored-subject.md)
 - [提交成功后保留在途编辑的新说明](records/2026-11/2026-11-25-git-commit-retains-newer-message-draft.md)
@@ -454,6 +456,7 @@
 - [文件审阅窄栏保留可辨识文件名](records/2026-11/2026-11-24-file-review-distinguishable-filenames.md)
 - [文件审阅列表的 Page Up 和 Page Down](records/2026-11/2026-11-24-file-review-page-navigation.md)
 - [0.1.54 发布](records/2026-11/2026-11-24-release-0.1.54.md) · 增量日志与公开交付
+
 - [文件审阅跨虚拟窗口时保持键盘焦点](records/2026-11/2026-11-24-file-review-virtual-keyboard-focus.md)
 - [文件审阅的搜索结果可见且可用键盘进入](records/2026-11/2026-11-24-file-review-search-result-focus.md)
 - [日志查看器的键盘阅读区](records/2026-11/2026-11-24-log-reading-viewport-keyboard-focus.md)
@@ -488,8 +491,9 @@
 - [专家团配置说明明确安装范围](records/2026-11/2026-11-23-expert-squad-configuration-scope-copy.md)
 - [已安装专家团筛选的空状态和续页动作](records/2026-11/2026-11-23-installed-expert-squad-filter-feedback.md)
 - [窄桌面专家团详情标签的完整显示](records/2026-11/2026-11-23-expert-squad-detail-tabs-wrap.md)
-- [0.1.53 发布](records/2026-11/2026-11-23-release-0.1.53.md) · 增量日志、原生与官网交付
 - [设置导航让键盘焦点随标签列表滚动](records/2026-11/2026-11-23-settings-tablist-scroll-owner.md)
+- [0.1.53 发布](records/2026-11/2026-11-23-release-0.1.53.md) · 增量日志、原生与官网交付
+
 - [设置搜索接管焦点时退场导航提示](records/2026-11/2026-11-23-settings-search-dismiss-navigation-tooltip.md)
 - [工作区导航提示的绘制层](records/2026-11/2026-11-23-navigation-tooltip-workspace-layer.md)
 - [对话框关闭后立即交还键盘](records/2026-11/2026-11-23-dialog-close-keyboard-release.md)
@@ -567,8 +571,8 @@
 - [在文件查看器保留可读的完整位置](records/2026-11/2026-11-22-file-editor-readable-location.md)
 - [在资源管理器搜索中区分同名文件](records/2026-11/2026-11-22-explorer-same-name-search.md)
 - [用量活动时间提示保留必要日期与偏移](records/2026-11/2026-11-22-usage-interval-time-details.md)
-- [0.1.52 发布](records/2026-11/2026-11-22-release-0.1.52.md) · 准入修复与公开交付
 - [设置搜索标明保留的当前页](records/2026-11/2026-11-22-settings-search-retained-page.md)
+- [0.1.52 发布](records/2026-11/2026-11-22-release-0.1.52.md) · 准入修复与公开交付
 - [在记忆页选择前区分同名项目](records/2026-11/2026-11-19-memory-picker-same-name-projects.md)
 - [项目记忆初始状态的正文与元数据](records/2026-11/2026-11-19-project-memory-initial-state.md)
 - [定时任务清除筛选后回到搜索框](records/2026-11/2026-11-19-scheduled-clear-filters-focus.md)
@@ -966,6 +970,7 @@
 - [目录搜索的可见路径优先级](records/2026-11/2026-11-08-directory-search-priority.md)：真实目录索引、截断根因和公开接口验收。
 
 - [0.1.48发布与准入修复](records/2026-11/2026-11-07-release-0.1.48.md)：CI、不可变发布事实和完整原生/官网交付。
+
 - [输入框真实搜索匹配](records/2026-11/2026-11-07-composer-producer-matches.md)：保留中文查询生产者结果、已选引用及原顺序。
 
 - [专家团说明语言](records/2026-11/2026-11-07-expert-description-locale.md)：规范原文绑定、共享中文说明与真实页面。
@@ -980,9 +985,9 @@
 
 - [文件编辑与未保存决定](records/2026-11/2026-11-06-file-edit-decision.md)：源码、预览与切换/关闭的真实编辑体验。
 
-- [文件导航与审阅上下文](records/2026-11/2026-11-06-file-navigation-context.md)：缺失路径、当前文件和原变更的真实只读体验。
-
 - [0.1.47发布](records/2026-11/2026-11-06-release-0.1.47.md)：五平台、准确配对官网与双语日志完整公开交付。
+
+- [文件导航与审阅上下文](records/2026-11/2026-11-06-file-navigation-context.md)：缺失路径、当前文件和原变更的真实只读体验。
 
 - [持续目标中的提问与文件交付](records/2026-11/2026-11-06-goal-question-delivery.md)：真实目标、三题作答与文件摘要联合体验。
 
@@ -1001,11 +1006,8 @@
 - [两轮文件交付与历史阅读](records/2026-11/2026-11-06-two-turn-file-revision.md)：真实首版、反馈修订和当前正文。
 
 - [三题回答到文件交付的真实旅程](records/2026-11/2026-11-06-question-delivery-journey.md)：真实模型、答案、修改摘要和交付正文。
-
 - [审阅到当前文件的阅读往返](records/2026-11/2026-11-06-current-file-reading.md)：当前正文、文件作用域和原记录。
-
 - [审阅区的阅读空间](records/2026-11/2026-11-06-review-reading-space.md)：原始记录、比较正文与窄侧栏。
-
 - [协调请求的实际摘要](records/2026-11/2026-11-06-coordination-request-summary.md)：展示原问题，不把交回当决定。
 
 - [产物查询与读取请求摘要](records/2026-11/2026-11-06-artifact-request-summary.md)：原请求项数和中文语义。
@@ -1046,9 +1048,9 @@
 
 - [侧栏重名项目目录上下文](records/2026-11/2026-11-05-project-name-context.md)：可见区分同名项目。
 
-- [提问选择与清空答案体验](records/2026-11/2026-11-05-question-answer-reset.md)：真实原生选择、撤回答案和题数。
-
 - [0.1.46发布](records/2026-11/2026-11-05-release-0.1.46.md)：五平台公开交付及后续三平台定向CI复核。
+
+- [提问选择与清空答案体验](records/2026-11/2026-11-05-question-answer-reset.md)：真实原生选择、撤回答案和题数。
 
 - [提问填写方式与题数说明](records/2026-11/2026-11-05-question-answer-hints.md)：纯文字、选项和补充回答的真实呈现。
 
@@ -1116,9 +1118,9 @@
 
 - [真实流式工作中的来源与交付体验](records/2026-11/2026-11-04-live-source-work.md)：精确Sol请求、运行中来源与实际文件交付验收。
 
-- [来源文件首次打开的准入调查](records/2026-11/2026-11-03-source-open-admission.md)：真实来源点击、文件准入与面板呈现的控制流调查。
-
 - [0.1.44发布](records/2026-11/2026-11-04-release-0.1.44.md)：八项界面改进、Linux基线修复与五平台/配对官网公开交付。
+
+- [来源文件首次打开的准入调查](records/2026-11/2026-11-03-source-open-admission.md)：真实来源点击、文件准入与面板呈现的控制流调查。
 
 - [空Markdown文件的开始编辑](records/2026-11/2026-11-03-empty-markdown-editing.md)：新建文件、初始视图和真实编辑保存的实页调查。
 
@@ -1132,9 +1134,9 @@
 
 - [审阅筛选的状态与恢复](records/2026-11/2026-11-03-change-status-meaning.md)：类型未定含义、无匹配空态与清除全部筛选。
 
-- [文件修改记录的入口与语义](records/2026-11/2026-11-03-file-review-orientation.md)：历史路径、比较入口与真实交付的区分。
-
 - [0.1.43发布](records/2026-11/2026-11-03-release-0.1.43.md)：冻结327一次32分54秒完整发布，原生、更新、官网与双语随包日志均已验证。
+
+- [文件修改记录的入口与语义](records/2026-11/2026-11-03-file-review-orientation.md)：历史路径、比较入口与真实交付的区分。
 
 - [文件读取失败反馈](records/2026-11/2026-11-03-file-read-feedback.md)：具名错误、真实文件身份与中英恢复提示。
 
@@ -1156,9 +1158,9 @@
 
 - [全局查找结果的阅读层次](records/2026-11/2026-11-02-palette-result-reading.md)：原工作标题、完整项目上下文和精确导航。
 
-- [演示文稿的完整控件语言](records/2026-11/2026-11-02-presentation-language.md)：原生导航、跳页、暂停和帮助的同实例语言投影。
-
 - [0.1.42 发布](records/2026-11/2026-11-02-release-0.1.42.md)：冻结源码、原生矩阵、官网和双语更新日志验收。
+
+- [演示文稿的完整控件语言](records/2026-11/2026-11-02-presentation-language.md)：原生导航、跳页、暂停和帮助的同实例语言投影。
 
 - [笔记本阅读说明与单元名称](records/2026-11/2026-11-02-notebook-reading.md)：原保存内容、当前语言及只读阅读的真实体验。
 
@@ -1214,23 +1216,24 @@
 
 - [执行与来源阅读](records/2026-11/2026-11-02-execution-reading.md)：真实操作、网页来源与文件成果的理解链路。
 
-- [对话管理与真实继续执行](records/2026-11/2026-11-01-session-management-live.md)：改名、归档只读、恢复及真实模型跟进。
-
 - [界面可理解性](records/2026-11/2026-11-01-ui-comprehension.md)：从导航、开始工作到阅读与归档的完整路径。
 
 - [0.1.41发布](records/2026-11/2026-11-01-release-0.1.41.md)：已提交增量、CI修复、原生/官网与失败候选清退。
 
-- [模型自产测试的语义覆盖](records/2026-11/2026-11-01-self-verification-coverage.md)：原漏测敏感性、共享修复及新领域修前修后真实自验。
+- [对话管理与真实继续执行](records/2026-11/2026-11-01-session-management-live.md)：改名、归档只读、恢复及真实模型跟进。
 
 - [审阅阅读空间](records/2026-11/2026-11-01-review-content-space.md)：按真实文件内容分配空间及独立滚动复核。
+
+- [模型自产测试的语义覆盖](records/2026-11/2026-11-01-self-verification-coverage.md)：原漏测敏感性、共享修复及新领域修前修后真实自验。
 
 - [文件审阅与继续操作](records/2026-11/2026-11-01-file-review-continuation.md)：真实交付、未知比较证据与原文件审阅。
 
 - [输入语义边界根因修复](records/2026-11/2026-11-01-contract-domain-repair.md)：合法输入分类、字段语义与不同任务的真实最终消费者复验。
 
+- [结果质量选择与交付修复](records/2026-11/2026-11-01-outcome-quality-repair.md)：共享执行/完成合同修复及真实Session、Task前后端到端消费。
+
 - [Goal 真实预算与继续执行](records/2026-11/2026-11-01-goal-live-budget-workflow.md)：真实创建、预算用量、显式恢复与原文件交付。
 
-- [结果质量选择与交付修复](records/2026-11/2026-11-01-outcome-quality-repair.md)：共享执行/完成合同修复及真实Session、Task前后端到端消费。
 - [紧凑面板与统一对齐](records/2026-11/2026-11-01-compact-panel.md)：真实截图定位、统一桌面密度与双语面板复核。
 
 - [尺寸观察通知因果](records/2026-11/2026-11-01-resize-delivery-causality.md)：会话切换的真实回调记录及正式构建复验。
@@ -1357,9 +1360,9 @@
 
 - [对话原消息定位的请求归属](records/2026-10/2026-10-30-conversation-navigation-lifetime.md)：实时更新中的单次定位交接、来源退休与实页复核。
 
-- [Task/Mission 原消息查找](records/2026-10/2026-10-30-task-mission-conversation-find.md)：完整历史接口、真实参与者定位、统一查找入口与实页验证。
-
 - [0.1.39发布与失败候选清退](records/2026-10/2026-10-30-release-0.1.39.md)：冻结已提交增量、完整原生与官网发布，精确清理未公开失败草稿和标签。
+
+- [Task/Mission 原消息查找](records/2026-10/2026-10-30-task-mission-conversation-find.md)：完整历史接口、真实参与者定位、统一查找入口与实页验证。
 
 - [归档列表阅读入口](records/2026-10/2026-10-30-archive-library-reading.md)：从归档库直接打开原Chat、Work、Task和Mission，保留归档与原执行状态。
 
@@ -1373,10 +1376,10 @@
 
 - [附件原件失败恢复](records/2026-10/2026-10-30-attachment-download-recovery.md)：真实缺失原件、错误边界与下载恢复调查。
 
-- [批准后的代码提交验收](records/2026-10/2026-10-30-approved-code-workflow.md)：完整真实改码、测试、批准和范围Git提交的当前版本验收。
-
 - [L02发布时间输入资格](records/2026-10/2026-10-30-heavy-workbench-l02-qualification.md)：[最新Recall](records/2026-10/2026-10-29-heavy-workbench-long.md)保旧验收/有效性纠偏；L06已交[原问题任务草稿、运营计划和实际方法对照](artifacts/2026-10-29-heavy-workbench-long/cases/L06/evaluator/reconstruction/README.md)，正式质量/新输入与重型资格仍待，L01原训练继续。；L06三原完整raw构造等价与两预登记新输入全链已实测，质量标尺/整题审查/有效小时未成立；L06真实有理经济界/完整数字正错交付已核，科学整审与重型资格仍待；[实际Codex对照结果](artifacts/2026-10-29-heavy-workbench-long/CODEX-COMPARISON-RESULTS.md)单列原成绩和成本差异，未完成有效重型比较；L06实质完整case收敛及首次整审进行中，尚未启动新模型对照；L06实质完整case首整审集中闭合，待登记同pool/profile后进行必要fresh实际对照，非重型资格 新完整海运题整审闭合后实际fresh Codex/OC已各启动，业务结果仍null。 已直接核真实候选15完整计划，合法性与经济质量分离，实物评价诊断另交。
 - [L05跨系统副作用资格](records/2026-10/2026-10-30-heavy-workbench-l05-qualification.md)：完整旧事故/真实在途/持久计划中断续接/双sender/服务重启/monitor/移交整审开发冻，参考100、伪保证94关键失败，非模型成绩。
+
+- [批准后的代码提交验收](records/2026-10/2026-10-30-approved-code-workflow.md)：完整真实改码、测试、批准和范围Git提交的当前版本验收。
 
 - [Mission 创建选择旅程](records/2026-10/2026-10-30-mission-selection-journey.md)：真实搜索、保留选择、类型切换及取消状态调查。
 
@@ -1390,11 +1393,11 @@
 
 - [Task续跑与失败唤醒验收](artifacts/2026-10-29-task-recovery-integrity/README.md)：同一原Task/Session的真实Sol续跑、104项后端合同与数据和运行结算。
 
+- [终态检查点与协调恢复](records/2026-10/2026-10-29-task-terminal-checkpoint-recovery.md)：真实验收暴露的失败自动提交、重复失败唤醒和压缩来源身份调查，未宣称完整流程通过。
+
 - [L04持久迁移与切换资格](records/2026-10/2026-10-29-heavy-workbench-l04-qualification.md)：合成旧库实跑、事务版本与epoch、受控进程中断；先做便宜可达性，不当重型题完成。
 
 - [协调阶段文件差异](records/2026-10/2026-10-29-build-handoff-observation.md)：Build共享物理终态发布缺口、两模式与多项目正向回归及真实Review验收。
-
-- [终态检查点与协调恢复](records/2026-10/2026-10-29-task-terminal-checkpoint-recovery.md)：真实验收暴露的失败自动提交、重复失败唤醒和压缩来源身份调查，未宣称完整流程通过。
 
 - [L06冻结合同与真实试跑准备](records/2026-10/2026-10-29-heavy-workbench-l06-qualification.md)：L06真实双系统各100、关键项全过，触发独立新版建设；完整小时仍待。
 
@@ -1412,11 +1415,11 @@
 
 - [文本编码与结构化附件体验](records/2026-10/2026-10-29-text-encoding-journey.md)：Unicode 原文、JSON 真实发送与侧栏身份调查。
 
-- [已发送文本附件的原文回看](records/2026-10/2026-10-29-text-attachment-history.md)：真实附件发送、历史下载与只读回看能力调查。
-
 - [H05横向对照与难度升级](records/2026-10/2026-10-29-heavy-workbench-cross-system.md)：两方旧标准100开发点、独立清洁复跑及天花板证据。
 
 - [数小时长程任务资格](records/2026-10/2026-10-29-heavy-workbench-long.md)：[SQLite真实Codex/OC](artifacts/2026-10-29-heavy-workbench-long/cases/sqlite-safe-import/real-pair-20261101/README.md)原0/60pass和嵌套恢复缺口保；[Wasmi准备](artifacts/2026-10-29-heavy-workbench-long/cases/wasmi-coredump/README.md)原reference跨实例失败、未启动模型，不充成果。十题仍0/10、心跳ACTIVE、通用行为根治未证。
+
+- [已发送文本附件的原文回看](records/2026-10/2026-10-29-text-attachment-history.md)：真实附件发送、历史下载与只读回看能力调查。
 
 - [文件附件与跨项目输入体验](records/2026-10/2026-10-29-attachment-workspace-journey.md)：真实文件选择、核对与暂存附件/独立草稿的归属调查。
 
@@ -1458,9 +1461,9 @@
 
 - [代码与网页来源实际阅读](records/2026-10/2026-10-29-source-reader-journey.md)：摘录改宽与重开保留文字位置，原文件定位/复制、双语与只读告警复核。
 
-- [HeavyWorkBench-10构建与独立审查](records/2026-10/2026-10-29-heavy-workbench.md)：十项全链路重型任务、200项评分、真实诊断/计划检查及成熟度证据边界。
-
 - [历史消息附件阅读与对话返回](records/2026-10/2026-10-29-message-reader-journey.md)：紧凑PDF原名、共享阅读器边界焦点、真实归档恢复和双语说明。
+
+- [HeavyWorkBench-10构建与独立审查](records/2026-10/2026-10-29-heavy-workbench.md)：十项全链路重型任务、200项评分、真实诊断/计划检查及成熟度证据边界。
 
 - [0.1.35 发布](records/2026-10/2026-10-29-release-0.1.35.md)：退休过期界面模拟验收、保留34候选历史并以新源码完整发布。
 
@@ -1476,9 +1479,9 @@
 
 - [输入区附件核对与键盘删除](records/2026-10/2026-10-28-composer-attachment-review.md)：真实附件只读预览、原件下载与移除焦点交接。
 
-- [Issue 51、40 与 58–60 跟进](records/2026-10/2026-10-28-issue-followup-51-58-60.md)：复核既有交付，修复结构化交接、输入终态竞态与冻结别名引用并关闭已解决事项。
-
 - [默认页与持续目标使用流程](records/2026-10/2026-10-28-default-goal-journey.md)：首页双语入口提示、真实表单/指南/命令与完成目标详情复核，原图、数据与资源证据。
+
+- [Issue 51、40 与 58–60 跟进](records/2026-10/2026-10-28-issue-followup-51-58-60.md)：复核既有交付，修复结构化交接、输入终态竞态与冻结别名引用并关闭已解决事项。
 
 - [中文Work查找与键盘阅读](records/2026-10/2026-10-28-conversation-search-interaction.md)：真实Esc/Tab、原消息定位和双语归档文案复核。
 
@@ -1626,9 +1629,9 @@
 
 - [设置与归档完整体验](records/2026-10/2026-10-26-settings-archive-experience.md)：修复模型不可用时归档/恢复失败，保留真实取消、终态与原历史。
 
-- [0.1.28 失败候选](records/2026-10/2026-10-26-release-0.1.28.md)：原生工具版本协议失败与独立草稿记录。
-
 - [Goal 表单与执行控制](records/2026-10/2026-10-26-goal-guide-form-lifetime.md)：说明返回保持输入、无模型控制与共享阻塞收敛及真实Sol执行。
+
+- [0.1.28 失败候选](records/2026-10/2026-10-26-release-0.1.28.md)：原生工具版本协议失败与独立草稿记录。
 
 - [0.1.27 失败候选](records/2026-10/2026-10-26-release-0.1.27.md)：双语准备、Mac Intel DMG失败和原截止取消证据。
 
@@ -1668,9 +1671,9 @@
 
 - [CI 依赖与过期测试修复](records/2026-10/2026-10-25-ci-repair.md)：真实 Actions 失败、依赖安全合同及检查闭环。
 
-- [运行依赖的内容编码、集合校验与网站补丁](records/2026-10/2026-10-25-runtime-dependency-security.md)：590实际依赖告警、上游修复与正向合同。
-
 - [Package Tool RPC 物理寿命](records/2026-10/2026-10-25-package-tool-rpc-lifetime.md)：issue 51 活动传播、取消与 Host 效果结算。
+
+- [运行依赖的内容编码、集合校验与网站补丁](records/2026-10/2026-10-25-runtime-dependency-security.md)：590实际依赖告警、上游修复与正向合同。
 
 - [成员分组与真实事件中的身份变化](records/2026-10/2026-10-25-member-group-identity.md)：589真实事件与正文分组身份调查。
 
@@ -1678,9 +1681,9 @@
 
 - [专家团完成后分页反馈与服务重启](records/2026-10/2026-10-25-expert-word-feedback-recovery.md)：原轮失败保全、验收依赖根因与Base五页修订实物复核。
 
-- [专家团未知保全后的恢复与接续](records/2026-10/2026-10-24-expert-recovery-continuation-audit.md)：备份恢复、重复升级及旧恢复与新操作的真实并发抽检。
-
 - [专家团追加交付与更正场景](records/2026-10/2026-10-24-expert-steering-recovery-cases.md)：三组真实交付与根输入、PDF、历史投影的共享修复及原生并发证据。
+
+- [专家团未知保全后的恢复与接续](records/2026-10/2026-10-24-expert-recovery-continuation-audit.md)：备份恢复、重复升级及旧恢复与新操作的真实并发抽检。
 
 - [来源摘录与工具附件的共同身份](records/2026-10/2026-10-24-source-attachment-identity.md)：587修复摘录附件编号与真实Tool结果错绑。
 
@@ -5456,7 +5459,6 @@ The current connection-workspace authority record also includes metadata selecti
 - [Goal与侧边对话体验](records/2026-10/2026-10-22-goal-docked-experience.md)：首页dock与原侧边表单的真实交互。
 
 - [启动页与模型目录刷新](records/2026-10/2026-10-22-startup-model-refresh.md)：首页布局、上游成本契约与真实刷新验收。
-- [真实任务控制与取消执行显示](records/2026-12/2026-12-02-task-business-handoff.md)
 - [真实业务任务创建与成果交接](records/2026-12/2026-12-02-task-business-artifact-handoff.md)
 - [MCP工具执行显示身份](records/2026-12/2026-12-02-mcp-tool-display-identity.md)
 - [工具原始内容工具栏阅读](records/2026-12/2026-12-02-tool-payload-toolbar-reading.md)
@@ -5818,6 +5820,8 @@ The current connection-workspace authority record also includes metadata selecti
 
 - [最新极简桌面工作台旗舰案例制作与官网文档更新方案](records/2026-12/2026-12-08-showcase-cases-and-website-update.md)
 
+- [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](records/2026-12/2026-12-08-long-horizon-research-mission-case.md)
+
 - [授权记录计数与断线体验复核](records/2026-12/2026-12-08-permission-operation-retry.md)
 
 - [授权记录断线状态说明](records/2026-12/2026-12-08-permission-records-disconnected.md)
@@ -5835,8 +5839,6 @@ The current connection-workspace authority record also includes metadata selecti
 - [同名库存附件输入到比较交付](records/2026-12/2026-12-08-stock-upload-comparison.md)
 
 - [同名附件预览编号：Browser Use 复验证据](artifacts/2026-12-08-stock-upload-comparison.zip)
-
-- [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](records/2026-12/2026-12-08-long-horizon-research-mission-case.md)
 
 - [同名 PDF 上传、跨页读取与原件交付](records/2026-12/2026-12-08-same-name-pdf-review.md)
 
@@ -5893,3 +5895,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [审阅入口与摘要展开计数](records/2026-12/2026-12-11-review-disclosure-counts.md)
 
 - [工具诊断复制与同会话恢复](records/2026-12/2026-12-11-tool-failure-review.md)
+
+- [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)

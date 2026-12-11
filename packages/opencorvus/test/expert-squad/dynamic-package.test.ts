@@ -21,7 +21,7 @@ import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Identifier } from "../../src/id/id"
-import { orchestratorControlOccurrenceIdentity } from "../../src/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "../../src/engine/control-message-identity"
 import { currentOrchestratorControlMessage } from "../../src/orchestrator/agent"
 import {
   createDispatchAgentTool,

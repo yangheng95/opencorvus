@@ -17,11 +17,11 @@ import { readMissionAcceptanceExtensionRequest, readMissionAcceptanceExtensionOu
 import { createHash } from "node:crypto"
 import { ZodError } from "zod"
 import { Identifier } from "@/id/id"
-import { OrchestratorEventSchema, type OrchestratorEvent } from "@/orchestrator/event"
+import { OrchestratorEventSchema, type OrchestratorEvent } from "./orchestrator-event"
 import {
   isOrchestratorDecisionToolName,
   orchestratorDecisionToolCompletionEffect,
-} from "@/orchestrator/decision-tool-names"
+} from "./decision-tool-names"
 import { Instance } from "@/project/instance"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { reenterActiveInstance } from "@/project/instance"
@@ -123,7 +123,7 @@ import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransacti
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { taskRootIngressSourceKind } from "./task-root-ingress-source"
 import { insertEngineInteractionRequest } from "./interaction-request"
-import { orchestratorControlOccurrenceIdentity } from "@/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
 import { resolveDispatchOccurrenceAuthority } from "./dispatch-lineage"
 import {
   dispatchCollectionWakeCandidateMatchesInTransaction,

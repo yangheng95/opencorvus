@@ -6,7 +6,7 @@ import { createNoActionTool, noActionTaskObservation } from "@/orchestrator/no-a
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Session } from "@/session"
 import { Identifier } from "@/id/id"
-import type { OrchestratorEvent } from "@/orchestrator/event"
+import type { OrchestratorEvent } from "@/engine/orchestrator-event"
 
 // Explicit test participant requests; output/decisions are produced by the real Tool.
 export async function settleScriptedStatusInput(input: {

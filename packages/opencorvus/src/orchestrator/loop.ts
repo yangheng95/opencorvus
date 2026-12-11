@@ -27,7 +27,7 @@
 
 import { Log } from "@/util/log"
 import { Orchestrator } from "@/orchestrator/agent"
-import type { OrchestratorEvent } from "@/orchestrator/event"
+import type { OrchestratorEvent } from "@/engine/orchestrator-event"
 import { findTask } from "@/engine"
 import { terminalTask } from "@/engine/state"
 import { deriveTaskStatus, isTaskTerminal } from "@/engine/task-status"

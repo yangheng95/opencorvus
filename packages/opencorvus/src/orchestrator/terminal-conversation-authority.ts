@@ -1,6 +1,6 @@
 import z from "zod"
 import { findTaskCompletionDecisionForTerminalTime } from "@/engine/completion-decision-read"
-import { OrchestratorEventSchema, type OrchestratorEvent } from "./event"
+import { OrchestratorEventSchema, type OrchestratorEvent } from "@/engine/orchestrator-event"
 import {
   requireCurrentTerminalLifecycleReference,
   resolveTerminalLifecycleReference,

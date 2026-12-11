@@ -15,11 +15,11 @@ import {
   deriveGoalWorkloadCoverage,
   type GoalWorkloadArtifact,
   type WorkloadBrief,
-} from "./types"
+} from "@/engine/goal-workload-types"
 import {
   goalWorkloadPublicationArtifactID,
   validateGoalWorkloadArtifactRelationalIntegrity,
-} from "./relational-integrity"
+} from "@/engine/goal-workload-relational-integrity"
 
 export type GoalWorkloadPublicationIdentityErrorCode =
   | "dispatch_not_owned_by_task"

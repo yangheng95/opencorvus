@@ -41,7 +41,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { Database, and, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { requireTask } from "@/engine/store"
-import { orchestratorControlOccurrenceIdentity } from "@/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
 
 const model = { providerID: "test", modelID: "fresh-runner-authority" }
 

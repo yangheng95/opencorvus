@@ -3,7 +3,7 @@ import type { Config } from "@/config/config"
 import {
   orchestratorCommittedDecisionInParts,
   type OrchestratorDecisionToolName,
-} from "@/orchestrator/decision-tool-names"
+} from "@/engine/decision-tool-names"
 import { TaskRootIngressIntegrityError } from "@/engine/task-root-ingress-integrity"
 import { taskRootIngressSemanticTurnLimit } from "@/engine/task-root-ingress-policy-read"
 import { Identifier } from "@/id/id"

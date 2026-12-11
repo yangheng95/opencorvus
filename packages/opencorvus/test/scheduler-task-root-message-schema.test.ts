@@ -14,7 +14,7 @@ import {
   openMissionExecutionWithWake,
 } from "@/mission/execution-closure"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
-import { OrchestratorEventSchema } from "@/orchestrator/event"
+import { OrchestratorEventSchema } from "@/engine/orchestrator-event"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance, runInstanceBackgroundWork } from "@/project/instance"
 import { ProjectTable } from "@/project/project.sql"

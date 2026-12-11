@@ -1,14 +1,14 @@
-import { missionAcceptanceRepairForEvent } from "@/orchestrator/event"
+import { missionAcceptanceRepairForEvent } from "@/engine/orchestrator-event"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import {
   currentOrchestratorControlMessage,
   isCurrentWakeIngress,
   renderWakeProvenanceNotice,
 } from "@/orchestrator/agent"
-import { OrchestratorEventSchema } from "@/orchestrator/event"
+import { OrchestratorEventSchema } from "@/engine/orchestrator-event"
 import { authorizedTaskRootMessagesForWake } from "@/orchestrator/interaction-tools"
 import { ProtocolStore } from "@/protocol/store"
-import { orchestratorControlOccurrenceIdentity } from "@/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
 import { Identifier } from "@/id/id"
 
 afterEach(() => {

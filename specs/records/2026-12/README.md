@@ -1,21 +1,21 @@
 # 2026-12 Records
 
-- [文件读取期间的导航反馈](2026-12-12-file-navigation-feedback.md)
+- [共享模块迁移、Task 测试与上游同步收敛](2026-12-12-upstream-convergence.md)
 
 - [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](2026-12-12-harness-parity-defects-remediation.md)
+
+- [文件读取期间的导航反馈](2026-12-12-file-navigation-feedback.md)
 
 - [环境修改来源与文档相对文件交接](2026-12-11-project-change-context.md)
 
 - [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)
 
-- [对话导出的工具诊断交接](2026-12-11-conversation-error-export.md)
-
-- [全仓横向排查与隐患治理方案：SQLite 热路径索引失效、错误摘要泄漏、会话原标题回退与开源文件图标全覆盖](2026-12-11-horizontal-hardening-sql-errors-icons.md)
-- [WebUI 任务加载卡死、`Failed to set directory` 报错、原始堆栈泄漏与顶部菜单栏折叠根因修复](2026-12-11-webui-task-load-stall-and-ui-fixes.md)
 - [Harness 收敛重构 Step 05b-2：冻结会话期 `TaskPlan` 基线并将 `ContinuousGoal` 提升至静态 `system[0]` 前缀](2026-12-12-harness-step05b2-frozen-task-plan-and-continuous-goal-prefix.md)
 - [Harness 收敛重构 Step 11：拆分 `session/loop.ts` 为业务无关的 `AgentLoop` 微内核与领域适配器](2026-12-11-harness-step11-agent-loop-microkernel-and-adapters.md)
 - [Harness 收敛重构 Step 10：权限热路径快慢双轨化并从 `session/loop.ts` 抽离 630 行恢复重建分支](2026-12-11-harness-step10-permission-fast-path-and-recovery-extraction.md)
 - [Harness 收敛重构 Step 09：拆除 Capability 落盘存证快照、实施单调追加 Reveal 并抽离精简工具面解析器](2026-12-11-harness-step09-live-capability-surface-and-resolver.md)
+- [全仓横向排查与隐患治理方案：SQLite 热路径索引失效、错误摘要泄漏、会话原标题回退与开源文件图标全覆盖](2026-12-11-horizontal-hardening-sql-errors-icons.md)
+- [WebUI 任务加载卡死、`Failed to set directory` 报错、原始堆栈泄漏与顶部菜单栏折叠根因修复](2026-12-11-webui-task-load-stall-and-ui-fixes.md)
 - [Harness 收敛重构 Step 06b：将 Doom-Loop 改造为“软警告可恢复 + 硬阈值熔断”两级机制](2026-12-11-harness-step06b-two-tier-doom-loop-breaker.md)
 - [Harness 收敛重构 Step 08：重写 Compaction 为“Host 确定性保原文 + 单步流式摘要”原语](2026-12-11-harness-step08-single-step-streaming-compaction.md)
 - [Harness 收敛重构 Step 05b-1：从 `continuousGoalSystem` 剥离逐轮易变用量计数，消除 Continuous Goal 提示词前缀漂移](2026-12-11-harness-step05b1-stable-continuous-goal-system-prompt.md)
@@ -67,6 +67,7 @@
 - [Office 产物引擎重构、网页生成质量与按需开源 Skill 体系升级及多 Agent UI 角落收尾方案](2026-12-11-office-web-craft-skills-and-ui-corners.md)
 - [全局悬浮 KV 缓存与运行态状态栏设计方案](2026-12-10-floating-kv-status-bar.md)
 - [OpenCorvus Harness UI/UX 重构方案：「Corvus Satin · 羽缎瓷感」设计系统与设计稿](2026-12-10-corvus-satin-ui-redesign.md)
+- [压缩交接上下文折叠、证据读取边界提示与并发构建比较去重修复](2026-12-10-compaction-disclosure-and-evidence-fixes.md)
 - [0.1.64：阅读、附件与交互事实及新版发布](2026-12-10-release-0.1.64.md)
 
 - [OpenCorvus 自述系统论文旗舰案例（GPT-6.2 Sol 双专家团：撰写 + 独立同行审稿 + Camera-Ready 修订）](2026-12-08-opencorvus-self-paper-case.md)
@@ -84,6 +85,7 @@
 
 - [0.1.59 发布](2026-12-03-release-0.1.59.md)
 
+- [真实任务控制与取消执行显示](2026-12-02-task-business-handoff.md)
 - [图表异步渲染失败反馈与生命周期](2026-12-02-vega-render-failure-feedback.md)
 - [声明数值与布尔列的稳定标量排序](2026-12-02-table-declared-scalar-ordering.md)
 - [独立记录表长编号与自然文本排序](2026-12-02-table-string-ordering.md)
@@ -95,7 +97,6 @@
 - [PNG 原件读图与业务核对调查](2026-12-02-image-reconciliation.md)
 - [NDJSON 正文文件引用定位调查](2026-12-02-ndjson-file-citations.md)
 - [0.1.58 发布](2026-12-02-release-0.1.58.md)
-
 - [JSON Lines 原件阅读调查](2026-12-01-json-lines-original-reading.md)
 - [日志时间原件与本地显示调查](2026-12-01-log-timestamp-reading.md)
 - [Markdown 文档目录导航调查](2026-12-01-markdown-outline-navigation.md)
@@ -114,7 +115,6 @@
 - [长折行搜索定位调查](2026-12-01-wrapped-search-location.md)
 - [模型读取带标记Unicode文本调查](2026-12-01-model-unicode-text-reading.md)
 - [编码失败的可读说明](2026-12-01-text-decoding-feedback.md)
-- [真实任务控制与取消执行显示](2026-12-02-task-business-handoff.md)
 - [真实业务任务创建与成果交接](2026-12-02-task-business-artifact-handoff.md)
 - [MCP工具执行显示身份](2026-12-02-mcp-tool-display-identity.md)
 - [工具原始内容工具栏阅读](2026-12-02-tool-payload-toolbar-reading.md)
@@ -476,6 +476,8 @@
 
 - [最新极简桌面工作台旗舰案例制作与官网文档更新方案](2026-12-08-showcase-cases-and-website-update.md)
 
+- [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](2026-12-08-long-horizon-research-mission-case.md)
+
 - [授权记录计数与断线体验复核](2026-12-08-permission-operation-retry.md)
 
 - [授权记录断线状态说明](2026-12-08-permission-records-disconnected.md)
@@ -493,8 +495,6 @@
 - [同名库存附件输入到比较交付](2026-12-08-stock-upload-comparison.md)
 
 - [同名附件预览编号：Browser Use 复验证据](../../artifacts/2026-12-08-stock-upload-comparison.zip)
-
-- [长程多专家科研工程旗舰案例（v1→v2 终态重开）实跑与官网升级方案](2026-12-08-long-horizon-research-mission-case.md)
 
 - [同名 PDF 上传、跨页读取与原件交付](2026-12-08-same-name-pdf-review.md)
 
@@ -551,3 +551,5 @@
 - [审阅入口与摘要展开计数](2026-12-11-review-disclosure-counts.md)
 
 - [工具诊断复制与同会话恢复](2026-12-11-tool-failure-review.md)
+
+- [对话导出的工具诊断交接](2026-12-11-conversation-error-export.md)

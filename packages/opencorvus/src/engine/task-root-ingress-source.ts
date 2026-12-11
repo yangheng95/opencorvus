@@ -1,4 +1,4 @@
-import { OrchestratorEventSchema, type OrchestratorEvent } from "@/orchestrator/event"
+import { OrchestratorEventSchema, type OrchestratorEvent } from "./orchestrator-event"
 
 export type TaskRootIngressSourceKind =
   | "task_creation"

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { orchestratorDecisionToolCompletionEffect } from "@/orchestrator/decision-tool-names"
+import { orchestratorDecisionToolCompletionEffect } from "@/engine/decision-tool-names"
 import { createNoActionTool, NoActionInputSchema, noActionTaskObservation, TaskLifecycleObservationConflictError } from "@/orchestrator/no-action-tool"
 import { appendTaskReopenedInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
 import { requireTask } from "@/engine/store"

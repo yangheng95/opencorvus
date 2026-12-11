@@ -37,8 +37,8 @@ import {
 } from "./engine.sql"
 import { deriveTaskStatus, taskTerminalReason } from "./task-status"
 import { pendingTaskCancellationProjection, taskCancellationProjection } from "./cancellation-projection"
-import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "@/goal-workload-analyst/types"
-import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/goal-workload-analyst/relational-integrity"
+import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "./goal-workload-types"
+import { validateGoalWorkloadArtifactRelationalIntegrity } from "./goal-workload-relational-integrity"
 import { RequirementSetArtifactPayloadSchema, type RequirementSet } from "@/requirements/types"
 import {
   BuildFileObservation as SnapshotBuildFileObservation,

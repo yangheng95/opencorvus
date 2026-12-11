@@ -26,7 +26,7 @@ import { ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS, TASK_OWNER_REGISTRY_TOOL_I
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { appendTaskOpenedInTransaction } from "../src/engine/task-lifecycle"
 import { Identifier } from "../src/id/id"
-import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/orchestrator/decision-tool-names"
+import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
 import { createOrchestratorTools, OrchestratorToolsTestHooks } from "../src/orchestrator/tools"
 import { Instance } from "../src/project/instance"
 import { sendSchedulerMessage } from "../src/protocol/scheduler-message"

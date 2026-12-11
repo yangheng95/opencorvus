@@ -1,4 +1,4 @@
-import { orchestratorControlOccurrenceIdentity } from "../src/orchestrator/control-message-identity"
+import { orchestratorControlOccurrenceIdentity } from "../src/engine/control-message-identity"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { CredentialRedactor, RealProviderAudit, assertCopiedOAuthAccess } from "./real-provider-audit"

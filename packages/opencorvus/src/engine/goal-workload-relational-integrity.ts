@@ -14,7 +14,7 @@ import {
   GoalWorkloadArtifactSchema,
   validateGoalWorkloadArtifactAgainstMembership,
   type GoalWorkloadArtifact,
-} from "./types"
+} from "./goal-workload-types"
 
 export function goalWorkloadPublicationArtifactID(input: { taskID: string; dispatchID: string }): string {
   return Identifier.deterministic("artifact", `opencorvus.goal-workload.publication.v2\0${input.taskID}\0${input.dispatchID}`)

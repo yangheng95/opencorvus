@@ -40,9 +40,9 @@ import {
   WorkloadBriefSchema,
   deriveGoalWorkloadCoverage,
   type WorkloadBrief,
-} from "@/goal-workload-analyst/types"
+} from "@/engine/goal-workload-types"
 import { GoalWorkloadPublicationConflictError, publishGoalWorkload } from "@/goal-workload-analyst/publication"
-import { goalWorkloadPublicationArtifactID } from "@/goal-workload-analyst/relational-integrity"
+import { goalWorkloadPublicationArtifactID } from "@/engine/goal-workload-relational-integrity"
 import { Instance } from "@/project/instance"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import {
