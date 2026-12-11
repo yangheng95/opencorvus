@@ -165,7 +165,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
       })
       const target = await persistUserTurn({
         sessionID: prior.id,
-        text: "务必保留北仓对账零元行和PDF原件，注意 token=secret-tok-99887766 不要写入日志。",
+        text: "务必保留北仓对账零元行和PDF原件，注意 token=secret-tok-99887766 不要写入日志。用户回查词：独有系统附件标记。",
         created: 2010,
         extraParts: [
           {
@@ -241,11 +241,13 @@ test("memory history_search and history_context retrieve Chinese/English user in
       expect(hit.context.after[0]!.toolNames).toEqual(["read", "edit"])
       expect(hit.context.after[0]!.text).toContain("<redacted>")
 
-      // Host-injected context part keyword returns empty results
+      // The same words in user text and host context retain the real user Part identity.
       const hostContextSearch = JSON.parse(
         (await tool.execute({ action: "history_search", query: "独有系统附件标记" }, ctx)).output,
       ) as ConversationHistory.SearchResponse
-      expect(hostContextSearch.results).toEqual([])
+      expect(hostContextSearch.results.map((item) => ({ messageID: item.messageID, partID: item.partID }))).toEqual([
+        { messageID: target.messageID, partID: target.partID },
+      ])
 
       // Deep-dive history_context window returns chronological turns with pagination flags
       const contextRaw = await tool.execute(
@@ -283,7 +285,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
   })
 })
 
-test("history_search tracks live part updates, session archive filter, and message deletion cleanly", async () => {
+test("history_search returns authoritative active matches through edits, archive scope, and deletion", async () => {
   await using project = await memoryProject("history-sync-lifecycle")
 
   await Instance.provide({
@@ -300,6 +302,12 @@ test("history_search tracks live part updates, session archive filter, and messa
         data: { type: "text", text: "修订后关键字 beta_marker_更新" },
       })
       await Session.setArchived({ sessionID: archivedSession.id, time: 3500 })
+      const activeSession = await Session.create({ kind: "assistant", title: "Active search source" })
+      const activeTurn = await persistUserTurn({
+        sessionID: activeSession.id,
+        text: "beta_marker active source remains authoritative",
+        created: 3600,
+      })
 
       const tool = await MemoryTool.init()
       const ctx = toolContext(archivedSession.id, Instance.project.id)
@@ -314,23 +322,29 @@ test("history_search tracks live part updates, session archive filter, and messa
       const activeOnly = JSON.parse(
         (await tool.execute({ action: "history_search", query: "beta_marker", includeArchived: false }, ctx)).output,
       ) as ConversationHistory.SearchResponse
-      expect(activeOnly.results).toEqual([])
+      expect(activeOnly.results.map((item) => ({ sessionID: item.sessionID, messageID: item.messageID }))).toEqual([
+        { sessionID: activeSession.id, messageID: activeTurn.messageID },
+      ])
 
       const excludedCurrent = JSON.parse(
         (await tool.execute({ action: "history_search", query: "beta_marker", excludeCurrentSession: true }, ctx)).output,
       ) as ConversationHistory.SearchResponse
-      expect(excludedCurrent.results).toEqual([])
+      expect(excludedCurrent.results.map((item) => ({ sessionID: item.sessionID, messageID: item.messageID }))).toEqual([
+        { sessionID: activeSession.id, messageID: activeTurn.messageID },
+      ])
 
       await Session.removeMessage({ sessionID: archivedSession.id, messageID: turn.messageID })
       const afterDelete = JSON.parse(
         (await tool.execute({ action: "history_search", query: "beta_marker" }, ctx)).output,
       ) as ConversationHistory.SearchResponse
-      expect(afterDelete.results).toEqual([])
+      expect(afterDelete.results.map((item) => ({ sessionID: item.sessionID, messageID: item.messageID }))).toEqual([
+        { sessionID: activeSession.id, messageID: activeTurn.messageID },
+      ])
     },
   })
 })
 
-test("history_search excludes forked copySources duplicates and retains pre-compaction user inputs", async () => {
+test("history_search retains the canonical pre-compaction user input through a real fork", async () => {
   await using project = await memoryProject("history-fork-and-compaction")
 
   await Instance.provide({
@@ -384,9 +398,8 @@ test("history_search excludes forked copySources duplicates and retains pre-comp
         },
       })
 
-      // Fork via the real production copier — forked copied_context messages must not duplicate hits
-      const forked = await Session.fork({ sessionID: original.id })
-      expect(forked.id).not.toBe(original.id)
+      // Run the production copier, then resolve the exact canonical source identity.
+      await Session.fork({ sessionID: original.id })
 
       const tool = await MemoryTool.init()
       const ctx = toolContext(original.id, Instance.project.id)

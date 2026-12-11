@@ -330,9 +330,10 @@ export namespace ConversationHistory {
     limit?: number
     contextWindow?: number
   }): SearchResponse {
-    const ftsQuery = buildFtsQuery(input.query)
+    const query = sanitizeMemoryText(input.query)
+    const ftsQuery = buildFtsQuery(query)
     if (!ftsQuery) {
-      return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query: input.query, results: [] }
+      return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query, results: [] }
     }
 
     const limit = clampInt(input.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT)
@@ -446,7 +447,7 @@ export namespace ConversationHistory {
 
     log.info("historical conversation search", {
       projectId: input.projectId,
-      query: input.query,
+      query,
       found: results.length,
       contextWindow,
       includeArchived,
@@ -454,7 +455,7 @@ export namespace ConversationHistory {
 
     return {
       authority: HISTORICAL_EVIDENCE_AUTHORITY,
-      query: input.query,
+      query,
       results,
     }
   }

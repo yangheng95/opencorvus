@@ -7,7 +7,6 @@ import { SCHEMA_DDL } from "@/storage/ddl"
 import { migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { memoryIndexTextV1 } from "@/memory/search-text"
-import { sanitizeMemoryText } from "@/memory/sanitize-text"
 
 test("version 16 upgrades cleanly to version 17 with backup, eligible user backfill, secret redaction, and cascade delete", () => {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -32,6 +31,7 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
     ])
     for (const [id, kind, title] of [
       ["ses-real", "assistant", "北仓结算复核"],
+      ["ses-survivor", "assistant", "独立保留会话"],
       ["ses-system", "system", "Internal helper"],
       ["ses-deleted", "assistant", "已删除会话"],
     ] as const) {
@@ -63,6 +63,7 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
       ["msg-orch", "ses-real", 12, { ...baseUser, author: "orchestrator", time: { created: 12 } }],
       ["msg-sys", "ses-system", 13, { ...baseUser, time: { created: 13 } }],
       ["msg-del", "ses-deleted", 14, { ...baseUser, time: { created: 14 } }],
+      ["msg-survivor", "ses-survivor", 15, { ...baseUser, time: { created: 15 } }],
     ]
     for (const [id, sid, ts, data] of messages) {
       sqlite.run("INSERT INTO message(id,session_id,time_created,time_updated,data) VALUES(?,?,?,?,?)", [
@@ -88,6 +89,7 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
       ["prt-orch", "msg-orch", 12, { type: "text", text: "调度器北仓结算单号" }],
       ["prt-sys", "msg-sys", 13, { type: "text", text: "系统北仓结算单号" }],
       ["prt-del", "msg-del", 14, { type: "text", text: "软删北仓结算单号" }],
+      ["prt-survivor", "msg-survivor", 15, { type: "text", text: "保留合同 survivor_marker" }],
     ]
     for (const [id, mid, ts, data] of parts) {
       sqlite.run("INSERT INTO part(id,message_id,time_created,time_updated,data) VALUES(?,?,?,?,?)", [
@@ -117,10 +119,16 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
     })
     expect(snapshot(sqlite)).toEqual(originals)
 
-    const expectedSanitized = sanitizeMemoryText(rawUserText)
+    const expectedSanitized = "请保留北仓结算单号与PDF原件，注意 api_key=<redacted> 绝不能泄露"
+    const survivor = {
+      content: memoryIndexTextV1("保留合同 survivor_marker"),
+      part_id: "prt-survivor",
+      message_id: "msg-survivor",
+      project_id: "proj-1",
+    }
     const indexed = queryAllFinalized<{ content: string; part_id: string; message_id: string; project_id: string }>(
       sqlite,
-      "SELECT content, part_id, message_id, project_id FROM conversation_user_fts",
+      "SELECT content, part_id, message_id, project_id FROM conversation_user_fts ORDER BY part_id",
     )
     expect(indexed).toEqual([
       {
@@ -129,8 +137,8 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
         message_id: "msg-real",
         project_id: "proj-1",
       },
+      survivor,
     ])
-    expect(expectedSanitized).toContain("<redacted>")
 
     expect(
       queryAllFinalized<{ part_id: string }>(
@@ -145,9 +153,9 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
 
     expect(migrateSchema(input)).toEqual({ from: 17, to: 17 })
 
-    // Verify cascade delete removes the derived FTS5 row when the owning Session is deleted.
+    // Cascade deletion preserves the exact indexed source in the independent live Session.
     sqlite.run("DELETE FROM session WHERE id = ?", ["ses-real"])
-    expect(queryAllFinalized(sqlite, "SELECT * FROM conversation_user_fts")).toEqual([])
+    expect(queryAllFinalized(sqlite, "SELECT content, part_id, message_id, project_id FROM conversation_user_fts ORDER BY part_id")).toEqual([survivor])
   } finally {
     sqlite.close(true)
   }

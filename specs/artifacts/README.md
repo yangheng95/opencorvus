@@ -2801,3 +2801,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [工具历史压缩量的真实披露与多轮原件核对](2026-12-11-tool-context-pruning-disclosure-review.zip)
 
 - [工具原始复制保真、JSON 可读显示与真实业务复核](2026-12-11-tool-original-copy-fidelity-review.zip)
+
+- [历史检索、压缩后回查与双语工具动作人工复核](2026-12-11-conversation-history-search-review.zip)

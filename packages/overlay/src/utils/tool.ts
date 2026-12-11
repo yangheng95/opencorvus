@@ -464,6 +464,8 @@ const MEMORY_ACTION_LABELS = new Map([
   ["project_read", "tool.memory.project_read"],
   ["project_organize", "tool.memory.project_organize"],
   ["search", "tool.memory.search"],
+  ["history_search", "tool.memory.history_search"],
+  ["history_context", "tool.memory.history_context"],
   ["get", "tool.memory.get"],
   ["write", "tool.memory.write"],
   ["list", "tool.memory.list"],

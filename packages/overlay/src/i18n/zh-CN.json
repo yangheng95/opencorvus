@@ -1284,6 +1284,8 @@
   "tool.memory.project_read": "读取项目记忆",
   "tool.memory.project_organize": "整理项目记忆",
   "tool.memory.search": "搜索项目记忆",
+  "tool.memory.history_search": "检索历史对话",
+  "tool.memory.history_context": "读取历史上下文",
   "tool.memory.get": "读取记忆条目",
   "tool.memory.write": "保存项目记忆",
   "tool.memory.list": "列出项目记忆",

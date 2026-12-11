@@ -1284,6 +1284,8 @@
   "tool.memory.project_read": "Read project memory",
   "tool.memory.project_organize": "Organize project memory",
   "tool.memory.search": "Search project memory",
+  "tool.memory.history_search": "Search conversation history",
+  "tool.memory.history_context": "Read historical context",
   "tool.memory.get": "Read memory entry",
   "tool.memory.write": "Save project memory",
   "tool.memory.list": "List project memory",

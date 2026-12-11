@@ -669,7 +669,6 @@ test("reports a data-migration contract for a v1 Task process binding", async ()
 
 test(
   "reports data-integrity errors for structurally invalid recognized v2 Native and Capsule bindings",
-  { timeout: 15_000 },
   async () => {
     const { Database, DatabaseUnavailableError } = await import("../../src/storage/db")
     for (const mode of ["native", "capsule"] as const) {
