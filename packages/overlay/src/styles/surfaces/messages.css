@@ -1487,18 +1487,22 @@
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
   width: auto;
-  height: calc(24px * var(--ui-scale));
-  min-height: calc(24px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
+  min-height: calc(22px * var(--ui-scale));
   padding-inline: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
-  background: var(--subtle-1);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 68%, transparent);
+  border-radius: var(--oc-radius-xs);
+  background: color-mix(in srgb, var(--surface-inset) 45%, transparent);
   max-width: 100%;
   min-width: 0;
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .msg-sources__remaining.oc-disclosure > .msg-sources__heading:hover,
 .msg-sources__remaining.oc-disclosure > .msg-sources__heading:focus-visible {
+  border-color: var(--border);
   background: var(--hover-wash);
   color: var(--text-strong);
 }
@@ -1685,11 +1689,18 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-3xs);
   min-width: 0;
   max-width: 100%;
-  min-height: calc(26px * var(--ui-scale));
+  min-height: calc(22px * var(--ui-scale));
   padding: 0 var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 68%, transparent);
+  border-radius: var(--oc-radius-xs);
+  background: color-mix(in srgb, var(--surface-inset) 45%, transparent);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.msg-source-entry__row:hover {
+  border-color: var(--border);
+  background: var(--hover-wash);
 }
 
 .msg-source-entry__row > .msg-source-chip {
@@ -1879,7 +1890,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"] {
-  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-height: calc(20px * var(--ui-scale));
   --oc-button-padding-x: var(--ui-gap-xs);
   --oc-button-padding-y: 0;
   --oc-button-gap: calc(5px * var(--ui-scale));
@@ -1893,20 +1904,26 @@ button.msg-source-chip .msg-source-chip__filename {
   max-width: none;
   min-width: 0;
   margin-inline-start: calc(-1 * var(--ui-gap-xs));
-  border-radius: var(--oc-radius-sm);
+  border-radius: var(--oc-radius-xs);
   justify-content: flex-start;
   text-align: left;
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
+  opacity: 0.68;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:is(:hover, :focus-visible) {
   --oc-button-bg: var(--hover-wash);
   --oc-button-color: var(--text-strong);
+  opacity: 1;
 }
 
 .msg-delegated-context[data-expanded="true"] > .oc-button[data-ui="delegated-context-toggle"] {
   --oc-button-color: var(--text-soft);
+  opacity: 1;
 }
 
 .msg-delegated-context__icon,
@@ -3698,26 +3715,29 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-work-details__count {
   flex: none;
   padding-inline-end: var(--ui-gap-sm);
-  border-inline-end: var(--oc-border-width) solid var(--border);
-  color: var(--text-soft);
+  border-inline-end: var(--oc-border-width) solid color-mix(in srgb, var(--border) 82%, transparent);
+  color: var(--text-muted);
   font-family: var(--font);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"] {
-  --oc-button-height: calc(30px * var(--ui-scale));
-  --oc-button-padding-x: var(--ui-gap-md);
+  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-xs);
   --oc-button-padding-y: 0;
   --oc-button-gap: var(--ui-gap-sm);
-  --oc-button-bg: var(--surface-inset);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-color: var(--text-soft);
+  --oc-button-bg: transparent;
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text-muted);
+  --oc-button-shadow: none;
 
   align-self: flex-start;
   width: auto;
-  max-width: 100%;
+  max-width: calc(100% + var(--ui-gap-xs));
   min-width: 0;
-  margin-inline-start: 0;
-  border-radius: var(--oc-radius-medium);
+  margin-inline-start: calc(-1 * var(--ui-gap-xs));
+  border-radius: var(--oc-radius-xs);
   justify-content: flex-start;
   text-align: left;
   font-size: var(--ui-font-secondary);
@@ -3730,16 +3750,23 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:hover,
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible {
-  --oc-button-bg: var(--surface-satin);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-bg: var(--hover-wash);
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-shadow: none;
+}
+
+.msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] {
+  --oc-button-color: var(--text-soft);
 }
 
 .msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] {
-  --oc-button-bg: color-mix(in srgb, var(--accent) 7%, var(--surface-inset));
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  --oc-button-padding-x: var(--ui-gap-sm);
+  --oc-button-bg: color-mix(in srgb, var(--accent) 7%, transparent);
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, transparent);
   --oc-button-color: var(--text-strong);
+  margin-inline-start: 0;
+  max-width: 100%;
 }
 
 .msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-icon {
@@ -3754,6 +3781,13 @@ button.msg-source-chip .msg-source-chip__filename {
   width: var(--transcript-activity-icon-size);
   height: var(--transcript-activity-icon-size);
   color: inherit;
+  opacity: 0.56;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-transcript-disclosure__marker,
+.msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] .msg-transcript-disclosure__marker {
+  opacity: 1;
 }
 
 .msg-transcript-disclosure__label {
@@ -3773,6 +3807,7 @@ button.msg-source-chip .msg-source-chip__filename {
   align-items: center;
   justify-content: center;
   color: inherit;
+  opacity: 0.78;
 }
 
 .msg-transcript-disclosure__marker .oc-icon,
@@ -3784,8 +3819,6 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-work-details__tool-detail {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--mono);
-  font-weight: var(--ui-font-weight-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3793,7 +3826,14 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-work-details__tool-name {
   flex: 0 0 auto;
   max-width: calc(220px * var(--ui-scale));
-  color: inherit;
+  color: var(--text-soft);
+  font-family: var(--font);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-work-details__tool-name,
+.msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-name {
+  color: var(--text-strong);
 }
 
 .msg-work-details__tool-name:has(+ .msg-work-details__tool-detail) {
@@ -3802,6 +3842,8 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details__tool-detail {
   color: inherit;
+  font-family: var(--font);
+  font-weight: var(--ui-font-weight-body);
 }
 
 .msg-work-details
@@ -3854,6 +3896,15 @@ button.msg-source-chip .msg-source-chip__filename {
   letter-spacing: var(--ui-letter-spacing-loose);
 }
 
+.msg-work-details__status .msg-tool-complete {
+  opacity: 0.48;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-tool-complete {
+  opacity: 0.9;
+}
+
 .msg-work-details__status [data-status="running"] {
   color: var(--accent-fg);
   font-weight: var(--ui-font-weight-medium);
@@ -3886,8 +3937,8 @@ button.msg-source-chip .msg-source-chip__filename {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-satin);
-  box-shadow: var(--surface-highlight-bevel);
+  background: var(--surface);
+  box-shadow: none;
 }
 
 .msg-work-details__event[data-status="running"] {

@@ -10,7 +10,8 @@ import {
   type Accessor,
 } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
-import { boardStore } from "../store/board"
+import { boardStore, selectedTaskDirectory } from "../store/board"
+import { useNowTick } from "../services/clock"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import {
   createSubagentConversationLiveProjection,
@@ -36,14 +37,21 @@ import type { ConversationReadingPosition } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import { t } from "../utils/i18n"
+import { formatDuration } from "../utils/time"
+import { summarizeTodos } from "../utils/todos"
 import {
   subagentDisplayRole,
+  subagentElapsedDurationMs,
+  subagentProgressEvents,
+  subagentRowPresentation,
   subagentSessionRows,
   subagentTaskHeadline,
+  summarizeSubagentStatuses,
   type SubagentSessionRow,
 } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus, type AgentActivityRecord } from "../utils/agent-activity"
 import { ConversationCard } from "./ConversationCard"
+import { TodoProgress } from "./TodoProgress"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { StatusIndicator } from "./ui/StatusIndicator"
@@ -455,82 +463,169 @@ export function SubagentConversationPanel(props: {
     transcriptAbort?.abort()
   })
 
+  const now = useNowTick()
+  const [objectiveExpanded, setObjectiveExpanded] = createSignal(false)
+  createEffect(on(props.sessionID, () => setObjectiveExpanded(false), { defer: true }))
+  const statusCounts = createMemo(() => summarizeSubagentStatuses(sessionRows()))
+  const selectedObjective = createMemo(() => {
+    const record = selectedRecord()
+    return record ? subagentTaskHeadline(record, 420) : ""
+  })
+  const selectedDuration = createMemo(() => {
+    const record = selectedRecord()
+    if (!record) return ""
+    const ms = subagentElapsedDurationMs(record, now())
+    return ms === null ? "" : formatDuration(ms)
+  })
+  const selectedTodos = createMemo(() => summarizeTodos(selectedRecord()?.todos ?? []))
+  const hasMultipleAgents = () => sessionRows().length > 1
+
   return (
     <section ref={panelElement} class="subagent-conversation-panel" data-session-id={props.sessionID()}>
       <div class="subagent-conversation-panel__agent-selector" hidden={showingList()}>
-        <Button
-          ref={backButton}
-          type="button"
-          variant="outline"
-          size="sm"
-          tone="neutral"
-          class="subagent-conversation-panel__back-btn"
-          onClick={(event) => {
-            const origin = event.currentTarget
-            setShowAgentList(true)
-            focusAfterNavigation(origin)
-          }}
+        <Show
+          when={hasMultipleAgents()}
+          fallback={
+            <Show when={selectedOption()}>
+              {(record) => (
+                <div class="subagent-conversation-panel__single-header">
+                  <StatusIndicator
+                    status={record().activity.status}
+                    label={t(`agent_rail.status.${record().activity.status}`)}
+                    appearance="dot"
+                    aria-hidden="true"
+                  />
+                  <span class="subagent-conversation-panel__single-name">
+                    <SubagentSessionIdentity identity={record()} />
+                  </span>
+                </div>
+              )}
+            </Show>
+          }
         >
-          <Icon name="nav-back" size="compact" />
-          {t("subagent.conversation.all_agents", { count: sessionRows().length })}
-        </Button>
-        <SelectControl
-          options={agentOptions()}
-          value={selectedOption()}
-          optionValue="sessionID"
-          optionTextValue="label"
-          ariaLabel={t("right_dock.tool.subagent")}
-          triggerTitle={selectedOption()?.sessionID}
-          class="subagent-conversation-panel__select"
-          optionData={(option) => ({
-            "data-ui": "subagent-switcher-option",
-            "data-status": option.activity.status,
-          })}
-          onChange={(record) => {
-            if (record) selectAgent(record.sessionID)
-          }}
-          renderValue={(record) => {
-            if (!record) return ""
-            const status = record.activity.status
-            return (
-              <span class="subagent-conversation-panel__select-value">
-                <StatusIndicator
-                  status={status}
-                  label={t(`agent_rail.status.${status}`)}
-                  appearance="dot"
-                  aria-hidden="true"
-                />
-                <span class="subagent-conversation-panel__select-name">
-                  <SubagentSessionIdentity identity={record} />
+          <Button
+            ref={backButton}
+            type="button"
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            class="subagent-conversation-panel__back-btn"
+            aria-label={t("subagent.conversation.all_agents", { count: sessionRows().length })}
+            title={t("subagent.conversation.all_agents", { count: sessionRows().length })}
+            onClick={(event) => {
+              const origin = event.currentTarget
+              setShowAgentList(true)
+              focusAfterNavigation(origin)
+            }}
+          >
+            <Icon name="nav-back" size="compact" />
+            <span class="subagent-conversation-panel__back-count">{sessionRows().length}</span>
+          </Button>
+          <SelectControl
+            options={agentOptions()}
+            value={selectedOption()}
+            optionValue="sessionID"
+            optionTextValue="label"
+            ariaLabel={t("right_dock.tool.subagent")}
+            triggerTitle={selectedOption()?.sessionID}
+            class="subagent-conversation-panel__select"
+            optionData={(option) => ({
+              "data-ui": "subagent-switcher-option",
+              "data-status": option.activity.status,
+            })}
+            onChange={(record) => {
+              if (record) selectAgent(record.sessionID)
+            }}
+            renderValue={(record) => {
+              if (!record) return ""
+              const status = record.activity.status
+              return (
+                <span class="subagent-conversation-panel__select-value">
+                  <StatusIndicator
+                    status={status}
+                    label={t(`agent_rail.status.${status}`)}
+                    appearance="dot"
+                    aria-hidden="true"
+                  />
+                  <span class="subagent-conversation-panel__select-name">
+                    <SubagentSessionIdentity identity={record} />
+                  </span>
                 </span>
+              )
+            }}
+            renderOptionLabel={(record) => {
+              const status = record.activity.status
+              const statusLabel = t(`agent_rail.status.${status}`)
+              return (
+                <span class="subagent-conversation-panel__select-option">
+                  <StatusIndicator
+                    status={status}
+                    label={statusLabel}
+                    appearance="dot"
+                    aria-hidden="true"
+                  />
+                  <span class="subagent-conversation-panel__select-name">
+                    <SubagentSessionIdentity identity={record} />
+                  </span>
+                  <span
+                    class="subagent-conversation-panel__agent-status subagent-conversation-panel__agent-status--compact"
+                    data-status={status}
+                  >
+                    <span>{statusLabel}</span>
+                  </span>
+                </span>
+              )
+            }}
+          />
+        </Show>
+        <Show when={selectedRecord()}>
+          {(record) => (
+            <span class="subagent-conversation-panel__selector-meta">
+              <Show when={selectedDuration()}>
+                {(duration) => <span class="subagent-conversation-panel__duration">{duration()}</span>}
+              </Show>
+              <span
+                class="subagent-conversation-panel__agent-status subagent-conversation-panel__agent-status--compact"
+                data-status={record().status}
+              >
+                {t(`agent_rail.status.${record().status}`)}
               </span>
-            )
-          }}
-          renderOptionLabel={(record) => {
-            const status = record.activity.status
-            const statusLabel = t(`agent_rail.status.${status}`)
-            return (
-              <span class="subagent-conversation-panel__select-option">
-                <StatusIndicator
-                  status={status}
-                  label={statusLabel}
-                  appearance="dot"
-                  aria-hidden="true"
-                />
-                <span class="subagent-conversation-panel__select-name">
-                  <SubagentSessionIdentity identity={record} />
-                </span>
-                <span
-                  class="subagent-conversation-panel__agent-status subagent-conversation-panel__agent-status--compact"
-                  data-status={status}
-                >
-                  <span>{statusLabel}</span>
-                </span>
-              </span>
-            )
-          }}
-        />
+            </span>
+          )}
+        </Show>
       </div>
+      <Show when={!showingList() && (selectedObjective() || selectedTodos().total > 0)}>
+        <div class="subagent-conversation-panel__brief">
+          <Show when={selectedObjective()}>
+            {(objective) => (
+              <button
+                type="button"
+                class="subagent-conversation-panel__objective"
+                data-expanded={objectiveExpanded() ? "true" : "false"}
+                aria-expanded={objectiveExpanded()}
+                aria-label={
+                  objectiveExpanded()
+                    ? t("subagent.conversation.objective_collapse")
+                    : t("subagent.conversation.objective_expand")
+                }
+                title={objective()}
+                onClick={() => setObjectiveExpanded((value) => !value)}
+              >
+                <span class="subagent-conversation-panel__objective-text">{objective()}</span>
+              </button>
+            )}
+          </Show>
+          <Show when={selectedTodos().total > 0 && selectedRecord()}>
+            {(record) => (
+              <TodoProgress
+                summary={selectedTodos()}
+                variant="subagent"
+                terminal={isAgentActivityTerminalStatus(record().status)}
+              />
+            )}
+          </Show>
+        </div>
+      </Show>
       <div class="subagent-conversation-panel__selected-agent" data-ui="subagent-selected-agent" hidden={showingList()}>
         <Show
           when={targetKey()}
@@ -598,14 +693,62 @@ export function SubagentConversationPanel(props: {
       <Show when={showingList()}>
         <div class="subagent-conversation-panel__list" aria-label={t("right_dock.tool.subagent")}>
           <div class="subagent-conversation-panel__list-heading">
-            {t("subagent.conversation.all_agents", { count: sessionRows().length })}
+            <span>{t("subagent.conversation.all_agents", { count: sessionRows().length })}</span>
+            <span class="subagent-conversation-panel__list-summary">
+              <Show when={statusCounts().running > 0}>
+                <span data-status="running">
+                  {statusCounts().running} {t("agent_rail.status.running")}
+                </span>
+              </Show>
+              <Show when={statusCounts().pending > 0}>
+                <span data-status="pending">
+                  {statusCounts().pending} {t("agent_rail.status.pending")}
+                </span>
+              </Show>
+              <Show when={statusCounts().completed > 0}>
+                <span>
+                  {statusCounts().completed} {t("agent_rail.status.completed")}
+                </span>
+              </Show>
+              <Show when={statusCounts().error > 0}>
+                <span data-status="error">
+                  {statusCounts().error} {t("agent_rail.status.error")}
+                </span>
+              </Show>
+              <Show when={statusCounts().skipped > 0}>
+                <span data-status="skipped">
+                  {statusCounts().skipped} {t("agent_rail.status.skipped")}
+                </span>
+              </Show>
+            </span>
           </div>
           <Key each={sessionRows()} by="sessionID">
             {(row) => {
               const status = () => row().activity.status
               const role = () => subagentDisplayRole(row().activity)
               const statusLabel = () => t(`agent_rail.status.${status()}`)
-              const headline = () => subagentTaskHeadline(row().activity, 96)
+              const events = createMemo(() =>
+                subagentProgressEvents({
+                  record: row().activity,
+                  directory: selectedTaskDirectory(),
+                }),
+              )
+              const presentation = createMemo(() =>
+                subagentRowPresentation({
+                  record: row().activity,
+                  events: events(),
+                  formatEditedFiles: (files) => t("subagent.progress.edited_files", { files }),
+                  emptyLabel:
+                    status() === "pending" || status() === "running"
+                      ? t("subagent.progress.waiting")
+                      : t("subagent.progress.no_activity"),
+                  limit: 120,
+                }),
+              )
+              const duration = createMemo(() => {
+                const ms = subagentElapsedDurationMs(row().activity, now())
+                return ms === null ? "" : formatDuration(ms)
+              })
               return (
                 <Button
                   type="button"
@@ -622,22 +765,36 @@ export function SubagentConversationPanel(props: {
                     focusAfterNavigation(origin)
                   }}
                 >
-                  <StatusIndicator
-                    status={status()}
-                    label={statusLabel()}
-                    appearance="dot"
-                    aria-hidden="true"
-                  />
-                  <span class="subagent-conversation-panel__agent-copy">
-                    <span class="subagent-conversation-panel__agent-role">
-                      <SubagentSessionIdentity identity={row()} />
+                  <span class="subagent-conversation-panel__agent-top">
+                    <span class="subagent-conversation-panel__agent-identity">
+                      <StatusIndicator
+                        status={status()}
+                        label={statusLabel()}
+                        appearance="dot"
+                        aria-hidden="true"
+                      />
+                      <span class="subagent-conversation-panel__agent-role">
+                        <SubagentSessionIdentity identity={row()} />
+                      </span>
                     </span>
-                    <Show when={headline()}>
-                      {(text) => <span class="subagent-conversation-panel__agent-task">{text()}</span>}
-                    </Show>
+                    <span class="subagent-conversation-panel__agent-meta">
+                      <Show when={duration()}>
+                        {(text) => <span class="subagent-conversation-panel__duration">{text()}</span>}
+                      </Show>
+                      <span class="subagent-conversation-panel__agent-status" data-status={status()}>
+                        {statusLabel()}
+                      </span>
+                      <span class="subagent-conversation-panel__agent-chevron" aria-hidden="true">
+                        <Icon name="chevron" size="compact" />
+                      </span>
+                    </span>
                   </span>
-                  <span class="subagent-conversation-panel__agent-status" data-status={status()}>
-                    <span>{statusLabel()}</span>
+                  <span
+                    class="subagent-conversation-panel__agent-task"
+                    data-tone={presentation().primary.tone}
+                    title={presentation().objective || presentation().primary.text}
+                  >
+                    {presentation().primary.text}
                   </span>
                 </Button>
               )

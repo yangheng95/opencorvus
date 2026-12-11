@@ -4,10 +4,16 @@ import type { AgentActivityRecord, AgentActivityStatus } from "../src/utils/agen
 import { statusIconName } from "../src/utils/status-mapping"
 import {
   subagentDisplayRole,
+  subagentElapsedDurationMs,
   subagentLatestStatusLine,
+  subagentRowPresentation,
   subagentSessionRows,
   subagentTaskHeadline,
+  summarizeSubagentStatuses,
 } from "../src/utils/subagent-presentation"
+import { describeToolCall } from "../src/utils/tool"
+import { setLocaleData } from "../src/utils/i18n"
+import enUS from "../src/i18n/en-US.json"
 import { testMessageOrderKey } from "./fixtures/timeline-order"
 
 function activity(input: {
@@ -109,7 +115,7 @@ test("subagent display role resolves specialist agentID when stage is generic as
   expect(subagentDisplayRole({ stage: "assistant", agentID: "user" })).toBe("assistant")
 })
 
-test("subagentTaskHeadline surfaces first meaningful delegated task line without markdown noise", () => {
+test("subagentTaskHeadline extracts canonical backend dispatch sections and skips protocol boilerplate", () => {
   expect(
     subagentTaskHeadline({
       inputPreview: {
@@ -123,6 +129,76 @@ test("subagentTaskHeadline surfaces first meaningful delegated task line without
       inputPreview: { messageID: "msg_2", text: "- Run `bun test` across engine" },
     }),
   ).toBe("Run `bun test` across engine")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: {
+        messageID: "msg_3",
+        text: [
+          "# Incremental continuation",
+          "",
+          "Continue the existing physical worker Session and its original Task contract.",
+          "",
+          "## Dispatch lineage",
+          "- current_dispatch_id: dsp_1",
+          "",
+          "## Current guidance",
+          "",
+          "Publish a compact immutable Engine Artifact labeled Meridian Approved Archive-Scope Handoff.",
+        ].join("\n"),
+      },
+    }),
+  ).toBe("Publish a compact immutable Engine Artifact labeled Meridian Approved Archive-Scope Handoff.")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: {
+        messageID: "msg_4",
+        text: [
+          "Complete the following delegated instruction using the capabilities exposed in this session.",
+          "",
+          "## Delegated instruction",
+          "Reconstruct the backtest accounting tables independently from frozen CSV inputs.",
+        ].join("\n"),
+      },
+    }),
+  ).toBe("Reconstruct the backtest accounting tables independently from frozen CSV inputs.")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: {
+        messageID: "msg_5",
+        text: [
+          "# Delegation",
+          "",
+          "Projected agent is asked through fact_check adapter.",
+          "",
+          "# Why this was dispatched",
+          "",
+          "Verify numerical claims in the Stage 2 Python research candidate against frozen files.",
+        ].join("\n"),
+      },
+    }),
+  ).toBe("Verify numerical claims in the Stage 2 Python research candidate against frozen files.")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: {
+        messageID: "msg_6",
+        text: [
+          "# Delegation",
+          "",
+          "Implement this request, verify it, and finish with a visible assistant message.",
+          "",
+          "# Request",
+          "",
+          "Title: Deliver Pulse Studio v2",
+          "Build the incident console baseline.",
+        ].join("\n"),
+      },
+    }),
+  ).toBe("Deliver Pulse Studio v2")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: { messageID: "msg_7", text: "1234567890" },
+    }, 6),
+  ).toBe("12345…")
   expect(subagentTaskHeadline({ inputPreview: undefined })).toBe("")
 })
 
@@ -141,9 +217,118 @@ test("subagentLatestStatusLine prioritizes error facts, active tool commands, an
     text: "Run command · bun test",
     tone: "neutral",
     mono: true,
+    icon: "terminal",
   })
   expect(subagentLatestStatusLine(events.slice(0, 2), "completed", formatFiles)).toEqual({
     text: "已确认唯一根因并完成修复。",
     tone: "neutral",
   })
+})
+
+test("subagentRowPresentation unifies completed conclusions, running objectives with live tools, and error rows", () => {
+  const formatFiles = (files: string) => `Edited ${files}`
+  const toolEvent = {
+    id: "e1",
+    kind: "tool" as const,
+    icon: "terminal" as const,
+    label: "Background process",
+    detail: "Quant validation suite",
+    status: "running" as const,
+  }
+  const summaryEvent = { id: "e2", kind: "text" as const, text: "Published Stage 2 research candidate." }
+  const errorEvent = { id: "e3", kind: "error" as const, text: "Checksum mismatch on frozen CSV" }
+
+  const completed = subagentRowPresentation({
+    record: {
+      status: "completed",
+      inputPreview: { messageID: "m1", text: "## Current guidance\nRun Stage 2 research", observedAt: 1, source: "user_message" },
+    },
+    events: [toolEvent, summaryEvent],
+    formatEditedFiles: formatFiles,
+    emptyLabel: "No recorded activity",
+  })
+  expect(completed.primary).toEqual({ text: "Published Stage 2 research candidate.", tone: "neutral" })
+  expect(completed.secondary).toBeNull()
+  expect(completed.objective).toBe("Run Stage 2 research")
+
+  const running = subagentRowPresentation({
+    record: {
+      status: "running",
+      inputPreview: { messageID: "m2", text: "## Delegated instruction\nRecompute backtest", observedAt: 1, source: "user_message" },
+    },
+    events: [toolEvent],
+    formatEditedFiles: formatFiles,
+    emptyLabel: "Waiting for activity…",
+  })
+  expect(running.primary).toEqual({ text: "Recompute backtest", tone: "neutral" })
+  expect(running.secondary).toEqual({
+    text: "Background process · Quant validation suite",
+    tone: "neutral",
+    mono: true,
+    icon: "terminal",
+  })
+
+  const errored = subagentRowPresentation({
+    record: {
+      status: "error",
+      inputPreview: { messageID: "m3", text: "## Current guidance\nVerify checksums", observedAt: 1, source: "user_message" },
+    },
+    events: [errorEvent],
+    formatEditedFiles: formatFiles,
+    emptyLabel: "No recorded activity",
+  })
+  expect(errored.primary).toEqual({ text: "Verify checksums", tone: "neutral" })
+  expect(errored.secondary).toEqual({ text: "Checksum mismatch on frozen CSV", tone: "error" })
+})
+
+test("subagentElapsedDurationMs and summarizeSubagentStatuses account for every execution state", () => {
+  expect(
+    subagentElapsedDurationMs({ status: "completed", startedAt: 10_000, completedAt: 75_000, lastObservedAt: 75_000 }, 200_000),
+  ).toBe(65_000)
+  expect(
+    subagentElapsedDurationMs({ status: "running", startedAt: 10_000, lastObservedAt: 30_000 }, 52_000),
+  ).toBe(42_000)
+  expect(
+    subagentElapsedDurationMs({ status: "unobserved", startedAt: 10_000, lastObservedAt: 10_000 }, 52_000),
+  ).toBeNull()
+
+  const counts = summarizeSubagentStatuses([
+    { activity: activity({ sessionID: "s1", executionID: "e1", parentSessionID: "p", status: "completed", observedAt: 1 }) },
+    { activity: activity({ sessionID: "s2", executionID: "e2", parentSessionID: "p", status: "completed", observedAt: 2 }) },
+    { activity: activity({ sessionID: "s3", executionID: "e3", parentSessionID: "p", status: "skipped", observedAt: 3 }) },
+    { activity: activity({ sessionID: "s4", executionID: "e4", parentSessionID: "p", status: "running", observedAt: 4 }) },
+    { activity: activity({ sessionID: "s5", executionID: "e5", parentSessionID: "p", status: "pending", observedAt: 5 }) },
+    { activity: activity({ sessionID: "s6", executionID: "e6", parentSessionID: "p", status: "error", observedAt: 6 }) },
+  ])
+  expect(counts).toEqual({ total: 6, running: 1, pending: 1, completed: 2, error: 1, skipped: 1 })
+})
+
+test("describeToolCall formats background process tool calls using snapshot description instead of raw handles", () => {
+  setLocaleData("en-US", enUS)
+  const outputCall = describeToolCall(
+    "process",
+    { action: "output", process_id: "bg_mxihxblr_80329b" },
+    {
+      status: "running",
+      title: "Output bg_mxihxblr_80329b",
+      metadata: {
+        snapshot: {
+          id: "bg_mxihxblr_80329b",
+          description: "Run canonical quant research",
+          command: "python -B -m quant.run",
+          status: "running",
+        },
+      },
+    },
+  )
+  expect(outputCall.icon).toBe("terminal")
+  expect(outputCall.detail).toBe("Run canonical quant research")
+
+  const listCall = describeToolCall(
+    "process",
+    { action: "list" },
+    { status: "completed", metadata: { count: 2 } },
+  )
+  expect(listCall.icon).toBe("terminal")
+  expect(listCall.detail).toContain("2")
 })

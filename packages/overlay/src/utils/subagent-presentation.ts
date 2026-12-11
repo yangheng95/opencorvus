@@ -67,7 +67,7 @@ function compactProgressText(value: unknown, limit = 180): string {
     .trim()
   if (!text) return ""
   if (text.length <= limit) return text
-  return `${text.slice(0, Math.max(0, limit - 3)).trim()}...`
+  return `${text.slice(0, Math.max(0, limit - 1)).trim()}…`
 }
 
 export function isSubagentActivityRecord(record: AgentActivityRecord): boolean {
@@ -286,32 +286,115 @@ export interface SubagentStatusLine {
   text: string
   tone: "neutral" | "error"
   mono?: boolean
+  icon?: IconName
+}
+
+export interface SubagentRowSummary {
+  objective: string
+  primary: SubagentStatusLine
+  secondary: SubagentStatusLine | null
+}
+
+export interface SubagentStatusCounts {
+  total: number
+  running: number
+  pending: number
+  completed: number
+  error: number
+  skipped: number
+}
+
+const CANONICAL_DISPATCH_SECTIONS: readonly RegExp[] = [
+  /^#{1,3}\s+Current guidance\s*$/i,
+  /^#{1,3}\s+Delegated instruction\s*$/i,
+  /^#{1,3}\s+Why this was dispatched\s*$/i,
+  /^#{1,3}\s+Request\s*$/i,
+]
+
+const DISPATCH_BOILERPLATE_LINES: readonly RegExp[] = [
+  /^Complete the following delegated instruction using the capabilities exposed in this session\.?$/i,
+  /^Continue the existing physical worker Session\b/i,
+  /^Execute this independent responsibility within the fixed Task capability authority\b/i,
+  /^Implement this request, verify it, and finish with a visible assistant message\.?$/i,
+  /^Incremental continuation$/i,
+  /^Initial responsibility authority$/i,
+  /^Delegation$/i,
+]
+
+function cleanHeadlineLine(line: string): string {
+  const trimmed = line.trim()
+  if (!trimmed) return ""
+  if (/^```/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) return ""
+  if (/^<\/?[a-zA-Z][\w-]*(\s[^>]*)?>$/.test(trimmed)) return ""
+  const withoutMarkup = trimmed
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^>\s?/, "")
+    .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .trim()
+  if (!withoutMarkup) return ""
+  if (/^Title:\s+/i.test(withoutMarkup)) {
+    return withoutMarkup.replace(/^Title:\s+/i, "").trim()
+  }
+  if (/^[a-z0-9_]+:\s+\S/.test(withoutMarkup)) return ""
+  if (DISPATCH_BOILERPLATE_LINES.some((pattern) => pattern.test(withoutMarkup))) return ""
+  return withoutMarkup
+}
+
+function firstMeaningfulLine(lines: readonly string[]): string {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!
+    const trimmed = line.trim()
+    if (/^```/.test(trimmed)) {
+      let closing = -1
+      for (let j = i + 1; j < lines.length; j += 1) {
+        if (/^```/.test(lines[j]!.trim())) {
+          closing = j
+          break
+        }
+      }
+      if (closing !== -1) i = closing
+      continue
+    }
+    const cleaned = cleanHeadlineLine(line)
+    if (cleaned) return cleaned
+  }
+  return ""
+}
+
+function extractCanonicalDispatchSection(lines: readonly string[], headingPattern: RegExp): string[] | null {
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i]!.trim()
+    if (!headingPattern.test(trimmed)) continue
+    const headingMatch = trimmed.match(/^(#{1,6})\s+/)
+    const level = headingMatch ? headingMatch[1]!.length : 2
+    const body: string[] = []
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const next = lines[j]!
+      const nextHeading = next.trim().match(/^(#{1,6})\s+/)
+      if (nextHeading && nextHeading[1]!.length <= level) break
+      body.push(next)
+    }
+    return body
+  }
+  return null
 }
 
 export function subagentTaskHeadline(
   record: Pick<AgentActivityRecord, "inputPreview">,
-  limit = 120,
+  limit = 140,
 ): string {
   const raw = String(record.inputPreview?.text || "")
   if (!raw.trim()) return ""
   const lines = raw.split(/\r?\n/)
-  let picked = ""
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    if (/^```/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) continue
-    const cleaned = trimmed
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/^>\s?/, "")
-      .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .trim()
-    if (cleaned) {
-      picked = cleaned
-      break
-    }
+  for (const headingPattern of CANONICAL_DISPATCH_SECTIONS) {
+    const section = extractCanonicalDispatchSection(lines, headingPattern)
+    if (!section) continue
+    const picked = firstMeaningfulLine(section)
+    if (picked) return compactProgressText(picked, limit)
   }
-  return compactProgressText(picked || raw, limit)
+  const picked = firstMeaningfulLine(lines)
+  return picked ? compactProgressText(picked, limit) : ""
 }
 
 export function subagentLatestStatusLine(
@@ -324,13 +407,18 @@ export function subagentLatestStatusLine(
     if (event.kind === "error") return { text: event.text, tone: "error" }
     if (event.kind === "tool") {
       const joined = event.detail ? `${event.label} · ${event.detail}` : event.label
-      return { text: compactProgressText(joined, 140), tone: "neutral", mono: true }
+      return { text: compactProgressText(joined, 140), tone: "neutral", mono: true, icon: event.icon }
     }
     if (event.kind === "patch") {
-      return { text: compactProgressText(formatEditedFiles(event.files.join(", ")), 140), tone: "neutral", mono: true }
+      return {
+        text: compactProgressText(formatEditedFiles(event.files.join(", ")), 140),
+        tone: "neutral",
+        mono: true,
+        icon: "edit",
+      }
     }
     if (event.kind === "file") {
-      return { text: compactProgressText(event.filename, 140), tone: "neutral", mono: true }
+      return { text: compactProgressText(event.filename, 140), tone: "neutral", mono: true, icon: "file-document" }
     }
     return { text: compactProgressText(event.text, 160), tone: "neutral" }
   }
@@ -352,6 +440,113 @@ export function subagentLatestStatusLine(
     if (event.kind === "text" || event.kind === "error") return formatEvent(event)
   }
   return formatEvent(events[events.length - 1]!)
+}
+
+export function subagentRowPresentation(input: {
+  record: Pick<AgentActivityRecord, "status" | "inputPreview">
+  events: readonly SubagentProgressEvent[]
+  formatEditedFiles: (files: string) => string
+  emptyLabel: string
+  limit?: number
+}): SubagentRowSummary {
+  const limit = input.limit ?? 150
+  const objective = subagentTaskHeadline(input.record, 260)
+  const shortObjective = objective ? compactProgressText(objective, limit) : ""
+  const latest = subagentLatestStatusLine(input.events, input.record.status, input.formatEditedFiles)
+  const fallbackLine: SubagentStatusLine = { text: input.emptyLabel, tone: "neutral" }
+
+  if (input.record.status === "error") {
+    if (shortObjective) {
+      return {
+        objective,
+        primary: { text: shortObjective, tone: "neutral" },
+        secondary: latest && latest.text !== shortObjective ? latest : null,
+      }
+    }
+    return {
+      objective,
+      primary: latest ?? fallbackLine,
+      secondary: null,
+    }
+  }
+
+  if (input.record.status === "running" || input.record.status === "pending" || input.record.status === "idle") {
+    if (shortObjective) {
+      return {
+        objective,
+        primary: { text: shortObjective, tone: "neutral" },
+        secondary: latest && latest.text !== shortObjective ? latest : null,
+      }
+    }
+    return {
+      objective,
+      primary: latest ?? fallbackLine,
+      secondary: null,
+    }
+  }
+
+  // Completed / stopped / unobserved: lead with the agent's concrete conclusion
+  // when available, then fall back to its parsed delegated objective so every
+  // finished row stays uniform, scannable, and never blank.
+  if (latest && latest.tone === "neutral" && !latest.mono) {
+    return {
+      objective,
+      primary: { ...latest, text: compactProgressText(latest.text, limit) },
+      secondary: null,
+    }
+  }
+  if (shortObjective) {
+    return {
+      objective,
+      primary: { text: shortObjective, tone: "neutral" },
+      secondary: null,
+    }
+  }
+  return {
+    objective,
+    primary: latest ? { ...latest, text: compactProgressText(latest.text, limit) } : fallbackLine,
+    secondary: null,
+  }
+}
+
+export function subagentElapsedDurationMs(
+  record: Pick<AgentActivityRecord, "status" | "startedAt" | "completedAt" | "lastObservedAt">,
+  nowMs: number,
+): number | null {
+  const start = Number(record.startedAt)
+  if (!Number.isFinite(start) || start <= 0) return null
+  if (record.status === "completed" || record.status === "error" || record.status === "skipped") {
+    const end = Number(record.completedAt ?? record.lastObservedAt ?? 0)
+    if (!Number.isFinite(end) || end < start) return null
+    return Math.max(0, end - start)
+  }
+  if (record.status === "running" || record.status === "pending" || record.status === "idle") {
+    if (!Number.isFinite(nowMs) || nowMs < start) return null
+    return Math.max(0, nowMs - start)
+  }
+  return null
+}
+
+export function summarizeSubagentStatuses(
+  rows: readonly Pick<SubagentSessionRow, "activity">[],
+): SubagentStatusCounts {
+  const counts: SubagentStatusCounts = {
+    total: rows.length,
+    running: 0,
+    pending: 0,
+    completed: 0,
+    error: 0,
+    skipped: 0,
+  }
+  for (const row of rows) {
+    const status = row.activity.status
+    if (status === "running") counts.running += 1
+    else if (status === "pending" || status === "idle") counts.pending += 1
+    else if (status === "completed") counts.completed += 1
+    else if (status === "error") counts.error += 1
+    else if (status === "skipped") counts.skipped += 1
+  }
+  return counts
 }
 
 export function subagentGridItemForSession(

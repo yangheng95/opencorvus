@@ -399,6 +399,7 @@ const TOOL_PRESENTATIONS: { names: string[]; icon: IconName; label: string }[] =
   { names: ["work_artifact_validate"], icon: "file-document", label: "tool.action.work_artifact_validate" },
   { names: ["work_artifact_deliver"], icon: "file-document", label: "tool.action.work_artifact_deliver" },
   { names: ["bash", "shell_command", "run_command"], icon: "terminal", label: "tool.action.command" },
+  { names: ["process"], icon: "terminal", label: "tool.action.process" },
   { names: ["grep", "search_code"], icon: "search", label: "tool.action.search_code" },
   { names: ["glob", "find_files"], icon: "folder-open", label: "tool.action.find_files" },
   { names: ["list"], icon: "folder-open", label: "tool.action.list" },
@@ -775,6 +776,29 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     const command = toolInputCommand(safeInput)
     const exit = completedCommandExitCode(name, safeState)
     return exit === undefined ? command : [commandExitLabel(exit), command].filter(Boolean).join(t("card.meta_separator"))
+  }
+  if (n === "process") {
+    const action = firstNonEmptyString((safeInput as any).action)
+    const metadata = record((safeState as any).metadata) ? ((safeState as any).metadata as Record<string, unknown>) : {}
+    const snapshot = record(metadata.snapshot) ? (metadata.snapshot as Record<string, unknown>) : undefined
+    const targetLabel = snapshot ? firstNonEmptyString(snapshot.description, snapshot.command) : ""
+    if (action === "list") {
+      const count = metadata.count
+      return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+        ? tc("tool.process.list_count", count, { count: count.toLocaleString(localeTag()) })
+        : statusLabel
+    }
+    if (action === "stop") {
+      return targetLabel || t("tool.process.stopping")
+    }
+    if (action === "output") {
+      const exitCode = snapshot?.exitCode
+      const exitText =
+        typeof exitCode === "number" && Number.isInteger(exitCode) ? commandExitLabel(exitCode) : ""
+      const label = targetLabel || t("tool.process.reading_output")
+      return exitText ? [exitText, label].join(t("card.meta_separator")) : label
+    }
+    return targetLabel || statusLabel
   }
   if (n === "grep" || n === "searchcode")
     return (safeInput as any).pattern || (safeInput as any).query || (safeInput as any).q || ""

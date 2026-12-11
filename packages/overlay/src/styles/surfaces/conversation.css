@@ -3623,19 +3623,20 @@
   overflow: hidden;
 }
 
-/* Sub-agent calls render as a flat, monochrome engineering Delegation Ledger.
-   Zero rainbow card borders, zero surface color washes, zero glow rings, and
-   zero circular cartoon avatars — color stays strictly on tiny status marks
-   and concise status/error text. */
+/* Sub-agent calls render as a flat, monochrome Operate-mode Delegation Ledger.
+   Follows Impeccable craft-floor + Vercel Web Interface Guidelines + Emil craft:
+   zero outer shadows or bevels, zero monospace costume pills, zero one-sided
+   accent bars on rounded boxes, semantic full-row buttons, crisp two-line
+   vertical alignment, and color restricted strictly to status marks/text. */
 .subagent-progress-grid {
   width: var(--conversation-card-inline-size);
   max-width: 100%;
   display: flex;
   flex-direction: column;
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  box-shadow: none;
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -3645,10 +3646,52 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
+  width: 100%;
   min-height: calc(30px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-lg);
+  border: 0;
   border-bottom: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--surface-inset) 65%, transparent);
+  color: var(--text-muted);
+  font-family: var(--font);
   font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.subagent-progress-grid[data-collapsed="true"] .subagent-progress-grid__head {
+  border-bottom: 0;
+}
+
+.subagent-progress-grid__head--toggle {
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.subagent-progress-grid__head--toggle:hover,
+.subagent-progress-grid__head--toggle:focus-visible {
+  background: var(--hover-wash);
+  color: var(--text-strong);
+}
+
+.subagent-progress-grid__head--toggle:focus-visible {
+  outline: var(--oc-border-width) solid var(--border-strong);
+  outline-offset: calc(-1px * var(--ui-scale));
+}
+
+.subagent-progress-grid__title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.subagent-progress-grid__toggle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text-muted);
 }
 
@@ -3660,16 +3703,29 @@
 .subagent-progress-grid__summary {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--ui-gap-md);
   font-variant-numeric: tabular-nums;
 }
 
 .subagent-progress-grid__summary [data-status="running"] {
   color: var(--accent-fg);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.subagent-progress-grid__summary [data-status="pending"] {
+  color: var(--warn);
 }
 
 .subagent-progress-grid__summary [data-status="error"] {
   color: var(--bad);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.subagent-progress-grid__rows {
+  display: flex;
+  flex-direction: column;
 }
 
 .subagent-progress-card {
@@ -3677,16 +3733,13 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-xs);
   box-sizing: border-box;
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
   border: 0;
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 78%, transparent);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text);
-  cursor: pointer;
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
@@ -3702,7 +3755,29 @@
   background: var(--surface-pill-active);
 }
 
-.subagent-progress-card:has(.subagent-progress-card__activation:focus-visible) {
+.subagent-progress-card__trigger {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: transform var(--ui-duration-base) var(--ui-timing-spring);
+}
+
+.subagent-progress-card__trigger:active {
+  transform: scale(0.994);
+}
+
+.subagent-progress-card__trigger:focus-visible {
   outline: var(--oc-border-width) solid var(--border-strong);
   outline-offset: calc(-1px * var(--ui-scale));
 }
@@ -3715,8 +3790,9 @@
 }
 
 .subagent-progress-card__header {
+  width: 100%;
   min-width: 0;
-  min-height: calc(24px * var(--ui-scale));
+  min-height: calc(20px * var(--ui-scale));
   justify-content: space-between;
   gap: var(--ui-gap-md);
 }
@@ -3731,14 +3807,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(14px * var(--ui-scale));
-  height: calc(14px * var(--ui-scale));
+  width: calc(16px * var(--ui-scale));
+  height: calc(16px * var(--ui-scale));
   flex: none;
   color: var(--text-muted);
 }
 
 .subagent-progress-card__glyph[data-status="completed"] {
-  color: var(--good);
+  color: color-mix(in srgb, var(--good) 80%, var(--text-muted));
 }
 
 .subagent-progress-card__glyph[data-status="error"] {
@@ -3755,40 +3831,28 @@
 }
 
 .subagent-progress-card__role {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  max-width: calc(140px * var(--ui-scale));
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
-  color: var(--text-soft);
-  font-family: var(--mono);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-tight);
-}
-
-.subagent-progress-card__headline {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
   color: var(--text-strong);
+  font-family: var(--font);
   font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-body);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
-}
-
-.subagent-progress-card__headline[data-tone="error"] {
-  color: var(--bad);
 }
 
 .subagent-progress-card__actions {
   flex-shrink: 0;
   gap: var(--ui-gap-sm);
+}
+
+.subagent-progress-card__duration {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ui-line-height-tight);
+  white-space: nowrap;
 }
 
 .subagent-progress-card__status {
@@ -3807,6 +3871,7 @@
 
 .subagent-progress-card__status[data-status="completed"] {
   color: var(--text-muted);
+  font-weight: var(--ui-font-weight-body);
 }
 
 .subagent-progress-card__status[data-status="error"] {
@@ -3817,10 +3882,52 @@
   color: var(--warn);
 }
 
+.subagent-progress-card__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.34;
+  transition: opacity var(--ui-duration-base) var(--ui-timing-spring),
+    transform var(--ui-duration-base) var(--ui-timing-spring),
+    color var(--ui-duration-base) var(--ui-timing-spring);
+}
+
+.subagent-progress-card:hover .subagent-progress-card__chevron,
+.subagent-progress-card[data-active="true"] .subagent-progress-card__chevron,
+.subagent-progress-card__trigger:focus-visible .subagent-progress-card__chevron {
+  opacity: 0.92;
+  color: var(--text-strong);
+  transform: translateX(calc(1.5px * var(--ui-scale)));
+}
+
+.subagent-progress-card__headline {
+  display: block;
+  min-width: 0;
+  padding-inline-start: calc(16px * var(--ui-scale) + var(--ui-gap-sm));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.subagent-progress-card__headline[data-mono="true"] {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.subagent-progress-card__headline[data-tone="error"] {
+  color: var(--bad);
+}
+
 .subagent-session-identity {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   min-width: 0;
+  max-width: 100%;
 }
 
 .subagent-session-identity__name {
@@ -3840,12 +3947,24 @@
 }
 
 .subagent-progress-card__events {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
   min-width: 0;
-  padding-inline-start: var(--ui-gap-2xl);
+  padding-inline-start: calc(16px * var(--ui-scale) + var(--ui-gap-sm));
+}
+
+.subagent-progress-event__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--text-muted);
 }
 
 .subagent-progress-event {
   display: block;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3863,32 +3982,22 @@
   color: var(--bad);
 }
 
-.subagent-progress-card__activation.oc-button {
-  --oc-button-height: calc(22px * var(--ui-scale));
-  --oc-button-padding-x: 0;
-  --oc-button-bg: transparent;
-  --oc-button-border: 0 solid transparent;
-  --oc-button-color: var(--text-muted);
-  --oc-button-shadow: none;
-
-  width: calc(22px * var(--ui-scale));
-  min-width: calc(22px * var(--ui-scale));
-  flex-shrink: 0;
-  border-radius: var(--oc-radius-xs);
-}
-
-.subagent-progress-card:hover .subagent-progress-card__activation.oc-button,
-.subagent-progress-card[data-active="true"] .subagent-progress-card__activation.oc-button,
-.subagent-progress-card__activation.oc-button:is(:hover, :focus-visible) {
-  --oc-button-bg: var(--surface-hover);
-  --oc-button-color: var(--text-strong);
-}
-
 .subagent-progress-card__footer {
   flex: 0 0 auto;
   min-width: 0;
-  padding-inline-start: var(--ui-gap-2xl);
-  padding-top: var(--ui-gap-3xs);
+  padding: 0 var(--ui-gap-lg) var(--ui-gap-md) calc(var(--ui-gap-lg) + 16px * var(--ui-scale) + var(--ui-gap-sm));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subagent-progress-card__trigger:active {
+    transform: none;
+  }
+
+  .subagent-progress-card:hover .subagent-progress-card__chevron,
+  .subagent-progress-card[data-active="true"] .subagent-progress-card__chevron,
+  .subagent-progress-card__trigger:focus-visible .subagent-progress-card__chevron {
+    transform: none;
+  }
 }
 
 .todo-progress--subagent {
