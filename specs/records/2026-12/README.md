@@ -514,3 +514,5 @@
 - [历史检索响应预算覆盖元数据](2026-12-11-history-metadata-budget.md)
 
 - [停止收尾期间新输入的队列交接](2026-12-11-stop-queue-handoff.md)
+
+- [排队正文多行编辑的原文保留](2026-12-11-queue-multiline-edit.md)

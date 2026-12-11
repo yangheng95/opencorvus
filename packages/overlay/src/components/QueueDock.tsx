@@ -141,8 +141,8 @@ export function QueueDock(props: QueueDockProps) {
   async function saveEdit() {
     const current = editing()
     if (!current) return
-    const trimmed = current.text.trim()
-    if (!trimmed) return
+    const text = current.text
+    if (!text.trim()) return
     const ok = await runRowAction(
       current.id,
       () =>
@@ -150,7 +150,7 @@ export function QueueDock(props: QueueDockProps) {
           sessionID: props.sessionID,
           directory: props.directory,
           itemID: current.id,
-          text: trimmed,
+          text,
           authority: captureApiAuthority(),
         }),
       t("queue.error_edit_failed"),
@@ -238,8 +238,8 @@ export function QueueDock(props: QueueDockProps) {
             </div>
           }
         >
-          <input
-            type="text"
+          <textarea
+            rows={3}
             class="oc-queue-dock__editor"
             data-ui="queue-dock-inline-editor"
             aria-label={t("queue.edit_input_aria")}
@@ -257,7 +257,7 @@ export function QueueDock(props: QueueDockProps) {
               setEditing({ id: entry.id, text: event.currentTarget.value })
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) {
+              if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
                 event.preventDefault()
                 void saveEdit()
               } else if (event.key === "Escape") {

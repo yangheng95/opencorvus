@@ -4,6 +4,7 @@
  * OpenCorvus's canonical Corvus Satin radius, spacing, elevation, and surface tokens. */
 
 .oc-queue-dock {
+  --oc-queue-dock-list-height: calc(184px * var(--ui-scale));
   box-sizing: border-box;
   /* Inset strictly inside `.chat-input`'s 22px (`--oc-radius-2xl`) top corner curve
      so the square bottom edge tucks cleanly into the flat top border below. */
@@ -119,7 +120,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: calc(184px * var(--ui-scale));
+  max-height: var(--oc-queue-dock-list-height);
   overflow-y: auto;
 }
 
@@ -179,16 +180,24 @@
 }
 
 .oc-queue-dock__editor {
+  box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
-  height: var(--oc-density-chip-height);
-  padding: 0 var(--ui-gap-md);
+  min-height: calc(3lh + var(--ui-gap-sm) * 2 + var(--oc-border-width) * 2);
+  max-height: min(
+    calc(var(--oc-queue-dock-list-height) - var(--ui-gap-xs) * 2 - var(--oc-border-width)),
+    30vh
+  );
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--accent-ring);
   border-radius: var(--oc-radius-sm);
   background: var(--surface);
   color: var(--text);
   font-family: var(--font);
   font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+  resize: vertical;
+  overflow: auto;
   outline: none;
 }
 

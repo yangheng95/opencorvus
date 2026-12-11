@@ -2811,3 +2811,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [历史工具元数据预算、晚到取消结算与真实续轮验收](2026-12-11-history-metadata-budget-review.zip)
 
 - [停止期间队列保序的真实页面验收](2026-12-11-stop-queue-handoff-review.zip)
+
+- [队列多行编辑、首尾空白与高度返工验收](2026-12-11-queue-multiline-edit-review.zip)
